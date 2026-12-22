@@ -74,9 +74,9 @@ releases it, so release it on the device yourself. It still counts at every stop
 | The device answers, but releases no value for 20 seconds | The node stops trying after these 20 seconds. |
 | The device releases its values slowly | The node stops trying after 3 minutes. |
 | The disk does not take the records | 3 minutes. |
-| The longest stop, also during the start | 4 minutes. |
+| The longest stop, also during the start | About 4 minutes. |
 
-If a service manager runs the node, let it wait at least 4 minutes (240 seconds) for the stop. Many wait for a shorter
+If a service manager runs the node, let it wait at least 5 minutes (300 seconds) for the stop. Many wait for a shorter
 time by default and then kill the node. Its values then stay on the equipment.
 
 ### Exit codes
@@ -104,11 +104,14 @@ The node store has a journal: a record of what happened, in the order in which i
 changes an entry. No page or API shows the journal yet.
 
 - **Each start** has the versions of the node and of its engine. It also says whether the run before it stopped, ended
-  without notice, or that this is not known. Without notice means a loss of power, a kill, a second signal, or a disk
-  that did not take the last record.
+  without notice, or that this is not known. Without notice means a loss of power, a kill, a second signal, a disk that
+  did not take the last record, or a start that the node gave up because it could not find out whether the disk had it.
 - **Each stop** has its cause, each part that did not stop in time, and how many values may still be on the equipment.
 
 A start whose entry cannot be stored does not run.
+
+If you put the store back from a copy, the next start says how the last run looked in the copy. If the node ran while
+the copy was made, that is "without notice", although the run went on.
 
 ## Read the log
 
@@ -124,7 +127,8 @@ each time that its state changes.
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
 | `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. |
-| `the journal may not have the entry of this stop` | The disk did not take the last record of this run. The next start then records that this run ended without notice, as after a loss of power. The values on the equipment are not affected. |
+| `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
+| `it did not stop in time, and is given up part=journal` | The disk did not answer for 10 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |
 
 ## When the node does not start
 

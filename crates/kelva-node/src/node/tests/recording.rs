@@ -1,12 +1,13 @@
 //! What the journal has of the starts and the stops of the node.
 
 use std::future::pending;
+use std::time::UNIX_EPOCH;
 
 use kelva_runtime::rule::engine_version;
 use serde_json::{Value as Json, json};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
-use super::building::{Building, Log, on_each_line};
+use super::building::{Building, Log, SECOND, on_each_line};
 use super::counting::{after, ask};
 use crate::node::parts::{Api, Task};
 use crate::node::{Part, StartFailed, StepEnd};
@@ -24,8 +25,17 @@ pub fn last(building: &Building) -> Json {
 /// How many claims the last entry has as left on the equipment, and how many ends as not stored.
 pub fn counts(building: &Building) -> [Json; 2] {
     let last = last(building);
-    ["claims_on_equipment", "ends_not_stored"].map(|count| last[count].clone())
+    ["claims_left", "ends_not_stored"].map(|count| last[count].clone())
 }
+
+/// The start and the kind of the last two entries, the newest first.
+fn last_two(building: &Building) -> Vec<String> {
+    let last =
+        "SELECT concat_ws(' ', start, kind) FROM base_journal ORDER BY sequence DESC LIMIT 2";
+    ask(building, last)
+}
+
+const OF_THE_SECOND_START: [&str; 2] = ["2 node.process.stopped", "2 node.process.started"];
 
 /// What each entry of a start says of the run before it.
 fn runs_before(building: &Building) -> Vec<Json> {
@@ -47,7 +57,7 @@ async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
     let started = format!(
         r#"{{"node_version":"{node}","engine_version":"{engine}","run_before":{{"ended":"first_start"}}}}"#
     );
-    let stopped = r#"{"cause":"asked","part":null,"given_up":{"api":false,"scan_thread":false,"event_recorder":false,"command_authority":false,"driver":false,"collection":false},"claims_on_equipment":0,"ends_not_stored":0}"#;
+    let stopped = r#"{"cause":"asked","part":null,"given_up":{"api":false,"scan_thread":false,"event_recorder":false,"command_authority":false,"driver":false,"collection":false},"claims_left":0,"ends_not_stored":0}"#;
     assert_eq!(bodies, [&*started, stopped]);
 
     let others = "SELECT concat_ws(' ', sequence, kind, start, boot, actor_kind, actor_name, actor_known, subject_kind) \
@@ -60,33 +70,84 @@ async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
     assert_eq!(ask(&building, others), expected);
 }
 
-/// The ledger is altered after the start is counted, so the start fails with the store and the driver up.
+/// A table is altered when the log has a line of the start, so the next part that opens it refuses it. Nobody knows
+/// of the claims until the ledger is open.
 #[tokio::test(start_paused = true)]
-async fn a_start_that_fails_after_it_was_counted_says_at_which_part_and_that_nothing_is_known_of_the_claims()
+async fn a_start_that_fails_after_it_was_counted_says_at_which_part_and_what_it_knows_of_the_claims()
  {
+    for (when, table, part, claims) in [
+        (
+            "this start has its number",
+            "faults_event",
+            "event_recorder",
+            json!("not_known"),
+        ),
+        (
+            "started part=driver",
+            "points_claim",
+            "command_authority",
+            json!("not_known"),
+        ),
+        ("started part=scan thread", "faults_event", "api", json!(0)),
+    ] {
+        let (building, node) = Building::with_node().await;
+        assert!(node.node.stop().await.is_in_order());
+        let path = building.store();
+        let spoiling = on_each_line(move |line| {
+            if line.contains(when) {
+                let store = rusqlite::Connection::open(&path).unwrap();
+                let spoil = format!("ALTER TABLE {table} ADD COLUMN colour TEXT");
+                store.execute_batch(&spoil).unwrap();
+            }
+        });
+        let not_started = building.try_start("first").await.err().unwrap();
+        drop(spoiling);
+        let last = last(&building);
+        assert_eq!(
+            (&last["cause"], &last["part"]),
+            (&json!("start_failed"), &json!(part)),
+            "{:?}",
+            not_started.why
+        );
+        assert_eq!(counts(&building), [claims.clone(), claims]);
+        assert_eq!(last_two(&building), OF_THE_SECOND_START);
+    }
+}
+
+/// Before any part but the store is there.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_is_told_to_stop_as_soon_as_its_start_is_counted_says_that_it_stopped() {
     let (building, node) = Building::with_node().await;
     assert!(node.node.stop().await.is_in_order());
-    let path = building.store();
-    let spoiling = on_each_line(move |line| {
-        if line.contains("started part=store") {
-            let store = rusqlite::Connection::open(&path).unwrap();
-            let spoil = "ALTER TABLE points_claim ADD COLUMN colour TEXT";
-            store.execute_batch(spoil).unwrap();
+    let (ask, asked) = watch::channel(false);
+    let teller = ask.clone();
+    let telling = on_each_line(move |line| {
+        if line.contains("this start has its number") {
+            teller.send_replace(true);
         }
     });
-    let not_started = building.try_start("first").await.err().unwrap();
-    drop(spoiling);
-    assert!(matches!(not_started.why, StartFailed::Commands(_)));
+    let node = building.start_with("first", building.connect(), ask, asked);
+    let not_started = node.await.err().unwrap();
+    drop(telling);
+    assert!(matches!(not_started.why, StartFailed::Asked));
     let last = last(&building);
-    assert_eq!(last["cause"], "start_failed");
-    assert_eq!(last["part"], "command_authority");
-    assert_eq!(counts(&building), [json!("not_known"), json!("not_known")]);
-    let starts =
-        "SELECT concat_ws(' ', start, kind) FROM base_journal ORDER BY sequence DESC LIMIT 2";
     assert_eq!(
-        ask(&building, starts),
-        ["2 node.process.stopped", "2 node.process.started"]
+        (&last["cause"], &last["part"]),
+        (&json!("asked"), &json!(null))
     );
+    assert_eq!(last_two(&building), OF_THE_SECOND_START);
+}
+
+/// No id can have a time before 1970, and a machine without a battery for its clock can begin there.
+#[tokio::test(start_paused = true)]
+async fn a_first_start_with_a_clock_before_1970_has_its_entry_and_its_service() {
+    let building = Building::new().await;
+    building.clock.set_civil(UNIX_EPOCH - 3600 * SECOND);
+    let node = building.start("first").await;
+    assert!(node.node.stop().await.is_in_order());
+    let by = "SELECT count(*) || ' ' || max(at_utc_us < 0) FROM base_journal \
+              WHERE actor = (SELECT id FROM base_service)";
+    assert_eq!(ask(&building, by), ["2 1"]);
 }
 
 /// A task that never ends takes the place of the API.

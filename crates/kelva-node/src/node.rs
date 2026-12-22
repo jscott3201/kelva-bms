@@ -393,7 +393,7 @@ pub struct Stopped {
 
 impl Stopped {
     /// Whether every part ended as it was asked to, no claim of the node is left on the equipment, and the store
-    /// knows that and what the rule said.
+    /// knows that, what the rule said and that the node has stopped.
     ///
     /// It is false when the node did not get as far as its ledger: a claim from before can be on the equipment then.
     #[must_use]
@@ -401,8 +401,8 @@ impl Stopped {
         self.parts_are_in_order() && self.claims.as_ref().is_some_and(ClaimsLeft::are_none)
     }
 
-    /// Whether every part ended as it was asked to, and the store has every fault event. It says nothing of the
-    /// claims.
+    /// Whether every part ended as it was asked to, and the store has every fault event and the last entry of the
+    /// journal. It says nothing of the claims.
     #[must_use]
     pub fn parts_are_in_order(&self) -> bool {
         let mut steps = self.steps.iter();

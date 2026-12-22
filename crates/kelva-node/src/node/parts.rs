@@ -186,7 +186,7 @@ impl Parts {
         }
         if let Some(journal) = self.journal {
             let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref());
-            stopping.journal(journal, last).await;
+            stopping.journal(move || journal.stop(last)).await;
         }
         if let Some(store) = self.store {
             let close = move || {
@@ -251,16 +251,16 @@ impl Stopping {
             StepEnd::Died(cause) => error!(%part, cause, "it had ended before it was stopped"),
             StepEnd::NotStored(cause) => error!(
                 %part, cause,
-                "the journal may not have the entry of this stop; the next start then says that this one ended without notice"
+                "the journal may not have the entry of this stop; without it the next start cannot say that this one stopped"
             ),
             StepEnd::TookTooLong => error!(%part, "it did not stop in time, and is given up"),
         }
         self.steps.push((part, end));
     }
 
-    /// Writes the last entry of this start, where it may block. Nothing else of the stop depends on it.
-    async fn journal(&mut self, journal: Journal, last: journal::Stopped) {
-        let write = spawn_blocking(move || journal.stop(last));
+    /// Writes the last entry of this start by `write`, where it may block. Nothing else of the stop depends on it.
+    async fn journal(&mut self, write: impl FnOnce() -> Result<(), String> + Send + 'static) {
+        let write = spawn_blocking(write);
         let end = match timeout(JOURNAL, write).await {
             Ok(Ok(Ok(()))) => StepEnd::InOrder,
             Ok(Ok(Err(why))) => StepEnd::NotStored(why),
@@ -336,5 +336,21 @@ pub(super) fn cause_of(error: JoinError) -> String {
         // In its debug form, because it may quote what came from a device.
         Some(text) => format!("it died of a panic: {text:?}"),
         None => "it died of a panic".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_panic_while_the_last_entry_is_written_is_told_as_no_entry() {
+        let mut stopping = Stopping {
+            ended: None,
+            steps: Vec::new(),
+        };
+        stopping.journal(|| panic!("a bug")).await;
+        let why = "it died of a panic: \"a bug\"".to_owned();
+        assert_eq!(stopping.steps, [(Part::Journal, StepEnd::NotStored(why))]);
     }
 }

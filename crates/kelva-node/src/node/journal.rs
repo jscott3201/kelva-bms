@@ -6,9 +6,9 @@
 //! [how the run before ended](RunBefore).
 //!
 //! `node.process.stopped` is the last thing that the node writes. It is there whenever the node came to its own end,
-//! also when a start failed after it was counted. So a start that has none was killed, lost its power, or had a store
-//! that did not take it. A part that was given up may write until the process ends, and then its entry comes after
-//! this one.
+//! also when a start failed after it was counted. So a start that has none was killed, lost its power, had a store that
+//! did not take it, or never learned that it was counted: the store took the start and could not say so in time. A part
+//! that was given up may write until the process ends, and then its entry comes after this one.
 //!
 //! Neither holds a text from outside. Why a part ended can quote a device, and that is in the log.
 //!
@@ -138,7 +138,8 @@ enum RunBefore {
     Stopped { entry: u64 },
     /// It has started and has not said that it stopped.
     WithoutNotice,
-    /// It has no entry of its start, because it was counted before the store had a journal.
+    /// It has no entry of its start, because it was counted before the store had a journal. Or somebody took the counted
+    /// starts away and the numbers began again, so the entries that are there may be those of another run.
     NotKnown,
 }
 
@@ -146,19 +147,28 @@ impl RunBefore {
     /// How the run before `start` ended, by the newest entry of a start and that of a stop. `start` itself has none
     /// yet.
     ///
-    /// A store that was restored since from a copy is not told apart from others: this says how the last run that is in
-    /// the copy ended.
+    /// Nothing in the store tells that somebody put it back from a copy. Then this says how the last run looked in the
+    /// copy: in the copy of a store whose node was running it has no stop, and is told as ended without notice, although
+    /// it went on.
     fn of(start: u64, started: Option<Place>, stopped: Option<Place>) -> Self {
         let before = start.checked_sub(1);
         if before == Some(0) {
-            return Self::FirstStart;
+            return match (started, stopped) {
+                (None, None) => Self::FirstStart,
+                _ => Self::NotKnown,
+            };
         }
         // An entry of an earlier start says nothing of the one before this.
         let of_it = |place: &Place| place.start == before;
         match (started.filter(of_it), stopped.filter(of_it)) {
             (None, _) => Self::NotKnown,
-            (Some(_), None) => Self::WithoutNotice,
-            (Some(_), Some(Place { sequence, .. })) => Self::Stopped { entry: sequence },
+            // A stop from before that start is one of another run with the same number.
+            (Some(started), Some(stopped)) if stopped.sequence > started.sequence => {
+                Self::Stopped {
+                    entry: stopped.sequence,
+                }
+            }
+            (Some(_), _) => Self::WithoutNotice,
         }
     }
 }
@@ -170,8 +180,8 @@ pub(super) struct Stopped {
     /// The part that the cause is about.
     part: Option<&'static str>,
     given_up: GivenUp,
-    /// How many claims may still have their values there, those that could not be read included.
-    claims_on_equipment: Count,
+    /// How many claims may still have their values on the equipment, those that could not be read included.
+    claims_left: Count,
     /// How many claims the store has in another state than they are in.
     ends_not_stored: Count,
 }
@@ -188,7 +198,7 @@ impl Stopped {
             cause,
             part: part.map(Part::code),
             given_up: GivenUp::of(steps),
-            claims_on_equipment: Count(claims.map(ClaimsLeft::on_the_equipment)),
+            claims_left: Count(claims.map(ClaimsLeft::on_the_equipment)),
             ends_not_stored: Count(claims.map(ClaimsLeft::not_recorded)),
         }
     }
@@ -331,8 +341,18 @@ impl Error for NotCounted {}
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+    use std::io::ErrorKind;
+
+    use kelva_base::store::ChangeError;
+    use kelva_drivers::bacnet::InvalidSettings;
+    use kelva_drivers::contract::WatchRefused;
+    use kelva_faults::store::StoreError as EventsError;
+    use kelva_points::command::StartRefused;
+    use kelva_points::table::InvalidPoint;
+    use kelva_runtime::binding::{BindingCause, BindingError};
     use serde_json::json;
 
+    use super::super::NotLocked;
     use super::*;
 
     const PARTS: [Part; 8] = [
@@ -366,8 +386,7 @@ mod tests {
             ] {
                 let mut stopped = Stopped::of(cause, &[], None);
                 for count in [None, Some(usize::MAX)] {
-                    (stopped.claims_on_equipment, stopped.ends_not_stored) =
-                        (Count(count), Count(count));
+                    (stopped.claims_left, stopped.ends_not_stored) = (Count(count), Count(count));
                     entry(STOPPED, &stamps(), id(), stopped.clone()).unwrap();
                 }
             }
@@ -425,6 +444,16 @@ mod tests {
         };
         for (start, started, stopped, expected) in [
             (1, None, None, json!({"ended": "first_start"})),
+            // The numbers began again, and what is there is of runs before that.
+            (1, place(8, 4), place(9, 4), json!({"ended": "not_known"})),
+            (1, place(1, 1), None, json!({"ended": "not_known"})),
+            (1, None, place(2, 1), json!({"ended": "not_known"})),
+            (
+                2,
+                place(3, 1),
+                place(2, 1),
+                json!({"ended": "without_notice"}),
+            ),
             (
                 5,
                 place(8, 4),
@@ -453,17 +482,46 @@ mod tests {
             part: Part::Driver,
             cause: "the words of a device".to_owned(),
         };
-        let listen = StartFailed::Listen(std::io::ErrorKind::AddrInUse.into());
+        let point = kelva_base::id::PointId::mint(UNIX_EPOCH, [1; 10]).unwrap();
+        let events = |part| StartFailed::Events(part, EventsError::Full);
+        let not_counted = ChangeError::NotStored(NotCounted::NoId);
+        let not_bound = BindingError {
+            input: "fan".to_owned(),
+            cause: BindingCause::NotBound,
+        };
+        assert_eq!(Cause::from(&StartFailed::Asked), Cause::Asked);
         for (why, expected) in [
-            (StartFailed::Asked, Cause::Asked),
-            (StartFailed::Ended(ended), Cause::StartFailed(Part::Driver)),
             (
-                StartFailed::NoAnswer(Part::Recorder),
-                Cause::StartFailed(Part::Recorder),
+                StartFailed::Lock(NotLocked::InUse("node.db".into())),
+                Part::Store,
             ),
-            (listen, Cause::StartFailed(Part::Api)),
+            (StartFailed::Store(StoreError::Gone), Part::Store),
+            (StartFailed::NotCounted(not_counted), Part::Store),
+            (events(Part::Recorder), Part::Recorder),
+            (events(Part::Api), Part::Api),
+            (
+                StartFailed::Driver(InvalidSettings::DeviceInstance(u32::MAX)),
+                Part::Driver,
+            ),
+            (
+                StartFailed::Commands(StartRefused::AllowedTwice(point)),
+                Part::Commands,
+            ),
+            (
+                StartFailed::Point(InvalidPoint::DuplicateId(point)),
+                Part::Collection,
+            ),
+            (StartFailed::Watch(WatchRefused::Stopped), Part::Collection),
+            (StartFailed::Rule(not_bound), Part::Scan),
+            (
+                StartFailed::Thread(Part::Scan, ErrorKind::OutOfMemory.into()),
+                Part::Scan,
+            ),
+            (StartFailed::Listen(ErrorKind::AddrInUse.into()), Part::Api),
+            (StartFailed::NoAnswer(Part::Recorder), Part::Recorder),
+            (StartFailed::Ended(ended), Part::Driver),
         ] {
-            assert_eq!(Cause::from(&why), expected, "{why}");
+            assert_eq!(Cause::from(&why), Cause::StartFailed(expected), "{why}");
         }
     }
 }

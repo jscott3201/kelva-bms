@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, mode};
-use super::recording::counts;
+use super::recording::{counts, last};
 use crate::node::{ClaimsLeft, NotStarted, Part, StartFailed, StepEnd, Stopped};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
@@ -125,6 +125,13 @@ async fn the_claims_in_the_ledger_are_listed_when_the_command_path_never_ran() {
     let points: Vec<_> = left(&stopped).iter().map(|left| left.point).collect();
     assert_eq!(points, [fan()]);
     assert_eq!(stopped.claims.as_ref().unwrap().on_the_equipment(), 1);
+    let last = last(&building);
+    assert_eq!(
+        (&last["cause"], &last["part"]),
+        (&json!("start_failed"), &json!("collection"))
+    );
+    // The restart has ended the claim, and only the command path would have stored that.
+    assert_eq!(counts(&building), [json!(1), json!(1)]);
     assert!(!stopped.is_in_order());
     assert_eq!(log.with("a claim is not released").len(), 1);
     assert_eq!(building.slot(FAN).await, Some(ON));

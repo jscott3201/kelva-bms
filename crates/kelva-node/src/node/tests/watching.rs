@@ -79,6 +79,8 @@ async fn lose(part: Part, take: impl AsyncFnOnce(&Building, &mut Parts)) -> (Bui
         (&last["cause"], &last["part"]),
         (&"part_ended".into(), &part.code().into())
     );
+    let mut given_up = last["given_up"].as_object().unwrap().values();
+    assert!(given_up.all(|is_so| *is_so == false), "{last}");
     assert!(!api.is_open().await);
     drop(ask);
     (building, stopped)
