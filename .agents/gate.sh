@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # The gate: the single source of the build, lint and test commands. Every one that CI runs is a part
 # of this script, so a green local run and a green CI run execute the same commands. Beside it, the
-# workflows only install the tools and run scripts/ci-lanes.sh and scripts/ci-ok.sh, which choose the
-# lanes and decide CI OK, and the ARM64 run's check of the commit it tests.
+# workflows only install the tools, publish the coverage reports, and run scripts/ci-lanes.sh and
+# scripts/ci-ok.sh, which choose the lanes and decide CI OK, and the ARM64 run's check of the commit it
+# tests.
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles,
 #                                   changelog fragments, CI lane, CI OK, bench containment, crate
-#                                   graph and npm licence rules, the design index; needs no toolchain
-#                                   and no network
+#                                   graph, npm licence and coverage table rules, the design index;
+#                                   needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -21,6 +22,13 @@
 #                                   internal link fails it); then each one's npm licences. It names
 #                                   the running Node when that is not the one .node-version pins,
 #                                   and carries on.
+#   bash .agents/gate.sh coverage [<crate>...]
+#                                   which lines and regions the tests reach, for every crate or the
+#                                   crates named: a table and an lcov report in target/llvm-cov/. It
+#                                   measures and checks nothing, so it is not one of "every part",
+#                                   but a failing test fails it. CI runs it once a day. It needs
+#                                   cargo-llvm-cov and the toolchain's llvm-tools (docs/testing.md,
+#                                   "Coverage").
 #
 # CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
@@ -45,6 +53,7 @@ hygiene() {
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
   python3 scripts/check-npm-licences.py --self-test
+  python3 scripts/coverage-table.py --self-test
   python3 scripts/check-design-index.py
 }
 
@@ -77,6 +86,37 @@ rust_lint() {
 rust_test() {
   cargo nextest run --workspace --locked --profile ci --no-tests=fail
   cargo test --workspace --doc --locked
+}
+
+coverage() {
+  local reports=target/llvm-cov members crate selected=()
+  members=$(python3 scripts/check-crate-graph.py --members)
+  # shellcheck disable=SC2086 # one word a crate
+  [ $# -gt 0 ] || set -- $members
+  for crate in "$@"; do
+    if ! grep -qxF -e "$crate" <<< "$members"; then
+      echo "gate: no crate of this workspace is named '$crate'" >&2
+      exit 2
+    fi
+    selected+=(-p "$crate")
+  done
+  # Without llvm-tools, stop and name the command that installs them, instead of installing them.
+  export CARGO_LLVM_COV_SETUP=no
+  # A run that fails leaves no table behind, not even an earlier one.
+  rm -rf "$reports"
+  mkdir -p "$reports"
+  # The report reads every test binary of the workspace in the tool's own target folder, not only the
+  # ones this run built. A binary left from older source would count lines that are no longer there.
+  # This removes the workspace's crates and keeps the dependencies.
+  cargo llvm-cov clean --workspace
+  # Every feature, so that a crate measured alone is the crate the whole workspace builds:
+  # kelva-base alone has no node store. A crate with code and no test has 0 % and is no failure.
+  cargo llvm-cov nextest "${selected[@]}" --all-features --locked --profile ci --no-tests=warn \
+    --lcov --output-path "$reports/lcov.info"
+  cargo llvm-cov report "${selected[@]}" --json --summary-only --output-path "$reports/coverage.json"
+  python3 scripts/coverage-table.py "$reports/coverage.json" "$@" > "$reports/table.unfinished"
+  mv "$reports/table.unfinished" "$reports/table.md"
+  cat "$reports/table.md"
 }
 
 # CI installs the Node release in .node-version. A local run on another release is told so, and
@@ -141,7 +181,9 @@ case "$mode:$#" in
   lint:1) rust_lint ;;
   test:1) rust_test ;;
   web:1) node_notice; web; guide ;;
-  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web]' >&2; exit 2 ;;
+  # No "Gate OK": it measured, and checked nothing.
+  coverage:*) coverage "${@:2}"; exit ;;
+  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web|coverage [<crate>...]]' >&2; exit 2 ;;
 esac
 # The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).
 case "$mode" in
