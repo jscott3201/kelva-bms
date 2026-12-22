@@ -25,6 +25,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{self, DeviceText, DeviceUnit, ReadProblem, Update, Updates};
 
 use crate::point::{PointUnit, Unit};
@@ -38,6 +39,7 @@ pub struct Collector {
     intake: Intake,
     latest: LatestValues,
     counts: Mutex<Counts>,
+    heartbeat: Heartbeat,
 }
 
 /// What became of the updates that a [`Collector`] got. The counts start with it and only grow.
@@ -65,13 +67,14 @@ pub struct Counts {
 }
 
 impl Collector {
-    /// A collector that fills the table of `intake`.
+    /// A collector that fills the table of `intake`. It marks `heartbeat` while it [runs](Self::run).
     #[must_use]
-    pub fn new(intake: Intake) -> Self {
+    pub fn new(intake: Intake, heartbeat: Heartbeat) -> Self {
         Self {
             latest: intake.latest_values(),
             intake,
             counts: Mutex::default(),
+            heartbeat,
         }
     }
 
@@ -81,7 +84,7 @@ impl Collector {
     /// One collector can run several streams at once. A call that is dropped loses nothing that the
     /// stream still holds.
     pub async fn run(&self, updates: &mut Updates) {
-        while let Some(update) = updates.next().await {
+        while let Some(update) = self.heartbeat.while_idle(updates.next()).await {
             self.take(update);
         }
     }

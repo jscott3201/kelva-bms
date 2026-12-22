@@ -45,7 +45,9 @@ async fn a_second_signal_ends_the_node_at_once() {
     let told = node.lines_with("told to stop a second time");
     assert!(told.len() == 1 && told[0].contains("SIGINT"), "{told:?}");
     // The release of the claim was still going on.
-    assert!(node.lines_with("part=command authority").len() == 1);
+    let released = "part=command authority before=running after=stopping";
+    assert_eq!(node.lines_with(released).len(), 1);
+    assert!(node.lines_with("stopped part=command authority").is_empty());
     assert!(node.lines_with("the node has stopped").is_empty());
 
     site.device.resume_answering();
@@ -73,7 +75,7 @@ async fn a_node_that_is_stopped_before_it_read_its_ledger_does_not_end_with_0() 
     // when it has ended, which it does at once if it did not get as far as the store.
     node.signal(Signal::HUP);
     node.until_line_or_end("told to stop again");
-    assert!(node.lines_with("started part=").is_empty());
+    assert!(node.lines_with("after=running").is_empty());
     drop(other);
     assert_eq!(node.end_within(LONG), Some(1), "{:#?}", node.log);
     let last = node.log.last().unwrap();

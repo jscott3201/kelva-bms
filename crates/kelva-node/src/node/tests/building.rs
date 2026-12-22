@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::clock::{BootId, Clock, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings, start_on};
 use kelva_drivers::contract::Driver;
@@ -85,7 +86,12 @@ pub async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 pub struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    /// The path for a store in it.
+    pub fn store(&self) -> PathBuf {
+        self.0.join("node.db")
+    }
+
+    pub fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-node-parts-{}-{number}", std::process::id());
@@ -165,7 +171,7 @@ impl Building {
 
     /// The path of the node's store.
     pub fn store(&self) -> PathBuf {
-        self.folder.0.join("node.db")
+        self.folder.store()
     }
 
     /// The fan and its status feed the rule. The fan and the setpoint may be commanded.
@@ -306,9 +312,12 @@ address = "127.0.0.1:8080"
     /// What starts the driver on the link of the building.
     pub fn connect(
         &self,
-    ) -> impl FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings> + use<> {
+    ) -> impl FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings> + use<>
+    {
         let link = self.link.clone();
-        move |settings, clock| start_on(settings, clock, move || Ok(link.node_port()))
+        move |settings, clock, heartbeat| {
+            start_on(settings, clock, heartbeat, move || Ok(link.node_port()))
+        }
     }
 
     pub async fn start_with<Connect>(
@@ -319,7 +328,7 @@ address = "127.0.0.1:8080"
         asked: watch::Receiver<bool>,
     ) -> Result<Running, NotStarted>
     where
-        Connect: FnOnce(NetworkSettings, Clock) -> Result<Driver, InvalidSettings>,
+        Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
         let port = bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let api = Api(port.local_addr().unwrap());

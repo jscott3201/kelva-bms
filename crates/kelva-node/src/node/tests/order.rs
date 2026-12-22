@@ -6,10 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use kelva_bench_device::{Instead, Point as Simulated};
+use serde_json::Value as Json;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, ON, SECOND, left, on_each_line, until};
+use super::recording::changes;
 use crate::node::{Part, StartFailed, StepEnd};
 
 /// The order of a stop.
@@ -37,8 +39,13 @@ async fn every_part_is_started_in_order_and_stopped_in_the_reverse_order() {
         "scan thread",
         "API",
     ];
-    let expected = expected.map(|part| format!("INFO started part={part}"));
-    assert_eq!(log.with(" started "), expected);
+    let changed = |part, before, after, cause| {
+        format!(
+            "INFO a part has changed part={part} before={before} after={after} cause=\"{cause}\""
+        )
+    };
+    let expected = expected.map(|part| changed(part, "starting", "running", "started"));
+    assert_eq!(log.with("cause=\"started\""), expected);
 
     let stopped = node.node.stop().await;
     let expected = STOP.map(|part| (part, StepEnd::InOrder));
@@ -46,6 +53,13 @@ async fn every_part_is_started_in_order_and_stopped_in_the_reverse_order() {
     assert!(stopped.is_in_order());
     let expected = STOP.map(|part| format!("INFO stopped part={part}"));
     assert_eq!(log.with(" stopped "), expected);
+    let parts = STOP.iter().filter(|part| **part != Part::Journal);
+    let expected: Vec<_> = parts
+        .map(|part| changed(part.name(), "running", "stopping", "node_stops"))
+        .collect();
+    assert_eq!(log.with("cause=\"node_stops\""), expected);
+    // An ordinary start and stop are in the log only.
+    assert_eq!(changes(&building), Vec::<Json>::new());
 
     // Nobody listens, nothing is sent any more, and the log of the store was emptied into its file, which only the
     // last one to close it does.
@@ -127,12 +141,12 @@ async fn nobody_can_connect_to_the_api_before_everything_behind_it_is_up() {
         clock: building.clock.clock(),
         boot: super::building::boot("first"),
         port,
-        connect: move |settings, clock| {
+        connect: move |settings, clock, heartbeat| {
             // Some systems refuse at once, and some let whoever comes too early wait.
             let wait = std::time::Duration::from_millis(100);
             let is_open = TcpStream::connect_timeout(&address, wait).is_ok();
             tell.send(is_open).unwrap();
-            connect(settings, clock)
+            connect(settings, clock, heartbeat)
         },
     };
     let node = crate::node::Node::start(building.configuration(), outside, asked).await;
@@ -195,9 +209,9 @@ async fn a_stop_during_the_start_stops_what_was_started() {
     // While the driver is started: it ends, and the store is closed.
     let (ask, asked) = watch::channel(false);
     let (connect, teller) = (building.connect(), ask.clone());
-    let connect = move |settings, clock| {
+    let connect = move |settings, clock, heartbeat| {
         teller.send_replace(true);
-        connect(settings, clock)
+        connect(settings, clock, heartbeat)
     };
     let node = building.start_with("first", connect, ask, asked);
     let not_started = node.await.err().unwrap();

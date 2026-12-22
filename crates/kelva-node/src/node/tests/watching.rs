@@ -3,6 +3,7 @@
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::Point as Simulated;
 use kelva_faults::recorder::Recorder;
 use kelva_points::table::Intake;
@@ -10,10 +11,11 @@ use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::{FrameSink, frame_queue};
+use serde_json::json;
 use tokio::time::timeout;
 
 use super::building::{Building, Log, ON, Running, SECOND, left, until};
-use super::recording::last;
+use super::recording::{changes, last};
 use crate::node::parts::{Parts, Recorded};
 use crate::node::{Ended, Part, StepEnd, Stopped, Why};
 
@@ -60,7 +62,7 @@ async fn lose(part: Part, take: impl AsyncFnOnce(&Building, &mut Parts)) -> (Bui
     let Ended { cause, .. } = ended;
     let told = log.with("ended without being asked");
     assert_eq!(told.len(), 1, "{told:?}");
-    let words = format!("part={part} cause=\"{cause}\"");
+    let words = format!("part={part} before=running cause=\"{cause}\"");
     assert!(
         told[0].starts_with("ERROR") && told[0].contains(&words),
         "{told:?}"
@@ -79,6 +81,14 @@ async fn lose(part: Part, take: impl AsyncFnOnce(&Building, &mut Parts)) -> (Bui
         (&last["cause"], &last["part"]),
         (&"part_ended".into(), &part.code().into())
     );
+    let changed = json!({
+        "part": part.code(),
+        "before": "running",
+        "after": "stopping",
+        "cause": "ended_unasked",
+        "not_stored_before": 0,
+    });
+    assert_eq!(changes(&building), [changed]);
     let mut given_up = last["given_up"].as_object().unwrap().values();
     assert!(given_up.all(|is_so| *is_so == false), "{last}");
     assert!(!api.is_open().await);
@@ -124,7 +134,7 @@ async fn a_node_whose_collection_is_gone_stops_and_releases_its_claims() {
 /// The task of another driver takes the place, because a driver's own one is cut off when it is dropped.
 fn end_the_driver(building: &Building, parts: &mut Parts) {
     let settings = building.configuration().network().clone();
-    let other = building.connect()(settings, building.clock.clock()).unwrap();
+    let other = building.connect()(settings, building.clock.clock(), Heartbeat::default()).unwrap();
     parts.driver.as_mut().unwrap().task = other.task;
 }
 
@@ -139,6 +149,11 @@ async fn a_driver_that_had_ended_is_told_as_that_by_a_stop_that_was_asked_for() 
     let not_in_order: Vec<_> = steps.filter(|(_, end)| *end != StepEnd::InOrder).collect();
     assert_eq!(not_in_order, [&ended]);
     assert!(!stopped.is_in_order());
+    let changes = changes(&building);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0]["part"], "driver");
+    // The stop had begun with this part when it was found.
+    assert_eq!(changes[0]["before"], "running");
 }
 
 /// Nothing reaches the device any more. The end of the claim is recorded, and the next start releases it.
@@ -178,7 +193,8 @@ async fn a_node_whose_scan_thread_is_gone_stops_and_releases_its_claims() {
             .bind(configuration.inputs().iter().cloned(), &latest)
             .unwrap();
         let instance = Instance::start(bound, clock.now());
-        let mut dying = ScanPool::start(NonZeroUsize::MIN, &latest, &clock).unwrap();
+        let mut dying =
+            ScanPool::start(NonZeroUsize::MIN, &latest, &clock, Heartbeat::default).unwrap();
         dying
             .add(configuration.equipment(), instance, Broken)
             .unwrap();
@@ -202,7 +218,9 @@ async fn a_node_whose_recorder_is_gone_stops_and_releases_its_claims() {
         let store = parts.store.as_ref().unwrap();
         let other = Recorder::open(store, configuration.rule(), configuration.equipment());
         let (queue, frames) = frame_queue(NonZeroUsize::MIN);
-        let other = other.unwrap().start(frames, building.clock.clock());
+        let other = other
+            .unwrap()
+            .start(frames, building.clock.clock(), Heartbeat::default());
         let Recorded { recording, monitor } = parts.recording.take().unwrap();
         let _ = recording.stop().unwrap();
         parts.recording = Some(Recorded {

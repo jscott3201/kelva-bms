@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use kelva_base::clock::Clock;
 use kelva_base::id::EquipmentId;
 use kelva_base::store::Store;
+use kelva_base::supervision::Heartbeat;
 use kelva_faults::event::{AnswerEvent, StoredEvent};
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::{Recorder, Recording};
@@ -21,7 +22,10 @@ pub fn start(path: &Path, equipment: EquipmentId, clock: Clock) -> (FrameQueue, 
     let (queue, frames) = frame_queue(ROOM);
     let store = Store::open(path).unwrap();
     let recorder = Recorder::open(&store, &rule(), equipment).unwrap();
-    (queue, recorder.start(frames, clock).unwrap())
+    (
+        queue,
+        recorder.start(frames, clock, Heartbeat::default()).unwrap(),
+    )
 }
 
 /// Records the frames in a session of their own, with an orderly stop.

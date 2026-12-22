@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use kelva_base::clock::SimulatedClock;
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::Heartbeat;
 use kelva_faults::event::Evaluated;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::{Now, Recorder, Recording, Status};
@@ -361,7 +362,9 @@ fn watch_the_fan(
     let bound = rule.bind(bindings, &intake.latest_values()).unwrap();
     let instance = Instance::start(bound, clock.clock().now());
     let (queue, frames) = frame_queue(NonZeroUsize::new(1000).unwrap());
-    let recording = recorder.start(frames, clock.clock()).unwrap();
+    let recording = recorder
+        .start(frames, clock.clock(), Heartbeat::default())
+        .unwrap();
     (instance, queue, recording)
 }
 

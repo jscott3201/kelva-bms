@@ -12,6 +12,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
@@ -272,13 +273,18 @@ impl Site {
             Arc::clone(&self.wire),
             Arc::clone(&is_dead),
         );
-        let driver = start_on(network, self.clock.clock(), move || {
-            Ok(Cable {
-                port: link.node_port(),
-                wire: Arc::clone(&wire),
-                is_dead: Arc::clone(&dead),
-            })
-        });
+        let driver = start_on(
+            network,
+            self.clock.clock(),
+            Heartbeat::default(),
+            move || {
+                Ok(Cable {
+                    port: link.node_port(),
+                    wire: Arc::clone(&wire),
+                    is_dead: Arc::clone(&dead),
+                })
+            },
+        );
         let Driver {
             read, write, task, ..
         } = driver.unwrap();
@@ -311,8 +317,9 @@ impl Site {
         };
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
+        let (device, clock) = (Box::new(device), self.clock.clock());
         let (path, commands) =
-            CommandPath::open(settings, Box::new(device), &store, self.clock.clock())?;
+            CommandPath::open(settings, device, &store, clock, Heartbeat::default())?;
         self.wire.read_ledger(&file);
         let told = Arc::clone(&read_backs.lock().unwrap().told);
         self.wire.node_is_told(told);
@@ -732,6 +739,10 @@ impl WriteHalf for Halting {
 
     fn in_flight(&self) -> Duration {
         self.device.in_flight()
+    }
+
+    fn longest_order(&self) -> Duration {
+        self.device.longest_order()
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {

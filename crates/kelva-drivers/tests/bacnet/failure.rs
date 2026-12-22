@@ -5,6 +5,7 @@ use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::InMemoryLink;
 use kelva_drivers::bacnet::{Limits, start_on};
 use kelva_drivers::contract::{
@@ -254,7 +255,14 @@ fn a_driver_that_is_dropped_while_its_link_opens_stays_stopped() {
         Ok(port.node_port())
     };
     let driver = runtime.block_on(async {
-        start_on(settings(Limits::default()), Clock::system(), connect).unwrap()
+        let heartbeat = Heartbeat::default();
+        start_on(
+            settings(Limits::default()),
+            Clock::system(),
+            heartbeat,
+            connect,
+        )
+        .unwrap()
     });
     let mut updates = driver.read.watch(sources(&READ)).unwrap();
     opening.recv().unwrap();
