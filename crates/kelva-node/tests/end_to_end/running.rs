@@ -1,8 +1,9 @@
 //! From a file to a running node, and to its end.
 
+use kelva_base::id::PointId;
 use rustix::process::Signal;
 
-use crate::site::{LONG, Site};
+use crate::site::{LONG, Site, id};
 
 /// The smoke test: what a person does first with a new node.
 #[tokio::test(flavor = "multi_thread")]
@@ -73,6 +74,23 @@ async fn the_log_says_what_the_node_goes_by() {
     node.signal(Signal::INT);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert_eq!(node.lines_with("told to stop signal=\"SIGINT\"").len(), 1);
+}
+
+/// Each is killed as soon as it has its number, before it does anything with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_after_a_kill_has_a_number_of_its_own() {
+    let site = Site::new().await;
+    for number in 1..=3 {
+        let mut node = site.launch();
+        node.until_line(&format!("this start has its number start={number}"));
+        node.signal(Signal::KILL);
+        assert_eq!(node.end_within(LONG), None);
+    }
+    let node = site.start();
+    let fan: PointId = id(1);
+    let (status, point) = node.get(&format!("/api/v0/points/{fan}"));
+    assert_eq!(status, 200, "{point}");
+    assert_eq!(point["last_sample"]["start"], 4, "{point}");
 }
 
 /// The power fails, or somebody kills the process. The value stays on the equipment, and the next node finds it in its

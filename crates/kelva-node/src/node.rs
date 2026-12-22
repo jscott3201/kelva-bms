@@ -297,7 +297,7 @@ impl fmt::Display for StartFailed {
             Self::Asked => f.write_str("the node was told to stop before it was up"),
             Self::Lock(error) => error.fmt(f),
             Self::Store(error) => write!(f, "the store cannot be opened: {error}"),
-            Self::NotCounted(error) => write!(f, "the start cannot be counted: {error}"),
+            Self::NotCounted(error) => write!(f, "this start cannot be counted: {error}"),
             Self::Events(error) => {
                 write!(f, "the fault events in the store cannot be opened: {error}")
             }

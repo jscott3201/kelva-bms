@@ -1,0 +1,135 @@
+//! The number of a start: who has it, and that a node without one of its own does not run.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::time::Duration;
+
+use kelva_base::store::start::NotRaised;
+use kelva_base::store::{ChangeError, StoreError};
+use tokio::time::sleep;
+
+use super::building::{Building, Running, SECOND, fan};
+use crate::node::{Part, StartFailed, StepEnd};
+
+/// The answers to a question to the store, each as a text.
+fn ask(building: &Building, question: &str) -> Vec<String> {
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let mut question = store.prepare(question).unwrap();
+    let answers = question.query_map([], |row| row.get(0)).unwrap();
+    answers.map(Result::unwrap).collect()
+}
+
+/// The numbers of the starts that the store has counted.
+fn counted(building: &Building) -> Vec<String> {
+    ask(
+        building,
+        "SELECT CAST(start AS TEXT) FROM base_start ORDER BY start",
+    )
+}
+
+/// The start that a sample of this node has in the API.
+async fn start_of_a_sample(node: &Running) -> u64 {
+    let (status, point) = node.api.get(&format!("/api/v0/points/{}", fan())).await;
+    assert_eq!(status, 200, "{point}");
+    point["last_sample"]["start"].as_u64().unwrap()
+}
+
+/// Every file beside the store and the store itself, with what is in it.
+fn files(building: &Building) -> BTreeMap<String, Vec<u8>> {
+    let folder = fs::read_dir(building.store().parent().unwrap()).unwrap();
+    let files = folder.map(|file| {
+        let file = file.unwrap();
+        let name = file.file_name().into_string().unwrap();
+        (name, fs::read(file.path()).unwrap())
+    });
+    files.collect()
+}
+
+/// A building whose node ran and was stopped, after somebody did this to its store.
+async fn after(does: &str) -> Building {
+    let (building, node) = Building::with_node().await;
+    assert!(node.node.stop().await.is_in_order());
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    store.execute_batch(does).unwrap();
+    building
+}
+
+/// A node that does not get past its store: it says why, sends nothing and leaves the files as they were.
+async fn refused(building: &Building) -> StartFailed {
+    let before = files(building);
+    let sent = building.link.sent_by_node().len();
+    let not_started = building.try_start("first").await.err().unwrap();
+    sleep(60 * SECOND).await;
+    assert_eq!(building.link.sent_by_node().len(), sent);
+    let steps = &not_started.stopped.steps;
+    assert_eq!(*steps, [(Part::Store, StepEnd::InOrder)]);
+    assert!(files(building) == before, "the files changed");
+    not_started.why
+}
+
+/// All of it is in one run of the boot clock, and the wall clock is a year behind at each start.
+#[tokio::test(start_paused = true)]
+async fn the_samples_of_a_later_start_have_a_higher_number_also_when_the_clock_was_set_back() {
+    let building = Building::new().await;
+    for expected in 1..=3 {
+        let node = building.start("first").await;
+        assert_eq!(start_of_a_sample(&node).await, expected);
+        node.turn_on_the_fan().await;
+        assert!(node.node.stop().await.is_in_order());
+        let now = building.clock.clock().now().civil();
+        let year = Duration::from_secs(365 * 24 * 60 * 60);
+        building.clock.set_civil(now - year);
+    }
+    assert_eq!(counted(&building), ["1", "2", "3"]);
+    // The boot id tells runs of the boot clock apart, and there was one.
+    let boots = "SELECT made_in_boot FROM points_claim";
+    assert_eq!(ask(&building, boots), ["first"; 3]);
+}
+
+/// Also when the table belongs to a part that would start much later. Nothing is written then, so the start is not
+/// counted either.
+#[tokio::test(start_paused = true)]
+async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_written() {
+    for (table, does) in [
+        ("base_start", "ALTER TABLE base_start ADD COLUMN note TEXT"),
+        (
+            "faults_event",
+            "ALTER TABLE faults_event ADD COLUMN note TEXT",
+        ),
+        (
+            "points_claim",
+            "ALTER TABLE points_claim ADD COLUMN note TEXT",
+        ),
+    ] {
+        let building = after(does).await;
+        let why = refused(&building).await;
+        let is_named =
+            matches!(why, StartFailed::Store(StoreError::OtherShape(name)) if name == table);
+        assert!(is_named, "{table}: {why:?}");
+        let words = why.to_string();
+        assert!(words.contains(&format!("the table {table} ")), "{words}");
+        assert_eq!(counted(&building), ["1"], "{table}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_that_gets_no_number_does_not_run() {
+    let highest = format!("UPDATE base_start SET start = {}", i64::MAX);
+    let building = after(&highest).await;
+    for _ in 0..2 {
+        let why = refused(&building).await;
+        let no_number = ChangeError::NotStored(NotRaised::NoNumberLeft);
+        assert!(
+            matches!(&why, StartFailed::NotCounted(it) if *it == no_number),
+            "{why:?}"
+        );
+        let words = why.to_string();
+        assert!(words.contains("this start cannot be counted"), "{words}");
+    }
+
+    let building = after("UPDATE sqlite_sequence SET seq = 'many'").await;
+    let why = refused(&building).await;
+    let StartFailed::NotCounted(ChangeError::NotStored(NotRaised::Store(_))) = why else {
+        panic!("{why:?}");
+    };
+}

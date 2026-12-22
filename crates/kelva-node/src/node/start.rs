@@ -87,7 +87,7 @@ where
     go_on(asked)?;
     let counted = store.clone();
     let start = on_disk(Part::Store, move || count_this_start(&counted)).await??;
-    info!(start, "the store has counted this start");
+    info!(start, "this start has its number");
     started(Part::Store);
 
     go_on(asked)?;
