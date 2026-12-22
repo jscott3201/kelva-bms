@@ -139,7 +139,7 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | `series_epoch` | From-time, unit, recording policy, binding reference (bn\_ id), site revision number and model section digest, reason for the new epoch |
 | `hot_batch` | One row per batch, in arrival order: UTC day, first and last time, start counter, first and last sequence number, sample count, and a body. The body is its format revision (1), then one zstd frame with its content checksum, holding the samples in columns (series number, time, sequence number, value, quality, flags, origin, time source), sorted by series and time |
 | `damaged_batch` | One row per batch that could not be read: its number, when that was found |
-| `segment` | One row per sealed file: name, tier, time range, row count, number of the last batch row it holds, SHA-256, previous digest, state (sealed, superseded, archived, removed), when it was last checked |
+| `segment` | One row per sealed file: name, tier, time range, row count, number of the last batch row it holds (day and late files only), SHA-256, previous digest, state (sealed, superseded, archived, removed), when it was last checked |
 | `seal_job` | The note of the seal job under way, at most one row (“Sealed files”) |
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |
@@ -339,7 +339,7 @@ The node keeps every sample until a person writes a rule that says otherwise. No
 
 ### Compaction
 
-Compaction changes how samples are packed, never which samples exist. After 60 days, a month’s daily files and late files are rewritten as one monthly file in the current format revision with a new digest, by the steps of the seal job (“Sealed files”): its note names the files that go in, the count is the sum of theirs, and the transaction that records the monthly file marks them superseded. Only after it are they removed, and a later run removes any that a stop left. A month with a file missing is not compacted. The monthly file's metadata lists the digests of the files it replaces, so after a rollback the health condition can say which missing files an unrecorded one holds. Fewer, larger files compress better and open faster.
+Compaction changes how samples are packed, never which samples exist. After 60 days, a month’s daily files and late files are rewritten as one monthly file in the current format revision with a new digest, by the steps of the seal job (“Sealed files”): its note names the files that go in, the count is the sum of theirs, and the transaction that records the monthly file marks them superseded. Only the row of a day or late file has a batch number. The row of a month file, and of a file that a person took in, has none and covers no batch, so a late sample that still waits is never taken for sealed. The rows it supersedes go on covering theirs. Only after it are they removed, and a later run removes any that a stop left. A month with a file missing is not compacted. The monthly file's metadata lists the digests of the files it replaces, so after a rollback the health condition can say which missing files an unrecorded one holds. Fewer, larger files compress better and open faster.
 
 In the same way a file that a retention rule or the archive lets go leaves the disk only after the transaction that marks its row removed or archived, and a later run finishes what a stop left.
 

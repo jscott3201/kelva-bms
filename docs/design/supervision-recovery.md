@@ -90,7 +90,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   thread marks after each commit. The driver's wait before it opens a link again is such a wait. So is the wait for a
   device's answer, but only for as long as that call's own time limit: a call that outlives its limit marks no more.
   One try at the store, with its wait of up to 5 s for the turn and the lock together, is one unit of work. A child that is stopping is judged by its
-  stop limit. The node store has a specification and states and no heartbeat, because it runs nothing of its own: a
+  stop limit. The node store has a specification and states and no heartbeat. All that it runs of its own is
+  its checkpoint thread, and one that hangs holds up nobody (data patterns note, AIO-1041). A
   writer that hangs on it is the one that goes silent (AIO-744). The supervisor looks once a second on the boot clock. A child
   whose task is alive but whose heartbeat is silent is stalled: this catches a deadlock, a blocking call on a worker and
   a loop that never yields. The supervisor subtracts its own lateness from each silence: when its tick runs late (a
