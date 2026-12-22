@@ -11,14 +11,15 @@ one that a test or the bench steps, and scripts/check-crate-graph.py refuses the
 outside [dev-dependencies]. This looks at the result: cargo names every crate of a build, with the
 features that it was built with. It refuses a build of the binary that holds
 
-- kelva-base with simulated-clock, or
-- a crate of the bench, which has what steps that clock.
+- kelva-base with simulated-clock,
+- tokio with test-util, which stops and steps the clock of every timer, or
+- a crate of the bench, which has what steps the two.
 
-A build of tests holds both: cargo test --workspace and cargo build --all-targets give kelva-base every
+A build of tests holds them all: cargo test --workspace and cargo build --all-targets give a crate every
 feature that the tests of any crate ask for. So nothing is ever packaged from one.
 
 An account that cannot be read, that does not say that the build succeeded, or that names no such binary
-or no kelva-base is a failure.
+or no kelva_base is a failure.
 """
 
 from __future__ import annotations
@@ -30,7 +31,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CLOCK_CRATE, CLOCK = "kelva-base", "simulated-clock"
+# What steps a clock: the target of a crate as cargo names it, and its feature.
+STEPS = {"kelva_base": "simulated-clock", "tokio": "test-util"}
 HINT = (
     "Nothing is packaged from a build of tests. Build the binary alone, with the features that its own "
     "dependencies turn on (docs/testing.md, Clock reads)."
@@ -55,10 +57,13 @@ def check(binary: str, account) -> None:
         sys.exit(f"{unread}: it does not say that the build succeeded")
     if not any(name == binary and "bin" in kinds for name, kinds, _, _ in built):
         sys.exit(f"{unread}: it names no binary {binary}")
-    clocks = [features for _, _, folder, features in built if folder.name == CLOCK_CRATE]
-    if not clocks:
-        sys.exit(f"{unread}: it names no {CLOCK_CRATE}")
-    found = [f"{CLOCK_CRATE} is built with {CLOCK}" for features in clocks if CLOCK in features]
+    if not any(name == "kelva_base" for name, _, _, _ in built):
+        sys.exit(f"{unread}: it names no kelva_base")
+    found = [
+        f"{name} is built with {STEPS[name]}"
+        for name, _, _, features in built
+        if name in STEPS and STEPS[name] in features
+    ]
     found += [
         f"{folder.name} is a crate of the bench"
         for folder in sorted({folder for _, _, folder, _ in built})
@@ -75,14 +80,17 @@ def check(binary: str, account) -> None:
 NODE = ("kelva-node", "bin", "crates/kelva-node", [])
 BASE = ("kelva_base", "lib", "crates/kelva-base", ["store"])
 STEPPED = ("kelva_base", "lib", "crates/kelva-base", ["simulated-clock", "store"])
+TIMERS = ("tokio", "lib", "../registry/tokio-1.54.2", ["rt", "time"])
+STEPPED_TIMERS = ("tokio", "lib", "../registry/tokio-1.54.2", ["rt", "test-util", "time"])
 BENCH = ("kelva_bench_clock", "lib", "bench/crates/kelva-bench-clock", [])
 CASES = {
-    "a_node_built_alone": ([BASE, NODE], None),
-    "a_node_with_the_clock_of_the_tests": ([STEPPED, NODE], "kelva-base is built with"),
-    "a_build_that_holds_both_kelva_bases": ([BASE, STEPPED, NODE], "kelva-base is built with"),
+    "a_node_built_alone": ([BASE, TIMERS, NODE], None),
+    "a_node_with_the_clock_of_the_tests": ([STEPPED, TIMERS, NODE], "kelva_base is built with"),
+    "a_build_that_holds_both_kelva_bases": ([BASE, STEPPED, NODE], "kelva_base is built with"),
+    "a_node_whose_timers_can_be_stepped": ([BASE, STEPPED_TIMERS, NODE], "tokio is built with test-util"),
     "a_node_with_a_crate_of_the_bench": ([BASE, BENCH, NODE], "kelva-bench-clock is a crate of"),
     "a_feature_of_that_name_on_another_crate": (
-        [BASE, ("tokio", "lib", "../registry/tokio", ["simulated-clock"]), NODE],
+        [BASE, ("tokio", "lib", "../registry/tokio-1.54.2", ["simulated-clock"]), NODE],
         None,
     ),
     "a_build_of_another_binary": (
@@ -93,7 +101,7 @@ CASES = {
         [BASE, ("kelva-node", "lib", "crates/kelva-node", [])],
         "names no binary kelva-node",
     ),
-    "a_build_without_kelva_base": ([NODE], "names no kelva-base"),
+    "a_build_without_kelva_base": ([NODE], "names no kelva_base"),
 }
 FINISHED = '{"reason": "build-finished", "success": true}'
 FAILED = '{"reason": "build-finished", "success": false}'

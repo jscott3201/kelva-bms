@@ -9,15 +9,17 @@
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
 #                                   CI OK, bench containment, crate graph, shipped build, npm
-#                                   licence and coverage table rules, the design index; needs no
-#                                   toolchain and no network
+#                                   licence and coverage table rules, the exceptions from the check
+#                                   of clock reads, the design index; needs no toolchain and no
+#                                   network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
 #                                   no read of a clock around the node's clock port, rustdoc,
 #                                   cargo-deny (check builds), then the node and the `kelva` tool
-#                                   each built alone in the release profile with warnings denied,
-#                                   and without the clock that a test steps
+#                                   each alone in the release profile: no read of a clock around the
+#                                   port in it, built with warnings denied, and without the clocks
+#                                   that a test steps
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
 #                                   workspace, and the user guide's check and build (a broken
@@ -54,6 +56,7 @@ hygiene() {
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
+  python3 scripts/check-clock-exceptions.py
   python3 scripts/check-shipped-build.py --self-test
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
@@ -81,8 +84,8 @@ rust_lint() {
   # the other reads is off in the workspace, because a test may read any clock. So this pass leaves
   # out the tests, and the bench. A read that has to stay says why at its place, and one that says so
   # without need fails too (docs/testing.md, "Clock reads").
-  cargo clippy --workspace --exclude 'kelva-bench-*' --lib --bins --all-features --locked -- \
-    -D warnings -D clippy::disallowed_methods
+  clock_lint --workspace --exclude 'kelva-bench-*' --lib --bins --all-features
+  clock_lint_refuses
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
   cargo deny --locked check
   # The binaries a site runs, in the profile it runs them in: overflow checks on (Cargo.toml). A
@@ -92,9 +95,37 @@ rust_lint() {
   release_build kelva-cli kelva
 }
 
-# release_build <crate> <binary>: builds it, and gives cargo's own account of that build to the check that
-# the clock in it cannot be stepped.
+# clock_lint <what cargo is to look at>: refuses a read of a clock around the port in it, and an exception that
+# is not an `expect` with a reason. The list is the root's: clippy would take a clippy.toml that lies nearer to
+# a crate instead.
+clock_lint() {
+  CLIPPY_CONF_DIR="$repo" cargo clippy --locked "$@" -- -D warnings -D clippy::disallowed_methods \
+    -D clippy::allow_attributes -D clippy::allow_attributes_without_reason
+}
+
+# Shows that `clock_lint` refuses anything: a file of the bench has a read for each of its three lints. It has to
+# fail for these three, each once, and for nothing else.
+clock_lint_refuses() {
+  local said found want='"code":"clippy::allow_attributes"
+"code":"clippy::allow_attributes_without_reason"
+"code":"clippy::disallowed_methods"'
+  if said=$(clock_lint --workspace --example refused_reads --message-format=json 2>&1); then
+    echo "FAIL: the check of clock reads passes bench/crates/kelva-bench-clock/examples/refused_reads.rs"
+    return 1
+  fi
+  if ! found=$(grep -o '"code":"[^"]*"' <<<"$said" | LC_ALL=C sort) || [ "$found" != "$want" ]; then
+    printf '%s\n' "$said" "FAIL: the check of clock reads fails refused_reads.rs for something else"
+    return 1
+  fi
+  echo "The check of clock reads refuses a read that no exception is for."
+}
+
+# release_build <crate> <binary>: the binary as a site gets it. Code that is only in this profile, or only
+# without the features of the tests, is in no other build, so the reads of a clock are looked for here once more.
+# Cargo's own account of the build then goes to the check that no clock in it can be stepped. Both have the same
+# RUSTFLAGS, so that they share the build scripts.
 release_build() {
+  RUSTFLAGS='-D warnings' clock_lint --release -p "$1"
   RUSTFLAGS='-D warnings' cargo build --release --locked -p "$1" \
     --message-format=json-render-diagnostics |
     python3 scripts/check-shipped-build.py "$2"
