@@ -146,5 +146,14 @@ decision, the note wins: tell the lead so this file is corrected.
   outcomes on a repeat. An unknown id made in the span a restore lost gets `request.lost_in_restore`.
   The occupant reference goes only to its app and to people who may end requests, never to an agent, an
   event or a webhook (`after-hours-requests.md`).
+- Occupant requests and comfort calls are stream topics of their own, journaled. Starts, ends and
+  comfort calls are never held or merged; `running`, `partly` and `held_back` are told once they hold for
+  30 seconds. An app receives only what it sent, numbered by its own count and epoch: never give it a
+  journal number. Another app's id is answered like an unknown one. The request service writes the
+  events after the row's own transaction, 100 at a time. No event holds a reference, a person's name, caller text
+  or a note. A report type moves nothing, takes a kind and no free text, and answers with a `cc_` id.
+  `spaces.summary` names no equipment, point, controller or person, gives carbon dioxide as a word per fixed quarter
+  hour, reads the commanded mode and setpoints, never a sensed or effective one, answers `not_known` for a unit shared with
+  spaces the caller may not read, and never a stale number (`occupant-services.md`).
 - Commercial products use the public API only: no private routes, no in-process app plugins.
 - Every request is bounded (size, page, rate) and refused with a typed error, never a panic.
