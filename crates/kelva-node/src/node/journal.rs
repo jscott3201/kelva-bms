@@ -22,8 +22,8 @@ use std::time::UNIX_EPOCH;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::ServiceId;
 use kelva_base::journal::{
-    Act, Entry, NodeService, NotAnEntry, NotAppended, Place, SERVICE_SHAPE, SHAPE, SUBJECT_SHAPE,
-    Stamps, Subject, Who, append, newest,
+    Act, Entry, NodeService, NotAStart, NotAnEntry, NotAppended, Place, SERVICE_SHAPE, SHAPE,
+    SUBJECT_SHAPE, Stamps, Subject, Who, append, newest,
 };
 use kelva_base::store::start::{self, NotRaised};
 use kelva_base::store::{Store, StoreError, Writer};
@@ -59,7 +59,7 @@ impl Journal {
         let counted = writer.change(|change| {
             let start = start::raise(change)?;
             let by = NodeService::Node.id(change, fresh.ok_or(NotCounted::NoId)?)?;
-            let stamps = Stamps::new(clock, boot, Some(start));
+            let stamps = Stamps::new(clock, boot, Some(start))?;
             let started = Started {
                 node_version: env!("CARGO_PKG_VERSION"),
                 engine_version: engine_version(),
@@ -275,6 +275,8 @@ pub enum NotCounted {
     Number(NotRaised),
     /// The journal did not take the entry of the start.
     Entry(NotAppended),
+    /// The number is none that a stamp takes.
+    NoStart(NotAStart),
     /// What there is to say of the start makes no entry.
     NoEntry(NotAnEntry),
     /// The operating system gives no random numbers for the id of the node's own service.
@@ -299,6 +301,12 @@ impl From<NotAppended> for NotCounted {
     }
 }
 
+impl From<NotAStart> for NotCounted {
+    fn from(error: NotAStart) -> Self {
+        Self::NoStart(error)
+    }
+}
+
 impl From<NotAnEntry> for NotCounted {
     fn from(error: NotAnEntry) -> Self {
         Self::NoEntry(error)
@@ -310,6 +318,7 @@ impl fmt::Display for NotCounted {
         match self {
             Self::Number(error) => error.fmt(f),
             Self::Entry(error) => error.fmt(f),
+            Self::NoStart(error) => error.fmt(f),
             Self::NoEntry(error) => error.fmt(f),
             Self::NoId => f.write_str("the operating system gives no random numbers for an id"),
         }
@@ -339,7 +348,7 @@ mod tests {
 
     fn stamps() -> Stamps {
         let boot = BootId::new("first").unwrap();
-        Stamps::new(Clock::system(), boot, Some(u64::MAX))
+        Stamps::new(Clock::system(), boot, Some(i64::MAX.unsigned_abs())).unwrap()
     }
 
     fn id() -> ServiceId {

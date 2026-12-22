@@ -51,9 +51,11 @@ use std::fmt;
 use rusqlite::{OptionalExtension, Transaction, params_from_iter};
 
 pub use self::actor::{Actor, Mark, Name, NotKept, Who};
-pub use self::entry::{Act, Cap, Entry, LONGEST_BODY, MOST_OTHERS, NotAnEntry, Outcome, Subject};
+pub use self::entry::{
+    Act, Cap, Entry, LONGEST_BODY, MOST_OTHERS, NotAnEntry, Outcome, PartKind, Subject,
+};
 pub use self::service::{NodeService, SHAPE as SERVICE_SHAPE};
-pub use self::stamp::{Stamp, Stamps};
+pub use self::stamp::{NotAStart, Stamp, Stamps};
 use crate::digest::Digest;
 use crate::store::{Shape, StoreError};
 

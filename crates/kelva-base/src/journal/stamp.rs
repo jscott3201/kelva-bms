@@ -1,5 +1,7 @@
 //! When an act happened, by both clocks, and in which start of the node.
 
+use std::error::Error;
+use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::clock::{BootId, Clock};
@@ -19,11 +21,17 @@ impl Stamps {
     /// It is `None` only for a step of the command line tool that writes while no node runs.
     ///
     /// `boot` is the run of the boot clock that `clock` reads.
-    #[must_use]
-    pub fn new(clock: Clock, boot: BootId, start: Option<u64>) -> Self {
-        // The store counts no higher than its integers go.
-        let start = start.map(|start| i64::try_from(start).unwrap_or(i64::MAX));
-        Self { clock, boot, start }
+    ///
+    /// # Errors
+    ///
+    /// [`NotAStart`] when no store can have counted `start`. No entry with it could be stored.
+    pub fn new(clock: Clock, boot: BootId, start: Option<u64>) -> Result<Self, NotAStart> {
+        let start = match start {
+            None => None,
+            Some(0) => return Err(NotAStart),
+            Some(start) => Some(i64::try_from(start).map_err(|_| NotAStart)?),
+        };
+        Ok(Self { clock, boot, start })
     }
 
     /// The stamp of an act that happens now.
@@ -56,6 +64,18 @@ pub struct Stamp {
     pub(super) boot: BootId,
     pub(super) boot_ns: i64,
 }
+
+/// A number that no start of a node has. The first is 1, and the highest is that of the store's integers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotAStart;
+
+impl fmt::Display for NotAStart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a start of the node has a number from 1 to {}", i64::MAX)
+    }
+}
+
+impl Error for NotAStart {}
 
 /// The microsecond since 1970 that `time` is in. It is negative before that: a clock that somebody has set can be
 /// anywhere. A time that does not fit becomes the nearest one that does.
