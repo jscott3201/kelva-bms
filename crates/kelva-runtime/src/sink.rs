@@ -17,7 +17,8 @@ use crate::frame::Frame;
 /// Takes the record of each frame.
 pub trait FrameSink: Send {
     /// Takes one record. It is called on the scan thread, so it must not wait for anything: no lock that
-    /// is held for long, no disk and no network. What it cannot take it drops, and counts.
+    /// is held for long, no disk and no network. What it cannot take it drops, and counts. The sink itself is
+    /// dropped there too, when its instance leaves the thread, and that must not wait either.
     fn deliver(&mut self, frame: Frame);
 }
 

@@ -9,7 +9,7 @@ use kelva_faults::recorder::Recorder;
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
-use kelva_runtime::scan::ScanThread;
+use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::{FrameSink, frame_queue};
 use serde_json::json;
 use tokio::time::timeout;
@@ -193,8 +193,11 @@ async fn a_node_whose_scan_thread_is_gone_stops_and_releases_its_claims() {
             .bind(configuration.inputs().iter().cloned(), &latest)
             .unwrap();
         let instance = Instance::start(bound, clock.now());
-        let dying =
-            ScanThread::start(instance, latest, clock, Broken, Heartbeat::default()).unwrap();
+        let mut dying =
+            ScanPool::start(NonZeroUsize::MIN, &latest, &clock, Heartbeat::default).unwrap();
+        dying
+            .add(configuration.equipment(), instance, Broken)
+            .unwrap();
         // The old one is stopped, and the recorder sees that nobody sends any frames.
         let old = parts.scan.replace(dying).unwrap();
         old.stop().unwrap();

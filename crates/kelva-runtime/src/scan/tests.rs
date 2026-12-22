@@ -1,216 +1,271 @@
-//! The loop of the scan thread on simulated time, and the thread itself on real time.
+//! The threads themselves. Those that only have to run are on the system clock. In the others the clock is
+//! simulated and stands still until every frame of its time has run, so nothing depends on how fast this
+//! machine is.
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
-use std::num::NonZeroUsize;
-use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
-use std::time::Instant;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::mpsc::{Sender, TrySendError, channel};
+use std::time::{Instant, UNIX_EPOCH};
+
+use kelva_base::supervision::Pulse;
 
 use super::*;
-use crate::frame::{Answer, Frame, NotEvaluated, RunStart};
-use crate::sink::frame_queue;
+use crate::frame::{Answer, Frame, NotEvaluated};
+use crate::sink::{FrameQueue, FrameReceiver, frame_queue};
 use crate::tests::made_up_rule::Table;
 
 /// Long enough for a thread that does its work, however busy the machine is.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-struct Seen<'a>(&'a mut Vec<Frame>);
+const PERIOD: Duration = Duration::from_secs(5);
 
-impl FrameSink for Seen<'_> {
-    fn deliver(&mut self, frame: Frame) {
-        self.0.push(frame);
-    }
+const HIGH: f64 = 2.0;
+
+fn some(count: usize) -> NonZeroUsize {
+    NonZeroUsize::new(count).unwrap()
 }
 
-/// The frames of a loop in which wait number `n` takes `wait(n, asked)`, over `waits` waits.
-fn frames(waits: u32, wait: impl Fn(u32, Duration) -> Duration) -> Vec<Frame> {
+fn equipment(number: u8) -> EquipmentId {
+    EquipmentId::mint(UNIX_EPOCH, [number; 10]).unwrap()
+}
+
+/// A table with a value from now, for which the rule sees what it looks for.
+fn table() -> Table {
     let table = Table::new();
-    table.take(20.0, None);
-    let instance = Instance::start(table.bound(), table.now());
-    let mut frames = Vec::new();
-    let mut waited = 0;
-    scan(
-        instance,
-        &table.latest,
-        &table.clock.clock(),
-        Seen(&mut frames),
-        |asked| {
-            waited += 1;
-            assert!(asked <= LONGEST_WAIT);
-            table.clock.advance(wait(waited, asked));
-            table.take(20.0, None);
-            waited < waits
-        },
-    );
-    frames
+    table.take(HIGH, None);
+    table
 }
 
-#[test]
-fn each_frame_runs_when_it_is_due_and_once() {
-    let frames = frames(5 * 12, |_, asked| asked);
-    let seconds: Vec<u64> = frames
-        .iter()
-        .map(|frame| frame.engine_time.as_secs())
-        .collect();
-    assert_eq!(seconds, [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
-    assert!(frames.iter().all(|frame| frame.late_by().is_zero()));
-}
-
-#[test]
-fn a_wait_that_ends_early_or_late_moves_no_frame_off_the_grid() {
-    // Some waits end 1 ms early, so the loop finds nothing due and waits again; others 20 ms late.
-    let frames = frames(200, |number, asked| match number % 3 {
-        0 => asked.saturating_sub(Duration::from_millis(1)),
-        1 => asked + Duration::from_millis(20),
-        _ => asked,
-    });
-    assert!(frames.len() > 20);
-    for (number, frame) in (0..).zip(&frames) {
-        assert_eq!(frame.engine_time, Duration::from_secs(5) * number);
-        assert!(frame.late_by() <= Duration::from_millis(20));
-        assert_eq!((frame.run.number, frame.skipped), (1, 0));
-    }
-}
-
-#[test]
-fn a_machine_that_slept_through_frames_makes_none_up_and_starts_fresh_on_the_next_tick() {
-    // It falls asleep at 12 s and wakes an hour later, 2 s after a tick.
-    let hour = Duration::from_secs(3600);
-    let frames = frames(30, |number, asked| if number == 13 { hour } else { asked });
-    let fresh: Vec<&Frame> = frames.iter().filter(|frame| frame.number == 0).collect();
-    let [first, woken, next] = fresh[..] else {
-        panic!("{fresh:?}");
-    };
-    assert_eq!(first.run.cause, RunStart::Load);
-    assert_eq!(woken.run.cause, RunStart::FrameMissed);
-    assert_eq!(
-        (woken.skipped, woken.late_by()),
-        (719, Duration::from_secs(2))
-    );
-    // It woke more than a quarter of the period after the tick, and then missed nothing.
-    assert_eq!(next.run.cause, RunStart::FrameLate);
-    assert_eq!((next.skipped, next.late_by()), (0, Duration::ZERO));
-}
-
-#[test]
-fn an_instance_that_has_stopped_does_not_end_the_scan() {
-    // The clock jumps ahead by more than the cadence has instants for.
-    let century = Duration::from_secs(101 * 366 * 24 * 3600);
-    let frames = frames(
-        5 * 6,
-        |number, asked| if number == 7 { century } else { asked },
-    );
-    let is_refused = |frame: &Frame| {
-        matches!(
-            frame.answer,
-            Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
-        )
-    };
-    let refused: Vec<bool> = frames.iter().map(is_refused).collect();
-    let (ran, stopped) = refused.split_at(2);
-    assert_eq!(ran, [false; 2]);
-    assert_eq!(stopped, [true; 5]);
-}
-
-#[test]
-fn an_answer_of_the_wrong_shape_does_not_end_the_scan() {
-    // The engine answers its first frame with no output at all. Read in order and taken by index, as
-    // before, that answer would have ended the thread, and with it the node.
-    let table = Table::new();
-    table.take(20.0, None);
-    let mut instance = Instance::start(table.bound(), table.now());
-    let high = ("high", "Reals.GreaterThreshold", &[("t", 0.1)][..]);
-    let nothing = crate::tests::made_up_rule::program(&[high], &[("x", "high.u")]);
-    instance.answer_with(crate::tests::made_up_rule::engine_of(&nothing), 20.0);
-    let mut frames = Vec::new();
-    let mut waited = 0;
-    scan(
-        instance,
-        &table.latest,
-        &table.clock.clock(),
-        Seen(&mut frames),
-        |asked| {
-            waited += 1;
-            table.clock.advance(asked);
-            table.take(20.0, None);
-            waited < 5 * 4
-        },
-    );
-    let text =
-        "its answer does not fit the program: 0 values came for its 3 outputs, and none for yFault";
-    let refused = Answer::NotEvaluated(NotEvaluated::EngineRefused(text.to_owned()));
-    assert_eq!(frames[0].answer, refused);
-    assert_eq!(frames.len(), 4);
-    for frame in &frames[1..] {
-        assert_eq!(frame.run.number, 2);
-        assert_eq!(frame.outputs.len(), 3);
-    }
-}
-
-/// Starts a thread on the system clock, on a point that was never read.
-fn thread(sink: impl FrameSink + 'static) -> ScanThread {
+/// Starts one thread with one instance on the system clock, on a point that was never read.
+fn one_thread(sink: impl FrameSink + 'static) -> ScanPool {
     let table = Table::new();
     let clock = Clock::system();
+    let mut pool = ScanPool::start(some(1), &table.latest, &clock, Heartbeat::default).unwrap();
     let instance = Instance::start(table.bound(), clock.now());
-    ScanThread::start(instance, table.latest, clock, sink, Heartbeat::default()).unwrap()
+    pool.add(equipment(1), instance, sink).unwrap();
+    pool
+}
+
+/// Starts this many threads on the clock of `table`.
+fn threads(count: usize, table: &Table) -> ScanPool {
+    watched_threads(count, table).0
+}
+
+/// Adds an instance that starts now, and gives its frames too.
+fn add(pool: &mut ScanPool, table: &Table, number: u8) -> (InstanceHandle, FrameReceiver) {
+    let (queue, frames) = frame_queue(some(16));
+    let instance = Instance::start(table.bound(), table.now());
+    let handle = pool.add(equipment(number), instance, queue).unwrap();
+    (handle, frames)
+}
+
+/// Lets a period pass for these threads. The test has every frame of theirs that was due, or one could be lost.
+/// They look at the clock at once then, and not at the end of a wait of up to a second.
+fn pass(pool: &ScanPool, table: &Table, threads: &[usize]) {
+    table.clock.advance(PERIOD);
+    table.take(HIGH, None);
+    answer(pool, threads);
+}
+
+/// Waits until `it_is_so`, however busy the machine is.
+fn wait_until(it_is_so: impl Fn() -> bool) {
+    let end = Instant::now() + PATIENCE;
+    while !it_is_so() {
+        assert!(Instant::now() < end, "it never came to that");
+        thread::yield_now();
+    }
+}
+
+/// Stops the pool on another thread and looks at something as soon as that is done. A thread of the pool is held
+/// in a frame meanwhile. This is back when each of them has been told, and sees that the stop still waits.
+fn stop_elsewhere<Seen: Send + 'static>(
+    pool: ScanPool,
+    look: impl FnOnce() -> Seen + Send + 'static,
+) -> JoinHandle<(Result<(), ScanThreadDied>, Seen)> {
+    let threads = pool.threads.iter();
+    let told: Vec<_> = threads.map(|it| Arc::clone(&it.requests.stops)).collect();
+    let stopping = thread::spawn(move || (pool.stop(), look()));
+    wait_until(|| told.iter().all(|it| it.load(Ordering::Acquire)));
+    // One that does not wait would be done after a few of these. One that does never is.
+    for _ in 0..1000 {
+        assert!(!stopping.is_finished(), "the stop waits for no frame");
+        thread::yield_now();
+    }
+    stopping
+}
+
+/// Waits until each of these threads has looked at its requests.
+fn answer(pool: &ScanPool, threads: &[usize]) {
+    for thread in threads {
+        let (to, answer) = sync_channel(1);
+        let nothing = Request::GiveBack {
+            number: u64::MAX,
+            to,
+        };
+        let requests = &pool.threads[*thread].requests.queue;
+        requests.send(nothing).unwrap();
+        assert!(answer.recv().is_err());
+    }
+}
+
+/// What a sink says of a frame: the instance, the thread that it is on, and the frame.
+type Told = (usize, String, Frame);
+
+/// Tells of each frame where it ran.
+struct Tells(usize, Sender<Told>);
+
+impl FrameSink for Tells {
+    fn deliver(&mut self, frame: Frame) {
+        let name = thread::current().name().unwrap().to_owned();
+        let _ = self.1.send((self.0, name, frame));
+    }
+}
+
+/// Holds its thread up in each frame until the test lets go of it.
+struct Holds {
+    began: Sender<()>,
+    until: Receiver<()>,
+    /// Whether the thread dies then.
+    dies: bool,
+    /// Closed when this sink is gone.
+    _queue: FrameQueue,
+}
+
+/// The test's end of a sink that holds its thread up.
+struct Held {
+    began: Receiver<()>,
+    let_go: Sender<()>,
+    queue: FrameReceiver,
+}
+
+fn holds(dies: bool) -> (Holds, Held) {
+    let (has_begun, began) = channel();
+    let (let_go, until) = channel();
+    let (sending, queue) = frame_queue(some(1));
+    let sink = Holds {
+        began: has_begun,
+        until,
+        dies,
+        _queue: sending,
+    };
+    let held = Held {
+        began,
+        let_go,
+        queue,
+    };
+    (sink, held)
+}
+
+impl FrameSink for Holds {
+    fn deliver(&mut self, _: Frame) {
+        let _ = self.began.send(());
+        let _ = self.until.recv();
+        assert!(!self.dies, "this test lets the scan thread die");
+    }
+}
+
+/// Adds an instance that starts now, and holds its thread up from its first frame on. The thread is in that
+/// frame when this is back.
+fn add_held(pool: &mut ScanPool, table: &Table, number: u8, dies: bool) -> (InstanceHandle, Held) {
+    let (sink, held) = holds(dies);
+    let instance = Instance::start(table.bound(), table.now());
+    let handle = pool.add(equipment(number), instance, sink).unwrap();
+    held.began.recv_timeout(PATIENCE).unwrap();
+    (handle, held)
 }
 
 #[test]
 fn a_thread_gives_its_first_frame_at_once_and_stops_without_waiting_for_the_next() {
-    let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
-    let thread = thread(queue);
+    let (queue, frames) = frame_queue(some(4));
+    let pool = one_thread(queue);
     let first = frames.recv_timeout(PATIENCE).unwrap();
     assert_eq!(first.number, 0);
-    assert!(!thread.has_ended());
-    assert_eq!(thread.stop(), Ok(()));
+    assert!(!pool.has_ended());
+    assert_eq!(pool.stop(), Ok(()));
     assert_eq!(
         frames.recv_timeout(PATIENCE),
         Err(RecvTimeoutError::Disconnected)
     );
 }
 
-/// The clock stands, so the next frame never comes due, as if the rule had a period of an hour.
+/// Starts this many threads on the clock of `table`, and gives what a supervisor sees of each.
+fn watched_threads(count: usize, table: &Table) -> (ScanPool, Vec<Pulse>) {
+    let mut pulses = Vec::new();
+    let heartbeat = || {
+        let heartbeat = Heartbeat::default();
+        pulses.push(heartbeat.pulse());
+        heartbeat
+    };
+    let clock = table.clock.clock();
+    let pool = ScanPool::start(some(count), &table.latest, &clock, heartbeat).unwrap();
+    (pool, pulses)
+}
+
+/// The clock stands, so the next frame of the one never comes due, as if its rule had a period of an hour. The other
+/// has no instance.
 #[test]
 fn a_thread_without_a_frame_to_run_shows_each_second_that_it_goes_on() {
-    let table = Table::new();
-    let clock = table.clock.clock();
-    let instance = Instance::start(table.bound(), clock.now());
-    let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
-    let heartbeat = Heartbeat::default();
-    let mut pulse = heartbeat.pulse();
-    let thread = ScanThread::start(instance, table.latest, clock, queue, heartbeat).unwrap();
-    let _first = frames.recv_timeout(PATIENCE).unwrap();
-    let mut marks = 0;
+    let table = table();
+    let (mut pool, mut pulses) = watched_threads(2, &table);
+    let (handle, frames) = add(&mut pool, &table, 1);
+    assert_eq!(handle.thread(), 0);
+    assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 0);
+    let mut marks = [0, 0];
     let began = Instant::now();
     // The first of them may belong to the frame.
-    while marks < 3 {
-        assert!(began.elapsed() < PATIENCE);
-        std::thread::sleep(Duration::from_millis(5));
-        marks += u8::from(pulse.look(LONGEST_WAIT).is_zero());
+    while marks.iter().any(|marks| *marks < 3) {
+        assert!(began.elapsed() < PATIENCE, "{marks:?}");
+        thread::sleep(Duration::from_millis(5));
+        for (marks, pulse) in marks.iter_mut().zip(&mut pulses) {
+            *marks += u8::from(pulse.look(PERIOD).is_zero());
+        }
     }
     assert_eq!(frames.try_recv(), Err(TryRecvError::Empty));
-    thread.stop().unwrap();
+    assert_eq!(pool.stop(), Ok(()));
 }
 
 #[test]
-fn whoever_keeps_the_thread_sees_that_its_records_reach_nobody() {
-    let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
+fn a_thread_that_hangs_in_a_frame_shows_while_the_other_one_works() {
+    let table = table();
+    let (mut pool, mut pulses) = watched_threads(2, &table);
+    let (hanging, held) = add_held(&mut pool, &table, 1, false);
+    let (working, frames) = add(&mut pool, &table, 2);
+    assert_eq!([hanging.thread(), working.thread()], [0, 1]);
+    assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 0);
+    for pulse in &mut pulses {
+        pulse.look(PERIOD);
+    }
+    for number in 1..=3 {
+        pass(&pool, &table, &[1]);
+        assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, number);
+        let silences = [0, 1].map(|thread: usize| pulses[thread].look(PERIOD));
+        assert!(silences[0] >= PERIOD, "{silences:?}");
+        assert_eq!(silences[1], Duration::ZERO);
+    }
+    drop(held.let_go);
+    assert_eq!(pool.stop(), Ok(()));
+}
+
+#[test]
+fn whoever_keeps_the_threads_sees_that_the_records_of_an_instance_reach_nobody() {
+    let (queue, frames) = frame_queue(some(4));
     let status = queue.status();
-    let thread = thread(queue);
+    let pool = one_thread(queue);
     frames.recv_timeout(PATIENCE).unwrap();
     assert!(!status.receiver_is_gone());
     drop(frames);
     assert!(status.receiver_is_gone());
     // The rule runs on all the same.
-    assert!(!thread.has_ended());
-    assert_eq!(thread.stop(), Ok(()));
+    assert!(!pool.has_ended());
+    assert_eq!(pool.stop(), Ok(()));
     assert!(status.receiver_is_gone());
 }
 
 #[test]
-fn a_thread_whose_handle_is_dropped_ends() {
-    let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
-    drop(thread(queue));
+fn the_threads_of_a_pool_that_is_dropped_end() {
+    let (queue, frames) = frame_queue(some(4));
+    drop(one_thread(queue));
     // The queue closes when the thread is gone, after the frame it may have run.
     while let Ok(frame) = frames.recv_timeout(PATIENCE) {
         assert_eq!(frame.run.number, 1);
@@ -222,18 +277,324 @@ fn a_thread_whose_handle_is_dropped_ends() {
 }
 
 #[test]
-fn a_thread_that_dies_closes_the_queue_and_says_so_when_it_is_stopped() {
-    struct Dies(#[expect(dead_code, reason = "held to be dropped")] crate::sink::FrameQueue);
-    impl FrameSink for Dies {
-        fn deliver(&mut self, _: Frame) {
-            panic!("this test lets the scan thread die");
+fn a_thread_that_dies_closes_the_queue_of_each_of_its_instances_and_each_call_says_so() {
+    let table = table();
+    let mut pool = threads(2, &table);
+    let (asked_for, frames) = add(&mut pool, &table, 1);
+    let (elsewhere, others) = add(&mut pool, &table, 2);
+    let (still_there, more_frames) = add(&mut pool, &table, 1);
+    let (dying, held) = add_held(&mut pool, &table, 1, true);
+    let on = [&asked_for, &elsewhere, &still_there, &dying].map(InstanceHandle::thread);
+    assert_eq!(on, [0, 1, 0, 0]);
+
+    // The thread is in the frame in which it dies, so it never sees this request.
+    let returning = asked_for.take_back().unwrap();
+    drop(held.let_go);
+    for queue in [frames, more_frames] {
+        assert_eq!(queue.recv_timeout(PATIENCE).unwrap().number, 0);
+        let closed = queue.recv_timeout(PATIENCE);
+        assert_eq!(closed, Err(RecvTimeoutError::Disconnected));
+    }
+    let closed = held.queue.recv_timeout(PATIENCE);
+    assert_eq!(closed, Err(RecvTimeoutError::Disconnected));
+    assert_eq!(returning.wait().err(), Some(NotReturned));
+    // The queues close a moment before the thread is gone.
+    wait_until(|| pool.has_ended());
+    assert_eq!(still_there.take_back().err(), Some(NotReturned));
+    let (queue, frames) = frame_queue(some(1));
+    let instance = Instance::start(table.bound(), table.now());
+    let added = pool.add(equipment(1), instance, queue);
+    // Nothing of the equipment runs any more, and the dead thread has the fewest frames.
+    assert_eq!(added.err(), Some(ScanThreadDied));
+    assert_eq!(frames.try_recv(), Err(TryRecvError::Disconnected));
+
+    // The other thread knows nothing of it.
+    assert_eq!(others.recv_timeout(PATIENCE).unwrap().number, 0);
+    pass(&pool, &table, &[1]);
+    assert_eq!(others.recv_timeout(PATIENCE).unwrap().number, 1);
+    assert_eq!(pool.stop(), Err(ScanThreadDied));
+}
+
+#[test]
+fn a_stop_finishes_the_frame_that_runs_and_gives_back_what_was_asked_for() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let (first, _frames) = add(&mut pool, &table, 1);
+    let (second, _more_frames) = add(&mut pool, &table, 1);
+    let (_, held) = add_held(&mut pool, &table, 1, false);
+    let returning = first.take_back().unwrap();
+    let stopping = stop_elsewhere(pool, || ());
+    drop(held.let_go);
+    assert_eq!(stopping.join().unwrap().0, Ok(()));
+    assert_eq!(returning.wait().unwrap().next_due(), {
+        let started = table.now().monotonic();
+        started.saturating_add(PERIOD)
+    });
+    assert_eq!(second.take_back().err(), Some(NotReturned));
+}
+
+/// Those who wait for room hold the requests open. A frame that ran because of them would use up some of the
+/// three seconds that the node gives its threads to stop.
+#[test]
+fn a_stop_gives_back_all_that_is_asked_for_and_begins_no_frame_however_many_wait_for_room() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let added = (0..40).map(|_| add(&mut pool, &table, 1));
+    let (mut handles, frames): (Vec<_>, Vec<_>) = added.unzip();
+    for frames in &frames {
+        assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 0);
+    }
+    let (_, held) = add_held(&mut pool, &table, 1, false);
+    // Each of them has a frame due when the thread goes on.
+    table.clock.advance(PERIOD);
+
+    let without_room = handles.split_off(REQUESTS);
+    let asked = handles.into_iter().map(|it| it.take_back().unwrap());
+    let asked: Vec<_> = asked.collect();
+    let queue = Arc::downgrade(&pool.threads[0].requests.queue);
+    let take_back = |it: InstanceHandle| thread::spawn(move || it.take_back().unwrap().wait());
+    let waiting: Vec<_> = without_room.into_iter().map(take_back).collect();
+    // The pool has the queue too.
+    wait_until(|| queue.strong_count() == 1 + waiting.len());
+
+    let stopping = stop_elsewhere(pool, || ());
+    drop(held.let_go);
+    assert_eq!(stopping.join().unwrap().0, Ok(()));
+    assert!(asked.into_iter().all(|it| it.wait().is_ok()));
+    assert!(waiting.into_iter().all(|it| it.join().unwrap().is_ok()));
+    for frames in frames {
+        assert_eq!(frames.try_recv(), Err(TryRecvError::Disconnected));
+    }
+    assert!(held.began.try_recv().is_err());
+}
+
+/// Each may be in a frame then. One after another they would take the time of all those frames together.
+#[test]
+fn a_stop_tells_every_thread_before_it_waits_for_the_first() {
+    let table = table();
+    let mut pool = threads(2, &table);
+    let held = [1, 2].map(|number| add_held(&mut pool, &table, number, false).1);
+    let stopping = stop_elsewhere(pool, || ());
+    drop(held);
+    assert_eq!(stopping.join().unwrap().0, Ok(()));
+}
+
+#[test]
+fn a_stop_waits_for_the_threads_that_still_run_when_one_has_died() {
+    let table = table();
+    let mut pool = threads(2, &table);
+    let (_, dying) = add_held(&mut pool, &table, 1, true);
+    let (_, held) = add_held(&mut pool, &table, 2, false);
+    drop(dying.let_go);
+    wait_until(|| pool.has_ended());
+    // The sink of the other one is gone with its thread.
+    let queue = held.queue;
+    let stopping = stop_elsewhere(pool, move || queue.try_recv());
+    drop(held.let_go);
+    let closed = Err(TryRecvError::Disconnected);
+    assert_eq!(stopping.join().unwrap(), (Err(ScanThreadDied), closed));
+}
+
+#[test]
+fn each_error_says_what_became_of_the_thread() {
+    let errors: [(&dyn Error, &str); 2] = [
+        (&ScanThreadDied, "the scan thread died of a panic"),
+        (
+            &NotReturned,
+            "the instance does not come back, because its scan thread is gone",
+        ),
+    ];
+    for (error, expected) in errors {
+        assert_eq!(error.to_string(), expected);
+    }
+}
+
+#[test]
+fn as_many_requests_wait_for_a_thread_as_there_is_room_for_and_no_more() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let (_, held) = add_held(&mut pool, &table, 1, false);
+    let waiting: Vec<_> = (0..REQUESTS).map(|_| add(&mut pool, &table, 1).1).collect();
+    let (to, _) = sync_channel(1);
+    let one_more = pool.threads[0]
+        .requests
+        .queue
+        .try_send(Request::GiveBack { number: 0, to });
+    assert!(matches!(one_more, Err(TrySendError::Full(_))));
+    drop(held.let_go);
+    for frames in waiting {
+        assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 0);
+    }
+    assert_eq!(pool.stop(), Ok(()));
+}
+
+#[test]
+fn two_hundred_instances_run_on_four_threads_and_each_equipment_on_one_of_them() {
+    let table = table();
+    let mut pool = threads(4, &table);
+    let (told, frames) = channel();
+    let periods = [1, 5, 10, 60, 300];
+    let rules = periods.map(|seconds| table.bound_at(seconds));
+    // Rule by rule, so the instances of one equipment are not added one after another.
+    let mut placed = Vec::new();
+    for rule in &rules {
+        for number in 0..40 {
+            let instance = Instance::start(rule.clone(), table.now());
+            let sink = Tells(placed.len(), told.clone());
+            let handle = pool.add(equipment(number), instance, sink).unwrap();
+            placed.push((number, handle.thread()));
         }
     }
-    let (queue, frames) = frame_queue(NonZeroUsize::new(4).unwrap());
-    let thread = thread(Dies(queue));
-    assert_eq!(
-        frames.recv_timeout(PATIENCE),
-        Err(RecvTimeoutError::Disconnected)
-    );
-    assert_eq!(thread.stop(), Err(ScanThreadDied));
+
+    // The clock stands still, so each has the one frame that is due.
+    let mut ran = BTreeMap::new();
+    for _ in 0..200 {
+        let (instance, thread, frame) = frames.recv_timeout(PATIENCE).unwrap();
+        assert_eq!((frame.number, frame.late_by()), (0, Duration::ZERO));
+        assert_eq!(ran.insert(instance, thread), None);
+    }
+    let mut threads_of = BTreeMap::<u8, BTreeSet<&String>>::new();
+    for (instance, thread) in &ran {
+        let (number, expected) = placed[*instance];
+        assert_eq!(*thread, format!("kelva-scan-{expected}"));
+        threads_of.entry(number).or_default().insert(thread);
+    }
+    assert!(threads_of.values().all(|threads| threads.len() == 1));
+
+    // Frames in five minutes. No thread has more than another by as much as one equipment.
+    let mut loads = [0; 4];
+    for (instance, (_, thread)) in placed.iter().enumerate() {
+        loads[*thread] += 300 / periods[instance / 40];
+    }
+    let of_one_equipment = periods.iter().map(|seconds| 300 / seconds).sum::<u64>();
+    let most = loads.iter().max().unwrap();
+    let fewest = loads.iter().min().unwrap();
+    assert!(most - fewest <= of_one_equipment, "{loads:?}");
+    assert_eq!(pool.stop(), Ok(()));
+}
+
+#[test]
+fn an_instance_that_hangs_changes_no_frame_on_the_other_threads() {
+    let table = table();
+    let mut pool = threads(4, &table);
+    let (_, held) = add_held(&mut pool, &table, 0, false);
+    let (told, frames) = channel();
+    let mut on = Vec::new();
+    for number in 1..8 {
+        let instance = Instance::start(table.bound(), table.now());
+        let sink = Tells(on.len(), told.clone());
+        let handle = pool.add(equipment(number), instance, sink).unwrap();
+        on.push(handle.thread());
+    }
+    assert_eq!(on, [1, 2, 3, 0, 1, 2, 3]);
+
+    for number in 0..4 {
+        for _ in 0..6 {
+            let (instance, _, frame) = frames.recv_timeout(PATIENCE).unwrap();
+            assert_ne!(on[instance], 0);
+            assert_eq!((frame.number, frame.skipped), (number, 0));
+            assert!(frame.late_by().is_zero());
+        }
+        if number < 3 {
+            pass(&pool, &table, &[1, 2, 3]);
+        }
+    }
+    assert!(frames.try_recv().is_err());
+
+    // The neighbour of the one that hung was started 15 s ago, and gets its first frame now.
+    drop(held.let_go);
+    let (instance, _, frame) = frames.recv_timeout(PATIENCE).unwrap();
+    assert_eq!((on[instance], frame.skipped), (0, 3));
+    // It lost the instants at 5 s and 10 s itself, and has them counted when its second frame begins.
+    held.began.recv_timeout(PATIENCE).unwrap();
+    let meters: Vec<_> = pool.meters().cloned().collect();
+    assert_eq!(pool.stop(), Ok(()));
+    let overruns: Vec<_> = meters.iter().map(ThreadMeter::overruns).collect();
+    assert_eq!(overruns, [3 + 2, 0, 0, 0]);
+}
+
+#[test]
+fn what_an_instance_lost_before_it_was_added_does_not_count_on_a_thread_at_work() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let lying = Instance::start(table.bound(), table.now());
+    let (_, held) = add_held(&mut pool, &table, 1, false);
+    table.clock.advance(Duration::from_secs(26));
+    let (queue, frames) = frame_queue(some(4));
+    pool.add(equipment(1), lying, queue).unwrap();
+    drop(held.let_go);
+    assert_eq!(frames.recv_timeout(PATIENCE).unwrap().skipped, 5);
+    // The one that hung lost the instants at 5, 10, 15 and 20 s, and has them counted when its next frame begins.
+    held.began.recv_timeout(PATIENCE).unwrap();
+    let meter = pool.meters().next().unwrap().clone();
+    assert_eq!((meter.overruns(), pool.stop()), (4, Ok(())));
+}
+
+/// The one that is taken back has the next frame of the thread, and was added last.
+#[test]
+fn a_handle_gives_back_its_own_instance_and_the_other_one_of_its_thread_runs_on() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let (_stays, frames) = add(&mut pool, &table, 1);
+    let each_second = Instance::start(table.bound_at(1), table.now());
+    let (queue, others) = frame_queue(some(4));
+    let handle = pool.add(equipment(1), each_second, queue).unwrap();
+    for frames in [&frames, &others] {
+        assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 0);
+    }
+    let instance = handle.take_back().unwrap().wait().unwrap();
+    assert_eq!(instance.period().seconds(), 1);
+    assert_eq!(others.try_recv(), Err(TryRecvError::Disconnected));
+    pass(&pool, &table, &[0]);
+    assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 1);
+    assert_eq!(pool.stop(), Ok(()));
+}
+
+/// The rule finds what it looks for from the start, and says so after 15 s. An instance that began anew
+/// would say so later.
+#[test]
+fn an_instance_that_is_taken_back_goes_on_elsewhere_with_its_state_and_its_grid() {
+    let table = table();
+    let mut pool = threads(2, &table);
+    let next = |frames: &FrameReceiver| {
+        let frame = frames.recv_timeout(PATIENCE).unwrap();
+        (
+            (frame.run.number, frame.number, frame.skipped),
+            frame.answer,
+        )
+    };
+    let restarted = Answer::NotEvaluated(NotEvaluated::Restarted);
+    let (handle, frames) = add(&mut pool, &table, 1);
+    let (stays, others) = add(&mut pool, &table, 2);
+    assert_eq!((handle.thread(), stays.thread()), (0, 1));
+    for number in 0..2 {
+        assert_eq!(next(&frames), ((1, number, 0), restarted.clone()));
+        assert_eq!(next(&others), ((1, number, 0), restarted.clone()));
+        if number == 0 {
+            pass(&pool, &table, &[0, 1]);
+        }
+    }
+
+    let returning = handle.take_back().unwrap();
+    // Nobody fetches it yet, and its thread goes on with what it gets now.
+    let (heavy, more_frames) = add(&mut pool, &table, 3);
+    assert_eq!((heavy.thread(), next(&more_frames).0), (0, (1, 0, 0)));
+    let instance = returning.wait().unwrap();
+    // Every frame of it is delivered, and its place is free: another one goes there first.
+    assert_eq!(frames.try_recv(), Err(TryRecvError::Disconnected));
+    let (_, even_more) = add(&mut pool, &table, 3);
+    assert_eq!(next(&even_more).0, (1, 0, 0));
+    let (queue, frames) = frame_queue(some(16));
+    let handle = pool.add(equipment(1), instance, queue).unwrap();
+    assert_eq!(handle.thread(), 1);
+    for (number, answer) in [(2, restarted), (3, Answer::Fault)] {
+        pass(&pool, &table, &[0, 1]);
+        assert_eq!(next(&frames), ((1, number, 0), answer.clone()));
+        assert_eq!(next(&others), ((1, number, 0), answer));
+        for frames in [&more_frames, &even_more] {
+            assert_eq!(next(frames).0, (1, number - 1, 0));
+        }
+    }
+    let overruns: u64 = pool.meters().map(ThreadMeter::overruns).sum();
+    assert_eq!((overruns, pool.stop()), (0, Ok(())));
 }

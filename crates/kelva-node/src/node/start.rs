@@ -20,7 +20,7 @@ use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER
 use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
-use kelva_runtime::scan::ScanThread;
+use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
 use tokio::task::spawn_blocking;
@@ -41,6 +41,9 @@ const LONGEST_STEP: Duration = Duration::from_secs(20);
 /// then a frame that finds no room is lost. At the 5 s period of AHU-0039 that is more than five minutes of the rule;
 /// a rule with a shorter period gets less time, and at 1 s, the shortest, it is about a minute.
 const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
+
+/// How many threads run the rules. One is enough for the one rule that there is.
+const SCAN_THREADS: NonZeroUsize = NonZeroUsize::MIN;
 
 /// How many connections wait at the port until the API takes them.
 const BACKLOG: u32 = 128;
@@ -190,10 +193,15 @@ where
         monitor: monitor.clone(),
     });
     supervisor.runs(Part::Recorder);
-    let heartbeat = supervisor.watch(Part::Scan, specs::SCAN);
+    supervisor.add(Part::Scan, specs::SCAN);
+    let heartbeat = || supervisor.heartbeat(Part::Scan);
+    let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, heartbeat);
+    let scan = scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?;
+    let scan = parts.scan.insert(scan);
     let instance = Instance::start(bound, clock.now());
-    let scan = ScanThread::start(instance, latest.clone(), clock.clone(), queue, heartbeat);
-    parts.scan = Some(scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?);
+    // Nothing else waits for the thread yet, so this does not wait either.
+    let added = scan.add(equipment, instance, queue);
+    added.map_err(|died| ended(Part::Scan, died.to_string()))?;
     supervisor.runs(Part::Scan);
 
     go_on(asked)?;

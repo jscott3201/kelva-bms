@@ -130,7 +130,7 @@ Every removal needs a reason.
 | When | Who may remove it |
 | --- | --- |
 | Before a sign-off covers it | The person who added it, with the right they added it with. For anybody else's file, a holder of Remove an attached file (Engineer and up), with a fresh sign-in. A controller file has its own rule (“Controller files”), and only an Administrator removes the firm's logo |
-| After a sign-off covers it, or an issued handover package lists it | Only an **owner administrator who is vouched for** ([configuration-identity.md](configuration-identity.md), “Outside parties and handover”), under Remove signed evidence, with a fresh sign-in. Anybody else gets `access.needs_owner_administrator`, and an owner administrator who is not vouched for `access.not_vouched_for`, which says what to do |
+| After a sign-off covers it, or an issued handover package lists it | Only an **owner administrator who is vouched for** ([configuration-identity.md](configuration-identity.md), “Outside parties and handover”), under Remove signed evidence, with a fresh sign-in. Anybody else gets `access_needs_owner_administrator`, and an owner administrator who is not vouched for `access_not_vouched_for`, which says what to do |
 
 Decided (owner, 2026-12-21): evidence should stand, but a photo can show a person who had no say in it, and a site must be able to answer that. The firm that did the work must not be the one that decides, so an outside party is refused whatever their role. On a site that has no owner administrator yet, nobody can.
 

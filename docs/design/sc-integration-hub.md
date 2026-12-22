@@ -163,7 +163,7 @@ server and client use. Two paths:
 | Item | Where | Right | Change from a remote session |
 | --- | --- | --- | --- |
 | Hub listens, port | `node.toml` | Console | Never (listeners are console only) |
-| Add an enrolment, a digest, or a routed network to one | Store, Certificates and cryptography | Administrator, that group's Change settings right with a fresh sign-in, people only | Refused: `setting.remote_cannot_widen` (case 75) |
+| Add an enrolment, a digest, or a routed network to one | Store, Certificates and cryptography | Administrator, that group's Change settings right with a fresh sign-in, people only | Refused: `setting_remote_cannot_widen` (case 75) |
 | Remove an enrolment, a digest or a routed network | Store, Certificates and cryptography | Administrator, that group's Change settings right | Allowed with a fresh sign-in (case 76) |
 | Path A trust anchor | Store, Certificates and cryptography | Administrator, Manage certificates | Refused (case 66) |
 | Client cap, handshake cap, broadcast budget | Store, Collection (the hosted network's settings) | Engineer to lower; raising also needs Administer access | Raising refused (case 77) |

@@ -27,7 +27,8 @@ lead moves the rules in when the release opens.
   identity beside it (convert only when the caller asks), signed cursors, one filter
   language, `Idempotency-Key` on a change that creates a record or reaches a device (kept as long
   as the record that holds it: a command's key for good in its claim row, others 7 days; none on a
-  release, whose repeat changes nothing), `If-Match` on drafts, RFC 9457 errors with stable
+  release, whose repeat changes nothing), `If-Match` on drafts, with the revision a
+  row was read from, RFC 9457 errors with stable
   codes, refused, failed and unknown kept apart, device text in an untrusted envelope.
 - Changes are plan then commit with a sealed single-use plan token. Agents must plan.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's

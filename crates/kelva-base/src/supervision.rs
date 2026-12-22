@@ -176,7 +176,8 @@ impl fmt::Display for ChildState {
     }
 }
 
-/// Where a part marks that it goes on. Each part has one of its own and takes it when it is made.
+/// Where a part marks that it goes on. Each part has one of its own and takes it when it is made. One with several threads
+/// takes one for each, because a thread that hangs does not show in a heartbeat that another one marks as well.
 ///
 /// One that nobody holds the [`Pulse`] of is as good as any other to the part, such as in a test.
 #[derive(Debug, Default)]

@@ -252,6 +252,8 @@ kept until the next update is staged, for a rollback.
 - Audit and journal records of the failed window are exported from the failed store by a `kelva` step, and one record
   naming that file and its hash is appended to the restored chain (lifecycle note, step 10).
 
+A return and a rollback put an older copy of the store in place, so the `kelva` step gives its journal a new id, as a restore does: the older copy gives numbers a second time that a reader may have seen ([data-and-service-patterns.md](data-and-service-patterns.md)). Only the store that a restore displaced keeps its id.
+
 A return, a restore or a rollback only ever activates `current`, `previous` or a newly checked newer build. No older
 build is ever installed.
 

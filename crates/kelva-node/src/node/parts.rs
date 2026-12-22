@@ -8,7 +8,7 @@ use kelva_base::store::Store;
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Monitor, Recording};
 use kelva_points::command::{Commands, Writer};
-use kelva_runtime::scan::ScanThread;
+use kelva_runtime::scan::ScanPool;
 use tokio::select;
 use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinHandle, spawn_blocking};
@@ -40,7 +40,7 @@ pub(super) struct Parts {
     pub(super) authority: Option<Authority>,
     pub(super) collection: Option<Task>,
     pub(super) recording: Option<Recorded>,
-    pub(super) scan: Option<ScanThread>,
+    pub(super) scan: Option<ScanPool>,
     pub(super) api: Option<Api>,
     /// The part that ended without being asked, if one did.
     pub(super) ended: Option<Ended>,

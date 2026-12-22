@@ -149,17 +149,17 @@ The occupant reference is text the app chooses, so no limit rests on it alone.
 
 | Limit | Default | Range | Refusal code |
 | --- | --- | --- | --- |
-| Length of one request, early start included | 12 hours | 30 minutes to 24 hours; the shortest is 30 minutes, fixed | `request.too_long`, `request.too_short` |
-| Unbroken after-hours time in one space, over all requests from all apps; a gap of 60 minutes or more breaks it, and so does time the base schedule says is occupied | 24 hours | 4 to 72 hours | `request.run_limit`, with the latest end that would be accepted |
-| Booked ahead, to the start asked for | 30 days | 0 to 30 days (the owner's 30 is the ceiling) | `request.too_far_ahead` |
-| Requests waiting or running per space | 40 | 1 to 100 | `request.space_full` |
-| Requests waiting or running per app; staff count together as one app | 500 | 1 to 2,000 | `request.app_full` |
-| Requests waiting or running on one point | 2,000 | Fixed: a bound on work, not a share | `request.point_full` |
-| New requests per space per hour | 40, so a month of bookings fits | 1 to 100 | `request.rate`, with the wait |
+| Length of one request, early start included | 12 hours | 30 minutes to 24 hours; the shortest is 30 minutes, fixed | `request_too_long`, `request_too_short` |
+| Unbroken after-hours time in one space, over all requests from all apps; a gap of 60 minutes or more breaks it, and so does time the base schedule says is occupied | 24 hours | 4 to 72 hours | `request_run_limit`, with the latest end that would be accepted |
+| Booked ahead, to the start asked for | 30 days | 0 to 30 days (the owner's 30 is the ceiling) | `request_too_far_ahead` |
+| Requests waiting or running per space | 40 | 1 to 100 | `request_space_full` |
+| Requests waiting or running per app; staff count together as one app | 500 | 1 to 2,000 | `request_app_full` |
+| Requests waiting or running on one point | 2,000 | Fixed: a bound on work, not a share | `request_point_full` |
+| New requests per space per hour | 40, so a month of bookings fits | 1 to 100 | `request_rate`, with the wait |
 | Start limit | 5 minutes | 1 to 15 minutes | None: the cause is `could_not_start` |
 
-A request is also refused with `request.end_in_past`, `request.after_grant`, `request.not_offered` (the
-space or the type), `request.reference_invalid`, `request.clock_untrusted`, `request.value_unknown` (an
+A request is also refused with `request_end_in_past`, `request_after_grant`, `request_not_offered` (the
+space or the type), `request_reference_invalid`, `request_clock_untrusted`, `request_value_unknown` (an
 adjustment whose value beneath is stale, bad or missing, so its bound cannot be measured), or the code
 of the command authority check that failed.
 
@@ -248,7 +248,7 @@ a stop switch through and no other change to equipment, a release included.
 - **A booking whose start passed while the node was down** has never run, so it is not a revival. It
   starts late if at least 30 minutes are left, and says so. Otherwise it ends as "missed".
 - **The clock is not trusted while the node runs.** Bookings do not start and requests with a wall
-  time are refused with `request.clock_untrusted`. A request for a length from now, such as 2 hours,
+  time are refused with `request_clock_untrusted`. A request for a length from now, such as 2 hours,
   is still accepted, and it does not outlive that boot. When trust returns, a booking whose start
   passed meanwhile is treated as after an outage: late with 30 minutes left, otherwise `missed`.
 - **A controller restarts and clears its slot.** The node does not write the claim again. Demand,
@@ -280,7 +280,7 @@ cancelled Saturday would run and be billed, and a booked one would never come on
 - **A request the store never heard of is answered as lost.** The node records the span between the
   store's last commit and the swap, and keeps every span it knows. An id carries the time it was made
   (it is a ULID), so a status read or a cancel for an unknown id made in a span gets
-  `request.lost_in_restore` with the span, to any caller, and says nothing about the request. So does an
+  `request_lost_in_restore` with the span, to any caller, and says nothing about the request. So does an
   id made in a span that exists and is not the caller's to read. A later
   restore of a still older store loses the earlier span's record, but its own span covers that one.
 - **The app asks again.** It hears of the ended requests by event and finds the lost ones by reading

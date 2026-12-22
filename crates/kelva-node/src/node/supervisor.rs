@@ -2,7 +2,8 @@
 //!
 //! A part is started with its [specification](super::specs) and a [`Heartbeat`]. The supervisor looks at the heartbeats
 //! once a second. One that was silent for the stall limit makes its part stalled, and the next mark makes it run again.
-//! Nothing is stopped for that. A part that is starting or stopping is not judged by its heartbeat.
+//! Nothing is stopped for that. A part that is starting or stopping is not judged by its heartbeat. One that has several
+//! threads has a heartbeat for each, and is as silent as the most silent of them.
 //!
 //! # What a look does not do
 //!
@@ -128,14 +129,18 @@ impl Supervisor {
 
     /// Takes a part that is being started, and gives the heartbeat for it.
     pub(super) fn watch(&self, part: Part, spec: ChildSpec) -> Heartbeat {
-        let heartbeat = Heartbeat::default();
-        lock(&self.children).add(part, spec, Some(heartbeat.pulse()));
-        heartbeat
+        self.add(part, spec);
+        self.heartbeat(part)
     }
 
-    /// Takes a part that is being started and has no heartbeat, so nobody sees when it hangs.
+    /// Takes a part that is being started. Nobody sees when it hangs, unless it gets a [heartbeat](Self::heartbeat).
     pub(super) fn add(&self, part: Part, spec: ChildSpec) {
-        lock(&self.children).add(part, spec, None);
+        lock(&self.children).add(part, spec);
+    }
+
+    /// Gives one more heartbeat for a part that was taken before.
+    pub(super) fn heartbeat(&self, part: Part) -> Heartbeat {
+        lock(&self.children).heartbeat(part)
     }
 
     /// The part is up. It is judged by its heartbeat from now on.
@@ -182,7 +187,8 @@ struct Child {
     part: Part,
     spec: ChildSpec,
     state: ChildState,
-    pulse: Option<Pulse>,
+    /// One for each heartbeat that it marks.
+    pulses: Vec<Pulse>,
     /// The state before the last change.
     before: ChildState,
     /// Whether it ended without being asked.
@@ -199,15 +205,24 @@ struct Children {
 }
 
 impl Children {
-    fn add(&mut self, part: Part, spec: ChildSpec, pulse: Option<Pulse>) {
+    fn add(&mut self, part: Part, spec: ChildSpec) {
         self.list.push(Child {
             part,
             spec,
             state: ChildState::Starting,
-            pulse,
+            pulses: Vec::new(),
             before: ChildState::Starting,
             has_ended: false,
         });
+    }
+
+    fn heartbeat(&mut self, part: Part) -> Heartbeat {
+        let heartbeat = Heartbeat::default();
+        let child = self.list.iter_mut().find(|child| child.part == part);
+        if let Some(child) = child {
+            child.pulses.push(heartbeat.pulse());
+        }
+        heartbeat
     }
 
     /// Looks at every heartbeat once.
@@ -220,12 +235,12 @@ impl Children {
             info!(late_ms, "a look at the parts came late");
         }
         for child in &mut self.list {
-            let (ChildState::Running | ChildState::Stalled, Some(pulse)) =
-                (child.state, &mut child.pulse)
+            let (ChildState::Running | ChildState::Stalled, Some(silence)) =
+                (child.state, child.silence(passed.min(LOOK)))
             else {
                 continue;
             };
-            let is_silent = pulse.look(passed.min(LOOK)) >= child.spec.stall_limit;
+            let is_silent = silence >= child.spec.stall_limit;
             let (after, cause) = match (child.state, is_silent) {
                 (ChildState::Running, true) => (ChildState::Stalled, Cause::Silent),
                 (ChildState::Stalled, false) => (ChildState::Running, Cause::MovedAgain),
@@ -266,6 +281,12 @@ impl Children {
 }
 
 impl Child {
+    /// Looks at each of its heartbeats, and gives how long the most silent one is silent. `None` when it has none.
+    fn silence(&mut self, passed: Duration) -> Option<Duration> {
+        let pulses = self.pulses.iter_mut();
+        pulses.map(|pulse| pulse.look(passed)).max()
+    }
+
     fn go(&mut self, after: ChildState, cause: Cause) -> Change {
         self.before = std::mem::replace(&mut self.state, after);
         Change {

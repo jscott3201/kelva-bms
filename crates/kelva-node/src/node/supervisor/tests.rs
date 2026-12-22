@@ -40,8 +40,8 @@ impl Watched {
     }
 
     fn watch(&mut self, part: Part, spec: ChildSpec) -> Heartbeat {
-        let heartbeat = Heartbeat::default();
-        self.children.add(part, spec, Some(heartbeat.pulse()));
+        self.children.add(part, spec);
+        let heartbeat = self.children.heartbeat(part);
         self.children.go(part, ChildState::Running, Cause::Started);
         heartbeat
     }
@@ -91,6 +91,30 @@ fn a_silent_part_is_stalled_after_its_limit_and_runs_again_when_it_moves() {
     assert_eq!(lines, [started, stalled, moved, stalled]);
 }
 
+/// As in a pool of scan threads. It makes no difference which one hangs.
+#[test]
+fn a_part_with_several_threads_is_stalled_when_one_of_them_is_silent_and_the_others_work() {
+    for hangs in 0..3 {
+        let mut watched = Watched::new();
+        let mut threads = vec![watched.watch(Part::Scan, specs::SCAN)];
+        threads.extend([Part::Scan; 2].map(|part| watched.children.heartbeat(part)));
+        let mut look_while = |marks: &dyn Fn(usize) -> bool| {
+            let marked = threads.iter().enumerate().filter(|(at, _)| marks(*at));
+            marked.for_each(|(_, heartbeat)| heartbeat.mark());
+            watched.look_after(SECOND);
+            watched.state(Part::Scan)
+        };
+        assert_eq!(look_while(&|_| true), ChildState::Running);
+        for _ in 0..9 {
+            assert_eq!(look_while(&|at| at != hangs), ChildState::Running);
+        }
+        assert_eq!(look_while(&|at| at != hangs), ChildState::Stalled);
+        // Each of them has to go on.
+        assert_eq!(look_while(&|at| at != hangs), ChildState::Stalled);
+        assert_eq!(look_while(&|at| at == hangs), ChildState::Running);
+    }
+}
+
 /// It slept in the middle of a silence that would have been over in time.
 #[test]
 fn neither_a_machine_that_slept_nor_one_that_is_too_busy_to_look_stalls_anybody() {
@@ -117,8 +141,8 @@ fn neither_a_machine_that_slept_nor_one_that_is_too_busy_to_look_stalls_anybody(
 #[test]
 fn a_part_that_starts_or_stops_is_never_stalled() {
     let (mut watched, _heartbeat) = Watched::with_driver();
-    let pulse = Heartbeat::default().pulse();
-    watched.children.add(Part::Api, specs::API, Some(pulse));
+    watched.children.add(Part::Api, specs::API);
+    let _silent = watched.children.heartbeat(Part::Api);
     let stopping = (ChildState::Stopping, Cause::NodeStops);
     watched.children.go(Part::Driver, stopping.0, stopping.1);
     assert_eq!(watched.stalls_after(Part::Driver), None);
@@ -287,7 +311,7 @@ async fn a_node_tells_of_a_stalled_part_that_ends_with_that_state() {
 fn silence(parts: &Parts, part: Part, passed: Duration) -> Duration {
     let mut children = lock(&parts.supervisor.children);
     let child = children.list.iter_mut().find(|child| child.part == part);
-    child.unwrap().pulse.as_mut().unwrap().look(passed)
+    child.unwrap().silence(passed).unwrap()
 }
 
 /// Each part that is there marks its own heartbeat, and nobody marks for those that are gone.
