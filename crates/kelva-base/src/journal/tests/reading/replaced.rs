@@ -158,16 +158,38 @@ fn a_file_that_is_replaced_while_a_page_is_read_is_noticed() {
         .unwrap();
     assert_eq!(reader.page(after(3), at_most(9)), Err(GONE));
     assert!(!theirs.file().exists());
+
+    // From then on it is not even read.
+    let is_read = Arc::new(Mutex::new(false));
+    let seen = Arc::clone(&is_read);
+    let see = move || {
+        *seen.lock().unwrap() = true;
+        false
+    };
+    reader.connection().progress_handler(1, Some(see)).unwrap();
+    assert_eq!(reader.page(after(3), at_most(9)), Err(GONE));
+    assert!(!*is_read.lock().unwrap());
 }
 
-/// It keeps its number, and SQLite does not notice either. The reader has pages of the old one in its memory.
+/// The log and its index stay for as long as somebody has them open.
+#[test]
+fn a_reader_goes_on_while_the_node_stops_and_starts_again() {
+    let folder = stored(&[bare()]);
+    let reader = reader(&folder);
+    for number in 1..=3 {
+        let page = reader.page(after(number - 1), at_most(9)).unwrap();
+        assert_eq!(numbers(&page.entries), [number]);
+        let (_store, mut writer) = open(&folder);
+        store_both(&mut writer, "of the next start").unwrap();
+    }
+}
+
+/// It keeps its number, and SQLite does not notice either. The reader still has pages of the old one in its memory: the
+/// one with the id among them.
 #[test]
 fn a_file_that_was_written_over_by_another_journal_is_not_taken_for_the_old_one() {
     let theirs = fs::read(another(8, 9).file()).unwrap();
-    let asked = asked_after(|folder| {
-        drop(other(folder, "PRAGMA wal_checkpoint(TRUNCATE)"));
-        fs::write(folder.file(), &theirs).unwrap();
-    });
+    let asked = asked_after(|folder| fs::write(folder.file(), &theirs).unwrap());
     let (journal, found) = (id(9), id(8));
     assert_eq!(asked, Err(NoPage::OtherJournal { journal, found }));
 }

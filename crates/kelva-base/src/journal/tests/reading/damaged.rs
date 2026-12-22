@@ -97,6 +97,12 @@ fn an_entry_with_a_word_that_this_build_does_not_know_cannot_be_read() {
         let found = follow(&reader(&folder), after(0), 9).damaged;
         assert_eq!(found, [(3, Damage::Unreadable, 4)], "{column} = {value}");
     }
+    // Only an agent has one, and nobody knows whose the device was.
+    let folder = five();
+    let person = id::<kind::Person>(5).to_string();
+    rewrite(&folder, 2, "actor_sponsor", person);
+    let found = follow(&reader(&folder), after(0), 9).damaged;
+    assert_eq!(found, [(2, Damage::Unreadable, 3)]);
     // The service says by its name which one it is, and so does an id beside the subject.
     let folder = five();
     let service = "UPDATE base_journal SET actor_kind = 'node_service', actor_known = 'own', actor_sponsor = NULL, \
@@ -223,8 +229,11 @@ fn a_row_that_is_out_of_its_place_does_not_lead_past_the_newest_entry() {
 /// A table of another version of the node has no damaged entries. It is another table.
 #[test]
 fn a_table_of_another_shape_is_named_and_no_entry_is() {
+    // Each entry can be read, and has nothing in the place of its hash.
+    let another_hash = "RENAME COLUMN hash TO old; ALTER TABLE base_journal ADD COLUMN hash TEXT";
     for (table, does) in [
         ("base_journal", "RENAME COLUMN body TO words"),
+        ("base_journal", another_hash),
         ("base_journal_subject", "RENAME COLUMN subject TO id"),
         ("base_journal_identity", "RENAME COLUMN id TO name"),
     ] {

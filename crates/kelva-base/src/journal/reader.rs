@@ -119,7 +119,8 @@ pub enum PageEnd {
 pub struct Reader(BoundReader);
 
 impl Reader {
-    /// The most entries in one [`Page`].
+    /// The most entries in one [`Page`]. So many usual ones are read in a few milliseconds. What a page costs beside its
+    /// entries is a small part of that, so a longer one would gain nothing.
     pub const LONGEST_PAGE: usize = 1000;
 
     /// Opens the store at `path`. A file that is not there is not made.
