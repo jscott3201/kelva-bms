@@ -19,6 +19,11 @@ mod each_path {
     use super::*;
 
     #[expect(clippy::disallowed_methods, reason = "the lint sees it")]
+    fn of_a_production_clock_of_its_own() -> SystemTime {
+        Clock::system().now().civil()
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "the lint sees it")]
     fn of_std() -> Instant {
         Instant::now()
     }

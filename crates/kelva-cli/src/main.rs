@@ -62,6 +62,10 @@ fn new_id(prefix: &str) -> Result<String, String> {
         .ok_or_else(|| format!("unknown prefix {prefix:?}\n\n{}", prefixes()))?;
     let mut random = [0; 10];
     getrandom::fill(&mut random).map_err(|error| format!("no random source: {error}"))?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the tool makes the production clock here, once, and nothing else needs it"
+    )]
     let id = EntityId::mint(kind, Clock::system().now().civil(), random)
         .map_err(|error| error.to_string())?;
     // An id is lower-case letters, digits and `_`, so it needs no escaping.

@@ -83,15 +83,21 @@ The gate checks that in four places:
   The gate's lint part runs Clippy with it on, twice, and never over tests: over the libraries and binaries
   in `crates/` with every feature on, and over each binary alone in the release profile, as it is shipped.
   The second finds a read in code that only a release build has.
+  - *Who makes the clock.* A binary makes the production clock once, where it starts, and hands it on.
+    `Clock::system` is on the list too: a service that makes one for itself reads a time that no test can
+    step.
   - *A place that has to stay* carries `#[expect(clippy::disallowed_methods, reason = "...")]`, at the
     function or the statement and never for a module. It measures a wait, a limit of I/O or an order
     within the process. A time that a person or a record sees, or that decides about a value, an age or
     a claim, comes from the port. When the read goes, the `#[expect]` fails until it goes too. These are
     all the places: `grep -rn -A3 clippy::disallowed_methods crates`.
-  - *Nothing else turns the lint off.* Clippy refuses an `#[allow]` and an `#[expect]` without a reason.
+  - *The other ways to turn the lint off that we know of* are refused. Clippy refuses an `#[allow]` and an
+    `#[expect]` without a reason.
     [`scripts/check-clock-exceptions.py`](../scripts/check-clock-exceptions.py) refuses the lint in an inner
-    attribute and on a module, an impl or a trait, a group that holds it in any attribute, and code under
-    `cfg(clippy)`. A `clippy.toml` in a crate's own folder does not replace the list.
+    attribute or a `cfg_attr`, on a module, an impl, a trait, a `static` or a `const`, a group that holds it,
+    and code under `cfg(clippy)`. An attribute that only makes a lint stricter passes. An exception for one
+    platform is a `#[cfg]` on a statement with an `#[expect]` of its own. A `clippy.toml` in a crate's own
+    folder does not replace the list.
   - *The list itself* is held by `bench/crates/kelva-bench-clock/tests/clock/direct_reads.rs`. It has a
     read for each path and for each shape, each with an `#[expect]`, so one that the lint does not see
     fails. Add one there with every new path. A path that is gone from its crate does not compile there.
@@ -102,8 +108,9 @@ The gate checks that in four places:
     hands back (`Interval::tick`, `Sleep::deadline`).
   - *It looks at one target*, the one it runs on. CI lints on x86-64 Linux, so nothing there looks at code
     that only another target has, such as a read under `cfg(target_arch = "aarch64")`, although a node
-    for ARM64 ships it. Nor does the text check see an attribute that a macro puts together from pieces.
-    A reviewer looks for both.
+    for ARM64 ships it.
+  - *A reviewer looks* for such code, for an attribute that a macro puts together from pieces, and for a
+    function that wraps a read: its exception is on one place, and its callers may be anywhere.
 - **No steppable clock in the manifests.**
   [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses `kelva-base`'s
   `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's.

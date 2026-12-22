@@ -17,9 +17,13 @@ allow-panic-in-tests = true
 # (docs/testing.md, "Clock reads"). `bench/crates/kelva-bench-clock/tests/clock/direct_reads.rs` holds a read
 # of each path, so a new path comes with one there.
 #
+# The production clock of the port is on the list too. A service that makes one for itself reads a time that no
+# test can step, so a binary makes it, once, where it starts, and hands it on.
+#
 # Clippy warns of a path that it does not find in a crate. The two of `rustix` are only there with the feature
 # `time`, which not every crate turns on.
 disallowed-methods = [
+  { path = "kelva_base::clock::Clock::system", reason = "take the clock that the binary made where it started" },
   { path = "std::time::Instant::now", reason = "read the clock port, `kelva_base::clock`" },
   { path = "std::time::Instant::elapsed", reason = "read the clock port, `kelva_base::clock`" },
   { path = "std::time::SystemTime::now", reason = "read the clock port, `kelva_base::clock`" },

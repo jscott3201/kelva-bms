@@ -41,7 +41,7 @@
 //! and break every run on simulated time. The gate refuses them in the crates of the node, and what
 //! else it knows to read a clock (`disallowed-methods` in `clippy.toml`). It does not see what a
 //! dependency reads for itself, nor code for another target than the one it runs on, which in CI is
-//! x86-64 Linux. `docs/testing.md`, "Clock reads", has every limit.
+//! x86-64 Linux. `docs/testing.md`, "Clock reads", says what else is left to a reviewer.
 //!
 //! A place that has to stay says why, with `#[expect(clippy::disallowed_methods, reason = "...")]`
 //! at the function or the statement. It is one that measures a wait, a limit of I/O or an order
@@ -89,7 +89,8 @@ enum Source {
 }
 
 impl Clock {
-    /// The operating system's clock. Only the binaries need it: a service is given its clock.
+    /// The operating system's clock. A binary makes it once, where it starts, and hands it on: a service
+    /// is given its clock. The gate refuses this call too.
     ///
     /// On Linux the monotonic time keeps counting through a suspend that the operating system itself
     /// goes through, so the node sees the gap when it resumes. On other systems, where the node is

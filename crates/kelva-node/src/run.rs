@@ -114,6 +114,10 @@ async fn run_to_the_end(
     let (ask, asked) = watch::channel(false);
     tokio::spawn(follow_signals(signals, ask, log.clone()));
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the node makes the production clock here, once, and hands it on"
+    )]
     let clock = Clock::system();
     let boot = match boot(Path::new(OF_LINUX), &clock) {
         Ok(boot) => boot,
