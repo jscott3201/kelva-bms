@@ -12,6 +12,7 @@ use kelva_points::command::{
 };
 use kelva_points::point::Point;
 use rusqlite::Connection;
+use tokio::task::yield_now;
 use tokio::time::sleep;
 
 use crate::slow_disk::{COUNT, Slots};
@@ -105,8 +106,11 @@ const SLOW: &str = "\
 
 /// Three callers release one claim after another. The first of them waits for the device. Each of the others asks again
 /// while the release of the other one is stored, so the path stores one after the other and asks the device for nothing
-/// meanwhile.
-#[tokio::test]
+/// meanwhile. It marks after each, before the next one is taken.
+///
+/// Tokio's clock stands still while a call to the disk runs. So the path waits for each call, however slow the machine is,
+/// and does not give one up after a second.
+#[tokio::test(start_paused = true)]
 async fn releases_that_keep_coming_on_a_slow_disk_leave_no_silence() {
     let folder = Folder::new();
     let (commands, mut pulse) = open(&folder, Duration::ZERO, SECOND);
@@ -133,25 +137,34 @@ async fn releases_that_keep_coming_on_a_slow_disk_leave_no_silence() {
             }
         })
     };
-    let _ = pulse.look(Duration::ZERO);
-    let began = Instant::now();
+    // A try to release a claim is stored as well, and is no answer to a caller.
+    let being_stored = || {
+        let claims = commands.open_claims().into_iter();
+        let decided = claims.filter(|claim| !claim.is_recorded && claim.release_tries == 0);
+        decided.map(|claim| claim.id).collect::<Vec<_>>()
+    };
     let mut callers = vec![caller(), caller()];
-    while commands.open_claims().iter().all(|claim| claim.is_recorded) {
-        assert!(began.elapsed() < 10 * SECOND);
-        sleep(SECOND / 1000).await;
-    }
-    callers.push(caller());
-    let (mut looked, mut longest) = (began, Duration::ZERO);
+    let (mut before, mut in_a_row) = (Vec::new(), 0);
+    let began = Instant::now();
     while callers.iter().any(|caller| !caller.is_finished()) {
-        sleep(SECOND / 200).await;
-        let now = Instant::now();
-        longest = longest.max(pulse.look(now - looked));
-        looked = now;
+        assert!(began.elapsed() < 60 * SECOND);
+        // The path runs on this thread too, and lets go of it only while it waits.
+        yield_now().await;
+        let now = being_stored();
+        if now == before {
+            continue;
+        }
+        let has_marked = pulse.look(SECOND).is_zero();
+        if !before.is_empty() {
+            assert!(has_marked, "no mark after {before:?} and before {now:?}");
+            in_a_row += u32::from(!now.is_empty());
+        } else if callers.len() == 2 {
+            callers.push(caller());
+        }
+        before = now;
     }
     for caller in callers {
         caller.await.unwrap();
     }
-    // Each of them is stored by itself, but for the first two.
-    let took = began.elapsed();
-    assert!(longest < took / 2, "{longest:?} of {took:?}");
+    assert!(in_a_row > 0, "each of them was stored in a turn of its own");
 }

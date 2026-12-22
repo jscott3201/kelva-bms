@@ -10,6 +10,7 @@ use rusqlite::Transaction;
 use serde_json::{Map, Value};
 
 use crate::canonical;
+use crate::document::{DocumentRefused, SectionDocument};
 use crate::record::Record;
 use crate::revision::{self, Digests, Part, Unreadable};
 use crate::section::Section;
@@ -27,7 +28,7 @@ pub struct RowId {
 }
 
 /// The rows of a section: by the name of their record, and then by what they are found by.
-type Records = BTreeMap<String, BTreeMap<String, Fields>>;
+pub(crate) type Records = BTreeMap<String, BTreeMap<String, Fields>>;
 
 /// The rows of a revision, or of a site without one. A section is read when it is first asked for, and held against
 /// its digest then.
@@ -47,8 +48,8 @@ impl<'a, 'c> Rows<'a, 'c> {
         }
     }
 
-    /// The rows of `section`.
-    fn section(&mut self, section: Section) -> Result<&mut Records, Unreadable> {
+    /// The rows of `section`. Whoever changes them changes only what is here.
+    pub(crate) fn section(&mut self, section: Section) -> Result<&mut Records, Unreadable> {
         match self.sections.entry(section) {
             Entry::Occupied(records) => Ok(records.into_mut()),
             Entry::Vacant(place) => {
@@ -74,6 +75,15 @@ impl<'a, 'c> Rows<'a, 'c> {
         let records = self.section(record.section)?;
         Ok(records.get(record.name).and_then(|rows| rows.get(key)))
     }
+
+    /// Every section, with what somebody has changed here.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
+    pub(crate) fn all(mut self) -> Result<BTreeMap<Section, Records>, Unreadable> {
+        for section in Section::ALL {
+            self.section(section)?;
+        }
+        Ok(self.sections)
+    }
 }
 
 fn read(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<Records, Unreadable> {
@@ -98,3 +108,23 @@ fn records(document: Value) -> Option<Records> {
     };
     object(document)?.into_iter().map(rows).collect()
 }
+
+/// What `section` says when it has these rows, to be published.
+#[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
+pub(crate) fn document(
+    declared: &[Record],
+    section: Section,
+    records: Records,
+) -> Result<SectionDocument, DocumentRefused> {
+    // A record without a row is left out.
+    let records = records.into_iter().filter(|(_, rows)| !rows.is_empty());
+    let records = records.map(|(name, rows)| {
+        let rows = rows.into_iter();
+        let rows = rows.map(|(key, fields)| (key, Value::Object(fields)));
+        (name, Value::Object(rows.collect()))
+    });
+    SectionDocument::of(declared, section, &Value::Object(records.collect()))
+}
+
+#[cfg(test)]
+mod tests;

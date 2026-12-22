@@ -174,7 +174,7 @@ Storage is unchanged: private keys under the data key in `/var/lib/kelva/keys/`,
 
 The certificates page, `kelva certs`, an API read operation and the posture view read it. The running node serves it, with the algorithms its build can use, as a CycloneDX cryptographic bill of materials beside the release's software bill of materials.
 
-TPM-held keys and the post-quantum algorithms of TPM library version 185 wait for reference hardware that offers them (AIO-21). The data key's TPM seal is not exposed to a quantum attacker who lacks the chip.
+TPM-held keys and the post-quantum algorithms of TPM library version 185 wait for hardware that offers them; the edge reference boards have no TPM (AIO-21). The data key's TPM seal is not exposed to a quantum attacker who lacks the chip.
 
 ## The kelva tool
 

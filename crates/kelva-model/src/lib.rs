@@ -3,10 +3,12 @@
 //! So far there is the stream that all site configuration is published into, and the draft of its next revision:
 //!
 //! 1. [`section`]: the seven parts of the site configuration.
-//! 2. [`record`]: what a section is made of, and whether a field is configured or operated.
+//! 2. [`record`] and [`value`]: what a section is made of, what stands in each field, and whether it is configured or
+//!    operated.
 //! 3. [`canonical`] and [`document`]: the one text of what a section says, and its digest.
 //! 4. [`revision`]: the numbered revisions, which nothing changes once they are published.
 //! 5. [`draft`]: the changes that somebody collects for the next one.
+//! 6. [`check`]: what is wrong with a site configuration as a whole.
 //!
 //! The tables `model_revision` and `model_section_document` are of the record kind content revision, and `model_draft`
 //! with its `model_draft_change` is a ledger record.
@@ -16,6 +18,7 @@
 //! surface before 1.0.
 
 pub mod canonical;
+pub mod check;
 pub mod document;
 pub mod draft;
 pub mod record;

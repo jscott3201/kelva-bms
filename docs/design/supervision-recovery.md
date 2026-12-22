@@ -89,8 +89,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   comes round, at least every 2 s, so a scan thread needs no figure of its own whatever its periods are; a writer
   thread marks after each commit. The driver's wait before it opens a link again is such a wait. So is the wait for a
   device's answer, but only for as long as that call's own time limit: a call that outlives its limit marks no more.
-  One try at the store, up to its 5 s busy timeout, is one unit of work. A child that is stopping is judged by its
-  stop limit. The node store has a specification and states and no heartbeat, because it runs nothing of its own: a
+  One try at the store, with its wait of up to 5 s for the turn and the lock together, is one unit of work. A child that is stopping is judged by its
+  stop limit. The node store has a specification and states and no heartbeat. All that it runs of its own is
+  its checkpoint thread, and one that hangs holds up nobody (data patterns note, AIO-1041). A
   writer that hangs on it is the one that goes silent (AIO-744). The supervisor looks once a second on the boot clock. A child
   whose task is alive but whose heartbeat is silent is stalled: this catches a deadlock, a blocking call on a worker and
   a loop that never yields. The supervisor subtracts its own lateness from each silence: when its tick runs late (a
@@ -109,23 +110,23 @@ services; the core keeps that rule. A child is declared once, when the node is w
   its ping decision. Every change checks its generation inside its transaction and is refused with a typed error when
   it is stale.
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
-  transaction would stall the claim ledger. Today `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
+  transaction, which is its turn in the store's queue, would stall the claim ledger. Today `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
   stops only a running statement. So a service writes without running its own code inside the transaction: it builds
   a change (the rows and statements, bound and checked) before it asks, and its writer thread runs only that SQL.
   The type the service crates get admits no closure, so the rule is held by the API's shape, not by review. The
   closure form stays for the core crates, whose stall is a core stall in any case. The store layer times each write
-  transaction; a service transaction that holds the lock for more than 2 s is interrupted, rolls back with a typed
+  transaction; a service transaction that holds its turn for more than 2 s is interrupted, rolls back with a typed
   error, and counts as a fault of that service. The data patterns note's 50 ms per transaction stays the target; 2 s
   is a guard.
-- **A core write that finds the lock taken.** A write that would raise authority (a new claim, a higher level)
-  waits at most its own short limit and then fails with a typed busy error: the write is
-  not sent, and the caller sees why. A release never waits on the store: it goes to the device from memory and is
-  recorded when the lock frees, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
+- **A core write that has to wait.** Writers take turns in one queue inside the process, and the claim ledger's lane goes first ([data-and-service-patterns.md](data-and-service-patterns.md), "One writer per crate, short transactions"), so it waits for the change under way and not for a whole bulk job. A write that would raise authority (a new claim, a higher level)
+  waits at most its own short limit, 800 ms for its turn and the lock together, and then fails with a typed busy error: the write is
+  not sent, and the caller sees why. The ledger starts no pause for it, because the disk did not fail. A release never waits on the store: it goes to the device from memory and is
+  recorded when its turn comes, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
   database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. Only a
   core write that cannot finish inside the
-  store's busy timeout while no service holds the lock counts as a core stall. The residual path, stated plainly: a
-  service statement that SQLite cannot interrupt in time still delays core writes for up to the busy timeout; the
+  store's longest wait, 5 s, while no service holds the turn counts as a core stall. The residual path, stated plainly: a
+  service statement that SQLite cannot interrupt in time still delays core writes for up to their limit; the
   guard then faults that service, and a second trip of the guard parks it (the log writer: restarted, then wedged
   after its third abandoned thread).
 - **Panics.** Release builds unwind, and a gate check refuses `panic = "abort"` in any profile: with abort, every
@@ -139,6 +140,20 @@ services; the core keeps that rule. A child is declared once, when the node is w
   of the whole node are in the log only, because the node's own start and stop entries say the same. An entry that the
   store cannot take is said in the log and not tried again, and nothing waits for it; the next one that is stored says
   how many before it were not (AIO-744).
+- **A part that keeps changing** has at most one entry a minute, so that a part which falls silent and recovers for
+  days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
+  over, one entry is written with the state that holds then and how many were held back; where that state is the one
+  the newest entry has, it is written all the same, for the count. Three changes are never held back and take the
+  count with them: ended unasked, parked, and stopped by a person. What is held back when the node stops is in the
+  log only, so that the stop does not wait for the store (design lead, 2026-12-22).
+- **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
+  order that hangs shows after one call's time limit and the stall limit. This comes with the exit for a stalled core
+  part (AIO-758).
+- **The supervisor itself** is a core part without a watcher. Until the exit for a core fault is built (AIO-758), the
+  node stops in order when its thread ends, as for any core part that ends, and the stop entry has the cause
+  `part_ended` and the part `supervisor`. From then on its end is a core fault like any other: the process ends and
+  keeps its claims, and the stop entry, once a core fault writes one (AIO-541), has the cause of a core fault with the
+  same part. The code `supervisor` is in the stop entry only.
 
 ## Bulkheads
 
@@ -153,7 +168,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 The runtimes meet only through bounded channels and the one-way handles that already exist. A service never awaits a
 core future: it sends and waits on its own side with a deadline. Every release, by a person,
 an agent or a service, and the stop switches have a reserved lane: lowering authority is never held back by a budget,
-so their own admission queue on the service runtime admits all of them, and the console socket, on the core runtime,
+so their own admission queue on the service runtime admits all of them, within the count and the turns of [`api-agent-interface.md`](api-agent-interface.md) (“How the node serves a request”), and the console socket, on the core runtime,
 offers the same actions to people. The lane runs on the service runtime; when that runtime is wedged, the console
 socket is the only route.
 
@@ -254,7 +269,7 @@ window after a return counts, as the updater note says.
 
 **Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
 in 30 minutes, counted since the last `cleared` line, it starts restricted. The 30 minutes run on the boot clock
-within one boot; across a reboot no clock can be trusted on a board without a real-time clock, so only the runs' own
+within one boot; across a reboot no clock can be trusted on a board whose clock has no battery, so only the runs' own
 lengths count there, which can make the window look shorter but never longer. One crash never leads to a restricted
 start.
 
@@ -314,8 +329,10 @@ Tokio's stable runtime metrics, scan load, queue depths and drop counts, writer 
 reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`, the outbox
 holds notifications in its bounded queue, slow stream readers are cut off as the API note already says, and the
 reserved lane still passes.
-`MemoryHigh` throttles and raises a node alarm, and the node drops what it can rebuild (graph query cache, history read
-cache). `MemoryMax` with `OOMPolicy=kill` ends the whole unit, which then restarts like any core fault. The scan
+`MemoryHigh` throttles where the limit is in force ([`node-lifecycle-security.md`](node-lifecycle-security.md), “The
+service unit”). The node compares its own resident memory with that figure itself, so without the kernel's limit it
+still raises a node alarm and drops what it can rebuild (graph query cache, history read
+cache). `MemoryMax` with `OOMPolicy=kill`, where it is in force, ends the whole unit, which then restarts like any core fault. The scan
 threads keep their own shedding order (AIO-7).
 
 ## Managing and watching the parts
@@ -397,7 +414,7 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person) | Yes | Live |
 | Stall limit of a service | 30 s | 5 to 600 s | Yes | Live |
 | Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
-| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's 5 s busy timeout | Yes | Live |
+| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's longest wait of 5 s | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
 | What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |
 | systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it | No | Unit |

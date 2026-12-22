@@ -64,12 +64,12 @@ Left out of the first release: video, HEIC and SVG images, office documents, sea
 
 ## Sending a file
 
-The API's door takes a change only as JSON of at most 64 KiB. The upload routes are the one exception, and it is a narrow one:
+The API's door takes a change only as JSON of at most 64 KiB. The upload routes are the one exception, and it is a narrow one. A file that is neither an attachment nor a utility file, such as an import, a restore bundle or a release file, has its own rule and its own directory outside this store ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”):
 
 - **One request, one file, as a raw body.** What it is for (subject, kind, title, document date, time taken) is in the query, bounded and checked like any input. The request log keeps the route and never the query ([logging.md](logging.md)).
 - **The content type is `application/octet-stream`, and nothing else is accepted.** A browser lets no other site send that type without asking the node first, and the node grants that to nobody. A form or multipart body is always refused. The door's checks of Host, Origin and Sec-Fetch-Site stay as they are.
 - **Content-Length is required** and a chunked body is refused, because space is reserved from the stated length. A longer body than stated is cut off.
-- **A limit for these routes only:** 8 MB for an image, 50 MB for a PDF, 64 MB for a controller file, and 32 MB for a utility file. An image sent as a document is held to the image limit: once the first bytes show an image, a stated length over 8 MB is refused and the rest is not read. Every other route keeps 64 KiB.
+- **A limit for each kind of file:** 8 MB for an image, 50 MB for a PDF, 64 MB for a controller file, and 32 MB for a utility file. An image sent as a document is held to the image limit: once the first bytes show an image, a stated length over 8 MB is refused and the rest is not read. Every other route keeps 64 KiB.
 - **Everything that can be refused early is.** The session, the right, the subject, the length and the space are checked before the first byte of the body is read.
 - **Time.** An upload ends after 10 minutes, and earlier when fewer than 256 KB arrive in any 30 seconds. So a sender who drips bytes holds nothing for long.
 - **Number.** Two uploads at once for one person and eight for the node, and at most 60 items a minute for one person, the bound unsent input already has. Past that the answer is a typed “busy” with a time to try again.

@@ -40,8 +40,9 @@ lead moves the rules in when the release opens.
   Every change checks its writer's generation, so an abandoned writer cannot commit.
 - Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic
   halfway, and never hold a lock across an await.
-- A core write that would raise authority fails with a typed busy error when the lock is taken;
-  a release goes ahead from memory.
+- A core write that would raise authority waits its turn in the store's queue, at most its own limit
+  (800 ms for its turn and the lock together), and then fails with a typed busy error; a release goes
+  ahead from memory.
 
 ## The registers
 
@@ -56,7 +57,10 @@ lead moves the rules in when the release opens.
   `kelva-base` and physical units named by unit-register key.
 - Rights: every right is declared once in the rights register, with whether an agent may ever
   hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
-  role never holds a by-name right, and editing a role you hold is refused.
+  role never holds a by-name right, and editing a role you hold is refused. The built-in roles come with the
+  build and are never rows: a grant names one by its code, and a site-defined role by its id (`rl_`).
+  A code is never used again. A start whose role table is not the newest one stored keeps it in
+  `base_role_table`, with a journal entry, and an update's check compares with that.
 
 ## Logs
 
