@@ -45,6 +45,10 @@ fn a_refusal_says_what_is_wrong_and_what_there_may_be() {
             "the draft is not as the node has stored it: title is altered".to_owned(),
         ),
         (
+            DraftRefused::Altered("the number of the changes"),
+            "the draft is not as the node has stored it: the number of the changes is altered".to_owned(),
+        ),
+        (
             DraftRefused::NoSuchDraft(draft),
             format!("there is no draft {draft}"),
         ),
@@ -70,6 +74,10 @@ fn a_refusal_says_what_is_wrong_and_what_there_may_be() {
         (
             DraftRefused::NotTheHead(3),
             "the site revision 3 is not the head".to_owned(),
+        ),
+        (
+            DraftRefused::IsAnotherDraft(3),
+            "the site revision 3 is another draft already".to_owned(),
         ),
         (
             DraftRefused::Title,
@@ -163,12 +171,9 @@ fn neither_a_refusal_nor_a_debug_form_shows_what_somebody_wrote() {
     let hidden = |shown: String| {
         assert!(!shown.contains("Ada"), "{shown}");
         assert!(!shown.contains("fans"), "{shown}");
-        assert!(!shown.contains("Meyer"), "{shown}");
     };
-    let head = site.writer.read(revision::head_record).unwrap().unwrap();
-    assert_eq!(head.publisher, "J. Meyer");
     hidden(format!("{by:?} {:?}", site.read(id(1)).unwrap()));
-    hidden(format!("{:?} {head:?}", site.changes(id(1))));
+    hidden(format!("{:?}", site.changes(id(1))));
 
     let (long, line) = (named(&PERSON.repeat(10_000)), format!("{PERSON}\n"));
     let null = fields(json!({ "name": PERSON, "unit": null }));
@@ -195,4 +200,10 @@ fn neither_a_refusal_nor_a_debug_form_shows_what_somebody_wrote() {
     for refusal in refusals {
         hidden(format!("{refusal} {refusal:?}"));
     }
+
+    site.discard(stored);
+    let discarded = site.read(id(1)).unwrap();
+    let who = discarded.discarded.as_ref().map(|(who, _)| &who.name);
+    assert_eq!(who, Some(&Some(PERSON.to_owned())));
+    hidden(format!("{discarded:?}"));
 }

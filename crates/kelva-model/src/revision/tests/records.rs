@@ -44,6 +44,36 @@ fn a_record_says_of_a_revision_what_the_whole_one_does() {
     assert_eq!(head, Ok(Some(all[0].clone())));
 }
 
+/// It goes into the log. Who published it, what they wrote and what the sections say do not.
+#[test]
+fn a_debug_form_shows_what_names_a_revision_and_nothing_that_somebody_wrote() {
+    let (_folder, mut writer) = site();
+    let head = head_of(&mut writer).unwrap().unwrap();
+    let record = writer.read(head_record).unwrap().unwrap();
+    let checked_by = build();
+    let publication = Publication {
+        base: Some(3),
+        at: Clock::system().now(),
+        publisher: "J. Meyer",
+        summary: "Supply fan renamed",
+        checked_by: &checked_by,
+        sections: &[point("Supply fan")],
+    };
+    assert_eq!(head.publisher, publication.publisher);
+    assert_eq!(record.summary, publication.summary);
+    let named = [
+        (format!("{head:?}"), "revision: 3"),
+        (format!("{record:?}"), "revision: 3"),
+        (format!("{publication:?}"), "base: Some(3)"),
+    ];
+    for (shown, name) in named {
+        assert!(shown.contains(name), "{shown}");
+        assert!(shown.contains("0.2.0"), "{shown}");
+        assert!(!shown.contains("Meyer"), "{shown}");
+        assert!(!shown.contains("fan"), "{shown}");
+    }
+}
+
 #[test]
 fn a_site_without_a_revision_has_no_record_and_an_empty_page() {
     let folder = Folder::new();

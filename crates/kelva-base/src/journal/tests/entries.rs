@@ -257,8 +257,17 @@ fn a_stored_actor_that_the_node_cannot_have_written_is_refused() {
         assert!(ada.contains(from), "{from}");
         ada.replace(from, to)
     };
+    // Only an agent is somebody's, and that is a person.
+    let of = |kind, id: &str, sponsor: &str| {
+        let who = format!(r#""id":"{id}","kind":"{kind}","known":"signed_in","name":"Ada""#);
+        format!(r#"{{{who},"sponsor":"{sponsor}"}}"#)
+    };
+    let (sponsor, agent_id) = (person.to_string(), agent.to_string());
+    assert!(ActorWords::from_stored(&of("agent", &agent_id, &sponsor)).is_ok());
     let person = format!(r#""id":"{person}","#);
     let altered = [
+        of("person", &sponsor, &sponsor),
+        of("agent", &agent_id, &agent_id),
         // Nobody is so.
         with(r#""kind":"person""#, r#""kind":"ghost""#),
         with(r#""kind":"person","#, ""),

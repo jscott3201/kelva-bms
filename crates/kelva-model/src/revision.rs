@@ -89,8 +89,8 @@ pub struct Build {
     pub pins: BTreeMap<String, String>,
 }
 
-/// What is to become the next revision.
-#[derive(Clone, Copy, Debug)]
+/// What is to become the next revision. Its debug form shows no more than that of a [`RevisionRecord`].
+#[derive(Clone, Copy)]
 pub struct Publication<'a> {
     /// The number of the head that this was made and checked against. `None` when there was no revision.
     pub base: Option<u64>,
@@ -108,6 +108,19 @@ pub struct Publication<'a> {
     /// The sections that it touches, each once. Every other one stays as it is in the base, and has nothing in it
     /// when there is no base.
     pub sections: &'a [SectionDocument],
+}
+
+/// Without the publisher, what they wrote and what the sections say, because this goes into the log.
+impl fmt::Debug for Publication<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sections = self.sections.iter().map(SectionDocument::section);
+        f.debug_struct("Publication")
+            .field("base", &self.base)
+            .field("at", &self.at)
+            .field("checked_by", &self.checked_by)
+            .field("sections", &sections.collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
 }
 
 /// What names a revision and each of its sections.
@@ -142,8 +155,8 @@ impl Digests {
     }
 }
 
-/// What the record of a published revision says, without what the revision says in any section. Its debug form does not
-/// show the publisher.
+/// What the record of a published revision says, without what the revision says in any section. Its debug form shows
+/// neither the publisher nor the summary.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RevisionRecord {
     /// What names the revision and its sections.
@@ -158,20 +171,19 @@ pub struct RevisionRecord {
     pub checked_by: Build,
 }
 
-/// Without the publisher, because this goes into the log.
+/// Without the publisher and what they wrote, because this goes into the log.
 impl fmt::Debug for RevisionRecord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RevisionRecord")
             .field("digests", &self.digests)
             .field("published_at", &self.published_at)
-            .field("summary", &self.summary)
             .field("checked_by", &self.checked_by)
             .finish_non_exhaustive()
     }
 }
 
-/// A published revision, as it was published.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A published revision, as it was published. Its debug form shows no more than that of a [`RevisionRecord`].
+#[derive(Clone, PartialEq, Eq)]
 pub struct Revision {
     /// What names it and its sections.
     pub digests: Digests,
@@ -185,6 +197,17 @@ pub struct Revision {
     pub checked_by: Build,
     /// In the order of [`Section::ALL`].
     documents: [SectionDocument; Section::ALL.len()],
+}
+
+/// Without the publisher, what they wrote and what the sections say, because this goes into the log.
+impl fmt::Debug for Revision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Revision")
+            .field("digests", &self.digests)
+            .field("published_at", &self.published_at)
+            .field("checked_by", &self.checked_by)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Revision {

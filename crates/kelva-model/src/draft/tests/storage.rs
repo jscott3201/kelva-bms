@@ -51,20 +51,7 @@ fn a_draft_is_there_as_it_was_after_the_node_starts_again() {
         site.read(id(1)).unwrap(),
         site.changes(id(1)),
     );
-    let Site {
-        folder,
-        writer: open,
-        clock,
-        stamps,
-    } = site;
-    drop(open);
-    let writer = writer(&folder);
-    let mut site = Site {
-        folder,
-        writer,
-        clock,
-        stamps,
-    };
+    let mut site = site.after_a_restart();
     assert_eq!(site.everything(), before);
     assert_eq!(site.read(id(1)), Ok(found));
     assert_eq!(site.changes(id(1)), changes);

@@ -43,8 +43,8 @@
 //! - The opening: [`DraftRefused::IdTaken`] says that it was stored, because the id was minted for this one draft.
 //! - Every other step: [`DraftRefused::Moved`] or [`DraftRefused::NotOpen`] say only that the draft has moved, and that
 //!   can be somebody else's step. [Read](changes) what came after the last change that the caller knows, and compare who
-//!   made it and when, to the microsecond. For a change that was taken back that is in its mark. A discard is in the
-//!   journal, with who did it and when.
+//!   made it and when, to the microsecond. For a change that was taken back that is in its mark, and for a draft that was
+//!   discarded [in the draft](Draft::discarded).
 //!
 //! # What a change says that a row was
 //!
@@ -77,11 +77,12 @@ pub const MOST_IN_A_CALL: usize = 1_000;
 /// The most bytes in one call: the keys, the reasons, and the rows before and after each change. That is some 800 new
 /// points.
 ///
-/// This and [`MOST_IN_A_CALL`] bound how long a call holds the lock of the node store, which is to be at most 50 ms. It
-/// was measured on a laptop, with the longest keys, reasons and names that there can be, in a draft that grew to 50,000
-/// changes. The slowest shape of a call took 8.5 ms in the median when the drive wrote its cache out. An edge processor
-/// may take five times as long, which is 43 ms. Of a thousand calls the slowest took 26 ms, so there a single one can
-/// pass the 50.
+/// This and [`MOST_IN_A_CALL`] bound how long a call holds the lock of the node store, which is to be at most 50 ms. The
+/// measurement among the tests, `lock_time_of_a_call`, makes 50 calls of each of five shapes. On a laptop the slowest
+/// shape was that of a thousand small rows, in a draft that grew to 50,000 changes: 8.5 ms in the median when the drive
+/// wrote its cache out. The slowest single call took 26 ms, and 42 ms in a run beside other builds. That an edge
+/// processor takes five times as long is an assumption, and nothing was measured on one. With it the median is 43 ms, and
+/// a single call can pass the 50.
 pub const LARGEST_CALL: usize = 256 * 1024;
 
 /// The most changes in one draft, those that were taken back too. The largest section that there can be has about
@@ -186,6 +187,9 @@ pub struct Draft {
     pub opened_at: SystemTime,
     /// What became of it.
     pub state: State,
+    /// Who discarded it and when, as its entry in the journal says. It is there exactly when the state is
+    /// [`Discarded`](State::Discarded). Of a published one the site revision says who and when.
+    pub discarded: Option<(ActorWords, SystemTime)>,
 }
 
 /// Without the title, because this goes into the log.
@@ -196,6 +200,7 @@ impl fmt::Debug for Draft {
             .field("author", &self.author)
             .field("opened_at", &self.opened_at)
             .field("state", &self.state)
+            .field("discarded", &self.discarded)
             .finish_non_exhaustive()
     }
 }
@@ -440,6 +445,8 @@ pub fn take_back(
     by: &By,
 ) -> Result<Prepared, DraftRefused> {
     expect_open(moment, draft)?;
+    // Or a change could be taken back in a draft of which another one is gone.
+    table::size(moment, draft.id)?;
     let change = i64::try_from(ordinal).ok();
     let last = change.map(|change| table::last_of_its_row(moment, draft.id, change));
     match (change, last.transpose()?.flatten()) {
@@ -460,7 +467,8 @@ pub fn take_back(
     }
 }
 
-/// Gives a draft up. It takes no change any more, and everything in it stays readable.
+/// Gives a draft up. It takes no change any more, and everything in it stays readable. The draft itself then says who did
+/// it and when, like the entry in the journal.
 ///
 /// # Errors
 ///
@@ -556,16 +564,19 @@ impl Prepared {
                 }
             }
             Step::Add { on, rows } => {
-                let raised = raise(change, *id, *on, State::Open)?;
+                let raised = raise(change, *id, *on, State::Open, None)?;
                 table::add(change, *id, rows, who, self.at_utc_us)?;
                 raised
             }
             Step::TakeBack { on, ordinal } => {
-                let raised = raise(change, *id, *on, State::Open)?;
+                let raised = raise(change, *id, *on, State::Open, None)?;
                 table::take_back(change, *id, *ordinal, who, self.at_utc_us)?;
                 raised
             }
-            Step::Discard { on } => raise(change, *id, *on, State::Discarded)?,
+            Step::Discard { on } => {
+                let by = Some((&**who, self.at_utc_us));
+                raise(change, *id, *on, State::Discarded, by)?
+            }
         };
         if let Some(entry) = &self.entry {
             append(change, entry)?;
@@ -574,16 +585,19 @@ impl Prepared {
     }
 }
 
-/// Says of `draft` that it is the revision with these digests, inside the change that has just
-/// [published](crate::revision::publish) it. Nothing else makes a draft a published one.
+/// Says of `draft` that it is the revision with these digests. Nothing else makes a draft a published one.
+///
+/// It belongs in the change in which its caller [publishes](crate::revision::publish) the revision that was made from
+/// this draft, and nowhere else. It sees only that the revision is the head, and not what that was made from: called on
+/// its own, it would take a head that somebody has published for something else.
 ///
 /// It writes no entry into the journal, because the one of the publication names the draft.
 ///
 /// # Errors
 ///
 /// [`DraftRefused`], also when somebody has changed the draft since the sections of the revision were made.
-/// [`DraftRefused::NotTheHead`] when the revision is not the head, and [`DraftRefused::Store`] when another draft is this
-/// revision already. The change is to be given up then, and the revision with it.
+/// [`DraftRefused::NotTheHead`] when the revision is not the head, and [`DraftRefused::IsAnotherDraft`] when another draft
+/// is this revision already. The change is to be given up then, and the revision with it.
 pub fn published(
     change: &Transaction<'_>,
     draft: DraftRef,
@@ -593,19 +607,24 @@ pub fn published(
     if head.is_none_or(|head| head.digests != *revision) {
         return Err(DraftRefused::NotTheHead(revision.revision()));
     }
+    if table::is_another_draft(change, draft.id, revision.revision())? {
+        return Err(DraftRefused::IsAnotherDraft(revision.revision()));
+    }
     let state = State::Published(revision.revision());
-    raise(change, draft.id, draft.revision, state).map(drop)
+    raise(change, draft.id, draft.revision, state, None).map(drop)
 }
 
 /// The next revision of an open draft, which has `state` from then on. This is the one place where a draft changes.
+/// `discarded` is who gave it up, as a stored actor, and when.
 fn raise(
     change: &Transaction<'_>,
     id: DraftId,
     revision: u64,
     state: State,
+    discarded: Option<(&str, i64)>,
 ) -> Result<DraftRef, DraftRefused> {
     expect_open(change, DraftRef { id, revision })?;
-    table::raise(change, id, state)?;
+    table::raise(change, id, state, discarded)?;
     let revision = revision + 1;
     Ok(DraftRef { id, revision })
 }

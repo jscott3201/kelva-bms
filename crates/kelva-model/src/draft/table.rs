@@ -20,7 +20,7 @@ use crate::revision::time_from_micros;
 use crate::rows::{Fields, RowId};
 use crate::value::{LONGEST_TEXT, is_line};
 
-/// The drafts. Only `state`, `revision` and `site_revision` of a row are ever written over.
+/// The drafts. The id, the title, the author and the time of the opening are never written over.
 const DRAFTS: Shape = Shape {
     name: "model_draft",
     table: "\
@@ -32,7 +32,11 @@ CREATE TABLE model_draft (
     state TEXT NOT NULL CHECK (state IN ('open', 'published', 'discarded')),
     revision INTEGER NOT NULL CHECK (revision > 0),
     site_revision INTEGER CHECK (site_revision > 0),
-    CHECK ((site_revision IS NULL) = (state <> 'published'))
+    discarded_utc_us INTEGER,
+    discarded_by TEXT,
+    CHECK ((site_revision IS NULL) = (state <> 'published')),
+    CHECK ((discarded_utc_us IS NULL) = (state <> 'discarded')),
+    CHECK ((discarded_by IS NULL) = (state <> 'discarded'))
 ) STRICT",
     indexes: &[
         (
@@ -101,7 +105,8 @@ VALUES (?, ?, ?, ?, 'open', 1)";
 /// A text that is longer than the node writes it is not even read: SQLite knows the length without that.
 pub(super) fn find(moment: &Transaction<'_>, id: DraftId) -> Result<Option<Draft>, DraftRefused> {
     let fits = "\
-SELECT max(octet_length(title), octet_length(state)) <= ?2 AND octet_length(author) <= ?3
+SELECT max(octet_length(title), octet_length(state)) <= ?2
+    AND max(octet_length(author), ifnull(octet_length(discarded_by), 0)) <= ?3
 FROM model_draft WHERE id = ?1";
     let why = |error| DRAFTS.why(moment, error);
     let bounds = (
@@ -127,11 +132,12 @@ fn draft(row: &Row<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
     }
     let site_revision: Option<i64> = column(row, "site_revision")?;
     let site_revision = site_revision.map(|it| number(it, "site_revision"));
+    let discarded = done(row, "discarded_by", "discarded_utc_us")?;
     let state: String = column(row, "state")?;
-    let state = match (&*state, site_revision.transpose()?) {
-        ("open", None) => State::Open,
-        ("published", Some(revision)) => State::Published(revision),
-        ("discarded", None) => State::Discarded,
+    let state = match (&*state, site_revision.transpose()?, &discarded) {
+        ("open", None, None) => State::Open,
+        ("published", Some(revision), None) => State::Published(revision),
+        ("discarded", None, Some(_)) => State::Discarded,
         _ => return Err(DraftRefused::Altered("state")),
     };
     let revision = number(column(row, "revision")?, "revision")?;
@@ -141,27 +147,49 @@ fn draft(row: &Row<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
         author: actor(row, "author")?.ok_or(DraftRefused::Altered("author"))?,
         opened_at: time(row, "opened_utc_us")?.ok_or(DraftRefused::Altered("opened_utc_us"))?,
         state,
+        discarded,
     })
 }
 
-/// Gives the draft its next revision, and this state.
-pub(super) fn raise(change: &Transaction<'_>, id: DraftId, state: State) -> Result<(), StoreError> {
+/// Whether another draft than this one is the site revision with this number.
+pub(super) fn is_another_draft(
+    moment: &Transaction<'_>,
+    id: DraftId,
+    site_revision: u64,
+) -> Result<bool, StoreError> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM model_draft WHERE site_revision = ? AND id <> ?)";
+    // No revision has a number that does not fit.
+    let which = (site_revision as i64, id.to_string());
+    let found = moment.query_row(sql, which, |row| row.get(0));
+    found.map_err(|error| DRAFTS.why(moment, error))
+}
+
+/// Gives the draft its next revision, and this state. `discarded` is who gave it up and when.
+pub(super) fn raise(
+    change: &Transaction<'_>,
+    id: DraftId,
+    state: State,
+    discarded: Option<(&str, i64)>,
+) -> Result<(), StoreError> {
     let update = "\
-UPDATE model_draft SET state = ?2, site_revision = ?3, revision = revision + 1 WHERE id = ?1";
+UPDATE model_draft SET state = ?2, site_revision = ?3, discarded_by = ?4, discarded_utc_us = ?5, revision = revision + 1
+WHERE id = ?1";
     let site_revision = match state {
         // No revision has a number that does not fit.
         State::Published(revision) => Some(revision as i64),
         State::Open | State::Discarded => None,
     };
-    let row = (id.to_string(), state.code(), site_revision);
+    let (who, at_utc_us) = discarded.unzip();
+    let row = (id.to_string(), state.code(), site_revision, who, at_utc_us);
     let done = change.execute(update, row).map(drop);
     done.map_err(|error| DRAFTS.why(change, error))
 }
 
 /// How many changes the draft has, and how many bytes they take of [`LARGEST_DRAFT`].
 ///
-/// Whoever reads a text of a change asks for this first: it is an error when one is longer than the node writes it,
-/// which SQLite knows without reading the text, and also when the numbers of the changes have a gap.
+/// Whoever reads or compares a text of a change asks for this first: it is an error when one is longer than the node
+/// writes it, which SQLite knows without reading the text, when there are more changes or bytes than a draft can have, and
+/// also when the numbers of the changes have a gap.
 pub(super) fn size(moment: &Transaction<'_>, id: DraftId) -> Result<(usize, usize), DraftRefused> {
     let sql = "\
 SELECT count(*), coalesce(min(ordinal), 1), coalesce(max(ordinal), 0), coalesce(sum(octet_length(key)
@@ -191,10 +219,15 @@ FROM model_draft_change WHERE draft = ?1";
         return Err(DraftRefused::Altered("ordinal"));
     }
     let (count, bytes) = (count as usize, bytes as usize);
-    if is_too_long || count > MOST_IN_A_DRAFT || bytes > LARGEST_DRAFT {
-        return Err(DraftRefused::Altered("the length of a text"));
+    if is_too_long {
+        Err(DraftRefused::Altered("the length of a text"))
+    } else if count > MOST_IN_A_DRAFT {
+        Err(DraftRefused::Altered("the number of the changes"))
+    } else if bytes > LARGEST_DRAFT {
+        Err(DraftRefused::Altered("the size of all changes together"))
+    } else {
+        Ok((count, bytes))
     }
-    Ok((count, bytes))
 }
 
 /// What the draft has made of each of these rows, for those of which a change counts. A row is named by its record and
@@ -363,14 +396,6 @@ fn change(declared: &[Record], row: &Row<'_>) -> Result<DraftChange, DraftRefuse
         let text: Option<String> = column(row, name)?;
         fields(text.as_deref(), name)
     });
-    let taken_back = match (
-        actor(row, "taken_back_by")?,
-        time(row, "taken_back_utc_us")?,
-    ) {
-        (Some(by), Some(at)) => Some((by, at)),
-        (None, None) => None,
-        _ => return Err(DraftRefused::Altered("taken_back_by")),
-    };
     Ok(DraftChange {
         ordinal: number(column(row, "ordinal")?, "ordinal")?,
         row: id,
@@ -381,7 +406,7 @@ fn change(declared: &[Record], row: &Row<'_>) -> Result<DraftChange, DraftRefuse
         read_in: read_in(row)?,
         before: before?,
         after: after?,
-        taken_back,
+        taken_back: done(row, "taken_back_by", "taken_back_utc_us")?,
     })
 }
 
@@ -406,6 +431,19 @@ fn actor(row: &Row<'_>, name: &'static str) -> Result<Option<ActorWords>, DraftR
     let text: Option<String> = column(row, name)?;
     let actor = text.map(|text| ActorWords::from_stored(&text));
     actor.transpose().map_err(|_| DraftRefused::Altered(name))
+}
+
+/// Who did something and when, from two columns that both have something or both have nothing.
+fn done(
+    row: &Row<'_>,
+    by: &'static str,
+    at: &'static str,
+) -> Result<Option<(ActorWords, SystemTime)>, DraftRefused> {
+    match (actor(row, by)?, time(row, at)?) {
+        (Some(who), Some(when)) => Ok(Some((who, when))),
+        (None, None) => Ok(None),
+        _ => Err(DraftRefused::Altered(by)),
+    }
 }
 
 fn time(row: &Row<'_>, name: &'static str) -> Result<Option<SystemTime>, DraftRefused> {

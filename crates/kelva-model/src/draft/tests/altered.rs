@@ -32,11 +32,49 @@ const LENGTH: &str = "the length of a text";
 #[test]
 fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
     let author = |from, to| format!("author = '{}'", person(from, to));
+    let by = |from, to| format!("discarded_by = '{}'", person(from, to));
+    let ended = "state = 'discarded', discarded_utc_us = 1";
+    let by_both = format!("discarded_utc_us = 1, {}", by(PERSON, PERSON));
     let long = |column, bytes| format!("{column} = '{}'", "A".repeat(bytes));
     for (sets, what) in [
         ("state = 'half open'".to_owned(), "state"),
         ("state = 'published'".to_owned(), "state"),
         ("site_revision = 1".to_owned(), "state"),
+        // Who gave it up and when are there together, and only then.
+        ("state = 'discarded'".to_owned(), "state"),
+        (by_both.clone(), "state"),
+        (
+            format!("state = 'published', site_revision = 1, {by_both}"),
+            "state",
+        ),
+        (
+            "state = 'discarded', discarded_utc_us = 1".to_owned(),
+            "discarded_by",
+        ),
+        (
+            format!("state = 'discarded', {}", by(PERSON, PERSON)),
+            "discarded_by",
+        ),
+        ("discarded_utc_us = 1".to_owned(), "discarded_by"),
+        (
+            format!("{ended}, {}", by("signed_in", "guessed")),
+            "discarded_by",
+        ),
+        (
+            format!("{ended}, {}", by(PERSON, "Ada\u{202e}Example")),
+            "discarded_by",
+        ),
+        (
+            format!("{ended}, discarded_by = '\"{PERSON}\"'"),
+            "discarded_by",
+        ),
+        (
+            format!(
+                "{ended}, {}",
+                long("discarded_by", ActorWords::LONGEST_STORED + 1)
+            ),
+            LENGTH,
+        ),
         (
             "state = 'published', site_revision = -3".to_owned(),
             "site_revision",
@@ -121,9 +159,13 @@ fn a_change_that_is_altered_is_not_read() {
         (format!("before = '\"{PERSON}\"'"), "before"),
         ("after = CAST(x'ff' AS TEXT)".to_owned(), "after"),
     ] {
-        let (mut site, _) = altered(&format!("UPDATE model_draft_change SET {sets}"));
+        let (mut site, draft) = altered(&format!("UPDATE model_draft_change SET {sets}"));
         let refusal = DraftRefused::Altered(what);
         assert_eq!(site.page(id(1), 0), Err(refusal.clone()), "{sets}");
+        // These are looked at before anything of the draft is.
+        if [LENGTH, "ordinal"].contains(&what) {
+            assert_eq!(unprepared(site.taking_back(draft, 1)), refusal, "{sets}");
+        }
         assert!(!format!("{refusal} {refusal:?}").contains("Ada"));
         // The draft itself is as it was.
         assert!(site.read(id(1)).is_ok());
@@ -171,12 +213,88 @@ fn a_draft_of_which_a_change_is_gone_is_altered() {
         let refusal = DraftRefused::Altered("ordinal");
         for after in 0..4 {
             assert_eq!(site.page(id(1), after), Err(refusal.clone()));
+            assert_eq!(unprepared(site.taking_back(draft, after)), refusal);
         }
         let add = site.prepared(draft, &[point("pt_4", Some(&new))]);
         assert_eq!(unprepared(add), refusal);
         // It can still be given up.
         site.discard(draft);
     }
+}
+
+/// Each change alone has no more than one may have, and all of them together have more than a draft takes.
+#[test]
+fn a_draft_with_more_than_a_draft_can_have_is_altered() {
+    // The bytes of each of 300 changes, and what is left over for the second one.
+    let (each, rest) = (LARGEST_DRAFT / 300, LARGEST_DRAFT % 300);
+    let bytes = [100, 5_000, each - 9 - 5_100];
+    let more = "UPDATE model_draft_change SET before = CAST(zeroblob(octet_length(before)";
+    for (count, bytes, up_to_the_bound, one_more, what) in [
+        (
+            MOST_IN_A_DRAFT,
+            [1, 0, 2],
+            String::new(),
+            "INSERT INTO model_draft_change (draft, ordinal, at_utc_us, actor, source, record, key, after) \
+             SELECT draft, max(ordinal) + 1, 0, actor, source, record, key, after FROM model_draft_change"
+                .to_owned(),
+            "the number of the changes",
+        ),
+        (
+            300,
+            bytes,
+            format!("{more} + {rest}) AS TEXT) WHERE ordinal = 2"),
+            format!("{more} + 1) AS TEXT) WHERE ordinal = 2"),
+            "the size of all changes together",
+        ),
+    ] {
+        let mut site = Site::new();
+        let draft = site.open(1);
+        super::bounds::fill(&site, draft, count, bytes);
+        by_hand(&site.folder, &up_to_the_bound);
+        assert!(site.taking_back(draft, 1).is_ok(), "{what}");
+        by_hand(&site.folder, &one_more);
+        let refusal = DraftRefused::Altered(what);
+        assert_eq!(unprepared(site.taking_back(draft, 1)), refusal);
+        assert_eq!(site.page(id(1), 0), Err(refusal.clone()));
+        let add = site.prepared(draft, &[point("pt_1", None)]);
+        assert_eq!(unprepared(add), refusal);
+        // It can still be given up.
+        site.discard(draft);
+    }
+}
+
+/// Whoever writes to the file with this node's tables in it, and does not turn their checks off.
+#[test]
+fn the_store_itself_takes_no_draft_that_contradicts_itself() {
+    let mut site = Site::new();
+    let (one, _) = (site.open(1), site.open(2));
+    let done = site.writer.change(|change| publish_as(change, one));
+    assert!(done.is_ok());
+    let other = Connection::open(site.folder.file()).unwrap();
+    let before = site.everything();
+    for sets in [
+        "state = 'discarded'",
+        "state = 'discarded', discarded_utc_us = 1",
+        "state = 'discarded', discarded_by = 'x'",
+        "discarded_utc_us = 1",
+        "discarded_by = 'x'",
+        "discarded_utc_us = 1, discarded_by = 'x'",
+        "state = 'published'",
+        "site_revision = 3",
+        // The other one is that already.
+        "state = 'published', site_revision = 2",
+    ] {
+        let does = format!("UPDATE model_draft SET {sets} WHERE id = ?");
+        let id: DraftId = id(2);
+        let refused = other.execute(&does, [id.to_string()]).unwrap_err();
+        let code = refused.sqlite_error_code();
+        assert_eq!(
+            code,
+            Some(rusqlite::ErrorCode::ConstraintViolation),
+            "{sets}"
+        );
+    }
+    assert_eq!(site.everything(), before);
 }
 
 /// No digest says that somebody has altered it, and every one that fits into the column is a time.

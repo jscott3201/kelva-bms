@@ -62,7 +62,7 @@ pub enum DraftRefused {
     /// The head, or the site revision that the caller has seen, could not be read. They say what a row was.
     Revision(Unreadable),
     /// The draft is stored as something that the node does not write there: somebody has altered it, or the disk has.
-    /// This is the name of the column, or says what is wrong of all changes.
+    /// This is the name of the column, or says in words what of all changes cannot be so.
     Altered(&'static str),
     /// There is no draft with this id.
     NoSuchDraft(DraftId),
@@ -79,6 +79,8 @@ pub enum DraftRefused {
     },
     /// The site revision with this number is not the head, so no draft has just become it.
     NotTheHead(u64),
+    /// The site revision with this number is another draft already.
+    IsAnotherDraft(u64),
     /// The title is not one line of at most [`LONGEST_TEXT`] bytes with something in it that can be seen.
     Title,
     /// There would be more than this.
@@ -187,6 +189,9 @@ impl fmt::Display for DraftRefused {
             ),
             Self::NotTheHead(revision) => {
                 write!(f, "the site revision {revision} is not the head")
+            }
+            Self::IsAnotherDraft(revision) => {
+                write!(f, "the site revision {revision} is another draft already")
             }
             Self::Title => write!(
                 f,

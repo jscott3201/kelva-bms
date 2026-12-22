@@ -116,6 +116,24 @@ impl Site {
         }
     }
 
+    /// The same site, as a node finds it that starts again.
+    fn after_a_restart(self) -> Self {
+        let Self {
+            folder,
+            writer: open,
+            clock,
+            stamps,
+        } = self;
+        drop(open);
+        let writer = writer(&folder);
+        Self {
+            folder,
+            writer,
+            clock,
+            stamps,
+        }
+    }
+
     /// Stores a step in a change of its own.
     fn store(&mut self, step: &Prepared) -> Result<DraftRef, ChangeError<DraftRefused>> {
         self.writer.change(|change| step.store(change))

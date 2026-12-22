@@ -38,7 +38,63 @@ fn a_new_draft_is_open_and_says_who_opened_it_and_when() {
     assert_eq!(found.author.name.as_deref(), Some(PERSON));
     assert_eq!(found.opened_at, site.clock.clock().now().civil());
     assert_eq!(found.state, State::Open);
+    assert_eq!(found.discarded, None);
     assert_eq!(site.changes(id(1)), []);
+}
+
+/// Whoever it was that gave it up, and also after a restart. The one who opened it is somebody else.
+#[test]
+fn a_draft_that_is_discarded_says_who_did_it_and_when_as_its_entry_does() {
+    let name = || Name::new("Grace \"Example\"").unwrap();
+    let person = Who::Person {
+        id: id(3),
+        name: name(),
+    };
+    let agent = Who::Agent {
+        id: id(4),
+        name: name(),
+        sponsor: Some(id(9)),
+    };
+    for who in [person, agent, Who::AtTheDevice] {
+        let mut site = Site::new();
+        let draft = site.open(1);
+        site.clock.advance(Duration::from_micros(61_000_001));
+        let by = By {
+            actor: Actor {
+                who,
+                session: None,
+                origin: Some(Mark::new("192.0.2.7").unwrap()),
+            },
+            ..site.by()
+        };
+        let step = discard(draft, &by).unwrap();
+        site.store(&step).unwrap();
+        let found = site.read(id(1)).unwrap();
+        let (who, at) = found.discarded.clone().unwrap();
+        assert_eq!(who, by.actor.words());
+        assert_eq!(at, site.clock.clock().now().civil());
+        assert_ne!((&who, at), (&found.author, found.opened_at));
+
+        let sql = "SELECT actor_kind, actor, actor_name, actor_sponsor, actor_session, actor_origin, actor_known, \
+                   at_utc_us FROM base_journal WHERE kind = 'model.draft.discarded'";
+        let reader = Connection::open(site.folder.file()).unwrap();
+        let entry = reader.query_row(sql, [], |row| {
+            let entry = ActorWords {
+                kind: row.get(0)?,
+                id: row.get(1)?,
+                name: row.get(2)?,
+                sponsor: row.get(3)?,
+                session: row.get(4)?,
+                origin: row.get(5)?,
+                known: row.get(6)?,
+            };
+            Ok((entry, revision::time_from_micros(row.get(7)?).unwrap()))
+        });
+        assert_eq!(entry.unwrap(), (who, at));
+
+        let mut site = site.after_a_restart();
+        assert_eq!(site.read(id(1)), Ok(found));
+    }
 }
 
 #[test]
@@ -106,6 +162,8 @@ fn a_draft_that_is_published_names_the_site_revision_and_has_no_entry_of_its_own
     publish_draft(&mut site, draft).unwrap();
     let found = site.read(id(1)).unwrap();
     assert_eq!(found.state, State::Published(1));
+    // The revision says who and when.
+    assert_eq!(found.discarded, None);
     assert_eq!(found.at.revision, 3);
     assert_eq!(site.changes(id(1)).len(), 1);
     // The one of the opening.
@@ -262,7 +320,7 @@ fn a_draft_becomes_only_the_head_and_no_two_drafts_become_the_same() {
     assert!(done.is_ok());
     let before = site.everything();
     let done = site.writer.change(|change| published(change, two, &head));
-    assert!(matches!(refused(done), DraftRefused::Store(_)));
+    assert_eq!(refused(done), DraftRefused::IsAnotherDraft(2));
     assert_eq!(site.everything(), before);
 }
 
