@@ -32,26 +32,59 @@ fn a_change_that_would_be_of_another_class_on_the_new_head_is_planned_again() {
     assert!(site.sections_for(&token).is_ok());
 }
 
-/// The same row, on a node of which an update has given the name of a point another class.
+/// The name and the unit of a point, in these classes.
+const fn fields_of(name: ChangeClass, unit: ChangeClass) -> [Field; 2] {
+    [
+        Field {
+            class: FieldClass::Configured(name),
+            ..POINT.fields[0]
+        },
+        Field {
+            class: FieldClass::Configured(unit),
+            ..POINT.fields[6]
+        },
+    ]
+}
+
+/// A node on which an update has given the name another class.
+const OTHER: &[Record] = &[Record {
+    fields: &fields_of(ChangeClass::Control, ChangeClass::ReadBehaviour),
+    ..POINT
+}];
+
+/// And one on which it has given each of the two that of the other one.
+const SWAPPED: &[Record] = &[Record {
+    fields: &fields_of(ChangeClass::ReadBehaviour, ChangeClass::Label),
+    ..POINT
+}];
+
+/// The same rows on another node. When two classes were swapped there are as many rows of each as before.
 #[test]
-fn a_change_that_counts_as_another_class_than_the_plan_showed_is_planned_again() {
-    const FIELDS: &[Field] = &[Field {
-        class: FieldClass::Configured(ChangeClass::Control),
-        ..POINT.fields[0]
-    }];
-    const UPDATED: Rules = Rules {
-        declared: &[Record {
-            fields: FIELDS,
-            ..POINT
-        }],
-        ..Rules::OF_THE_NODE
-    };
+fn a_row_that_counts_as_another_class_than_the_plan_showed_is_planned_again() {
     let (mut site, draft) = renamed();
+    let two = json!({ "point": { pt(1): { "name": "Fan" }, pt(2): { "name": "Pump" } } });
+    site.head(Some(1), &two);
+    let measured = json!([["point", pt(2), { "name": "Pump", "unit": "K" }]]);
+    let draft = site.change(draft, &measured);
     let token = site.plan(draft).token;
-    let refused = site
-        .writer
-        .read(|moment| to_publish_of(&UPDATED, moment, &token));
-    assert_eq!(refused, Err(PlanRefused::OtherClasses));
+    let counts: Vec<_> = token.classes.iter().collect();
+    let expected = [ChangeClass::Label, ChangeClass::ReadBehaviour].map(|class| (class, 1));
+    assert_eq!(counts, expected);
+    let mut publish = |declared, token: &PlanToken| {
+        let rules = Rules { declared, ..RULES };
+        let what = |moment: &Transaction<'_>| to_publish_of(&rules, moment, token);
+        site.writer.read(what).map(|what| what.draft)
+    };
+    assert_eq!(publish(ALL, &token), Ok(draft));
+    let refused = Err(PlanRefused::OtherClasses);
+    assert_eq!(publish(OTHER, &token), refused);
+    assert_eq!(publish(SWAPPED, &token), refused);
+    // Whoever asks for it says that no row has a class.
+    let token = PlanToken {
+        classes: std::iter::empty::<Classes>().collect(),
+        ..token
+    };
+    assert_eq!(publish(ALL, &token), refused);
 }
 
 /// The backup has the draft from before the last edit. Somebody else has edited that one, and it has the same number.

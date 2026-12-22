@@ -58,7 +58,7 @@ use crate::check::{Finding, Listed, Place, Problem, check, not_checked};
 use crate::document::{DocumentRefused, SectionDocument};
 use crate::draft::{self, DraftRef, DraftRefused};
 use crate::load::{HEAVIEST_HEAD, HEAVIEST_LOAD};
-use crate::record::{ClassCounts, Classes, RECORDS, Record};
+use crate::record::{ClassCounts, Classes, RECORDS, Record, digest_of_classes};
 use crate::revision::{self, Base, Digests, Unreadable};
 use crate::rows::{self, Fields, RowId, Rows};
 use crate::section::Section;
@@ -93,10 +93,12 @@ pub struct PlanToken {
     pub head: Option<HeadRef>,
     /// The digest of all changes of the draft, also of those that were taken back.
     pub changes: Digest,
-    /// How many rows of each class the plan showed. Whoever may publish is decided by these, and nothing is published in
-    /// other ones: a row that has moved is refused, and so is a plan from before an update of the node that has given a
-    /// field another class.
+    /// How many rows of each class the plan showed. Whoever may publish is decided by these.
     pub classes: ClassCounts,
+    /// The digest of the classes that each single row had, in the order of the rows. No row is published in other ones:
+    /// one that has moved is refused, and so is a plan from before an update of the node that has given a field another
+    /// class. The counts alone do not tell when an update has given two fields the class of each other.
+    pub row_classes: Digest,
 }
 
 /// What a draft would do. As text it is a difference that a person can read. Its debug form shows neither the title nor
@@ -292,6 +294,7 @@ fn plan_of(rules: &Rules, moment: &Transaction<'_>, draft: DraftId) -> Result<Pl
         head: base.digests().map(HeadRef::from),
         changes,
         classes: rows.iter().map(|it| it.classes).collect(),
+        row_classes: digest_of_classes(rows.iter().map(|it| it.classes)),
     };
     // What the rows are to be went into the site, which is gone by now. To have them twice at a time would take twice the
     // memory.
@@ -397,7 +400,11 @@ fn to_publish_of(
     if !findings.is_empty() {
         return Err(PlanRefused::NotValid { head, findings });
     }
-    if rows.iter().map(|it| it.classes).collect::<ClassCounts>() != plan.classes {
+    let classes = rows.iter().map(|it| it.classes);
+    // The counts come from whoever asks, so they are compared too: somebody has looked at them to say who may publish.
+    if digest_of_classes(classes.clone()) != plan.row_classes
+        || classes.collect::<ClassCounts>() != plan.classes
+    {
         return Err(PlanRefused::OtherClasses);
     }
     if sections.is_empty() {

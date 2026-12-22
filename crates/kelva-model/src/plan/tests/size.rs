@@ -36,10 +36,15 @@ fn ordinary(name: &str) -> Value {
     })
 }
 
+/// How long the id of a point is.
+const KEY: usize = 29;
+
 /// Rows of a draft that all say the same, each of a key of its own.
 struct Rows<'a> {
     record: &'a str,
     count: usize,
+    /// How many bytes each key has.
+    key: usize,
     before: Option<&'a str>,
     after: Option<&'a str>,
 }
@@ -49,6 +54,7 @@ fn new<'a>(record: &'a str, count: usize, after: &'a str) -> Rows<'a> {
     Rows {
         record,
         count,
+        key: KEY,
         before: None,
         after: Some(after),
     }
@@ -58,15 +64,20 @@ fn new<'a>(record: &'a str, count: usize, after: &'a str) -> Rows<'a> {
 fn fill(site: &Site, draft: DraftRef, first: usize, rows: &Rows<'_>) -> usize {
     let text = |row: Option<&str>| row.map_or_else(|| "NULL".to_owned(), |row| format!("'{row}'"));
     let (before, after, record) = (text(rows.before), text(rows.after), rows.record);
-    let (id, count) = (draft.id, rows.count);
+    let (id, count, digits) = (draft.id, rows.count, rows.key - 3);
     let does = format!(
         "WITH RECURSIVE number (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < {count}) \
          INSERT INTO model_draft_change (draft, ordinal, at_utc_us, actor, source, record, key, before, after) \
          SELECT '{id}', n + {first}, 0, '{{\"kind\":\"at_the_device\"}}', 'node', '{record}', \
-         printf('pt_%026d', n - 1), {before}, {after} FROM number"
+         printf('pt_%0{digits}d', n - 1), {before}, {after} FROM number"
     );
     by_hand(&site.folder, &does);
     first + count
+}
+
+/// What a row of a draft takes beside its fields, with a key as in [`fill`].
+fn beside() -> usize {
+    crate::load::beside_the_fields(&pt(1))
 }
 
 /// A section with so many rows, of the same keys as in [`fill`]. It is written into one text, so that not much is left
@@ -251,7 +262,7 @@ fn memory_of_the_heaviest_head() {
     let head = sections.map(|(it, record)| section(it, record, count / 4, &row));
     let new = new(
         "device",
-        (HEAVIEST_LOAD - HEAVIEST_HEAD) / (each + 600),
+        (HEAVIEST_LOAD - HEAVIEST_HEAD) / (each + beside()),
         &row,
     );
     measure(site_with(&head, &[new]), None);
@@ -262,8 +273,30 @@ fn memory_of_the_heaviest_head() {
 #[ignore = "it measures and checks nothing"]
 fn memory_of_the_heaviest_new_rows() {
     let row = heaviest_row(1000);
-    let count = HEAVIEST_LOAD / (crate::load::weight(&row) + 600);
+    let count = HEAVIEST_LOAD / (crate::load::weight(&row) + beside());
     measure(site_with(&[], &[new("point", count, &row)]), None);
+}
+
+/// New rows of nothing but lists, each of which has just grown once more, as the list around them has.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_lists() {
+    let row = format!("{{\"range\":[{}]}}", ["[0,0,0,0,0]"; 1025].join(","));
+    let count = HEAVIEST_LOAD / (crate::load::weight(&row) + beside());
+    measure(site_with(&[], &[new("point", count, &row)]), None);
+}
+
+/// New rows with the longest keys, and few of the objects that take the most.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_longest_keys() {
+    let (key, row) = (crate::value::LONGEST_TEXT, heaviest_row(5));
+    let each = crate::load::weight(&row) + crate::load::beside_the_fields(&"k".repeat(key));
+    let rows = Rows {
+        key,
+        ..new("point", HEAVIEST_LOAD / each, &row)
+    };
+    measure(site_with(&[], &[rows]), None);
 }
 
 /// The heaviest draft of edited rows, which are in memory three times.
@@ -272,7 +305,7 @@ fn memory_of_the_heaviest_new_rows() {
 fn memory_of_the_heaviest_edited_rows() {
     let row = heaviest_row(1000);
     let after = row.replacen("[{", "[1,{", 1);
-    let count = HEAVIEST_LOAD / 3 / (crate::load::weight(&row) + 600);
+    let count = HEAVIEST_LOAD / 3 / (crate::load::weight(&row) + beside());
     let head = section(Section::Drivers, "point", count, &row);
     let edited = Rows {
         before: Some(&row),
@@ -289,8 +322,9 @@ fn memory_of_the_most_rows() {
         let members = (0..members).map(|at| format!("\"{}\":1", char::from(b'0' + at as u8)));
         format!("{{{}}}", members.collect::<Vec<_>>().join(","))
     };
-    let members = (1..60)
-        .take_while(|it| MOST_IN_A_DRAFT * (crate::load::weight(&of(*it)) + 600) < HEAVIEST_LOAD);
+    let members = (1..60).take_while(|it| {
+        MOST_IN_A_DRAFT * (crate::load::weight(&of(*it)) + beside()) < HEAVIEST_LOAD
+    });
     let row = of(members.last().unwrap());
     measure(site_with(&[], &[new("point", MOST_IN_A_DRAFT, &row)]), None);
 }
@@ -330,7 +364,7 @@ fn short_rows(count: usize) -> [SectionDocument; 2] {
 fn weights_of_short_rows() -> [usize; 2] {
     let head = short_rows(1000).map(|it| it.weight()).into_iter();
     let edits = SHORT.iter().flat_map(|(_, _, rows)| rows);
-    let edits = edits.map(|row| crate::load::weight(row) + crate::load::ROW / 2);
+    let edits = edits.map(|row| crate::load::weight(row) + beside() / 2);
     [head.sum::<usize>() / 1000, edits.sum()]
 }
 
@@ -390,7 +424,7 @@ fn memory_of_the_heaviest_edited_rows_that_are_right() {
         let [row, after] = [false, true].map(|it| role(rights, it));
         let head = weight_of_rows(Section::Access, "role", count, &row);
         let drafted = [&row, &after].map(|row| crate::load::weight(row));
-        let load = head + count * (crate::load::ROW + drafted.iter().sum::<usize>());
+        let load = head + count * (beside() + drafted.iter().sum::<usize>());
         (row, after, head, load)
     };
     let fitting = (1..26).map(of).take_while(|it| it.3 < HEAVIEST_LOAD);

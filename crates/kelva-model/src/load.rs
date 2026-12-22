@@ -1,8 +1,8 @@
 //! How much of the site configuration one plan or publish has in memory, worked out from the stored text.
 //!
 //! The length of a text is no bound for the memory that it takes once it is read, and neither is the number of its
-//! values: an object of one member, `{"a":1}`, takes some 650 bytes, and a number in a list 32. So what is counted here is
-//! what each value takes. That needs no more than one look at each byte of the text, and nothing is built for it.
+//! values: an object of one member, `{"a":1}`, takes some 650 bytes, and a number in a list 32 to 64. So what is counted
+//! here is what each value takes. That needs no more than one look at each byte of the text, and nothing is built for it.
 
 use serde_json::Value;
 
@@ -19,25 +19,27 @@ use crate::draft::{LARGEST_CALL, MOST_IN_A_CALL};
 /// | What is planned and published | MB |
 /// | --- | --- |
 /// | 60,000 changes with 25,000 new points and what they mean, on a site without a revision | 131 |
-/// | 24,000 edited points on a head with 27,000 points and what they mean | 153 |
-/// | The same on a head that has moved | 159 |
+/// | 24,000 edited points on a head with 27,000 points and what they mean | 152 |
+/// | The same on a head that has moved | 158 |
 /// | The heaviest new rows, as many as there can be | 160 |
-/// | The heaviest two heads that a publish compares | 196 |
-/// | The heaviest head with the most edits beside it | 216 |
-/// | The heaviest edited rows, as many as there can be | 238 |
+/// | The heaviest two heads that a publish compares | 193 |
+/// | The heaviest head with the most edits beside it | 220 |
+/// | The heaviest edited rows, as many as there can be | 230 |
 ///
 /// Rows that are not right can be heavier for their length, and nothing is published of them:
 ///
 /// | What is planned, with findings | MB |
 /// | --- | --- |
 /// | The most changes, each with as many small values as fit | 209 |
+/// | New rows of lists that have just grown | 209 |
+/// | New rows with the longest keys | 220 |
 /// | The heaviest head with the heaviest changes beside it | 222 |
-/// | The heaviest new rows on a site without a revision | 224 |
-/// | The heaviest edited rows, which are in memory three times | 224 |
+/// | The heaviest new rows on a site without a revision | 225 |
+/// | The heaviest edited rows, which are in memory three times | 225 |
 ///
-/// This is on macOS, where the process grows by 14 to 19 MB with each further plan and publish, for as long as this was
-/// watched, which was 13 of them. Nothing of an older plan is left then: the allocator keeps large blocks that are free, to
-/// use them again. What a node on Linux does with them is not measured.
+/// This is on macOS. There the process grows by 14 to 19 MB with each further plan and publish: the allocator keeps large
+/// blocks that are free, to use them again, and nothing of an older plan is left. On Linux with glibc all of these take
+/// less, and a process that plans and publishes 30 times does not grow.
 pub const HEAVIEST_LOAD: usize = 210_000_000;
 
 /// The most bytes that a head takes, counted in the same way. It leaves room for one full call of changes, so a site that
@@ -51,10 +53,20 @@ pub const HEAVIEST_HEAD: usize = HEAVIEST_LOAD - HEAVIEST_CALL;
 /// and `}`, and no value takes more for its length.
 pub const HEAVIEST_CALL: usize = LARGEST_CALL / 5 * (allocated(NODE) + 5) + MOST_IN_A_CALL * ROW;
 
-/// What a row of a draft takes beside its fields: its name, and its places in the lists that a plan makes.
-pub(crate) const ROW: usize = 512;
+/// What a row of a draft takes beside its fields and its key: the name of its record, and its places in the lists that a
+/// plan makes.
+const ROW: usize = 512;
 
-/// The bytes of a value in a list. A list that grows can have as much again for more of them.
+/// How often the key of a row is there at a time: with what was drafted, in the site, and in the plan.
+const KEYS: usize = 3;
+
+/// What a row of a draft with this key takes beside its fields. A call counts the bytes of its keys as well, so
+/// [`HEAVIEST_CALL`] has room for them.
+pub(crate) const fn beside_the_fields(key: &str) -> usize {
+    ROW + KEYS * allocated(key.len())
+}
+
+/// The bytes of a value in a list.
 const SLOT: usize = size_of::<Value>();
 
 /// The most members that one node of an object holds, and how many it still has when it was split.
@@ -124,10 +136,12 @@ const fn place_of(is_object: bool, number: usize) -> usize {
             allocated(NODE) + allocated(NODE + LEADS_ON) / AFTER_A_SPLIT
         }
         (true, _) => 0,
-        // The first one makes room for four.
+        // The first one makes room for four, and one that finds the list full for as many again.
         (false, 1) => allocated(4 * SLOT),
-        (false, 2..=4) => 0,
-        (false, _) => 2 * SLOT,
+        (false, more) if more > 4 && (more - 1).is_power_of_two() => {
+            allocated(2 * (more - 1) * SLOT) - allocated((more - 1) * SLOT)
+        }
+        (false, _) => 0,
     }
 }
 

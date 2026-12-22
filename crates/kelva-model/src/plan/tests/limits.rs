@@ -143,3 +143,58 @@ fn a_plan_that_does_not_fit_beside_both_heads_is_made_again() {
     let token = site.plan_by(rules, draft).unwrap();
     assert!(site.publish_by(rules, token).is_ok());
 }
+
+/// Both rows of each change are in memory, and its key is there with each list that a plan makes.
+#[test]
+fn a_draft_takes_what_was_read_and_what_is_to_be_and_the_key_of_each_row() {
+    let (mut site, _) = full(1);
+    let draft = site.open(1);
+    let name = "n".repeat(crate::value::LONGEST_TEXT);
+    let changes = json!([
+        ["point", pt(1), { "name": "Blower" }],
+        ["role", name, { "rights": [] }],
+    ]);
+    let draft = site.change(draft, &changes);
+    let texts = site.writer.read(|moment| draft::texts(moment, draft.id));
+    let rows = [
+        r#"{"name":"Fan"}"#,
+        r#"{"name":"Blower"}"#,
+        r#"{"rights":[]}"#,
+    ];
+    let rows = rows.map(crate::load::weight).iter().sum::<usize>();
+    let keys = [&pt(1), &name].map(|key| crate::load::beside_the_fields(key));
+    assert_eq!(texts.unwrap().weight(), rows + keys.iter().sum::<usize>());
+}
+
+/// Of the older head every section that the draft touches is read, and not only the first one.
+#[test]
+fn every_section_of_the_older_head_that_a_draft_touches_counts() {
+    let head = |says: &str| {
+        json!({
+            "point": { pt(1): { "name": says } },
+            "point_meaning": { pt(1): { "class": says } },
+        })
+    };
+    let mut site = Site::empty();
+    site.head(None, &head("Fan"));
+    let older = documents(&head("Fan"));
+    let older = older.iter().filter(|it| it.text() != "{}");
+    let older: usize = older.map(SectionDocument::weight).sum();
+    let draft = site.open(1);
+    let changes = json!([
+        ["point", pt(2), { "name": "Pump" }],
+        ["point_meaning", pt(2), { "class": "Pump" }],
+    ]);
+    let draft = site.change(draft, &changes);
+    let token = site.plan(draft).token;
+    site.head(Some(1), &head("Fam"));
+    let texts = site.writer.read(|moment| draft::texts(moment, draft.id));
+    let all = weight(&mut site) + older + texts.unwrap().weight();
+    let with = |heaviest_load| Rules {
+        heaviest_load,
+        ..RULES
+    };
+    assert!(site.publish_by(with(all), token).is_ok());
+    let too_large = PlanRefused::HeadsTooLarge { by: 1 };
+    assert_eq!(site.publish_by(with(all - 1), token), Err(too_large));
+}

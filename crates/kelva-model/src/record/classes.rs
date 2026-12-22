@@ -2,6 +2,9 @@
 
 use std::fmt;
 
+use kelva_base::digest::Digest;
+use sha2::{Digest as _, Sha256};
+
 use super::{Change, ChangeClass, Record};
 use crate::rows::Fields;
 
@@ -86,6 +89,23 @@ impl fmt::Debug for Classes {
             .entries(self.iter().map(ChangeClass::code))
             .finish()
     }
+}
+
+/// The digest of the classes of each of these rows, in their order.
+///
+/// It is the SHA-256 of a JSON list in its [canonical](crate::canonical) form. Each row is in it as the list of its
+/// classes' [codes](ChangeClass::code), in the order of [`ChangeClass::ALL`].
+pub(crate) fn digest(rows: impl Iterator<Item = Classes>) -> Digest {
+    let mut hash = Sha256::new();
+    hash.update("[");
+    for (at, row) in rows.enumerate() {
+        let codes: Vec<_> = row.iter().map(|it| format!("\"{}\"", it.code())).collect();
+        hash.update(if at == 0 { "[" } else { ",[" });
+        hash.update(codes.join(","));
+        hash.update("]");
+    }
+    hash.update("]");
+    Digest::from_bytes(hash.finalize().into())
 }
 
 /// How many rows of a draft have each class. A row with two classes counts in both.

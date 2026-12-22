@@ -77,6 +77,7 @@ use std::fmt;
 
 use kelva_base::id::EntityKind;
 
+pub(crate) use self::classes::digest as digest_of_classes;
 pub use self::classes::{ClassCounts, Classes};
 
 use crate::section::Section;

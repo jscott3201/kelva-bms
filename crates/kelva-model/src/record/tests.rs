@@ -129,4 +129,15 @@ fn the_classes_of_a_row_are_those_of_what_changes_in_it() {
         counts,
         [(ChangeClass::Label, 2), (ChangeClass::ReadBehaviour, 1)]
     );
+    for (rows, text) in [
+        (&[][..], "[]"),
+        (&rows, r#"[["label"],["label","read_behaviour"]]"#),
+        (
+            &[rows[1], Classes::default()],
+            r#"[["label","read_behaviour"],[]]"#,
+        ),
+    ] {
+        let digest = digest_of_classes(rows.iter().copied());
+        assert_eq!(digest, kelva_base::digest::Digest::of(text.as_bytes()));
+    }
 }

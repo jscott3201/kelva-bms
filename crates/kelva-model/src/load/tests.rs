@@ -6,11 +6,18 @@ use serde_json::json;
 use super::*;
 use crate::canonical;
 
-/// What the standard library needs for this value at least: every list just as long as it is, and every node full.
+/// What the standard library needs for this value at least: every list with the room that it has when it has grown one by
+/// one, and every node full.
 fn least(value: &Value) -> usize {
     match value {
         Value::String(text) => text.len(),
-        Value::Array(items) => items.len() * SLOT + items.iter().map(least).sum::<usize>(),
+        Value::Array(items) => {
+            let room = match items.len() {
+                0 => 0,
+                count => count.next_power_of_two().max(4),
+            };
+            room * SLOT + items.iter().map(least).sum::<usize>()
+        }
         Value::Object(fields) => {
             let inside = fields.iter().map(|(key, value)| key.len() + least(value));
             fields.len().div_ceil(IN_A_NODE) * NODE + inside.sum::<usize>()
@@ -92,6 +99,9 @@ fn what_a_few_texts_take() {
         (json!({}), 0),
         (json!({ "a": 1 }), node + 32),
         (json!([1, 2, 3, 4]), allocated(4 * SLOT)),
+        (json!([1, 2, 3, 4, 5]), allocated(8 * SLOT)),
+        (json!(vec![0; 32]), allocated(32 * SLOT)),
+        (json!(vec![0; 33]), allocated(64 * SLOT)),
         (json!({ "a\"b": "c\\" }), node + 32 + 32),
     ] {
         let text = canonical::write(&value).unwrap();
@@ -101,4 +111,11 @@ fn what_a_few_texts_take() {
         weight(&"[".repeat(1 << 20)),
         allocated(1 << 20) + MAX_DEPTH * allocated(4 * SLOT)
     );
+}
+
+/// The longest one is as much as the rest of what a row takes beside its fields.
+#[test]
+fn the_key_of_a_row_counts_as_often_as_it_is_there() {
+    let key = "k".repeat(crate::value::LONGEST_TEXT);
+    assert!(beside_the_fields(&key) >= beside_the_fields("") + 3 * key.len());
 }
