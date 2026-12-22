@@ -260,7 +260,7 @@ Settings use Cedar the way grants do: typed rows become entities and policies bu
 
 ### Acceptance cases
 
-These extend the forty cases of the configuration note and belong to the acceptance set of the permission check (AIO-113). Cases 62 to 69 test [certificates-and-keys.md](certificates-and-keys.md) and case 70 tests [remote-administration.md](remote-administration.md).
+These extend the cases of the configuration note and belong to the acceptance set of the permission check (AIO-113).
 
 | # | Principal | Request | Context | Expected |
 | --- | --- | --- | --- | --- |
