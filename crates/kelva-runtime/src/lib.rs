@@ -8,13 +8,13 @@
 //!    and runs the program. It takes the time from its caller and never waits.
 //! 4. [`continuity`]: whether a frame follows the one before it, which the engine's own tracker says.
 //!    When it does not, the program starts fresh.
-//! 5. [`scan`]: the thread that waits for each frame and runs it.
+//! 5. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
 //! 6. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
 //!
-//! Shadow and active sequences, snapshots, shedding and several scan threads are not here yet.
+//! Shadow and active sequences, snapshots and shedding are not here yet.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and for the answers
 //! the fault detection note, `docs/design/fault-detection.md` (AIO-16). Nothing here is a stable

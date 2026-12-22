@@ -3,7 +3,7 @@
 //! [`Instance::step`] is all there is to it: given a way to read the clock, it runs the frame that is
 //! due, if one is, and gives the record of it. It has no clock of its own, waits for nothing and starts
 //! no thread, so the same steps over the same values give the same records. Whoever calls it does the
-//! waiting: [`ScanThread`](crate::scan::ScanThread) in the node, and a test with a simulated clock.
+//! waiting: a [`ScanPool`](crate::scan::ScanPool) in the node, and a test with a simulated clock.
 //!
 //! # Time
 //!
@@ -64,6 +64,7 @@ use crate::continuity::{Break, Continuity, Judged, Placed};
 use crate::frame::{
     Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Run, RunStart,
 };
+use crate::period::Period;
 
 mod outputs;
 
@@ -133,6 +134,12 @@ impl Instance {
     #[must_use]
     pub fn next_due(&self) -> MonotonicTime {
         self.due(self.last_seen.map_or(0, |seen| seen.saturating_add(1)))
+    }
+
+    /// How long it is from one frame to the next.
+    #[must_use]
+    pub const fn period(&self) -> Period {
+        self.rule.grid.period()
     }
 
     /// Tells of a loss that the clock does not show. The program starts fresh in the next frame that has
