@@ -201,6 +201,15 @@ fn a_row_that_is_altered_is_not_stored_once_more() {
     }
 }
 
+/// It could be the row that somebody changes now, and what the draft has made of that one would be lost.
+#[test]
+fn a_draft_with_a_change_of_a_row_that_nobody_can_name_takes_no_other_change() {
+    let (mut site, draft) = altered("UPDATE model_draft_change SET key = CAST(x'ff' AS TEXT)");
+    let pump = named("Second pump");
+    let refused = unprepared(site.prepared(draft, &[point("pt_2", Some(&pump))]));
+    assert_eq!(refused, DraftRefused::Altered("key"));
+}
+
 /// A change that is gone would be missing from what somebody reviews, and its number would be given once more.
 #[test]
 fn a_draft_of_which_a_change_is_gone_is_altered() {
