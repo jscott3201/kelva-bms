@@ -47,6 +47,7 @@ use std::time::Duration;
 use rusqlite::config::DbConfig;
 use rusqlite::{
     Connection, ErrorCode, MAIN_DB, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    ffi,
 };
 
 use self::files::{FileNumber, Files, number_at, number_of};
@@ -83,17 +84,35 @@ impl Shape {
     /// Why a statement on this table failed with `error`, asked of the connection on which it did.
     ///
     /// Tables are compared when a file is opened. When somebody alters one after that, SQLite only says what a
-    /// statement did not find. This looks at the table again, and is [`StoreError::OtherShape`] then.
+    /// statement did not find, or which rule of the table a row broke. This looks at the table again, and is
+    /// [`StoreError::OtherShape`] then. An error of the disk, of the file or of another connection stays what it
+    /// is, whatever shape the table has: the table is not why.
     #[must_use]
     pub fn why(&self, connection: &Connection, error: rusqlite::Error) -> StoreError {
-        let error = StoreError::from(error);
-        if matches!(error, StoreError::Sqlite(_))
+        if is_of_the_statement(&error)
             && let Err(altered @ StoreError::OtherShape(_)) = has_table(connection, self)
         {
             return altered;
         }
-        error
+        error.into()
     }
+}
+
+/// Whether an error is about a statement or a row, so that the shape of a table can be the cause.
+fn is_of_the_statement(error: &rusqlite::Error) -> bool {
+    let Some(error) = error.sqlite_error() else {
+        // Without a code of SQLite it is about a place in the statement, a column or a value.
+        return true;
+    };
+    // The codes with more detail have the plain one in their last byte.
+    matches!(
+        error.extended_code.get() & 0xFF,
+        ffi::SQLITE_ERROR
+            | ffi::SQLITE_SCHEMA
+            | ffi::SQLITE_CONSTRAINT
+            | ffi::SQLITE_MISMATCH
+            | ffi::SQLITE_RANGE
+    )
 }
 
 /// The stores that this process has open.
