@@ -133,10 +133,7 @@ fn an_error_of_the_disk_before_a_hole_does_not_hold_back_what_is_behind_the_hole
 #[test]
 fn a_bad_page_near_the_end_and_a_bad_index_hold_back_only_what_is_on_the_page() {
     let folder = a_hundred();
-    let root =
-        "SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = 'base_journal_by_kind'";
-    let root: usize = ask(&folder, root)[0].parse().unwrap();
-    damage_page(&folder, root - 1);
+    damage_the_index_by_kind(&folder);
     let (page, on_it) = page_with(&folder, 75);
     let without_the_page = folder.as_after_a_kill();
     damage_page(&without_the_page, page);

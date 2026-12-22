@@ -23,8 +23,8 @@
 //! The hash of an entry is worked out and the chain from one entry to the next is not followed, which is what
 //! [`check_chain`](super::check_chain) does. An entry is looked for by its number. When a row is out of its place in the
 //! table, SQLite may not find those beside it, and they are missing here too. All others are given. With several such
-//! rows on one page of the file, nobody has shown that it is always so. Its own `PRAGMA integrity_check` shows such a
-//! table.
+//! rows, entries behind a hole that is wider than 64 numbers can be passed over, and the error says that none is there.
+//! `PRAGMA integrity_check` of SQLite shows such a table.
 //!
 //! When the disk gives an error for an entry, the entries before it are given, and the next page is
 //! [the error of the store](NoPage::Store). That entry is not passed over: the error can be gone at the next try. An
@@ -182,8 +182,8 @@ impl Reader {
     /// than about a megabyte. There is at least one, unless the journal ends at the cursor.
     ///
     /// All of it is of one moment, and so is an error. For so long the log of the store cannot be emptied, which takes
-    /// milliseconds. When the disk gives an error on the way, the rest can be of later moments, and all of it is still of
-    /// the journal of the cursor.
+    /// milliseconds. When the disk gives an error on the way, or there is no memory left, the rest can be of later
+    /// moments, and all of it is still of the journal of the cursor.
     ///
     /// # Errors
     ///
@@ -191,9 +191,9 @@ impl Reader {
     pub fn page(&self, cursor: Cursor, limit: NonZeroUsize) -> Result<Page, NoPage> {
         self.0.read(|moment| {
             let page = page(moment, cursor, limit.get());
-            // An error of the disk ends the transaction, and SQLite reads on without one and says nothing. Another
-            // journal can have come since, and what is here may be of both, an error too. In one journal no entry ever
-            // changes, so there it is no matter that they are of several moments.
+            // An error of the disk ends the transaction, and so does one of the memory. SQLite reads on without one and
+            // says nothing. Another journal can have come since, and what is here may be of both, an error too. In one
+            // journal no entry ever changes, so there it is no matter that they are of several moments.
             if moment.is_autocommit() {
                 check_id(moment, cursor.journal)?;
             }
@@ -297,7 +297,7 @@ fn start_up_to(entries: &mut Entries<'_>, last: i64) -> Option<u64> {
 }
 
 /// The last number before the next entry, from `damaged` on, itself included. It is a lower one when it is not known where
-/// the next entry is, so none is passed over.
+/// the next entry is.
 fn last_without_an_entry(moment: &Transaction<'_>, damaged: i64, newest: i64) -> u64 {
     let mut last = damaged;
     // SQLite finds a row by its number also where it does not say which one is next.
@@ -313,10 +313,11 @@ fn last_without_an_entry(moment: &Transaction<'_>, damaged: i64, newest: i64) ->
     // again, and from one after the newest entry nobody can go on.
     let next = next.ok().flatten();
     let next = next.filter(|next| *next > last && *next <= newest);
-    // The way back from it has to lead here. Otherwise there is an entry between the two.
+    // The way back from it has to lead to before `last`, which no entry has. Otherwise there is an entry between the two,
+    // or the rows are out of order.
     let is_next = |next: &i64| {
         let before = first_from(moment, ENTRY_BEFORE, *next);
-        before.is_ok_and(|before| before.is_none_or(|before| before <= last))
+        before.is_ok_and(|before| before.is_none_or(|before| before < last))
     };
     next.filter(is_next)
         .map_or(last, |next| next - 1)
@@ -344,10 +345,18 @@ fn newest(moment: &Transaction<'_>) -> Result<i64, StoreError> {
     }
     // The end of the table cannot be read, or it has another number than it had. What is before it can be read, and the
     // index says where to stop.
-    let newest = moment.query_row(NEWEST_BY_KIND, [], |row| row.get::<_, Option<i64>>(0));
-    let newest = newest.map_err(|error| why(moment, error))?;
-    // Somebody can have written a row with a number that no entry has.
-    Ok(newest.unwrap_or(0).max(0))
+    match moment.query_row(NEWEST_BY_KIND, [], |row| row.get::<_, Option<i64>>(0)) {
+        // Somebody can have written a row with a number that no entry has.
+        Ok(newest) => Ok(newest.unwrap_or(0).max(0)),
+        // Then only the rows are left. While the last one is the highest, another one can be out of its place. When
+        // another one is higher, either that one was raised or the last one was lowered, and nothing says which. The
+        // newest entry could be left out without a word, so it stays an error.
+        Err(error) => {
+            let is_highest = |last: &i64| numbers[1..].iter().all(|other| other < last);
+            let last = last.filter(|last| are_enough && *last > 0 && is_highest(last));
+            last.ok_or_else(|| why(moment, error))
+        }
+    }
 }
 
 /// Why there is no page.
@@ -379,8 +388,10 @@ pub enum NoPage {
         /// Its number, and what is wrong with it.
         broken: Broken,
         /// The place from which to go on. The [next number](Cursor::next_sequence) of it is the first after the damaged
-        /// one from which on there is an entry again, and none of those between the two is there. When it is not known
-        /// where the next entry is, it is a number before that. Whoever goes on there gets the next error.
+        /// one from which on there is an entry again, and none of those between the two is there. That can be wrong
+        /// beside a hole wider than 64 numbers when several rows of the table are out of their places. When it is not
+        /// known where the next entry is, it is a number before that, and whoever goes on there can get another error.
+        /// After a damaged entry that is the newest it leads to an empty page with [`PageEnd::Newest`].
         go_on: Cursor,
     },
 }

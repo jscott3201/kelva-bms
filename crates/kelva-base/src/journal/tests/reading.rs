@@ -36,6 +36,14 @@ fn numbers(entries: &[StoredEntry]) -> Vec<u64> {
     entries.iter().map(|entry| entry.sequence).collect()
 }
 
+/// Damages the page of the index by the kinds from which all the others are found.
+fn damage_the_index_by_kind(folder: &Folder) {
+    let root =
+        "SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = 'base_journal_by_kind'";
+    let root: usize = ask(folder, root)[0].parse().unwrap();
+    damage_page(folder, root - 1);
+}
+
 /// What somebody hears who follows the journal.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Followed {

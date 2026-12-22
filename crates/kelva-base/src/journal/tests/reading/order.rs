@@ -107,14 +107,21 @@ fn two_rows_out_of_their_places_hold_back_nothing_that_can_be_found() {
     }
 }
 
+/// The entries 1 to 4 and 85 to 100 on one page, with its number and theirs.
+fn with_a_wide_hole() -> (Folder, usize, Vec<i64>) {
+    let folder = a_hundred();
+    let hole = "DELETE FROM base_journal WHERE sequence BETWEEN 5 AND 84; VACUUM";
+    drop(tamper(&folder, hole));
+    let (page, on_it) = page_with(&folder, 90);
+    assert_eq!(on_it.len(), 20);
+    (folder, page, on_it)
+}
+
 /// Behind a hole that is wider than what is looked for number by number, the table is asked which entry is next. One row
 /// of the page there has a higher number than it had, or a lower one.
 #[test]
 fn a_row_out_of_its_place_behind_a_wide_hole_holds_back_nothing_that_can_be_found() {
-    let whole = a_hundred();
-    let hole = "DELETE FROM base_journal WHERE sequence BETWEEN 5 AND 84; VACUUM";
-    drop(tamper(&whole, hole));
-    let (page, on_it) = page_with(&whole, 90);
+    let (whole, page, on_it) = with_a_wide_hole();
     for place in 1..=u8::try_from(on_it.len()).unwrap() {
         for number in [3, 60, 100] {
             let folder = whole.as_after_a_kill();
@@ -122,6 +129,44 @@ fn a_row_out_of_its_place_behind_a_wide_hole_holds_back_nothing_that_can_be_foun
             let given = numbers(&follow(&reader(&folder), after(0), 9).entries);
             assert_eq!(given, that_can_be_found(&folder), "{place} is {number}");
         }
+    }
+}
+
+/// The second row has the number 99, so the numbers from 2 to 66 are looked for one by one. The way back from 99 leads to
+/// the row 99, which has the number 66 now and is not found by it. The entries 85 to 98 are between the two.
+#[test]
+fn a_way_back_to_a_number_that_was_looked_for_in_vain_is_none() {
+    let (folder, page, _) = with_a_wide_hole();
+    renumber(&folder, page, 2, 99);
+    renumber(&folder, page, 19, 66);
+    let given = numbers(&follow(&reader(&folder), after(0), 9).entries);
+    assert_eq!(given, that_can_be_found(&folder));
+    assert!(given.ends_with(&[97, 98, 100]), "{given:?}");
+}
+
+/// Neither the end of the table nor the index can be trusted by itself then.
+#[test]
+fn a_row_out_of_its_place_and_a_bad_index_hold_back_nothing_while_the_last_row_is_the_highest() {
+    let whole = a_hundred();
+    damage_the_index_by_kind(&whole);
+    let with = |row: i64, number: u8| {
+        let folder = whole.as_after_a_kill();
+        let (page, on_it) = page_with(&folder, row);
+        let place = (1..).zip(on_it).find(|(_, it)| *it == row).unwrap().0;
+        renumber(&folder, page, place, number);
+        folder
+    };
+    for (row, number) in [(60, 70), (60, 50), (95, 90), (99, 98)] {
+        let found = follow(&reader(&with(row, number)), after(0), 9);
+        let next = row.unsigned_abs() + 1;
+        assert_eq!(found.damaged, [(row, Damage::Missing, next)], "{number}");
+        assert_eq!(found.entries.len(), 99, "{row} is {number}");
+    }
+    // For all that the rows say it is the last one that was lowered. Here it is so the second time, and nobody is told
+    // that 99 is the end.
+    for (row, number) in [(45, 120), (100, 99)] {
+        let refused = reader(&with(row, number)).page(after(0), at_most(9));
+        assert!(matches!(refused, Err(NoPage::Store(_))), "{refused:?}");
     }
 }
 
@@ -143,6 +188,9 @@ fn a_row_alone_at_the_end_does_not_say_which_entry_is_the_newest() {
         assert_eq!(page.cursor.after, on_it[0].unsigned_abs() - 1, "{number}");
         assert_eq!(page.newest, last.unsigned_abs(), "{number}");
         assert_eq!(page.end, PageEnd::Damage, "{number}");
+        damage_the_index_by_kind(&folder);
+        let refused = reader(&folder).page(after(0), at_most(1000));
+        assert!(matches!(refused, Err(NoPage::Store(_))), "{number}");
     }
 }
 

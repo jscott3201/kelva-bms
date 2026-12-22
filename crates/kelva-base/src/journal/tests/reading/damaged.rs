@@ -235,6 +235,9 @@ fn a_journal_with_nothing_but_rows_below_the_first_number_has_no_entry() {
         newest,
     };
     assert_eq!(reader.page(after(after_it), at_most(9)), Err(ahead));
+    damage_the_index_by_kind(&folder);
+    let refused = reader.page(after(0), at_most(9));
+    assert!(matches!(refused, Err(NoPage::Store(_))), "{refused:?}");
 }
 
 /// A table of another version of the node has no damaged entries. It is another table.
