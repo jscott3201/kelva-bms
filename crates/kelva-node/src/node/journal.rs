@@ -1,6 +1,7 @@
-//! What the node writes into the [journal](kelva_base::journal) of itself: that it started, and that it stopped.
+//! What the node writes into the [journal](kelva_base::journal) of itself: that it started, what became of its parts, and
+//! that it stopped.
 //!
-//! Both entries are by the service [`NodeService::Node`], and about it.
+//! Each entry is by the service [`NodeService::Node`], and about it.
 //!
 //! `node.process.started` is stored in the change that counts the start, so there is no start without it. It says
 //! [how the run before ended](RunBefore).
@@ -10,7 +11,11 @@
 //! did not take it, or never learned that it was counted: the store took the start and could not say so in time. A part
 //! that was given up may write until the process ends, and then its entry comes after this one.
 //!
-//! Neither holds a text from outside. Why a part ended can quote a device, and that is in the log.
+//! `node.part.changed` is a change of the [state](kelva_base::supervision::ChildState) of a part that belongs to no
+//! ordinary start or stop. It is [stored](super::entries) a moment after the change, so it says that it is late and has
+//! the time of the change.
+//!
+//! None holds a text from outside. Why a part ended can quote a device, and that is in the log.
 //!
 //! The design is the data schema note, `docs/design/data-and-service-patterns.md` (AIO-446), "The start and the stop
 //! of the node".
@@ -23,22 +28,28 @@ use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::ServiceId;
 use kelva_base::journal::{
     Act, Entry, NodeService, NotAStart, NotAnEntry, NotAppended, Place, SERVICE_SHAPE, SHAPE,
-    SUBJECT_SHAPE, Stamps, Subject, Who, append, newest,
+    SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append, append_late, newest,
 };
 use kelva_base::store::start::{self, NotRaised};
 use kelva_base::store::{Store, StoreError, Writer};
 use kelva_runtime::rule::engine_version;
 use serde::{Serialize, Serializer};
 
+use super::supervisor::Change;
 use super::{ClaimsLeft, Part, StartFailed, StepEnd};
 
 const STARTED: &str = "node.process.started";
+const PART_CHANGED: &str = "node.part.changed";
 const STOPPED: &str = "node.process.stopped";
 
-/// What a start that was counted needs for its last entry.
+/// What the entry of a stop calls the supervisor. It is none of the [parts](Part): it has no state and no step of the
+/// stop, so no other entry has this word.
+const SUPERVISOR: &str = "supervisor";
+
+/// What a start that was counted needs for its later entries.
 pub(super) struct Journal {
     /// Open from the start on, so that the stop makes no table that somebody took away.
-    writer: Writer,
+    pub(super) writer: Writer,
     stamps: Stamps,
     by: ServiceId,
 }
@@ -69,18 +80,39 @@ impl Journal {
                     newest(change, STOPPED)?,
                 ),
             };
-            append(change, &entry(STARTED, &stamps, by, started)?)?;
+            append(change, &entry(STARTED, stamps.now(), by, started)?)?;
             Ok((start, stamps, by))
         });
         let (start, stamps, by) = counted.map_err(StartFailed::NotCounted)?;
         Ok((start, Self { writer, stamps, by }))
     }
 
+    /// The stamps of this start, for a change that is stored later.
+    pub(super) fn stamps(&self) -> Stamps {
+        self.stamps.clone()
+    }
+
+    /// Writes the entry of `change`, which was at `stamp`. It tries once.
+    ///
+    /// The error says why it is not stored, or that nobody knows whether it is.
+    pub(super) fn part_changed(
+        &mut self,
+        stamp: Stamp,
+        change: Change,
+        not_stored_before: u64,
+    ) -> Result<(), String> {
+        let changed = PartChanged::of(change, not_stored_before);
+        let entry = entry(PART_CHANGED, stamp, self.by, changed);
+        let entry = entry.map_err(|error| error.to_string())?;
+        let written = self.writer.change(|change| append_late(change, &entry));
+        written.map(drop).map_err(|error| error.to_string())
+    }
+
     /// Writes the entry of the stop, and lets go of the store. It tries once: the next start sees that there is none.
     ///
     /// The error says why it is not stored, or that nobody knows whether it is.
     pub(super) fn stop(mut self, stopped: Stopped) -> Result<(), String> {
-        let entry = entry(STOPPED, &self.stamps, self.by, stopped);
+        let entry = entry(STOPPED, self.stamps.now(), self.by, stopped);
         let entry = entry.map_err(|error| error.to_string())?;
         let written = self.writer.change(|change| append(change, &entry));
         written.map(drop).map_err(|error| error.to_string())
@@ -96,15 +128,15 @@ fn fresh_id(clock: &Clock) -> Option<ServiceId> {
     id.or_else(|_| ServiceId::mint(UNIX_EPOCH, random)).ok()
 }
 
-/// The entry of what the node itself did, now.
+/// The entry of what the node itself did.
 fn entry<Body: Serialize>(
     kind: &'static str,
-    stamps: &Stamps,
+    stamp: Stamp,
     by: ServiceId,
     body: Body,
 ) -> Result<Entry, NotAnEntry> {
     Entry::of(Act {
-        stamp: stamps.now(),
+        stamp,
         kind,
         source: None,
         operation: None,
@@ -173,6 +205,29 @@ impl RunBefore {
     }
 }
 
+/// The body of `node.part.changed`. Every field is a number or a word of ours, and there is no list, so it always fits.
+#[derive(Debug, Serialize)]
+struct PartChanged {
+    part: &'static str,
+    before: &'static str,
+    after: &'static str,
+    cause: &'static str,
+    /// How many such changes of any part before this one, and after the last one with an entry, are not in the journal.
+    not_stored_before: u64,
+}
+
+impl PartChanged {
+    fn of(change: Change, not_stored_before: u64) -> Self {
+        Self {
+            part: change.part.code(),
+            before: change.before.code(),
+            after: change.after.code(),
+            cause: change.cause.code(),
+            not_stored_before,
+        }
+    }
+}
+
 /// The body of `node.process.stopped`. Every field is bounded and there is no list, so it always fits.
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Stopped {
@@ -191,12 +246,13 @@ impl Stopped {
     pub(super) fn of(cause: Cause, steps: &[(Part, StepEnd)], claims: Option<&ClaimsLeft>) -> Self {
         let (cause, part) = match cause {
             Cause::Asked => ("asked", None),
-            Cause::PartEnded(part) => ("part_ended", Some(part)),
-            Cause::StartFailed(part) => ("start_failed", Some(part)),
+            Cause::PartEnded(part) => ("part_ended", Some(part.code())),
+            Cause::SupervisorEnded => ("part_ended", Some(SUPERVISOR)),
+            Cause::StartFailed(part) => ("start_failed", Some(part.code())),
         };
         Self {
             cause,
-            part: part.map(Part::code),
+            part,
             given_up: GivenUp::of(steps),
             claims_left: Count(claims.map(ClaimsLeft::on_the_equipment)),
             ends_not_stored: Count(claims.map(ClaimsLeft::not_recorded)),
@@ -211,6 +267,8 @@ pub(super) enum Cause {
     Asked,
     /// This part ended without being asked.
     PartEnded(Part),
+    /// What watches the parts ended without being asked.
+    SupervisorEnded,
     /// It did not start, because of this part.
     StartFailed(Part),
 }
@@ -219,9 +277,11 @@ impl From<&StartFailed> for Cause {
     fn from(why: &StartFailed) -> Self {
         Self::StartFailed(match why {
             StartFailed::Asked => return Self::Asked,
-            StartFailed::Lock(_) | StartFailed::Store(_) | StartFailed::NotCounted(_) => {
-                Part::Store
-            }
+            // The first of them comes before there is a journal.
+            StartFailed::Supervisor(_)
+            | StartFailed::Lock(_)
+            | StartFailed::Store(_)
+            | StartFailed::NotCounted(_) => Part::Store,
             StartFailed::Driver(_) => Part::Driver,
             StartFailed::Commands(_) => Part::Commands,
             StartFailed::Point(_) | StartFailed::Watch(_) => Part::Collection,
@@ -382,12 +442,13 @@ mod tests {
             for cause in [
                 Cause::Asked,
                 Cause::PartEnded(part),
+                Cause::SupervisorEnded,
                 Cause::StartFailed(part),
             ] {
                 let mut stopped = Stopped::of(cause, &[], None);
                 for count in [None, Some(usize::MAX)] {
                     (stopped.claims_left, stopped.ends_not_stored) = (Count(count), Count(count));
-                    entry(STOPPED, &stamps(), id(), stopped.clone()).unwrap();
+                    entry(STOPPED, stamps().now(), id(), stopped.clone()).unwrap();
                 }
             }
         }
@@ -396,7 +457,18 @@ mod tests {
             engine_version: engine_version(),
             run_before: RunBefore::Stopped { entry: u64::MAX },
         };
-        entry(STARTED, &stamps(), id(), started).unwrap();
+        entry(STARTED, stamps().now(), id(), started).unwrap();
+    }
+
+    /// The entry of a stop alone can say that it was the supervisor.
+    #[test]
+    fn what_watches_the_parts_has_a_word_that_no_part_has() {
+        let stopped = Stopped::of(Cause::SupervisorEnded, &[], None);
+        assert_eq!(
+            (stopped.cause, stopped.part),
+            ("part_ended", Some("supervisor"))
+        );
+        assert!(PARTS.iter().all(|part| part.code() != SUPERVISOR));
     }
 
     /// The store and the entry itself come after it, so it says nothing of those.

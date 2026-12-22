@@ -30,7 +30,7 @@ use crate::contract::{
 };
 
 /// How long the old link has to close before it is dropped as it is.
-const CLOSING: Duration = Duration::from_secs(1);
+pub(super) const CLOSING: Duration = Duration::from_secs(1);
 
 /// The most properties that the stack puts in one request, and the most points that fit in one: it
 /// takes 16 objects, and one of them is the device itself. A call that stays within them is one

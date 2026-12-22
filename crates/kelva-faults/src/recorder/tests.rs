@@ -13,6 +13,8 @@ mod log;
 use std::num::NonZeroUsize;
 use std::time::Instant;
 
+use kelva_base::store::BUSY_TIMEOUT;
+use kelva_base::supervision::ChildSpec;
 use kelva_points::sample::DeviceFlags;
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
@@ -53,6 +55,7 @@ fn worker(
         frames,
         stopped,
         live,
+        heartbeat: Heartbeat::default(),
         storage_fails: false,
         longest_wait: SHORT,
     };
@@ -229,6 +232,32 @@ fn while_the_file_is_locked_the_oldest_events_are_given_up_and_the_next_one_says
     assert!(events.iter().map(|stored| stored.sequence).eq(1..=most + 1));
 }
 
+/// A turn is one try at the store and one wait, and it is what the supervisor sees of the thread.
+#[test]
+fn each_turn_shows_that_the_thread_goes_on_with_nothing_to_do_and_with_a_storage_that_fails() {
+    let longest_turn = BUSY_TIMEOUT + LONGEST_WAIT;
+    assert!(longest_turn < ChildSpec::core(SHORT).stall_limit);
+
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let (mut queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let mut pulse = worker.heartbeat.pulse();
+    let mut goes_on = |worker: &mut Worker| {
+        assert!(worker.goes_on());
+        assert_eq!(pulse.look(longest_turn), Duration::ZERO);
+    };
+    for _ in 0..100 {
+        goes_on(&mut worker);
+    }
+    let lock = other(&folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    deliver(&mut queue, each_an_event(&mut fan, 1));
+    for _ in 0..100 {
+        goes_on(&mut worker);
+    }
+    assert!(worker.storage_fails);
+}
+
 #[test]
 fn a_queue_that_is_longer_than_what_may_wait_loses_nothing_while_the_storage_works() {
     let folder = Folder::new();
@@ -238,7 +267,9 @@ fn a_queue_that_is_longer_than_what_may_wait_loses_nothing_while_the_storage_wor
     deliver(&mut queue, each_an_event(&mut fan, count));
     drop(queue);
     // All of them are there before it starts, and it is told to stop at once.
-    let recording = recorder(&folder).start(frames, fan.clock()).unwrap();
+    let recording = recorder(&folder)
+        .start(frames, fan.clock(), Heartbeat::default())
+        .unwrap();
     assert_eq!(recording.stop(), Ok(Stopped::default()));
     let events = stored(&folder);
     assert_eq!(events.len(), count);

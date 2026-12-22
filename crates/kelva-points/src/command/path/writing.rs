@@ -294,7 +294,7 @@ impl CommandPath {
             spot.held = Some(Held::new(claim.clone(), earlier, self.boot.id.clone()));
         }
         self.decide_releases().await;
-        let result = self.device.apply(order).await;
+        let result = self.answer(self.device.apply(order)).await;
 
         let now = self.clock.now();
         let Some(held) = self.take_held(point) else {

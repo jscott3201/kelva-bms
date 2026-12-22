@@ -16,51 +16,26 @@ use tokio::time::timeout;
 use tracing::{error, info};
 
 use super::claims::{ClaimsLeft, release_all};
-use super::journal::{self, Cause, Journal};
+use super::journal::{self, Cause};
 use super::lock::StoreLock;
-use super::{Ended, Part, StepEnd, Stopped};
+use super::supervisor::Supervisor;
+use super::{Ended, Part, StepEnd, Stopped, specs};
 
 const fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
 }
 
-/// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
-const API: Duration = seconds(12);
-
-/// It finishes one frame, which takes microseconds.
-const SCAN: Duration = seconds(3);
-
-/// It stores what waits. Another connection can keep the store busy for five seconds, for the try that runs and for
-/// the last one.
-const RECORDER: Duration = seconds(12);
-
-/// The releases are given up before, unless claims go on ending. Each takes its turn, and half a second of it: five
-/// requests, at the ten in a second that the driver allows itself. What is left of it is for a disk that does not take
-/// the ends.
-const CLAIMS: Duration = seconds(180);
-
-/// It ends when it is told to, unless it is at a call to the disk, which goes on by itself.
+/// How long the command path may take to end when it is told to. It does so at once, unless it is at a call to the disk,
+/// which goes on by itself. The releases have the rest of the time of command authority.
 const PATH: Duration = seconds(2);
 
-const DRIVER: Duration = seconds(5);
-
-/// It ends with the driver.
-const COLLECTION: Duration = seconds(2);
-
-/// A part that was given up can hold the store for five seconds, and a dead disk never answers.
-const JOURNAL: Duration = seconds(10);
-
-/// The last connection empties the log into the file.
-const STORE: Duration = seconds(5);
-
 /// The parts that were started and not stopped yet.
-#[derive(Default)]
 pub(super) struct Parts {
+    /// It has the state of each, and the journal once this start is counted.
+    pub(super) supervisor: Supervisor,
     /// Those that keep other nodes off the store.
     pub(super) locks: Vec<StoreLock>,
     pub(super) store: Option<Store>,
-    /// It is there once this start is counted, and says at the end how it went.
-    pub(super) journal: Option<Journal>,
     pub(super) driver: Option<RunningDriver>,
     pub(super) authority: Option<Authority>,
     pub(super) collection: Option<Task>,
@@ -142,24 +117,47 @@ impl fmt::Debug for Parts {
 }
 
 impl Parts {
+    /// None yet.
+    pub(super) fn under(supervisor: Supervisor) -> Self {
+        Self {
+            supervisor,
+            locks: Vec::new(),
+            store: None,
+            driver: None,
+            authority: None,
+            collection: None,
+            recording: None,
+            scan: None,
+            api: None,
+            ended: None,
+        }
+    }
+
     /// Stops what runs, in the order that the [module above](super) gives. The journal keeps `cause`.
     pub(super) async fn stop(self, cause: Cause) -> Stopped {
         let mut stopping = Stopping {
+            supervisor: self.supervisor,
             ended: self.ended,
             steps: Vec::new(),
         };
         let mut stopped = Stopped::default();
         if let Some(Api { stop, mut task }) = self.api {
             let _ = stop.send(());
-            stopping.step(Part::Api, API, task.end()).await;
+            stopping
+                .step(Part::Api, specs::API.stop_limit, task.end())
+                .await;
         }
         if let Some(scan) = self.scan {
             let stop = move || scan.stop().map_err(|died| died.to_string());
-            stopping.thread(Part::Scan, SCAN, stop).await;
+            stopping
+                .thread(Part::Scan, specs::SCAN.stop_limit, stop)
+                .await;
         }
         if let Some(Recorded { recording, .. }) = self.recording {
             let stop = move || recording.stop().map_err(|died| died.to_string());
-            stopped.events = stopping.thread(Part::Recorder, RECORDER, stop).await;
+            stopped.events = stopping
+                .thread(Part::Recorder, specs::RECORDER.stop_limit, stop)
+                .await;
             tell_of_lost_events(stopped.events);
         }
         if let Some(authority) = self.authority {
@@ -178,22 +176,28 @@ impl Parts {
                     Ok(())
                 }
             };
-            stopping.step(Part::Driver, DRIVER, stop).await;
+            stopping
+                .step(Part::Driver, specs::DRIVER.stop_limit, stop)
+                .await;
         }
         if let Some(mut collection) = self.collection {
             let end = collection.end();
-            stopping.step(Part::Collection, COLLECTION, end).await;
+            stopping
+                .step(Part::Collection, specs::COLLECTION.stop_limit, end)
+                .await;
         }
-        if let Some(journal) = self.journal {
+        if let Some(entries) = stopping.supervisor.take_entries() {
             let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref());
-            stopping.journal(move || journal.stop(last)).await;
+            stopping.journal(move || entries.stop(last)).await;
         }
         if let Some(store) = self.store {
             let close = move || {
                 drop(store);
                 Ok(())
             };
-            stopping.thread(Part::Store, STORE, close).await;
+            stopping
+                .thread(Part::Store, specs::STORE.stop_limit, close)
+                .await;
         }
         stopped.locks = self.locks;
         stopped.steps = stopping.steps;
@@ -217,6 +221,7 @@ fn tell_of_lost_events(events: Option<recorder::Stopped>) {
 
 /// A stop that is going on.
 struct Stopping {
+    supervisor: Supervisor,
     /// The part that had ended before. Some parts do not say so themselves.
     ended: Option<Ended>,
     steps: Vec<(Part, StepEnd)>,
@@ -231,6 +236,7 @@ impl Stopping {
         limit: Duration,
         work: impl Future<Output = Result<T, String>>,
     ) -> Option<T> {
+        self.supervisor.stops(part);
         let (end, done) = match timeout(limit, work).await {
             Ok(Ok(done)) => (StepEnd::InOrder, Some(done)),
             Ok(Err(why)) => (StepEnd::Died(why), None),
@@ -240,6 +246,9 @@ impl Stopping {
             Some(ended) if ended.part == part => StepEnd::Died(ended.cause.clone()),
             _ => end,
         };
+        if matches!(end, StepEnd::Died(_)) {
+            self.supervisor.ended(part);
+        }
         self.over(part, end);
         done
     }
@@ -261,7 +270,7 @@ impl Stopping {
     /// Writes the last entry of this start by `write`, where it may block. Nothing else of the stop depends on it.
     async fn journal(&mut self, write: impl FnOnce() -> Result<(), String> + Send + 'static) {
         let write = spawn_blocking(write);
-        let end = match timeout(JOURNAL, write).await {
+        let end = match timeout(specs::JOURNAL, write).await {
             Ok(Ok(Ok(()))) => StepEnd::InOrder,
             Ok(Ok(Err(why))) => StepEnd::NotStored(why),
             Ok(Err(error)) => StepEnd::NotStored(cause_of(error)),
@@ -290,6 +299,7 @@ impl Stopping {
         let Authority { commands, by, path } = authority;
         // Without the path nobody can release anything, and the ledger is as the start has found it.
         if let Some(mut path) = path {
+            self.supervisor.stops(Part::Commands);
             let claims = commands.open_claims().len();
             if claims > 0 {
                 info!(claims, "releasing every claim that is open");
@@ -303,7 +313,7 @@ impl Stopping {
                 biased;
                 ended = path.end() => Some(ended),
                 // When this takes too long, the claims that are left say so.
-                _ = timeout(CLAIMS, release) => None,
+                _ = timeout(specs::COMMANDS.stop_limit - PATH, release) => None,
             };
             path.cut_off();
             let end = async {
@@ -341,11 +351,14 @@ pub(super) fn cause_of(error: JoinError) -> String {
 
 #[cfg(test)]
 mod tests {
+    use kelva_base::clock::Clock;
+
     use super::*;
 
     #[tokio::test]
     async fn a_panic_while_the_last_entry_is_written_is_told_as_no_entry() {
         let mut stopping = Stopping {
+            supervisor: Supervisor::start(Clock::system()).unwrap(),
             ended: None,
             steps: Vec::new(),
         };

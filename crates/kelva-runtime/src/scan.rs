@@ -43,6 +43,12 @@
 //! A run of overruns ends when the thread has caught up and waits again. The log has one line for each run, at
 //! its end or when it has lasted for a minute. A thread that dies says nothing of a run that is open: the panic
 //! has a line of its own. A [`ThreadMeter`] has the count, and how late the frames started.
+//!
+//! # A thread that hangs
+//!
+//! Each thread has a [`Heartbeat`] of its own, and marks it whenever a wait has ended, which is once a second at least.
+//! It runs one frame at most between two marks. One heartbeat for all of them would hide a thread that hangs in a frame
+//! behind one that works.
 
 mod meter;
 mod overruns;
@@ -61,6 +67,7 @@ use std::time::Duration;
 
 use kelva_base::clock::Clock;
 use kelva_base::id::EquipmentId;
+use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
 
 use crate::instance::Instance;
@@ -112,12 +119,19 @@ impl ScanPool {
     /// Starts this many threads, without an instance yet. They run the instances on the values of `latest`.
     ///
     /// `clock` is the clock that `latest` judges ages with, and that every instance has to be started at.
+    /// `heartbeat` is asked once for each thread, and has to give each one that nobody else marks.
     ///
     /// # Errors
     ///
     /// When the operating system cannot start a thread. Those that were started stop.
-    pub fn start(threads: NonZeroUsize, latest: &LatestValues, clock: &Clock) -> io::Result<Self> {
-        let started = (0..threads.get()).map(|number| ScanThread::start(number, latest, clock));
+    pub fn start(
+        threads: NonZeroUsize,
+        latest: &LatestValues,
+        clock: &Clock,
+        mut heartbeat: impl FnMut() -> Heartbeat,
+    ) -> io::Result<Self> {
+        let started =
+            (0..threads.get()).map(|number| ScanThread::start(number, latest, clock, heartbeat()));
         Ok(Self {
             clock: clock.clone(),
             placement: Placement::on(threads.get()),
@@ -196,7 +210,12 @@ impl ScanPool {
 }
 
 impl ScanThread {
-    fn start(number: usize, latest: &LatestValues, clock: &Clock) -> io::Result<Self> {
+    fn start(
+        number: usize,
+        latest: &LatestValues,
+        clock: &Clock,
+        heartbeat: Heartbeat,
+    ) -> io::Result<Self> {
         let name = format!("kelva-scan-{number}");
         let meter = ThreadMeter::default();
         let (queue, asked) = sync_channel(REQUESTS);
@@ -206,7 +225,7 @@ impl ScanThread {
         };
         let (latest, clock) = (latest.clone(), clock.clone());
         let stops = Arc::clone(&requests.stops);
-        let worker = Worker::new(name.clone(), latest, clock, meter.clone(), stops);
+        let worker = Worker::new(name.clone(), latest, clock, meter.clone(), stops, heartbeat);
         let work = move || worker.work(|wait| hear(&asked, wait));
         Ok(Self {
             requests,

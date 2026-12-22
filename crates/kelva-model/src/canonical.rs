@@ -75,7 +75,6 @@ pub(crate) fn write_row(fields: &Map<String, Value>, most: usize) -> Result<Stri
 }
 
 /// How many values a row has, as [`MAX_VALUES`] counts them.
-#[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
 pub(crate) fn values_of(row: &Map<String, Value>) -> usize {
     1 + row.values().map(values_in).sum::<usize>()
 }

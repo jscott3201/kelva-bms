@@ -136,6 +136,7 @@ Path rule: [`web.md`](../../.claude/rules/web.md); the `kelva` tool's commands f
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [Operator workspace](operator-workspace.md) | AIO-175 | One web application served by the node that shows the building by place and puts what needs a person first, built from six shared parts |
+| [Live equipment views](equipment-views.md) | AIO-242, AIO-776 | The picture that leads an equipment page: parts defined once by Brick class and drawn flat or in 3D, what a reading may move or colour, the part kit, and the tablet test that decides on 3D |
 | [Workspace theme](workspace-theme.md) | AIO-175 | The workspace's look (colours, type, spacing and the parts every page is built from) and how `web/` builds it; the theme's files are in [`workspace-theme/`](workspace-theme/) |
 | [Engineering and commissioning workspace](engineering-commissioning.md) | AIO-176 | Commissioning as one job per site that ends in a handover the owner accepts: point checkout, functional tests, a readiness board and the handover package |
 | [A field device from discovery to running](device-onboarding.md) | AIO-871 | One path for a field device in thirteen stages, each ending in a record the node already keeps; the computed onboarding strip, the guided "Add a device" flow, classification from v0.5.1, and point tagging with AI off and AI on with the agent's five tools |

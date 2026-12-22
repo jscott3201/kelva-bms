@@ -4,6 +4,7 @@ use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
+use kelva_base::supervision::Heartbeat;
 use kelva_faults::event::Evaluated;
 use kelva_faults::recorder::{Now, Recorder, Unknown};
 use kelva_runtime::frame::{Answer, HoldCause, NotEvaluated};
@@ -153,7 +154,9 @@ fn when_a_rule_last_gave_an_answer_is_known_after_a_restart_and_never_newer_than
         let first = again.frame_as_is();
         let (queue, frames) = frame_queue(ROOM);
         let recorder = Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap();
-        let recording = recorder.start(frames, again.clock()).unwrap();
+        let recording = recorder
+            .start(frames, again.clock(), Heartbeat::default())
+            .unwrap();
         let before_any_frame = recording.monitor().status().evaluated;
         assert_eq!(before_any_frame.last, Some(became_clear));
         drop(queue);
@@ -225,7 +228,8 @@ fn a_node_that_stops_in_order_stores_the_last_frame_and_shows_no_answer_after_it
     let clock = fan.clock();
     let (queue, recording) = start_recording(&folder.file(), equipment(1), clock.clone());
     let monitor = recording.monitor();
-    let mut scan = ScanPool::start(NonZeroUsize::MIN, &fan.latest, &clock).unwrap();
+    let mut scan =
+        ScanPool::start(NonZeroUsize::MIN, &fan.latest, &clock, Heartbeat::default).unwrap();
     scan.add(equipment(1), fan.instance, queue).unwrap();
     wait_until(|| matches!(monitor.status().now, Now::Says { .. }));
 

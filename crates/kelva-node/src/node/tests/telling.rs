@@ -221,15 +221,15 @@ impl ReadHalf for Flapping {
 
 impl Building {
     /// Starts a node on a [`Flapping`] driver, and waits until it has read its points.
-    async fn start_flapping(
+    pub async fn start_flapping(
         &self,
         from: &Arc<Mutex<Option<MonotonicTime>>>,
         told: &Arc<AtomicU64>,
     ) -> Running {
         let connect = self.connect();
         let (from, told) = (Arc::clone(from), Arc::clone(told));
-        let connect = move |settings, clock: Clock| {
-            let mut driver = connect(settings, clock.clone())?;
+        let connect = move |settings, clock: Clock, heartbeat| {
+            let mut driver = connect(settings, clock.clone(), heartbeat)?;
             driver.read = Arc::new(Flapping {
                 read: driver.read,
                 clock,
@@ -371,8 +371,8 @@ async fn a_link_that_does_not_open_has_a_line_and_the_node_runs() {
     let building = Building::new().await;
     let link = building.link.clone();
     let tries = AtomicU32::new(0);
-    let connect = move |settings, clock| {
-        start_on(settings, clock, move || {
+    let connect = move |settings, clock, heartbeat| {
+        start_on(settings, clock, heartbeat, move || {
             if tries.fetch_add(1, Ordering::Relaxed) < 2 {
                 return Err(io::Error::from(io::ErrorKind::AddrNotAvailable).into());
             }

@@ -142,7 +142,7 @@ async fn run_to_the_end(
         clock,
         boot: boot.id,
         port,
-        connect: move |settings, clock| bacnet::start(link, settings, clock),
+        connect: move |settings, clock, heartbeat| bacnet::start(link, settings, clock, heartbeat),
     };
     let mut node = match Node::start(configuration, outside, asked).await {
         Ok(node) => node,
