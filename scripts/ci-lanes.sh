@@ -108,6 +108,7 @@ self_test() {
   check 'rust=true web=true' guide/src/content/docs/configure/write-the-configuration-file.md
   check 'rust=true web=true' guide/src/content/docs/api/command-a-point.md
   check 'rust=true web=true' guide/src/content/docs/api/a-new-page.md
+  check 'rust=true web=true' guide/src/content/docs/api/reference/points.mdx
   check 'rust=false web=true' guide/src/content/docs/configure/run-and-stop-the-node.md
   check 'rust=false web=true' docs/agents/README.md web/package-lock.json
   check 'rust=false web=true' .node-version

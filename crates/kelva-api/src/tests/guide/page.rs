@@ -15,6 +15,10 @@ const FOLDER: &str = "../../guide/src/content/docs/api";
 /// How a comment begins that keeps the block after it from being tested.
 const MARK: &str = "<!-- untested";
 
+/// What else a person can do about a block that fails.
+pub const OR_SKIP: &str =
+    "correct the block, or leave it out with `<!-- untested: why -->` on the line before it";
+
 /// A page of the guide.
 #[derive(Debug)]
 pub struct Page {
@@ -22,8 +26,16 @@ pub struct Page {
     pub name: String,
     /// The blocks, in their order.
     pub steps: Vec<Step>,
-    /// The lines outside the blocks, without their indentation.
-    lines: Vec<String>,
+    /// What stands outside the blocks.
+    passages: Vec<Passage>,
+}
+
+/// A paragraph, an entry of a list or a row of a table, in one line.
+#[derive(Debug)]
+struct Passage {
+    /// Where it begins on the page.
+    line: usize,
+    text: String,
 }
 
 /// What a block of a page shows.
@@ -41,13 +53,13 @@ pub struct Shown {
     /// Where it begins on the page.
     pub line: usize,
     pub json: Json,
-    /// Whether the page shows the whole document, and not a few of its fields.
-    pub is_whole: bool,
 }
 
 /// A table that explains the words of its first column.
 #[derive(Debug)]
 pub struct Table<'a> {
+    /// Where it begins on the page.
+    pub line: usize,
     /// What stands over that column.
     pub header: &'a str,
     /// What stands in it.
@@ -101,31 +113,52 @@ impl Page {
     ///
     /// What the tests cannot read, with the page and the line. Nothing is left out without a word.
     pub fn read(name: &str, text: &str) -> Result<Self, String> {
-        let (mut steps, mut others) = (Vec::new(), Vec::new());
+        let (mut steps, mut passages) = (Vec::new(), Vec::<Passage>::new());
         let mut shell = Shell::default();
-        let mut is_marked = false;
+        let (mut is_marked, mut goes_on) = (false, false);
         let mut lines = (1..).zip(text.lines());
         while let Some((number, line)) = lines.next() {
             let wrong = |what: &str| Err(format!("{name}:{number}: {what}"));
             let indent = indent(line);
             let line = line.trim();
-            let Some(language) = line.strip_prefix("```") else {
+            let Some(fence) = line.strip_prefix("```") else {
                 if is_marked {
                     return wrong(
-                        "the comment before this line skips a block, and none begins here",
+                        "no block begins here, and the comment that skips one stands right before it",
                     );
                 }
-                if line.starts_with("~~~") || line.starts_with("curl ") && line.contains("://") {
-                    return wrong("a request or an answer stands in a block that begins with ```");
+                if line.contains("~~~") || line.contains("curl ") && line.contains("://") {
+                    return wrong(
+                        "a request or an answer stands in a block, which begins with ``` at the start of a line",
+                    );
+                }
+                if line.contains("``") {
+                    return wrong(
+                        "a block begins with ``` at the start of a line, and words stand between single backticks",
+                    );
                 }
                 is_marked = line.starts_with(MARK);
-                if !is_marked {
-                    others.push(line.to_owned());
-                } else if reason(line).is_none_or(str::is_empty) {
-                    return wrong("a block is skipped for a reason: <!-- untested: why -->");
+                if is_marked {
+                    if reason(line).is_none_or(str::is_empty) {
+                        return wrong("a block is skipped for a reason: <!-- untested: why -->");
+                    }
+                } else if !line.starts_with('|') && line.contains('|') && is_under_a_header(line) {
+                    return wrong("each row of a table begins with `|`");
+                } else if line.is_empty() {
+                    // The next line begins something new.
+                } else if let Some(passage) = passages.last_mut()
+                    && goes_on
+                    && !begins_a_passage(line)
+                {
+                    passage.text.extend([" ", line]);
+                } else {
+                    let text = line.to_owned();
+                    passages.push(Passage { line: number, text });
                 }
+                goes_on = !line.is_empty() && !is_marked;
                 continue;
             };
+            goes_on = false;
             let mut block = String::new();
             loop {
                 match lines.next() {
@@ -138,22 +171,23 @@ impl Page {
                 }
             }
             let first = number + 1;
-            match language {
+            // A title or the like can follow the language.
+            match fence.split_whitespace().next().unwrap_or_default() {
                 "bash" if mem::take(&mut is_marked) => steps.push(Step::Skipped),
                 _ if mem::take(&mut is_marked) => {}
                 "bash" => {
                     let requests = shell.run(&block, first);
-                    let requests =
-                        requests.map_err(|(line, what)| format!("{name}:{line}: {what}"))?;
+                    let requests = requests
+                        .map_err(|(line, what)| format!("{name}:{line}: {what}; {OR_SKIP}"))?;
                     steps.extend(requests.into_iter().map(Step::Request));
                 }
                 "json" => match Shown::read(&block, first) {
                     Ok(shown) => steps.push(Step::Answer(shown)),
-                    Err(error) => return wrong(&format!("this is no JSON: {error}")),
+                    Err(error) => return wrong(&format!("this is no JSON: {error}; {OR_SKIP}")),
                 },
-                _ => {
+                language => {
                     return wrong(&format!(
-                        "the tests read blocks of `bash` and `json`, and not of `{language}`"
+                        "the tests read blocks of `bash` and `json`, and not of `{language}`; {OR_SKIP}"
                     ));
                 }
             }
@@ -163,10 +197,16 @@ impl Page {
                 "{name}: the comment at the end skips a block, and none follows"
             ));
         }
+        let is_open = |passage: &&Passage| passage.text.matches('`').count() % 2 == 1;
+        if let Some(Passage { line, .. }) = passages.iter().find(is_open) {
+            return Err(format!(
+                "{name}:{line}: a backtick in the paragraph, entry or row that begins here has no other one"
+            ));
+        }
         Ok(Self {
             name: name.to_owned(),
             steps,
-            lines: others,
+            passages,
         })
     }
 
@@ -177,64 +217,55 @@ impl Page {
         })
     }
 
-    /// The words outside the blocks in one line, without the numbers of the steps.
+    /// The words outside the blocks in one line.
     pub fn prose(&self) -> String {
-        let (mut words, mut last) = (Vec::new(), 0);
-        for line in self.lines.iter().filter(|line| !line.is_empty()) {
-            let parts = line.split_once(". ");
-            let step = parts.and_then(|(number, rest)| Some((number.parse().ok()?, rest)));
-            // Any other number at the beginning of a line is a figure, such as the 500 of "1 to 500."
-            let step = step.filter(|(number, _)| *number == 1 || *number == last + 1);
-            let (number, rest) = step.unwrap_or((last, line));
-            last = number;
-            words.push(rest);
-        }
+        let words: Vec<_> = self.passages.iter().map(|passage| &*passage.text).collect();
         words.join(" ")
     }
 
+    /// Everything that stands between backticks outside the blocks, with the line that its passage begins on.
+    pub fn quoted(&self) -> impl Iterator<Item = (usize, &str)> {
+        let passages = self.passages.iter();
+        passages.flat_map(|passage| quoted(&passage.text).map(|words| (passage.line, words)))
+    }
+
     pub fn tables(&self) -> Vec<Table<'_>> {
-        fn first_cell(line: &str) -> Option<&str> {
-            Some(line.strip_prefix('|')?.split('|').next()?.trim())
-        }
-        let blocks = self.lines.split(|line| !line.starts_with('|'));
-        let tables = blocks.filter(|lines| !lines.is_empty()).map(|lines| {
-            let mut cells = lines.iter().filter_map(|line| first_cell(line));
-            Table {
-                header: cells.next().unwrap_or_default(),
-                // The line under the header has dashes.
-                cells: cells.skip(1).collect(),
-            }
+        let rows = self.passages.iter().filter_map(|passage| {
+            let cell = passage.text.strip_prefix('|')?.split('|').next()?;
+            Some((passage.line, cell.trim()))
+        });
+        let rows: Vec<_> = rows.collect();
+        let tables = rows.chunk_by(|(above, _), (below, _)| above + 1 == *below);
+        let tables = tables.map(|rows| Table {
+            line: rows[0].0,
+            header: rows[0].1,
+            // The line under the header has dashes.
+            cells: rows.iter().skip(2).map(|(_, cell)| *cell).collect(),
         });
         tables.collect()
     }
 
-    /// The word that each entry begins with in the list after the line with these words.
+    /// The word that each entry begins with in the list after the paragraph with these words.
     pub fn list_after(&self, words: &str) -> BTreeSet<&str> {
-        let mut lines = self.lines.iter().map(|line| &**line);
+        let mut passages = self.passages.iter().map(|passage| &*passage.text);
         assert!(
-            lines.any(|line| line.contains(words)),
-            "{} does not say in one line: {words}",
+            passages.any(|passage| passage.contains(words)),
+            "{} does not say: {words} (if it says so in other words, change the test of the lists)",
             self.name
         );
-        let entries = lines.skip(1).take_while(|line| !line.is_empty());
-        let words = entries.filter_map(|line| Some(line.strip_prefix("- `")?.split_once('`')?.0));
-        words.collect()
+        let entries = passages.map_while(|passage| passage.strip_prefix("- "));
+        entries.filter_map(|entry| quoted(entry).next()).collect()
     }
 }
 
 impl Shown {
     fn read(block: &str, line: usize) -> serde_json::Result<Self> {
-        let is_whole = block.trim_start().starts_with('{');
-        let json = if is_whole {
+        let json = if block.trim_start().starts_with('{') {
             serde_json::from_str(block)?
         } else {
             serde_json::from_str(&format!("{{{block}}}"))?
         };
-        Ok(Self {
-            line,
-            json,
-            is_whole,
-        })
+        Ok(Self { line, json })
     }
 }
 
@@ -247,6 +278,18 @@ pub fn quoted(text: &str) -> impl Iterator<Item = &str> {
 fn reason(comment: &str) -> Option<&str> {
     let reason = comment.strip_prefix(MARK)?.strip_prefix(':')?;
     Some(reason.strip_suffix("-->")?.trim())
+}
+
+/// Whether a line under another one is the next entry of a list or row of a table.
+fn begins_a_passage(line: &str) -> bool {
+    let number = line.split_once(". ").map(|(number, _)| number);
+    let is_step = number.is_some_and(|number| number.parse::<u32>().is_ok());
+    is_step || line.starts_with('|') || ["- ", "* ", "+ "].iter().any(|mark| line.starts_with(mark))
+}
+
+/// Whether a line has only the dashes under the header of a table.
+fn is_under_a_header(line: &str) -> bool {
+    line.contains('-') && line.chars().all(|c| "|-: ".contains(c))
 }
 
 fn indent(line: &str) -> usize {

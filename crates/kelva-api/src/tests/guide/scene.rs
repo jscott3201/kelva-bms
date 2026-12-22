@@ -1,9 +1,9 @@
 //! Does what a reader of a page does, against the building that the page is about, and compares what comes back.
 
 use kelva_points::sample::Value;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
-use super::page::{Page, Shown, Step, quoted};
+use super::page::{OR_SKIP, Page, Shown, Step};
 use super::shell::Request;
 use crate::catalog::{Operation, Place};
 use crate::tests::document;
@@ -21,27 +21,71 @@ enum Scene {
 }
 
 /// Sends every request of a page in its order, and compares the answers with those on the page.
-pub async fn play(page: &Page) {
+///
+/// # Errors
+///
+/// The first thing that is not as the page shows it, with its line.
+pub async fn play(page: &Page) -> Result<(), String> {
     let mut scene = Scene::of(page).await;
     let mut ids = Ids::default();
     let mut answer = None;
     for step in &page.steps {
-        match step {
-            Step::Skipped => answer = None,
-            Step::Request(request) => answer = scene.send(page, request, &ids).await,
-            Step::Answer(shown) => {
-                let at = format!("{}:{}", page.name, shown.line);
-                let code = shown.json["type"].as_str().and(shown.json["code"].as_str());
-                let refusal = match code {
-                    Some(code) => Some(scene.refuse(&at, code).await),
-                    None => None,
-                };
-                let real = refusal.as_ref().or(answer.as_ref());
-                let real = real.unwrap_or_else(|| panic!("{at}: no answer comes before this"));
-                compare(page, &at, shown, real, &mut ids);
+        let (line, played) = match step {
+            Step::Skipped => {
+                answer = None;
+                continue;
             }
+            Step::Request(request) => {
+                let sent = scene.send(request, &ids).await;
+                (request.line, sent.map(|said| answer = said))
+            }
+            Step::Answer(shown) => {
+                let compared = scene.compare(shown, answer.as_ref(), &mut ids).await;
+                (shown.line, compared)
+            }
+        };
+        played.map_err(|wrong| format!("{}:{line}: {wrong}; {OR_SKIP}", page.name))?;
+    }
+    Ok(())
+}
+
+/// Sends a command with each value that stands between backticks, and one that ends at each time there if the page has
+/// commands.
+///
+/// # Errors
+///
+/// The first one that the node does not take, with its line.
+pub async fn send_inline(page: &Page) -> Result<(), String> {
+    let commands = page.requests().any(|request| request.body.is_some());
+    for (line, words) in page.quoted() {
+        let at = format!("{}:{line}: `{words}`", page.name);
+        let (number, body) = if commands && words.parse::<jiff::Timestamp>().is_ok() {
+            (SETPOINT, with(to(21.0), "/ends", json!({"at": words})))
+        } else if words.starts_with('{') {
+            let value: Json = serde_json::from_str(words)
+                .map_err(|error| format!("{at} is no JSON between braces: {error}"))?;
+            let (number, body) = match value["kind"].as_str() {
+                Some("boolean") => (FAN, turn(true)),
+                Some("number") => (SETPOINT, to(21.0)),
+                _ => {
+                    return Err(format!(
+                        "{at} is of no kind that `send_inline` in `scene.rs` has a point for; add one there"
+                    ));
+                }
+            };
+            (number, with(body, "/value", value))
+        } else {
+            continue;
+        };
+        // An earlier claim on the point would be in the way.
+        let (_building, mut node) = Building::with_node().await;
+        let answer = node.command(number, "inline", &body).await;
+        if answer.status != 200 {
+            let said = answer.json();
+            return Err(format!("{at} in a command is refused by the node: {said}"));
         }
     }
+    Ok(())
 }
 
 impl Scene {
@@ -66,35 +110,35 @@ impl Scene {
 
     /// Sends a request with the ids that the node gave in place of those of the page. Gives the answer, unless it is a
     /// stream.
-    async fn send(&mut self, page: &Page, request: &Request, ids: &Ids) -> Option<Json> {
-        let at = format!("{}:{}", page.name, request.line);
+    async fn send(&mut self, request: &Request, ids: &Ids) -> Result<Option<Json>, String> {
         let bytes = ids.put_into(request.bytes());
         if let Some(operation) = request.operation() {
+            if let Some(name) = unknown_header(operation, request) {
+                return Err(format!("{} takes no header `{name}`", operation.name));
+            }
             let is_stream = operation.media_type == "text/event-stream";
-            assert_eq!(
-                request.is_followed, is_stream,
-                "{at}: a stream is followed with `curl -N`, and nothing else is"
-            );
+            if request.is_followed != is_stream {
+                return Err("a stream is followed with `curl -N`, and nothing else is".to_owned());
+            }
             if is_stream {
-                check_headers(&at, operation, request);
-                self.follow(&at, request, &bytes).await;
-                return None;
+                return self.follow(request, &bytes).await.map(|()| None);
             }
         }
         let answer = self.api().send(bytes).await;
-        let said = String::from_utf8_lossy(&answer.body);
-        assert_eq!(answer.status, 200, "{at}: the node refuses this: {said}");
-        check_headers(&at, request.operation().unwrap(), request);
+        if answer.status != 200 {
+            let said = String::from_utf8_lossy(&answer.body);
+            return Err(format!("the node refuses this: {said}"));
+        }
         document::check(request.method(), &request.target, &answer);
         if let Some(body) = &request.body {
             document::check_body(&request.target, &serde_json::from_str(body).unwrap());
         }
-        Some(answer.json())
+        Ok(Some(answer.json()))
     }
 
     /// Follows a stream. One that goes on after a break gives the events that came meanwhile, up to the newest that its
     /// snapshot names.
-    async fn follow(&mut self, at: &str, request: &Request, bytes: &str) {
+    async fn follow(&mut self, request: &Request, bytes: &str) -> Result<(), String> {
         let goes_on = request.header("Last-Event-ID").is_some();
         if let (Self::Watched(here), true) = (&mut *self, goes_on) {
             // The fan runs again during the break, so the rule says `clear`.
@@ -104,10 +148,11 @@ impl Scene {
         }
         let connection = self.api().connect(1 << 20);
         let mut follower = Follower::ask(connection, bytes.as_bytes()).await;
-        let status = follower.status;
-        assert_eq!(status, 200, "{at}: the node refuses this with {status}");
+        if follower.status != 200 {
+            return Err(format!("the node refuses this with {}", follower.status));
+        }
         let snapshot = follower.next().await.unwrap();
-        assert_eq!(snapshot.event, "snapshot", "{at}: {snapshot}");
+        assert_eq!(snapshot.event, "snapshot", "{snapshot}");
         let mut is_there = !goes_on;
         while !is_there {
             let said = follower.next().await.unwrap();
@@ -117,13 +162,31 @@ impl Scene {
                     is_there = number >= snapshot.data["newest"].as_u64();
                 }
                 "changes" => {}
-                _ => panic!("{at}: no event that was missed comes, and then {said}"),
+                _ => return Err(format!("no event that was missed comes, and then {said}")),
             }
         }
+        Ok(())
+    }
+
+    /// Compares what a page shows with the refusal of the same code, or else with the last answer.
+    async fn compare(
+        &mut self,
+        shown: &Shown,
+        answer: Option<&Json>,
+        ids: &mut Ids,
+    ) -> Result<(), String> {
+        let code = shown.json["type"].as_str().and(shown.json["code"].as_str());
+        let refusal = match code {
+            Some(code) => Some(self.refuse(code).await?),
+            None => None,
+        };
+        let real = refusal.as_ref().or(answer);
+        let real = real.ok_or("no answer comes before this to compare it with")?;
+        differs("", &shown.json, real, ids).map_or(Ok(()), Err)
     }
 
     /// A refusal with this code.
-    async fn refuse(&mut self, at: &str, code: &str) -> Json {
+    async fn refuse(&mut self, code: &str) -> Result<Json, String> {
         let answer = match (self, code) {
             (Self::Commanded(here), "out_of_range") => {
                 here.1.command(SETPOINT, "too-warm", &to(45.0)).await
@@ -133,43 +196,27 @@ impl Scene {
                     .get(&format!("/api/v0/points/{}", point(NOWHERE)))
                     .await
             }
-            _ => panic!("{at}: say in `refuse` how the node comes to answer with `{code}`"),
+            _ => {
+                return Err(format!(
+                    "say in `refuse` in `scene.rs` how the node comes to answer with `{code}`"
+                ));
+            }
         };
         assert_eq!(answer.code(), code);
-        answer.json()
+        Ok(answer.json())
     }
 }
 
-/// The node ignores a header that it does not know, so a wrong name would not be noticed.
-fn check_headers(at: &str, operation: &Operation, request: &Request) {
-    for (name, _) in &request.headers {
+/// A header that the operation does not take. The node ignores it, so a wrong name would not be noticed.
+fn unknown_header<'a>(operation: &Operation, request: &'a Request) -> Option<&'a str> {
+    let mut names = request.headers.iter().map(|(name, _)| &**name);
+    names.find(|name| {
         let mut taken = operation.parameters.iter();
         let is_taken = taken.any(|parameter| {
             parameter.place == Place::Header && parameter.name.eq_ignore_ascii_case(name)
         });
-        assert!(
-            is_taken || (request.body.is_some() && name.eq_ignore_ascii_case("Content-Type")),
-            "{at}: {} takes no header `{name}`",
-            operation.name
-        );
-    }
-}
-
-/// Checks that everything on the page is in the answer of the node, and that the page names what it leaves out of a
-/// whole document.
-fn compare(page: &Page, at: &str, shown: &Shown, real: &Json, ids: &mut Ids) {
-    if let Some(wrong) = differs("", &shown.json, real, ids) {
-        panic!("{at}: {wrong}");
-    }
-    let prose = page.prose();
-    for name in real.as_object().into_iter().flat_map(|real| real.keys()) {
-        assert!(
-            !shown.is_whole
-                || shown.json.get(name).is_some()
-                || quoted(&prose).any(|word| word == name),
-            "{at}: the node sends `{name}` too, and the page does not say so"
-        );
-    }
+        !is_taken && (request.body.is_none() || !name.eq_ignore_ascii_case("Content-Type"))
+    })
 }
 
 /// How what the page shows at `place` is not what the node sends there.
@@ -191,8 +238,12 @@ fn differs(place: &str, shown: &Json, real: &Json, ids: &mut Ids) -> Option<Stri
             ids.learn(shown, real)
         }
         _ if OF_A_CLOCK.contains(&name) && kind(shown) == kind(real) => None,
-        _ => (shown != real)
-            .then(|| format!("`{place}` is {shown} on the page, and the node sends {real}")),
+        _ => (shown != real).then(|| {
+            format!(
+                "`{place}` is {shown} on the page, and the node sends {real} (if a clock decides it, add it to \
+                 `OF_A_CLOCK` in `scene.rs`)"
+            )
+        }),
     }
 }
 

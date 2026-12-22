@@ -59,17 +59,26 @@ The gate's web part checks and builds the guide (`bash .agents/gate.sh web`).
 ## The examples of the API are tested
 
 A test of `kelva-api` reads every page in `src/content/docs/api/` (`cargo nextest run -p kelva-api guide`).
-It fails when a page shows or says something that the node does not do, and names the page and the block:
+It fails when a page shows or says something that the node does not do. The failure names the page and what to
+change. It gives the line too, except for a figure or a list.
 
 - **Requests** stand in blocks of `bash`. The test sends them in their order to a node with a simulated
-  building. It knows `curl` with `-H`, `-d` and `-N`, and a key from `KEY=$(uuidgen)`. Anything else fails.
-- **Answers** stand in blocks of `json`, after their request. Each field has to come back in that place with
-  that value. Only ages, times and the ids of claims may differ. A page can show a few fields without the
-  outer braces. One that shows the whole document names what it leaves out. A refusal needs no request
-  before it: `refuse` in the test's `scene.rs` makes the node give it.
-- **Words between backticks** that look like a field, a value or a code are ones that the API has. A table
-  under the name of a field has only words of that field.
-- **Figures** are those of the code. Add the sentence with a new one to `figures` in the test's `words.rs`.
+  building. It knows `curl` with `-H`, `-d` and `-N`, a key from `KEY=$(uuidgen)`, and a comment on a line of its
+  own. Anything else fails.
+- **Answers** stand in blocks of `json`, after their request. Each field that is shown has to come back in that
+  place with that value. Only ages, times and the ids of claims may differ. A page can leave fields out, and can
+  show a few without the outer braces. A refusal needs no request before it: `refuse` in the test's `scene.rs`
+  makes the node give it.
+- **Words between backticks** that look like a field, a value or a code are ones that the API has. The test does
+  not notice one field in the place of another. It does when the field stands with its parent, as in `ends.at`.
+- **Values and times between backticks** are sent too: each value in braces, and on a page with commands each
+  time, as the end of a command.
+- **Tables** under the name of a field have only words of that field. The tables of `quality`, of `event_log.is`
+  and of the messages of the stream have all of them. Each row begins with `|`.
+- **Lists and sentences** that give every word have to stay complete: the keys of `ask_again_with`, the reasons
+  for `not_all_stored`, what a rule `says`, and `sent_to_device`.
+- **Figures** are those of the code. The sentences that state them stand in `figures` in the test's `words.rs`.
+  Change them there when you write one in other words, and add a new one, because the test does not notice it.
 
 To keep a block out, put a comment with the reason on the line before it:
 

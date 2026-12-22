@@ -130,7 +130,8 @@ impl Shell {
         let mut rest = block;
         while !rest.is_empty() {
             let line = first + block[..block.len() - rest.len()].matches('\n').count();
-            if self.sets_a_variable(rest.lines().next().unwrap_or_default()) {
+            let next = rest.lines().next().unwrap_or_default();
+            if next.trim_start().starts_with('#') || self.sets_a_variable(next) {
                 rest = rest.split_once('\n').map_or("", |(_, rest)| rest);
                 continue;
             }

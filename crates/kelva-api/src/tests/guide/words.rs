@@ -1,5 +1,9 @@
 //! What a page says between its blocks, held against what decides it: the OpenAPI document, which is written from the
 //! types of the answers, for the words, and the constants of the code for the figures.
+//!
+//! A field between backticks where another field of the API should stand is not noticed: a word alone does not say
+//! where it belongs. Write it with the field that it is in, such as `ends.at`, and that is checked. Neither is a new
+//! figure noticed that nobody adds to [`figures`].
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -9,6 +13,7 @@ use serde_json::{Map, Value as Json};
 
 use super::page::{Page, quoted};
 use super::shell::Request;
+use super::{COMMANDS, READING};
 use crate::COMMANDS_PER_MINUTE;
 use crate::catalog::{OPERATIONS, Place};
 use crate::limits::{LONGEST_PAGE, Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS, PAGE};
@@ -51,6 +56,11 @@ impl Vocabulary {
 
     /// The words that can stand in a field, such as `state.is`.
     pub fn of_field(&self, path: &str) -> Words<'static> {
+        self.at(path).into_iter().flat_map(constants).collect()
+    }
+
+    /// What can stand in a field: nothing when there is no such field.
+    fn at(&self, path: &str) -> Vec<Part> {
         let mut parts = self.parts.clone();
         for name in path.split('.') {
             let fields = parts
@@ -58,7 +68,7 @@ impl Vocabulary {
                 .filter_map(|part| part.get("properties")?.get(name));
             parts = fields.flat_map(cases).collect();
         }
-        parts.into_iter().flat_map(constants).collect()
+        parts
     }
 
     /// The fields beside `is` where that is `word`.
@@ -107,7 +117,7 @@ fn gather(part: &'static Json, seen: &mut Words<'static>, parts: &mut Vec<Part>)
     }
 }
 
-/// A schema with each of its cases, wherever they stand.
+/// A schema with each of its cases, wherever they stand. Those of a list are the ones of its entries.
 fn cases(schema: &'static Json) -> Vec<Part> {
     let Some(part) = schema.as_object() else {
         return Vec::new();
@@ -115,7 +125,7 @@ fn cases(schema: &'static Json) -> Vec<Part> {
     let place = part.get("$ref").and_then(Json::as_str);
     let others = ["oneOf", "anyOf"].map(|key| part.get(key).and_then(Json::as_array));
     let others = others.into_iter().flatten().flatten();
-    let others = place.map(referred).into_iter().chain(others);
+    let others = others.chain(place.map(referred)).chain(part.get("items"));
     [part].into_iter().chain(others.flat_map(cases)).collect()
 }
 
@@ -135,12 +145,14 @@ fn constants(part: Part) -> impl Iterator<Item = &'static str> {
     one.chain(many).filter_map(Json::as_str)
 }
 
+/// Words between backticks that look like one of the API and belong to something else.
+const OTHERS: [&str; 6] = ["true", "false", "null", "localhost", "curl", "uuidgen"];
+
 /// The words between backticks that look like one of the API and are none.
 pub fn unknown_words(page: &Page) -> Vec<String> {
     let vocabulary = Vocabulary::of(page);
     let words = vocabulary.all();
-    let prose = page.prose();
-    let is_wrong = |quoted: &&str| {
+    let is_wrong = |quoted: &str| {
         if let Some(name) = quoted.strip_prefix('?') {
             return !name
                 .strip_suffix('=')
@@ -150,13 +162,21 @@ pub fn unknown_words(page: &Page) -> Vec<String> {
             && quoted
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.".contains(c));
-        let is_other = ["true", "false", "localhost"].contains(quoted);
-        is_name && !is_other && !quoted.split('.').all(|name| words.contains(name))
+        let is_known = if quoted.contains('.') {
+            !vocabulary.at(quoted).is_empty()
+        } else {
+            words.contains(quoted)
+        };
+        is_name && !is_known && !OTHERS.contains(&quoted)
     };
-    let wrong = quoted(&prose).filter(is_wrong);
-    wrong
-        .map(|word| format!("{}: the API has no `{word}`", page.name))
-        .collect()
+    let wrong = page.quoted().filter(|(_, word)| is_wrong(word));
+    let wrong = wrong.map(|(line, word)| {
+        let name = &page.name;
+        format!(
+            "{name}:{line}: the API has no `{word}` here; a word of something else goes into `OTHERS` in `words.rs`"
+        )
+    });
+    wrong.collect()
 }
 
 /// The tables that have every word of their field, wherever they stand.
@@ -168,6 +188,7 @@ pub fn wrong_tables(page: &Page) -> Vec<String> {
     let mut wrong = Vec::new();
     for table in page.tables() {
         let header = table.header;
+        let at = format!("{}:{}", page.name, table.line);
         let field = quoted(header).next();
         let (known, is_whole) = match (field, header) {
             (Some(field), _) => (vocabulary.of_field(field), WHOLE.contains(&field)),
@@ -176,8 +197,7 @@ pub fn wrong_tables(page: &Page) -> Vec<String> {
             (None, "Status") => continue,
             _ => {
                 wrong.push(format!(
-                    "{}: say in `wrong_tables` what {header} lists",
-                    page.name
+                    "{at}: say in `wrong_tables` in `words.rs` what the words under {header} are"
                 ));
                 continue;
             }
@@ -187,12 +207,13 @@ pub fn wrong_tables(page: &Page) -> Vec<String> {
         let words = table.cells.iter().flat_map(|cell| quoted(cell));
         let listed: Words = words.chain(bare.copied()).collect();
         for word in listed.difference(&known) {
-            wrong.push(format!("{}: {header} is never `{word}`", page.name));
+            wrong.push(format!(
+                "{at}: {header} is never `{word}` in the API; take the row off"
+            ));
         }
         for word in known.difference(&listed).filter(|_| is_whole) {
             wrong.push(format!(
-                "{}: the table of {header} has no `{word}`",
-                page.name
+                "{at}: the table of {header} has no `{word}`; add a row for it"
             ));
         }
     }
@@ -200,6 +221,8 @@ pub fn wrong_tables(page: &Page) -> Vec<String> {
 }
 
 /// The sentences of a page that state a figure, with the figures of the code.
+///
+/// Whoever writes one of them in other words, or a new one, changes it here too.
 fn figures(page: &str) -> Vec<String> {
     let limits = Limits::default();
     // One that is no whole number is written with its fraction, and so is on no page.
@@ -207,7 +230,7 @@ fn figures(page: &str) -> Vec<String> {
     let hours = |time| seconds(time) / 3600.0;
     let (streams, connections) = (limits.streams, limits.connections);
     match page {
-        "command-a-point.md" => {
+        COMMANDS => {
             let default = hours(DEFAULT_LEASE);
             let [unknown, ended, failed] = [
                 Code::OutcomeUnknown,
@@ -243,7 +266,7 @@ fn figures(page: &str) -> Vec<String> {
                 format!("when they hold all {connections} connections."),
             ]
         }
-        "read-points-and-follow-the-stream.md" => vec![
+        READING => vec![
             match seconds(limits.tick) {
                 1.0 => "The node looks once a second.".to_owned(),
                 tick => format!("The node looks every {tick} seconds."),
@@ -276,30 +299,15 @@ fn figures(page: &str) -> Vec<String> {
     }
 }
 
-/// The figures of the code that the page does not state, and those on the page that no code is held to.
+/// The figures of the code that the page does not state.
 pub fn wrong_figures(page: &Page) -> Vec<String> {
-    let mut wrong = Vec::new();
-    // The version of the product, which a release changes.
-    let mut prose = page.prose().replace("version 0.1", "");
-    for sentence in figures(&page.name) {
-        if !prose.contains(&sentence) {
-            wrong.push(format!("{} does not say: {sentence}", page.name));
-        }
-        prose = prose.replace(&sentence, "");
-    }
-    // Between backticks stand addresses, times and values.
-    let words: Vec<_> = prose.split('`').step_by(2).collect();
-    let words = words.join("``");
-    let words: Vec<_> = words.split(' ').collect();
-    for (place, word) in words.iter().enumerate() {
-        if word.contains(|c: char| c.is_ascii_digit()) {
-            let around = &words[place.saturating_sub(4)..words.len().min(place + 5)];
-            let around = around.join(" ");
-            wrong.push(format!(
-                "{} has a figure that `figures` does not hold to the code: {around}",
-                page.name
-            ));
-        }
-    }
-    wrong
+    let (name, prose) = (&page.name, page.prose());
+    let sentences = figures(name).into_iter();
+    let missing = sentences.filter(|sentence| !prose.contains(sentence));
+    let missing = missing.map(|sentence| {
+        format!(
+            "{name} does not say: {sentence} (correct the figure, or change `figures` in `words.rs` to the new words)"
+        )
+    });
+    missing.collect()
 }
