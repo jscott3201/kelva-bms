@@ -171,12 +171,14 @@ fn each_refusal_says_what_is_in_the_way() {
         (
             content(Reason::TooLong),
             "nothing is wrong with a row, but the section drivers would have more than 8 MiB, which is the most \
-             that one can have. Take some of the changes back, or split the draft and publish only a part of it",
+             that one can have. Take some of the changes back, or split the draft and publish only a part of it, \
+             or remove rows that the site no longer needs",
         ),
         (
             content(Reason::TooManyValues),
             "nothing is wrong with a row, but the section drivers would have more than 500000 values, which is the most \
-             that one can have. Take some of the changes back, or split the draft and publish only a part of it",
+             that one can have. Take some of the changes back, or split the draft and publish only a part of it, \
+             or remove rows that the site no longer needs",
         ),
         (
             content(Reason::Null),

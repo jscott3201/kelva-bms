@@ -515,7 +515,7 @@ impl fmt::Display for PlanRefused {
                 }
                 f.write_str(
                     ", which is the most that one can have. Take some of the changes back, or split the draft and \
-                     publish only a part of it",
+                     publish only a part of it, or remove rows that the site no longer needs",
                 )
             }
             Self::NothingToChange => {

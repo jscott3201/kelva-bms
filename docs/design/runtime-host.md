@@ -48,11 +48,12 @@ The process is started and restarted by the operating system’s service manager
 
 | Thread | Count | What runs there | May it block |
 | --- | --- | --- | --- |
-| Async workers (tokio), in two runtimes | Core: 2. Services: the remaining cores, at least 2 | Core: drivers, collection, command authority, the supervisor, the console socket. Services: the API, alarms, histories, schedules and the other services (supervision note, "Bulkheads") | On the network, yes |
+| Async workers (tokio), in two runtimes | Core: 2. Services: the remaining cores, at least 2 | Core: drivers, collection, command authority, the console socket. Services: the API, alarms, histories, schedules and the other services (supervision note, "Bulkheads") | On the network, yes |
 | Scan threads | 1 by default, more by configuration | Engine instances: gate inputs, run the frame, hand off outputs | Never. No network, no disk, no waiting on another thread. The latest-value table’s lock for one point, held only to copy or swap one pointer, is the one it may take |
 | Loader | 1 | Reading and checking a program, building the engine, restoring a snapshot | Yes |
 | State writer | 1 | Writing snapshots and run records to disk | Yes |
 | Watchdog | 1 | Checks that each scan thread is still making progress and reports it to the node's supervisor | No |
+| Supervisor | 1 | Looks at every part once a second, sends the watchdog ping, and ends the process on a core fault (supervision note) | No. It takes no lock of a part |
 
 The engine handle can be moved between threads (the engine states and compile-checks that it is `Send + Sync`), so the loader builds an instance and hands it to a scan thread ready to run. Loading a large Guideline 36 controller took 2 to 3 ms on a desktop processor in the engine’s own measurements, and far longer than a frame; keeping it off the scan thread means admitting a deployment never delays a running one.
 
