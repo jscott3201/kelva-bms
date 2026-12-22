@@ -36,6 +36,11 @@ wins: tell the lead so this file is corrected.
   rebinding. The impact names the alarm rules a publish would orphan (AIO-986), through an interface
   this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
   refused. Bulk edit refuses alarm rule fields.
+- A plan carries a digest of the draft's changes; a publish with another digest is refused. It does its work from one read
+  before its turn to write, then only compares head and draft and writes. One plan or publish at a time in a node, 250 MB;
+  publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
+  answer is a refusal. Head and changes together have a limit on their values (AIO-725). From v0.4 a publish that only
+  narrows authority is held up by none of this (AIO-1091).
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
