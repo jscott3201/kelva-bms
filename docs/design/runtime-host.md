@@ -654,8 +654,8 @@ Made on 2026-12-20 in the text above, from the Open Control lead's follow-up not
 
 Two reads of internal connector values join the scan thread, both with `Engine::watch` and both after accept and any snapshot, never between verdict, execute and accept:
 
-- **Live logic.** While a canvas is subscribed to an instance, its scan thread reads the instance's output connectors at the frame rate or once a second, whichever is slower, and puts them on a bounded queue that keeps only the newest set. A node-wide cap limits the instances read live at once (proposed 32, a box setting); each subscription ends with its stream, a missed heartbeat or a lifetime limit. A scan thread over its budget stops live reads before it sheds any instance.
-- **The case snapshot.** In the frame where a fault rule's fault output goes from false to true, the scan thread reads every output connector of the instance and attaches the values to the answer it hands to the fault service, which keeps them in the case evidence (`fault-detection.md`).
+- **Live logic.** While a canvas is subscribed to an instance, its scan thread reads the instance's output connectors at the frame rate or once a second, whichever is slower, and puts them on a bounded queue that keeps only the newest set. A node-wide cap limits the instances read live at once (32 by default, a box setting); each subscription ends with its stream, a missed heartbeat or a lifetime limit. A scan thread over its budget stops live reads before it sheds any instance.
+- **The case snapshot.** While a fault rule's instance carries the mark "snapshot wanted", the scan thread reads every output connector in each accepted frame whose fault output is true and attaches the values to the outputs it hands to the fault service. The service keeps only those of the frame it first answers Fault for, and then clears the mark (`graph-views.md`, “The fault case "Why" tab”; `fault-detection.md`; AIO-909).
 
 Replay runs on its own standalone engine on a worker thread, never on a scan thread.
 

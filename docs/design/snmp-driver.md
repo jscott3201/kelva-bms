@@ -280,8 +280,9 @@ fast class (5 s), which bounds the delay at the price of a few reads a second pe
 
 The SNMP settings join the register in these groups: the network's version (choosing v2c) and the
 legacy algorithms setting in Certificates and cryptography, each a looser change; poll classes,
-request sizes, timeouts and retries in Collection; the notification listener's rate limits, per
-source and in total, in Integration, raising one a looser change. The source filter is no setting: it
+request sizes, timeouts and retries in Collection; the notification listener's rate limits in
+Integration: per source 4 datagrams a second by default, 1 to 16, and in total 64 a second by default,
+8 to 256. Lower is the safer direction of both, so raising one is a looser change. The source filter is no setting: it
 is the site's configured SNMP devices. The listener's switch and port are in the node settings file.
 
 ## Work, once AIO-812 is scheduled

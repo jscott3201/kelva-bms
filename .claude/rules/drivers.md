@@ -47,7 +47,8 @@ wins: tell the lead so this file is corrected.
   device answers at the address, every point is down and every write is refused, a person's included.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
-  scans, no configuration writes outside device actions enabled per device, duplicate sources flagged.
+  scans, no configuration writes outside device actions and engineering writes, both off unless enabled
+  for that device, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
 - Modbus in v0.11.1 is TCP and read only ([`driver-binding.md`](../../docs/design/driver-binding.md),
   "Modbus"): write model "none", no write half; the stack's write calls are disallowed methods, only

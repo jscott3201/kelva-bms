@@ -314,7 +314,7 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
 | State | Queued, running, done, failed, cancelled. Failed carries a code |
 | Progress | Done and total in a named unit, or "unknown". Never a guessed percentage. Held in memory, not stored |
 | Deadline | Set per kind. At the deadline the job ends as failed with `deadline` |
-| Result | A page through the job's own read, or a file's digest; kept 24 hours, then `result_expired` |
+| Result | A page through the job's own read, or a file's digest; kept 24 hours, then `result_expired`. A replay run on a canvas keeps its trace in memory for less ([graph-views.md](graph-views.md), “Replay and sandbox forcing”) |
 | Cost | The estimate at the start, and the real figure at the end |
 | Owner | The caller. Others see it with the right to read its subject |
 

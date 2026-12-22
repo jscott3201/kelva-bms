@@ -17,7 +17,7 @@ The recommended design, in eight points:
 5. **COV where the device takes it, polling where it does not, and a check read either way.** A subscribed point that says nothing is not proof that its value is unchanged, so every subscribed point is also read on a slow cycle.
 6. **Every value carries its quality and age.** No consumer ever receives a bare number. A value that cannot be trusted is marked, never replaced.
 7. **Drivers cannot write on their own.** Only command authority holds the write half of a driver. The hot path for values never touches the semantic model.
-8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration except by a person's device action or engineering write, and stays off MS/TP trunks in the first release.
+8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration except by a person's device action or engineering write that is enabled for that device, and stays off MS/TP trunks in the first release.
 
 The owner answered the note’s six questions on 2026-12-19, each as recommended at the time; the fourth was changed that evening. The sixth answer also asks that the node’s own drivers be designed around sandboxed plugins, which is the section on driver plugins.
 
@@ -411,7 +411,7 @@ The driver writes only when the value differs from what it last confirmed at tha
 The driver has no call for these, whoever asks: writing device configuration (COV\_Increment, units, limits) and writes to any property other than the one named on the point row. Two exceptions exist, and both are calls that only command authority makes:
 
 - **Device actions.** The write half gains one one-shot call for each device action in the rights register's “Each device action” row ([settings-and-rights.md](settings-and-rights.md), “The rights register”). That row owns the list, communication control among it, and this note does not repeat it. Each has its own right, is audited, is read back where the protocol allows, and is off by default per network or device ([command-authority.md](command-authority.md), “One path, checked by the build”; AIO-15).
-- **Engineering writes.** Engineering mode's writes of other writable properties, objects and files, under the Engineering write right ([remote-administration.md](remote-administration.md), “Toolbox engineering mode”). That section also says which device actions need engineering mode and which need only their own right.
+- **Engineering writes.** Engineering mode's writes of other writable properties, objects and files, under the Engineering write right ([remote-administration.md](remote-administration.md), “Toolbox engineering mode”). They are off by default and enabled like a device action: by an Administrator, per network or device, and per device only at a site with a BMS. That section also says which device actions need engineering mode and which need only their own right.
 
 The build lint that keeps every device-changing call in one module is written from those two lists.
 
@@ -437,7 +437,7 @@ At the target pilot site a BMS is already the BACnet client of every controller.
 - **Paced requests.** One outstanding request per device, a rate per network, and a global rate, all set low by default. The first full inventory of a site is spread over time.
 - **Few subscriptions.** The per-device subscription budget above. A full table is met with polling, not retries.
 - **Scoped scans.** Discovery uses instance ranges and network numbers. A global Who-Is is a deliberate act.
-- **Nothing that changes a device’s behaviour by itself.** No configuration writes, other than a person's device action or engineering write. Every device action stays off at a site with a BMS unless enabled per device.
+- **Nothing that changes a device’s behaviour by itself.** No configuration writes, other than a person's device action or engineering write. At a site with a BMS every device action and every engineering write stays off unless an Administrator enables it for that one device.
 - **Its own subscriber process identifiers.** The hub takes a range clear of the small numbers other clients tend to use, so cancelling its own subscription cannot cancel another client’s.
 
 ### Reading the BMS itself

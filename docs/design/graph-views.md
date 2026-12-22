@@ -122,17 +122,22 @@ tick path, so live values need no engine change. How the node reads them:
 A fault rule is a block graph with typed inputs bound to site points. The "Why" tab draws the rule
 as it stood in the frame that opened the case. The values come from a record, never from a live read:
 
-1. **The runtime takes the snapshot while one is wanted.** Each fault rule instance carries a
-   "snapshot wanted" mark, set at its start. While it is set, in every accepted frame whose fault
-   output is true, the instance's scan thread reads every output connector with `watch` after accept
-   and attaches the values to the outputs it hands to the fault service. It keeps none itself.
+1. **The runtime takes the snapshot while one is wanted.** Each fault rule instance carries a "snapshot
+   wanted" mark, set at its start. While it is set, in every accepted frame whose fault output is true,
+   the instance's scan thread reads every output connector with `watch` after accept and attaches the
+   values to the outputs it hands to the fault service. It keeps none itself. The mark lives in memory,
+   so every start of the instance sets it again, a node restart included.
 2. **The fault service picks the frame.** The frame that counts is the first one the service answers
    Fault for in an episode, not the one where the output rose: the output can be true while a gate is
-   unmet or the rule has just restarted, and the answer is then "not evaluated"
-   (`fault-detection.md`, "Three answers per frame"). The service drops the values of every other frame,
-   stores that frame's snapshot in the case evidence beside the inputs and declared outputs, and
-   clears the mark. It sets the mark again when the episode ends. A dropout in an episode therefore
-   never makes a second snapshot, and one episode never has two (AIO-909).
+   unmet or the rule has just restarted, and the answer is then "not evaluated" (`fault-detection.md`,
+   "Three answers per frame"). The service drops the values of every other frame, stores that frame's
+   snapshot in the case evidence beside the inputs and declared outputs, and clears the mark. It sets
+   the mark again when the episode ends. A dropout in an episode therefore never makes a second
+   snapshot, and one episode never has two (AIO-909). Whether an episode has its snapshot is read from
+   the case record, never from the mark: when an instance starts while its episode is still open and
+   that episode has one, the service drops what the first frames carry and clears the mark again. An
+   episode that had none before the restart takes the first Fault answer after it, marked as taken after
+   a restart.
 3. **It is bounded.** One snapshot per episode, at most 64 KiB each; the largest library rule
    (83 blocks) needs a few kilobytes. A case keeps at most 16: the opening episode's and the 15 most
    recent. A later episode that joins the case adds its own, and the oldest but the first is removed.
@@ -227,10 +232,29 @@ A replay run is sealed off from the running site:
   refused before the run starts.
 - **The same input gate.** Every frame, a forced one too, passes the shared input gate byte for
   byte, so a forced input is a sample of quality ok marked forced in the run's trace.
-- **Never evidence.** A canvas run's trace lives in memory for the page that asked for it and is
-  dropped with it: no record, no journal entry but the start and the end of the job. Site evidence
-  comes only from the unforced replay of `sequence-deployment.md` (“Trust”), so a forced run can
+- **Never evidence.** A canvas run's trace lives in memory for the caller that asked for it and is then
+  dropped: no record, no journal entry but the start and the end of the job. Site evidence
+  comes only from the unforced replay of `sequence-deployment.md` (“Evidence levels”), so a forced run can
   never reach the promotion policy or a rule's trial (AIO-906).
+- **One at a time, and never in a queue.** A canvas run is a job (`agent-tools.md`, “Long work is a
+  job”) and holds the node's one canvas slot from its start until its trace is dropped, so at most one
+  such trace is in memory. A second caller, or one that comes while a run for site
+  evidence is being computed, is refused with `replay.busy`, which says since when, and whose run it is if
+  the caller may read its subject. Its owner frees it by closing the run;
+  a person with Run replay may cancel it. A run for site evidence has no canvas slot: it waits as a
+  queued job while another run is being computed, and its trace goes to its record.
+- **Kept while somebody reads it.** The run is computed as a whole and the scrub reads the finished
+  trace. Setting, changing or lifting a forced input computes the window again in the same slot and
+  replaces the trace. The trace is dropped when the caller closes the run, when their sign-in or grant
+  ends, or 15 minutes after the last read of it, an open page that nobody scrubs included. That replaces
+  the 24 hours other job results are kept. A caller that lost its connection finds the run again by its
+  job id within that time, and a caller with no page, such as the `kelva` tool or an agent, reads and
+  closes it by the same id and the same rule.
+- **Paused only by the node.** Under overload a run being computed is paused and new ones are refused
+  (`supervision-recovery.md`). A paused run keeps its slot and its job says so; its deadline goes on,
+  and a run that reaches it ends as failed with `deadline`. There is no pause for a person.
+- **A restart ends it.** The run and its trace are gone, nothing resumes it, and the next start closes
+  its job as failed with `node_restarted`.
 
 The fallback once considered, the node stepping frames itself and calling `watch`, is dropped:
 replay must use the input gate exactly, so AIO-883 waits for the engine (below).
@@ -261,7 +285,8 @@ figures are starting values for the bench to confirm.
 | Instances read live at once | Box setting | 32 | 0 to 128 | Lower |
 | Frames in one replay run | Box setting | 100,000 | 1,000 to 600,000, a little over a year at one a minute | Lower |
 | Trace of one replay run | Box setting | 64 MiB | 1 to 256 MiB | Lower |
-| Replay runs at once | Fixed floor | 1 | | |
+| Replay runs computed at once; canvas runs whose trace is held | Fixed floor | 1; 1 | | |
+| Life of a canvas run's trace after its last read | Fixed floor | 15 minutes | | |
 | Life of a live subscription before it is renewed | Fixed floor | 1 hour | | |
 | Snapshot of one episode; snapshots in one case | Fixed floor | 64 KiB; 16 | | |
 | Layout record: positions, frames, notes, each name or note | Fixed floor | 1,000; 64; 64; 256 bytes | | |

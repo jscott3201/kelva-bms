@@ -262,6 +262,11 @@ as `store/displaced/` for 7 days and at least until the next successful bundle, 
 node starts with automation stopped, as the configuration note says. A restore opens a 15-minute window like an
 update; a failure in it returns to the displaced store and the build that ran it.
 
+**Remote access stays closed.** Every step that puts one store in another's place, in a restore, a return or a
+rollback, leaves the remote access switch closed if it was closed in the store it replaces, or if that store cannot
+be read ([remote-administration.md](remote-administration.md), "Site settings"; AIO-915). A restore on a clean box
+starts with it closed.
+
 **Rollback.** After a committed update, a person may go back to the build before it while `previous` and
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the

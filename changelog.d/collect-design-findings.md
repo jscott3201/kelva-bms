@@ -6,3 +6,5 @@ section: Changed
   Moving a unit from an existing building management system to the node needs Administer access. The
   SNMP notification listener is switched on only in the node settings file, a replay with a forced
   input never counts as evidence, and a fault case keeps the logic values of its first fault answer.
+  Engineering writes are off until an Administrator enables them for the device, and a restore on a
+  clean box keeps remote access closed until somebody at the console opens it.

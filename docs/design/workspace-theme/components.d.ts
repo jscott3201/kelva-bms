@@ -118,8 +118,9 @@ export interface ReadinessBoardProps { rows: { name: string; cells: StageCellPro
 
 /** A connector. Boundary inputs carry the bound point's quality; internal outputs carry value and unit only, since the engine has no quality. */
 export interface Port { name: string; type: PortType; value?: number | boolean | string; unit?: string; quality?: string }
-/** The four modes of the shared graph canvas (graph-views.md). Only `edit` changes anything, and only a program draft. */
-/** `readonly` draws a generated graph (networks, lineage, relations) with no values and no edits. */
+/** The four modes of the shared program canvas (graph-views.md), of which only `edit` changes anything, and only a
+ *  program draft; and `readonly`, no mode of a program, which draws a generated graph (networks, lineage, relations)
+ *  with no values and no edits. */
 export type GraphMode = 'readonly' | 'edit' | 'live' | 'diff' | 'replay';
 /** Where a block's class comes from: CDL, or the engine's own set beyond CDL (never an FMU-backed extension block). Until the engine serves an origin field every block shows `cdl`. */
 export type BlockOrigin = 'cdl' | 'engine';

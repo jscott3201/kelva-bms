@@ -95,6 +95,13 @@ Promotion is a recorded act by a named person with the right to activate. It nee
 
 The revision that was active drops to shadow and keeps running for a soak period. The same holds when the active program is another one, such as the program of a form that a site copy replaces ([graph-views.md](graph-views.md), “Forms first, blocks when needed”; AIO-913).
 
+**The soak period** is a setting of the Runtime and sequences group, per deployment: 7 days by default, so that a working week and a weekend are seen, 1 to 90 days, longer being the safer direction (design lead, 2026-12-22, AIO-913).
+
+- Its end is an instant, set at the promotion and stored with it. A restart neither ends nor extends it. When it passes while the node is off, the old revision retires at the next start.
+- After a restart the old revision comes back as any shadow does: from its snapshot where the gap allows, otherwise fresh. Until it has warmed up the rollback says “not warm yet”, and taking it waits for the warm-up like any promotion.
+- One revision soaks at a time per deployment. Another promotion within the period retires the one soaking and starts a new period for the one just replaced. A rollback does the same with the two exchanged.
+- A person may end it early, which gives up the warm rollback and says so.
+
 ### 7. Roll back or retire
 
 During the soak period, rollback is the same swap in reverse, warm on both sides. After it, the old instance stops and a rollback is a fresh deployment that must warm up in shadow first. A retired deployment releases its claims and keeps its records.
@@ -225,7 +232,7 @@ From the [command authority note](command-authority.md), as it stood on 2026-12-
 - **Four outcomes:** applied, shadowed (with the level in control), refused (with a rule code and the allowed range), failed (with a device code, and rolled back).
 - **S**even named levels: Emergency, Operator, Demand, Agent, Request, Sequence, Schedule (Request added on 2026-12-19). A deployment’s source class is Sequence or Demand.
 - **Renewal is cheap.** A lease renewal is an in-memory update. A device write happens only when the value moves past the point’s deadband and minimum interval, so one frame a second across a few hundred deployments is acceptable.
-- **One active deployment per point per level.** The node refuses, at deployment time, a binding that would put two active deployments on the same point at the same level. A shadow holds no claim and does not count, so the old and the new program stand side by side through shadow and soak, and the claim moves between them in one step.
+- **One active deployment per point per level.** The check runs at promotion: the promotion names the deployment it replaces, and is refused with the holder's name when any other active deployment writes one of its points at the same level. A shadow may be started on points another deployment writes, since it holds no claim and does not count, so the old and the new program stand side by side through shadow and soak, and the claim moves between them in one step.
 - **A start-up grace period** covers sequence leases after a node restart, until the instance’s Warming ends, bounded by the warming limit.
 
 Three of that note’s owner questions bear on this one. All three were decided on 2026-12-19:

@@ -94,17 +94,42 @@ AIO-897, AIO-898).
 
 ### Before the pages
 
-The operations and pages for scan, review, enable and publish arrive at v0.5.1 Faults. In v0.3
-Collect and v0.4 Serve the node file stays the one author of networks, devices, enabled points and
-bindings made by hand (design lead, 2026-12-22). At each start the node compares the file with the
-head site revision and publishes a difference as a new revision whose author is the node file, named
-by its digest ([configuration-identity.md](configuration-identity.md), “The node settings file is
-kept small”). Whoever administers the box is the person behind it.
+The operations and pages for scan, review, enable and publish arrive at v0.5.1 Faults. In v0.3 Collect
+and v0.4 Serve the node file stays the one author of networks, devices, enabled points and bindings made
+by hand (design lead, 2026-12-22). Devices, points and bindings leave it at v0.5.1; the network's row
+stays in it until v0.7 Diagnose ([configuration-identity.md](configuration-identity.md)). At each start
+the node compares the file with the head site revision and publishes a difference as a new revision
+whose author is the node's own service named "node file", with the file's digest in the record
+([configuration-identity.md](configuration-identity.md), “The node settings file is kept small”).
+Whoever administers the box is the person behind it.
 
 To make that usable for more than a few points, `kelva-node` gains a scan command at v0.3 Collect. It
 runs on the box while the node is stopped, scans one network of the file within its request budget,
 sends no writes, and prints the devices and points it found as node file text for a person to review
 and paste. It never edits the file. An agent has no road to it.
+
+- **Scope.** The person names the scope: an instance range or network numbers. There is no default
+  scope. Without one the command says what to give and sends nothing. Everything is scanned only when
+  asked for by that name, with a warning that it reaches every device. Before the first request it
+  prints how many requests and how long it expects.
+- **Only devices and points.** The output holds `[[devices]]` and `[[points]]` tables and comments,
+  never a network, a binding, an allow list entry or a level. What the scan saw can never make a point
+  commandable.
+- **Taking a point is enabling it.** A device's table is live text. Every point is commented out, and a
+  person uncomments the ones they want. Device, program, file and notification class objects are left
+  out unless asked for.
+- **What a scan cannot know is marked.** Stale-after gets the driver's default for the poll class. A
+  range is proposed only where the device gives one. A field the file requires and the device did not
+  give is printed as a line that `--check` refuses until a person fills it in, never as a guess.
+- **Ids stay.** Each table carries a fresh id. The id counts from the moment a person pastes it: a later
+  scan with that file recognises the device by its instance and the point by its object, prints neither
+  again, and says in comments what changed about them.
+- **Incomplete is said.** A device that was not read to the end is named in a comment with the reason,
+  with no points. A name or description from the field is printed as one escaped string on one line.
+- **The file's limits hold.** The file is bounded in bytes and in entries, and comments count towards
+  the bytes. The output starts with how many points were found and how much room the given file has. A
+  site that does not fit is not cut short: everything is printed, and a person pastes what they take.
+- **Refused while the node runs.** It does not start while the node holds the store or the port.
 
 ### The guided flow
 

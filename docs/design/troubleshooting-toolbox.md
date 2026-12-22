@@ -31,7 +31,7 @@ The toolbox adds no new principle; it puts accepted decisions to work for the pe
 
 | Source | What it fixes for the toolbox |
 | --- | --- |
-| Driver binding (AIO-8) | Health at three levels; a status page per network, device and point with the collection method and why; paced requests, scoped scans, no configuration writes, no communication control; device actions off at sites with a BMS unless enabled per device; routers only for MS/TP in the first release |
+| Driver binding (AIO-8) | Health at three levels; a status page per network, device and point with the collection method and why; paced requests, scoped scans, no configuration writes or communication control by itself; device actions and engineering writes off at sites with a BMS unless enabled per device; routers only for MS/TP in the first release |
 | Engineering and commissioning (AIO-176) | The engineering workspace is where integrators work; the `kelva` tool is a client of the API; test writes go through checkout and command authority, with a witness on site for remote writes |
 | API and agent interface (AIO-18) | One typed operation catalog generates routes, MCP tools, the TypeScript client and the rights description; MCP is mounted in the node only with AI on; bacnet-mcp stays an off-node engineering tool; device text comes back in an untrusted envelope |
 | Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits outside the alarm recipient entry device action, enabled per device; paced priority array survey; a table that shares a slot with another writer is refused |
@@ -90,7 +90,7 @@ The diagnose half sits beside collection and command authority on the same reque
 - **The port is taken.** The node binds UDP 47808 on its field interface (AIO-177). The bacnet tool on the same host either fails to bind or, with `--share-port`, shares the port so that each unicast reply reaches only one of the two programs and replies go astray.
 - **The budget is shared.** A field controller often handles one transaction at a time, and at a site with a BMS the BMS is already its client. bacnet-ops keeps one confirmed request outstanding per device across every caller of one client. A second stack would double that without either side knowing.
 - **The record is whole.** A request sent by the toolbox shows in the same exchange log, the same counters and the same capture as collection and commands, so the point trace can see that a diagnostic read, not the device, took the slot.
-- **The rules hold.** The defaults at a site with a BMS (no global Who-Is without a deliberate choice, no communication control, its own subscriber process identifiers) are enforced in one place.
+- **The rules hold.** The defaults at a site with a BMS (no global Who-Is without a deliberate choice, no communication control but a person's device action enabled for that device, its own subscriber process identifiers) are enforced in one place.
 
 What goes through the node is a request on the integrator’s behalf, charged to their own account (bacnet-ops `Account` under `charged`), so their share is visible on the request meter beside collection’s. The diagnose share of a network’s rate is capped, as a default a quarter of the network’s rate, so no toolbox user can starve collection; collection never borrows from it.
 
@@ -205,8 +205,8 @@ Each tool is a typed operation that a driver declares, sorted into one of four c
 | --- | --- | --- | --- | --- |
 | Passive | Sends nothing: reads node evidence, decodes octets, opens a capture | None | Yes | Anyone who can see the point or device |
 | Probe | Unicast reads of one device, at most about 20 requests | The person’s account inside the diagnose share | Yes | Operator and above |
-| Survey | Broadcasts, or many devices, or more than about 20 requests | Shows its cost first; at most one a minute per network; runs as a job with progress and cancel | Yes, with a confirmation and the narrowest scope as default; a global Who-Is only by a deliberate choice | Engineer and above |
-| Device management | Changes device state: communication control, reinitialize, time sync, BBMD table writes, object create or delete | Not a toolbox class: offered as command authority actions, off by default, enabled per device (owner question 3) | No | Engineer, through command authority’s Invoke right |
+| Survey | Broadcasts, or many devices, or more than about 20 requests | Shows its cost first; at most one a minute per network; runs as a job with progress and cancel | Yes, with a confirmation and the narrowest scope as default; a global Who-Is only by a deliberate choice | The Capture right: Technician and up |
+| Device management | Changes device state: communication control, reinitialize, time sync, BBMD table writes, object create or delete | Not a toolbox class: offered as command authority actions, off by default, enabled per device by an Administrator (owner question 3) | No | Each action's own right, in no role by default; object create or delete needs Engineering write |
 
 Every result says what it cost (requests sent, time waited for the budget) as bacnet-mcp’s results do, and every run is journaled with the person and the scope. Device text comes back in the untrusted envelope AIO-18 defines.
 
