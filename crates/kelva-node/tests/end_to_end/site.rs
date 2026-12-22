@@ -1,11 +1,12 @@
 //! A site with one device, and the node that runs there.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
@@ -195,10 +196,44 @@ address = "{API}"
     /// Starts `command` as a node of this site, as the node's user: the folder and what the test put there are given
     /// to that user first ([`node_user`]).
     pub fn spawn(&self, command: &mut Command) -> Node {
+        Node::spawn(self.for_the_node_user(command))
+    }
+
+    /// Lets `command` start a node of this site as the node's user.
+    fn for_the_node_user<'a>(&self, command: &'a mut Command) -> &'a mut Command {
         if let Err(refused) = node_user::hand_over(&self.folder, self.made) {
             panic!("{:?} is not handed over: {refused}", self.folder);
         }
-        Node::spawn(node_user::as_the_node_user(command))
+        node_user::as_the_node_user(command)
+    }
+
+    /// Starts the node of this site with a log that takes no line any more once the node runs. It does again when what
+    /// this gives beside the node is dropped.
+    pub fn launch_with_a_log_that_gets_stuck(&self) -> (Node, PipeReader) {
+        fs::write(self.path_of_the_file(), self.file()).unwrap();
+        let (reader, writer) = io::pipe().unwrap();
+        let mut command = self.command();
+        let command = self.for_the_node_user(&mut command);
+        command.stdin(Stdio::null()).stdout(Stdio::null());
+        let process = command.stderr(writer.try_clone().unwrap()).spawn();
+        let (sender, lines) = channel();
+        let mut node = Node {
+            process: process.unwrap(),
+            lines,
+            log: Vec::new(),
+        };
+        let reading = thread::spawn(move || {
+            let mut reader = BufReader::new(reader);
+            let mut line = String::new();
+            while !line.contains("the node runs") {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                sender.send(line.trim_end().to_owned()).unwrap();
+            }
+            reader.into_inner()
+        });
+        node.until_line("the node runs");
+        (node, fill(reading.join().unwrap(), writer))
     }
 
     /// Starts `command` as it is, as the user of this test, and so as root when the test is root. Only the test of the
@@ -273,6 +308,29 @@ address = "{API}"
     /// Whether the node's slot for an operator on the fan is empty: no value at all, not even off.
     pub async fn fans_slot_is_empty(&self) -> bool {
         self.device.priority_array(FAN).await.unwrap()[7] == PropertyValue::Null
+    }
+}
+
+/// Fills the pipe from `writer` to `reader`, byte by byte, so that not even a short line finds room in it. The thread
+/// that does so waits at the full pipe until `reader` is dropped.
+fn fill(reader: PipeReader, mut writer: PipeWriter) -> PipeReader {
+    let written = Arc::new(AtomicU64::new(0));
+    let count = Arc::clone(&written);
+    thread::spawn(move || {
+        while writer.write_all(b"\n").is_ok() {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let end = Instant::now() + LONG;
+    let mut before = 0;
+    loop {
+        thread::sleep(10 * PAUSE);
+        let now = written.load(Ordering::Relaxed);
+        if now > 0 && now == before {
+            return reader;
+        }
+        assert!(Instant::now() < end, "the pipe takes more and more: {now}");
+        before = now;
     }
 }
 
@@ -388,13 +446,18 @@ impl Node {
     /// When the disk takes longer than the node waits for it, the node sends nothing to the device and answers that the
     /// same key is to be used again after a while. This does so. Any other answer than a success fails the test.
     pub fn turn_on_the_fan(&self) -> String {
+        self.turn_on_the_fan_once("one")
+    }
+
+    /// The same as a request with this key. A second one with the same key gets the claim of the first.
+    pub fn turn_on_the_fan_once(&self, key: &str) -> String {
         let value = json!({"kind": "boolean", "boolean": true});
         let body =
             json!({"value": value, "level": "operator", "by": "Ada", "reason": "Filter change"});
         let body = body.to_string();
         let fan: PointId = id(1);
         let head = format!(
-            "POST /api/v0/points/{fan}/commands HTTP/1.1\r\nIdempotency-Key: one\r\n\
+            "POST /api/v0/points/{fan}/commands HTTP/1.1\r\nIdempotency-Key: {key}\r\n\
              Content-Type: application/json\r\nContent-Length: {}",
             body.len()
         );
