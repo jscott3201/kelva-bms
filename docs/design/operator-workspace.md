@@ -556,7 +556,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 2. **No optimistic writes.** A write shows “pending” until the node reports applied, shadowed, refused or failed. The value shown is always the device’s, read back.
 3. **No stale value looks live.** The “not live” rule in the shell, and the age rule in the point display.
 4. **Text is text.** Device, site and proposer text is rendered as text; raw HTML insertion is banned by lint. Untrusted fields keep their marking from the API.
-5. **A strict content security policy** served by the node: scripts and styles only from the node itself, no inline script, no `eval`, no third-party origin. Images only from the node, which is where floor plans come from.
+5. **A strict content security policy** served by the node: scripts and styles only from the node itself, no inline script, no `eval`, no third-party origin. Images only from the node, which is where floor plans come from. The guide at `/help/` has a policy of its own, which no page of the workspace ever gets ([node-lifecycle-security.md](node-lifecycle-security.md), “The guide's own content security policy”).
 6. **Nothing in the browser decides authority.** The workspace hides what a role cannot do, as AIO-17 says, but every check happens on the node; the tests include a client that shows a hidden action and is refused.
 7. **Sessions** use the node’s cookie with the settings AIO-17 and AIO-177 fix. The workspace stores no token in browser storage. It keeps no building data there either, and a person's own unsent input is the only content it does keep (“Unsent input on a phone”).
 

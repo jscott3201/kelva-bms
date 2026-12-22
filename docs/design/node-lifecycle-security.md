@@ -151,10 +151,32 @@ TLS on the HTTPS listener is version 1.3 only by default, with hybrid post-quant
 
 The workspace is served under rules the operator workspace note (AIO-175) relies on:
 
-- **Content security policy:** scripts, styles, images and connections only from the node itself; no inline script, no `eval`, no third-party origin; the page cannot be framed by another site. HSTS is sent on every response.
+- **Content security policy:** scripts, styles, images and connections only from the node itself; no inline script, no `eval`, no third-party origin; the page cannot be framed by another site. HSTS is sent on every response. The guide has a policy of its own (below).
 - **Session cookie:** `__Host-` prefixed, `Secure`, `HttpOnly`, `SameSite=Strict`, holding only the opaque session id (AIO-17). The workspace keeps no token in browser storage.
 - **Uploads:** images (floor plans, photos) are raster only (PNG, JPEG, WebP, at most 8 MB and 8,000 px a side), and the node decodes each in the limited child process and keeps only the image it wrote itself; SVG and anything else are refused. A PDF (at most 50 MB) is kept as it came, never parsed, and always sent as a download. An upload is one raw `application/octet-stream` body with a stated length, never a form ([file-store.md](file-store.md)).
 - **Stop switch reset:** with node administration, behind the Administrator right and a fresh sign-in, never in the header.
+
+### The guide's own content security policy
+
+The guide at `/help/` cannot run under the workspace's policy. Its search is WebAssembly, and its pages carry inline scripts, `style` attributes and `data:` images that its generator writes. So every answer under `/help/`, the not-found page included, has this policy instead, and no answer outside `/help/` ever has it (design lead with the build lead, 2026-12-22, AIO-362):
+
+| Directive | Value | Why |
+| --- | --- | --- |
+| `default-src` | `'none'` | What is not named here is refused |
+| `script-src` | `'self' 'wasm-unsafe-eval'` and the SHA-256 hash of each inline script | The search needs WebAssembly. The inline scripts set the theme before the first paint and work the menu, the search box and the sidebar |
+| `style-src` | `'self'` | Style sheets from the node only |
+| `style-src-attr` | `'unsafe-inline'` | Colours of code samples and indents of the page's contents |
+| `img-src` | `'self' data:` | Small icons inside the style sheets |
+| `font-src`, `connect-src`, `worker-src` | `'self'` | Fonts, and the search's index and worker |
+| `base-uri`, `form-action`, `frame-ancestors` | `'none'` | No other site can frame a page, and no page posts a form or moves its own base address |
+
+- **Never `'unsafe-inline'` or `'unsafe-eval'` for scripts.** The guide has the workspace's origin, so a script that runs in it acts with the reader's session. `'wasm-unsafe-eval'` lets WebAssembly compile and does not let text run as JavaScript.
+- **No page of the guide shows site data.** The guide is fixed when the binary is built and is the same on every node. No text from the site, its devices, its people or its agents gets onto a page of it, and no script of it reads the API. The policy cannot hold this line, because `connect-src 'self'` covers the API too, so the review of each guide change does. A generated page (the API and settings reference, AIO-359) is made from the repository at build time. A page that needs the site's own values belongs in the workspace.
+- **The build makes the list of hashes.** The step that embeds the guide reads every built page, the not-found page included, and embeds the hashes beside the files. Nobody keeps the list by hand.
+- **What the policy would refuse fails that step.** It names the page and what it found: an event handler attribute (`onclick` and its like), a `javascript:` address, a `<style>` element, or a script, style sheet, image, font or frame from another address. An update of the generator then cannot break a page that no browser test opens.
+- **The node sends the policy as a header,** because `frame-ancestors` has no effect in a `meta` element. The copy of the guide on GitHub Pages does not get it: that copy has an origin of its own and no session to protect.
+
+The tests that AIO-362 owes, against a node: in a browser, every page of the guide and its not-found page load without a violation and a search finds a result; an inline script that is not in the list does not run; `/` has the workspace's policy and `/help/` has this one. The search is also tried in Firefox and Safari, by hand once where no job runs them, because it depends on `'wasm-unsafe-eval'`. The policy was tried on 2026-12-22 on the built guide of 9 pages in Chromium only: no violation, and the search worked. Under the workspace's policy the search found nothing.
 
 ### The network exposure statement
 
