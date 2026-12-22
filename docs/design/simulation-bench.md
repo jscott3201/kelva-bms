@@ -141,14 +141,12 @@ from the start, which the fixed rule must report after its warm-up span.
   one (for example two simulated days and 100 evaluated frames); a nightly run keeps the default.
 - **Gates.** VAV-0003 is gated on its zone heating loop output being zero as well as on the serving
   fan: on the fan alone it opens a case in every morning warm-up (AIO-77).
-- **Refusals.** In checked mode, rules that divide by outdoor minus return air temperature refuse a
-  frame when the two read equal, and VAV-0004 refuses frames with a zero flow setpoint. The library
-  guards them (library #322, merged, in the pin-only release on engine 0.13.0); until that is in the
-  pinned library, those refusals are listed as expected, and the pull request that advances the pin
-  removes them. Once removed, the bench's checked-mode run fails if a later library edit drops a guard
-  on a pinned rule; the library's own gate replays in checked mode only from library #331 (0.4.0).
-  AHU-0006's scenario `zero_denominator_infinite_fraction_silent` is renamed
-  `zero_denominator_divide_guard`, so a test that names it follows the rename.
+- **Refusals.** In checked mode the engine refuses a frame in which a rule divides by zero. The pinned
+  library guards the rules that divide by outdoor minus return air temperature, where the two can read
+  equal, and VAV-0004, whose flow setpoint can be zero (library #322). So no such refusal is expected of
+  these rules. RTU-0007 has no guard: it divides by a baseline that the host gives. The bench's
+  checked-mode run fails if a later library edit drops a guard on a pinned rule; the library's own gate
+  replays in checked mode only from library #331 (0.4.0).
 
 ## Time
 

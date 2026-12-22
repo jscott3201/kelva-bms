@@ -23,9 +23,9 @@ publish = false
 # The library's fault rules, as data. ENGINE_PIN is the engine commit this library commit is verified
 # on: scripts/check-pins.sh holds the two equal, so neither moves without the other.
 [workspace.dependencies]
-open-control-library = { git = "https://github.com/jscott3201/open-control-library", rev = "37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500" }
+open-control-library = { git = "https://github.com/jscott3201/open-control-library", rev = "5fafc77c4fca5fb148edc37a3fcb79693fd873c2" }
 # The engine's public facade, at ENGINE_PIN.
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "2fc248710b028aa5656e33e05a996dbf603b7d40" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "00ee4dddc2a5a134dfdea72c27b4d3cee0a43239" }
 
 # The BACnet stack, at one commit of its development branch until its next stable release. The crates
 # are one set: scripts/check-pins.sh holds them to one commit.
