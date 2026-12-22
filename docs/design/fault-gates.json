@@ -1,6 +1,6 @@
 {
   "schema": "kelva/fault-gates/v1",
-  "library_commit": "37b6f1f4e8a5abed9663b9b3bf420d37a3fc4500",
+  "library_commit": "5fafc77c4fca5fb148edc37a3fcb79693fd873c2",
   "reading": "Kelva's reading of each card's prose precondition, not the library's. A person confirms it on site. Replaced in place by the library's host contract once OCL-272 lands; no dual read.",
   "gate_language": {
     "point": "a point role from the library dictionaries, bound on the equipment named by of; a placeholder name where bound_by_hand says no row fits yet",
@@ -403,10 +403,6 @@
       ],
       "not_covered": [
         {
-          "obligation": "No frame where outdoor and return air read the same.",
-          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the pinned library includes library #322 (the pin-only release on engine 0.13.0, AIO-283), whose pull request removes this expected refusal."
-        },
-        {
           "obligation": "A fan status stuck on must not open the gate.",
           "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
         }
@@ -608,10 +604,6 @@
         {
           "obligation": "Suspend for ModeDelay after a mode change in any zone group the unit serves.",
           "how": "No zone group mode point is bound in v0.6: steady_for_s on the operating state covers a change that also changes the state; any other is not covered. Mark such periods as exclusions, or wait for the library's mode routine (#315)."
-        },
-        {
-          "obligation": "No frame where outdoor and return air read the same.",
-          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the pinned library includes library #322 (the pin-only release on engine 0.13.0, AIO-283), whose pull request removes this expected refusal."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",
@@ -1146,10 +1138,6 @@
         "commissioning"
       ],
       "not_covered": [
-        {
-          "obligation": "No frame where outdoor and return air read the same.",
-          "how": "Not a gate (no arithmetic between points): the engine in checked mode refuses those frames (divide by zero). Recorded as not evaluated, engine refused, as an expected refusal: no event and no count in node health, until the pinned library includes library #322 (the pin-only release on engine 0.13.0, AIO-283), whose pull request removes this expected refusal."
-        },
         {
           "obligation": "A fan status stuck on must not open the gate.",
           "how": "Where AHU-0039 runs on the air handler, its fault makes the fan condition not good. Where it does not, nothing guards this: deploy AHU-0039 on the same air handler, or the binding records the fact fan-status-independent."
