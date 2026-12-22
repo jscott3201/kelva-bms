@@ -9,11 +9,15 @@ clippy refuses an #[allow] and an #[expect] without a reason. What it does not r
 looks for in the text under crates/:
 
 - the lint in anything but an outer #[expect], or in one on a module, an impl or a trait, which hides
-  every read that comes later;
+  every read that comes later, or on a static or a const, which can hand the clock to every caller;
 - a group that holds the lint, and what turns off the refusal of #[allow], in any attribute;
 - code that is there, or not there, only while clippy looks: cfg(clippy).
 
-It does not see an attribute that a macro puts together from pieces.
+An attribute that only makes a lint stricter (deny, forbid, warn) passes. An exception for one platform is a
+#[cfg] on a statement with an #[expect] of its own: one in a cfg_attr is refused.
+
+It does not see an attribute that a macro puts together from pieces. Nor does it look at what a function
+with an exception hands to its callers: that is for a reviewer.
 """
 
 from __future__ import annotations
@@ -23,43 +27,56 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Comments, and what can hold a quote or a bracket that means nothing: a raw string, a string, a character.
+# A comment, or what can hold a quote or a bracket that means nothing: a raw string, a string, a character. A
+# block comment can hold others, so only its beginning is here.
 PIECE = re.compile(
-    r"""//[^\n]*|/\*.*?\*/|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|'(?:\\.[^']*|[^\\'])'""", re.DOTALL
+    r"""//[^\n]*|/\*|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|'(?:\\.[^']*|[^\\'])'""", re.DOTALL
 )
+BLOCK_EDGE = re.compile(r"/\*|\*/")
 ATTRIBUTE = re.compile(r"#\s*!?\s*\[[^\[\]]*\]")
 # The lint by its old name too.
 LINT = re.compile(r"\bdisallowed_methods?\b")
 WIDER = re.compile(r"\bclippy\s*::\s*(?:all|style|restriction|allow_attributes\w*)\b")
+STRICTER = re.compile(r"#\s*!?\s*\[\s*(?:deny|forbid|warn)\s*\(")
 EXCEPTION = re.compile(r"#\s*\[\s*expect\s*\(")
 MANY_PLACES = re.compile(
-    rf"(?:\s*{ATTRIBUTE.pattern})*\s*(?:pub\s*(?:\([^)]*\)\s*)?)?(?:mod|impl|trait)\b"
+    rf"(?:\s*{ATTRIBUTE.pattern})*\s*(?:pub\s*(?:\([^)]*\)\s*)?)?(?:mod|impl|trait|static|const(?!\s+fn))\b"
 )
 ONLY_FOR_CLIPPY = re.compile(r"\bclippy\b(?!\s*::)")
 
 
+def bare(text: str) -> str:
+    """The source without its comments, strings and characters, each line where it was."""
+    code, at = "", 0
+    while piece := PIECE.search(text, at):
+        end, depth = piece.end(), int(piece[0] == "/*")
+        while depth and (edge := BLOCK_EDGE.search(text, end)):
+            end, depth = edge.end(), depth + (1 if edge[0] == "/*" else -1)
+        code += text[at : piece.start()] + ("\n" * text.count("\n", piece.start(), end) or " ")
+        at = end
+    return code + text[at:]
+
+
 def refused(text: str) -> list[tuple[int, str]]:
     """Each line of a source file with such an attribute, and what is wrong with it."""
-
-    def blank(piece: re.Match) -> str:
-        return "\n" * piece[0].count("\n") or " "
-
-    code = PIECE.sub(blank, text)
+    code = bare(text)
     found = []
     for attribute in ATTRIBUTE.finditer(code):
+        if STRICTER.match(attribute[0]):
+            continue
         if WIDER.search(attribute[0]):
             found.append((attribute.start(), "the attribute names more than the one lint"))
         elif LINT.search(attribute[0]):
             if not EXCEPTION.match(attribute[0]):
-                found.append((attribute.start(), "the attribute is not an #[expect] on one place"))
+                found.append((attribute.start(), "the attribute is no outer #[expect]"))
             elif MANY_PLACES.match(code, attribute.end()):
-                found.append((attribute.start(), "the attribute covers a whole module, impl or trait"))
+                found.append((attribute.start(), "the attribute is on a mod, impl, trait, static or const"))
     found += [(at.start(), "the code asks whether clippy looks") for at in ONLY_FOR_CLIPPY.finditer(code)]
     return [(code.count("\n", 0, at) + 1, why) for at, why in sorted(found)]
 
 
 GOOD = '#[expect(clippy::disallowed_methods, reason = "a wait")]'
-MANY, WIDE, OTHER = "covers a whole", "names more than", "is not an #[expect]"
+MANY, WIDE, OTHER = "is on a mod, impl", "names more than", "is no outer #[expect]"
 CASES = {
     "an_exception_on_a_function": (f"{GOOD}\nfn read() {{}}", None),
     "an_exception_on_a_statement": (f"fn a() {{ {GOOD} let now = Instant::now(); }}", None),
@@ -77,6 +94,18 @@ CASES = {
     "one_after_a_quote_in_a_raw_string": (f'const Q: &str = r#"a " b"#;\n{GOOD}\nmod m {{}}', MANY),
     "one_on_an_impl": (f"{GOOD}\nimpl A {{}}", MANY),
     "one_on_a_trait": (f"{GOOD}\npub trait A {{}}", MANY),
+    "one_on_a_static": (f"{GOOD}\npub static NOW: fn() -> Instant = Instant::now;", MANY),
+    "one_on_a_const": (f"{GOOD}\nconst CLOCK: Clock = Clock::system();", MANY),
+    "one_on_a_function_that_is_const": (f"{GOOD}\npub const fn clock() -> Clock {{ Clock::system() }}", None),
+    "an_allow_after_a_comment_in_a_comment": (
+        '/* /* */ " */\n#![allow(clippy::disallowed_methods)]\nconst A: &str = "x";',
+        OTHER,
+    ),
+    "the_lint_denied": ("#![deny(clippy::disallowed_methods)]\n#[warn(clippy::all)]\nmod m {}", None),
+    "an_allow_beside_a_deny": (
+        "#[cfg_attr(unix, deny(clippy::panic), allow(clippy::disallowed_methods))]\nfn a() {}",
+        OTHER,
+    ),
     "an_inner_exception": ('mod m { #![expect(clippy::disallowed_methods, reason = "x")] }', OTHER),
     "an_inner_allow": ('#![allow(clippy::disallowed_methods, reason = "x")]', OTHER),
     "an_allow_under_a_condition": ("#[cfg_attr(unix, allow(clippy::disallowed_methods))]\nfn a() {}", OTHER),
@@ -115,7 +144,7 @@ def main() -> None:
             "FAIL: the check of clock reads would pass over code here:\n"
             + "\n".join(found)
             + "\nPut #[expect(clippy::disallowed_methods, reason = \"...\")] on the function or the statement"
-            + " that reads (docs/testing.md, Clock reads)."
+            + " that reads, and for one platform a #[cfg] beside it, no cfg_attr (docs/testing.md, Clock reads)."
         )
     print("Every exception from the check of clock reads is for one place.")
 
