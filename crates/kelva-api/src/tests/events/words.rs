@@ -8,7 +8,6 @@ use kelva_faults::store::StoreError;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
-use kelva_runtime::continuity::{Break, Reason};
 use kelva_runtime::frame::{
     Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
 };
@@ -114,16 +113,10 @@ fn every_beginning_of_a_run_has_its_own_word() {
     for (cause, word) in [
         (RunStart::Load, "load"),
         (RunStart::InputsBack, "inputs_back"),
-        (RunStart::NotContinuous(Reason::Missed), "frame_missed"),
-        (RunStart::NotContinuous(Reason::Unplaced), "frame_late"),
-        (
-            RunStart::NotContinuous(Reason::Pending(Break::ClockStep)),
-            "clock_step",
-        ),
-        (
-            RunStart::NotContinuous(Reason::Continuous),
-            "not_continuous",
-        ),
+        (RunStart::FrameMissed, "frame_missed"),
+        (RunStart::FrameLate, "frame_late"),
+        (RunStart::ClockStep, "clock_step"),
+        (RunStart::NotContinuous, "not_continuous"),
     ] {
         event.event.run.cause = cause;
         assert_eq!(shown(&event)["run"]["began_because"], word);

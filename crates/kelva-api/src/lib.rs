@@ -12,9 +12,9 @@
 //!
 //! ```no_run
 //! use kelva_api::{COMMANDS_PER_MINUTE, State, WatchedRule, serve};
-//! # use kelva_base::{clock::Clock, id::EquipmentId};
+//! # use kelva_base::{clock::{BootId, Clock}, id::EquipmentId};
 //! # use kelva_faults::{reader::EventReader, recorder::Recording};
-//! # use kelva_points::{command::{BootId, Commands}, table::Intake};
+//! # use kelva_points::{command::Commands, table::Intake};
 //! # async fn start(
 //! #     clock: Clock,
 //! #     intake: Intake,

@@ -1,14 +1,12 @@
 //! A claim: one write from its request to its end, with what was seen on the device.
 
-use std::error::Error;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{BootId, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 
 use super::level::Level;
-use super::request::{AskedEnd, RequestKey, Writer, is_visible_ascii};
+use super::request::{AskedEnd, RequestKey, Writer};
 use crate::point::PointUnit;
 use crate::sample::Value;
 use crate::text::FieldText;
@@ -127,48 +125,6 @@ pub struct Hold {
     /// started anew, and only if the clock is trusted then.
     pub ends_at: Option<SystemTime>,
 }
-
-/// The name of one run of the boot clock: 1 to 64 visible ASCII characters, such as the operating
-/// system's boot id.
-///
-/// Whoever starts the node gives it. Two runs of the node may have the same one only if their clocks count
-/// from the same start. On Linux that is so until the machine starts again. On any other system every
-/// start of the node needs a new one.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct BootId(Box<str>);
-
-impl BootId {
-    /// Takes `raw` as the name of this run.
-    ///
-    /// # Errors
-    ///
-    /// [`NotABootId`] when it is empty, too long, or holds anything but visible ASCII characters.
-    pub fn new(raw: &str) -> Result<Self, NotABootId> {
-        if is_visible_ascii(raw, 64) {
-            Ok(Self(raw.into()))
-        } else {
-            Err(NotABootId)
-        }
-    }
-
-    /// The name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// A text that names no run of a boot clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotABootId;
-
-impl fmt::Display for NotABootId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a boot id has 1 to 64 visible ASCII characters")
-    }
-}
-
-impl Error for NotABootId {}
 
 /// How a claim stands now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -775,14 +731,6 @@ mod tests {
         assert_eq!(Refusal::from_code("other"), None);
         assert_eq!(EndCause::from_code("other"), None);
         assert_eq!(Sent::from_code("other"), None);
-    }
-
-    #[test]
-    fn a_boot_id_is_short_and_can_be_seen() {
-        for raw in ["", "a b", "\u{e9}", &"b".repeat(65)] {
-            assert_eq!(BootId::new(raw), Err(NotABootId), "{raw:?}");
-        }
-        assert!(BootId::new(&"b".repeat(64)).is_ok());
     }
 
     // How long an end has been under way.

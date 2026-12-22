@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use kelva_base::text::is_unsafe;
+
 /// Text from a device or a person, bounded and cleaned: at most [`MAX_LEN`](Self::MAX_LEN) bytes,
 /// with no character that breaks a line, moves a cursor, reorders the text around it or cannot be
 /// seen.
@@ -68,22 +70,6 @@ impl FieldText {
     pub const fn is_cut(&self) -> bool {
         self.cut
     }
-}
-
-/// Whether `ch` breaks a line, moves a cursor, reorders the text around it or hides in it.
-fn is_unsafe(ch: char) -> bool {
-    ch.is_control()
-        || matches!(
-            ch,
-            // Marks, embeddings, overrides and isolates of bidirectional text, with the line and
-            // paragraph separators among them.
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            // The zero-width space, the word joiner and the invisible operators, and the byte order
-            // mark.
-            | '\u{200B}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'
-            // Tags, and the variation selectors that can carry hidden bytes.
-            | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}'
-        )
 }
 
 #[cfg(test)]

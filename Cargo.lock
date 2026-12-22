@@ -754,6 +754,8 @@ dependencies = [
  "proptest",
  "rusqlite",
  "rustix",
+ "serde",
+ "serde_json",
  "sha2",
 ]
 
@@ -878,12 +880,15 @@ dependencies = [
  "kelva-base",
  "kelva-points",
  "oce-api",
+ "oce-cadence",
  "open-control-library",
  "proptest",
  "serde",
  "serde-saphyr",
  "serde_json",
  "sha2",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -1022,6 +1027,11 @@ dependencies = [
  "libm",
  "oce-model",
 ]
+
+[[package]]
+name = "oce-cadence"
+version = "0.13.0"
+source = "git+https://github.com/jscott3201/open-control-engine?rev=00ee4dddc2a5a134dfdea72c27b4d3cee0a43239#00ee4dddc2a5a134dfdea72c27b4d3cee0a43239"
 
 [[package]]
 name = "oce-cxf"

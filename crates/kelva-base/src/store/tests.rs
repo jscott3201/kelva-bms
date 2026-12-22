@@ -37,10 +37,10 @@ const LETTERS: Shape = Shape {
 };
 
 /// An empty folder that is gone when the test ends.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-base-{}-{number}", std::process::id());
@@ -51,11 +51,11 @@ impl Folder {
         Self(path)
     }
 
-    fn file(&self) -> PathBuf {
+    pub(crate) fn file(&self) -> PathBuf {
         self.0.join("node.db")
     }
 
-    fn log(&self) -> PathBuf {
+    pub(crate) fn log(&self) -> PathBuf {
         self.0.join("node.db-wal")
     }
 
@@ -64,7 +64,7 @@ impl Folder {
     }
 
     /// Every file of the database, by name.
-    fn files(&self) -> Vec<(String, Vec<u8>)> {
+    pub(crate) fn files(&self) -> Vec<(String, Vec<u8>)> {
         let entries = fs::read_dir(&self.0).unwrap().map(Result::unwrap);
         let mut files: Vec<_> = entries
             .map(|entry| {
@@ -81,7 +81,7 @@ impl Folder {
     }
 
     /// What the disk holds when the node is killed now.
-    fn as_after_a_kill(&self) -> Self {
+    pub(crate) fn as_after_a_kill(&self) -> Self {
         let left = Self::new();
         for (name, bytes) in self.files() {
             fs::write(left.0.join(name), bytes).unwrap();
@@ -103,7 +103,7 @@ fn open(folder: &Folder) -> (Store, Writer) {
 }
 
 /// A connection of a process that is not the node, or not any more.
-fn other(folder: &Folder, does: &str) -> Connection {
+pub(crate) fn other(folder: &Folder, does: &str) -> Connection {
     let other = Connection::open(folder.file()).unwrap();
     other.busy_timeout(BUSY_TIMEOUT).unwrap();
     other.execute_batch(does).unwrap();

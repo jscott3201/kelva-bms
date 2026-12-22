@@ -9,12 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::PropertyValue;
-use kelva_base::clock::{Clock, SimulatedClock};
+use kelva_base::clock::{BootId, Clock, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings, start_on};
 use kelva_drivers::contract::Driver;
-use kelva_points::command::BootId;
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

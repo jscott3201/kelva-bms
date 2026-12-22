@@ -24,8 +24,9 @@ publish = false
 # on: scripts/check-pins.sh holds the two equal, so neither moves without the other.
 [workspace.dependencies]
 open-control-library = { git = "https://github.com/jscott3201/open-control-library", rev = "5fafc77c4fca5fb148edc37a3fcb79693fd873c2" }
-# The engine's public facade, at ENGINE_PIN.
+# The engine, at ENGINE_PIN: its public facade, and the tracker that a host judges its frames with.
 oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "00ee4dddc2a5a134dfdea72c27b4d3cee0a43239" }
+oce-cadence = { git = "https://github.com/jscott3201/open-control-engine", rev = "00ee4dddc2a5a134dfdea72c27b4d3cee0a43239" }
 
 # The BACnet stack, at one commit of its development branch until its next stable release. The crates
 # are one set: scripts/check-pins.sh holds them to one commit.

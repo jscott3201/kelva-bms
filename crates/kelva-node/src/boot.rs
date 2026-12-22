@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kelva_points::command::{BootId, NotABootId};
+use kelva_base::clock::{BootId, NotABootId};
 
 /// Where Linux says it. It is another one after each start of the machine.
 pub const OF_LINUX: &str = "/proc/sys/kernel/random/boot_id";

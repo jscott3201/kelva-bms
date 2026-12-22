@@ -3,10 +3,10 @@
 use std::error::Error;
 use std::fmt;
 
+use kelva_base::clock::BootId;
 use kelva_base::id::PointId;
 use kelva_base::store::StoreError;
 
-use super::claim::BootId;
 use super::level::LevelTable;
 use crate::point::Point;
 
