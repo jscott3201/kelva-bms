@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 with all three questions answered. Design only; nothing here is built or tested.
 
-**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Diagnose, separate from the read-only tools: writes of any writable property, BBMD and router table edits, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Diagnose, separate from the read-only tools: writes of any writable property, BBMD and router table edits, and, from v0.7.1 Commission, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
 
 **Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Diagnose: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect keeps only the evidence they read (health counters, passive evidence, the point trace). See “Phasing by milestone”.
 

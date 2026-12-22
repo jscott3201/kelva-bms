@@ -392,13 +392,13 @@ Everything that acts on the node is a principal with its own id, and every act i
 
 ### Signing in
 
-| Path | Use | First release |
+| Path | Use | Release |
 | --- | --- | --- |
-| OpenID Connect to the company identity provider | The normal path where one exists (story S30) | Yes |
-| Local account on the node | Sites with no provider, isolated control networks, and the provider being unreachable | Yes |
+| OpenID Connect to the company identity provider | The normal path where one exists (story S30) | v0.15 Integrate, after the pilot (owner, 2026-12-22) |
+| Local account on the node | Sites with no provider, isolated control networks, and the provider being unreachable | v0.4 Serve |
 | SAML | Organisations whose provider offers nothing else | Recommended later; see below |
 
-The feature map lists both OpenID Connect and SAML for the first release. SAML is recommended for a later release. Most providers that speak SAML also speak OpenID Connect, a broker covers the rest, and the Rust SAML libraries are immature and bring a C XML signature library with them (`samael` 0.0.22). This is owner question 4.
+When this note was written (2026-12-19), the feature map listed both OpenID Connect and SAML for the first release. The note recommended SAML for a later one, and the owner moved OpenID Connect to v0.15 on 2026-12-22. Most providers that speak SAML also speak OpenID Connect, a broker covers the rest, and the Rust SAML libraries are immature and bring a C XML signature library with them (`samael` 0.0.22). This is owner question 4.
 
 Local accounts are a product requirement here, not a fallback. Building control networks are often cut off from the company network on purpose, and the node must be operable when the provider cannot be reached.
 

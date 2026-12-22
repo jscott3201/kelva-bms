@@ -309,9 +309,9 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 | Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files, the node's alarm recipient entry | Yes | Every act as a typed operation |
 | BACnet routing session | Their own BACnet tool reads the field networks | Reads only: the router refuses every write and every other request that changes a device | Each forwarded request: source, device, service; every refusal |
 
-### Toolbox engineering mode (v0.7 Diagnose)
+### Toolbox engineering mode (v0.7 Diagnose and v0.7.1 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
    and an automatic release time, except the properties a device action owns, such as a
@@ -583,7 +583,8 @@ something, so no setting undoes them.
 | Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.6 Command |
 | Remote flag on grants and the remote ceiling in the decision function, with matrix cases; remote stop switch reset | v0.6 Command |
 | Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7.1 Commission |
-| Toolbox engineering mode | v0.7 Diagnose |
+| Toolbox engineering mode: property writes, BBMD, foreign-device and routing tables, the alarm recipient entry | v0.7 Diagnose |
+| Toolbox engineering mode: controller backup and restore, object create, delete and configuration, File objects | v0.7.1 Commission, with the file store |
 | Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8.1 Operate |
 | Several identity providers marked by party | v0.15 Integrate, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565, to ship with sign-in; both moved here by the owner on 2026-12-22) |
 | BACnet routing sessions and the service role | v0.15 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |

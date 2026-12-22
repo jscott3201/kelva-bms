@@ -66,10 +66,10 @@ crates.
 | v0.1.1 Corrections | `kelva-platform` | `kelva-command`, then `kelva-control`, `kelva-api` | `kelva-field`, then `kelva-web` | platform 11, command 3, control 2, field 1, API 1, web 1 |
 | v0.2 Core | `kelva-platform` | `kelva-control` | `kelva-platform` on another crate, or `kelva-services` | platform 25, control 13, services 5, command 1 |
 | v0.3 Collect | `kelva-field` | `kelva-command` | `kelva-model`, then `kelva-platform` | field 26, command 10, platform 10, model 9, control 1 |
-| v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 27, web 5 |
+| v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 29, web 5 |
 | v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2 | web 26, services 26, platform 1 |
 | v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
-| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 11, web 7, field 3, API 1 |
+| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 9, web 7, field 3, API 1 |
 | v0.7 Diagnose | `kelva-field` | `kelva-web` | `kelva-platform`, then `kelva-command`, `kelva-control` | field 9, web 7, platform 4, command 1, control 1, API 1 |
 | v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | model 9, platform 9, web 7, services 4, command 3, field 3, API 1 |
 | v0.8 Schedules | `kelva-services` | `kelva-web` | `kelva-command`, then `kelva-field` | services 11, web 3, command 2, field 2, platform 1, API 1 |
