@@ -68,7 +68,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/updater-out/result.json` | root, 0644 in a 0755 directory | The result of the last request | The updater only |
 | `/var/lib/kelva/updater-out/trust/` | root, 0755; files 0644 | A copy of the Sigstore trust material the updater last checked (TUF root and its version, targets version, trusted root), read by the node with a size bound; the updater never reads it back | The updater only |
 | `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed name the `release` file | The node |
-| `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
+| `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/`, `prepared/` (a restore's prepared store) and the mark `carry-over`; every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
 | `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
@@ -184,7 +184,7 @@ against a preflight record of the same version less than 24 hours old, and, when
 with `accept_changed`. At the switch the convert step reports the head revision of the stopped store; if it differs
 from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
 must run the preflight again. So nothing published after a preflight escapes its "not all same" rule. That check after the stop is a backstop:
-from an accepted `switch` on, the node refuses to publish (typed refusal "update in progress") until the switch ends
+from an accepted `switch` on, the node refuses to publish anything but an act that only lowers access (typed refusal "update in progress") until the switch ends
 or is abandoned, and the updater compares the head revision in `health.json` with the preflight record's before it
 asks the node to stop, abandoning with the node still running if it moved. So a publish costs no outage and no agent
 drain, and cannot make a switch repeat.
@@ -283,11 +283,50 @@ settings"; AIO-915):
   so that a person who ran the update from afar knows why they are out.
 - A restore on a clean box starts with it closed ([configuration-identity.md](configuration-identity.md), "Restore").
 
+**Ended access stays ended** (design lead, 2026-12-22, AIO-1065). A return, a rollback and a restore put an older store in
+place, in which access is still live that somebody has ended since. So the same step carries the ends over, whoever
+ended the access:
+
+- What was disabled, ended, revoked or removed in the replaced store since is so in the incoming one, every ended group role
+  included, and that the site is owner-held. An access window of the incoming store that is not open in the replaced one is
+  ended.
+- **Standing remote access for outside parties.** After a rollback the setting is off and no outside grant has the flag, as
+  after a restore. After a return the setting is on, and a grant has its flag, only where both stores have it, and the
+  earlier of the two ends holds.
+- **One change.** The switch, the ends, the setting and the flags, the journal's new id and the notices are one transaction
+  in the incoming store. What touches the `access` section is one revision, published by the service `node`, and its journal
+  entry names the act and both builds. The step can run twice with the same result.
+- **It holds nothing up.** A return and a rollback go on when the step fails. What a node does then is the next paragraph.
+
+**The mark for the time between.** Until the step has written, the incoming store would open what was closed. So before the
+updater writes `returning`, `restoring` or `rolling back` to its record, a `kelva` step puts a small file, `store/carry-over`,
+beside the live store and syncs it and its directory. It names the act by an id that the record keeps from then on, both builds
+and where the replaced store will be. The step that carries over takes it away as its last act, once its change is synced.
+Where an earlier mark is still there, the store that is replaced now counts as closed itself, and the new mark says so.
+
+- **A node that starts and finds the mark** has the step run first, 60 s at most: the build that wrote the replaced store
+  reads it, as above, and the starting build writes. That is what happens after a power cut, since the recover unit only
+  moves files.
+- **When the step cannot be done** (the replaced store cannot be read, the disk is full, the mark itself is damaged), the node
+  starts all the same. While the mark is there the switch counts as closed, standing remote access as off and every access
+  window as ended, whatever the store says. A High node alarm says so and names the console command that opens the switch.
+  Each later start tries again.
+- **Opening the switch at the console** first writes that state into the store, with the setting off, the flags off and the
+  windows ended, and then takes the mark away. So nothing comes back with it. When it cannot be written, the command is
+  refused.
+- The review at that start lists every live grant, token and window of an outside party, as after a restore on a clean box,
+  because nobody can tell which of them had been ended.
+
+**Ending access while an update is on its way** is never refused. An act that only lowers access ([settings-and-rights.md](settings-and-rights.md),
+"Ending access") is published also after an accepted switch and in the health window, where nothing else is. Before the node
+has stopped, the updater finds the moved head revision and abandons the switch. In the window the act stands, and a
+return carries it over.
+
 **Rollback.** After a committed update, a person may go back to the build before it while `previous` and
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the
 switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold.
-The screen also lists what each built-in role gains and loses, from the role tables of the two stores, since a rollback gives back what the update took away.
+The screen also lists what each built-in role gains and loses, from the role tables of the two stores, since a rollback gives back what the update took away, and the outside grants that lose their remote flag.
 A sealed file's name carries the node version that sealed it, so two builds never write the same name, and a build
 never overwrites or deletes a file its manifest does not list: the health condition names it until a person takes it in or removes it ([histories.md](histories.md), “Sealed files”). Hot samples of the failed window stay in the
 displaced or failed history file, read only; they are not merged back. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
@@ -298,7 +337,7 @@ with `retry_failed`. Audit and journal records written since the update are expo
 `kelva` step, and one record naming that file and its hash is appended to the rolled-back chain, as a return does.
 That step also compares the access and the role tables of the two stores and carries over security notices not yet sent, as a restore
 does ([`notifications-escalation.md`](notifications-escalation.md), "Security notices").
-Everything else changed since the update (configuration published, settings, cases) is lost from the running node
+Everything else changed since the update (configuration published, settings, cases, access that was given) is lost from the running node
 and stays only in the displaced store, as a restore loses what came after its bundle (configuration note). The
 `rollback` act was added by the design lead on 2026-12-20, at the build lead's second review, to keep the promise of
 going back; it falls within the owner's updater decision (lifecycle note, question 10) and adds no right: it is local
@@ -324,12 +363,16 @@ before it moves one.
 
 | Record says | Recovery does |
 | --- | --- |
-| idle, staged, preflighted, committed | Nothing |
+| idle, staged, preflighted, committed | Nothing, but for a mark as in the next paragraph |
 | stopping, bundling, converting | The old build, its store and its history SQLite file are untouched: remove `next/` in each directory, record the update abandoned; the node starts as before |
 | swapping, starting | Finish the swap in each directory and the links; the node starts as the new build and the window unit opens a full window |
 | window | Nothing to move; the window unit reopens the window with what is left of it, at least 5 minutes |
-| returning | Finish the links and the swap of the return in each directory |
-| return window, restoring, rolling back | Finish any file step; the window unit reopens the window |
+| returning | Finish the links and the swap of the return in each directory. A mark stays for the node to find |
+| return window, restoring, rolling back | Finish any file step; a mark stays for the node to find; the window unit reopens the window |
+
+Recovery takes a mark `store/carry-over` away only when its id is not that of the last act that the record says has begun:
+the power went between the two, and the live store is still the one that ran. Any other mark stays, also when the record
+says idle or committed again, because the step it stands for has not been done.
 
 One lock, `updater/lock`, is held by every run of the request, recovery and window units. A second request during a run or a window gets a
 `busy` result. Two updates never run at once.
