@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all seven owner questions decided. Design only: nothing here is built or measured, and the one run it cites, a bench prototype for the first gate set, is recorded on AIO 77. Library read at `15707e3` (engine pin `2fc24871`, engine 0.12.0); engine read at `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews and the site rule amendment (AIO-178); the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 by the priority array pass (AIO-780: an outside value on a virtual array counts as an override for AHU-0027) and on 2026-12-21 after its cross-note pass (a field schedule’s slot never counts; AIO-818).
 
+**Amended on 2026-12-21 (owner, analytics provider review).** A person can issue a findings report on chosen cases from v0.8 (AIO-924, “The findings report”), start a chosen set of rules in trial with one step (AIO-949, “Enabling in bulk”), and carry a site’s rule choices and tuned values to another site in a file pack from v0.10 (AIO-951, [engineering-commissioning.md](engineering-commissioning.md), “Fault rule choices in a pack”).
+
 ## Recommendation in brief
 
 The fault service is the crate `kelva-faults`. It turns the library’s 137 fault rules into findings a person can act on, and it adds no rule logic of its own. The recommendation has seven parts.
@@ -104,11 +106,50 @@ Binding follows the accepted decisions without change. The binder decides where 
 
 ### Site tuning
 
-A card’s parameters carry defaults, and the cards expect retuning: a threshold for a coarsely quantized point, a delay for a slow plant. On the engine, setting a parameter restarts the run and clears state. Tuning a fault rule therefore creates a new deployment revision with its own trial evidence, the same rule as for sequences, and it is made through the control section of the site configuration like any deployment change (AIO-17). The retuned rule keeps its bundle id and gets a tuning record: which card parameter, which value, who and why. A retune can be compared with the default over the same history before it goes live; see “Behavioural version control”.
+A card’s parameters carry defaults, and the cards expect retuning: a threshold for a coarsely quantized point, a delay for a slow plant. On the engine, setting a parameter restarts the run and clears state. Tuning a fault rule therefore creates a new deployment revision with its own trial evidence, the same rule as for sequences, and it is made through the control section of the site configuration like any deployment change (AIO-17). The retuned rule keeps its bundle id and gets a tuning record: which card parameter, which value, who and why. A retune can be compared with the default over the same history before it goes live; see “Behavioural version control”. Tuning is built by AIO-950, at v0.10.
+
+A **proposed tuning** is a set of values that no deployment has yet: an agent’s proposal, or what a person took from a file pack. When a rule is first deployed with one, the values are in its first revision, so its trial judges the tuned rule. The tuning record is made with that deployment, in the name of the person who started it, and says where the values came from.
 
 ### Enabling in bulk
 
-An integrator enables rules by family and equipment template, not one row at a time: “all live-ready air handler rules on all air handlers”. The trial and the gate still apply per deployment. An agent may prepare such a set and propose it; a person enables it.
+An integrator enables rules by family and equipment template, not one row at a time: “every air handler rule that is ready for trial, on all air handlers”. The trial and the gate still apply per deployment. An agent may prepare such a set and propose it; a person starts it.
+
+**One step starts a set in trial**, from v0.5 Watch (owner decision of 2026-12-21, AIO-949). It never makes a rule live. The rest is the design lead’s, 2026-12-21.
+
+1. **Choose** by rule family or named rules, and by equipment class or named equipment, inside the person’s grant. A rule that runs per point makes one pair for each point of the chosen equipment that it fits; naming points narrows that to them.
+2. **Preview.** A read that stores nothing. It lists every pair of rule and equipment (or point, for a rule that runs per point) as ready, already deployed (in trial, live or paused), or not ready with the coverage report’s reason or the missing gate. It also shows the first reads each network would carry and what the set adds to the memory and processor budgets.
+3. **Start** names the ready pairs and the digest of the model section they were previewed on. A site model published since refuses the whole start (`trial_set.model_changed`). Nothing is started that the request does not name, so a start never widens. It records no gate and no waiver.
+
+**The set is one record** with one actor and one reason, and the audit trail has one entry for it. It holds every pair with what happened to it, and each deployment links to it. That record is the result document. It is kept with the deployments and does not expire with the job that ran it.
+
+**Bounds.** At most 500 pairs in one set, and one set at a time on a site. The eight first rules on a dozen air handlers and 200 terminal units make 7 × 12 + 200 = 284 pairs, so a first site fits. Grouped by rule, 500 pairs are about 16 KB of a request that may be 64 KiB. A larger choice is refused at the preview, with its count.
+
+**Tuned values in a set**, from v0.10 with tuning itself (AIO-950); before that a start that carries a value is refused. A choice taken from a file pack may bring a proposed tuning, up to 32 parameters for a rule and class ([engineering-commissioning.md](engineering-commissioning.md), “Fault rule choices in a pack”). The preview shows each value beside the card’s default, and the start names every value with its unit, once per rule and class. They count toward the request: a start is at most 48 KiB as sent, so with 500 pairs about 32 KiB are left, some 500 values at about 60 bytes each. A larger one is refused at the preview, with its size. A pair already deployed keeps the values it has: changing those is a retune, never part of a set.
+
+**Pace.** What a set can overload is the field network: a deployment stays in Warming until each input has been good once since the node started, for at most 5 minutes ([runtime-host.md](runtime-host.md), “Instance states”). An input that already has a good sample costs no read. For the rest, starting everything at once can fail by itself: 300 pairs with four unread inputs each are 1,200 reads, which is 2 minutes at 10 requests a second and nearly 7 at 3 a second, past the Warming limit. Both rates are only illustrations; the network’s own budget decides. So pairs start in batches of at most 25, and the next batch waits until each input of the last one has been read or its pair’s Warming limit has passed. A batch is then at most about 100 such reads: 10 seconds, or 33 at the slower rate. The reads use only what the network’s request budget has left after the enabled plan, so a set never makes a poll class late. Where that is too little, pairs run past the limit and say so, as after a restart. A set ends after 2 hours at the latest, and pairs still waiting read “not started: out of time”.
+
+**Each batch** is loaded and checked against the runtime host’s admission limits first. Then one short transaction checks each of its pairs again and creates the deployments of those that pass, as one site revision that names the set. The configuration bundle that comes before a control change is taken once, before the first batch, and not again for each; if it fails, the set does not start. What the second check can find:
+
+| Found at the second check | Result for that pair |
+| --- | --- |
+| Someone has deployed it since | Already deployed |
+| Its gate, an installation fact or its waiver was removed or has expired | Not started: no longer ready, with which |
+| The binding no longer holds | Not started: with the binder’s reason |
+| A tuned value is not one its parameter may take: type, unit, finite, the card’s range where it has one | Not started: with the value and the limit |
+| The host refuses it: memory, processor, load | Not started: with the numbers |
+| The person’s right or access window has ended | Not started, and so is every pair still waiting |
+
+A site model published while a set runs does not stop it: each pair left is checked against the new model and starts only if its binding still holds. One pair that fails undoes no other. A person with Fault work may stop a set: pairs still waiting are not started, and those started stay in trial.
+
+**Sent twice.** The start carries an `Idempotency-Key`, kept in the set’s record. The same key with the same body returns that set, however far it has come, and starts nothing. Another key finds the pairs already deployed.
+
+**A restart halfway** ends the set. At start the node marks each pair that had no deployment “not started: node restarted”, and nothing resumes by itself. Deployments already created come back as any deployment does. The person previews again, and the started pairs read “already deployed”.
+
+**What starts** is silent running. The set queues no history replay; a person may run one on any of its deployments.
+
+**A proposal** from an agent holds the choice and the agent’s reasons, never a preview to act on. The approver gets a fresh preview and starts what it lists, in their own name.
+
+The tests are: a set with a ready pair, one with no gate, one that cannot bind and one already deployed, each in the result; a pair the host refuses halfway; a waiver that expires and a right that ends between two batches; a restart halfway, then the same request again; the same request twice, at once and after the end; two sets at once; a site model published between preview and start, and one published during the set; 501 pairs; a rule that runs per point, chosen by equipment and by named points; a value outside its range, one in another unit, a start with values one byte over the bound, and any value before tuning exists; a bundle that fails before the first batch; a network with almost no request budget left; an agent that starts a set, refused.
 
 ### Site-written fault rules
 
@@ -346,6 +387,114 @@ Cost is energy times a rate. The open core holds one blended rate per energy car
 
 Every figure carries its basis in words beside it: “measured from valve commands and nameplate capacity” or “range from a study of 151 buildings; not a prediction for this fault”. The library’s own playbooks already write this way.
 
+## The findings report
+
+A firm that looks for faults is paid when the owner acts on what it found, and the owner often reads only the report. So from v0.8 a person can choose fault cases over a period and issue one report that an owner reads without signing in (owner decision of 2026-12-21, AIO-924). It says what was found, how that is known, what it costs where the node knows, what to do, and what has been fixed. The rest of this section is the design lead’s, 2026-12-21.
+
+### Choosing, previewing and issuing
+
+1. **Choose** a place, a period and the cases: by hand, or by a filter on state, severity, equipment class or rule family. The period is whole days of site time, at most 400. A case belongs to it when the case was open at any moment of it, and a snoozed case is open. A case belongs to the place its equipment is in at the instant of the report, also when the equipment moved during the period. Trial cases are never in a report. The person sets the order; the default is severity, then hours in fault.
+2. **Preview.** A read that builds the node’s part of the report as of one instant and returns it with its digest. It stores nothing. The person reads it and adds their words.
+3. **Issue.** Names the previewed digest, and works for one hour after it. The node builds its part again as of the same instant and refuses in two cases (`report.preview_stale`): the digest differs, or a chosen case has changed state since, which it names. So nobody issues what they did not read, and no owner gets a report that calls a closed case open. The person’s words are kept for the next preview.
+
+**As of an instant** means from what the node had received by then. A sample that arrives later is not in the report, even when it is about an earlier time. The node’s part holds the instant, the firm’s name and the logo’s digest, so what the person previewed is what is issued.
+
+**Issued once.** The report, the audit record and the journal entry `report.issued` are written in one transaction. The `Idempotency-Key` is looked up before the preview is checked, so a repeat returns the first report even after the hour. Two people may each issue from one preview; those are two reports.
+
+**Bounded work.** The number of cases is checked before anything is built. One preview or issue runs at a time for a person and two for the node, each for at most 20 seconds, and a person may ask for 10 a minute. Past that the answer is a typed “busy” with a time to try again.
+
+**Stored for good.** An issued report never changes. A later one may name the report it replaces, and the old one then shows “replaced”, with the link, and stays readable. It is named by its SHA-256 and carries its format, `kelva/findings-report/v1`. Like a sealed history file it is read in the revision it was written in and never converted ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”). Reports are kept until a person writes a retention rule, which removes documents and keeps their rows with the digest. Together they may take 128 MB; at 80% the node raises a Medium node alarm, and at the limit issuing is refused with the reason. A report of 20 findings is about 100 KB by estimate, so that is more than 1,000 of them. The rows go into both kinds of backup bundle and the documents only into the full one, so the configuration bundle stays small. After a restore from that one a report reads “document not on this box”, with its digest. Reports are never in the site export.
+
+### What it says
+
+| Part | Content |
+| --- | --- |
+| Header | As for every report, with the instant it was built as of, who issued it, and the firm’s name and logo where the site has set them |
+| Statement | A summary the issuer wrote, at most 4,000 characters, labelled as theirs. The node’s own figures never stand in it |
+| Counts | The cases of the place and period in the five groups below, how many of each were chosen, and how many were not |
+| What was watched | Live rules, the equipment with at least one, and the evaluated share in the period, because few findings mean little where little was watched. Also how many rules were in trial, whose cases are not counted here |
+| Findings | One block per case, below |
+| Fixed and verified | Each chosen case that is closed, verified, by a re-test that passed in the period: the receipt’s span and evaluated time, and the date |
+| Notes | What the report does not claim: hours in fault are not a cost, hours not evaluated are not healthy hours, and a cause is one only where a person recorded it |
+
+Each finding holds:
+
+- the equipment and its place; the rule in the card’s words, with its bundle id, and “site rule” where it is one; the severity in force and, where it differs from the card’s, why;
+- first seen; episodes, hours in fault and hours not evaluated in the period, and episodes and hours in fault since the case opened. Hours the node no longer holds answers for read “not known”;
+- the impact, only where the node computed it from this building’s measurements, with its basis in words (“Wording” above). Until it can (AIO-344, v0.11) every case says “no estimate” and shows its hours. The card’s published range stays on the case page and is never in a report: an owner would read a range from other buildings as a figure about theirs;
+- the cause a person recorded. Where there is none, the card’s possible causes, labelled as possible;
+- the evidence at onset, in a second table with one row per case id and input: each input of the rule at the first fault answer, with unit and quality, and the gate that held;
+- the suggested fix, below;
+- the state as of the report, below.
+
+| Case state | The report says | Counted as |
+| --- | --- | --- |
+| New, acknowledged, diagnosed, in work, snoozed | That state; a snooze with its date | Open |
+| Fix claimed, re-test | “Repair claimed on” its date, “not proven yet”; where the re-test waits for conditions, which ones | Open |
+| Closed, verified, by a re-test that passed in the period | Fixed, with the receipt | Fixed and verified |
+| Closed, verified, after the period | “Fixed after the period”, with the date | Fixed after the period |
+| Closed, unverified | “Closed, not verified”, with its reason | Closed, not verified |
+| Dismissed | Dismissed, with its reason | Dismissed |
+| Fixed, then reopened before the instant of the report | Its state now, with both dates: when the re-test passed and when the fault came back | As its state now, never as fixed |
+
+A group’s members keep their own findings, and each names the group.
+
+**Where the suggested fix comes from.** From the issuer’s own words for that case, at most 1,000 characters, labelled as theirs. Below them stand the remote fix and on-site steps of the playbook the card names, labelled as the library’s and written once per playbook, however many findings point at it; where the build carries no playbook text, its name and id. With neither, the report says “no fix suggested”. The node never writes one.
+
+**Names.** The issuer is the only person a report names. It is stored by id and named when it is read. Case notes, work item titles and who did what stay out. A written cause goes in as written, which is one reason the preview comes first.
+
+**The issuer’s words are bounded together.** The API takes a request of at most 64 KiB, and 200 fixes of 1,000 characters would not fit. So the case ids, the summary and the fixes are at most 48 KiB as sent: 200 ids take about 7, which leaves about 200 bytes for each of 200 cases, or a full fix for each of 35 and the summary. A longer request is refused with its size (`report.words_too_long`), and the screen shows what is left while the person types.
+
+**The firm’s name and logo** are two site settings that only an Administrator changes, and a report may leave them out. One pair serves one firm; the issuer’s own name says who is speaking. The name is field text of at most 120 characters. The logo is a file of the node’s file store ([file-store.md](file-store.md), AIO-979): PNG, JPEG or WebP, made again on upload under the rules every image there follows, at most 1,000 pixels a side and 512 KB after that, and never SVG.
+
+- A report holds the name as text and the logo by digest, type and size, never its bytes. So the logo does not count toward the report’s size.
+- A new logo changes no issued report: the file store keeps the bytes of a replaced file. Where the bytes were removed, or are not on this box after a restore from a configuration bundle, a report shows the name alone and says “logo not available”. Its digest still holds.
+- After such a restore the setting names a file that is missing. New reports then carry the name alone, and the settings page asks for the image again.
+- Only the page and the HTML file show the picture. An agent reads the document as JSON or CSV, with the logo’s digest, and is refused the HTML file.
+
+### Who may issue and read one
+
+Issuing needs Case triage over the whole place of the report, so its counts are complete; a person whose grant covers two buildings issues one for each. The preview needs Read over the whole place and nothing more, since it shows nothing a reader could not count; without Case triage it cannot be issued. An agent reads issued reports and may run the preview, inside its own grants and its sponsor’s; it never issues one. A person reads an issued report when they may read the whole of its place, since even its counts speak for all of it. To anyone else it is refused whole, never shown in part, and the list of reports leaves it out.
+
+### Taking it away
+
+The report opens in the one report view and exports as JSON and CSV, and as one self-contained HTML file that prints cleanly ([operator-workspace.md](operator-workspace.md), “One report view”). The person sends the file themselves: the node mails nothing here. In the file a case is named by its id without a link, so the file does not tell its readers the node’s address.
+
+**The digest is not a signature.** It is printed in the file so that a person with access to the node can compare a copy with the report the node holds. It proves nothing to anyone else: whoever edits a copy can print another digest. The file says so in one line. The handover package is signed; a findings report is not.
+
+At most 200 cases and 1 MiB, the issuer’s words included; a larger choice is refused at the preview, with the size. By the same estimate of 5 KB a finding, 200 findings are about 1 MB, so near the top the size is expected to refuse first. A report is written in one transaction, compressed, and 1 MiB is meant to stay inside the 50 ms that a write may hold the lock ([data-and-service-patterns.md](data-and-service-patterns.md), D4). AIO-924 measures that on the edge class and lowers the size if it does not hold.
+
+### Cases the tests must cover
+
+| Case | Expected |
+| --- | --- |
+| A period with no cases | A report that says so, with what was watched |
+| No estimate; answers partly pruned | “No estimate” with hours; “not known”, never 0 |
+| Closed unverified; fixed after the period | As above, and counted as fixed in neither |
+| Fixed in the period and reopened before the instant of the report | Open, with both dates; not counted as fixed |
+| Fix claimed; in re-test; waiting for conditions | Open, with the claim; never fixed |
+| A trial case in the place and period | Not in the counts; the number of rules in trial is |
+| Equipment moved to another building during the period | In the report of the place it is in now, and in no other |
+| A point rebound while the case was open | The evidence is that of the opening; the re-test counts from the rebinding |
+| A case acknowledged, reopened or closed between preview and issue | Refused, naming it |
+| A place wider than the issuer’s grant, or a case outside the place, chosen by id | The ordinary refusal, which does not say whether the case exists |
+| A reader limited to one floor opens a report on the building whose chosen cases are all on that floor | Refused whole |
+| Markup, a formula or control characters in an equipment name, a summary, a cause, the firm’s name, or a card’s or playbook’s text | Text in every form |
+| A sample received after the preview, about a time before it | Not in the report; the digests match |
+| A rename or a new logo between preview and issue | Refused as stale |
+| Late samples, a retune, a rename or a new logo after the issue | The report and its digest do not change |
+| A preview issued after 61 minutes; the same key sent again after 61 minutes | Refused; the first report |
+| Two people issue from one preview | Two reports, each with its issuer |
+| A logo that is oversized, cut short, an SVG or not the type it claims | Refused at the upload; the setting keeps what it had |
+| The logo’s bytes removed after the issue | The name alone, “logo not available”; the report’s digest holds |
+| 200 cases with words of 48 KiB; one byte more | Issued; refused with the size |
+| One mixed set of open and fixed cases | Golden JSON, CSV and HTML |
+| A stored report whose digest fails on read | A typed error and a Node alarm; nothing is shown |
+| 201 cases, or a document over the limit | Refused at the preview, 201 before anything is built |
+| A third preview at once on the node; the store of reports full | “Busy” with a time; refused with the reason |
+| An agent issues one, or asks for the HTML file | Refused: agent |
+| A person with Read but no Case triage previews, then issues | The preview; refused: right |
+
 ## How cases reach alarms, operators, the API and agents
 
 A case is published once, as a stream of case events, and every consumer reads that stream. Notification belongs to the alarm service.
@@ -369,7 +518,7 @@ The same cases, ordered two ways. The operator’s list is by severity and age: 
 
 ### The API
 
-The resources are the rule catalogue, coverage rows, deployments with their gates and trial reports, answer intervals, cases with their events and evidence, work items and re-test receipts. Case events are on the node’s event stream. A maintenance system reads cases and writes work item status through the same API, with a grant. Exports are plain: a case and its evidence as one document.
+The resources are the rule catalogue, coverage rows, deployments with their gates and trial reports, answer intervals, cases with their events and evidence, work items and re-test receipts. Case events are on the node’s event stream. A maintenance system reads cases and writes work item status through the same API, with a grant. Exports are plain: a case and its evidence as one document, and chosen cases as a findings report.
 
 ### Agents
 
@@ -381,7 +530,7 @@ An agent uses the same API under its own grant. The owner decided the limits on 
 | Add notes, attach analysis, and propose a diagnosis with its reasoning | Record a gate, an installation fact or a waiver |
 | Draft a work item for a person to send, and propose rules to enable, a retune, or a dismissal or snooze of a case of severity 1 or 2 or one that holds a posted alarm | Close a case, or acknowledge, snooze or dismiss one of severity 1 or 2 or one that holds a posted alarm |
 | Under a grant, acknowledge, snooze and dismiss cases of severity 3 and 4 that hold no posted alarm, with a reason and, for a snooze, an end date | Label an episode as a real fault or a false alarm in the field evidence |
-| Run a history replay and read its report | Change severity |
+| Run a history replay and read its report; read a findings report and run its preview | Change severity; issue a findings report; start a set in trial; import a file pack’s rule choices |
 
 Each proposal is a record a person accepts or rejects in one step, and the acceptance is the person’s act in the audit trail. Triage by an agent is recorded as the agent’s act. An agent’s dismissal as a false alarm is counted apart from people’s labels in a rule’s statistics and is left out of exported field evidence, so a rule’s record on real buildings rests on what people confirmed. A person can reopen any case an agent set aside, and the agent stop switch ends agent triage with everything else agents do. With AI off, nothing in this table is missing from the product; only the proposals are.
 

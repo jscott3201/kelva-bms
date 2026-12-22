@@ -53,7 +53,7 @@ operation exists by then, and with its operation otherwise.
 | `kelva_run_diagnostic` | List a device's or network's tools with class and cost, or run a passive tool or a probe by name | 1 passive, 3 probe | Toolbox |
 | `kelva_schedules` | Schedules, calendars, the preview, the timeline and drift | 1 | Schedules |
 | `kelva_energy` | The energy ledger and emissions; the demand state, events and event reports | 1 | Metering, demand response |
-| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness. Each through its one filtered read operation, inside the agent's scope and its sponsor's, with the sponsor's company where a report is filtered by company (AIO-984), never the stored document of a closed month | 1 | Workspace, alarm handling |
+| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness, issued findings reports and the preview of one. Each through its one read operation, inside the agent's scope and its sponsor's, with the sponsor's company where a report is filtered by company (AIO-984), never the stored document of a closed month. A findings report is not filtered: it is read whole or refused, with the logo’s digest and never its bytes | 1 | Workspace, alarm handling |
 | `kelva_model` | A draft and its plan, revisions and their difference, drift from files, the applicability table; a bounded SPARQL query where the graph path is on | 1 | Site model, configuration |
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |
@@ -198,6 +198,9 @@ token marked as an agent's.
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
 | Set or change the security contact; turn security notices off for anyone | None, and no proposal ([notifications-escalation.md](notifications-escalation.md), “Security notices”) |
 | Accept a fact | Draft the facts; they wait in the classification review |
+| Start a fault rule, or a set of them, in trial | Propose the choice, with reasons; the approver starts a fresh preview |
+| Issue a findings report | Run the preview, for a person to read and issue |
+| Import a file pack’s fault rule choices | Read the import’s preview and propose the set |
 | Promote; make a rule live; publish anything "Publishing" does not allow | Propose |
 | Approve any proposal, its own or another's | None |
 | Close a case, label an episode, change a severity; record a gate, an installation fact or a waiver; pause or retire a rule | Note on the case |
