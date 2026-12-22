@@ -1,9 +1,11 @@
 //! That a plan says what would come of a draft, and that nothing else is published.
 
+mod compared;
 mod content;
 mod moving;
 mod others;
 mod random;
+mod saying;
 mod size;
 
 use kelva_base::id::kind;

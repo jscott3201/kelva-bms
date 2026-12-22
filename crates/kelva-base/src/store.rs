@@ -41,6 +41,7 @@
 mod checkpoint;
 mod files;
 mod queue;
+mod reader;
 mod said;
 pub mod start;
 mod wait;
@@ -65,6 +66,7 @@ pub use self::checkpoint::Checkpoints;
 use self::files::{FileNumber, Files, number_at, number_of};
 pub use self::queue::LongestWaits;
 use self::queue::{Lane, Queue};
+pub(crate) use self::reader::BoundReader;
 use self::said::Said;
 use self::wait::Wait;
 pub use self::writer::{ChangeError, Writer};

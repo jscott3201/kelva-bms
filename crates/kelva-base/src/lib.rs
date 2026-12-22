@@ -10,8 +10,8 @@
 //!    the site configuration it relied on. The site revisions themselves are in `kelva-model`.
 //! 5. [`text`]: which characters of a text from outside are unsafe, and which cannot be seen.
 //! 6. `journal`: the one append-only record of what happened on the node and who did it, to which each crate
-//!    appends in its own changes. The start and the stop of the node are the only entries yet. It is there with
-//!    the feature `store` too.
+//!    appends in its own changes, and which each reads from a cursor of its own. The start and the stop of the node
+//!    are the only entries yet. It is there with the feature `store` too.
 //! 7. `cases`: a test of what turns on time, written as rows on a clock that the test steps. For tests only: it is
 //!    there with the feature `simulated-clock`, as that clock is.
 //! 8. [`supervision`]: what a part of the node declares of how it is supervised, the heartbeat by which it shows that it
