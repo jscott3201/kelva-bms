@@ -149,7 +149,7 @@ The 137 fault rules at library commit 37b6f1f have graphs of 5.7 KB to 124 KB: m
 
 ## Findings that change accepted notes
 
-The write budget, not the processor, is what the accepted notes broke. Two writers, state snapshots and the history hot store, would each have written 18 to 25 times the edge budget as the notes stood on 19 December. Both have a fix that keeps the notes’ intent.
+The write budget, not the processor, is what the accepted notes broke. Two writers, state snapshots and the history hot store, would each have written 18 to 34 times the edge budget as the notes stood on 19 December. Both have a fix that keeps the notes’ intent.
 
 The owner accepted the note with these findings on 19 December 2026. Only finding 1 needed an owner question (question 2); the others are engineering changes accepted with the note. Each is now in its home note: finding 1 and the snapshot share of finding 3 in [runtime-host.md](runtime-host.md) (“How often”, “Storage wear”), finding 2 in [histories.md](histories.md), finding 4 in runtime-host.md (“Instance states”) and AIO-397, finding 5 in runtime-host.md (AIO-195) and the restart-loop threshold in node-lifecycle-security.md (health points), finding 6 in [node-lifecycle-security.md](node-lifecycle-security.md) (health points) and finding 7 in [site-model.md](site-model.md) (“Two query paths”).
 
@@ -166,15 +166,15 @@ When engine #1261 lands and a snapshot follows the state, the flash cadence tigh
 
 ### 2. The history hot store scatters its writes
 
-The histories note keyed hot rows by series and time and committed every 2 seconds. Each commit then touches about one storage page per series that changed: about 84 pages of 4 KB at the edge load, written once to the write-ahead log and again at checkpoint. That is roughly 25 GB a day to carry 110 MB of samples. This is arithmetic and needs a measurement, but the direction is clear.
+The histories note keyed hot rows by series and time and committed every 2 seconds. Each commit then touches about one storage page per series that changed: about 84 pages of 4 KB at the edge load, written once to the write-ahead log and again at checkpoint. That was estimated at 25 GB a day to carry 110 MB of samples, and measured at 33.7 GB on 22 December.
 
 The first change, an engineering change accepted with the note, laid hot rows in arrival order with a per-series index in memory, and committed every 10 s on the edge and industrial classes (2 s on a server). The owner accepted the longer window with the note: a power cut loses up to 10 s of samples, and the start-up gap mark records that.
 
-The storage pass measured that layout on 22 December at the edge load (3.6 million samples, one day, commits every 10 s):
+The storage pass measured that layout on 22 December at the edge load (3.6 million samples, one day; commits every 10 s, and every 2 s for the first layout, as the note had it):
 
 | Layout | Written a day |
 | --- | --: |
-| One row a sample, keyed by series and time (the note at first) | 33.7 GB |
+| One row a sample, keyed by series and time, every 2 s (the note at first) | 33.7 GB |
 | One row a sample in arrival order (the first change) | 344 MB, and about 235 MB more to delete the sealed day |
 | One compressed record a batch, in SQLite | 147 MB, and about 6 MB to delete |
 | The same record in an append file, for comparison | 39 MB |
@@ -187,7 +187,7 @@ The copy costs about 27 MB on the edge and 1.1 GB on the server, and its open ch
 
 | Writer | Edge budget a day | As the notes stood on 19 December, edge load |
 | --- | --: | --: |
-| History hot store, seal and rollups | 400 MB | about 25 GB |
+| History hot store, seal and rollups | 400 MB | estimated at 25 GB, measured at 33.7 GB |
 | Snapshots, flash tier | 300 MB | about 18 GB |
 | Node store: configuration, ledger, journal, audit | 100 MB | not estimated |
 | Logs: the log store's daily share, uncompressed bytes, and the system journal rate-limited ([logging.md](logging.md)) | 100 MB | not capped |
@@ -251,7 +251,7 @@ The bench stays simulation only for the field (decided 19 December). Question 3 
 
 Checked on 19 December 2026: the engine’s byte and time figures (`docs/benchmarks.md`, engine development at 377524cf); the size of every fault-rule graph (library development at 37b6f1f); engine issues #1261 and #1262 are open with no milestone; the hardware facts in the first table, from the pages below; the frame timing rules from the engine agent’s update of 19 December, relayed by the owner. On 20 December: the v0.1 baseline, measured by the build lead, and the orderly release of 250 claims.
 
-Not checked: any time on Arm or on the industrial PC’s processor; memory per fault rule, per terminal-unit child beyond the one measured controller, or per air handler; Oxigraph memory; SQLite write amplification (arithmetic only); whether the candidate edge module’s eMMC supports a pSLC mode, and its rated write volume (none is published); the candidate industrial PC’s memory ceiling; industrial NVMe rated write volumes; any server price. The run plan is not costed against the bench account’s monthly limit: the 7-day soaks from v0.8.1 and the larger server VMs need that check before they are scheduled.
+Not checked: any time on Arm or on the industrial PC’s processor; memory per fault rule, per terminal-unit child beyond the one measured controller, or per air handler; Oxigraph memory; SQLite write amplification on flash (since 22 December the bytes handed to files are measured, finding 2); whether the candidate edge module’s eMMC supports a pSLC mode, and its rated write volume (none is published); the candidate industrial PC’s memory ceiling; industrial NVMe rated write volumes; any server price. The run plan is not costed against the bench account’s monthly limit: the 7-day soaks from v0.8.1 and the larger server VMs need that check before they are scheduled.
 
 ### Sources
 

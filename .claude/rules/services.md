@@ -65,7 +65,8 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   is one compressed record per batch in the history SQLite file, never one row a sample; every
   commit is synced, every 10 s on the edge and industrial PC classes, 2 s on a server (AIO-1041).
   Reads of the days not yet sealed come from a compressed copy in memory, which a sample joins only
-  after its batch is stored. The history share of the
+  after its batch is stored; while the copy is rebuilt, or for a span past its limit, they decode the
+  batches. Batches are deleted only after the sealed file and its directory are synced. The history share of the
   edge write budget is 400 MB a day, seal and rollups included.
 - No edits or deletes: corrections are mark-invalid annotations. At the disk reserve, recording
   stops and an alarm is raised; nothing is deleted to make room.

@@ -36,12 +36,15 @@ corrected.
   `<crate>_<thing>`, `STRICT`, with no foreign key to another crate's table. Writes use
   `BEGIN IMMEDIATE`; a write transaction should hold the lock for at most 50 ms at the design load
   (the design lead's budget, measured in AIO-110 and AIO-1035), and bulk work commits in chunks.
-- Writers take turns in the store's queue, the claim ledger's lane first; a wait past the caller's limit
-  is the typed busy error with nothing written. After a failed write or sync the change is "not known"
-  and the crate reopens the store: it never repeats the commit on that connection (AIO-1041).
+- Writers take turns in the store's queue (AIO-1041). The lane of `kelva-points` goes first, but after
+  eight of its changes in a row a waiting change of another crate has its turn. One limit covers the
+  wait for the turn and the lock; past it the change is the typed busy error with nothing written.
+- An I/O error of SQLite ends the connection, and the `Writer` opens the next one itself. The change is
+  "not stored", or "not known" when its last step failed. After "not known" a second try looks for the
+  change first, inside the new one. A full disk does not end the connection.
 - SQLite is never older than 3.51.3, and nothing but SQLite opens its files inside the process.
 - From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. A publish writes new
-  parts first, in chunks with a pause between them, then one short transaction writes the revision and
+  parts first, in chunks that are each a turn of their own, then one short transaction writes the revision and
   the new head. A section can be read whole, by part, and one record by id, always part by part
   (`configuration-identity.md`, "Site revisions").
 - The `id` column is `id TEXT NOT NULL` with a named unique index, never `PRIMARY KEY` or `UNIQUE`
