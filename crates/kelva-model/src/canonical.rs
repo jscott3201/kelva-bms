@@ -74,6 +74,20 @@ pub(crate) fn write_row(fields: &Map<String, Value>, most: usize) -> Result<Stri
     }
 }
 
+/// How many values a row has, as [`MAX_VALUES`] counts them.
+#[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
+pub(crate) fn values_of(row: &Map<String, Value>) -> usize {
+    1 + row.values().map(values_in).sum::<usize>()
+}
+
+fn values_in(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => 1 + items.iter().map(values_in).sum::<usize>(),
+        Value::Object(members) => values_of(members),
+        _ => 1,
+    }
+}
+
 /// Reads a document from a text that need not be canonical, such as a file that a person has edited.
 ///
 /// [`write()`] gives the canonical text of what comes out. That can be longer than this one, as `1e15` is, and then

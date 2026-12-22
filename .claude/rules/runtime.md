@@ -69,6 +69,7 @@ lead moves the rules in when the release opens.
   (paused time runs from the end of the lease to a release that restores; a hold past the limit, a
   restart, a suspend or a panic does not count), and so does the third fresh start after a hold within
   an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock as long as command authority does.
+  A clock that reads earlier than the last accepted frame gives an unknown gap, never zero: start fresh.
 - A fault rule continues after a restart only from an orderly stop and within a period and a
   quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
   which every input is current; so does the next frame on time after a late one, although it reads

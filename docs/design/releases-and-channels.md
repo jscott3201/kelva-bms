@@ -325,7 +325,7 @@ The version is chosen before anything reaches the box.
 4. **Install.** Copy to the box and `apt install ./kelva_<version>_<arch>.deb`. The package asks the updater to
    install its seed build, which the updater verifies again before anything runs. A box that opts in to the
    assistant installs `kelva-assistant` too, and the node then asks for `stage-assistant` as that note says.
-5. **`kelva setup`** at the box: interface roles, **Version**, certificates ([`certificate-tooling.md`](certificate-tooling.md)), then the
+5. **`kelva setup`** at the box: the check of the box ([`terminal-screens.md`](terminal-screens.md)), interface roles, **Version**, certificates ([`certificate-tooling.md`](certificate-tooling.md)), then the
    address, setup code, fingerprint and QR code.
 
 A box with internet can run `kelva release fetch` itself, as an ordinary user, with the same checks.

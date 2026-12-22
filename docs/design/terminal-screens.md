@@ -91,7 +91,8 @@ Proposed as design-lead calls and accepted with the note.
 Added by [`releases-and-channels.md`](releases-and-channels.md) (owner, 2026-12-20). The certificates step and pane
 are in [`certificate-tooling.md`](certificate-tooling.md); this section holds only the release parts.
 
-- **`kelva setup` steps:** interface roles, then **Version**, then certificates, then the address, setup code,
+- **`kelva setup` steps:** a check of the box first (the memory limits are in force, the clock chip keeps UTC; each
+  says what to change and none stops the setup), then interface roles, then **Version**, then certificates, then the address, setup code,
   fingerprint and QR code. The Version step first asks "check for a newer release now?" and contacts nothing before
   the answer (lifecycle note, question 8); on no or an unreachable index it shows the installed version and moves on.
   It is the one terminal screen that may start a switch (rule 1 as amended), and only while the store holds no
