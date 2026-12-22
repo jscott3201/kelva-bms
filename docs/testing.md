@@ -101,6 +101,55 @@ same answer either way:
 CI's runners are not root, so CI never runs the refusal test. A run in a Linux container as root
 does.
 
+## Coverage
+
+The daily run measures which lines and regions of each crate the tests reach, with
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov). A region is a piece of code that runs as a
+whole, often part of a line: a match arm that no test reaches is an uncovered region. Branches are not
+measured, because only an unstable nightly compiler counts them and the repository pins a stable one.
+
+**It measures and checks nothing.** No number fails a run or blocks a merge. Property tests try new
+cases in every run, so two runs of one commit differ by a few lines; a threshold can come only when that
+noise is known. A line that is reached is not yet a line whose result a test checks.
+
+- **Every day.** The job `coverage` in [`gate.yml`](../.github/workflows/gate.yml) puts the table in the
+  summary of the daily run, and of a run started by hand, and keeps the lcov report as the artefact
+  `coverage-lcov`.
+- **While you work.** `bash .agents/gate.sh coverage <crate>...` measures the crates you name, or all
+  of them when you name none. It writes `table.md` and `lcov.info` to `target/llvm-cov/`. It needs
+  cargo-llvm-cov, in the version `gate.yml` names, and `rustup component add llvm-tools`. Use the
+  gate's part and not the tool alone: the tool also reads test binaries that earlier runs left, and
+  counts their older source. The instrumented build is a third set of artefacts, about 6 GB for all
+  the crates; `cargo llvm-cov clean` removes it.
+- **What a change leaves uncovered.** After that run, on a committed branch, this names the uncovered
+  lines of the files the branch changes. With `--text` in place of `--show-missing-lines`, and without
+  the `grep`, it prints the source with how often each line ran, and a `^0` under a region inside a
+  line that no test reaches.
+
+  ```bash
+  cargo llvm-cov report -p <crate> --show-missing-lines |
+    grep -F "$(git diff --name-only origin/development...HEAD)"
+  ```
+
+  A reviewer may ask for a test when a line the change adds or edits is uncovered, or for the reason why
+  none can reach it.
+
+To read the table:
+
+- **A crate measured alone can stand lower than in the daily table.** There, a line counts as reached
+  when a test of any crate reaches it. Alone, only the crate's own tests run.
+- **Test code counts when it is inside a source file.** Files in a `tests/` folder and files named
+  `tests.rs` are left out. A test module inside another source file is part of that file, and raises its
+  numbers a little.
+- **A line can count more than once.** A line that two functions share, such as a closure and the
+  function around it, counts once for each. The list of uncovered lines names it only if neither was
+  reached.
+- **"No file measured"** means that the crate holds no code that can run yet. A percentage is rounded
+  down, so 100.0 % means every one.
+- **Not measured:** doctests, which need a nightly compiler, and a process that a test kills, which never
+  writes its counts. A line that only such a process ran shows as uncovered.
+- **The bench has rows too,** and is part of the total.
+
 ## CI
 
 The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts as parallel jobs.
@@ -173,7 +222,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   `main` restores `development`'s cache and saves nothing, so new branches start warm and neither
   can evict `development`'s entries from the repository's 10 GB, seven-day cache. The web job
   caches npm's download cache.
-- **Tools.** nextest and cargo-deny are installed as pinned prebuilt binaries, not compiled.
+- **Tools.** nextest, cargo-deny and cargo-llvm-cov are installed as pinned prebuilt binaries, not
+  compiled.
 - **Debug information.** Dependencies build without it (`Cargo.toml`, `[profile.dev.package."*"]`):
   smaller target directories, smaller caches and faster links. The workspace's own crates keep it.
   Since Rust 1.90 the x86_64 Linux toolchain links with LLD by default, so no linker setup is
@@ -183,6 +233,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   shows this run, so the lead reads the latest one before a merge
   (`gh run list --workflow gate.yml --event schedule --limit 1`). A red one is fixed first, or has an
   open issue that somebody has picked up.
+- **Coverage job.** The daily run and a run by hand also measure coverage ("Coverage" above), in a job
+  that no other event starts. `CI OK` does not wait for it, but a test that fails in it makes the run
+  red. It builds from nothing and keeps no Rust cache: its instrumented build would push the lint and
+  test caches out of the repository's 10 GB.
 - **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
   on 64-bit ARM Linux once a day on `development`, because the node ships there and the gate's own
   runners are x86_64. It is a workflow of its own and not part of the gate: no pull request starts it,
