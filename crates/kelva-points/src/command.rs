@@ -56,10 +56,10 @@
 //! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why. There is
 //! no error while the store is only slow.
 //!
-//! **An end that waits for the disk.** An end is stored before anything is sent for it. For that the ends that are due
-//! wait about a second, all of them together. While the disk fails, is busy or slow, or never answers, claims end from
-//! memory. No claim is made while it fails or never answers. While it is only busy or slow each new write is still tried,
-//! after the ends that are due.
+//! **An end that waits for the disk.** An end is stored before anything is sent for it. So on a healthy disk the last of
+//! many ends goes after the changes of all of them. For a slow one the ends that are due wait about a second, all of them
+//! together. While the disk fails, is busy or slow, or never answers, claims end from memory. No claim is made while it
+//! fails or never answers. While it is only busy or slow each new write is still tried, after the ends that are due.
 //!
 //! **An end that waits for a device.** Right before each call to the device, every release that waits is decided
 //! and stored, all in one change. So it waits for one call at most, however many requests wait, and a node that

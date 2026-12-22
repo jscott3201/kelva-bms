@@ -262,8 +262,8 @@ impl Commands {
     }
 
     /// Why the ledger could not store something, until it can again. No new write is taken meanwhile, and
-    /// claims end all the same. When the store was only busy, each new write is still tried. When nothing is to be stored, the node looks every half a minute whether the
-    /// file is still there.
+    /// claims end all the same. When the store was only busy, each new write is still tried. When nothing is to
+    /// be stored, the node looks every half a minute whether the file is still there.
     #[must_use]
     pub fn storage_error(&self) -> Option<StoreError> {
         self.view.storage_error()

@@ -165,3 +165,23 @@ async fn an_end_is_stored_first_unless_the_ends_that_are_due_have_waited_for_a_s
     ledger.retry().await;
     assert_eq!(unrecorded(&ledger), 0);
 }
+
+#[tokio::test]
+async fn quick_calls_bring_no_rest_however_many_there_are_and_long_ones_do_after_a_second() {
+    let folder = Folder::new();
+    let (mut ledger, _) = open(&folder);
+    for (takes, until_rest) in [(QUICK, None), (QUICK + Duration::from_nanos(1), Some(10))] {
+        let mut calls = 0;
+        while !ledger.rests() && calls < 100 {
+            let clock = folder.1.clone();
+            let call = ledger.call(move |_| {
+                clock.advance(takes);
+                Done::Looked(true)
+            });
+            call.await.unwrap();
+            ledger.ends_wait();
+            calls += 1;
+        }
+        assert_eq!(ledger.rests().then_some(calls), until_rest, "{takes:?}");
+    }
+}

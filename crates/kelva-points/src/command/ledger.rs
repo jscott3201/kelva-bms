@@ -35,7 +35,10 @@
 //!
 //! A store that takes each change, but late, would delay every end by its own changes. So the ends that are due wait for
 //! it for [a second together](Ledger::ends_wait), and it rests after that as well. An end is not stored before its
-//! release is sent then, as with a disk that fails.
+//! release is sent then, as with a disk that fails, and a restart can forget it.
+//!
+//! Only the calls that take [longer than a quick one](QUICK) count for that second. On a healthy disk every end is stored
+//! first, however many are due. The price is that the last one goes only after the changes of all of them.
 //!
 //! # What the log says
 //!
@@ -69,6 +72,10 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 /// for as long.
 const REST: Duration = Duration::from_secs(1);
 
+/// A call that takes no longer is a quick one: it waits for one change of another crate, which may take half of this, and
+/// makes its own.
+const QUICK: Duration = Duration::from_millis(100);
+
 /// How long nothing is asked of the disk when nothing is to be stored. Then the ledger looks whether its files
 /// are still there.
 const LOOK_AGAIN: Duration = Duration::from_secs(30);
@@ -99,7 +106,8 @@ pub(super) struct Ledger {
     pause: Duration,
     /// When what is kept is stored after the store was busy or slow, if no claim is made before.
     rests_until: Option<MonotonicTime>,
-    /// How long the store has taken for all that was asked of it since no end was due, or since the last rest.
+    /// How long the store has taken for the calls that were not [quick](QUICK) since no end was due, or since the last
+    /// rest.
     waited: Duration,
     /// When the disk is looked at again, if nothing is stored before.
     look_at: MonotonicTime,
@@ -198,7 +206,7 @@ impl Ledger {
         self.rests_until.is_some_and(|until| now < until)
     }
 
-    /// Takes that an end is due, before something is recorded. All of them wait for the store for a second together,
+    /// Takes that an end is due, before something is recorded. All of them wait for a slow store for a second together,
     /// however many there are and whatever else is stored between them. Then it rests.
     pub(super) fn ends_wait(&mut self) {
         if self.waited >= REST {
@@ -298,7 +306,7 @@ impl Ledger {
         }
     }
 
-    /// Asks the disk for something, and counts how long that takes.
+    /// Asks the disk for something, and counts how long that takes unless it is [quick](QUICK).
     async fn call(
         &mut self,
         work: impl FnOnce(&mut Writer) -> Done + Send + 'static,
@@ -306,7 +314,9 @@ impl Ledger {
         let asked = self.clock.now().monotonic();
         let done = self.disk.call(work).await;
         let took = self.clock.now().monotonic().checked_duration_since(asked);
-        self.waited = self.waited.saturating_add(took.unwrap_or_default());
+        if let Some(took) = took.filter(|took| *took > QUICK) {
+            self.waited = self.waited.saturating_add(took);
+        }
         done
     }
 
