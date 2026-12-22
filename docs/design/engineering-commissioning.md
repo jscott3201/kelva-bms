@@ -188,7 +188,7 @@ A checkout run is in one of four states (design lead, 2026-12-22, AIO-252, AIO-5
 | State | What it means | What moves it on |
 | --- | --- | --- |
 | Under way | Steps may be applied | To paused, when a person writes from a remote session and no local witness is in the run and answering. To finishing or sealed, when its last step is released, the person's own end of the run included |
-| Paused | No test write is applied. Whatever a step had applied is released at once, through the ordinary release, and that step is recorded as stopped, because nobody on site is watching the equipment | To under way, when a local witness is in the run and answering again. To sealed, when a person ends the run |
+| Paused | No test write is applied. Whatever a step had applied is released at once, through the ordinary release, and that step is recorded as stopped, because nobody on site is watching the equipment | To under way, when a local witness is in the run and answering again. To finishing or sealed, when a person ends the run |
 | Finishing | Every step is released, and an observation window is still open (“When a run's record is sealed”) | To sealed, when the last window closes, or at a restart of the node |
 | Sealed | The record is complete and never changes | Nothing |
 
