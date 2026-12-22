@@ -29,7 +29,8 @@ CREATE TABLE base_journal_identity (
 ///
 /// # Errors
 ///
-/// [`StoreError`], also when the id in the store is none. The change is to be given up then.
+/// [`StoreError`], also when what the store has for the id is none: the error names the table then. The change is to be
+/// given up.
 pub fn journal_id(change: &Transaction<'_>, fresh: JournalId) -> Result<JournalId, StoreError> {
     if let Some(id) = found(change)? {
         return Ok(id);
@@ -44,8 +45,12 @@ pub fn journal_id(change: &Transaction<'_>, fresh: JournalId) -> Result<JournalI
 pub(super) fn found(moment: &Connection) -> Result<Option<JournalId>, StoreError> {
     let find = "SELECT id FROM base_journal_identity";
     let found = moment.query_row(find, [], |row| {
-        let id = row.get_ref(0)?.as_str()?.parse::<JournalId>();
-        id.map_err(|error| Error::FromSqlConversionFailure(0, Type::Text, error.into()))
+        // What is no text is no id either. The error goes into the message of a start that is refused.
+        let id = row.get_ref(0)?.as_str().unwrap_or_default();
+        id.parse::<JournalId>().map_err(|error| {
+            let error = format!("the table {} has no id of a journal: {error}", SHAPE.name);
+            Error::FromSqlConversionFailure(0, Type::Text, error.into())
+        })
     });
     found.optional().map_err(|error| SHAPE.why(moment, error))
 }

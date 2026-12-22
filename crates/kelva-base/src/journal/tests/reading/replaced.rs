@@ -105,21 +105,32 @@ fn a_journal_keeps_its_id_and_has_no_second_one() {
     }
 }
 
-/// It gets no other one in its place, and no entry is given without one.
+/// It gets no other one in its place, and no entry is given without one. A node does not start then, so the message says
+/// where to look, and does not repeat what is there.
 #[test]
-fn an_id_that_is_none_is_an_error() {
-    let folder = stored(&[bare()]);
+fn an_id_that_is_none_is_an_error_that_names_its_table() {
     let point: PointId = id(1);
-    let set = format!("UPDATE base_journal_identity SET id = '{point}'");
-    drop(other(&folder, &set));
-    let refused = reader(&folder).page(after(0), at_most(9)).unwrap_err();
-    let (_store, mut writer) = open(&folder);
-    let not_started = writer.change(|change| journal_id(change, id(2)));
-    let Err(ChangeError::NotStored(error)) = not_started else {
-        panic!("{not_started:?}");
-    };
-    assert!(error.to_string().contains("journal"), "{error}");
-    assert_eq!(refused, NoPage::Store(error));
+    for garbage in [
+        format!("'{point}'"),
+        "'jn_garbage'".to_owned(),
+        "''".to_owned(),
+        "CAST(x'ff' AS TEXT)".to_owned(),
+    ] {
+        let folder = stored(&[bare()]);
+        let set = format!("UPDATE base_journal_identity SET id = {garbage}");
+        drop(other(&folder, &set));
+        let refused = reader(&folder).page(after(0), at_most(9)).unwrap_err();
+        let (_store, mut writer) = open(&folder);
+        let not_started = writer.change(|change| journal_id(change, id(2)));
+        let Err(ChangeError::NotStored(error)) = not_started else {
+            panic!("{not_started:?}");
+        };
+        let words = error.to_string();
+        let names = "the table base_journal_identity has no id of a journal: ";
+        assert!(words.contains(names), "{words}");
+        assert!(!words.contains("garbage"), "{words}");
+        assert_eq!(refused, NoPage::Store(error));
+    }
 }
 
 /// Another journal, an older copy of this one, or nothing. The reader has the old files open and could go on.

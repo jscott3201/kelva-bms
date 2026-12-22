@@ -20,7 +20,12 @@
 //!
 //! The hash of an entry is worked out and the chain from one entry to the next is not followed, which is what
 //! [`check_chain`](super::check_chain) does. An entry is looked for by its number. When a row is out of its place in the
-//! table, SQLite may not find those beside it, and they are missing here too.
+//! table, SQLite may not find those beside it, and they are missing here too. All others are given. When several rows of
+//! one page of the file are out of their places, entries that SQLite does find can be passed over as well. Its own
+//! `PRAGMA integrity_check` shows such a table.
+//!
+//! When the disk gives an error for an entry, the entries before it are given, and the next page is
+//! [the error of the store](NoPage::Store). That entry is not passed over: the error can be gone at the next try.
 //!
 //! # When the numbers are of another journal
 //!
@@ -31,6 +36,11 @@
 //!
 //! Each page looks whether the files that it reads are those at the path. After [`StoreError::Gone`] open another reader,
 //! and the cursor decides whether it is good there.
+//!
+//! A store that somebody writes over the file in place gets the number of the file, so this look does not tell the two
+//! apart, and that of a [writer](crate::store::Writer) does not either. Then only the id does, once it is read from the
+//! file. For as long as the log still has the page with the id from before, entries of the other journal are given under
+//! that id.
 
 use std::error::Error;
 use std::fmt;
@@ -57,10 +67,15 @@ const LARGEST_PAGE: usize = 1024 * 1024;
 /// found. It has a bound because each number costs as much as an entry of the page.
 const LOOK_BACK: usize = 64;
 
-const NEWEST: &str = "SELECT max(sequence) FROM base_journal";
+/// The highest number of the table and the one before it. When the first is not the higher one, the rows are out of
+/// order.
+const LAST_TWO: &str = "SELECT sequence FROM base_journal ORDER BY sequence DESC LIMIT 2";
 
-/// The same out of the index by the kinds, with one step for each kind. A kind that comes a second time, as in an index
-/// that is out of order, ends it.
+/// The highest number out of the index by the kinds, for a table whose end cannot be trusted. It takes one step for each
+/// different kind: some milliseconds for 20,000 of them, at each page, for as long as the end of the table is damaged.
+///
+/// Each step asks for a higher kind than the last. SQLite compares every kind that it gives here with that one, so none
+/// comes a second time, also when the index is out of order. Should one do so all the same, `UNION` ends it.
 const NEWEST_BY_KIND: &str = "\
 WITH RECURSIVE each (kind) AS (
     SELECT min(kind) FROM base_journal
@@ -68,6 +83,10 @@ WITH RECURSIVE each (kind) AS (
     SELECT (SELECT min(kind) FROM base_journal WHERE kind > each.kind) FROM each WHERE kind IS NOT NULL
 )
 SELECT max((SELECT max(sequence) FROM base_journal WHERE kind = each.kind)) FROM each";
+
+/// The nearest entry before a number.
+const ENTRY_BEFORE: &str =
+    "SELECT sequence FROM base_journal WHERE sequence < ? ORDER BY sequence DESC LIMIT 1";
 
 /// A place in one journal: right after the entry that was read last.
 ///
@@ -108,7 +127,8 @@ pub enum PageEnd {
     Newest,
     /// There are later entries, and the page is full.
     Limit,
-    /// The next entry is damaged or missing. The page after this one is the [error](NoPage::Damaged) that says how.
+    /// The next entry is damaged or missing, or the store does not let anybody read it. The page after this one is the
+    /// error that says so: [`NoPage::Damaged`] or [`NoPage::Store`].
     Damage,
 }
 
@@ -194,15 +214,16 @@ fn page(moment: &Transaction<'_>, cursor: Cursor, limit: usize) -> Result<Page, 
         }
         let (mut entry, bytes) = match read(&mut entries, sequence) {
             Ok(read) => read,
-            Err(error) => {
-                let broken = error.at(moment, sequence)?;
-                if page.entries.is_empty() {
-                    let after = last_without_an_entry(moment, sequence, last)?;
-                    let go_on = Cursor { journal, after };
-                    return Err(NoPage::Damaged { broken, go_on });
-                }
+            // Whatever the error is, what was read before it is given.
+            Err(_) if !page.entries.is_empty() => {
                 page.end = PageEnd::Damage;
                 break;
+            }
+            Err(error) => {
+                let broken = error.at(moment, sequence)?;
+                let after = last_without_an_entry(moment, sequence, last)?;
+                let go_on = Cursor { journal, after };
+                return Err(NoPage::Damaged { broken, go_on });
             }
         };
         size += bytes;
@@ -247,8 +268,8 @@ fn start_up_to(
     Ok(None)
 }
 
-/// The last number from `damaged` on, itself included, before the next entry that is there. When there is none, or when a
-/// page of the file is damaged on which it should be, it is `damaged` itself.
+/// The last number from `damaged` on, itself included, before the next entry that is there. It is `damaged` itself when
+/// there is none, or when the table does not say for sure which one is next.
 fn last_without_an_entry(
     moment: &Transaction<'_>,
     damaged: i64,
@@ -261,16 +282,36 @@ fn last_without_an_entry(
     // A table whose rows are out of order can answer with any number. Whoever went on from a lower one would come here
     // again, and from one after the newest entry nobody can go on.
     let next = next.filter(|next| *next > damaged && *next <= newest);
-    Ok(next.map_or(damaged, |next| next - 1).unsigned_abs())
+    let Some(next) = next else {
+        return Ok(damaged.unsigned_abs());
+    };
+    // The way back from it has to lead here. Otherwise there is an entry between the two.
+    let is_next = match first_from(moment, ENTRY_BEFORE, next) {
+        Err(error) if is_of_a_page(&error) => false,
+        before => {
+            let before = before.map_err(|error| why(moment, error))?;
+            before.is_none_or(|before| before <= damaged)
+        }
+    };
+    let last = if is_next { next - 1 } else { damaged };
+    Ok(last.unsigned_abs())
 }
 
 /// The highest number of any entry, and 0 when there is none.
 fn newest(moment: &Transaction<'_>) -> Result<i64, StoreError> {
-    let ask = |question| moment.query_row(question, [], |row| row.get::<_, Option<i64>>(0));
-    let newest = match ask(NEWEST) {
-        // The end of the table is on a damaged page. What is before it can be read, and the index says where to stop.
-        Err(error) if is_of_a_page(&error) => ask(NEWEST_BY_KIND),
-        newest => newest,
+    let last_two = || {
+        let mut last_two = moment.prepare(LAST_TWO)?;
+        let numbers = last_two.query_map([], |row| row.get(0))?;
+        numbers.collect::<rusqlite::Result<Vec<i64>>>()
+    };
+    let newest = match last_two() {
+        Ok(numbers) if numbers.is_sorted_by(|last, before| last > before) => {
+            Ok(numbers.first().copied())
+        }
+        Err(error) if !is_of_a_page(&error) => Err(error),
+        // The end of the table is on a damaged page, or it has another number than it had. What is before it can be
+        // read, and the index says where to stop.
+        _ => moment.query_row(NEWEST_BY_KIND, [], |row| row.get(0)),
     };
     let newest = newest.map_err(|error| why(moment, error))?;
     // Somebody can have written a row with a number that no entry has.
@@ -280,8 +321,9 @@ fn newest(moment: &Transaction<'_>) -> Result<i64, StoreError> {
 /// Why there is no page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoPage {
-    /// The store itself, and nobody knows whether there are entries. It is [`StoreError::Gone`] when the file that the
-    /// reader has open is no longer the one at the path: open another reader.
+    /// The store itself, and nobody knows whether there are entries. The entries before one that the disk does not give
+    /// were on the page before this. It is [`StoreError::Gone`] when the file that the reader has open is no longer the
+    /// one at the path: open another reader.
     Store(StoreError),
     /// The journal has no id yet, so no cursor can be of it. It gets one when the node starts.
     NoId,

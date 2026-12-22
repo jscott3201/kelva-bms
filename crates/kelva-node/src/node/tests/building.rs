@@ -85,7 +85,7 @@ pub async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 pub struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-node-parts-{}-{number}", std::process::id());
@@ -94,6 +94,10 @@ impl Folder {
         let _ = fs::remove_dir_all(&path);
         fs::create_dir(&path).unwrap();
         Self(path)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
     }
 }
 

@@ -115,25 +115,33 @@ impl Subject {
     }
 }
 
-/// What a record is that has no id of its own. This is the one list of them, and their words stay for good, as those of
-/// the ids do: whoever needs another one adds it here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PartKind {
-    /// One time that a fault was there, of a fault case.
-    FaultEpisode,
+/// Makes the kinds of the table below, so that the list by which an entry is read has every one of them.
+macro_rules! part_kinds {
+    ($($(#[$says:meta])+ $kind:ident $code:literal;)+) => {
+        /// What a record is that has no id of its own. This is the one list of them, and their words stay for good, as
+        /// those of the ids do: whoever needs another one adds it to the table in this file.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum PartKind {
+            $($(#[$says])+ $kind,)+
+        }
+
+        impl PartKind {
+            const ALL: &[Self] = &[$(Self::$kind),+];
+
+            /// Its one spelling in the store.
+            #[must_use]
+            pub const fn code(self) -> &'static str {
+                match self {
+                    $(Self::$kind => $code,)+
+                }
+            }
+        }
+    };
 }
 
-impl PartKind {
-    /// Every kind.
-    pub const ALL: [Self; 1] = [Self::FaultEpisode];
-
-    /// Its one spelling in the store.
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::FaultEpisode => "fault_episode",
-        }
-    }
+part_kinds! {
+    /// One time that a fault was there, of a fault case.
+    FaultEpisode "fault_episode";
 }
 
 /// The word for a kind of the register: its name, with `_` between the parts.

@@ -46,7 +46,8 @@ impl BoundReader {
     ) -> Result<T, E> {
         self.files.check()?;
         // Somebody can write another store over the file, which keeps its number. SQLite does not notice that, and would
-        // take a part of the answer from the pages that it still has of the old one.
+        // take a part of the answer from the pages that it still has of the old one. The pages that the log has are of the
+        // old one all the same, and nothing here or in a writer notices that.
         let forgets = self.connection.execute_batch("PRAGMA shrink_memory");
         forgets.map_err(StoreError::from)?;
         let moment = self.connection.unchecked_transaction();

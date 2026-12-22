@@ -131,6 +131,23 @@ fn every_field_of_an_entry_comes_back() {
     assert_eq!(entries, [expected, nothing]);
 }
 
+/// Each of the four is told apart from the others by its two answers.
+#[test]
+fn an_entry_says_whether_it_was_stored_late_and_whether_its_clock_was_trusted() {
+    let folder = stored(&[]);
+    let (_store, mut writer) = open(&folder);
+    let all = [(false, false), (true, false), (false, true), (true, true)];
+    for (is_late, is_trusted) in all {
+        let entry = altered(|act| act.stamp.clock_trusted = is_trusted).unwrap();
+        let store = if is_late { append_late } else { append };
+        writer.change(|change| store(change, &entry)).unwrap();
+    }
+    let entries = follow(&reader(&folder), after(0), 9).entries;
+    let found = entries.iter();
+    let found = found.map(|entry| (entry.recorded_late, entry.clock_trusted));
+    assert_eq!(found.collect::<Vec<_>>(), all);
+}
+
 /// Everybody who can act, everything that can come of it, a part of a record, and times on both sides of 1970.
 #[test]
 fn whoever_acted_and_whatever_came_of_it_comes_back_as_it_was_given() {

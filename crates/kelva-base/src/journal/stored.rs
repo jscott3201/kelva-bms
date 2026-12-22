@@ -12,9 +12,14 @@ use crate::clock::{BootId, MonotonicTime};
 
 /// An entry that was read out of the journal, after its hash was worked out and found right.
 ///
-/// Every field is one that [`Entry::of`](super::Entry::of) could have written. An entry with a word that this build does
-/// not know is not given, where the word is of a closed list of this crate: the kind of a subject, a node service, an
-/// outcome. The [kind](Self::kind) of the entry is a text, because each crate has the list of its own kinds.
+/// The hash says that nothing was altered on its own. It does not say that a node wrote the entry: whoever can write to
+/// the file can work out a hash too. So each field has the type and the form of its own that
+/// [`Entry::of`](super::Entry::of) gives it, and more than that was not looked at. Expect a [body](Self::body) that does
+/// not parse, and [others](Self::others) that have the subject among them.
+///
+/// An entry with a word that this build does not know is not given, where the word is of a closed list of this crate: the
+/// kind of a subject, a node service, an outcome. The [kind](Self::kind) of the entry is a text, because each crate has
+/// the list of its own kinds.
 ///
 /// Its debug form has no body and no name of a person, like that of an [`Entry`](super::Entry).
 #[derive(Clone, PartialEq, Eq)]
@@ -54,8 +59,8 @@ pub struct StoredEntry {
     pub others: Vec<Subject>,
     /// What came of it. `None` for a fact that nobody could refuse.
     pub outcome: Option<Outcome<Box<str>>>,
-    /// What else there is to say, as JSON in the letters in which it was stored. It has the shape that its kind had in
-    /// the build that wrote it, so whoever reads it expects that it is not the one of today.
+    /// What else there is to say, in the letters in which it was stored. A node writes JSON, in the shape that the kind
+    /// had in its build. So whoever reads it expects another shape than that of today, and a text that is no JSON.
     pub body: Box<str>,
 }
 

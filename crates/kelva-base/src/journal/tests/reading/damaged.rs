@@ -1,10 +1,12 @@
 //! That a damaged entry holds nothing back that can be read.
 
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
 
 use proptest::prelude::*;
 
 use super::*;
+use crate::journal::check::Entries;
 
 /// What a page after `sequence` is after somebody `does` this to a copy.
 fn page_after(folder: &Folder, does: &str, sequence: u64) -> Result<Page, NoPage> {
@@ -96,6 +98,19 @@ fn an_entry_with_a_word_that_this_build_does_not_know_cannot_be_read() {
         rewrite(&folder, 3, column, value);
         let found = follow(&reader(&folder), after(0), 9).damaged;
         assert_eq!(found, [(3, Damage::Unreadable, 4)], "{column} = {value}");
+    }
+    // A part is named by an id and its number, each in its one spelling.
+    for (part, is_known) in [
+        (format!("{point}/3"), true),
+        (format!("{point}/03"), false),
+        (format!("{point}/"), false),
+        ("boiler/3".to_owned(), false),
+    ] {
+        let folder = five();
+        rewrite(&folder, 3, "subject_kind", "fault_episode");
+        rewrite(&folder, 3, "subject", &part);
+        let found = follow(&reader(&folder), after(0), 9).damaged;
+        assert_eq!(found.is_empty(), is_known, "{part}");
     }
     // Only an agent has one, and nobody knows whose the device was.
     let folder = five();
@@ -208,22 +223,154 @@ fn a_journal_whose_first_page_is_damaged_ends_at_its_newest_entry_all_the_same()
 /// after it either, and gives a row of the number 9 for the next one.
 #[test]
 fn a_row_that_is_out_of_its_place_does_not_lead_past_the_newest_entry() {
-    let entries: Vec<_> = (1..=5).map(|it| entry(&format!("<{it}>"))).collect();
-    let folder = stored(&entries);
-    let mut file = fs::read(folder.file()).unwrap();
-    let mut pages = file.chunks_mut(PAGE);
-    let page = pages.find(|page| page[0] == 13 && page.windows(3).any(|it| it == b"<3>"));
-    let page = page.unwrap();
-    // The places of the rows are after the eight bytes of the head, and a row begins with two bytes for its length.
-    let third = usize::from(page[12]) * 256 + usize::from(page[13]);
-    assert_eq!(page[third + 2], 3);
-    page[third + 2] = 9;
-    fs::write(folder.file(), &file).unwrap();
-
+    let folder = so_many(5);
+    let page = page_with(&folder, 3).0;
+    renumber(&folder, page, 3, 9);
     let found = follow(&reader(&folder), after(0), 9);
     let missing = |sequence: u64| (sequence.cast_signed(), Damage::Missing, sequence + 1);
     assert_eq!(found.damaged, [3, 4, 5].map(missing));
     assert_eq!(numbers(&found.entries), [1, 2]);
+}
+
+/// So many entries on one page. Each says its number as `<number>`.
+fn so_many(count: u8) -> Folder {
+    let entries: Vec<Entry> = (1..=count).map(|it| entry(&format!("<{it}>"))).collect();
+    stored(&entries)
+}
+
+/// Gives the row at this place of a page of the table another number, as the disk would.
+fn renumber(folder: &Folder, page: usize, place: u8, number: u8) {
+    let mut file = fs::read(folder.file()).unwrap();
+    let page = &mut file[page * PAGE..][..PAGE];
+    // The places of the rows are after the eight bytes of the head, and a row begins with two bytes for its length.
+    let at = 6 + 2 * usize::from(place);
+    let row = usize::from(page[at]) * 256 + usize::from(page[at + 1]);
+    assert_eq!(page[row + 2], place);
+    page[row + 2] = number;
+    fs::write(folder.file(), file).unwrap();
+}
+
+/// The number of any one row is another than it was: a lower one, a higher one, or that of another row. What SQLite finds
+/// by its number is given, and each other number is heard of, by itself or as one of those up to which an error says that
+/// there is none.
+#[test]
+fn whatever_number_a_row_has_every_entry_that_can_be_found_is_given_and_every_other_is_named() {
+    for count in [5, 12] {
+        let whole = so_many(count);
+        let page = page_with(&whole, 1).0;
+        for place in 1..=count {
+            for number in (0..=count + 4).filter(|number| *number != place) {
+                let what = format!("{place} of {count} is {number}");
+                let folder = whole.as_after_a_kill();
+                renumber(&folder, page, place, number);
+                let reader = reader(&folder);
+                let found = follow(&reader, after(0), 4);
+                let given = numbers(&found.entries);
+                assert_eq!(given, that_can_be_found(&folder), "{what}");
+                let named = found.damaged.iter();
+                let named = named.flat_map(|(at, _, next)| at.unsigned_abs()..*next);
+                let mut all: Vec<u64> = named.chain(given).collect();
+                all.sort_unstable();
+                let is_newest = place == count && number > count;
+                let newest = if is_newest { number } else { count };
+                assert_eq!(all, (1..=newest.into()).collect::<Vec<_>>(), "{what}");
+                // Whoever had read all of it before is not ahead.
+                let at_the_end = reader.page(after(count.into()), at_most(1));
+                assert!(!matches!(at_the_end, Err(NoPage::Ahead { .. })), "{what}");
+            }
+        }
+    }
+}
+
+/// The numbers for which SQLite finds a row with the right hash.
+fn that_can_be_found(folder: &Folder) -> Vec<u64> {
+    let raw = read(folder);
+    let moment = raw.unchecked_transaction().unwrap();
+    let mut entries = Entries::of(&moment).unwrap();
+    let mut can_be = |it: &i64| matches!(entries.read(*it, |_| ()), Ok(Some(())));
+    let found = (1..=20).filter(|it| can_be(it));
+    found.map(i64::unsigned_abs).collect()
+}
+
+/// A row that no node has written. It is no entry, and has no part in what the newest one is.
+#[test]
+fn a_journal_with_nothing_but_rows_below_the_first_number_has_no_entry() {
+    let folder = stored(&vec![bare(); 3]);
+    drop(tamper(
+        &folder,
+        "UPDATE base_journal SET sequence = sequence - 9",
+    ));
+    let reader = reader(&folder);
+    let page = reader.page(after(0), at_most(9)).unwrap();
+    assert_eq!(page.entries, []);
+    assert_eq!((page.newest, page.end), (0, PageEnd::Newest));
+    let (after_it, newest) = (4, 0);
+    let ahead = NoPage::Ahead {
+        after: after_it,
+        newest,
+    };
+    assert_eq!(reader.page(after(after_it), at_most(9)), Err(ahead));
+}
+
+/// A hundred entries, of which the log has only the page with this one. The log is cut short under a reader that is open,
+/// so the disk has an error for that page and for no other. SQLite does not say that the file is damaged.
+fn with_an_error_of_the_disk_at(number: i64) -> (Reader, Vec<u64>, (Folder, Store, Writer)) {
+    let folder = a_hundred();
+    let on_it = page_with(&folder, number).1;
+    let on_it = on_it.into_iter().map(i64::unsigned_abs).collect();
+    let (store, writer) = open(&folder);
+    let write = "UPDATE base_journal SET at_utc_us = at_utc_us + 1 WHERE sequence =";
+    drop(other(&folder, &format!("{write} {number}")));
+    let reader = reader(&folder);
+    let log = OpenOptions::new().write(true).open(folder.log()).unwrap();
+    log.set_len(log.metadata().unwrap().len() - 1).unwrap();
+    (reader, on_it, (folder, store, writer))
+}
+
+#[test]
+fn the_entries_before_one_that_the_disk_does_not_give_are_given_whatever_the_limit_is() {
+    let (reader, on_it, _open) = with_an_error_of_the_disk_at(50);
+    let before = on_it[0] - 1;
+    for limit in [1000, 60, 30, 1] {
+        let mut given = Vec::new();
+        let mut cursor = after(0);
+        let error = loop {
+            match reader.page(cursor, at_most(limit)) {
+                Ok(page) => {
+                    assert_ne!(page.end, PageEnd::Newest);
+                    let is_cut = page.cursor.after == before && page.entries.len() < limit;
+                    assert_eq!(page.end == PageEnd::Damage, is_cut, "{limit}");
+                    given.extend(numbers(&page.entries));
+                    cursor = page.cursor;
+                }
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(given, (1..=before).collect::<Vec<_>>(), "{limit}");
+        // It is not passed over, and the cursor is good for the next try.
+        assert!(is_of_the_disk(&error), "{error:?}");
+        assert_eq!(reader.page(cursor, at_most(limit)), Err(error));
+    }
+}
+
+/// The start before a page cannot be told then, and neither can the end of the journal. Nobody hears that there is no
+/// entry, or that one is the first of its start, when that is not known.
+#[test]
+fn an_error_of_the_disk_before_a_page_or_at_the_end_of_the_journal_is_no_answer() {
+    let (reader, on_it, _open) = with_an_error_of_the_disk_at(50);
+    let last = *on_it.last().unwrap();
+    let error = reader.page(after(last), at_most(9)).unwrap_err();
+    assert!(is_of_the_disk(&error), "{error:?}");
+    let page = reader.page(after(last + 1), at_most(9)).unwrap();
+    assert_eq!(page.entries[0].sequence, last + 2);
+
+    let (reader, _, _open) = with_an_error_of_the_disk_at(100);
+    let error = reader.page(after(0), at_most(9)).unwrap_err();
+    assert!(is_of_the_disk(&error), "{error:?}");
+}
+
+fn is_of_the_disk(error: &NoPage) -> bool {
+    matches!(error, NoPage::Store(StoreError::Sqlite(words)) if words.contains("disk I/O error"))
 }
 
 /// A table of another version of the node has no damaged entries. It is another table.

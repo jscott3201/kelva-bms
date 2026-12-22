@@ -246,8 +246,8 @@ fn a_hundred() -> Folder {
 /// The bytes of a page of the file.
 const PAGE: usize = 4096;
 
-/// Damages the page with the entry that says `<number>`, and gives the number of the first entry on it.
-fn damage_page_of(folder: &Folder, number: i64) -> i64 {
+/// The page of the file with the entry that says `<number>`, and the numbers of all that are on it.
+fn page_with(folder: &Folder, number: i64) -> (usize, Vec<i64>) {
     let file = fs::read(folder.file()).unwrap();
     let page_of = |number: i64| {
         let words = format!("<{number}>");
@@ -257,10 +257,16 @@ fn damage_page_of(folder: &Folder, number: i64) -> i64 {
         let mut pages = file.chunks(PAGE);
         pages.position(|page| has_rows(page) && has_it(page))
     };
-    let page = page_of(number).unwrap();
-    let first = (1..=number).find(|it| page_of(*it) == Some(page)).unwrap();
+    let page = page_of(number);
+    let on_it = (1..=100).filter(|it| page_of(*it) == page).collect();
+    (page.unwrap(), on_it)
+}
+
+/// Damages the page with the entry that says `<number>`, and gives the number of the first entry on it.
+fn damage_page_of(folder: &Folder, number: i64) -> i64 {
+    let (page, on_it) = page_with(folder, number);
     damage_page(folder, page);
-    first
+    on_it[0]
 }
 
 /// Damages one page of the file. The first has the number 0.
