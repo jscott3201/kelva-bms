@@ -64,7 +64,17 @@ fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
         return false;
     };
     tell_of_the_end(was_asked, &stopped);
+    ended_well(was_asked, &stopped)
+}
+
+/// Whether the process ends with 0.
+fn ended_well(was_asked: bool, stopped: &Stopped) -> bool {
     was_asked && stopped.is_in_order()
+}
+
+/// Whether somebody asked for the stop. For every other reason the process does not end with 0.
+fn is_asked(why: &Why) -> bool {
+    *why == Why::Asked
 }
 
 /// The last line. It says which of the things that a stop has to leave in order is not.
@@ -80,7 +90,7 @@ fn tell_of_the_end(was_asked: bool, stopped: &Stopped) {
         return;
     };
     let (claims_left, unrecorded) = (left.on_the_equipment(), left.not_recorded());
-    if was_asked && stopped.is_in_order() {
+    if ended_well(was_asked, stopped) {
         info!(claims_left, "the node has stopped");
     } else {
         error!(
@@ -157,7 +167,7 @@ async fn run_to_the_end(
         }
     };
     info!("the node runs");
-    let was_asked = node.until_it_is_to_stop().await == Why::Asked;
+    let was_asked = is_asked(&node.until_it_is_to_stop().await);
     Some((was_asked, node.stop().await))
 }
 
@@ -233,5 +243,26 @@ fn tell_of_the_start(file: &Path, configuration: &Configuration, boot: &Boot) {
     }
     if configuration.level_table().confirmation().is_none() {
         warn!("the level table is not confirmed, so every write is refused");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kelva_node::node::{ClaimsLeft, Ended, Part};
+
+    use super::*;
+
+    /// Each of these stops is in order.
+    #[test]
+    fn a_node_that_nobody_asked_to_stop_does_not_end_with_0() {
+        let mut stopped = Stopped::default();
+        stopped.claims = Some(ClaimsLeft::default());
+        let ended = Why::Ended(Ended {
+            part: Part::Api,
+            cause: "a bug".to_owned(),
+        });
+        for (why, ends_with_0) in [(Why::Asked, true), (ended, false), (Why::Unwatched, false)] {
+            assert_eq!(ended_well(is_asked(&why), &stopped), ends_with_0, "{why:?}");
+        }
     }
 }

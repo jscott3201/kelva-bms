@@ -33,7 +33,7 @@
 //! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 182 s |
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
-//! | Journal | says in the [journal](kelva_base::journal) that this start has stopped, and why, if the start was counted | 12 s |
+//! | Journal | stores the changes of parts that wait, and says in the [journal](kelva_base::journal) that this start has stopped, and why, if the start was counted | 12 s |
 //! | Store | closes, and empties its log into the file | 5 s |
 //!
 //! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes less than
@@ -50,7 +50,8 @@
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
 //! them marks, except the store. One that was silent for ten seconds counts as stalled until it marks again. The log
-//! says so, and the [journal](kelva_base::journal) has it. Nothing is stopped or started for that yet.
+//! says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and again: that one
+//! has one entry a minute. Nothing is stopped or started for that yet.
 //!
 //! When the supervisor itself ends, nobody would see that, so the node has to be stopped then as when a part ends.
 //!
