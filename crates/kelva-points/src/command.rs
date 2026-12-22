@@ -53,7 +53,8 @@
 //! Every claim that is not over is taken up at the start. One that cannot be read is
 //! [listed](Commands::unreadable_claims) and left to a person, and nothing new is written to its point. A later
 //! claim takes the place of the one before in one transaction, and only in the same slot at the same place. A
-//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why.
+//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why. There is
+//! no error while the store is only slow.
 //!
 //! **An end that waits for the disk.** An end is stored before anything is sent for it. For that the ends that are due
 //! wait about a second, all of them together. While the disk fails, is busy or slow, or never answers, claims end from

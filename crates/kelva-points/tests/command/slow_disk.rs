@@ -2,6 +2,7 @@
 //! does not care for a simulated clock.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -180,9 +181,8 @@ fn device(is_elsewhere: bool) -> DeviceId {
     DeviceId::mint(UNIX_EPOCH, [1 + u8::from(is_elsewhere); 10]).unwrap()
 }
 
-/// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end at the instant that this
-/// gives.
-async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, Instant) {
+/// Starts a node on `slots`.
+fn start(folder: &Folder, slots: &Slots) -> Commands {
     let store = Store::open(&folder.file()).unwrap();
     let points = (1..=COUNT + 1).map(|number| Point {
         id: id(number),
@@ -198,6 +198,13 @@ async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, 
     tokio::spawn(async move {
         path.run().await;
     });
+    commands
+}
+
+/// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end at the instant that this
+/// gives.
+async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, Instant) {
+    let commands = start(folder, slots);
     let end = Instant::now() + 3 * SECOND;
     for number in 1..=COUNT {
         let left = end.duration_since(Instant::now());
@@ -254,14 +261,15 @@ fn asks_all_the_time(commands: &Commands) -> Arc<Mutex<Vec<Instant>>> {
     answers
 }
 
-/// How many writes have an answer from the first release until the last one.
+/// How many writes have an answer between the first release and the last one. The one right before the first is none of
+/// them, although whoever asked for it may note its answer when the device has the release.
 fn answered_between(answers: &Mutex<Vec<Instant>>, slots: &Slots) -> usize {
     let released = slots.released();
-    let (first, last) = (released[0], released[released.len() - 1]);
+    let (first, last) = (released[0] + SECOND / 10, released[released.len() - 1]);
     let answers = answers.lock().unwrap();
     answers
         .iter()
-        .filter(|at| (first..last).contains(at))
+        .filter(|at| first < **at && **at < last)
         .count()
 }
 
@@ -278,7 +286,7 @@ fn claims_that_end_together_do_not_wait_for_the_writes_that_find_the_store_busy(
         let answers = asks_all_the_time(&commands);
         all_are_released(&slots, end).await;
         let between = answered_between(&answers, &slots);
-        assert!(between <= 2, "{between} writes: {:?}", slots.released());
+        assert!(between <= 1, "{between} writes: {:?}", slots.released());
     });
 }
 
@@ -313,29 +321,39 @@ const OF_ANOTHER_CRATE: Shape = Shape {
 };
 
 /// Another crate of the node makes changes that take 0.6 s each, one after another, until this is dropped.
-struct LongTurns(Option<(Sender<()>, JoinHandle<()>)>);
+struct LongTurns {
+    /// How many have begun.
+    begun: Arc<AtomicUsize>,
+    turns: Option<(Sender<()>, JoinHandle<()>)>,
+}
 
 impl LongTurns {
     fn of(folder: &Folder) -> Self {
         let store = Store::open(&folder.file()).unwrap();
         let mut writer = store.writer(&[OF_ANOTHER_CRATE]).unwrap();
         let (ends, is_over) = mpsc::channel();
+        let begun = Arc::new(AtomicUsize::new(0));
+        let counts = Arc::clone(&begun);
         let turns = thread::spawn(move || {
             while is_over.try_recv() == Err(TryRecvError::Empty) {
                 let changed = writer.change(|_| {
+                    counts.fetch_add(1, Ordering::SeqCst);
                     thread::sleep(6 * SECOND / 10);
                     Ok::<_, StoreError>(())
                 });
                 changed.unwrap();
             }
         });
-        Self(Some((ends, turns)))
+        Self {
+            begun,
+            turns: Some((ends, turns)),
+        }
     }
 }
 
 impl Drop for LongTurns {
     fn drop(&mut self) {
-        if let Some((ends, turns)) = self.0.take() {
+        if let Some((ends, turns)) = self.turns.take() {
             drop(ends);
             let _ = turns.join();
         }
@@ -356,7 +374,7 @@ fn claims_that_end_together_wait_for_a_slow_store_once_and_not_each_for_itself()
             assert_eq!(commands.storage_error(), None);
             if let Some(answers) = answers {
                 let between = answered_between(&answers, &slots);
-                assert!(between <= 2, "{between} writes: {:?}", slots.released());
+                assert!(between <= 1, "{between} writes: {:?}", slots.released());
                 return;
             }
             // Every end is stored, when the store has had its rest.
@@ -366,6 +384,35 @@ fn claims_that_end_together_wait_for_a_slow_store_once_and_not_each_for_itself()
             }
         });
     }
+}
+
+/// The write that is under way waits for the store twice. The release has waited as long then, and does not wait for
+/// each of its own changes after that.
+#[test]
+fn a_release_that_somebody_waits_for_does_not_wait_for_a_slow_store_after_the_write_under_way() {
+    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    runtime.block_on(async {
+        let (folder, slots) = (Folder::new(), Slots::default());
+        let commands = start(&folder, &slots);
+        let answer = commands.write(request(1, AskedEnd::Default)).await;
+        let claim = answer.claim.unwrap().id;
+        let turns = LongTurns::of(&folder);
+        let answers = asks_all_the_time(&commands);
+        while answers.lock().unwrap().is_empty() {
+            sleep(SECOND / 50).await;
+        }
+        // The next write waits for its first turn.
+        let before = turns.begun.load(Ordering::SeqCst);
+        while turns.begun.load(Ordering::SeqCst) == before {
+            sleep(SECOND / 50).await;
+        }
+        let ended = commands.release(end_of(claim)).await.unwrap();
+        let waited = turns.begun.load(Ordering::SeqCst) - before;
+        assert_eq!(ended.state, ClaimState::Over(EndCause::Released));
+        assert!(waited <= 4, "{waited} turns of another crate");
+        // Its end went on without the store.
+        assert!(!ended.is_recorded);
+    });
 }
 
 #[test]

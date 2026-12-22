@@ -265,18 +265,24 @@ fn a_checkpoint_that_another_process_keeps_out_is_tried_again_and_told_as_well()
     assert_eq!(notes_of(&moment).unwrap().len(), 0);
     fill_the_log(&mut writer);
     has_come.recv_timeout(PATIENCE).unwrap();
-    // True when SQLite is busy.
-    let moves = |by: &Connection, how: &str| -> bool {
-        let moves = format!("PRAGMA wal_checkpoint({how})");
-        by.query_row(&moves, [], |row| row.get(0)).unwrap()
-    };
     let (process, looks) = (other(&folder, ""), other(&folder, ""));
     process.busy_timeout(Duration::from_millis(700)).unwrap();
+    looks.busy_timeout(Duration::ZERO).unwrap();
     thread::scope(|scope| {
-        let process = scope.spawn(move || moves(&process, "FULL"));
-        wait_until("it is busy", || moves(&looks, "PASSIVE"));
+        let process = scope.spawn(move || {
+            let moves = "PRAGMA wal_checkpoint(FULL)";
+            process.query_row(moves, [], |row| row.get::<_, bool>(0))
+        });
+        // It keeps the writers out as well while it waits for the reader.
+        wait_until("it waits", || {
+            looks.execute_batch("BEGIN IMMEDIATE; ROLLBACK").is_err()
+        });
         drop(goes);
-        assert!(process.join().unwrap(), "the reader is still there");
+        assert_eq!(
+            process.join().unwrap(),
+            Ok(true),
+            "the reader is still there"
+        );
     });
     let told = ended(&store);
     assert_eq!(told.failed, None);

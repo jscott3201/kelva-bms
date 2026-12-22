@@ -130,7 +130,7 @@ impl Commands {
     /// Before the device is asked for anything new, and it is stored then too. So it waits for the one call that is
     /// running, however many writes and releases wait, and a node that stops after that goes on with the release
     /// when it starts again. While the [storage fails](Self::storage_error) the end is only in memory, and
-    /// [`Claim::is_recorded`] says so.
+    /// [`Claim::is_recorded`] says so. The same is so for about a second when the store is slow.
     ///
     /// # When it answers
     ///

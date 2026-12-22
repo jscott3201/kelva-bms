@@ -63,7 +63,7 @@ pub struct Claim {
     pub release_tries: u32,
     /// When it was over, in UTC.
     pub over_at: Option<SystemTime>,
-    /// Whether the ledger on the disk says the same as this. It does not while the storage fails: a claim
+    /// Whether the ledger on the disk says the same as this. It does not while the storage fails or is slow: a claim
     /// still ends then, and that is recorded as soon as the storage is back.
     pub is_recorded: bool,
 }
