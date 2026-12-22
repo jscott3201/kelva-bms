@@ -68,7 +68,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/updater-out/result.json` | root, 0644 in a 0755 directory | The result of the last request | The updater only |
 | `/var/lib/kelva/updater-out/trust/` | root, 0755; files 0644 | A copy of the Sigstore trust material the updater last checked (TUF root and its version, targets version, trusted root), read by the node with a size bound; the updater never reads it back | The updater only |
 | `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed name the `release` file | The node |
-| `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
+| `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store), and the carry-over file with its spare and the ends that one build writes for the other ("The carry-over file"); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
 | `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
@@ -109,7 +109,8 @@ the links in `/usr/bin`; builds are never the package manager's.
   starts the node and never waits on it, so it cannot hold up the node's start.
 - `kelva-updater-window.service`, ordered after `kelva-node.service`, watches a health window, a return window or a
   restore window. The updater starts it after it starts the node, and `kelva-updater-recover` starts it at boot when
-  the record shows a window open. It holds the lock for the window's length.
+  the record shows a window open. It holds the lock for the window's length. It also starts while a carry-over file is
+  there, a `kelva` step says whether one is, and then has the ends read for the node ("The carry-over file").
 - The node unit restarts on failure only, so the clean exit of a stop for an update, a return, a restore or a rollback
   is never restarted by the service manager in the middle of a step; the updater starts the unit when its step is
   done.
@@ -184,8 +185,8 @@ against a preflight record of the same version less than 24 hours old, and, when
 with `accept_changed`. At the switch the convert step reports the head revision of the stopped store; if it differs
 from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
 must run the preflight again. So nothing published after a preflight escapes its "not all same" rule. That check after the stop is a backstop:
-from an accepted `switch` on, the node refuses to publish (typed refusal "update in progress") until the switch ends
-or is abandoned, and the updater compares the head revision in `health.json` with the preflight record's before it
+from an accepted `switch` on, the node refuses to publish (typed refusal "update in progress"; an act that only lowers
+access is let through, "Ending access while an update is on its way") until the switch ends or is abandoned, and the updater compares the head revision in `health.json` with the preflight record's before it
 asks the node to stop, abandoning with the node still running if it moved. So a publish costs no outage and no agent
 drain, and cannot make a switch repeat.
 
@@ -217,6 +218,7 @@ drain, and cannot make a switch repeat.
    stops there.
 4. **Swap.** A transient unit as `kelva`, inside `store/` and then inside `history/db/`, renames each live file set to
    `pre-update/` and `next/` into place, then syncs each directory; a failure between the two puts the first back. The updater moves `previous` and `current` by renaming new links over them.
+   The same step makes the spare carry-over file, so that a return has room for one on a full disk.
 5. **Start** the node unit and start the window unit.
 
 The updater itself never opens the store: every step on node data runs as `kelva`.
@@ -283,11 +285,97 @@ settings"; AIO-915):
   so that a person who ran the update from afar knows why they are out.
 - A restore on a clean box starts with it closed ([configuration-identity.md](configuration-identity.md), "Restore").
 
+**Ended access stays ended** (design lead, 2026-12-22, AIO-1065). A return, a rollback and a restore put an older store
+in place, in which access is live that somebody has ended since. So the ends are carried over, whoever made them. The
+**replaced store** is the one that ran last, the **incoming store** the one that takes its place.
+
+- **Two halves.** The build that wrote the replaced store reads it, as for the switch above, and writes what was ended
+  into a file. The incoming build puts that into the incoming store in one transaction. Each half is a `kelva` command
+  in a transient unit, 60 s at most for both, so the updater still never reads the node's data.
+- **What counts as ended since.** The step looks for the last journal entry that both stores have, by number and hash.
+  An end counts when the replaced store has a record of it after that entry; no clock decides. A missing row is no end,
+  so a person who was made after a bundle keeps their access when the node returns to the displaced store. A row that
+  the incoming store has changed after the act began stays as it is, so a late second try takes nothing from a person
+  whom an administrator has enabled again.
+- **What is carried over:**
+  - a person, agent, application or service that was disabled or removed, a token that was revoked, a window that was
+    ended;
+  - for each grant, group row and role that was changed since, the narrower of the two, and the earlier end, also one
+    that was brought forward and has not come yet;
+  - a remote flag that was taken off, for staff too, and the mark as an outside party;
+  - that the site is owner-held;
+  - who made each end and when, because who may give the access back depends on it
+    ([settings-and-rights.md](settings-and-rights.md), "Ending access");
+  - a password or second factor that was set since, in the form that both builds know. Where the incoming build cannot
+    take one, the old one stops working and the person sets it anew. Every session ends.
+- **Standing remote access for outside parties** is off after a rollback and a restore, and no outside grant has the
+  flag. After a return the setting is on, and a grant has its flag, only where both stores have it. A restore turned
+  both off, so the return to a displaced store leaves them off, and an owner administrator turns them on again.
+- **One transaction** holds the ends, these settings, the switch, the journal's new id where one is due, the stop of
+  automation after a restore or a rollback, the notice of the kind Restore and the id of the act. A step that finds the
+  act's id there does nothing. What touches the `access` section is one revision by the service `node`, and its journal
+  entry names the act and both builds.
+- **The last administrator.** That rule does not refuse this revision. Where nobody would be left, the screen of the
+  restore or the rollback says so before it starts, and a High node alarm names `kelva-node recover`.
+- **A replaced store that cannot be read,** or that has no journal entry in common with the incoming one, gives no ends.
+  Then the step writes the **closed state** in their place: the remote access switch closed, standing access off, the
+  remote flag off every grant, staff included, and every window ended. It also writes the journal's new id and a notice
+  that nothing could be compared. The console command that opens the switch and the review of that start list every
+  live person, grant and token, whoever's they are, until an Administrator has gone through the list, because nobody can
+  tell which of them had been ended.
+- **The file with the ends** names the layout of the build that reads it. It has at most 10,000 ends and 4 MiB, one
+  canonical text and no field that the other build does not know. Anything else counts as a store that cannot be read.
+  It is deleted once the transaction is synced.
+- **It holds nothing up.** A return and a rollback go on when the ends cannot be read or written. The next paragraph
+  says what the node does then.
+
+**The carry-over file** (design lead, 2026-12-22, AIO-1092). Between the moment an older store can go live and the moment
+the ends are in it, access that was closed would be open, and a power cut or a full disk can make that moment long. So a
+small file stands beside the live store from before the swap until the ends are in. Its name is `store/carry-over` for a
+return and `store/carry-over-stop` for a restore or a rollback:
+
+- **What it holds:** the act and its id, both builds, which of the known places will have the replaced store (a closed
+  list, never a path), that store's journal id and start counter, and whether it replaced an earlier carry-over file. It
+  has at most 4 KiB and one strict form, and is written under a temporary name, synced and renamed. Every step on it is a
+  `kelva` command.
+- **Room for it is made at the switch.** The spare says "the replaced store is not known". An act writes its own file.
+  When it cannot, it renames the spare into place, and the replaced store counts as one that cannot be read. While
+  `pre-update/` is kept, the node makes a missing spare anew at its start, and so does the step that prepares a restore.
+  A restore or a rollback that would have neither is refused before the node stops, with the reason that the disk is
+  full. A return is never refused.
+- **The order of an act:** the node stops; for a restore or a rollback the claims are looked at; the carry-over file; the
+  updater's record; the ends into the incoming store, synced; the file away; the swap; the start. When the ends cannot be
+  written, the file stays and the act goes on.
+- **While the file is there, the node starts at once,** and nothing waits for the step: not the console, the stop switch
+  or the release of claims. The remote access switch counts as closed, standing access as off and every window as ended,
+  whatever the store says. `carry-over-stop` also counts as a tripped stop of automation. A High node alarm says why and
+  names the console command. The name decides this, not the content, so it holds for the spare and for a damaged file
+  too, and a return never stops the automation of a building because a small file was damaged.
+- **The journal's new id does not wait either.** When the live store's journal still has the id that the file names, or
+  the file names none, the first change of that start gives it a new one, so that no reader takes a number for one it
+  has seen.
+- **The step is done later.** The window unit has the build of the replaced store write the file with the ends, and the
+  running node puts them into its store in the one transaction and then takes the carry-over file away. No answer after
+  10 minutes, a build that is no longer there, or a store at that place with another journal id or start counter counts
+  as a store that cannot be read: the node writes the closed state and takes the file away. So the file stays only while
+  the store takes no write, and each later start tries again.
+- **The console command that opens the switch** has the step done first, and is refused when that is not possible. The
+  switch is set to open last.
+- **An act that is abandoned** takes its file away before the node starts, unless the file replaced an earlier one. A
+  second act while a file is there writes one that says so, and the replaced store then counts as one that cannot be
+  read, because the ends of the first act never came into it.
+
+**Ending access while an update is on its way** is published at any time, also after an accepted switch and in the health
+window, where nothing else is. The list is closed: the acts of End access and End outside access, turning standing access
+off, marking an outside party, and the narrowing changes that AIO-1091 settles. Before the node has stopped, the updater
+finds the moved head revision and abandons the switch; after that the convert step does. The outcome that the node shows
+names the act and who did it. In the window the act stands, and a return carries it over.
+
 **Rollback.** After a committed update, a person may go back to the build before it while `previous` and
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the
 switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold.
-The screen also lists what each built-in role gains and loses, from the role tables of the two stores, since a rollback gives back what the update took away.
+The screen also lists what each built-in role gains and loses, from the role tables of the two stores, since a rollback gives back what the update took away, and the outside grants that lose their remote flag.
 A sealed file's name carries the node version that sealed it, so two builds never write the same name, and a build
 never overwrites or deletes a file its manifest does not list: the health condition names it until a person takes it in or removes it ([histories.md](histories.md), “Sealed files”). Hot samples of the failed window stay in the
 displaced or failed history file, read only; they are not merged back. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
@@ -298,7 +386,7 @@ with `retry_failed`. Audit and journal records written since the update are expo
 `kelva` step, and one record naming that file and its hash is appended to the rolled-back chain, as a return does.
 That step also compares the access and the role tables of the two stores and carries over security notices not yet sent, as a restore
 does ([`notifications-escalation.md`](notifications-escalation.md), "Security notices").
-Everything else changed since the update (configuration published, settings, cases) is lost from the running node
+Everything else changed since the update (configuration published, settings, cases, access that was given) is lost from the running node
 and stays only in the displaced store, as a restore loses what came after its bundle (configuration note). The
 `rollback` act was added by the design lead on 2026-12-20, at the build lead's second review, to keep the promise of
 going back; it falls within the owner's updater decision (lifecycle note, question 10) and adds no right: it is local
@@ -316,7 +404,9 @@ or a window.
 
 The state record, `updater/state.json`, is written to a temporary file, synced, renamed and its directory synced
 before every step. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
-starting, window, committed, returning, return window, restoring, rolling back. Every step can run twice with the same result: a link
+starting, window, committed, returning, return window, restoring, rolling back; the last two also say whether their
+swap has begun. The record also keeps the id of the last return, restore or rollback that has begun, and no other act
+changes it. Every step can run twice with the same result: a link
 rename leaves either link whole, and a store or history step looks, in each directory, at which of the live, converted and pre-update files exist
 before it moves one.
 
@@ -324,12 +414,20 @@ before it moves one.
 
 | Record says | Recovery does |
 | --- | --- |
-| idle, staged, preflighted, committed | Nothing |
+| idle, staged, preflighted, committed | Nothing to move |
 | stopping, bundling, converting | The old build, its store and its history SQLite file are untouched: remove `next/` in each directory, record the update abandoned; the node starts as before |
 | swapping, starting | Finish the swap in each directory and the links; the node starts as the new build and the window unit opens a full window |
 | window | Nothing to move; the window unit reopens the window with what is left of it, at least 5 minutes |
 | returning | Finish the links and the swap of the return in each directory |
-| return window, restoring, rolling back | Finish any file step; the window unit reopens the window |
+| return window | Finish any file step; the window unit reopens the window |
+| restoring, rolling back, the swap not begun | Record the act as abandoned; the live store is still the one that ran, and the node starts on it |
+| restoring, rolling back, the swap begun | Finish the swap in each directory and the links; the window unit reopens the window |
+
+**The carry-over file at recovery.** In every state recovery has a `kelva` step look at the file. It takes the file away
+only when it can be read, has an id, does not say that it replaced an earlier one, and belongs to no act that has begun:
+its id is not the one in the record, or the act was just recorded as abandoned. Any other file stays, the spare included, also when the record says
+idle or committed, because the step it stands for has not been done. A return is always finished, so its file stays until
+its ends are in.
 
 One lock, `updater/lock`, is held by every run of the request, recovery and window units. A second request during a run or a window gets a
 `busy` result. Two updates never run at once.
