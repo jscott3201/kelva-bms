@@ -110,6 +110,55 @@ fn an_altered_head_is_an_error_and_nothing_older_stands_in_for_it() {
     }
 }
 
+/// Also the ones that nobody has a record for yet.
+#[test]
+fn every_section_that_is_carried_over_is_held_against_its_digest() {
+    for section in Section::ALL {
+        let (folder, mut writer) = site();
+        let own = SectionDocument::with(section, r#"{"a":"own"}"#.to_owned());
+        publish_on(&mut writer, Some(3), &[own]).unwrap();
+        by_hand(
+            &folder,
+            r#"UPDATE model_section_document SET document = '{"a":"two"}' WHERE document = '{"a":"own"}'"#,
+        );
+        let (revision, part) = (4, Part::Section(section));
+        let altered = Unreadable::Altered { revision, part };
+        let next = publish_on(&mut writer, Some(4), &[]);
+        assert_eq!(next, refused(altered.into()), "{section:?}");
+        let other = publish_on(&mut writer, Some(4), &[SectionDocument::empty(section)]);
+        assert_eq!(other.unwrap().revision(), 5);
+        assert!(head_of(&mut writer).is_ok());
+    }
+}
+
+/// The first of them is the one that the error names.
+#[test]
+fn the_row_that_all_empty_sections_share_is_put_back_when_it_is_gone_and_not_when_it_is_altered() {
+    let (revision, part) = (3, Part::Section(Section::Model));
+    let altered = Unreadable::Altered { revision, part };
+    let empty = [SectionDocument::empty(Section::Model)];
+    for (does, comes_back) in [
+        (
+            "DELETE FROM model_section_document WHERE document = '{}'",
+            true,
+        ),
+        (
+            "UPDATE model_section_document SET document = '[]' WHERE document = '{}'",
+            false,
+        ),
+    ] {
+        let (_folder, mut writer) = after(does);
+        assert_eq!(head_of(&mut writer), Err(altered.clone()));
+        let next = publish_on(&mut writer, Some(3), &empty);
+        if comes_back {
+            assert_eq!(next.unwrap().revision(), 4);
+            assert!([1, 2, 3, 4].map(|it| read_of(&mut writer, it).is_ok()) == [true; 4]);
+        } else {
+            assert_eq!(next, refused(NotPublished::OtherContent(Section::Model)));
+        }
+    }
+}
+
 /// The number that SQLite keeps is the only thing that knows of a last revision that is gone.
 #[test]
 fn a_head_that_is_not_the_last_number_ever_given_is_an_error() {
@@ -119,6 +168,15 @@ fn a_head_that_is_not_the_last_number_ever_given_is_an_error() {
         ("UPDATE sqlite_sequence SET name = 'other'".to_owned(), 3),
         ("UPDATE sqlite_sequence SET seq = 2".to_owned(), 3),
         ("UPDATE sqlite_sequence SET seq = 'x'".to_owned(), 3),
+        // A text beside the right number, and one that is long.
+        (
+            "INSERT INTO sqlite_sequence VALUES ('model_revision', 'x')".to_owned(),
+            3,
+        ),
+        (
+            "UPDATE sqlite_sequence SET seq = hex(zeroblob(1000000))".to_owned(),
+            3,
+        ),
         ("UPDATE sqlite_sequence SET seq = NULL".to_owned(), 3),
         (format!("{last_is_gone} DELETE FROM sqlite_sequence"), 2),
         (
@@ -142,7 +200,7 @@ fn a_head_that_is_not_the_last_number_ever_given_is_an_error() {
     }
 }
 
-/// This is no promise but its limit: the node journal has to tell these two.
+/// This is no promise but its limit: only something outside of these tables can tell these two.
 #[test]
 fn revisions_that_are_gone_with_their_last_number_are_not_missed() {
     let (_folder, mut writer) =
@@ -160,10 +218,9 @@ fn revisions_that_are_gone_with_their_last_number_are_not_missed() {
 /// Its digests are right, so only its length tells.
 #[test]
 fn a_row_with_a_value_that_is_too_long_is_altered() {
-    let long = |column: &str, bytes: usize| {
+    let with = |column: &str, words: &str| {
         let (folder, mut writer) = after(&format!(
-            "UPDATE model_revision SET {column} = substr({column} || hex(zeroblob({bytes})), 1, {bytes}) \
-             WHERE number = 3"
+            "UPDATE model_revision SET {column} = '{words}' WHERE number = 3"
         ));
         digest_record_again(&folder, 3);
         head_of(&mut writer)
@@ -171,8 +228,10 @@ fn a_row_with_a_value_that_is_too_long_is_altered() {
     let (revision, part) = (3, Part::Record);
     let altered = Err(Unreadable::Altered { revision, part });
     for column in ["publisher", "summary", "node_version"] {
-        assert!(long(column, MAX_WORDS).is_ok(), "{column}");
-        assert_eq!(long(column, MAX_WORDS + 1), altered, "{column}");
+        // Two bytes for each character.
+        let longest = "ü".repeat(MAX_WORDS / 2);
+        assert!(with(column, &longest).is_ok(), "{column}");
+        assert_eq!(with(column, &format!("{longest}y")), altered, "{column}");
     }
     for (column, bytes) in [("pins", MAX_PINS), ("sections", 1024)] {
         let of_length = |bytes| {

@@ -311,8 +311,11 @@ fn a_publication_that_says_too_little_or_too_much_is_refused() {
             assert_eq!(answer, refused(NotPublished::NotOneLine(what)), "{words:?}");
         }
     }
-    // With the `{"":""}` around it.
-    let pins = |bytes| BTreeMap::from([(String::new(), "x".repeat(bytes - 7))]);
+    // With the `{"":""}` around it, and two bytes for each character but one.
+    let pins = |bytes: usize| {
+        let pin = "ü".repeat((bytes - 7) / 2) + &"x".repeat((bytes - 7) % 2);
+        BTreeMap::from([(String::new(), pin)])
+    };
     let answer = publish_words(&mut writer, Some(3), [&longest; 3], pins(MAX_PINS + 1));
     assert_eq!(answer, refused(NotPublished::TooManyPins));
     let twice = publish_on(&mut writer, Some(3), &[grant("read"), grant("publish")]);

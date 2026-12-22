@@ -19,7 +19,7 @@
 //! What does not match is [`Unreadable::Altered`], with the revision and what of it is altered, and none of its
 //! content comes out. The head is no exception: its reader gets that error and no older revision in its place,
 //! because an older one may allow what the head no longer does. SQLite also keeps the highest number that it ever
-//! gave. The head has to have exactly that one, so a last revision that is gone is missed.
+//! gave. The head has to have exactly that one, so it is noticed when the last revision is gone.
 //!
 //! These tables cannot tell everything. Nobody notices here when somebody
 //!
@@ -27,7 +27,9 @@
 //! - removes everything, that number too, as if nothing had been published, or
 //! - works every digest out again.
 //!
-//! The node journal is what tells then, once it has an entry for each publication.
+//! The node journal can tell that, once it has an entry for each publication. But it is in the same file: an older
+//! copy of the whole file, or a journal that was cut back as well, shows nothing there either. Only a head of its
+//! chain that is kept outside of the node tells then (`docs/design/configuration-identity.md`, "Tamper evidence").
 //!
 //! # The way out
 //!
@@ -36,6 +38,10 @@
 //! bring another one for that section: a publication that leaves the section as it is would make a head that
 //! nobody can read, and is refused. The section cannot go back to the content that was altered, because another
 //! text has its digest. That takes a restore as well.
+//!
+//! When the text is not altered but gone, a publication that gives the same content for the section that the error
+//! names puts it back. That matters most for `{}`, because all sections with nothing in them share its one row.
+//! Without it no revision with an empty section can be read. When that row is altered, only a restore helps.
 //!
 //! # Outside of a transaction
 //!
@@ -230,7 +236,8 @@ pub fn publish(
 /// # Errors
 ///
 /// [`Unreadable`], also when the last revision is gone. The one before it is given only when somebody has also set
-/// back the number that SQLite keeps, and `None` when nothing at all is left. The node journal is what tells then.
+/// back the number that SQLite keeps, and `None` when nothing at all is left. The text of the [module](self) says
+/// what can tell then.
 pub fn head(moment: &Transaction<'_>) -> Result<Option<Revision>, Unreadable> {
     let row = row::head(moment)?;
     row.map(|row| row.revision(moment)).transpose()

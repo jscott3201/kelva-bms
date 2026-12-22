@@ -33,7 +33,7 @@ CREATE TABLE model_section_document (
 const MAX_LIST: usize = 1024;
 
 /// The revisions. With `AUTOINCREMENT` SQLite also keeps the highest number that the table ever had, in a table
-/// of its own, and so a last row that somebody has deleted is missed.
+/// of its own, and so it is noticed when somebody has deleted the last row.
 pub(super) const REVISIONS: Shape = Shape {
     name: "model_revision",
     table: "\
@@ -69,7 +69,11 @@ pub(super) struct Row {
 pub(super) fn head(moment: &Transaction<'_>) -> Result<Option<Row>, Unreadable> {
     let number = |sql| moment.query_row(sql, [], |row| row.get::<_, Option<i64>>(0));
     let last = number("SELECT max(number) FROM model_revision")?;
-    let given = number("SELECT max(seq) FROM sqlite_sequence WHERE name = 'model_revision'");
+    // Anybody can write a text of any length there. It is not read, and the short one is as wrong.
+    let given = number(
+        "\
+SELECT max(iif(typeof(seq) = 'integer', seq, 'x')) FROM sqlite_sequence WHERE name = 'model_revision'",
+    );
     let given = given.map_err(|error| unreadable(error, last.unwrap_or(0), Part::Last))?;
     match given {
         _ if given == last => last.map_or(Ok(None), |last| find_row(moment, last)),

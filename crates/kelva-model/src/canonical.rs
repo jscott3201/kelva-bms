@@ -45,7 +45,7 @@ pub const MAX_DEPTH: usize = 32;
 /// about a third of them.
 ///
 /// A value takes many times the memory of the two bytes that it can have as text, so the length alone is no
-/// bound. With this one a document takes at most about 310 MB: that many objects with one member each.
+/// bound. With this one a document takes at most about 330 MB: that many objects with one member each.
 pub const MAX_VALUES: usize = 500_000;
 
 /// The largest number, and with a minus the smallest: 2^53 - 1.
