@@ -129,31 +129,49 @@ fn a_late_yes_publishes_nothing() {
     assert_eq!(head(&mut site).0.revision, 1);
 }
 
-/// The head moves while the first round is asked, and each of the two takes 3 s.
+/// The head moves in the same section or in another one while the first round is asked, and each of the two takes this long.
 #[test]
 fn both_rounds_of_a_publish_have_5_s_together() {
-    let (mut site, draft) = renamed();
-    let planned = willing(&site).plan(draft).unwrap();
-    let takes = |site: &Site| {
-        let clock = site.clock.clone();
-        move || clock.advance(Duration::from_secs(3))
-    };
-    let (one, two) = (takes(&site), takes(&site));
-    let mut theirs = fan();
-    theirs["point"][pt(2)] = json!({ "name": "Pump" });
-    let publishes = publishes(&site, theirs);
-    let does: Vec<Does> = vec![
-        Box::new(move || {
-            publishes();
-            one();
-        }),
-        Box::new(two),
-    ];
-    let (part, asked) = meanwhile(does);
-    let refused = publisher(&site, vec![part]).publishes(&site, &planned);
-    assert!(matches!(refused, Err(Refused::NotReady(_))), "{refused:?}");
-    assert_eq!(asked.load(Ordering::SeqCst), 2);
-    assert_eq!(head(&mut site).0.revision, 2);
+    let pump = ("point", pt(2), json!({ "name": "Pump" }));
+    let meaning = ("point_meaning", pt(1), json!({ "class": "Fan" }));
+    for ((record, key, row), seconds, is_published) in [
+        (pump, 3, false),
+        (meaning.clone(), 3, false),
+        (meaning, 2, true),
+    ] {
+        let (mut site, draft) = renamed();
+        let planned = willing(&site).plan(draft).unwrap();
+        let takes = || {
+            let clock = site.clock.clone();
+            move || clock.advance(Duration::from_secs(seconds))
+        };
+        let (one, two) = (takes(), takes());
+        let mut theirs = fan();
+        theirs[record][key] = row;
+        let publishes = publishes(&site, theirs);
+        let does: Vec<Does> = vec![
+            Box::new(move || {
+                publishes();
+                one();
+            }),
+            Box::new(two),
+        ];
+        let (part, asked) = meanwhile(does);
+        let published = publisher(&site, vec![part]).publishes(&site, &planned);
+        let silent = Answer {
+            subsystem: "points",
+            answer: Err(NotReady::Silent),
+        };
+        let expected = if is_published {
+            Ok(3)
+        } else {
+            Err(Refused::NotReady(vec![silent]))
+        };
+        let published = published.map(|it| it.revision.revision());
+        assert_eq!(published, expected, "{record} {seconds}");
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        assert_eq!(head(&mut site).0.revision, 2 + u64::from(is_published));
+    }
 }
 
 #[test]

@@ -1,5 +1,8 @@
 //! What happens when somebody else is at work between the plan, the work of a publish and its turn to write.
 
+use std::collections::BTreeMap;
+use std::sync::mpsc::channel;
+
 use super::*;
 use crate::draft::{Bound, DraftRef, NoMatch, NotAsPublished, discard};
 use crate::revision::tests::by_hand;
@@ -67,22 +70,91 @@ fn a_plan_and_the_work_of_a_publish_need_no_turn_to_write() {
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
 
-/// They were asked about the new content of a section. It is the same when somebody has changed another one.
+/// Somebody else has changed another section, or the same one. A yes holds for the head that it was said on.
 #[test]
-fn the_subsystems_are_asked_again_only_when_there_is_other_content() {
+fn a_second_round_asks_the_subsystems_again_also_about_the_same_sections() {
     let pump = json!({ "point": { pt(1): { "name": "Fan" }, pt(2): { "name": "Pump" } } });
     let mut meaning = fan();
     meaning["point_meaning"] = json!({ pt(1): { "class": "Fan" } });
-    for (theirs, times) in [(meaning, 1), (pump, 2)] {
+    for theirs in [meaning, pump] {
         let (mut site, draft) = renamed();
-        let publishes = publishes(&site, theirs.clone());
-        let (published, asked) = publish_while(&site, draft, vec![publishes]);
+        let planned = willing(&site).plan(draft).unwrap();
+        let publishes = Mutex::new(Some(publishes(&site, theirs.clone())));
+        let (tell, asked) = channel();
+        let part = part("points", move |what| {
+            tell.send(what.base.number()).unwrap();
+            let publishes = publishes.lock().unwrap().take();
+            publishes.into_iter().for_each(|it| it());
+            Ok(())
+        });
+        let published = publisher(&site, vec![part]).publishes(&site, &planned);
         assert_eq!(published.unwrap().revision.revision(), 3);
-        assert_eq!(asked, times);
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [Some(1), Some(2)]);
         let mut both = theirs;
         both["point"][pt(1)]["name"] = json!("Blower");
         assert_eq!(head(&mut site).1, documents(&both));
     }
+}
+
+/// How many rows a head has with these sections in the place of its own.
+fn rows_with(site: &mut Writer, what: &ToPublish) -> usize {
+    let head = site.read(|moment| revision::read(moment, what.base.number().unwrap()));
+    let head = head.unwrap();
+    let sections = crate::section::Section::ALL.map(|section| {
+        let theirs = what.sections.iter().find(|it| it.section() == section);
+        let text = theirs.unwrap_or(head.document(section)).text();
+        serde_json::from_str::<BTreeMap<String, BTreeMap<String, Value>>>(text).unwrap()
+    });
+    let records = sections.iter().flat_map(BTreeMap::values);
+    records.map(BTreeMap::len).sum()
+}
+
+/// A subsystem has room for two rows. The draft brings the second one, and so does what somebody else publishes while it is
+/// asked, in another section.
+#[test]
+fn a_subsystem_that_has_no_room_on_the_head_that_moved_refuses_the_publish() {
+    let (mut site, _) = renamed();
+    let ours = json!(["point", pt(2), { "name": "Pump" }]);
+    let theirs = json!(["point_meaning", pt(1), { "class": "Fan" }]);
+    let [ours, theirs] = [(2, ours), (3, theirs)].map(|(number, change)| {
+        let draft = site.open(number);
+        let draft = site.change(draft, &json!([change]));
+        willing(&site).plan(draft.id).unwrap()
+    });
+    // The same site, where nobody publishes but the other one.
+    let mut alone = site.copy();
+    assert!(willing(&alone).publishes(&alone, &theirs).is_ok());
+
+    let (other, actor) = (willing(&site), site.by().actor);
+    let publishes: Does = Box::new(move || {
+        let request = Request {
+            plan: theirs.plan.token,
+            by: &actor,
+            summary: "Fans renamed",
+            operation: Some("draft.publish"),
+        };
+        assert!(other.publish(&request).is_ok());
+    });
+    let meanwhile = Mutex::new((writer(site.folder.file()), Some(publishes)));
+    let room = part("points", move |what| {
+        let (site, publishes) = &mut *meanwhile.lock().unwrap();
+        let rows = rows_with(site, what);
+        publishes.take().into_iter().for_each(|it| it());
+        if rows > 2 {
+            return Err(format!("{rows} rows"));
+        }
+        Ok(())
+    });
+    let refused = publisher(&site, vec![room]).publishes(&site, &ours);
+    let answer = Answer {
+        subsystem: "points",
+        answer: Err(NotReady::Refused("3 rows".to_owned())),
+    };
+    assert_eq!(refused, Err(Refused::NotReady(vec![answer])));
+    // The revision and the entry of the other one are all that is new.
+    assert_eq!(site.everything(), alone.everything());
+    assert_eq!(head(&mut site), head(&mut alone));
+    assert_eq!(head(&mut site).0.revision, 2);
 }
 
 #[test]

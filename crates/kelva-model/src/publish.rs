@@ -14,9 +14,10 @@
 //!    number and the digest of the head and the number and the state of the draft with those that it has read, and writes
 //!    the revision, the draft and the [entry of the journal](kelva_base::journal).
 //!
-//! When the head has moved between 2 and 4, nothing is written and all of it is done once more, and the subsystems are
-//! asked again when the sections are other ones then. The second time it is [`Refused::KeepsMoving`]. A draft that has moved
-//! is refused at once, because the plan names another revision of it.
+//! When the head has moved between 2 and 4, nothing is written and all of it is done once more. The subsystems are asked
+//! again too, also when the sections are the same, in what is left of [the same time](LONGEST_PREPARE): what they have said
+//! holds for the head that they were asked about. The second time it is [`Refused::KeepsMoving`]. A draft that has moved is
+//! refused at once, because the plan names another revision of it.
 //!
 //! The comparison in 4 is by number, so it does not see a change of the draft that somebody has altered in the file. When
 //! that was before 2, the digest in 2 finds it. When it was after, [`altered_since`](crate::draft::altered_since) does,
@@ -209,27 +210,17 @@ impl Publisher {
     pub fn publish(&self, request: &Request<'_>) -> Result<Published, Refused> {
         let _held = self.place.take(Turn::Publish, &self.clock)?;
         let mut store = self.store();
+        // For all rounds together.
         let mut left = LONGEST_PREPARE;
-        // What the subsystems have said yes to.
-        let mut asked_about = None;
-        let mut prepared = None;
         for _ in 0..ROUNDS {
             let what = store.read(|moment| to_publish_of(&self.rules, moment, &request.plan))?;
             let what = Arc::new(what);
-            let sections: Vec<_> = what
-                .sections
-                .iter()
-                .map(|it| (it.section(), it.digest()))
-                .collect();
-            if asked_about.as_ref() != Some(&sections) {
-                let answers = self.ask(&what, &mut left);
-                if answers.iter().flatten().any(|it| it.answer.is_err()) {
-                    return Err(Refused::NotReady(answers.unwrap_or_default()));
-                }
-                let names = |all: Vec<Answer>| all.into_iter().map(|it| it.subsystem).collect();
-                prepared = answers.map(names);
-                asked_about = Some(sections);
+            let answers = self.ask(&what, &mut left);
+            if answers.iter().flatten().any(|it| it.answer.is_err()) {
+                return Err(Refused::NotReady(answers.unwrap_or_default()));
             }
+            let names = |all: Vec<Answer>| all.into_iter().map(|it| it.subsystem).collect();
+            let prepared: Option<Vec<_>> = answers.map(names);
             if let Some(revision) = self.write(&mut store, request, &what, prepared.as_deref())? {
                 return Ok(Published {
                     revision,

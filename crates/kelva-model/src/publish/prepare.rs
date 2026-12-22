@@ -28,8 +28,8 @@ pub trait Subsystem: Send + Sync {
     /// It is asked on a thread of its own, once at a time, and while no change of the store waits for it. An answer that
     /// comes after [`LONGEST_PREPARE`](super::LONGEST_PREPARE) counts for nothing.
     ///
-    /// A yes is about [these sections](ToPublish::sections), whatever the others become. When somebody else has published
-    /// another section by the time that these are written, nobody is asked again.
+    /// The [base](ToPublish::base) is the head that the revision would follow, and a yes holds for that head alone. When it
+    /// has moved before the revision is written, the subsystem is asked again, also about the same sections.
     ///
     /// # Errors
     ///

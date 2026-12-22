@@ -213,7 +213,7 @@ impl fmt::Debug for PlannedRow {
 pub struct ToPublish {
     /// The draft, and the revision of it that the sections were made from.
     pub draft: DraftRef,
-    /// The head that the sections are for.
+    /// The head that the sections are for. The revision would follow it.
     pub base: Base,
     /// The digest of all changes of the draft, from the same read of the store.
     pub changes: Digest,
