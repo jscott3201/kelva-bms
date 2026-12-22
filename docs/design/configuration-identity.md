@@ -79,7 +79,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | `us_` `ag_` `sv_` `ap_` | Person, agent, node service, outside application | This note |
 | `gt_` `tk_` `se_` | Grant, token, secret | This note |
 | `dr_` | Draft | This note |
-| `jn_` | Journal: which one a cursor belongs to. A restore gives it a new id | Data and service patterns (AIO-617) |
+| `jn_` | Journal: which one a cursor belongs to. An older copy of the store that is put in place (a restore, the return or rollback of an update) gets a new id | Data and service patterns (AIO-617) |
 | `pg_` | Program record | Sequence deployment (AIO-31) |
 | `sc_` `ca_` | Schedule, calendar | Schedules and calendars (AIO-56) |
 | `cl_` | Claim | Command authority (AIO-15) |
@@ -252,11 +252,11 @@ A change is checked as a whole, shown as a plan, put in force by one transaction
 
 ### The steps
 
-1. **Draft.** Changes collect in a draft, from the workspace, the command line, a text apply or an agent. Nothing running is affected. A draft (`dr_`) is a ledger record: open, published with the number of its revision, or discarded, and never deleted. Its changes are rows of their own, each with who, when, the value before and after, the source and a reason; one that is taken back is marked and stays. Opening and discarding a draft each have a journal entry, and the entry of the publication names the draft. The draft has a revision number of its own, so that two people who edit it notice each other. The number of changes in one call and in one draft is bounded (AIO-723).
-2. **Validate.** Three passes: each row against its schema, in which every field declares its type, its class and whether it must be there, so a record without a field that it needs is a finding; every reference against an existing, unretired id; then whole-site rules. A reference to a kind of record that no revision holds yet is checked for its form and kind only, and the plan lists it as “not checked”. Whole-site rules include the level table order rule, an accepted owner for every classified point (one with an accepted class; a point with neither class nor owner never blocks), and no grant wider than its grantor’s own rights.
+1. **Draft.** Changes collect in a draft, from the workspace, the command line, a text apply or an agent. Nothing running is affected. A draft (`dr_`) is a ledger record with a title and an author: open, published with the number of its revision, or discarded, and never deleted. Its changes are rows of their own, each with who, when, the value before and after, the source and a reason; one that is taken back is marked and stays. Opening and discarding a draft each have a journal entry, and the entry of the publication names the draft. The draft has a revision number of its own, so that two people who edit it notice each other. Whoever adds a change also names the head they read. When somebody else has published, removed or created that row since, the change is refused and the author reads the row again; otherwise a change made from an older copy would undo theirs with nobody told. A row that the draft has changed already keeps the head of its first change (AIO-723). The number of changes in one call and in one draft is bounded, and more is refused with a typed error (AIO-723).
+2. **Validate.** Three passes: each row against its schema, in which every field declares its type, its class and whether it must be there, so a record in which a field that it needs is missing or null is a finding (a grant needs its principal, its scope and who gave it, a role its rights, an allow list entry its point); every reference against an existing, unretired id; then whole-site rules. A reference to a kind of record that no revision holds yet is checked for its form and kind only, and the plan lists it as “not checked”. Whole-site rules include the level table order rule, an accepted owner for every classified point (one with an accepted class; a point with neither class nor owner never blocks), and no grant wider than its grantor’s own rights.
 3. **Prepare.** Each subsystem is asked whether it can take the new revision: the driver layer, the point table, command authority, the runtime, each service. A subsystem that cannot says why, and the publish is blocked.
-4. **Plan.** The node lists what will happen, by change class (next table), with the impact the site model note defines: bindings undercut, derived points changed, applicability gained or lost. It names the draft with its number, and the number and digest of the head it was made on. A row that has changed since it was drafted, or that another open draft touches as well, is named there and blocks nothing. The plan has a token.
-5. **Publish.** A person with the right presents the token, or an agent does for a draft of the label and additive classes only. If the head revision moved since the plan and the two touch the same rows, the publish is refused and planned again. If the head touched other rows, the change is put on the new head and validated again as a whole, and it is refused and planned again when a finding, its class or its impact now differs from what the person approved. The revision, its digests and its audit record are one transaction.
+4. **Plan.** The node lists what will happen, by change class (next table), with the impact the site model note defines: bindings undercut, derived points changed, applicability gained or lost. It names the draft with its number, and the number and digest of the head it was made on. A row that has changed since it was drafted is named there with three values: the one the author read, the one of the present head and the one the draft would set. A row that another open draft touches as well is named too. Neither blocks anything. The plan has a token.
+5. **Publish.** A person with the right presents the token, or an agent does for a draft of the label and additive classes only. A draft that was edited after its plan is refused, because the plan names the draft’s number: nobody publishes what another person added and they never saw. If the head revision moved since the plan and the two touch the same rows, the publish is refused and planned again. If the head touched other rows, the change is put on the new head and validated again as a whole, and it is refused and planned again when a finding, its class or its impact now differs from what the person approved. The revision, its digests and its audit record are one transaction.
 6. **Apply.** Each subsystem takes the revision at its own boundary and reports the revision it now runs.
 7. **Confirm,** for changes that can cut off access only. See below.
 
@@ -587,7 +587,7 @@ The right to use the Emergency level and the right to make an override “until 
 
 ### Grants
 
-A grant is a row of site configuration: principal or role, right, scope, and for Write a level ceiling. A scope is the site, a building or space with everything under it, an equipment class, one piece of equipment, or a point role within a class. Scopes come from the site model, so a grant follows equipment as it changes. A grant names a role or a right, never both and never neither. The site, a building or space and one piece of equipment are written as the id of the record. How a class, and a point role within a class, are written comes with the grants table (AIO-720); until then validate refuses both as “not known yet” and never lets one pass in silence (AIO-723).
+A grant is a row of site configuration: a principal, a role or a right, a scope, and for Write a level ceiling. A scope is the site, a building or space with everything under it, an equipment class, one piece of equipment, or a point role within a class. Scopes come from the site model, so a grant follows equipment as it changes. A grant names a role or a right, never both and never neither. The site, a building or space and one piece of equipment are written as the id of the record. How a class, and a point role within a class, are written comes with the grants table (AIO-720); until then validate refuses both as “not known yet” and never lets one pass in silence (AIO-723).
 
 Every grant records who gave it and when it ends. Nobody can grant what they do not hold, and nobody can change a grant that applies to themselves.
 
@@ -650,7 +650,7 @@ The node keeps a single audit trail for every change of authority, configuration
 | Area | Records |
 | --- | --- |
 | Commands | As the command authority note defines: every decision on a person’s or an agent’s claim, and the life of each sequence claim |
-| Configuration | Each publish, with revision number, digests, author, publisher, the plan’s impact summary and the choices made in it; each revert by the confirm window; each operated field change |
+| Configuration | The opening and the discarding of a draft; each publish, with revision number, digests, author, publisher, the plan’s impact summary and the choices made in it; each revert by the confirm window; each operated field change |
 | Access | Sign-in and sign-out, failed attempts and lockouts, every change to people, agents, roles, grants and tokens, every use of the recovery code |
 | Lifecycle | Setup, bundle taken and downloaded, restore and its kind, update and its requalification result, each stop switch trip and reset |
 | Time | A clock step or a change of time source, since every other record leans on the clock |
@@ -661,7 +661,7 @@ Every record has the same envelope: a sequence number, wall time, the start coun
 
 The record is written in the same transaction as the change. A change with no record cannot exist, and a node that cannot write a record refuses changes that raise authority and still performs those that lower it.
 
-A draft is not audited edit by edit. The draft’s own change list holds that, and the publish record points at it.
+A draft is not audited edit by edit. The draft’s own change list holds that, and the publish record points at it, with a digest of the list, so that the chain covers it too. A published draft is held against that digest when it is read and in the daily check (AIO-725, AIO-1035).
 
 ### Tamper evidence
 

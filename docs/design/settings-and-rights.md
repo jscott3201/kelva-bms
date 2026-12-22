@@ -82,6 +82,8 @@ A setting may be set at the scopes it declares. The most specific value wins:
 4. Role, for settings that differ by role, such as override ceilings and second factor.
 5. Person or workstation, only for personal preferences: units, locale, clock format, subscriptions, the audible cue, the monthly site summary by email, which only the person can turn on ([notifications-escalation.md](notifications-escalation.md)), and the landing tab, any tab the person may use ([operator-workspace.md](operator-workspace.md), “Which tab a person lands on”). The landing tab is the one preference somebody else may set, once and only where the person has made none: the form that gives a role sets it.
 
+Box settings are apart from these scopes. They have two of their own: the node, and one named part of it, such as one service. The order is shipped default, node, part. A setting declares box scopes or site scopes, never both (AIO-549).
+
 **Explain** answers "why is this the value here": the effective value, the scope it came from, the default, any site range or lock, and the journal record of the last change. People and agents use the same read operation.
 
 ## Three homes

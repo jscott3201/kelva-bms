@@ -70,7 +70,8 @@ lead moves the rules in when the release opens.
   share the store drops debug, then info; warn and worse have a reserved lane and drop only past a
   hard ceiling, counted, with an alarm. Anything the store refused goes to the system journal.
 - Field text never goes into a message: templates plus classed fields. Credentials, tokens and
-  a person's name and addresses are in the two wrapper types of `kelva-base`, which print a marker. Values that
+  a person's name, telephone number and addresses are in the two wrapper types of `kelva-base`, which print a
+  marker; the gate limits who may make the raw call. Values that
   may carry a secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
 - Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never

@@ -43,7 +43,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
 | Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.4 Serve | See "Untrusted heavy work" |
 | Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.6 Command | See "Failover and the field" |
-| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting ("Settings") |
+| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting, except the stall and stop limits of the core parts ("Settings") |
 
 ## Failure classes
 
@@ -80,7 +80,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Restart rule | Always, only after an unasked end, or never | Always |
 | Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the log writer alone) | 3 in 10 minutes |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
-| Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s, or three of its own periods if that is shorter. For a core part 10 s, a constant |
+| Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
 | Stop limit | How long a stop may take before the child is cut off | 5 s |
 | Group | Children that restart with it because they read its output | None |
 | Tables | The store tables it writes | From its crate |
@@ -285,6 +285,11 @@ write stays on the equipment for the length of the loop:
 - a driver panics while it starts, before or during the sweep;
 - the sweep itself fails in a way the per-claim catch does not contain.
 
+A step that can refuse a start for a reason of its own therefore comes after command authority has taken up the claims
+from before. The node saves the program and the binding that it is about to run there, right before the scan threads. A
+store that refuses them ends the start as any late step does: the parts that run stop in order, and the stop releases the
+claims (AIO-282).
+
 Before the sweep starts a network's driver it records that network as sweeping in the store, and clears the mark
 when the network is done. A start that finds a network still marked, because the process died there, skips that
 network and lists it in the alarm, so a single bad network cannot keep the others from being released. Where the store itself refuses, the node can release nothing: the field
@@ -323,6 +328,7 @@ or stopped by a person.
 | Starting | Reports ready | Running |
 | Starting | Fails or panics while starting | Backing off; it counts as a restart |
 | Running | Panics, ends unasked, or goes silent past its stall limit | Stalled, then stopping, then backing off |
+| Stalled | Marks progress again before it is being stopped | Running |
 | Backing off | Its wait ends | Starting |
 | Backing off | The restart limit is reached | Parked by the supervisor, with a High node alarm |
 | Any but stopped | A person parks it (never the log writer) | Parked by a person: it stays down across a restart of the node |
@@ -367,7 +373,8 @@ from v0.4 Serve (owner, 2026-12-20, question 4). Nothing else leaves the process
 ## Settings
 
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
-and administrators to work off them). Each is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
+and administrators to work off them). The stall and stop limits of the core parts are the exception: they stay fixed
+until AIO-553 decides otherwise. Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
 store, changed live through the API by a person with the Administer node right (this group's Change settings right), journaled, and shown on the node page
 beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
 Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
@@ -388,9 +395,8 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Restart limit of a service | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes | Live |
 | Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s | Yes | Live |
 | Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person) | Yes | Live |
-| Stall limit of a service | 30 s, or three of its periods | 5 to 600 s | Yes | Live |
+| Stall limit of a service | 30 s | 5 to 600 s | Yes | Live |
 | Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
-| Stall limit of a core child | 10 s | Fixed in v0.2. Later narrower only; never wider than the systemd watchdog allows | Yes | Live |
 | Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's 5 s busy timeout | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
 | What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |

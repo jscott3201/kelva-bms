@@ -119,8 +119,9 @@ lead moves the rules in when the release opens.
   a closed ordered list, stored as intervals.
 - A library advance adds revisions. It never removes or stops an admitted revision or a running
   deployment.
-- A library rule's card, vectors and mutants are stored with its revision. Read starting severity,
-  timers and playbook from the card of the revision that ran.
+- A library rule's card and vectors are stored beside its revision, each file by its digest; the node gets
+  no mutants and no authoring source. A case names its card by digest: read starting severity, timers and
+  playbook from that card.
 - Rule logic, thresholds and vectors are library content: Kelva never edits them.
 
 ## Later releases, in their notes

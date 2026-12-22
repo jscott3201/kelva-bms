@@ -102,7 +102,7 @@ values most likely to carry a secret have types whose written form is already sa
 email, telephone number or the network address they sign in from. Both print a fixed marker, and the raw
 value needs a call that the gate allows only in a short list of places. A device's address and the node's own
 are no personal value: an operator needs them to find a fault. AIO-798 adds the one road by which a classed
-personal field is written; a secret never has one. It also builds these five, each with its first caller:
+personal field is written, for somebody with Read audit; a secret never has one. It also builds these five, each with its first caller:
 
 | Type | Written as |
 | --- | --- |

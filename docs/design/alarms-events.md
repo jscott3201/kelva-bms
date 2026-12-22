@@ -294,7 +294,7 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 
 | Channel | First release | Notes |
 | --- | --- | --- |
-| Workspace and API event stream | Yes | Read from the journal by sequence number, so a client resumes where it stopped |
+| Workspace and API event stream | Yes | Read from the journal by its id and a sequence number, so a client resumes where it stopped |
 | Email | Yes | Through the site’s mail relay. Plain text with a link to the alarm. No acknowledgement by reply |
 | Webhook | Yes | HTTPS POST of a JSON document, signed with a shared secret, with a timestamp and a delivery id |
 | Work item | Yes | A class can open a light work item on the node (FS-17) |
@@ -444,7 +444,7 @@ Reserved for a paid portfolio service, and not built in the open repository: one
 | Site model (AIO-9) | Equipment templates can carry alarm rules. Publish impact lists orphaned rules |
 | Fault detection (AIO-16) | The seven-point boundary above, agreed between the two notes |
 | Schedules (AIO-56) | Schedules and calendars that a route step and quiet hours can name. It posts four conditions: cannot evaluate, field schedule diverged, controller clock drift, schedule write refused. Node clock not trusted is posted once, by the node’s clock trust gate |
-| API (AIO-18) | Agreed with that note: the attention list is one read operation; the event stream resumes by journal sequence number, and the journal keeps one sequence space so a client holds one number; acknowledge, shelve and out of service are Invoke rights on named actions; a webhook body is the stream’s event shape |
+| API (AIO-18) | Agreed with that note: the attention list is one read operation; the event stream resumes by the journal’s id and a sequence number, and the journal keeps one sequence space so a client holds one such cursor; acknowledge, shelve and out of service are Invoke rights on named actions; a webhook body is the stream’s event shape |
 | Histories (AIO-55) | Occurrences can be drawn on a trend by subject id and time. History posts its status marks and capacity conditions to the alarm service and stores no alarms itself |
 | Beside an existing BMS (AIO-19) | BMS-only alarms are not reachable over BACnet. Whether to read them another way is that note’s question |
 

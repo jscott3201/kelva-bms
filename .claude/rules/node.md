@@ -33,14 +33,16 @@ lead moves the rules in when the release opens.
 
 - Every running part is a child of the one supervisor in `kelva-node`, declared with its class
   (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
-  The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: every one is a box
-  setting with bounds, listed in the note's "Settings" table, read at each decision. A child marks progress on its heartbeat; a silent child is
+  The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: each is a box
+  setting with bounds, listed in the note's "Settings" table, read at each decision. The stall and stop limits
+  of the core parts are constants. A child marks progress on its heartbeat; a silent child is
   stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s. The store has no heartbeat.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
   store cannot take is logged, not tried again, and counted in the next one. The look and a stop never wait for
   the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
-  with no step over 2 s, or set from a battery-backed clock. No service decides on its own.
+  with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock: not earlier than
+  the build date and the newest entry of an earlier boot, and with no step over 2 s. No service decides on its own.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
   them. A service fault restarts the service in place; past its limit it is parked and the core
   runs on. A job is cancelled at its deadline. Never release claims on a self-restart.

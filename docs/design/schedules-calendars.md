@@ -99,7 +99,7 @@ The second case is the same thing a field controller does, which is why it is ch
 
 **Clock trust.** The node has one clock trust gate (AIO-83), which every service asks. [units-locale-time.md](units-locale-time.md), “Clock trust and steps”, says when the clock is trusted: synchronised, synchronised in this boot not long ago, or set from a battery-backed clock. While the clock is not trusted, node schedules do not evaluate; see “Failure” under command authority. The schedule point’s quality says why.
 
-**Steps and outages.** The evaluator sleeps until the next change and also re-checks every 60 s. It compares wall time with the monotonic clock; a step of more than a few seconds triggers a fresh evaluation and an event. After a restart it evaluates for now. Transitions that fell inside the outage are listed in the event log as “not applied at the time”, so a person can see what the building missed.
+**Steps and outages.** The evaluator sleeps until the next change and also re-checks every 60 s. It compares wall time with the monotonic clock; a step of more than 2 s triggers a fresh evaluation and an event. After a restart it evaluates for now. Transitions that fell inside the outage are listed in the event log as “not applied at the time”, so a person can see what the building missed.
 
 **Resolution.** Entries are stored to the second; the editor works in minutes. A value takes effect within one second of its instant on the node, and within the controller’s own evaluation period for a field schedule (rusty-bacnet’s server evaluates once a minute).
 
