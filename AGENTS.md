@@ -111,7 +111,10 @@ use, configuration, development and the API; design rationale stays in Linear an
 
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK`
-is green on a branch that is up to date with `development`; a specialist never merges. Releases go from `development` to `main` and are tagged `v0.x`.
+is green on a branch that is up to date with `development`; a specialist never merges. Releases go
+from `development` to `main` by the steps in [`docs/release.md`](docs/release.md) and are tagged
+`vX.Y.Z`, the version in the root `Cargo.toml`; the pull request that then brings `main` back into
+`development` is the one merged with a merge commit, never squashed.
 `main` and `development` each require `CI OK` on a branch that is up to date with them and refuse
 force pushes and deletion, and the commit a release merge leaves on `main` gets its own `CI OK`. A
 tag ruleset keeps a `v*` tag from being moved or deleted. While these settings stand they bind
