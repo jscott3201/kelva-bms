@@ -114,7 +114,8 @@ finds nothing and reports no error.
 4. **The record.** Comment on the release pull request with the merge commit, a link to each of the
    two runs, and the counts of each.
 
-If either run is red, or the counts differ, do not tag: bring it to the owner.
+If either run is red, or the counts differ, do not tag: bring it to the owner. What follows is not
+settled yet (AIO-1014).
 
 ## 4. Tag the merge commit
 
@@ -166,6 +167,6 @@ leave `main`'s commit out of the branch.
 ## Candidates
 
 Stop and ask the owner before the first `-rc`. How a candidate is prepared, and how a release's
-section takes in the sections of its candidates, is not settled; a follow-up issue settles it. The
-design note says which releases have candidates ("Channels and the release index"). The script
-already takes the form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.
+section takes in the sections of its candidates, is not settled (AIO-1014). The design note says
+which releases have candidates ("Channels and the release index"). The script already takes the
+form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.
