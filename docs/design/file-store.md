@@ -27,6 +27,8 @@ A technician's photo of a damper, a unit's manual and a floor plan are all files
 
 The list is closed: a new kind of record that takes files is a change to this table. Notes on alarms and the shift note are journal entries and take none. The photo names a note by the id AIO-872 registers for it.
 
+**One file comes in and is not an attachment:** a utility's interval or bill file, after v0.12 ([energy-baselines.md](energy-baselines.md), AIO-1003). It uses the upload routes below with its meter as the subject, under the Energy work right, at most 32 MB. It is never moved out of `incoming/`: the limited child process reads it, the answer is a draft import (`im_`) and not an attachment, and the file is deleted.
+
 **Rights.** Each right above is a row of the rights register ([settings-and-rights.md](settings-and-rights.md)); equipment changes only through a revision, so its files need rights of their own. Reading a file needs the right to read its record, and each request checks that again, so knowing an address or a digest opens nothing. A controller file is stricter: reading one needs Device restore for a backup and Engineering write for the rest, because it can hold a controller's own passwords.
 
 **Only a person signed in to a session** adds, replaces, attaches or removes a file, or reads its bytes. Every token is refused, on any door and at any level: an agent's, an application's and a service's, the plain bytes address over HTTP included. An agent lists attachments with `kelva_find`, for equipment, points and floor plans, and with `kelva_reports`, for commissioning records: the kind, the title, the state, the time and the role of who added it, never the person's name ([agent-tools.md](agent-tools.md), “Not for agents”). A title and the words inside a picture or a PDF are outside text, as untrusted as a device name.
@@ -67,7 +69,7 @@ The API's door takes a change only as JSON of at most 64 KiB. The upload routes 
 - **One request, one file, as a raw body.** What it is for (subject, kind, title, document date, time taken) is in the query, bounded and checked like any input. The request log keeps the route and never the query ([logging.md](logging.md)).
 - **The content type is `application/octet-stream`, and nothing else is accepted.** A browser lets no other site send that type without asking the node first, and the node grants that to nobody. A form or multipart body is always refused. The door's checks of Host, Origin and Sec-Fetch-Site stay as they are.
 - **Content-Length is required** and a chunked body is refused, because space is reserved from the stated length. A longer body than stated is cut off.
-- **A limit for these routes only:** 8 MB for an image, 50 MB for a PDF, 64 MB for a controller file. An image sent as a document is held to the image limit: once the first bytes show an image, a stated length over 8 MB is refused and the rest is not read. Every other route keeps 64 KiB.
+- **A limit for these routes only:** 8 MB for an image, 50 MB for a PDF, 64 MB for a controller file, and 32 MB for a utility file. An image sent as a document is held to the image limit: once the first bytes show an image, a stated length over 8 MB is refused and the rest is not read. Every other route keeps 64 KiB.
 - **Everything that can be refused early is.** The session, the right, the subject, the length and the space are checked before the first byte of the body is read.
 - **Time.** An upload ends after 10 minutes, and earlier when fewer than 256 KB arrive in any 30 seconds. So a sender who drips bytes holds nothing for long.
 - **Number.** Two uploads at once for one person and eight for the node, and at most 60 items a minute for one person, the bound unsent input already has. Past that the answer is a typed “busy” with a time to try again.
@@ -186,7 +188,7 @@ Bundles and the package are built at v0.12. Until then a photo has no copy but t
 
 ## Constants and settings
 
-`files.max_size` is the only setting. The other figures bound hostile input or keep evidence honest, so they are constants, listed in the settings register as fixed floors: the image limits and 200 MB decoded, the logo's 1,000 pixels and 512 KB, 640 pixels, 16 MB, 1 MB, 50 MB and 64 MB, the upload's 10 minutes, 256 KB in 30 seconds, two and eight at once, eight waiting images, 20 photos, 200 documents and 50 units in one act, three controller files and half the store, 7 days for a stray, 30 days for the check and for a whole bundle, 80%, and the free-space floor. All are guesses until the first pilot.
+`files.max_size` is the only setting. The other figures bound hostile input or keep evidence honest, so they are constants, listed in the settings register as fixed floors: the image limits and 200 MB decoded, the logo's 1,000 pixels and 512 KB, 640 pixels, 16 MB, 1 MB, 50 MB, 64 MB and a utility file's 32 MB, the upload's 10 minutes, 256 KB in 30 seconds, two and eight at once, eight waiting images, 20 photos, 200 documents and 50 units in one act, three controller files and half the store, 7 days for a stray, 30 days for the check and for a whole bundle, 80%, and the free-space floor. All are guesses until the first pilot.
 
 ## What each issue builds
 

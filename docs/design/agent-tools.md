@@ -52,8 +52,8 @@ operation exists by then, and with its operation otherwise.
 | `kelva_exchanges` | Exchange log records, or a capture's counts by service, outcome and device; never raw frames | 1 | Toolbox |
 | `kelva_run_diagnostic` | List a device's or network's tools with class and cost, or run a passive tool or a probe by name | 1 passive, 3 probe | Toolbox |
 | `kelva_schedules` | Schedules, calendars, the preview, the timeline and drift | 1 | Schedules |
-| `kelva_energy` | The energy ledger and emissions; the demand state, events and event reports | 1 | Metering, demand response |
-| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness, issued findings reports and the preview of one. Each through its one read operation, inside the agent's scope and its sponsor's, with the sponsor's company where a report is filtered by company (AIO-984), never the stored document of a closed month. A findings report is not filtered: it is read whole or refused, with the logo’s digest and never its bytes | 1 | Workspace, alarm handling |
+| `kelva_energy` | The energy ledger and emissions; the demand state, events and event reports; after v0.12, savings studies with their state, range and reasons | 1 | Metering, demand response |
+| `kelva_reports` | Any report by kind and period: alarm metrics, the handover sheet, the site summary, coverage, commissioning readiness, issued findings reports and the preview of one and, after v0.12, the savings report. Each through its one read operation, inside the agent's scope and its sponsor's, with the sponsor's company where a report is filtered by company (AIO-984), never the stored document of a closed month. A findings report is not filtered: it is read whole or refused, with the logo’s digest and never its bytes | 1 | Workspace, alarm handling |
 | `kelva_model` | A draft and its plan, revisions and their difference, drift from files, the applicability table; a bounded SPARQL query where the graph path is on | 1 | Site model, configuration |
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |
@@ -124,7 +124,7 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 | Agent road | Kinds |
 | --- | --- |
 | Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing") |
-| Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; an acknowledgement of one to 50 alarms, none of them Critical, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a meter's high-use limit; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
+| Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; an acknowledgement of one to 50 alarms, none of them Critical, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a meter's high-use limit; after v0.12, a savings study or an adjustment to one; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
 | Direct | The list in "Writes that need no plan" |
 | None | The table "Not for agents" |
 
@@ -212,6 +212,7 @@ token marked as an agent's.
 | Update, backup, restore, the support bundle, restarting or parking a part | Say so in a note |
 | Read a tenant, a tenancy, a meter share or an after-hours use record, or change one | None, and no proposal. `kelva_model`, `kelva_schedules` and `kelva_reports` leave them out ([site-model.md](site-model.md), "Tenants") |
 | Seal or revise an energy month, choose a factor set | Propose meter facts in a draft |
+| Create, lock, adjust, revise or end a savings study, blank its words, import or withdraw a utility file or bill, or accept a join (after v0.12) | Read a study; propose a study or an adjustment ([energy-baselines.md](energy-baselines.md)) |
 
 ## Watching
 

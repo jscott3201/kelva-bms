@@ -12,7 +12,7 @@ Kelva should treat energy as a ledger: trusted meter intervals first, then energ
 - **What the review found.** The library’s 137 fault cards carry an `emissions` block, but its `scope` field is written six ways and its `method` field has values outside the schema; Brick has meters but no emissions terms; the two common marginal-emissions services cannot be redistributed under their free terms.
 - **What waits on the owner.** All six owner questions were answered on 2026-12-19, each as recommended; the note was accepted the same day.
 
-**Amended on 2026-12-21 (owner; AIO-317, AIO-930, AIO-934, AIO-342).** Modbus meters over TCP are read in the first release. A check for unusually high use and the month’s peak demand join it (“High-use check”, “Rollups and periods”). The energy pages are drawn and split into sized issues (“The energy pages”), and energy work lands on them. A new meter fact, the highest plausible rate, and the sensor check catch a counter that is decoded wrongly. Baselines and savings for one site get their own design note now and are built first after the first release.
+**Amended on 2026-12-21 (owner; AIO-317, AIO-930, AIO-934, AIO-342).** Modbus meters over TCP are read in the first release. A check for unusually high use and the month’s peak demand join it (“High-use check”, “Rollups and periods”). The energy pages are drawn and split into sized issues (“The energy pages”), and energy work lands on them. A new meter fact, the highest plausible rate, and the sensor check catch a counter that is decoded wrongly. Baselines and savings for one site have their own design note ([energy-baselines.md](energy-baselines.md)) and are built first after the first release.
 
 *Diagram: Every figure traces to a meter reading, a fact and a factor edition (energy and emissions data path · 3 inputs, 3 steps, 3 outputs)*
 
@@ -100,7 +100,7 @@ A meter’s points come in three kinds, and the service prefers them in this ord
 
 ### Where readings come from
 
-Live drivers (BACnet first; Haystack and Modbus TCP in the first release); device log backfill (BACnet Trend Log, v0.12 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326); Haystack pull from an existing building management system. History already records each sample’s origin.
+Live drivers (BACnet first; Haystack and Modbus TCP in the first release); device log backfill (BACnet Trend Log, v0.12 by the histories decision); file import of utility interval CSV and Green Button files; utility bills as manual entries on manual points (AIO-326), and after v0.12 as bills with a start and an end ([energy-baselines.md](energy-baselines.md)); Haystack pull from an existing building management system. History already records each sample’s origin.
 
 ### Meter events
 
@@ -136,12 +136,12 @@ Nothing is filled in silently. Each 15-minute interval carries one state and a c
 | Broken | A reset, an unexplained drop or a rise too fast to be real, waiting for a person. |
 | Invalid | Marked invalid by a person, as histories allow. |
 
-An estimate is never stored in place of a reading. A person may ask for a labelled estimate in a report (for example, a missing day filled from the baseline), and it stays a separate, labelled record.
+An estimate is never stored in place of a reading. A person may ask for a labelled estimate in a report (for example, a missing day filled from the weather baseline), and it stays a separate, labelled record.
 
 ### Reconciliation checks
 
 - **Unmetered remainder**: parent minus the sum of its children, kept as its own virtual meter. Below zero beyond a tolerance (default 2% of the parent) raises a check alarm: a child meter reads high or a multiplier is wrong.
-- **Bill check**: the billing meter’s month against the utility bill, where a bill is entered. A difference beyond a tolerance (default 1%) raises a check alarm.
+- **Bill check**: the billing meter’s month against the utility bill, where a bill is entered: from the bill import once it exists ([energy-baselines.md](energy-baselines.md)), else from the manual point. A difference beyond a tolerance (default 1%) raises a check alarm.
 
 ### High-use check
 
@@ -203,9 +203,7 @@ A virtual meter is a signed sum of other meters, for example a building total or
 
 ### Baselines and savings
 
-Whole-building baselines in the shape of ASHRAE Guideline 14 and IPMVP Option C: a change-point regression (three, four or five parameters) of daily or monthly energy on degree days or outdoor temperature, with an occupancy indicator from the site’s schedules. Fit statistics (CV(RMSE), NMBE) are shown beside every baseline. Savings are the baseline’s prediction for the reporting period’s conditions minus the metered energy, with the uncertainty shown. The demand response baseline (10 of 10) stays its own method for event days.
-
-This section is an outline. AIO-930 writes the design note, and AIO-931 builds it first after v0.12 First release (owner, 2026-12-21).
+Settled in [energy-baselines.md](energy-baselines.md) (AIO-930; owner, 2026-12-21): a savings study compares a meter with a weather baseline, a regression of daily energy on outdoor temperature, and gives a saving with its range, “no clear change”, or no result with the reason. The baseline locks when the savings period begins, or the study says there is none. Import of utility interval files and bills is built with it. All of it comes first after v0.12 First release (AIO-931). A study uses neither the degree-day trend above nor its 18 °C base. The demand response baseline (10 of 10) stays its own method for event days, and no screen says “baseline” alone.
 
 ### Emissions
 
@@ -271,7 +269,7 @@ The ledger reaches people through the operator workspace, the one report shape a
 
 ### The energy pages
 
-Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy tab of Site summary, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
+Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy tab of Site summary, joined by a fourth, Savings, after v0.12, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
 
 | Page | What it answers | What a person can do there | Issue |
 | --- | --- | --- | --- |
@@ -279,6 +277,7 @@ Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Ene
 | Meters | Every meter in its tree by carrier: now, today, this month, share, a quality mark per day, the state in words, and the unmetered remainder | Accept or correct proposed meter facts, through the site model’s draft | AIO-976 |
 | One meter | When it used energy, when it peaked, and whether it ran high outside occupied hours | Set or clear the high-use limits | AIO-977 |
 | Emissions | Each month’s figures, factors, measured share and revisions | Revise a month, seeing the figures before and after, with a reason | AIO-978 |
+| Savings, after v0.12 | What a change to the building saved, with its range ([energy-baselines.md](energy-baselines.md)) | Create, lock, adjust, revise or end a study | AIO-1007 |
 
 - **Decisions, not alarms.** The Overview’s list holds what only energy work settles: proposed meter facts, a broken register, a month waiting to seal, a limit that needs review. Alarms stay in Operations; a high-use alarm is a link to it, never a second list.
 - **The meter tree is a table in the page**, not a second navigation column. The place a person has selected filters it by what each meter serves.
@@ -297,7 +296,7 @@ Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Ene
 | --- | --- |
 | Interval CSV with quality states, per meter | First release |
 | Hourly consumption per meter with grid region, for market-based Scope 2 tools | First release |
-| Green Button and utility interval file import | Next |
+| Green Button, utility interval file and bill import ([energy-baselines.md](energy-baselines.md), AIO-1003) | Next |
 | [ENERGY STAR Portfolio Manager](https://portfoliomanager.energystar.gov/webservices/home/api/meter) monthly push: the meter API creates meters and posts consumption for properties a customer has shared; live use needs registration and DOE approval | Next |
 | Haystack serving of meters and history | With FS-04 |
 
@@ -357,9 +356,9 @@ Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a c
 | E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.12 |
 | E10 | Avoided energy, emissions and cost on fault cases and demand events (blocked by library #292) | Site services | none |
 
-After the first release, unscheduled: Green Button and utility file import; Portfolio Manager push; baselines and savings; refrigerant service records; a weather service source; allocation by area or share, with the statement per tenant and period; a marginal-emissions connector with the site’s key.
+After the first release, unscheduled: Portfolio Manager push; refrigerant service records; a weather service source; allocation by area or share, with the statement per tenant and period; a marginal-emissions connector with the site’s key.
 
-Added on 2026-12-21 (owner): E11, the high-use check (AIO-934, Site services, v0.12). Baselines and savings leave the list above: AIO-930 is the design note, and AIO-931 is the first build after v0.12.
+Added on 2026-12-21 (owner): E11, the high-use check (AIO-934, Site services, v0.12). Baselines and savings, with the import of utility files and bills, are the first build after v0.12: [energy-baselines.md](energy-baselines.md) is the design note, and AIO-931 is the parent of AIO-1001 to AIO-1007.
 
 ## Sources and what was not checked
 
@@ -376,4 +375,4 @@ Added on 2026-12-21 (owner): E11, the high-use check (AIO-934, Site services, v0
 - [Project Haystack meters](https://project-haystack.org/doc/docHaystack/Meters) and [elec-meter](https://project-haystack.org/doc/lib-phIoT/elec-meter)
 - [California SB 253, law-firm summary](https://www.mayerbrown.com/en/insights/publications/2026/08/california-climate-disclosure-laws-carb-finalizes-its-initial-rulemaking-resets-the-2026-deadline-and-previews-the-2027-framework) (CARB’s own page did not load). Context only: Scope 1 and 2 disclosure for companies over $1 billion revenue doing business in California, first reports in 2026; owners of Kelva sites may need the node’s numbers for it.
 
-**Not checked:** the text of ASHRAE Guideline 14, IPMVP, ASHRAE Standard 105 and ISO 50001/50006 (the baseline section follows their well-known shape, not their text); eGRID’s licence statement and any hourly eGRID product; the LL97 rule text; the Portfolio Manager authentication model and terms; Electricity Maps’ API terms of service; European, Canadian and Australian factor sets; how BACnet meters in the field expose resets. All defaults in this note are proposals, not measurements.
+**Not checked:** the text of ASHRAE Standard 105 and ISO 50001/50006 (what was read of ASHRAE Guideline 14 and IPMVP is in [energy-baselines.md](energy-baselines.md)); eGRID’s licence statement and any hourly eGRID product; the LL97 rule text; the Portfolio Manager authentication model and terms; Electricity Maps’ API terms of service; European, Canadian and Australian factor sets; how BACnet meters in the field expose resets. All defaults in this note are proposals, not measurements.
