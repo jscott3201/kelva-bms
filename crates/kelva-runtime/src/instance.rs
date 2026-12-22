@@ -45,9 +45,9 @@
 //!
 //! The engine finds the place of each frame among the instants of its run. When there is none, the clock or
 //! the first instant is wrong, and so is every time that the program would be told. The instance stops for
-//! good. The log says so once, and each frame from then on says that the engine
-//! [refused](NotEvaluated::EngineRefused) it. The records go on, so whoever takes them sees a rule that is
-//! refused and not one that is silent.
+//! good: only a new one runs the rule again, which a start of the node makes. The log says so once, and each
+//! frame from then on says that the engine [refused](NotEvaluated::EngineRefused) it. The records go on, so
+//! whoever takes them sees a rule that is refused and not one that is silent.
 
 use std::mem;
 use std::time::Duration;
@@ -284,19 +284,27 @@ impl Instance {
         }
         let number = instant - self.program.first;
         let placed = self.rule.grid.place(number, late_by);
-        placed.map_err(|error| NotEvaluated::EngineRefused(self.stop(error)))
+        placed.map_err(|error| {
+            let since_first = self.rule.grid.reading(number, late_by);
+            NotEvaluated::EngineRefused(self.stop(error, since_first))
+        })
     }
 
-    /// Stops the instance for good, and says so in the log. Gives why.
-    fn stop(&mut self, error: CadenceError) -> String {
+    /// Stops the instance for good, and says so in the log. `since_first` is how long after the first instant
+    /// of its run the frame lies. Gives why, for a person to read.
+    fn stop(&mut self, error: CadenceError, since_first: Duration) -> String {
         let (rule, run) = (&self.rule.id, self.program.run.number);
         error!(
             rule,
             run,
+            seconds_since_first_instant = since_first.as_secs_f64(),
             %error,
-            "a fault rule has stopped: its clock or the first instant of its run is wrong"
+            "a fault rule has stopped until the node starts again: its clock or the first instant of its run \
+             is wrong"
         );
-        let why = format!("its cadence has no place for the frame: {error}");
+        let why = format!(
+            "the rule has stopped until the node starts again: its cadence has no place for the frame: {error}"
+        );
         self.stopped.insert(why).clone()
     }
 
@@ -378,24 +386,23 @@ impl Running {
         skipped: u64,
     ) -> (Result<(Engine, FrameSlots), RunStart>, Judged) {
         let mut state = mem::replace(&mut self.engine, Err(RunStart::InputsBack));
-        // The host's own fresh start, because the tracker finds nothing lost after a late frame.
-        let after_late = self.is_late.then_some(if skipped == 0 {
-            RunStart::FrameLate
-        } else {
-            RunStart::FrameMissed
-        });
-        let last = |state: &Result<(Engine, _), _>| state.as_ref().ok()?.0.last_frame_time();
-        // A late frame can have run past this one's instant, and an engine takes no time before its last.
-        if let Some(cause) = after_late
-            && last(&state) > Some(placed.seconds)
-        {
-            state = Err(cause);
+        // The host's own fresh start, because the tracker finds nothing lost after a late frame. It comes
+        // before the tracker is asked: a late frame can have run past this one's instant, and an engine takes
+        // no time before its last.
+        if self.is_late && state.is_ok() {
+            state = Err(if skipped == 0 {
+                RunStart::FrameLate
+            } else {
+                RunStart::FrameMissed
+            });
         }
+        let last = state.as_ref().ok();
+        let last = last.and_then(|(engine, _)| engine.last_frame_time());
         // Without an engine this still tells of a loss that was reported before a hold, or in it.
-        let judged = self.continuity.judge(placed, last(&state));
+        let judged = self.continuity.judge(placed, last);
         let state = match judged.lost {
             Some(RunStart::ClockStep) => Err(RunStart::ClockStep),
-            lost => state.and_then(|state| lost.or(after_late).map_or(Ok(state), Err)),
+            lost => state.and_then(|state| lost.map_or(Ok(state), Err)),
         };
         (state, judged)
     }

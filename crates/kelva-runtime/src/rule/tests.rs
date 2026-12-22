@@ -176,6 +176,7 @@ fn every_error_says_what_is_wrong_in_words() {
         (RuleError::NoFaultOutput, "yFault"),
         (RuleError::NoKnownSpan("mean".into()), "mean"),
         (RuleError::NoSuchPeriod(4.0), "4 s"),
+        (RuleError::Cadence("too short".into()), "cadence"),
         (RuleError::Card("it is blank".into()), "it is blank"),
         (RuleError::CardDisagrees("proof_time".into()), "proof_time"),
     ] {

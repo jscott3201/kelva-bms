@@ -99,8 +99,8 @@ pub enum RunStart {
     /// At least one instant since the last accepted frame has no accepted frame: it was missed, or its
     /// frame was refused.
     FrameMissed,
-    /// The frame came more than a quarter of the period late, or it is the first on time after one that
-    /// did. A late frame runs by itself, and no run goes on from it.
+    /// The frame came more than a quarter of the period late, or the one before it did, and none was missed
+    /// between them. A late frame runs by itself, and no run goes on from it.
     FrameLate,
     /// The clock that the frames are due on lost time, as when the machine under the node was paused. It
     /// was reported, and is given here also when an input was held since.

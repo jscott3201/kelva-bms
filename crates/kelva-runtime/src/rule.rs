@@ -11,6 +11,8 @@ mod span;
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kelva_points::point::Kind;
@@ -62,6 +64,9 @@ pub(crate) struct Program {
     pub(crate) outputs: Vec<Port>,
     /// Where `yFault` is in `outputs`.
     pub(crate) fault: usize,
+    /// Set by a test to see what an instance does when it can get no engine.
+    #[cfg(test)]
+    pub(crate) gives_no_engine: AtomicBool,
 }
 
 /// One input or output of a program.
@@ -258,11 +263,18 @@ impl Program {
             inputs,
             outputs,
             fault,
+            #[cfg(test)]
+            gives_no_engine: AtomicBool::new(false),
         })
     }
 
     /// A new engine for this program, in its first state, and the order of its inputs and outputs.
     pub(crate) fn fresh_engine(&self) -> Result<(Engine, FrameSlots), oce_api::OcError> {
+        #[cfg(test)]
+        if self.gives_no_engine.load(Ordering::Relaxed) {
+            // The engine's own refusal of a program that is no program.
+            Engine::new().load_cxf(b"")?;
+        }
         let engine = self.seed.fresh_engine()?;
         let slots = engine.frame_slots()?;
         Ok((engine, slots))
