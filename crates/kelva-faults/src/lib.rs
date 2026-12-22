@@ -27,4 +27,4 @@ pub mod recorder;
 pub mod store;
 
 #[cfg(test)]
-mod fan;
+mod tests;

@@ -3,17 +3,19 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use kelva_api::{State, WatchedRule, serve};
-use kelva_base::clock::Clock;
-use kelva_base::store::Store;
+use kelva_base::clock::{BootId, Clock};
+use kelva_base::journal;
+use kelva_base::store::{Shape, Store, start as start_counter};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Recorder;
+use kelva_faults::store::SHAPE as EVENTS_SHAPE;
 use kelva_points::collection::Collector;
-use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands};
+use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
 use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
@@ -22,9 +24,10 @@ use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
-use tracing::info;
+use tracing::{info, warn};
 
 use super::health::Sources;
+use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
 use super::{Ended, Outside, Part, StartFailed, claims};
@@ -40,6 +43,17 @@ const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 /// How many connections wait at the port until the API takes them.
 const BACKLOG: u32 = 128;
+
+/// Every table that a running node has in the store. When the node begins to open those of another crate, they
+/// belong in here too.
+pub(super) const TABLES: [Shape; 6] = [
+    start_counter::SHAPE,
+    journal::SHAPE,
+    journal::SUBJECT_SHAPE,
+    journal::SERVICE_SHAPE,
+    EVENTS_SHAPE,
+    LEDGER_SHAPE,
+];
 
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.
@@ -78,6 +92,14 @@ where
     let another = move || StoreLock::take_another(&path, &held);
     let another = on_disk(Part::Store, another).await?;
     parts.locks.extend(another.map_err(StartFailed::Lock)?);
+
+    // No other node can have the store now, and nothing of this one uses it yet.
+    go_on(asked)?;
+    let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
+    let count = move || count_this_start(&counted, by_clock, in_boot);
+    let (start, journal) = on_disk(Part::Store, count).await??;
+    parts.journal = Some(journal);
+    info!(start, "this start has its number");
     started(Part::Store);
 
     go_on(asked)?;
@@ -85,7 +107,7 @@ where
     let events = store.clone();
     let recorder = move || Recorder::open(&events, &rule, equipment);
     let recorder = on_disk(Part::Recorder, recorder).await?;
-    let recorder = recorder.map_err(StartFailed::Events)?;
+    let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
 
     go_on(asked)?;
     let driver = connect(configuration.network().clone(), clock.clone());
@@ -115,6 +137,13 @@ where
     let (path, commands) = path.map_err(StartFailed::Commands)?;
     let by = claims::writer().map_err(|error| ended(Part::Commands, error.to_string()))?;
     tell_of_the_ledger(&commands);
+    for (claim, point) in path.claims_off_loopback() {
+        warn!(
+            %claim, %point,
+            "a claim cannot end, because its device is not on the loopback interface; give the device its \
+             loopback address back, or release the value on it by hand"
+        );
+    }
     let authority = parts.authority.insert(Authority {
         commands: commands.clone(),
         by,
@@ -123,7 +152,7 @@ where
 
     // The driver reads from here on, and the command path may ask it for what the ledger holds from before.
     let points = configuration.points().iter().map(|it| it.point.clone());
-    let intake = Intake::new(points, clock.clone(), count_of_starts(&clock));
+    let intake = Intake::new(points, clock.clone(), start);
     let intake = intake.map_err(StartFailed::Point)?;
     let latest = intake.latest_values();
     let sources = configuration.points().iter().map(|it| it.source.clone());
@@ -169,7 +198,7 @@ where
     let state = State {
         clock,
         points: latest,
-        events: events.map_err(StartFailed::Events)?,
+        events: events.map_err(|error| StartFailed::Events(Part::Api, error))?,
         rules: vec![WatchedRule {
             rule: rule.id().to_owned(),
             equipment,
@@ -181,6 +210,10 @@ where
     };
     go_on(asked)?;
     let listener = port.listen(BACKLOG).map_err(StartFailed::Listen)?;
+    // The one that the socket has: the file may leave the port to the operating system. A program that starts the node
+    // waits for this line, so it comes before the first answer.
+    let address = listener.local_addr().map_err(StartFailed::Listen)?;
+    info!(api = %address, "the API listens");
     let (stop, stopped) = oneshot::channel();
     let stopped = async move {
         // It is told to stop, or nobody can tell it any more.
@@ -235,11 +268,16 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
     allowed.cloned().collect()
 }
 
-/// A number that is higher at each start. Nothing counts the starts yet, so this is the time of day in milliseconds.
-/// It is another one at each start also when the clock was set back, and only its order is wrong then.
-fn count_of_starts(clock: &Clock) -> u64 {
-    let since = clock.now().civil().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0))
+/// Gives this start [its number and its entry in the journal](Journal::start).
+///
+/// Every table is looked at before anything is written, so a store with a table of another shape is left as it was.
+fn count_this_start(
+    store: &Store,
+    clock: Clock,
+    boot: BootId,
+) -> Result<(u64, Journal), StartFailed> {
+    store.check(&TABLES).map_err(StartFailed::Store)?;
+    Journal::start(store, clock, boot)
 }
 
 /// Says what the ledger holds from before, and what of it needs a person.

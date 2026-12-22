@@ -5,16 +5,18 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_base::id::ClaimId;
+use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::StoreError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::spawn_blocking;
 
 use super::check::refused;
-use super::claim::{Claim, Orphans, Outcome, Refusal, Sent, UnreadableClaim};
+use super::claim::{Claim, Orphans, Outcome, Refusal, Refused, Sent, UnreadableClaim};
 use super::ledger::{View, is_same_request};
+use super::level::Level;
 use super::request::{ReleaseRequest, WriteRequest};
 use super::settings::LedgerError;
+use super::told::tell_of_unrecorded;
 
 /// Asks the [command path](super::CommandPath) for a write or a release, and reads the ledger. Clone it
 /// freely.
@@ -68,6 +70,18 @@ impl From<Claim> for Answer {
     }
 }
 
+impl Answer {
+    /// Refuses a write on `point` at `level` of which the ledger has nothing, and the log says so.
+    pub(super) fn unrecorded(point: PointId, level: Level, why: Refused) -> Self {
+        tell_of_unrecorded(point, level, why.rule);
+        Self {
+            outcome: Outcome::Refused(why),
+            sent: Sent::No,
+            claim: None,
+        }
+    }
+}
+
 impl Commands {
     pub(super) const fn new(
         orders: mpsc::Sender<Order>,
@@ -85,6 +99,7 @@ impl Commands {
     /// for as long as the device may take to answer.
     pub fn write(&self, request: WriteRequest) -> impl Future<Output = Answer> + Send + use<> {
         let (answer, answered) = oneshot::channel();
+        let (point, level) = (request.point, request.level);
         let taken = self
             .orders
             .try_send(Order::Write(Box::new(request), answer));
@@ -98,11 +113,7 @@ impl Commands {
                 Ok(()) => answered.await.unwrap_or(unknown),
                 Err(mpsc::error::TrySendError::Full(_)) => {
                     let text = "too many requests wait already";
-                    Answer {
-                        outcome: Outcome::Refused(refused(Refusal::TooManyWaiting, text)),
-                        sent: Sent::No,
-                        claim: None,
-                    }
+                    Answer::unrecorded(point, level, refused(Refusal::TooManyWaiting, text))
                 }
                 Err(mpsc::error::TrySendError::Closed(_)) => unknown,
             }

@@ -4,7 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
-use kelva_base::store::ChangeError;
+use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::contract::{self, CallError, NotSent, WriteBlocked, WriteOrder, WritePlace};
 
 use super::CommandPath;
@@ -16,6 +16,7 @@ use crate::command::claim::{
 use crate::command::handle::Answer;
 use crate::command::held::{Held, refuse, replaced};
 use crate::command::ledger::{is_same_request, normal_end, normal_text, to_the_microsecond};
+use crate::command::loopback;
 use crate::command::request::WriteRequest;
 use crate::command::settings::LedgerError;
 use crate::command::verdict::{from_device, slot_of, to_device};
@@ -36,9 +37,13 @@ impl CommandPath {
             Ok(known) => (known, None),
             Err(LedgerError::Unreadable { sequence, .. }) => (None, Some(sequence)),
             // The same request may have been carried out already.
-            Err(error) => {
+            Err(LedgerError::Store(error)) => {
                 let text = format!("the ledger cannot be read: {error}");
-                return unrecorded(refused(Refusal::StorageFailed, text));
+                return Answer::unrecorded(
+                    request.point,
+                    request.level,
+                    storage_failed(&error, text),
+                );
             }
         };
         let is_another = match known {
@@ -47,7 +52,11 @@ impl CommandPath {
         };
         let Some(mut claim) = self.draft(&request, now) else {
             let text = "the operating system gives no random numbers for an id";
-            return unrecorded(refused(Refusal::StorageFailed, text));
+            return Answer::unrecorded(
+                request.point,
+                request.level,
+                refused(Refusal::StorageFailed, text),
+            );
         };
         let why = if let Some(row) = unreadable {
             let text = format!(
@@ -67,10 +76,19 @@ impl CommandPath {
         }
         let allowed = self.spots.get(&request.point);
         let allowed = allowed.and_then(|spot| spot.allowed.as_ref());
-        let checked = check(&request, &self.table, allowed, now.civil());
+        // It is judged by the very place that the order names. Nothing goes out without one.
+        let place = self.device.place_of(request.point);
+        let device = place.as_ref().ok().map(|place| place.device);
+        let on_loopback = device.map_or(Ok(()), |device| {
+            loopback::check(request.point, self.device.address_of(device).as_ref())
+        });
+        let checked = check(&request, &self.table, allowed, now.civil(), on_loopback);
         let made = match checked {
             Ok(length) => match self.unreadable(request.point) {
-                None => self.target(&request).await.map(|target| (target, length)),
+                None => {
+                    let target = self.target(&request, place).await;
+                    target.map(|target| (target, length))
+                }
                 Some(why) => Err(why),
             },
             Err(why) => Err(why),
@@ -120,13 +138,18 @@ impl CommandPath {
         })
     }
 
-    /// Where the write goes, when nothing stands in its way but what the slot may hold. An earlier claim on
-    /// the point is settled before: its slot is read if it is in doubt, and released if it is to end.
-    async fn target(&mut self, request: &WriteRequest) -> Result<Target, Refused> {
+    /// Where the write goes, when nothing stands in its way but what the slot may hold. That is `place`, where
+    /// the driver has the point. An earlier claim on the point is settled before: its slot is read if it is in
+    /// doubt, and released if it is to end.
+    async fn target(
+        &mut self,
+        request: &WriteRequest,
+        place: Result<WritePlace, NotSent>,
+    ) -> Result<Target, Refused> {
         let point = request.point;
         let slot = self.table.slot(request.level);
         let refusal = |why: NotSent| refusal(&why, slot);
-        let place = self.device.place_of(point).map_err(refusal)?;
+        let place = place.map_err(refusal)?;
         let value = to_device(&request.value).ok_or_else(|| refusal(NotSent::ValueNotHeld))?;
         let value = self.device.as_sent(point, &value).map_err(refusal)?;
         let may_write = self.device.may_write(place.device);
@@ -242,7 +265,7 @@ impl CommandPath {
             let why = match error {
                 ChangeError::NotStored(error) => {
                     let text = format!("the claim could not be stored: {error}");
-                    refused(Refusal::StorageFailed, text)
+                    storage_failed(&error, text)
                 }
                 ChangeError::NotKnown(error) => {
                     let text = format!(
@@ -308,26 +331,31 @@ impl CommandPath {
     ) -> Answer {
         // Nothing was tried to be stored then either.
         if !self.ledger.has_room() {
-            return unrecorded(why);
+            return Answer::unrecorded(claim.point, claim.level, why);
         }
-        // It counts from now, so it is for this answer alone.
-        let wait = why.try_again_in.take();
+        // The wait counts from now, and the table may be put right later. So both are for this answer alone.
+        let (wait, altered_table) = (why.try_again_in.take(), why.altered_table.take());
         refuse(&mut claim, why);
         let rows = earlier.into_iter().chain([claim.clone()]).collect();
         self.record(rows).await;
         let mut claim = self.shown(claim);
         if let Outcome::Refused(why) = &mut claim.outcome {
             why.try_again_in = wait;
+            why.altered_table = altered_table;
         }
         claim.into()
     }
 }
 
-const fn unrecorded(why: Refused) -> Answer {
-    Answer {
-        outcome: Outcome::Refused(why),
-        sent: Sent::No,
-        claim: None,
+/// Refuses a write for which the store did not do its part.
+fn storage_failed(error: &StoreError, text: String) -> Refused {
+    let altered_table = match error {
+        StoreError::OtherShape(table) => Some(*table),
+        _ => None,
+    };
+    Refused {
+        altered_table,
+        ..refused(Refusal::StorageFailed, text)
     }
 }
 

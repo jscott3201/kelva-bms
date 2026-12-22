@@ -11,7 +11,7 @@ use kelva_points::table::Quality;
 
 use super::*;
 use crate::binding::InputBinding;
-use crate::made_up_rule::{TEMPERATURE, Table, binding, rule};
+use crate::tests::made_up_rule::{TEMPERATURE, Table, binding, rule};
 
 /// The input `x` of the made-up rule.
 fn input(table: &Table, binding: InputBinding) -> BoundInput {

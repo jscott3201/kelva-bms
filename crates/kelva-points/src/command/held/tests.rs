@@ -12,7 +12,7 @@ use kelva_base::id::{ClaimId, PointId};
 use kelva_drivers::contract::{CallError, ProtocolError, ReadProblem, WriteBlocked};
 
 use super::*;
-use crate::command::claim::{BootId, Hold, Made, Refusal};
+use crate::command::claim::{Hold, Made, Refusal};
 use crate::command::level::Level;
 use crate::command::request::{AskedEnd, PersonName};
 
@@ -476,6 +476,7 @@ fn when_a_later_write_does_not_land_the_earlier_claim_is_in_force_again() {
         rule: Refusal::AnotherDevice,
         text: String::new(),
         try_again_in: None,
+        altered_table: None,
     };
     let (held, changed) = later().not_written(&blocked, why.clone(), now);
     assert_eq!(held.unwrap().claim, in_force(1, 18.0).claim);

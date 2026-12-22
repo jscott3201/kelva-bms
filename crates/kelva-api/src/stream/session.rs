@@ -88,6 +88,10 @@ pub(crate) async fn open(
         trouble: log.trouble.map(|trouble| trouble.cause),
         reset_to: None,
         told: None,
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "when the next heartbeat of the connection is due, on Tokio's clock"
+        )]
         next_heartbeat: Instant::now() + app.limits.heartbeat,
     };
     let trail = Trail::new(Arc::clone(app), items);
@@ -168,6 +172,10 @@ impl Session {
             };
             // It counts from the last reading, whatever this stream was busy with since then.
             let silent_at = self.ticks.borrow().read + self.app.limits.silent_after;
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the end of the wait for the next reading, on Tokio's clock"
+            )]
             if Instant::now() >= silent_at {
                 return ClosingCode::PointsStopped;
             }
@@ -311,6 +319,10 @@ impl Session {
                 changes.write(None, words);
             }
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "whether a heartbeat of the connection is due, on Tokio's clock"
+        )]
         let now = Instant::now();
         if now >= self.next_heartbeat {
             self.next_heartbeat = now + self.app.limits.heartbeat;
@@ -354,7 +366,7 @@ impl Session {
 #[derive(PartialEq)]
 struct Standing<'a> {
     quality: Quality,
-    /// The boot counter and number of its last sample.
+    /// The start of the node that took its last sample in, and the number of that sample.
     sample: Option<(u64, u64)>,
     /// A down mark can be replaced by another one, with its own reason.
     down: Option<(&'a FieldText, Moment)>,
@@ -366,7 +378,7 @@ impl<'a> Standing<'a> {
             quality: reading.quality(),
             sample: reading
                 .arrival()
-                .map(|arrival| (arrival.stamp.boot, arrival.stamp.sequence)),
+                .map(|arrival| (arrival.stamp.start, arrival.stamp.sequence)),
             down: match reading.state() {
                 PointState::Down { reason, at, .. } => Some((reason, at)),
                 _ => None,

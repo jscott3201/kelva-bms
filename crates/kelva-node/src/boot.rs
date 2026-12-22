@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::Path;
 use std::process;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
-use kelva_points::command::{BootId, NotABootId};
+use kelva_base::clock::{BootId, Clock, NotABootId};
 
 /// Where Linux says it. It is another one after each start of the machine.
 pub const OF_LINUX: &str = "/proc/sys/kernel/random/boot_id";
@@ -19,12 +19,13 @@ pub struct Boot {
     pub is_of_machine: bool,
 }
 
-/// The run that the file at `path` names, or a new one when there is no such name.
+/// The run that the file at `path` names, or a new one when there is no such name. That one is named for the time
+/// that `clock` tells.
 ///
 /// # Errors
 ///
 /// [`NotABootId`] never happens: the name that is made here is one.
-pub fn boot(path: &Path) -> Result<Boot, NotABootId> {
+pub fn boot(path: &Path, clock: &Clock) -> Result<Boot, NotABootId> {
     let named = fs::read_to_string(path).ok();
     if let Some(Ok(id)) = named.map(|it| BootId::new(it.trim())) {
         return Ok(Boot {
@@ -32,7 +33,7 @@ pub fn boot(path: &Path) -> Result<Boot, NotABootId> {
             is_of_machine: true,
         });
     }
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let since = clock.now().civil().duration_since(UNIX_EPOCH);
     let since = since.unwrap_or_default().as_nanos();
     let id = BootId::new(&format!("start-{since}-{}", process::id()))?;
     Ok(Boot {
@@ -44,6 +45,10 @@ pub fn boot(path: &Path) -> Result<Boot, NotABootId> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 mod tests {
+    use std::time::Duration;
+
+    use kelva_base::clock::SimulatedClock;
+
     use super::*;
 
     #[test]
@@ -52,7 +57,7 @@ mod tests {
         let path = std::env::temp_dir().join(name);
         let run = |text: &str| {
             fs::write(&path, text).unwrap();
-            boot(&path).unwrap()
+            boot(&path, &Clock::system()).unwrap()
         };
         let first = run("run-of-the-machine-1\n");
         assert_eq!(first.id.as_str(), "run-of-the-machine-1");
@@ -67,17 +72,26 @@ mod tests {
     /// Two starts that had one name would take the time of one for that of the other.
     #[test]
     fn each_start_is_a_run_of_its_own_where_the_machine_names_none() {
-        let nowhere = Path::new("/nowhere/boot_id");
-        let (first, second) = (boot(nowhere).unwrap(), boot(nowhere).unwrap());
+        let start = || boot(Path::new("/nowhere/boot_id"), &Clock::system());
+        let (first, second) = (start().unwrap(), start().unwrap());
         assert!(!first.is_of_machine);
         assert_ne!(first.id, second.id);
     }
 
     #[test]
+    fn where_the_machine_names_no_run_the_name_has_the_time_that_the_clock_tells() {
+        let clock =
+            SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_nanos(1_234_567)).clock();
+        let run = boot(Path::new("/nowhere/boot_id"), &clock).unwrap();
+        assert_eq!(run.id.as_str(), format!("start-1234567-{}", process::id()));
+    }
+
+    #[test]
     #[cfg(target_os = "linux")]
     fn linux_names_one_run_for_every_process() {
-        let first = boot(Path::new(OF_LINUX)).unwrap();
+        let run = || boot(Path::new(OF_LINUX), &Clock::system()).unwrap();
+        let first = run();
         assert!(first.is_of_machine);
-        assert_eq!(boot(Path::new(OF_LINUX)).unwrap(), first);
+        assert_eq!(run(), first);
     }
 }

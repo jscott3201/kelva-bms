@@ -458,7 +458,7 @@
             "type": "object"
           },
           {
-            "description": "Nobody knows what the slot holds. It is read as soon as the device answers. Until then the claim counts as in\nforce.",
+            "description": "Nobody knows what the slot holds. It is read as soon as the device answers, if that is on loopback. Until then\nthe claim counts as in force.",
             "properties": {
               "is": {
                 "const": "unconfirmed",
@@ -478,7 +478,7 @@
                 "type": "string"
               },
               "is_abandoned": {
-                "description": "Whether the node has tried for a day. It goes on, and a person should look at the device.",
+                "description": "Whether this has lasted for a day. A person should look at the device. The node goes on if that is on\nloopback.",
                 "type": "boolean"
               }
             },
@@ -585,6 +585,7 @@
           "key_of_another_request",
           "level_table_not_confirmed",
           "point_not_allowed",
+          "not_on_loopback",
           "level_not_offered",
           "wrong_kind",
           "not_finite",
@@ -833,11 +834,19 @@
               "is": {
                 "const": "unavailable",
                 "type": "string"
+              },
+              "table": {
+                "description": "The table of the store that is not as this version of the node makes it. Null when that is not why.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "is",
-              "cause"
+              "cause",
+              "table"
             ],
             "type": "object"
           }
@@ -2007,10 +2016,18 @@
           },
           "cause": {
             "$ref": "#/components/schemas/StoreTrouble"
+          },
+          "table": {
+            "description": "The table of the store that is not as this version of the node makes it. Null when that is not why.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "cause",
+          "table",
           "at"
         ],
         "type": "object"
@@ -2021,6 +2038,7 @@
           "key_of_another_request",
           "level_table_not_confirmed",
           "point_not_allowed",
+          "not_on_loopback",
           "level_not_offered",
           "wrong_kind",
           "not_finite",
@@ -2264,12 +2282,6 @@
               "null"
             ]
           },
-          "boot": {
-            "description": "The count of the starts of the node. With `sequence` it puts all samples in their order.",
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          },
           "flags": {
             "anyOf": [
               {
@@ -2292,6 +2304,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "start": {
+            "description": "Which start of the node took it in. Every start has a higher number than all before it, so with `sequence`\nthis puts all samples in their order. Only a node store that was restored from a copy, or that lost its\nnumbers, can give one again.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "via": {
             "$ref": "#/components/schemas/Via"
           }
@@ -2300,7 +2318,7 @@
           "via",
           "received_at",
           "age_ms",
-          "boot",
+          "start",
           "sequence",
           "flags"
         ],
@@ -2743,7 +2761,7 @@
   "paths": {
     "/api/v0/claims/{id}": {
       "get": {
-        "description": "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
+        "description": "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. A claim whose device is not on loopback is not looked at until the node starts with the device on loopback again. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
         "operationId": "claims.read",
         "parameters": [
           {
@@ -2920,7 +2938,7 @@
     },
     "/api/v0/claims/{id}/release": {
       "post": {
-        "description": "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
+        "description": "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is, if the device is on loopback.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
         "operationId": "claims.release",
         "parameters": [
           {
@@ -3233,9 +3251,9 @@
                         }
                       ],
                       "program": {
-                        "content_id": "oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f",
-                        "engine_version": "0.12.0",
-                        "key": "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+                        "content_id": "oce:canon1:8563085ed30887a4e80b617442160b79ec9babc8f772db4801043c00b0bf0156",
+                        "engine_version": "0.13.0",
+                        "key": "482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2"
                       },
                       "read_at": "2027-01-15T08:00:40.000000Z",
                       "rule": "AHU-0039",
@@ -3422,10 +3440,10 @@
                       "kind": "boolean",
                       "last_sample": {
                         "age_ms": 5000,
-                        "boot": 1,
                         "flags": null,
                         "received_at": "2027-01-15T08:00:40.000000Z",
                         "sequence": 15,
+                        "start": 1,
                         "via": "poll"
                       },
                       "name": {
@@ -3448,10 +3466,10 @@
                       "kind": "boolean",
                       "last_sample": {
                         "age_ms": 5000,
-                        "boot": 1,
                         "flags": null,
                         "received_at": "2027-01-15T08:00:40.000000Z",
                         "sequence": 16,
+                        "start": 1,
                         "via": "poll"
                       },
                       "name": {
@@ -3605,10 +3623,10 @@
                   "kind": "number",
                   "last_sample": {
                     "age_ms": 0,
-                    "boot": 1,
                     "flags": null,
                     "received_at": "2027-01-15T08:00:45.000000Z",
                     "sequence": 18,
+                    "start": 1,
                     "via": "poll"
                   },
                   "name": {
@@ -3879,7 +3897,7 @@
                 }
               }
             },
-            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign_origin`: The request comes from a foreign web page."
+            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `not_on_loopback`: This version writes to devices on the loopback interface only.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign_origin`: The request comes from a foreign web page."
           },
           "408": {
             "content": {
@@ -4149,7 +4167,7 @@
           "200": {
             "content": {
               "text/event-stream": {
-                "example": "event: snapshot\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_0000000000040g2081040g2081\",\"name\":{\"untrusted\":\"Supply fan command\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":15,\"flags\":null}},{\"id\":\"pt_0000000000081040g2081040g2\",\"name\":{\"untrusted\":\"Supply fan status\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":16,\"flags\":null}},{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.5,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":17,\"flags\":null}}],\"rules\":[{\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"session\":1,\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"recording\":{\"events_waiting\":0,\"events_lost\":0,\"frames_dropped\":0,\"frames_refused\":0,\"file_is_gone\":false,\"last_error\":null}}],\"last_events\":[{\"id\":\"3.1.1800000020000000\",\"sequence\":3,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"clear\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:20.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:20.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":3,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}],\"event_log\":{\"is\":\"all_stored\"},\"newest\":3}\n\nid: 4.1.1800000040000000\nevent: fault_event\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"event\":{\"id\":\"4.1.1800000040000000\",\"sequence\":4,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:40.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":7,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}}\n\nevent: changes\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.25,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":18,\"flags\":null}}],\"rules\":[]}\n\nevent: closing\ndata: {\"code\":\"stopping\"}\n\n",
+                "example": "event: snapshot\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_0000000000040g2081040g2081\",\"name\":{\"untrusted\":\"Supply fan command\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"start\":1,\"sequence\":15,\"flags\":null}},{\"id\":\"pt_0000000000081040g2081040g2\",\"name\":{\"untrusted\":\"Supply fan status\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"start\":1,\"sequence\":16,\"flags\":null}},{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.5,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"start\":1,\"sequence\":17,\"flags\":null}}],\"rules\":[{\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"session\":1,\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"recording\":{\"events_waiting\":0,\"events_lost\":0,\"frames_dropped\":0,\"frames_refused\":0,\"file_is_gone\":false,\"last_error\":null}}],\"last_events\":[{\"id\":\"3.1.1800000020000000\",\"sequence\":3,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"clear\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:20.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:20.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":3,\"continuous\":true},\"program\":{\"key\":\"482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2\",\"content_id\":\"oce:canon1:8563085ed30887a4e80b617442160b79ec9babc8f772db4801043c00b0bf0156\",\"engine_version\":\"0.13.0\"},\"frames_refused\":0}],\"event_log\":{\"is\":\"all_stored\"},\"newest\":3}\n\nid: 4.1.1800000040000000\nevent: fault_event\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"event\":{\"id\":\"4.1.1800000040000000\",\"sequence\":4,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:40.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":7,\"continuous\":true},\"program\":{\"key\":\"482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2\",\"content_id\":\"oce:canon1:8563085ed30887a4e80b617442160b79ec9babc8f772db4801043c00b0bf0156\",\"engine_version\":\"0.13.0\"},\"frames_refused\":0}}\n\nevent: changes\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.25,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"start\":1,\"sequence\":18,\"flags\":null}}],\"rules\":[]}\n\nevent: closing\ndata: {\"code\":\"stopping\"}\n\n",
                 "schema": {
                   "type": "string"
                 },

@@ -125,6 +125,11 @@ impl Trail {
                     Ok(page.map(|page| (page, is_known)))
                 };
                 let answer = self.ask(question).await;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the order of the store's answers and the readings, within this \
+                              process alone"
+                )]
                 let answered = Instant::now();
                 match answer {
                     Ok(Some((page, is_known))) => {
@@ -209,7 +214,13 @@ impl Trail {
     ) -> Result<T, NoAnswer> {
         let answer = self.app.events.ask(question).await;
         if !matches!(answer, Err(NoAnswer::Trouble(_))) {
-            self.answered = Some(Instant::now());
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the order of the store's answers and the readings, within this process \
+                          alone"
+            )]
+            let now = Instant::now();
+            self.answered = Some(now);
         }
         answer
     }
@@ -258,13 +269,17 @@ mod tests {
 
     use super::super::news::Trouble;
     use super::*;
+    use crate::answer::recording::StoreCause;
     use crate::tests::support::{Api, Site};
 
     /// What the desk says: nothing is wrong, or this since then.
-    fn desk(trouble: Option<(StoreTrouble, Instant)>) -> Log {
+    fn desk(trouble: Option<(StoreCause, Instant)>) -> Log {
         Log {
             newest: None,
-            trouble: trouble.map(|(cause, from)| Trouble { cause, from }),
+            trouble: trouble.map(|(cause, from)| Trouble {
+                cause: cause.into(),
+                from,
+            }),
         }
     }
 
@@ -285,9 +300,9 @@ mod tests {
         assert!(nothing.is_err(), "{nothing:?}");
     }
 
-    async fn tells_of(said: &mut Receiver<Item>, cause: StoreTrouble) {
+    async fn tells_of(said: &mut Receiver<Item>, cause: StoreCause) {
         let told = timeout(Duration::from_secs(60), said.recv()).await;
-        let is_told = matches!(told, Ok(Some(Item::Trouble(it))) if it == cause);
+        let is_told = matches!(told, Ok(Some(Item::Trouble(it))) if it == cause.into());
         assert!(is_told, "{told:?}");
     }
 
@@ -297,7 +312,7 @@ mod tests {
         site.until_clear();
         let api = Api::new(&site);
         // The store is back, and the desk has not heard of it yet.
-        let older = desk(Some((StoreTrouble::TookTooLong, Instant::now())));
+        let older = desk(Some((StoreCause::TookTooLong, Instant::now())));
         let (desk_says, mut said) = follow(&api, Start::After(None), older.clone());
         let reset = said.recv().await;
         assert!(matches!(reset, Some(Item::Reset { .. })), "{reset:?}");
@@ -305,9 +320,9 @@ mod tests {
         desk_says.send_replace(older);
         says_nothing(&mut said).await;
 
-        let later = desk(Some((StoreTrouble::TookTooLong, Instant::now())));
+        let later = desk(Some((StoreCause::TookTooLong, Instant::now())));
         desk_says.send_replace(later);
-        tells_of(&mut said, StoreTrouble::TookTooLong).await;
+        tells_of(&mut said, StoreCause::TookTooLong).await;
         desk_says.send_replace(desk(None));
         let readable = said.recv().await;
         assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
@@ -318,7 +333,7 @@ mod tests {
         let mut site = Site::new();
         site.until_clear();
         let api = Api::new(&site);
-        let older = desk(Some((StoreTrouble::Failed, Instant::now())));
+        let older = desk(Some((StoreCause::Failed, Instant::now())));
         let (desk_says, mut said) = follow(&api, Start::After(EventId::parse("0")), desk(None));
         let readable = said.recv().await;
         assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
@@ -331,10 +346,10 @@ mod tests {
 
         let _hanging = api.app.events.hang().await;
         sleep(Duration::from_secs(1)).await;
-        let later = desk(Some((StoreTrouble::Failed, Instant::now())));
+        let later = desk(Some((StoreCause::Failed, Instant::now())));
         desk_says.send_replace(desk(None));
-        tells_of(&mut said, StoreTrouble::TookTooLong).await;
+        tells_of(&mut said, StoreCause::TookTooLong).await;
         desk_says.send_replace(later);
-        tells_of(&mut said, StoreTrouble::Failed).await;
+        tells_of(&mut said, StoreCause::Failed).await;
     }
 }

@@ -7,8 +7,8 @@
 use kelva_points::sample::Value;
 use oce_api::{Engine, FrameSlots};
 
-use super::*;
-use crate::made_up_rule::{self, Block, Table};
+use crate::instance::*;
+use crate::tests::made_up_rule::{self, Block, Table};
 
 const PERIOD: Duration = Duration::from_secs(5);
 
@@ -105,8 +105,8 @@ fn fresh_run_after_a_refusal(instance: &mut Instance, table: &Table, run: u64) {
     table.clock.advance(PERIOD);
     let next = frame(instance, table, HIGH);
     assert_eq!((next.number, next.run.number), (0, run));
-    // Nothing accepted the refused frame, so the instant after it reads missed.
-    assert_eq!(next.run.cause, RunStart::NotContinuous(Reason::Missed));
+    // Nothing accepted the refused frame, so its instant has none.
+    assert_eq!(next.run.cause, RunStart::FrameMissed);
     assert!(next.continuous);
     let names: Vec<&str> = next.outputs.iter().map(|output| &*output.name).collect();
     assert_eq!(names, ["yFault", "yRatio", "yTime"]);
@@ -130,7 +130,7 @@ fn the_stand_in_with_the_rules_own_outputs_answers_as_the_rule_does() {
     let table = Table::new();
     let mut own = start(&table);
     let mut stood_in = start(&table);
-    stood_in.answer_with(stand_in(OWN));
+    stood_in.answer_with(stand_in(OWN), HIGH);
     for _ in 0..6 {
         let (own, stood_in) = (
             frame(&mut own, &table, HIGH),
@@ -154,7 +154,7 @@ fn an_answer_of_the_wrong_shape_is_refused_with_the_output_named_and_never_accep
         assert_eq!(frame(&mut instance, &table, HIGH).answer, Answer::Fault);
         table.clock.advance(PERIOD);
 
-        instance.answer_with(stand_in(outputs));
+        instance.answer_with(stand_in(outputs), HIGH);
         let refused = frame(&mut instance, &table, HIGH);
         assert_eq!(refused.answer, refusal(text));
         assert_eq!(refused.outputs, [], "{text}");
@@ -174,7 +174,7 @@ fn a_refused_answer_before_a_restart_and_in_the_first_frame_after_it_leaves_no_t
     frame(&mut before, &table, HIGH);
     table.clock.advance(PERIOD);
     let (outputs, text) = MISFITS[0];
-    before.answer_with(stand_in(outputs));
+    before.answer_with(stand_in(outputs), HIGH);
     assert_eq!(frame(&mut before, &table, HIGH).answer, refusal(text));
     drop(before);
 
@@ -182,7 +182,7 @@ fn a_refused_answer_before_a_restart_and_in_the_first_frame_after_it_leaves_no_t
     table.clock.advance(PERIOD);
     let mut after = start(&table);
     let (outputs, text) = MISFITS[4];
-    after.answer_with(stand_in(outputs));
+    after.answer_with(stand_in(outputs), HIGH);
     let first = frame(&mut after, &table, HIGH);
     assert_eq!(first.answer, refusal(text));
     assert_eq!((first.number, first.run.number), (0, 1));

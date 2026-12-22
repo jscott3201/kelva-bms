@@ -98,8 +98,14 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
    `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch.
    Prune the lessons that said "until" this issue.
 
-A change of the root `Cargo.toml` starts both Rust jobs cold, for its own branch and for every other until
-`development`'s run after the merge has saved the new cache. Wait for that run before the next one.
+A change of the build profiles in the root `Cargo.toml`, or of the toolchain, starts both Rust jobs cold, for
+its own branch and for every other until `development`'s run after the merge has saved the new cache. Wait for
+that run before the next one.
+
+No pull request starts the coverage job, so `CI OK` says nothing about it. Before the merge of a test that
+limits how large a file of the node may get (a full disk, `ulimit -f`), start it on the branch with
+`gh workflow run gate.yml --ref <branch>` and see that `coverage` is green: a profile that the limit cuts off
+fails the whole report.
 
 ## The lead's own change
 
@@ -116,8 +122,9 @@ a specialist's branch: the gate, a reviewer who did not write it, the pull reque
 3. After each merge the design lead brings the next branch up to date when it conflicts. Without a
    conflict the lead does it with `gh pr update-branch`.
 4. Before each merge, read how a conflict was resolved (`git show --remerge-diff <merge commit>`): both
-   sides survived. Then count again what several branches change at once: the records, prefixes and
-   exceptions of the id register, and the numbers of the threat model's cases.
+   sides survived. Two branches can take the same new prefix or number. On a branch that is up to date the
+   index check finds a number that two cases of the threat model have. The prefixes, proposed ones too, and
+   the acceptance cases of `settings-and-rights.md` are yours to read.
 
 ## The Linear tool
 

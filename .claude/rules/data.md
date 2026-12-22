@@ -37,8 +37,9 @@ corrected.
   `BEGIN IMMEDIATE`; a write transaction should hold the lock for at most 50 ms at the design load
   (the design lead's budget, measured in AIO-110 and AIO-1035), and bulk work commits in chunks.
 - From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. A publish writes new
-  parts first, in chunks, then one short transaction writes the revision and the new head. Read a
-  section as records by id, never as one document (`configuration-identity.md`, "Site revisions").
+  parts first, in chunks with a pause between them, then one short transaction writes the revision and
+  the new head. A section can be read whole, by part, and one record by id, always part by part
+  (`configuration-identity.md`, "Site revisions").
 - The `id` column is `id TEXT NOT NULL` with a named unique index, never `PRIMARY KEY` or `UNIQUE`
   inline on it (the shape check cannot see an automatic index). A ledger may key on
   `sequence INTEGER PRIMARY KEY` and keep its id in a column named for the kind.
@@ -48,7 +49,7 @@ corrected.
 - The start counter (AIO-457) orders records and restarts, and is never the boot id.
 - A point's value is tagged text with `unit` and `scale`. An enumeration is one snake_case word
   with a `CHECK`. A digest is a 32-byte `BLOB`. JSON holds only a whole document with its own
-  schema.
+  schema, or a part of a revision's section.
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
 - A change, its journal entry and any outbox row it causes are one transaction. A change is

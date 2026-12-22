@@ -83,6 +83,7 @@ impl Board {
             state: Mutex::new(State {
                 network: NetworkState::Starting,
                 since: now,
+                changes: 0,
                 restarts: 0,
                 reopened: 0,
                 last_failure: None,
@@ -338,6 +339,7 @@ impl Board {
             network: self.settings.network,
             state: state.network,
             since: state.since,
+            changes: state.changes,
             restarts: state.restarts,
             reopened: state.reopened,
             last_failure: state.last_failure.clone(),
@@ -349,6 +351,7 @@ impl Board {
                 identity: Some(DeviceIdentity::Bacnet(instance)),
                 state: device.state,
                 since: device.since,
+                changes: device.changes,
                 last_answer: device.last_answer,
                 missed: device.missed,
                 last_error: device.last_error.clone(),

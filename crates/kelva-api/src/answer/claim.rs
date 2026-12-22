@@ -2,9 +2,9 @@
 
 use std::borrow::Cow;
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{BootId, MonotonicTime};
 use kelva_points::command::{
-    BootId, Claim, ClaimState, EndCause, Level, Outcome, Refusal, Sent, Slot, Writer,
+    Claim, ClaimState, EndCause, Level, Outcome, Refusal, Sent, Slot, Writer,
 };
 use kelva_points::point::PointUnit;
 use kelva_points::sample::Value;
@@ -161,13 +161,14 @@ pub(crate) enum StateAnswer {
         /// The priority of the strongest slot in use. It is in control.
         by_priority: u8,
     },
-    /// Nobody knows what the slot holds. It is read as soon as the device answers. Until then the claim counts as in
-    /// force.
+    /// Nobody knows what the slot holds. It is read as soon as the device answers, if that is on loopback. Until then
+    /// the claim counts as in force.
     Unconfirmed,
     /// Its end is decided, and the node brings it about. Its slot was not seen without its value yet, or something
     /// that was sent for it may still land.
     Ending {
-        /// Whether the node has tried for a day. It goes on, and a person should look at the device.
+        /// Whether this has lasted for a day. A person should look at the device. The node goes on if that is on
+        /// loopback.
         is_abandoned: bool,
     },
     /// It is over.

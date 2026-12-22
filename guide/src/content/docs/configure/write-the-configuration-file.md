@@ -119,7 +119,7 @@ stale_after_seconds = 60
 # The fan is commanded on and does not run, or runs without a command.
 [rule]
 library_id = "AHU-0039"
-program_key = "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+program_key = "482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2"
 equipment = "eq_01ma8k2src4dh1x3kv20nc5hm0"
 
 [[rule.inputs]]
@@ -185,6 +185,14 @@ The interface, the broadcast and the device need three different addresses. For 
 same machine, all three can be loopback addresses, such as `127.0.0.1`. The device then needs another port
 than the node, or another address. Loopback addresses and others do not go together.
 
+The node reads a device on a real network, and writes nothing to it. It writes only to a device whose address is on
+loopback, and no setting changes that. A command to any other device is refused with `not_on_loopback`.
+
+[Stop the node](/configure/run-and-stop-the-node/) before you give a device another address, and see that nothing is
+left on it. The node cannot release a value on a device that is no longer on loopback. It names each one in the log
+when it starts, and releases it once the file has the loopback address again. If the device stays elsewhere, release the
+value on the device yourself. The log goes on naming it.
+
 ### `[[points]]`
 
 One table for each point. No two points may have the same id, or the same object.
@@ -223,6 +231,9 @@ missed read would make a point stale.
 | `program_key` | The exact program of that rule. If yours is another one, the check prints the right key. | 64 characters |
 | `equipment` | The id of the equipment that the rule watches. | Prefix `eq` |
 
+A file written for Kelva v0.1 has the key of an older program, and the check refuses it. Copy the key that
+the check prints into `program_key`, and check the file again.
+
 ### `[[rule.inputs]]`
 
 One table for each input of the rule. Each input has one point of its own.
@@ -256,5 +267,14 @@ equipment. A device uses 6 itself, and a write that names no priority lands at 1
 | --- | --- | --- |
 | `points` | The ids of the points that may be commanded. | Each point once, and none on an input object or with the kind `text`. It may be empty |
 | `path` | The file in which the node keeps its data. | An absolute path |
-| `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 1 to 65535 |
+| `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 0 to 65535. 0 takes [any free port](#any-free-port) |
 | `commands_per_minute` | How many commands the API takes in a minute, from all callers together. A release never counts. | 1 to 600. Default: 30 |
+
+#### Any free port
+
+With port 0, as in `127.0.0.1:0`, the operating system gives the API a free port at each start. That is useful when
+another program starts the node, such as a test, or when several nodes run on one machine. No two of them get the same
+port. The program reads the address from the line [`the API listens`](/configure/run-and-stop-the-node/#read-the-log)
+in the log.
+
+Write a port of your choice for a node that people use. With port 0 its address changes at each start.

@@ -1,14 +1,12 @@
 //! A claim: one write from its request to its end, with what was seen on the device.
 
-use std::error::Error;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{BootId, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 
 use super::level::Level;
-use super::request::{AskedEnd, RequestKey, Writer, is_visible_ascii};
+use super::request::{AskedEnd, RequestKey, Writer};
 use crate::point::PointUnit;
 use crate::sample::Value;
 use crate::text::FieldText;
@@ -127,48 +125,6 @@ pub struct Hold {
     /// started anew, and only if the clock is trusted then.
     pub ends_at: Option<SystemTime>,
 }
-
-/// The name of one run of the boot clock: 1 to 64 visible ASCII characters, such as the operating
-/// system's boot id.
-///
-/// Whoever starts the node gives it. Two runs of the node may have the same one only if their clocks count
-/// from the same start. On Linux that is so until the machine starts again. On any other system every
-/// start of the node needs a new one.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct BootId(Box<str>);
-
-impl BootId {
-    /// Takes `raw` as the name of this run.
-    ///
-    /// # Errors
-    ///
-    /// [`NotABootId`] when it is empty, too long, or holds anything but visible ASCII characters.
-    pub fn new(raw: &str) -> Result<Self, NotABootId> {
-        if is_visible_ascii(raw, 64) {
-            Ok(Self(raw.into()))
-        } else {
-            Err(NotABootId)
-        }
-    }
-
-    /// The name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// A text that names no run of a boot clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotABootId;
-
-impl fmt::Display for NotABootId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a boot id has 1 to 64 visible ASCII characters")
-    }
-}
-
-impl Error for NotABootId {}
 
 /// How a claim stands now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,6 +379,12 @@ pub struct Refused {
     ///
     /// It counts from the answer to the request and is not stored. So a claim that is looked up has none.
     pub try_again_in: Option<Duration>,
+    /// The table of the store that is not as this node makes it, by the node's own [name](kelva_base::store::Shape)
+    /// for it, when that is why a write is refused by [`StorageFailed`](Refusal::StorageFailed): somebody altered
+    /// it while the node ran.
+    ///
+    /// It belongs to the answer to the request and is not stored. So a claim that is looked up has none.
+    pub altered_table: Option<&'static str>,
 }
 
 /// The rule that refused a write. **Nothing was sent that writes.**
@@ -438,6 +400,8 @@ pub enum Refusal {
     LevelTableNotConfirmed,
     /// The point is not on the list of those that may be written.
     PointNotAllowed,
+    /// The device of the point is not on the loopback interface. This version writes to no other device.
+    NotOnLoopback,
     /// The level cannot be written.
     LevelNotOffered,
     /// The value is of another kind than the point's.
@@ -461,9 +425,9 @@ pub enum Refusal {
     /// The ledger has an [`UnreadableClaim`] on the point, or one that does not say on which point it is. What
     /// the node left there is not known, and nobody ends it.
     ///
-    /// Or the key of the request belongs to a row that cannot be read, so that nobody knows whether the request was
-    /// carried out already. To ask again with the same key never helps. A new key is safe: while a claim in such a
-    /// row is open, nothing is written to its point.
+    /// Or the key of the request belongs to a row that cannot be read, in a table that nobody has altered, so that
+    /// nobody knows whether the request was carried out already. To ask again with the same key never helps. A new
+    /// key is safe: while a claim in such a row is open, nothing is written to its point.
     EarlierClaimUnreadable,
     /// The point is not one that is commanded through slots, or the driver does not collect it now.
     NotCommandable,
@@ -501,10 +465,11 @@ pub enum Refusal {
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
+        Self::NotOnLoopback,
         Self::LevelNotOffered,
         Self::WrongKind,
         Self::NotFinite,
@@ -537,6 +502,7 @@ impl Refusal {
             Self::KeyOfAnotherRequest => "key_of_another_request",
             Self::LevelTableNotConfirmed => "level_table_not_confirmed",
             Self::PointNotAllowed => "point_not_allowed",
+            Self::NotOnLoopback => "not_on_loopback",
             Self::LevelNotOffered => "level_not_offered",
             Self::WrongKind => "wrong_kind",
             Self::NotFinite => "not_finite",
@@ -765,14 +731,6 @@ mod tests {
         assert_eq!(Refusal::from_code("other"), None);
         assert_eq!(EndCause::from_code("other"), None);
         assert_eq!(Sent::from_code("other"), None);
-    }
-
-    #[test]
-    fn a_boot_id_is_short_and_can_be_seen() {
-        for raw in ["", "a b", "\u{e9}", &"b".repeat(65)] {
-            assert_eq!(BootId::new(raw), Err(NotABootId), "{raw:?}");
-        }
-        assert!(BootId::new(&"b".repeat(64)).is_ok());
     }
 
     // How long an end has been under way.

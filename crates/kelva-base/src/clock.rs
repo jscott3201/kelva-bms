@@ -38,7 +38,15 @@
 //! A service takes a [`Clock`] when it is built and reads time from nothing else. `kelva-node`
 //! makes the production clock; a test makes a `SimulatedClock` and steps it. `SystemTime::now`,
 //! `Instant::now` and the `elapsed` of either read the operating system's clock around this port,
-//! and break every run on simulated time.
+//! and break every run on simulated time. The gate refuses them in the crates of the node, and what
+//! else it knows to read a clock (`disallowed-methods` in `clippy.toml`). It does not see what a
+//! dependency reads for itself, nor code for another target than the one it runs on, which in CI is
+//! x86-64 Linux. `docs/testing.md`, "Clock reads", says what else is left to a reviewer.
+//!
+//! A place that has to stay says why, with `#[expect(clippy::disallowed_methods, reason = "...")]`
+//! at the function or the statement. It is one that measures a wait, a limit of I/O or an order
+//! within this process, on the clock that its timers run by. What a person or a record sees, and
+//! what decides about a value, an age or a claim, comes from here.
 //!
 //! # Waiting
 //!
@@ -49,16 +57,20 @@
 //! # The simulated clock
 //!
 //! `SimulatedClock` is behind the cargo feature `simulated-clock`, and a build without the feature
-//! does not contain it. A crate of the node enables the feature in its `[dev-dependencies]` only.
+//! does not contain it. A crate of the node enables the feature in its `[dev-dependencies]` only, and
+//! the gate refuses it anywhere else, and once more in the build of each binary that a site runs. So
+//! nothing is ever packaged from a build of the tests, which has it.
 //!
 //! The design is the simulation bench note, `docs/design/simulation-bench.md` (AIO-212).
 
+mod boot;
 #[cfg(any(test, feature = "simulated-clock"))]
 mod simulated;
 mod system;
 
 use std::time::{Duration, SystemTime};
 
+pub use boot::{BootId, NotABootId};
 #[cfg(any(test, feature = "simulated-clock"))]
 pub use simulated::SimulatedClock;
 
@@ -77,7 +89,8 @@ enum Source {
 }
 
 impl Clock {
-    /// The operating system's clock. Only `kelva-node` needs it: a service is given its clock.
+    /// The operating system's clock. A binary makes it once, where it starts, and hands it on: a service
+    /// is given its clock. The gate refuses this call too.
     ///
     /// On Linux the monotonic time keeps counting through a suspend that the operating system itself
     /// goes through, so the node sees the gap when it resumes. On other systems, where the node is
@@ -137,7 +150,7 @@ impl Moment {
 ///
 /// It means something only beside another instant of the same clock, in the same run of the node.
 /// It has no text, so that none is stored and read back after a restart by mistake. Whoever does store
-/// one uses [`since_origin`](Self::since_origin), and keeps beside it what names the run of the clock.
+/// one uses [`since_origin`](Self::since_origin), and keeps beside it the [`BootId`] of the run of the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MonotonicTime(Duration);
 
@@ -165,9 +178,8 @@ impl MonotonicTime {
     /// How long after the clock's origin this instant is, for a record that outlives the process.
     ///
     /// On Linux the origin is the start of the operating system, so the number means the same to every
-    /// process until the next one. Elsewhere it is the first reading in this process. **Store what names
-    /// that run of the clock beside it**, such as the operating system's boot id, and compare the names
-    /// before anything else.
+    /// process until the next one. Elsewhere it is the first reading in this process. **Store the
+    /// [`BootId`] of that run of the clock beside it**, and compare the names before anything else.
     #[must_use]
     pub const fn since_origin(self) -> Duration {
         self.0

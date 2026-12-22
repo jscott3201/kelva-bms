@@ -46,12 +46,17 @@ hide: timing, ordering or a shared resource is wrong.
 ## Keeping tests fast and independent
 
 - **Time.** Use Tokio's paused clock and advance it; never sleep for real. A timing test should
-  run in milliseconds. Code that reads the time takes the node's clock (`kelva_base::clock`): give
+  run in milliseconds. A case that turns on time, such as a stale value, a lease that ends, a delay
+  or a restart, is written as rows with `kelva_base::cases`, which steps the clock and names the row
+  that fails. A row does not reach code that waits on Tokio's timers or runs as a task of its own,
+  such as the command path: a test of that steps both clocks, as below. Code that reads the time
+  takes the node's clock (`kelva_base::clock`): give
   it a `SimulatedClock` and step that. The type needs `kelva-base`'s feature `simulated-clock`,
-  enabled in `[dev-dependencies]` only, so that neither binary can ship a steppable clock:
-  [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses it anywhere else
-  outside the bench. The two clocks do not follow each other, so a test of code that also waits on
-  Tokio steps both by the same amount.
+  enabled in `[dev-dependencies]` only, so that neither binary can ship a steppable clock ("Clock
+  reads" below). The two clocks do not follow each other, so a test of code that also waits on Tokio
+  steps both by the same amount. `LockstepClock` of `bench/crates/kelva-bench-clock` does that in one
+  step of whole milliseconds for the bench. It also keeps Tokio from moving its paused clock by itself
+  when every task waits, so there a wait ends only when somebody steps.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
@@ -67,9 +72,71 @@ hide: timing, ordering or a shared resource is wrong.
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
   that binary. A fixture that two binaries of one crate need lives in a folder of its own under
   `tests/`, which each binary includes with `#[path]`, as `kelva-node`'s `tests/node_user/`.
+- **A module that only tests use.** Helpers, made-up data and more tests stand in a folder named `tests`
+  inside `src/`, beside the code they test: `src/rule/tests/other_bundles.rs` is a module of `rule::tests`.
+  One that the tests of several modules use is a module of the crate's own `src/tests.rs`, as
+  `kelva-runtime`'s `src/tests/made_up_rule.rs`. A folder named `tests` and the name `tests.rs` are the two
+  places that this repository takes for tests, and the coverage leaves both out ("Coverage" below). Hygiene
+  refuses another one with [`scripts/check-test-modules.py`](../scripts/check-test-modules.py), whose header
+  says what it does not see.
 - **Running one crate.** While working, run the crate you touch (`cargo nextest run -p <crate>`),
   and a single test with a filter. The whole gate runs at the end of each
   stage, on the last commit you wrote.
+
+## Clock reads
+
+A node that a site runs reads time through the clock port (`kelva_base::clock`) and its production clock.
+The gate checks that in four places:
+
+- **No read around the port.** Clippy's `disallowed_methods` finds a call by what it calls, so a read
+  under another name, in a closure, in a macro or handed on as a function is found too. The list is in
+  [`clippy.toml`](../clippy.toml). The lint is off in the workspace, because a test may read any clock.
+  The gate's lint part runs Clippy with it on, twice, and never over tests: over the libraries and binaries
+  in `crates/` with every feature on, and over each binary alone in the release profile, as it is shipped.
+  The second finds a read in code that only a release build has.
+  - *Who makes the clock.* A binary makes the production clock once, where it starts, and hands it on.
+    `Clock::system` is on the list too: a service that makes one for itself reads a time that no test can
+    step.
+  - *A place that has to stay* carries `#[expect(clippy::disallowed_methods, reason = "...")]`, at the
+    function or the statement and never for a module. It measures a wait, a limit of I/O or an order
+    within the process. A time that a person or a record sees, or that decides about a value, an age or
+    a claim, comes from the port. When the read goes, the `#[expect]` fails until it goes too. These are
+    all the places: `grep -rn -A3 clippy::disallowed_methods crates`.
+  - *The other ways to turn the lint off that we know of* are refused. Clippy refuses an `#[allow]` and an
+    `#[expect]` without a reason.
+    [`scripts/check-clock-exceptions.py`](../scripts/check-clock-exceptions.py) refuses the lint in an inner
+    attribute or a `cfg_attr`, on a module, an impl, a trait, a `static` or a `const`, a group that holds it,
+    and code under `cfg(clippy)`. An attribute that only makes a lint stricter passes. An exception for one
+    platform is a `#[cfg]` on a statement with an `#[expect]` of its own. A `clippy.toml` in a crate's own
+    folder does not replace the list.
+  - *The list itself* is held by `bench/crates/kelva-bench-clock/tests/clock/direct_reads.rs`. It has a
+    read for each path and for each shape, each with an `#[expect]`, so one that the lint does not see
+    fails. Add one there with every new path. A path that is gone from its crate does not compile there.
+    That the gate refuses anything is held by the same crate's `examples/refused_reads.rs`, on which its
+    flags have to fail.
+  - *The lint does not see* what a dependency reads for itself, such as the time in a line of the log or
+    the `Date` header of an answer, a time that a file or a database gives, or an instant that a timer
+    hands back (`Interval::tick`, `Sleep::deadline`).
+  - *It looks at one target*, the one it runs on. CI lints on x86-64 Linux, so nothing there looks at code
+    that only another target has, such as a read under `cfg(target_arch = "aarch64")`, although a node
+    for ARM64 ships it.
+  - *A reviewer looks* for such code, for an attribute that a macro puts together from pieces, and for a
+    function that wraps a read: its exception is on one place, and its callers may be anywhere.
+- **No steppable clock in the manifests.**
+  [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses `kelva-base`'s
+  `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's.
+- **None in what is shipped.** [`scripts/check-shipped-build.py`](../scripts/check-shipped-build.py)
+  reads cargo's own account of the release build of each binary, and refuses one with that feature, with
+  Tokio's `test-util`, which steps the clock of every timer, or with a crate of the bench in it. A build of
+  the tests has them all: `cargo test --workspace` and `cargo build --all-targets` give a crate every
+  feature that the tests of any crate ask for. So nothing is ever packaged from one.
+- **The right clock of Linux.** The port reads the time since boot, which counts a suspend. The ordinary
+  monotonic clock does not, and tells the same time until then. One test of `kelva-base` starts itself
+  again in a time namespace, where the two are set apart, and compares. It needs `unshare` and either a
+  user namespace of its own or `sudo` without a password. Where the system allows neither, the test
+  passes and says that it did not run. With `CI` set it fails then. nextest shows its output at the
+  end of the run, whether it ran or not. On another system than Linux there is no such test, and the
+  gate's closing report says so.
 
 ## As root
 
@@ -89,8 +156,8 @@ same answer either way:
 - **One test starts the node as root**, `as_root::started_as_root_the_node_ends_with_1_and_opens_no_store`:
   exit 1, the refusal's message, and no store, no lock and no traffic to the device. It runs only
   when the test is root. Otherwise it passes without checking and says so on stderr, which
-  `cargo test` shows and nextest keeps with the test's output. It is the only test that may do
-  that.
+  `cargo test` shows and nextest keeps with the test's output. Only this test and the one in a time
+  namespace ("Clock reads") may do that.
 - **When nobody cannot start the node,** because the build or the temporary folder is somewhere
   only root may enter, or the process may not change its user, every process test fails with the
   same one line. It says to run the gate as a user that is not root.
@@ -138,10 +205,12 @@ To read the table:
 
 - **A crate measured alone can stand lower than in the daily table.** There, a line counts as reached
   when a test of any crate reaches it. Alone, only the crate's own tests run.
-- **Some test code counts.** Folders named `tests/`, `examples/` or `benches/` are left out, and so are
-  files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Any other file that only tests use counts as the
-  crate's code, and so does a test module inside a source file. That can move a crate's numbers either
-  way: because of such files `kelva-runtime` stands a little higher and `kelva-faults` a little lower.
+- **A file that only tests can have does not count as the crate's code.** The tool leaves out folders named
+  `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
+  such a file to two of these places ("Keeping tests fast and independent" above).
+- **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
+  on for a build too. `kelva-base` has three of these, for the tests of other crates, under
+  `any(test, feature = "simulated-clock")`: `src/cases.rs`, `src/cases/utc.rs` and `src/clock/simulated.rs`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.
@@ -203,7 +272,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a
-  path rule over 12 KiB. Hygiene runs it after its own cases.
+  path rule over 12 KiB, two cases of the [threat model](design/threat-model.md) with one number,
+  and a note or a path rule that cites a case the threat model does not have. Its header says what
+  counts as a case and as a citation, and what it does not see. Hygiene runs it after its own cases.
 - **Profiles.** [`scripts/check-profiles.py`](../scripts/check-profiles.py) reads the root
   `Cargo.toml` and refuses build profiles that would ship a build the tests do not stand for, one
   rule per function; its header lists them. Hygiene runs it after its own cases.
@@ -218,11 +289,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   written outside the bundler have no maps, so a person classifies the packages behind them.
   Hygiene runs the self-test.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
-  each crate alone, rustdoc, cargo-deny, the release build) and test (nextest, doctests) run on
-  separate runners with separate caches: check and release builds do not share artefacts with test
+  each crate alone, clock reads, rustdoc, cargo-deny, the release build) and test (nextest, doctests)
+  run on separate runners with separate caches: check and release builds do not share artefacts with test
   builds, so one cache would hold both and evict sooner. The lint cache keeps the dependencies'
-  release builds beside their check builds, so a warm run compiles only the workspace's own crates
-  in release.
+  release builds and release checks beside their check builds, so a warm run compiles only the
+  workspace's own crates in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
   toolchain, lockfile and the crates' own manifests; it never caches the workspace's own crates. It
   does not hash the root `Cargo.toml`, so each Rust job's key also names a digest of the build

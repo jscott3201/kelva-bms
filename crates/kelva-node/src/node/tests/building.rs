@@ -9,12 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::PropertyValue;
-use kelva_base::clock::{Clock, SimulatedClock};
+use kelva_base::clock::{BootId, Clock, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings, start_on};
 use kelva_drivers::contract::Driver;
-use kelva_points::command::BootId;
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -199,18 +198,23 @@ stale_after_seconds = 60
             );
             allowed += &format!(", \"{id}\"");
         }
+        let address = self.link.device_address();
+        let (interface, broadcast) = match address.ip().is_loopback() {
+            true => ("127.0.0.1", "127.0.0.1"),
+            false => ("192.0.2.1", "192.0.2.255"),
+        };
         let file = format!(
             r#"
 [network]
 id = "{network}"
-interface = "192.0.2.1"
+interface = "{interface}"
 port = 47808
-broadcast = "192.0.2.255"
+broadcast = "{broadcast}"
 
 [device]
 id = "{device}"
 instance = {DEVICE}
-address = "192.0.2.2:47808"
+address = "{address}"
 
 [[points]]
 id = "{fan}"
@@ -368,6 +372,15 @@ address = "127.0.0.1:8080"
     pub fn bring_store_back(&self) {
         move_store(&self.store().with_file_name("away"), &self.store());
     }
+}
+
+/// The tables that a store has, by name. Those of SQLite itself are left out.
+pub fn tables(store: &Path) -> Vec<String> {
+    let store = rusqlite::Connection::open(store).unwrap();
+    let names = "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name";
+    let mut names = store.prepare(names).unwrap();
+    let names = names.query_map([], |row| row.get(0)).unwrap();
+    names.map(Result::unwrap).collect()
 }
 
 /// Moves a store with the files that belong to it. A store that is closed has no others.

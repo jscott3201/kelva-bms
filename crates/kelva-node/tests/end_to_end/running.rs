@@ -1,8 +1,9 @@
 //! From a file to a running node, and to its end.
 
+use kelva_base::id::PointId;
 use rustix::process::Signal;
 
-use crate::site::{LONG, Site};
+use crate::site::{LONG, Site, id};
 
 /// The smoke test: what a person does first with a new node.
 #[tokio::test(flavor = "multi_thread")]
@@ -38,6 +39,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         "command authority",
         "driver",
         "collection",
+        "journal",
         "store",
     ];
     assert_eq!(parts("INFO stopped part="), stopped);
@@ -48,6 +50,30 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     );
     let bad = |line: &&String| line.contains("WARN") || line.contains("ERROR");
     assert_eq!(node.log.iter().find(bad), None);
+}
+
+/// A program that starts a node learns from the log where its API is. It need not wait for anything after that line, and
+/// two nodes never get in each other's way.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_nodes_that_start_together_get_a_port_each_and_answer_as_soon_as_the_log_has_it() {
+    let sites = [Site::new().await, Site::new().await];
+    let mut nodes = sites.each_ref().map(Site::launch);
+    let addresses = nodes.each_mut().map(|node| {
+        node.until_line("the API listens");
+        assert!(node.lines_with("the node runs").is_empty());
+        let fan: PointId = id(1);
+        let (status, point) = node.get(&format!("/api/v0/points/{fan}"));
+        assert_eq!(status, 200, "{point}");
+        node.api()
+    });
+    assert_ne!(addresses[0], addresses[1]);
+    for (node, address) in nodes.iter_mut().zip(addresses) {
+        assert!(address.ip().is_loopback() && address.port() != 0);
+        node.until_line("the node runs");
+        node.signal(Signal::TERM);
+        assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+        assert_eq!(node.api(), address);
+    }
 }
 
 /// Each line has a time, and the first one says which version runs from which file.
@@ -73,6 +99,23 @@ async fn the_log_says_what_the_node_goes_by() {
     node.signal(Signal::INT);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert_eq!(node.lines_with("told to stop signal=\"SIGINT\"").len(), 1);
+}
+
+/// Each is killed as soon as it has its number, before it does anything with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_after_a_kill_has_a_number_of_its_own() {
+    let site = Site::new().await;
+    for number in 1..=3 {
+        let mut node = site.launch();
+        node.until_line(&format!("this start has its number start={number}"));
+        node.signal(Signal::KILL);
+        assert_eq!(node.end_within(LONG), None);
+    }
+    let node = site.start();
+    let fan: PointId = id(1);
+    let (status, point) = node.get(&format!("/api/v0/points/{fan}"));
+    assert_eq!(status, 200, "{point}");
+    assert_eq!(point["last_sample"]["start"], 4, "{point}");
 }
 
 /// The power fails, or somebody kills the process. The value stays on the equipment, and the next node finds it in its

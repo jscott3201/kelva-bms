@@ -1,6 +1,6 @@
 [package]
 name = "kelva-base"
-description = "The bottom crate of the Kelva site node: entity ids, their prefix register and the clock port."
+description = "The bottom crate of the Kelva site node: entity ids and their register, the clock port, the node store and its journal."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,11 +12,17 @@ publish.workspace = true
 [features]
 # The clock a test or the bench steps. A crate of the node enables it in [dev-dependencies] only.
 simulated-clock = []
-# The node store. A crate that keeps something in it enables this; the command line tool does not.
-store = ["dep:rusqlite"]
+# The node store and the journal in it. A crate that keeps something there enables this; the command line tool
+# does not.
+store = ["dep:rusqlite", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 rusqlite = { workspace = true, optional = true }
+# The body of a journal entry is written as JSON from a type of the crate that appends it.
+serde = { version = "1.0.230", optional = true }
+serde_json = { version = "1.0.157", optional = true }
+# The digest that names content. The engine uses the same version.
+sha2 = "0.10.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The monotonic clock that counts while the system is suspended, which std does not read.

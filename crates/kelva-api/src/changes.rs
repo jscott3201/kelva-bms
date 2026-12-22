@@ -28,11 +28,11 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::clock::{BootId, Clock, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_points::command::{
-    Answer, BootId, Claim, ClaimState, Commands, Outcome, Refusal, ReleaseRefused, ReleaseRequest,
-    Sent, WriteRequest,
+    Answer, Claim, ClaimState, Commands, Outcome, Refusal, ReleaseRefused, ReleaseRequest, Sent,
+    WriteRequest,
 };
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{sleep, timeout};

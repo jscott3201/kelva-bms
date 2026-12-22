@@ -178,12 +178,20 @@ All site configuration shares one revision stream. The site model note’s draft
 
 **How a section is stored** (design lead, 2026-12-22, AIO-1035, v0.3). One document for each section, as AIO-110 first builds it, is full at about 28,000 points, stores the whole section again for one changed name, and grows the time a publish holds the store's write lock with the size of the site. So a section is stored in parts:
 
-- **A part** holds the records whose minted id ends in the same two characters, so a section has at most 1,024 of them. Records without a minted id, such as settings, form one part of their own. A part is the canonical JSON of its records, ordered by kind and then by id, and is named by its SHA-256. An empty part does not exist.
-- **The section's digest** is the SHA-256 of the canonical list of its parts, each with its name and digest, in the order of the names. The same records always give the same digest, whatever the order they were entered in.
-- **A revision stores only the parts that changed.** The others are found through the revision before. The difference between two revisions reads only the parts that differ.
-- **A publish has two steps.** It first writes its new parts, in transactions of at most 1 MB each, and other writers get their turn between them. Then one short transaction writes the revision, the names of its changed parts, the journal entry and the new head. That one is atomic: a stop before it leaves the old revision in force. A part that no revision names is not a record. The next publish that needs it uses it, or the next start removes it.
-- **Checks.** A publish checks the list of parts of a section that it carries over, not their contents. A read checks each part it reads, and the daily check of the node store walks them all. A part that is missing or altered is reported by name and is never read as a shorter section.
-- **Bounds:** a record has at most 64 KiB, a part 1 MiB and a section 250,000 records. More is refused with a typed error that names the record or the section.
+- **A part** holds the records whose id ends in the same two characters, and those two characters, in the id's alphabet, are its name. A record belongs to the part named by the last two characters of the first id in its key: its own, or that of the record it hangs on, as an allow list entry hangs on its point. Only a record with no id in its key, such as a setting, goes into the part `_`, which is not in the id's alphabet. So a section has at most 1,025 parts. An empty part does not exist.
+- **The bytes of a part** are the section document as `kelva-model` writes it, `{"<record>":{"<id>":{fields}}}`, with only the records of that part. The canonical form sorts the keys, so nothing else decides the order. The part's digest is the SHA-256 of exactly that text.
+- **The section's digest** is that of the list of its parts: the canonical object with each part's digest, as 64 lower-case hex digits, under its name. It is the SHA-256 of exactly that text, and of `{}` for a section without parts. The same records always give the same digest, whatever the order they were entered in.
+- **A revision stores only the parts that changed.** It also names each part that it emptied, with no digest, and a reader takes that as the end of the part and does not look further back. For each part the newest row at or below the revision counts, found through an index, so a section costs at most one look-up for each of its 1,025 names, however old the site is. The difference between two revisions reads only the parts that differ.
+- **A section can be read** whole, by part, and one record by its id. The list is held against the section's digest before any part is used, and each part against its own digest. A part that is missing or altered is reported by section and name, and is never read as a shorter section.
+- **The digest of a revision's own row** (`record_digest`, not the revision digest, which depends on the content alone) also covers the names and digests of the parts that it changed or emptied, so the check names the revision that was altered. A later revision that takes a part from it cannot be read then, and the way out is a restore.
+- **A publish has two steps.** The first runs outside the last transaction. It checks everything that can refuse the publish before it writes anything. It reads every part that the new revision takes from the old one, without the write lock, and holds it against its digest. A part that is missing or altered refuses the publish and is named with its section, unless the publish brings another one for it. Then it writes the new parts. One that is there already is compared with the text. A transaction takes parts up to 1 MiB of their text together, and always at least one. Between two of them it leaves the lock free for at least 120 ms, longer than a waiting writer sleeps between two tries, because SQLite has no queue for its writers.
+- **The second step is one short transaction.** It checks that the head is still the one that the parts were made against, and that every new part is there. Then it writes the revision, the names of its changed and emptied parts, the journal entry and the new head. That one is atomic: a stop before it leaves the old revision in force. When the outcome of a transaction of the first step is not known, the revision is certainly not stored, and the publisher may try again.
+- **A part that no revision names** is not a record. The next publish that needs it uses it. The rest are removed at a start, before the first publish of that start can begin, in the same small transactions. The daily check counts them and does not report them as damage.
+- **The daily check** of the node store walks every revision, list and part ([node-lifecycle-security.md](node-lifecycle-security.md), “Health, logs and the support bundle”).
+- **Bounds:** a record has at most 64 KiB, a part 1 MiB, and a section 250,000 records and 128 MiB. A section is read and checked part by part, so its size is never one allocation. More is refused with a typed error: it names the record, or the section, or for a full part the section, the part, its size and its largest records, because nobody can move a record to another part.
+- **The typed tables** that a publish fills for its readers (AIO-706 settles how) keep the same 50 ms for each transaction.
+
+The 1 MiB of a transaction is a first value, and AIO-1035 sets it by measurement. By the figures of AIO-110 a megabyte takes about 13 ms on a laptop, and an edge processor may take five times as long, so by estimate 1 MiB passes the 50 ms there and the value goes down, for example to 256 KiB.
 
 A trial with made-up points on a cloud machine, not on the edge class: at 100,000 points a section is 31 MB and its largest part 41 KB. No transaction of the first step took more than 16 ms, and the second about 10 ms. A changed name stores about 29 KB there and about 2 KB at 5,000 points.
 
@@ -239,7 +247,7 @@ Desired state in this design is the published revision. The node converges its o
 
 ## How a running node takes a change
 
-A change is checked as a whole, shown as a plan, committed in one transaction and then taken up by each subsystem at a boundary that is safe for it. The building keeps running throughout.
+A change is checked as a whole, shown as a plan, put in force by one transaction and then taken up by each subsystem at a boundary that is safe for it. The building keeps running throughout.
 
 ### The steps
 
@@ -267,7 +275,7 @@ The publish step works out the class of each change from the rows it touches, no
 | Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings, company records and whose company is whose | At once | Administrator right and a fresh sign-in |
 | Reachability | The identity provider’s settings, the site link, a served certificate, the node’s own BACnet instance | At once, then a confirm window | Reverts on its own if not confirmed. Site link pairing is confirmed by its first tunnel handshake and unpairing applies at once ([site-link.md](site-link.md)) |
 
-Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. A removed allow list entry or grant releases the claims that depended on it, paced like any release. An occupant request’s claim belongs to the request service, not to the app’s grant, so it stays when that grant is removed; a point that leaves the allow list ends it there like any claim ([after-hours-requests.md](after-hours-requests.md)).
+Two rules hold across the classes. A change that narrows authority is applied before anything else in the revision and never waits on storage or a budget, which is the safety asymmetry of the command authority note. That holds as well when a damaged part of the store refuses the publish (“Site revisions”): the removal counts at once in memory, as a release does, and is published as soon as the damage is repaired. How it outlives a restart until then is settled with sign-in (v0.4). A removed allow list entry or grant releases the claims that depended on it, paced like any release. An occupant request’s claim belongs to the request service, not to the app’s grant, so it stays when that grant is removed; a point that leaves the allow list ends it there like any claim ([after-hours-requests.md](after-hours-requests.md)).
 
 ### The confirm window
 
@@ -304,7 +312,7 @@ One encrypted file holds everything needed to bring a site back on a clean box, 
 | Part | Configuration bundle | Full bundle |
 | --- | --- | --- |
 | Manifest: format name, site id, node version, pin set, revision number and digests, creation time, a SHA-256 per part, the audit chain head | Yes | Yes |
-| Site configuration: the head revision as its canonical documents, and the change lists of earlier revisions | Yes | Yes |
+| Site configuration: the head revision as the records of each section, from which the parts and the section digests are worked out again, and the change lists of earlier revisions | Yes | Yes |
 | Operated fields and their value history | Yes | Yes |
 | Secrets | Yes | Yes |
 | The ledger: claims, grants in use, stop switch state, the override register | Yes | Yes |

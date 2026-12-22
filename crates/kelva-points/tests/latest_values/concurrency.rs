@@ -12,7 +12,7 @@ use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::{Intake, LatestValues, NotTaken, PointState, Quality, Reading};
 use kelva_points::text::FieldText;
 
-use crate::support::{BOOT, TEMPERATURE, Table, id, point};
+use crate::support::{START, TEMPERATURE, Table, id, point};
 
 /// Far longer than any of these tests needs, and shorter than the runner's own limit.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -26,7 +26,7 @@ fn table(points: u8) -> Intake {
         point.stale_after = Duration::from_secs(24 * 3600);
         point
     });
-    Intake::new(points, Clock::system(), BOOT).unwrap()
+    Intake::new(points, Clock::system(), START).unwrap()
 }
 
 /// An observation whose every part but the time follows from `number`, so that a mix of two shows.

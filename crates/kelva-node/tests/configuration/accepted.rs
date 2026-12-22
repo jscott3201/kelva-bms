@@ -197,6 +197,15 @@ fn loopback_addresses_do_for_a_device_on_the_same_machine() {
     assert_eq!(accepted(&text).api(), "[::1]:443".parse().unwrap());
 }
 
+/// The port of the network has to be one that a device finds again, and 0 there is refused.
+#[test]
+fn the_port_of_the_api_may_be_left_to_the_operating_system() {
+    for address in ["127.0.0.1:0", "[::1]:0"] {
+        let text = set("[api]", "address", &format!("address = \"{address}\""));
+        assert_eq!(accepted(&text).api(), address.parse().unwrap());
+    }
+}
+
 #[test]
 fn the_layout_of_the_file_does_not_matter() {
     let expected = format!("{:?}", accepted(&good()).points());

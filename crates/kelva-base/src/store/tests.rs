@@ -5,6 +5,7 @@
 
 mod change;
 mod files;
+mod start;
 
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
@@ -36,10 +37,10 @@ const LETTERS: Shape = Shape {
 };
 
 /// An empty folder that is gone when the test ends.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-base-{}-{number}", std::process::id());
@@ -50,11 +51,11 @@ impl Folder {
         Self(path)
     }
 
-    fn file(&self) -> PathBuf {
+    pub(crate) fn file(&self) -> PathBuf {
         self.0.join("node.db")
     }
 
-    fn log(&self) -> PathBuf {
+    pub(crate) fn log(&self) -> PathBuf {
         self.0.join("node.db-wal")
     }
 
@@ -63,7 +64,7 @@ impl Folder {
     }
 
     /// Every file of the database, by name.
-    fn files(&self) -> Vec<(String, Vec<u8>)> {
+    pub(crate) fn files(&self) -> Vec<(String, Vec<u8>)> {
         let entries = fs::read_dir(&self.0).unwrap().map(Result::unwrap);
         let mut files: Vec<_> = entries
             .map(|entry| {
@@ -80,7 +81,7 @@ impl Folder {
     }
 
     /// What the disk holds when the node is killed now.
-    fn as_after_a_kill(&self) -> Self {
+    pub(crate) fn as_after_a_kill(&self) -> Self {
         let left = Self::new();
         for (name, bytes) in self.files() {
             fs::write(left.0.join(name), bytes).unwrap();
@@ -102,7 +103,7 @@ fn open(folder: &Folder) -> (Store, Writer) {
 }
 
 /// A connection of a process that is not the node, or not any more.
-fn other(folder: &Folder, does: &str) -> Connection {
+pub(crate) fn other(folder: &Folder, does: &str) -> Connection {
     let other = Connection::open(folder.file()).unwrap();
     other.busy_timeout(BUSY_TIMEOUT).unwrap();
     other.execute_batch(does).unwrap();
@@ -309,13 +310,166 @@ fn a_table_of_another_shape_is_refused_and_the_file_is_left_as_it_is() {
         // Also when the table that is not as it should be is not the first.
         let shapes = [LETTERS, NOTES];
         let store = Store::open(&folder.file()).unwrap();
-        let refused = store.writer(&shapes).map(drop);
-        assert_eq!(refused, Err(StoreError::OtherShape), "{what}");
+        let expected = Err(StoreError::OtherShape("base_note"));
+        assert_eq!(store.check(&shapes), expected, "{what}");
+        assert_eq!(store.writer(&shapes).map(drop), expected, "{what}");
         let refused = open_to_read(&folder.file(), &shapes).map(drop);
-        assert_eq!(refused, Err(StoreError::OtherShape), "{what}");
+        assert_eq!(refused, expected, "{what}");
         drop(store);
         assert!(folder.files() == before, "the file changed: {what}");
     }
+}
+
+#[test]
+fn a_check_of_the_tables_misses_none_and_makes_none() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let before = folder.files();
+    assert_eq!(store.check(&[LETTERS, NOTES]), Ok(()));
+    assert!(folder.files() == before);
+    drop(store.writer(&[NOTES]).unwrap());
+    assert_eq!(store.check(&[LETTERS, NOTES]), Ok(()));
+    let missing = open_to_read(&folder.file(), &[LETTERS]).map(drop);
+    assert_eq!(missing, Err(StoreError::NoTable));
+}
+
+/// SQLite says which column or table it did not find, and that is all it knows.
+#[test]
+fn a_statement_that_fails_on_a_table_that_was_altered_since_names_the_table() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let words = "SELECT words FROM base_note";
+    let why = |connection: &Connection| {
+        // SQLite finds out only when the statement runs.
+        let failed = connection.query_row(words, [], |_| Ok(())).unwrap_err();
+        NOTES.why(connection, failed)
+    };
+    // Nobody has altered it, and the statement is wrong.
+    let failed = reader.prepare("SELECT colour FROM base_note").map(drop);
+    let own = NOTES.why(&reader, failed.unwrap_err());
+    assert!(matches!(&own, StoreError::Sqlite(text) if text.contains("colour")));
+
+    for (does, undoes) in [
+        (
+            "ALTER TABLE base_note RENAME COLUMN words TO phrases",
+            "ALTER TABLE base_note RENAME COLUMN phrases TO words",
+        ),
+        (
+            "ALTER TABLE base_note RENAME TO away",
+            "ALTER TABLE away RENAME TO base_note",
+        ),
+    ] {
+        drop(other(&folder, does));
+        assert_eq!(why(&reader), StoreError::OtherShape("base_note"), "{does}");
+        let changed = writer.change(|change| {
+            let failed = change.execute("INSERT INTO base_note (words) VALUES ('one')", []);
+            failed.map_err(|error| NOTES.why(change, error))
+        });
+        let altered = ChangeError::NotStored(StoreError::OtherShape("base_note"));
+        assert_eq!(changed, Err(altered), "{does}");
+        drop(other(&folder, undoes));
+    }
+    // One that is gone has no shape, and what SQLite says stays.
+    drop(other(&folder, "DROP TABLE base_note"));
+    assert!(matches!(why(&reader), StoreError::Sqlite(_)));
+}
+
+/// Somebody has added a column, which keeps no statement of the node from running. So only an error that a column
+/// can cause is put down to it.
+#[test]
+fn only_an_error_of_a_statement_or_a_row_is_put_down_to_an_altered_table() {
+    let folder = Folder::new();
+    let (_store, _writer) = open(&folder);
+    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let error = |code| rusqlite::Error::SqliteFailure(ffi::Error::new(code), None);
+    let own = |code| StoreError::from(error(code));
+    let of_the_statement = [
+        ffi::SQLITE_ERROR,
+        ffi::SQLITE_SCHEMA,
+        ffi::SQLITE_CONSTRAINT,
+        ffi::SQLITE_MISMATCH,
+        ffi::SQLITE_RANGE,
+        ffi::SQLITE_CONSTRAINT_NOTNULL,
+        ffi::SQLITE_CONSTRAINT_CHECK,
+    ];
+    let of_the_disk = [
+        ffi::SQLITE_IOERR_READ,
+        ffi::SQLITE_IOERR_SHORT_READ,
+        ffi::SQLITE_CORRUPT_INDEX,
+        ffi::SQLITE_CANTOPEN_FULLPATH,
+    ];
+    // SQLite has no other plain codes for errors than those from 1 to 28.
+    let others = (1..=28).filter(|code| !of_the_statement.contains(code));
+    let others: Vec<_> = others.chain(of_the_disk).collect();
+    for code in of_the_statement.iter().chain(&others) {
+        assert_eq!(NOTES.why(&reader, error(*code)), own(*code), "{code}");
+    }
+
+    drop(other(
+        &folder,
+        "ALTER TABLE base_note ADD COLUMN colour TEXT",
+    ));
+    let altered = StoreError::OtherShape("base_note");
+    for code in of_the_statement {
+        assert_eq!(NOTES.why(&reader, error(code)), altered, "{code}");
+    }
+    for code in others {
+        assert_eq!(NOTES.why(&reader, error(code)), own(code), "{code}");
+    }
+}
+
+/// The node knows nothing of the new column, and so gives it no value.
+#[test]
+fn a_column_that_must_have_a_value_is_an_altered_table_when_a_row_breaks_it() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    drop(other(
+        &folder,
+        "ALTER TABLE base_note ADD COLUMN colour TEXT NOT NULL",
+    ));
+    let changed = writer.change(|change| {
+        let failed = change.execute("INSERT INTO base_note (words) VALUES ('one')", []);
+        let failed = failed.unwrap_err();
+        assert_eq!(
+            failed.sqlite_error_code(),
+            Some(ErrorCode::ConstraintViolation)
+        );
+        Err::<(), _>(NOTES.why(change, failed))
+    });
+    let altered = StoreError::OtherShape("base_note");
+    assert_eq!(changed, Err(ChangeError::NotStored(altered)));
+}
+
+/// A person who is told of the table would put that right, and the disk would go on failing.
+#[test]
+fn a_damaged_file_is_told_as_that_although_somebody_has_altered_the_table_too() {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    let long = "long ".repeat(10_000);
+    writer.change(|change| insert(change, &long)).unwrap();
+    drop((store, writer));
+    drop(other(
+        &folder,
+        "ALTER TABLE base_note ADD COLUMN colour TEXT",
+    ));
+
+    // The first page has the shapes of the tables, and stays as it is.
+    let mut bytes = fs::read(folder.file()).unwrap();
+    let page = usize::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+    bytes[page..].fill(0xFF);
+    fs::write(folder.file(), bytes).unwrap();
+    let damaged = Connection::open(folder.file()).unwrap();
+    assert_eq!(
+        has_table(&damaged, &NOTES),
+        Err(StoreError::OtherShape("base_note"))
+    );
+    let failed = damaged.query_row("SELECT words FROM base_note", [], |_| Ok(()));
+    let why = NOTES.why(&damaged, failed.unwrap_err());
+    assert!(
+        matches!(&why, StoreError::Sqlite(words) if words.contains("malformed")),
+        "{why:?}"
+    );
 }
 
 /// The first start of a node beside another process that opens the same new file.
@@ -455,13 +609,15 @@ fn an_error_says_what_is_wrong_in_words_of_its_own_on_one_short_line() {
         StoreError::ReadOnly,
         StoreError::Gone,
         StoreError::OtherProgram,
-        StoreError::OtherShape,
+        StoreError::OtherShape("base_note"),
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
         StoreError::Sqlite("disk I/O error".to_owned()),
     ];
     let words: std::collections::BTreeSet<_> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(words.len(), errors.len());
+    let other_shape = StoreError::OtherShape("base_note").to_string();
+    assert!(other_shape.contains(" base_note "), "{other_shape}");
     let long = StoreError::from(io::Error::other("a\n\u{1b}b".repeat(200)));
     let StoreError::Sqlite(text) = long else {
         panic!("{long:?}");

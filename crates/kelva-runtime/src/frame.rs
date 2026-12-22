@@ -8,8 +8,6 @@ use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 
-use crate::continuity::Reason;
-
 /// The record of one frame: its answer, when it was, and what it ran on.
 ///
 /// There is one for each frame that came due and was looked at, whether the program ran or not. A
@@ -43,8 +41,8 @@ pub struct Frame {
     pub skipped: u64,
     /// The answer.
     pub answer: Answer,
-    /// Whether the program ran and nothing was lost since the frame before it in the same run. It is the
-    /// [verdict](crate::continuity::Verdict) that the frame ran under. The first frame of a run has none
+    /// Whether the program ran and nothing was lost since the frame before it in the same run. It is what
+    /// the engine's [tracker](crate::continuity) said of the frame. The first frame of a run has none
     /// before it, so it is continuous when it is on time; [`Run::cause`] says what ended the run before.
     pub continuous: bool,
     /// Whether the program ran on a value that the device says is out of service, and that may have
@@ -98,9 +96,17 @@ pub enum RunStart {
     Load,
     /// The inputs passed the gate again after they had not, or for the first time.
     InputsBack,
-    /// The frame did not follow the one before it, for this reason. A loss that the host reported is
-    /// given here also when an input was held since.
-    NotContinuous(Reason),
+    /// At least one instant since the last accepted frame has no accepted frame: it was missed, or its
+    /// frame was refused.
+    FrameMissed,
+    /// The frame came more than a quarter of the period late, or the one before it did, and none was missed
+    /// between them. A late frame runs by itself, and no run goes on from it.
+    FrameLate,
+    /// The clock that the frames are due on lost time, as when the machine under the node was paused. It
+    /// was reported, and is given here also when an input was held since.
+    ClockStep,
+    /// Something else was lost, which has no word of its own here.
+    NotContinuous,
 }
 
 /// What a fault rule says in one frame.
@@ -131,6 +137,9 @@ pub enum NotEvaluated {
     /// had at load. Nothing of such an answer is read. Either way the frame was not accepted: the instance
     /// is holding, and starts fresh at the next frame that has its inputs. The text is the engine's error,
     /// or it names the output that did not fit and what came.
+    ///
+    /// Every frame of an instance that has [stopped](crate::instance#stopped) says this too: the engine has
+    /// no place for its time. The text says so.
     EngineRefused(String),
 }
 

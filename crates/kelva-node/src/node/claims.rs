@@ -94,7 +94,7 @@ impl ClaimsLeft {
             match (left.state.is_open(), left.is_recorded) {
                 (true, true) => warn!(
                     %claim, %point, state,
-                    "a claim is not released; the next start goes on with it"
+                    "a claim is not released; the next start goes on with it if its device is on the loopback interface"
                 ),
                 (true, false) => error!(
                     %claim, %point, state,
@@ -240,14 +240,20 @@ async fn until_all_are_over(commands: &Commands, by: &Writer, driver: &dyn ReadH
 
 /// Waits until no claim has ended for [`PATIENCE`].
 async fn until_none_ends(commands: &Commands) {
-    let (mut open, mut since) = (commands.open_claims().len(), Instant::now());
-    while since.elapsed() < PATIENCE {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "how long the node has tried; the port would count a suspend too, in which no \
+                  device could let go of a claim"
+    )]
+    let now = Instant::now;
+    let (mut open, mut since) = (commands.open_claims().len(), now());
+    while now() - since < PATIENCE {
         sleep(LOOK).await;
-        let now = commands.open_claims().len();
-        if now < open {
-            since = Instant::now();
+        let still_open = commands.open_claims().len();
+        if still_open < open {
+            since = now();
         }
-        open = now;
+        open = still_open;
     }
 }
 

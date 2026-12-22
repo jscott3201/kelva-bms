@@ -25,6 +25,7 @@ mod ending;
 mod failure_outlasts_delay;
 #[path = "../node_user/mod.rs"]
 mod node_user;
+mod recording;
 mod refusing;
 mod running;
 mod site;

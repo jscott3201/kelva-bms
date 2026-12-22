@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use kelva_base::store::StoreError;
 use kelva_points::command::{EndCause, Failed, LedgerError, Refusal, Refused, Sent};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
@@ -123,6 +124,8 @@ codes! {
     LevelTableNotConfirmed = "level_table_not_confirmed", 409, "Nobody has confirmed the level table of the site";
     /// [`Refusal::PointNotAllowed`].
     PointNotAllowed = "point_not_allowed", 403, "The point is not one that may be written";
+    /// [`Refusal::NotOnLoopback`].
+    NotOnLoopback = "not_on_loopback", 403, "This version writes to devices on the loopback interface only";
     /// [`Refusal::LevelNotOffered`].
     LevelNotOffered = "level_not_offered", 403, "Nothing is written at this level";
     /// [`Refusal::WrongKind`].
@@ -184,6 +187,7 @@ impl From<Refusal> for Code {
             Refusal::KeyOfAnotherRequest => Self::KeyOfAnotherRequest,
             Refusal::LevelTableNotConfirmed => Self::LevelTableNotConfirmed,
             Refusal::PointNotAllowed => Self::PointNotAllowed,
+            Refusal::NotOnLoopback => Self::NotOnLoopback,
             Refusal::LevelNotOffered => Self::LevelNotOffered,
             Refusal::WrongKind => Self::WrongKind,
             Refusal::NotFinite => Self::NotFinite,
@@ -433,15 +437,20 @@ impl Problem {
 
     /// A question to the ledger without an answer. Nothing was changed.
     pub(crate) fn ledger(error: &LedgerError) -> Self {
+        let others = "A claim that is not over can be read and released all the same.";
         match error {
             LedgerError::Unreadable { .. } => Self::new(
                 Code::UnreadableClaim,
                 "The ledger has this claim, and something in it is not what the node writes. A person has to look at it.",
             ),
-            LedgerError::Store(_) => Self::new(
-                Code::ClaimsUnavailable,
-                "The ledger cannot be read now. A claim that is not over can be read and released all the same.",
-            ),
+            LedgerError::Store(StoreError::OtherShape(table)) => {
+                let detail = format!("{} {others}", other_table(table));
+                Self::new(Code::ClaimsUnavailable, detail)
+            }
+            LedgerError::Store(_) => {
+                let detail = format!("The ledger cannot be read now. {others}");
+                Self::new(Code::ClaimsUnavailable, detail)
+            }
         }
     }
 
@@ -490,11 +499,15 @@ const SAYS_NOTHING: &str =
     "An earlier request with the same key may have sent its value all the same.";
 
 /// The words of the ledger for why it refused a write. Those of the disk do not leave the node: they can hold a
-/// path or a statement.
+/// path or a statement. A table of another shape is named, because the name is the node's own.
 pub(crate) fn words(why: &Refused) -> Cow<'_, str> {
     match why.rule {
         Refusal::StorageFailed => {
-            "the ledger cannot store it or look for its key, so nothing was sent".into()
+            let words = "the ledger cannot store it or look for its key, so nothing was sent";
+            match why.altered_table {
+                Some(table) => format!("{words}: {}", altered(table)).into(),
+                None => words.into(),
+            }
         }
         Refusal::StorageNotKnown => {
             "nobody knows whether the claim is stored, so nothing was sent".into()
@@ -514,6 +527,17 @@ pub(crate) fn with_short_numbers(text: &str) -> String {
         }
     });
     words.collect::<Vec<_>>().join(" ")
+}
+
+/// Why the store cannot be used when this table of it was altered. The name is one of the node's own, and what the
+/// file has in its place is not told.
+fn altered(table: &'static str) -> String {
+    format!("the table {table} of the node store is not as this version of the node makes it")
+}
+
+/// The same as a sentence.
+pub(crate) fn other_table(table: &'static str) -> String {
+    sentence(altered(table))
 }
 
 /// The words of an error of ours, as a sentence. None of them repeats the text that it is about.

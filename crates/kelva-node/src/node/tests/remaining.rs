@@ -7,11 +7,13 @@ use kelva_bench_device::Point as Simulated;
 use kelva_drivers::bacnet::NetworkSettings;
 use kelva_points::command::{ClaimState, EndCause, Outcome, Sent};
 use kelva_points::sample::Value;
+use serde_json::json;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, mode};
-use crate::node::{ClaimsLeft, NotStarted, StartFailed, StepEnd, Stopped};
+use super::recording::{counts, last};
+use crate::node::{ClaimsLeft, NotStarted, Part, StartFailed, StepEnd, Stopped};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -67,15 +69,15 @@ impl Running {
     }
 }
 
-/// Every part ended in order, and the store knows of every claim that it is over. It says nothing of the fault events:
-/// the threads of the rule go on in real time, so nobody can tell which of them come while the store is away.
+/// Every part ended in order, and the store knows of every claim that it is over. It says nothing of the last entry,
+/// which a store that is away does not get, and nothing of the fault events: the threads of the rule go on in real
+/// time, so nobody can tell which of them come meanwhile.
 fn assert_nothing_is_left_of_the_claims(stopped: &Stopped) {
     assert_eq!(stopped.claims, Some(ClaimsLeft::default()));
     let mut steps = stopped.steps.iter();
-    assert!(
-        steps.all(|(_, end)| *end == StepEnd::InOrder),
-        "{stopped:?}"
-    );
+    let is_in_order =
+        |(part, end): &(Part, StepEnd)| *part == Part::Journal || *end == StepEnd::InOrder;
+    assert!(steps.all(is_in_order), "{stopped:?}");
 }
 
 /// Told to stop while the driver is started, so the ledger was never opened. That nothing is known of is not the same
@@ -93,6 +95,7 @@ async fn a_stop_before_the_ledger_is_open_says_that_nobody_knows_what_is_left() 
     let NotStarted { why, stopped } = node.await.err().unwrap();
     assert!(matches!(why, StartFailed::Asked));
     assert_eq!(stopped.claims, None);
+    assert_eq!(counts(&building), [json!("not_known"), json!("not_known")]);
     assert!(stopped.parts_are_in_order());
     assert!(!stopped.is_in_order());
     assert_eq!(building.slot(FAN).await, Some(ON));
@@ -122,6 +125,13 @@ async fn the_claims_in_the_ledger_are_listed_when_the_command_path_never_ran() {
     let points: Vec<_> = left(&stopped).iter().map(|left| left.point).collect();
     assert_eq!(points, [fan()]);
     assert_eq!(stopped.claims.as_ref().unwrap().on_the_equipment(), 1);
+    let last = last(&building);
+    assert_eq!(
+        (&last["cause"], &last["part"]),
+        (&json!("start_failed"), &json!("collection"))
+    );
+    // The restart has ended the claim, and only the command path would have stored that.
+    assert_eq!(counts(&building), [json!(1), json!(1)]);
     assert!(!stopped.is_in_order());
     assert_eq!(log.with("a claim is not released").len(), 1);
     assert_eq!(building.slot(FAN).await, Some(ON));
@@ -147,6 +157,7 @@ async fn a_claim_whose_row_cannot_be_read_counts_as_left() {
     let claims = stopped.claims.as_ref().unwrap();
     assert_eq!((claims.claims.len(), claims.unreadable.len()), (0, 1));
     assert_eq!((claims.on_the_equipment(), claims.not_recorded()), (1, 0));
+    assert_eq!(counts(&building), [json!(1), json!(0)]);
     assert!(stopped.parts_are_in_order());
     assert!(!stopped.is_in_order());
     // At the start and at the end.
@@ -215,6 +226,55 @@ async fn a_claim_that_is_over_is_listed_when_the_store_does_not_know_that() {
     assert!(stopped.is_in_order(), "{stopped:?}");
     let ledger = building.ledger();
     assert_eq!(ledger, ["over - - replaced_by_another_writer"]);
+}
+
+/// Somebody altered the ledger while the node ran. The log names the table, a stop lets go of the values all the same,
+/// and the next start is refused.
+#[tokio::test(start_paused = true)]
+async fn a_stop_releases_the_values_when_the_table_of_the_claims_was_altered() {
+    let log = Log::new();
+    let (building, mut node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let alters = "ALTER TABLE points_claim RENAME COLUMN reason TO note";
+    store.execute_batch(alters).unwrap();
+    drop(store);
+    // The node finds out when it has something to store.
+    let off = json!({"kind": "boolean", "boolean": false});
+    let (status, refused) = node.api.command(fan(), off).await;
+    assert_eq!((status, &refused["code"]), (503, &json!("storage_failed")));
+    node.run_for(5).await;
+    let told = log.with("the ledger cannot store");
+    assert!(told[0].contains("the table points_claim "), "{told:?}");
+    let stopped = node.node.stop().await;
+    assert_eq!(building.slot(FAN).await, None);
+    let claims = stopped.claims.as_ref().unwrap();
+    assert_eq!((claims.on_the_equipment(), claims.not_recorded()), (0, 1));
+    assert_eq!(counts(&building), [json!(0), json!(1)]);
+    drop(stopped);
+    let not_started = building.try_start("first").await.err().unwrap();
+    let words = not_started.to_string();
+    assert!(words.contains("the table points_claim "), "{words}");
+}
+
+/// The same with a device that does not answer. The value stays, and only the last lines say where: no node starts with
+/// this store, and one with a new store does not know of it.
+#[tokio::test(start_paused = true)]
+async fn a_stop_names_what_it_left_when_the_table_was_altered_and_the_device_is_silent() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let alters = "ALTER TABLE points_claim RENAME COLUMN reason TO note";
+    store.execute(alters, []).unwrap();
+    building.device.stop_answering();
+    let stopped = node.node.stop().await;
+    assert_eq!(stopped.claims.as_ref().unwrap().on_the_equipment(), 1);
+    let told = log.with("a claim is not released");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains(&fan().to_string()), "{told:?}");
+    building.device.resume_answering();
+    assert_eq!(building.slot(FAN).await, Some(ON));
 }
 
 /// The store is gone, so the command is refused and nothing is sent for it. The store does not know of it either, and

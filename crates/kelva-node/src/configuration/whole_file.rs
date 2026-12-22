@@ -215,7 +215,12 @@ fn bindings<'f>(
             .iter()
             .map(|slot| (slot.point.id, slot.point.clone()))
             .collect();
-        let table = match Intake::new(table.into_values(), Clock::system(), 0) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the table is asked for the kinds of its points alone, and nothing reads this clock"
+        )]
+        let clock = Clock::system();
+        let table = match Intake::new(table.into_values(), clock, 0) {
             Ok(intake) => intake.latest_values(),
             Err(error) => {
                 findings.add(section, Problem::UnusablePoint(error));

@@ -18,7 +18,7 @@ use bacnet_encoding::primitives::decode_application_value;
 use bacnet_services::write_property::WritePropertyRequest;
 use bacnet_types::enums::ConfirmedServiceChoice;
 use bacnet_types::primitives::PropertyValue;
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
@@ -28,7 +28,7 @@ use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Recorder;
 use kelva_points::collection::Collector;
 use kelva_points::command::{
-    AskedEnd, Boot, BootId, CommandPath, CommandSettings, Commands, Level, LevelTable, PersonName,
+    AskedEnd, Boot, CommandPath, CommandSettings, Commands, Level, LevelTable, PersonName,
     ReleaseRequest, RequestKey, WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
@@ -168,7 +168,7 @@ impl Building {
             device: DeviceSettings {
                 id: device,
                 instance: DEVICE,
-                address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
+                address: StationAddress::Ip(self.link.device_address()),
             },
             limits: self.driver,
         };

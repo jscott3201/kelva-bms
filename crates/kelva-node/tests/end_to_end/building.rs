@@ -18,14 +18,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_faults::recorder::{Now, Unknown};
 use kelva_node::configuration::{Configuration, check};
 use kelva_node::node::{Health, Node, Outside, Stopped, bind};
-use kelva_points::command::BootId;
 use kelva_runtime::frame::Answer;
 use kelva_runtime::rule::FaultRule;
 use serde_json::Value as Json;
@@ -292,14 +291,14 @@ fn configuration(store: &Path, api: SocketAddr) -> Configuration {
         r#"
 [network]
 id = "{network}"
-interface = "192.0.2.1"
+interface = "127.0.0.1"
 port = 47808
-broadcast = "192.0.2.255"
+broadcast = "127.0.0.1"
 
 [device]
 id = "{device}"
 instance = {DEVICE}
-address = "192.0.2.2:47808"
+address = "127.0.0.2:47808"
 
 [[points]]
 id = "{fan}"

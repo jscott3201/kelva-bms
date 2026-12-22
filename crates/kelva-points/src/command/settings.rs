@@ -3,10 +3,10 @@
 use std::error::Error;
 use std::fmt;
 
+use kelva_base::clock::BootId;
 use kelva_base::id::PointId;
 use kelva_base::store::StoreError;
 
-use super::claim::BootId;
 use super::level::LevelTable;
 use crate::point::Point;
 
@@ -64,8 +64,8 @@ impl Error for StartRefused {}
 pub enum LedgerError {
     /// The node store itself.
     Store(StoreError),
-    /// A row holds something that the node does not write. It is not left out silently, and nothing is put
-    /// in its place.
+    /// A row holds something that the node does not write, and nobody has altered the table. It is not left out
+    /// silently, and nothing is put in its place.
     Unreadable {
         /// The number of the row.
         sequence: i64,

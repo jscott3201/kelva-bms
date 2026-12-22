@@ -327,7 +327,7 @@ The node reports on itself through the same machinery it uses for a building: he
 | Keys | Where the data key is held (TPM or file) | None; shown on the posture view |
 | Audit | Chain head, age of the newest chain head that left the box (threat-model.md, F10) | None by default |
 
-A daily integrity check of the store (SQLite’s quick check) runs in the quiet hour; a failure is a High node alarm.
+A daily integrity check of the store runs in the quiet hour. It is SQLite’s quick check, which cannot see that a stored text was changed, and from v0.3 a walk over every site revision and its parts ([configuration-identity.md](configuration-identity.md), “Site revisions”). A failure of the quick check is a High node alarm, and so is a damaged part of the head revision: the alarm names the section and the part. Every subsystem keeps running what it has, but may not get it back after a restart. A person publishes new content for that part, or restores a bundle. Damage that only an older revision has raises a Medium node alarm: nothing that runs depends on it, but that revision can no longer be read or gone back to, and only a restore brings it back.
 
 A **security posture view** (the Security tab of Administration, [operator-workspace.md](operator-workspace.md), “The Security tab”; owner, 2026-12-21) lists what an IT reviewer asks about: open listeners, which certificate is in use, whether the data key is sealed, people without a second factor where their role requires one, outside-party grants ending in 14 days, agents and their sponsors (marked when the sponsor is past the provider sign-in limit), whether an owner administrator can sign in with a password alone, update check on or off, the last bundle.
 
