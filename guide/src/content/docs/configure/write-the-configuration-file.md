@@ -190,7 +190,8 @@ loopback, and no setting changes that. A command to any other device is refused 
 
 [Stop the node](/configure/run-and-stop-the-node/) before you give a device another address, and see that nothing is
 left on it. The node cannot release a value on a device that is no longer on loopback. It names each one in the log
-when it starts, and releases it once the file has the loopback address again.
+when it starts, and releases it once the file has the loopback address again. If the device stays elsewhere, release the
+value on the device yourself. The log goes on naming it.
 
 ### `[[points]]`
 

@@ -144,7 +144,7 @@ then what the equipment does, or the device's own default.
    | `state.is` | Meaning |
    | --- | --- |
    | `over` | The claim has ended. `cause` says why. |
-   | `ending` | The release is decided, and the device has not shown yet that the slot is empty. The node goes on trying by itself. |
+   | `ending` | The release is decided, and the device has not shown yet that the slot is empty. The node goes on trying by itself, if the device is on loopback. |
 
    `ending` is a success that is not over yet. Read the claim until it is `over`.
 

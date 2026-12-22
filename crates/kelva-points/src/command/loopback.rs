@@ -1,17 +1,29 @@
 //! Until v0.6 Command closes, the node changes nothing on a device that is not on the loopback interface.
 //!
-//! AIO-536 brings this rule, and AIO-526 lifts it: the command path has not passed its whole test on the bench yet.
-//! So the simulated device on this machine can be commanded, and equipment on a real network is only read. **Nothing
-//! turns the rule off**: no setting, no feature of the build, no argument, and no test.
+//! AIO-536 brings this rule, and AIO-526 lifts it: sign-in and the whole command path are not in place before v0.6
+//! Command. So the simulated device on this machine can be commanded, and equipment on a real network is only read.
+//! **Nothing turns the rule off**: no setting, no feature of the build, no argument, and no test.
 //!
 //! To lift it, delete this module and what does not compile without it:
 //!
-//! - the refusal in `path/writing.rs`, with the last argument of `check`, and [`Refusal::NotOnLoopback`] with its
-//!   code in the API;
-//! - the guard in `reach` in `path.rs`, and `claims_off_loopback` there with the line that the node logs for each;
+//! - the refusal in `path/writing.rs` with the line that it logs, the last argument of `check`, and
+//!   [`Refusal::NotOnLoopback`] with its code in the API;
+//! - the guard in `reach` in `path.rs`, and `claims_off_loopback` there with the line that `node/start.rs` logs for
+//!   each;
 //! - `WriteHalf::address_of` in the driver contract, if nothing else asks for it by then.
 //!
-//! Then go through the guide, which says it on the pages "Command a point" and "Write the configuration file".
+//! The rest compiles without it, and goes too:
+//!
+//! - in the tests of this crate `tests/command/off_loopback.rs`, with `elsewhere` and `has_moved_since` in
+//!   `slow_disk.rs`, the check of the first octet in `wire.rs`, and `is_near` in `support.rs`;
+//! - the comments in `tests/collection/device.rs` and in `line.rs` of the simulated device that say so;
+//! - in the node `node/tests/off_loopback.rs`, and what the line in `node/claims.rs` for a claim that a stop leaves
+//!   says of loopback;
+//! - the paragraph in the header of `command.rs`, and the last sentence on `Reach::Nothing` in `path.rs`;
+//! - in the API what `claims.read` and `claims.release` say of loopback in `catalog.rs`, and the states of a claim
+//!   in `answer/claim.rs`. Then `openapi.json` is generated again;
+//! - in the guide what the pages "Command a point and release it", "Run the node and stop it" and "Write the
+//!   configuration file" say of it.
 
 use kelva_base::id::PointId;
 use kelva_drivers::contract::StationAddress;

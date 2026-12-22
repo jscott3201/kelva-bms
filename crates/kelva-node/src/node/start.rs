@@ -129,7 +129,8 @@ where
     for (claim, point) in path.claims_off_loopback() {
         warn!(
             %claim, %point,
-            "a claim cannot end, because its device is not on the loopback interface; look at the point"
+            "a claim cannot end, because its device is not on the loopback interface; give the device its \
+             loopback address back, or release the value on it by hand"
         );
     }
     let authority = parts.authority.insert(Authority {

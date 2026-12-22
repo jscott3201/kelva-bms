@@ -54,7 +54,8 @@ async fn a_claim_whose_device_is_off_loopback_is_named_at_the_start_and_left_by_
     let node = building.start("first").await;
     sleep(120 * SECOND).await;
     let line = format!(
-        "WARN a claim cannot end, because its device is not on the loopback interface; look at the point \
+        "WARN a claim cannot end, because its device is not on the loopback interface; give the device its \
+         loopback address back, or release the value on it by hand \
          claim={claim} point={}",
         fan()
     );

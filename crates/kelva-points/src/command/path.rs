@@ -394,7 +394,8 @@ impl CommandPath {
 
     /// The claims that this path can neither look at nor end, because their device is not on the loopback interface
     /// now, each with its point. They stay open, and are to end when their time comes, until the node starts with
-    /// the device on loopback again.
+    /// the device on loopback again. A claim whose device changed its instance together with its address is not among
+    /// them, because its place has no name any more: only the node's line on a claim from before this start names it.
     ///
     /// Read it before [`run`](Self::run). The driver never changes where a device is.
     #[must_use]
