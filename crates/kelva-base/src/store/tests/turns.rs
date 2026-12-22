@@ -161,10 +161,13 @@ fn is_refused(writer: &mut Writer) -> Duration {
     wait.passed()
 }
 
+/// SQLite waits for whole milliseconds, so what is left of a limit loses a part of one.
+const ROUNDED: Duration = Duration::from_millis(1);
+
 /// Holds that `took` is the limit and not much more. The machine may be slow, and a limit that starts again is half as
 /// long again.
 fn assert_is_the_limit(took: Duration, limit: Duration) {
-    assert!(took >= limit, "{took:?} of {limit:?}");
+    assert!(took + ROUNDED >= limit, "{took:?} of {limit:?}");
     assert!(took < limit + limit / 2, "{took:?} of {limit:?}");
 }
 
@@ -202,7 +205,7 @@ fn a_change_that_another_process_keeps_out_is_refused_after_the_same_limit() {
     assert!(is_at_rest(&store));
     assert_eq!(folder.files(), before);
     let longest = store.take_longest_waits();
-    assert!(longest.command >= COMMAND_LIMIT, "{longest:?}");
+    assert!(longest.command + ROUNDED >= COMMAND_LIMIT, "{longest:?}");
     // Reading waits for nobody.
     assert_eq!(commands.read(|moment| notes_of(moment)), Ok(Vec::new()));
     drop(process);

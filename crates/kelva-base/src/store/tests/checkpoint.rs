@@ -261,15 +261,19 @@ fn a_checkpoint_that_cannot_open_its_connection_again_says_so() {
     let database = folder.file();
     let away = database.with_extension("away");
     let moves = away.clone();
+    let (stored, is_stored) = mpsc::channel();
     let mut is_first = true;
     before(&store, move |_| {
         if std::mem::take(&mut is_first) {
+            // The change that asks for this one looks for its files once more at its end.
+            is_stored.recv_timeout(PATIENCE).unwrap();
             fs::rename(&database, &moves).unwrap();
             return Err(io_error());
         }
         Ok(())
     });
     fill_the_log(&mut writer);
+    stored.send(()).unwrap();
     ended(&store);
     let committed = || store.0.checkpointer.committed(1_000);
     committed();
