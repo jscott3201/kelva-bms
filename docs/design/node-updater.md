@@ -262,6 +262,19 @@ as `store/displaced/` for 7 days and at least until the next successful bundle, 
 node starts with automation stopped, as the configuration note says. A restore opens a 15-minute window like an
 update; a failure in it returns to the displaced store and the build that ran it.
 
+**Remote access stays closed.** In an update, a restore, a return and a rollback the incoming store takes the state of
+the remote access switch from the store it replaces ([remote-administration.md](remote-administration.md), "Site
+settings"; AIO-915):
+
+- A `kelva` step reads it once the node has stopped, and writes it into the incoming store **before** that store is
+  moved into place. Every store made from a bundle is made with the switch closed. So the recover unit, which only moves
+  files, can finish a swap after a power cut and never put an open switch where a closed one was.
+- The build that wrote the replaced store reads it, since that store may have a newer layout than the incoming build
+  knows. If even that build cannot read it, the switch is closed.
+- A return that closes a switch for that reason raises a High node alarm that says so and names the console command that opens it,
+  so that a person who ran the update from afar knows why they are out.
+- A restore on a clean box starts with it closed ([configuration-identity.md](configuration-identity.md), "Restore").
+
 **Rollback.** After a committed update, a person may go back to the build before it while `previous` and
 `pre-update/` are still kept (until the next update is staged). `rollback` takes no field: it activates `previous` with
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the

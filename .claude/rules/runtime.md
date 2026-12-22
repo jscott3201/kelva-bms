@@ -129,7 +129,8 @@ lead moves the rules in when the release opens.
 | --- | --- | --- |
 | v0.5.1 Faults | Trials, gates, suppressors and making a rule live; a set started in trial | [`fault-detection.md`](../../docs/design/fault-detection.md) |
 | v0.5.1 Faults | Cases: one per rule and subject, their evidence, re-test and close; replaced rules | [`fault-detection.md`](../../docs/design/fault-detection.md) |
-| v0.7 Diagnose | Live logic values, the case snapshot and replay | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
+| v0.7 Diagnose | Live logic values and the case snapshot | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
 | v0.8.1 Operate | The findings report | [`fault-detection.md`](../../docs/design/fault-detection.md) |
+| v0.10 Sequences | Replay: `kelva-runtime` owns the run and defines the frame source as a port; first thing shed | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
 | v0.10 Sequences | Promotion: the closed-loop receipt, the waiver and who sees them; tuned values | [`sequence-deployment.md`](../../docs/design/sequence-deployment.md), [`fault-detection.md`](../../docs/design/fault-detection.md) |
 | v0.15 Integrate | Fault rule choices in a file pack | [`fault-detection.md`](../../docs/design/fault-detection.md), [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) |

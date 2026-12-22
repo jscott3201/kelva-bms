@@ -185,7 +185,7 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
 
 ### The assistant's settings
 
-Each is one row of the settings register. The four box settings sit in Supervision and resources, changed under Administer node like every box setting; the site setting sits in AI and agents. The memory figures are written into the unit by the updater's `limits` act, with these request fields beside the node's four:
+Each is one row of the settings register. The four box settings sit in Supervision and resources, whose Change settings right is Administer node; the site setting sits in AI and agents. The memory figures are written into the unit by the updater's `limits` act, with these request fields beside the node's four:
 
 | Request field | Grammar and bounds |
 | --- | --- |

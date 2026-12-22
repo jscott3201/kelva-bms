@@ -66,7 +66,8 @@ decision, the note wins: tell the lead so this file is corrected.
   pages built from each driver's manifest; discover, review and enable inside each network; a simple
   and a detailed view per page, a personal preference, with the same records, acts and rights.
   Settings edits and enabling points are draft changes that publish; point writes go through
-  command authority; device acts through engineering mode (`operator-workspace.md`, "Drivers").
+  command authority; a device action through command authority under its own right, inside
+  engineering mode only where `remote-administration.md` lists it (`operator-workspace.md`, "Drivers").
 - Drivers pages follow the onboarding rules: the scan page says it sends no writes, with its budget, expected time and a stop;
   profile matches show as a count with exceptions one at a time; enable shows poll load, history
   growth and each point's recording policy; the publish plan shows each changed network's request
