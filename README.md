@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/kelva-banner-dark.svg">
+  <img alt="" src="docs/images/kelva-banner-light.svg">
+</picture>
+
 # Kelva
 
 **Open building automation that works with the controllers you already have.**
