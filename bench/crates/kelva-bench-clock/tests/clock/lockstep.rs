@@ -1,5 +1,6 @@
 //! The node's clock and Tokio's move together, and only by a step.
 
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -34,6 +35,37 @@ async fn a_step_moves_what_the_node_reads_and_what_it_waits_by_together() {
     let passed = woke.monotonic().checked_duration_since(monotonic);
     assert_eq!(passed, Some(5 * SECOND));
     assert_eq!(woke.civil(), UNIX_EPOCH + HOUR + 5 * SECOND);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wait_for_a_part_of_a_millisecond_ends_with_the_step_that_ends_it() {
+    let lockstep = LockstepClock::starting_at(UNIX_EPOCH);
+    let part = tokio::spawn(sleep(Duration::from_micros(1500)));
+    yield_now().await;
+
+    lockstep.step(Duration::from_millis(1)).await;
+    yield_now().await;
+    assert!(!part.is_finished());
+    lockstep.step(Duration::from_millis(1)).await;
+    yield_now().await;
+    assert!(part.is_finished());
+}
+
+/// Tokio would leave a timer that is due asleep.
+#[tokio::test(start_paused = true)]
+async fn a_step_that_ends_between_two_milliseconds_is_refused_and_moves_no_clock() {
+    let lockstep = LockstepClock::starting_at(UNIX_EPOCH);
+    let (began, clock) = (Instant::now(), lockstep.clock());
+    let lockstep = Arc::new(lockstep);
+    for by in [Duration::from_nanos(1), Duration::from_micros(1500)] {
+        let lockstep = Arc::clone(&lockstep);
+        let refused = tokio::spawn(async move { lockstep.step(by).await }).await;
+        let said = refused.unwrap_err().into_panic();
+        let said = said.downcast::<String>().unwrap();
+        assert!(said.contains("whole milliseconds"), "{said}");
+    }
+    assert_eq!(began.elapsed(), Duration::ZERO);
+    assert_eq!(clock.now().civil(), UNIX_EPOCH);
 }
 
 #[tokio::test(start_paused = true)]

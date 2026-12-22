@@ -20,6 +20,10 @@ use tokio::time::{Instant, advance};
 /// Tokio moves a paused clock by itself whenever every task waits, to the next timer. It does not while this exists.
 /// So a task that waits for time goes on only when somebody else steps, and a runtime where nobody does waits for good.
 ///
+/// Drop it before its runtime. A runtime waits for its blocking tasks when it is dropped, and the one that keeps
+/// Tokio's clock still ends only with this: the other way round, the drop never ends. A value in the future that
+/// the runtime blocks on goes first, as in a `#[tokio::test]`.
+///
 /// ```
 /// # tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap().block_on(async {
 /// use std::time::{Duration, UNIX_EPOCH};
@@ -55,6 +59,10 @@ impl LockstepClock {
     ///
     /// Outside a Tokio runtime.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "it reads the clock that it steps"
+    )]
     pub fn starting_at(civil: SystemTime) -> Self {
         let (held, end) = channel::<()>();
         // It gets nothing, and ends with an error when the sender goes.
@@ -74,17 +82,31 @@ impl LockstepClock {
         self.simulated.clock()
     }
 
-    /// Moves both clocks forward by `by`. No task runs between the two, so none sees one moved and not the other.
+    /// Moves both clocks forward by `by`, in whole milliseconds. No task runs between the two, so none sees one moved
+    /// and not the other.
     ///
     /// It is one jump: every timer that is due by then fires at its end, and reads the time of the end. Whoever wants
     /// them one after the other takes shorter steps. The tasks that it wakes run when the caller waits.
     ///
+    /// Tokio's timers count whole milliseconds, and a wait for a part of one ends with the next. After a step to a
+    /// time between two of them, a timer that is due would not have fired.
+    ///
     /// # Panics
     ///
+    /// - When `by` is not in whole milliseconds. No clock has moved then.
     /// - When Tokio's clock is not where the steps have put it. It was not paused, or something else moved it, and
     ///   what the run has shown since then is worth nothing.
     /// - When the step takes civil time past what a [`SystemTime`] holds.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "it reads the clock that it steps"
+    )]
     pub async fn step(&self, by: Duration) {
+        assert_eq!(
+            by.subsec_nanos() % 1_000_000,
+            0,
+            "a step is of whole milliseconds, as Tokio's timers are"
+        );
         let (monotonic, tokio) = self.start;
         let told = self.clock().now().monotonic();
         assert_eq!(
