@@ -59,6 +59,8 @@ lead moves the rules in when the release opens.
   hold it; roles, Cedar action groups and the authorization matrix are generated from it. A
   role never holds a by-name right, and editing a role you hold is refused. The built-in roles come with the
   build and are never rows: a grant names one by its code, and a site-defined role by its id (`rl_`).
+  A code is never used again. A start whose role table is not the newest one stored keeps it in
+  `base_role_table`, with a journal entry, and an update's check compares with that.
 
 ## Logs
 
