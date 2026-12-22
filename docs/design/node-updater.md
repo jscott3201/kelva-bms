@@ -70,7 +70,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/updates/` | `kelva`, group `kelva`, 0750 | The inbox: `request`, and at fixed name the `release` file | The node |
 | `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store), and the carry-over file with its spare and the ends that one build writes for the other ("The carry-over file"); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
-| `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness, rewritten every 10 s | The node |
+| `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness and the state of both stop switches, rewritten every 10 s and at once when a switch changes | The node |
 | `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
@@ -288,13 +288,26 @@ settings"; AIO-915):
 **A tripped stop switch stays tripped** (design lead, 2026-12-22, AIO-1093). A person may stop automation in the health
 window because the new version does something wrong, and the store that a return puts back is from before that. So the
 same step carries over both stop switches ([command-authority.md](command-authority.md), "The stop switches") before the
-swap, and one that is tripped in either store is tripped, with who tripped it and when:
+swap, with who tripped each and when:
 
-- Where the replaced store cannot be read, the state in `health.json` counts, which the node writes at once when a switch
-  changes. Where that is missing, damaged or from an earlier boot, both switches count as tripped.
-- Where the incoming store takes no write, the carry-over file says it ("The carry-over file").
-- The older ledger may have live claims that the trip had released. So the node starts with the release sweep of a
-  tripped switch, before anything writes. Only an Administrator resets the switch, as ever.
+- **What counts.** A switch is tripped when the incoming store, the replaced store as far as its row can be read, or
+  `health.json` says so. Where neither the row nor the file can be read, it counts as tripped. A file from an earlier boot
+  counts as one that cannot be read.
+- **The file.** A trip is written to the file before the person gets the answer, a reset only after the store has it. If
+  the file cannot be written, it is removed. A start that has not read the switches from its store leaves what the file
+  says. The same file keeps such a trip through an ordinary crash (AIO-1094).
+- **The step may come late.** The carry-over file holds the state of both switches as the step found it after the stop. A
+  restore or a rollback fills it in then, at the same length, before the file gets its name. The late step uses only the
+  replaced store and this file, never `health.json`. For the spare and a damaged file the name decides for automation, and
+  Stop agents counts as tripped ("The carry-over file").
+- **The start on the older store.** Its ledger may have live claims that the trip had released, and it may have one-off
+  changes and proposals of agents that the trip had taken away. The start does everything the trip does, before anything
+  else writes. While only a carry-over file says that agents are stopped, they are refused, their claims are released and
+  their one-off changes do not run, but nothing is removed or withdrawn until the step has said whether the switch was
+  tripped.
+- **An update's own stop.** The stop of agents that an update makes for itself is not carried over, and `health.json`
+  tells the two apart. After a rollback or a restore whose window fails, automation stays stopped until an Administrator
+  resets it, because nobody can tell whether somebody relies on the stop. The screen says so before the act.
 
 **Ended access stays ended** (design lead, 2026-12-22, AIO-1065). A return, a rollback and a restore put an older store
 in place, in which access is live that somebody has ended since. So the ends are carried over, whoever made them. The
@@ -327,23 +340,27 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
 - **Standing remote access for outside parties** is off after a rollback and a restore, and no outside grant has the
   flag. After a return the setting is on, and a grant has its flag, only where both stores have it. A restore turned
   both off, so the return to a displaced store leaves them off, and an owner administrator turns them on again.
-- **One transaction** holds the ends, these settings, the switch, the journal's new id where one is due, the stop of
-  automation after a restore or a rollback, the notice of the kind Restore and the id of the act. A step that finds the
-  act's id there does nothing. What touches the `access` section is one revision by the service `node`, and its journal
-  entry names the act and both builds.
+- **One transaction** holds the ends, these settings, the remote access switch, the journal's new id where one is due,
+  both stop switches, the notice of the kind Restore and the id of the act. A step that finds the act's id there does
+  nothing. What touches the `access` section is one revision by the service `node`, and its journal entry names the act
+  and both builds.
 - **When the node already runs on the incoming store** (below), three things differ:
-  - The ends are first written in small turns to a table beside, and the last change only applies them. AIO-1065 measures
-    that change with 10,000 ends on the edge class. It has to stay under the 800 ms that a command waits; if it does not,
-    the number is lowered.
+  - The ends are first written in small turns to a table beside. On the running node they may be applied in several
+    changes, since each only narrows and the file stays until the last, which has the act's id. When applying fails for
+    another reason than the disk, the closed state follows. AIO-1092 measures the longest of these changes with 10,000
+    ends on the edge class. It has to stay under the 800 ms that a command waits.
   - A row that has changed since keeps an end that is carried over. Only an act that gives that access back leaves the row
     as it is, and only by somebody who may give it back and is not on the list themselves. So a disabled person who
     signs in on site and changes their password is still disabled. What comes after the last journal entry of the
     incoming store that the carry-over file names is after the act.
   - The step only ever closes the remote access switch.
-- **The last administrator.** A return goes on. A rollback goes on after the warning. A restore that would leave nobody is
-  refused before it starts (`access_last_administrator`, `access_last_owner_administrator`). The screens of both work it
-  out with the ends applied, and count an only administrator whose new password the incoming build cannot take. After a
-  return or a rollback that leaves nobody, a High node alarm names `kelva-node recover`.
+  - While a carry-over file is there, an act that gives or widens access is refused (`access_carry_over_pending`), with
+    the reason that the step comes first. Ending access goes on.
+- **The last administrator.** A return goes on. A rollback goes on after the warning. A restore that would leave nobody
+  is refused before it starts (`access_last_administrator`, `access_last_owner_administrator`), and the step looks again
+  after the stop, since somebody may have ended access in between: a restore that would leave nobody is then abandoned.
+  The screens of both work it out with the ends applied, and count an only administrator whose new password the incoming
+  build cannot take. After a return or a rollback that leaves nobody, a High node alarm names `kelva-node recover`.
 - **A replaced store that cannot be read** gives no ends. That is also one that has no journal entry in common with the
   incoming one, and one whose journal cannot be read from that entry to its end, since a damaged entry may be the one that
   ended something. Then the step writes the **closed state** in place of the ends: the remote access switch closed,
@@ -369,40 +386,45 @@ small file stands beside the live store from before the swap until the ends are 
 - **Its name** has the id of the act: `store/carry-over-<id>`, or `store/carry-over-stop-<id>` where automation has to stay
   stopped. That is every restore and rollback, and a return whose stop switch was tripped or cannot be known. A file never
   replaces another.
-- **What it holds:** the act, both builds, which of the known places will have the replaced store (a closed list, never a
-  path), that store's journal id and start counter, the incoming store's journal id and last entry, and whether that journal
-  gets a new id. It has at most 4 KiB and one strict form, and is written under a temporary name, synced and renamed. Every
-  step on it is a `kelva` command.
+- **What it holds:** the act, both builds, which of the known places will have the replaced store (a closed list, never
+  a path), that store's journal id and start counter, the incoming store's journal id and last entry, whether that
+  journal gets a new id, and the state of both stop switches. It has at most 4 KiB and one strict form, and is written
+  under a temporary name, synced and renamed. Every step on it is a `kelva` command.
 - **Room for it.** The **spare**, `store/carry-over.spare`, is for a return alone and says "the replaced store is not
   known". The switch makes it before its first rename and is abandoned when it cannot. A return writes its own file, and
   when it cannot, it gives the spare the name of its act. The replaced store then counts as one that cannot be read. A
   return is never refused.
 - **A restore or a rollback** writes its own file under the temporary name, and a spare if there is none for the return
-  that its window may need, before the node is asked to stop. If either fails it is refused with the node running, and the
-  answer says how much room is missing and what may be removed.
-- **Room for the record.** The updater's record needs none on a full disk: the updater keeps a second file of the record's
-  full size, writes into that, syncs it and exchanges the two names (`renameat2` with `RENAME_EXCHANGE`).
-- **The order of an act:** the node stops; for a restore or a rollback the claims are looked at; the carry-over file gets
-  its name; the updater's record; the stop switches and the ends into the incoming store, synced; the file away; the swap;
-  the start. When the ends cannot be written, the file stays and the act goes on.
-- **While a file is there, the node starts without waiting** for the step, and so do the console, the stop switch and the
-  release of claims. As ever it needs a store that takes its start entry. The remote access switch counts as closed,
-  standing access as off, every window as ended and Stop agents as tripped, whatever the store says. A `carry-over-stop`
-  file also counts as a tripped stop of automation. A High node alarm says why and names the console command.
+  that its window may need, before the node is asked to stop. The hold is written first, then the file. If either fails
+  it is refused with the node running, and the answer says how much room is missing and what may be removed.
+- **Room for the record.** The updater's record needs none on a full disk. The record has two files of the same fixed size,
+  made at install and written in turn, in place ("Crash safety").
+- **The order of an act:** the node stops; for a restore or a rollback the claims are looked at, and for a restore the
+  last administrator; the carry-over file has the stop switches put in and gets its name; the updater's record; the stop
+  switches and the ends into the incoming store, synced; the file away; the swap; the start. When the ends cannot be
+  written, the file stays and the act goes on.
+- **While a file is there, the node starts without waiting** for the step, and so do the console, the stop switch and
+  the release of claims. As ever it needs a store that takes its start entry. The remote access switch counts as closed,
+  standing access as off, every window as ended and agents as stopped, whatever the store says. A `carry-over-stop` file
+  also counts as a tripped stop of automation. A High node alarm says why, that automation is stopped where it is, and
+  names the console command.
   - The name decides this, not the content, so it holds for the spare and for a damaged file too, and a return does not
     stop the automation of a building because a small file was damaged.
   - When the node cannot tell whether a file is there, it counts as a `carry-over-stop` one.
   - A stop switch is not reset while the file is there. The refusal says that the step comes first; otherwise the step
     would trip the switch again minutes later.
   - Such a start does not end the window of a restore.
+  - A power cut in a return that also damages the store it would have read leaves both at once: automation stopped and
+    remote access closed, so somebody has to come to the site. The alarm says that too.
 - **The journal's new id does not wait either.** It is due after every act but the return to a displaced store. The first
   change of the start gives it, while the store still has the id that the file names, so that no reader takes a number for
   one it has seen. For the spare and a damaged file it always gives one, once for each act.
-- **The step is done later.** The node unit wants the window unit, which ends at once when there is no file and no window.
-  It has the build of the replaced store write the file with the ends, and the running node puts them into its store and
-  then takes the carry-over file away. No answer after 10 minutes, a build that is no longer there, or a store at that
-  place with another journal id or start counter counts as a store that cannot be read: the node writes the closed state
-  and takes the file away. So the file stays only while the store takes no write, and each later start tries again.
+- **The step is done later.** The node unit wants the window unit, which ends at once when there is no file and no
+  window. It may be started while the updater still holds the lock, and waits for it. It has the build of the replaced
+  store write the file with the ends, and the running node puts them into its store and then takes the carry-over file
+  away. No answer after 10 minutes, a build that is no longer there, an empty place, or a store at that place with
+  another journal id or start counter counts as a store that cannot be read: the node writes the closed state and takes
+  the file away. So the file stays only while the store takes no write, and each later start tries again.
 - **More than one file.** The stricter name holds. The step writes the closed state and takes all of them away, because the
   ends of the first act never came into the store that the second one replaced.
 - **The console command that opens the switch** has the step done first, and is refused when that is not possible. The
@@ -447,8 +469,10 @@ or a window.
 
 ## Crash safety
 
-The state record, `updater/state.json`, is written to a temporary file, synced, renamed and its directory synced
-before every step. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
+The state record is written before every step. The record has two files of the same fixed size, `updater/state-0` and
+`updater/state-1`, made at install and written in turn, in place. Each has a number and a digest, and is synced. The reader
+takes the higher number whose digest fits. So a power cut in the middle of a write leaves the record before it, and a full
+disk stops nothing. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
 starting, window, committed, returning, return window, restoring, rolling back; the last two also say whether their
 swap has begun. The record also keeps the ids of the returns, restores and rollbacks that have begun and whose carry-over file
 is still there. Every step can run twice with the same result: a link
@@ -473,6 +497,8 @@ because it runs before the node's start; past it they stay. The step takes away 
 the record, gives a spare its own name back, and removes what stands under a temporary name. So a power cut between a
 file and its record leaves nothing behind, and an act that was just recorded as abandoned takes its file with it. Every
 other file stays, also when the record says idle or committed, because the step it stands for has not been done.
+The window unit first does the same look at the record, and takes away each file whose id is not there, before it reads
+anything, since recovery may have run out of its 10 s.
 
 One lock, `updater/lock`, is held by every run of the request, recovery and window units. A second request during a run or a window gets a
 `busy` result. Two updates never run at once.

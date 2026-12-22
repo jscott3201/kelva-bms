@@ -468,7 +468,7 @@ These extend the cases of the configuration note and belong to the acceptance se
 | 241 | The last owner administrator | Sign in | A rollback; their account was disabled since the update by somebody who had made another one, and the older store has no other | Refuse; the rollback screen said that nobody would be left, and a High alarm names `kelva-node recover` |
 | 242 | Any | Any remote request | The power went after the swap of a return and before the ends were carried over | Refuse: the carry-over file is there, so the switch counts as closed; the node serves the site and the console |
 | 243 | Engineer | Sign in on site | A rollback; since the update they had been disabled, and enabled again the day after | Allow: the end no longer holds in the newer store |
-| 244 | Person of an outside firm | Sign in on site through the firm's provider | A rollback; since the update an owner administrator had removed that provider | Refuse: its rows are ended |
+| 244 | Engineer, outside party | Read a point on site | A rollback; since the update a publish of the `access` section had taken their only grant out | Refuse: the grant is ended |
 | 245 | Person whom an Administrator disabled in the window | Any request on site, after they signed in and changed their password | An update returned and the ends were carried over minutes after the start | Refuse from the moment the ends are in: their own act gives nothing back |
 | 117 | Agent | Turn the setting on, or set the flag | Sponsor is an owner administrator | Refuse: agent |
 | 118 | An owner administrator | Set the flag for a year | Longest flag length is 90 days | Refuse: `setting_out_of_bounds` |
