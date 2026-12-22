@@ -41,6 +41,51 @@ fn an_entry_and_its_change_are_stored_together_or_not_at_all() {
     assert_eq!(notes(&folder), ["one", "two"]);
 }
 
+/// A change that ends three claims has three entries.
+#[test]
+fn the_entries_of_one_change_follow_each_other_and_are_stored_together_or_not_at_all() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let entries = ["one", "two", "three"].map(entry);
+    let append_all = |change: &Transaction<'_>| -> Result<Vec<u64>, NotAppended> {
+        entries.iter().map(|entry| append(change, entry)).collect()
+    };
+    let given_up = writer.change(|change| {
+        assert_eq!(append_all(change), Ok(vec![1, 2, 3]));
+        Err::<(), _>(NotAppended::NoNumberLeft)
+    });
+    assert!(given_up.is_err());
+    assert_eq!(checked(&folder), []);
+    assert_eq!(writer.change(append_all), Ok(vec![1, 2, 3]));
+    assert_eq!(words(&folder), numbered(&["one", "two", "three"]));
+}
+
+/// Somebody has left a row for an entry that is not there, so the store does not take the entry's own. Its hash would
+/// cover a row that the store has in other words.
+#[test]
+fn an_entry_whose_side_row_the_store_refuses_is_not_stored() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let beside = [1, 2].map(|number| Subject::of(id::<crate::id::kind::Point>(number)));
+    let left = format!("1 {} field_device", beside[1].id());
+    let leaves = "PRAGMA foreign_keys = OFF; INSERT INTO base_journal_subject VALUES";
+    let leaves = format!("{leaves} (1, '{}', 'field_device')", beside[1].id());
+    drop(other(&folder, &leaves));
+    let entry = altered(|act| act.others = beside.to_vec()).unwrap();
+    let changed = writer.change(|change| {
+        note(change, "one")?;
+        append(change, &entry)
+    });
+    let Err(ChangeError::NotStored(NotAppended::Store(StoreError::Sqlite(why)))) = changed else {
+        panic!("{changed:?}");
+    };
+    assert!(why.contains("base_journal_subject"), "{why}");
+    assert_eq!(checked(&folder), []);
+    assert_eq!(notes(&folder), [""; 0]);
+    let rows = "SELECT concat_ws(' ', sequence, subject, subject_kind) FROM base_journal_subject";
+    assert_eq!(ask(&folder, rows), [left]);
+}
+
 /// Killed at each of three moments: when a change was going on, when it was stored, and after a stop.
 #[test]
 fn the_numbers_have_no_gap_and_no_repeat_across_kills_and_restarts() {
@@ -198,16 +243,32 @@ fn nothing_is_appended_to_a_last_entry_that_has_no_hash_or_no_number_after_it() 
 /// Somebody alters a table while the node runs. It is named, and nothing is stored.
 #[test]
 fn a_table_that_was_altered_since_the_start_is_named() {
-    for (table, column) in [
-        ("base_journal", "hash"),
-        ("base_journal", "reason"),
-        ("base_journal_subject", "subject_kind"),
-        ("base_service", "code"),
+    let another_hash = "ALTER TABLE base_journal RENAME COLUMN hash TO old; \
+                        ALTER TABLE base_journal ADD COLUMN hash TEXT";
+    for (table, does) in [
+        (
+            "base_journal",
+            "ALTER TABLE base_journal RENAME COLUMN hash TO other",
+        ),
+        (
+            "base_journal",
+            "ALTER TABLE base_journal RENAME COLUMN reason TO other",
+        ),
+        // The last entry can be read, and has nothing in the place of its hash. It is not damaged.
+        ("base_journal", another_hash),
+        (
+            "base_journal_subject",
+            "ALTER TABLE base_journal_subject RENAME COLUMN subject_kind TO other",
+        ),
+        (
+            "base_service",
+            "ALTER TABLE base_service RENAME COLUMN code TO other",
+        ),
     ] {
         let folder = Folder::new();
         let (_store, mut writer) = open(&folder);
-        let does = format!("ALTER TABLE {table} RENAME COLUMN {column} TO other");
-        drop(other(&folder, &does));
+        store_both(&mut writer, "one").unwrap();
+        drop(other(&folder, does));
         let beside = Subject::of(id::<crate::id::kind::Point>(1));
         let entry = altered(|act| act.others = vec![beside]).unwrap();
         let changed = writer.change(|change| {
@@ -304,4 +365,57 @@ fn an_id_of_a_service_that_is_none_is_an_error_and_gets_no_other_in_its_place() 
 fn every_service_has_a_code_and_a_name_of_its_own() {
     let words = NodeService::ALL.map(|it| (it.code(), it.name()));
     assert_eq!(words, [("node", "Node")]);
+}
+
+/// What the types never make, written past them. Each row breaks one rule.
+#[test]
+fn the_tables_refuse_a_row_that_no_entry_makes() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let by_name = Who::PersonAsNamed(Name::new("Ada").unwrap());
+    let refused = altered(|act| {
+        act.actor = by_name.into();
+        act.outcome = Some(Outcome::Refused("out_of_range"));
+    });
+    for entry in [refused, altered(|_| ())] {
+        let entry = entry.unwrap();
+        writer.change(|change| append(change, &entry)).unwrap();
+    }
+    let mut write = |does: &str| {
+        let written = writer.change(|change| Ok::<_, StoreError>(change.execute_batch(does)?));
+        written.unwrap_err().to_string()
+    };
+    let (by_name, at_the_device) = (1, 2);
+    for (row, alters, rule) in [
+        (
+            by_name,
+            "actor_kind = 'at_the_device'",
+            "(actor_known IS NULL) = (actor_kind",
+        ),
+        (
+            at_the_device,
+            "actor_kind = 'person'",
+            "(actor_known IS NULL) = (actor_kind",
+        ),
+        (by_name, "actor_name = NULL", "(actor_name IS NULL) ="),
+        (
+            at_the_device,
+            "actor_name = 'Ada'",
+            "(actor_name IS NULL) =",
+        ),
+        (by_name, "actor = 'x'", "(actor IS NULL) ="),
+        (by_name, "actor_known = 'signed_in'", "(actor IS NULL) ="),
+        (by_name, "reason = NULL", "(reason IS NULL) ="),
+        (by_name, "outcome = 'applied'", "(reason IS NULL) ="),
+    ] {
+        let why = write(&format!(
+            "CREATE TEMP TABLE one AS SELECT * FROM base_journal WHERE sequence = {row};
+             UPDATE one SET sequence = 3, {alters};
+             INSERT INTO base_journal SELECT * FROM one;"
+        ));
+        assert!(why.contains(rule), "{alters}: {why}");
+    }
+    let why = write("INSERT INTO base_journal_subject VALUES (3, 'x', 'point')");
+    assert!(why.contains("FOREIGN KEY"), "{why}");
+    assert_eq!(checked(&folder).len(), 2);
 }

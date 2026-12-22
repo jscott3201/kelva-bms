@@ -58,7 +58,7 @@ fn ask(folder: &Folder, question: &str) -> Vec<String> {
 /// A clock that stands 100 seconds after 1970, and the stamps of the start number 7 by it.
 fn stamps() -> (SimulatedClock, Stamps) {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(100));
-    let stamps = Stamps::new(clock.clock(), BootId::new("boot-1").unwrap(), Some(7));
+    let stamps = Stamps::new(clock.clock(), BootId::new("boot-1").unwrap(), Some(7)).unwrap();
     (clock, stamps)
 }
 

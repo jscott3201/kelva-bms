@@ -226,6 +226,21 @@ mod tests {
         }
     }
 
+    /// The journal keeps the name of whoever acted, and it must never refuse the entry for it.
+    #[test]
+    fn every_name_of_a_person_is_one_for_the_journal() {
+        // Every character that is let in is in one of these.
+        let all: Vec<char> = ('\0'..=char::MAX).filter(|ch| !ch.is_control()).collect();
+        let names = all
+            .chunks(60)
+            .map(|some| format!("A{}", String::from_iter(some)));
+        for raw in names.chain(["n".repeat(FieldText::MAX_LEN)]) {
+            let name = PersonName::new(&raw).unwrap();
+            let kept = kelva_base::journal::Name::new(name.as_str()).unwrap();
+            assert_eq!(kept.as_str(), name.as_str());
+        }
+    }
+
     #[test]
     fn a_key_is_short_and_can_be_seen() {
         for raw in ["", " ", "a b", "é", "a\n", &"k".repeat(129)] {

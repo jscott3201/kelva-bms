@@ -111,17 +111,11 @@ fn a_kind_is_three_words_and_every_code_is_written_as_one() {
         assert_eq!(refused, NotAnEntry::NoKind(kind));
         assert!(!refused.to_string().contains('\n'), "{refused}");
     }
-    let no_word = |kind| Subject::part(id::<Point>(1), 1, kind);
     for (refused, what) in [
         (altered(|act| act.operation = Some("")), "operation"),
         (
             altered(|act| act.outcome = Some(Outcome::Failed(""))),
             "reason",
-        ),
-        (altered(|act| act.subject = no_word("")), "subject_kind"),
-        (
-            altered(|act| act.others = vec![no_word("Two words")]),
-            "subject_kind",
         ),
     ] {
         let kind = "base.example.seen";
@@ -153,7 +147,7 @@ fn the_word_for_the_kind_of_an_id_never_changes() {
 #[test]
 fn a_record_without_an_id_is_named_by_its_parent_and_its_number() {
     let case: crate::id::FaultCaseId = id(1);
-    let episode = Subject::part(case, 3, "fault_episode");
+    let episode = Subject::part(case, 3, PartKind::FaultEpisode);
     assert_eq!(episode.id(), format!("{case}/3"));
     assert_eq!(episode.kind(), "fault_episode");
 }
@@ -251,10 +245,14 @@ fn only_what_the_note_lists_may_be_missing_in_the_table() {
 }
 
 #[test]
-fn a_name_and_a_mark_are_bounded_and_never_empty() {
-    let longest = "ü".repeat(128);
-    assert_eq!(Name::new(&longest).unwrap().as_str(), longest);
-    for bad in ["", "\n", "Ada\0", "Ada\u{85}", &"x".repeat(257)] {
+fn a_name_and_a_mark_are_bounded_and_have_something_to_see() {
+    for good in [&*"ü".repeat(128), "👨\u{200D}🔧", "Ada \u{FFFD}L.", "-"] {
+        assert_eq!(Name::new(good).unwrap().as_str(), good);
+    }
+    let unseen = ["", " ", "\u{200D}", "\u{FFFD}", "\u{3164}"];
+    let not_safe = ["Ada\0", "Ada\u{85}", "a\u{202E}b", "a\u{200B}b"];
+    let too_long = "x".repeat(257);
+    for bad in unseen.into_iter().chain(not_safe).chain([&*too_long]) {
         assert_eq!(Name::new(bad), Err(NotKept::Name), "{bad:?}");
     }
     let longest = "x".repeat(64);
@@ -279,6 +277,27 @@ fn the_debug_form_of_an_act_and_of_its_entry_shows_no_body_and_no_name() {
             assert!(!shown.contains(hidden), "{shown}");
         }
     }
+}
+
+/// The store counts from 1, and up to the highest of its integers.
+#[test]
+fn a_stamp_has_a_number_that_a_store_can_have_counted_or_none() {
+    let of = |start| {
+        let boot = BootId::new("boot-1").unwrap();
+        Stamps::new(stamps().0.clock(), boot, start)
+    };
+    let highest = i64::MAX.unsigned_abs();
+    for start in [0, highest + 1, u64::MAX] {
+        assert_eq!(of(Some(start)).err(), Some(NotAStart), "{start}");
+    }
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    for start in [Some(1), Some(highest), None] {
+        let entry = Entry::of(act(&of(start).unwrap(), json!({}))).unwrap();
+        writer.change(|change| append(change, &entry)).unwrap();
+    }
+    let starts = "SELECT ifnull(CAST(start AS TEXT), '-') FROM base_journal ORDER BY sequence";
+    assert_eq!(ask(&folder, starts), ["1", &highest.to_string(), "-"]);
 }
 
 /// A time that is between two microseconds belongs to the earlier one, also before 1970, and one that no column holds
@@ -318,7 +337,9 @@ fn no_statement_of_this_crate_deletes_or_changes_a_row() {
     assert!(sources.iter().any(|path| path.ends_with("src/journal.rs")));
     for path in sources {
         let text = fs::read_to_string(&path).unwrap().to_uppercase();
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let words = text.split(|ch: char| ch.is_whitespace() || ch == '\\');
+        let text = words.filter(|word| !word.is_empty());
+        let text = text.collect::<Vec<_>>().join(" ");
         for words in [
             "DELETE FROM",
             "UPDATE ",

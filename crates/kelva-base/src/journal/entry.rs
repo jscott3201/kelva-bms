@@ -44,6 +44,9 @@ pub struct Act<Body> {
     /// What came of it. `None` for a fact that nobody could refuse.
     pub outcome: Option<Outcome>,
     /// What else there is to say, as the type that this kind has for it. It is written as JSON.
+    ///
+    /// JSON has no NaN and no infinity, and a number that is one is written as `null` without an error. So write a
+    /// value of a point as its tagged text, like every other table does.
     pub body: Body,
 }
 
@@ -66,12 +69,12 @@ impl Subject {
     }
 
     /// The record with this number under `parent`, which has no id of its own: `fc_.../3` for the third episode of
-    /// a fault case. `kind` is one word for what it is, such as `fault_episode`.
+    /// a fault case.
     #[must_use]
-    pub fn part(parent: impl Into<EntityId>, number: u64, kind: &'static str) -> Self {
+    pub fn part(parent: impl Into<EntityId>, number: u64, kind: PartKind) -> Self {
         Self {
             id: format!("{}/{number}", parent.into()).into(),
-            kind: kind.into(),
+            kind: kind.code().into(),
         }
     }
 
@@ -94,6 +97,24 @@ impl Subject {
     #[must_use]
     pub fn kind(&self) -> &str {
         &self.kind
+    }
+}
+
+/// What a record is that has no id of its own. This is the one list of them, and their words stay for good, as those of
+/// the ids do: whoever needs another one adds it here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PartKind {
+    /// One time that a fault was there, of a fault case.
+    FaultEpisode,
+}
+
+impl PartKind {
+    /// Its one spelling in the store.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::FaultEpisode => "fault_episode",
+        }
     }
 }
 
@@ -182,13 +203,6 @@ impl Entry {
         }
         if !{ outcome.and_then(Outcome::reason) }.is_none_or(is_word) {
             return Err(no_code("reason"));
-        }
-        if ![&subject]
-            .into_iter()
-            .chain(&others)
-            .all(|it| is_word(&it.kind))
-        {
-            return Err(no_code("subject_kind"));
         }
         others.retain(|other| other.id != subject.id);
         // The ids are ASCII, and their order is that of their bytes.

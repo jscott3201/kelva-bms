@@ -6,6 +6,7 @@ use std::fmt;
 use super::bytes::Value;
 use super::service::NodeService;
 use crate::id::{AgentId, ApplicationId, PersonId, ServiceId};
+use crate::text::{can_be_seen, is_unsafe};
 
 /// Who acted, as an entry keeps it: the name is the one of that moment, and nobody has to look it up later.
 ///
@@ -115,7 +116,8 @@ impl Actor {
     }
 }
 
-/// What somebody or something is called: 1 to 256 bytes without a control character.
+/// What somebody or something is called: at most 256 bytes, with a character that can be seen and none that is
+/// [unsafe](is_unsafe).
 ///
 /// It is somebody's text: show it as data. Its debug form does not show it.
 #[derive(Clone, PartialEq, Eq)]
@@ -126,9 +128,10 @@ impl Name {
     ///
     /// # Errors
     ///
-    /// [`NotKept::Name`] when it is empty, longer than 256 bytes, or has a control character.
+    /// [`NotKept::Name`] when it is longer than 256 bytes, when nothing in it can be seen, or when it has an unsafe
+    /// character. Nothing is replaced here: whoever takes the name from outside does that.
     pub fn new(raw: &str) -> Result<Self, NotKept> {
-        if (1..=256).contains(&raw.len()) && !raw.contains(char::is_control) {
+        if raw.len() <= 256 && can_be_seen(raw) && !raw.contains(is_unsafe) {
             Ok(Self(raw.into()))
         } else {
             Err(NotKept::Name)
@@ -187,7 +190,7 @@ pub enum NotKept {
 impl fmt::Display for NotKept {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Name => "the name of an actor has 1 to 256 bytes and no control character",
+            Self::Name => "the name of an actor has at most 256 bytes, something that can be seen and no unsafe character",
             Self::Mark => "the name of a session or an origin has 1 to 64 visible ASCII characters",
         })
     }
