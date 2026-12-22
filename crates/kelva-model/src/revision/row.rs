@@ -9,7 +9,8 @@ use rusqlite::{Error, OptionalExtension, Transaction, named_params};
 use serde_json::Value;
 
 use super::{
-    Build, Digests, MAX_PINS, MAX_WORDS, NotPublished, Part, Publication, Revision, Unreadable,
+    Build, Digests, MAX_PINS, MAX_WORDS, NotPublished, Part, Publication, Revision, RevisionRecord,
+    Unreadable,
 };
 use crate::canonical;
 use crate::document::SectionDocument;
@@ -54,7 +55,7 @@ CREATE TABLE model_revision (
 /// A row of `model_revision`. Nothing of it may be believed before [`digests`](Self::digests) has.
 #[derive(Debug)]
 pub(super) struct Row {
-    number: i64,
+    pub(super) number: i64,
     published_utc_us: i64,
     publisher: String,
     summary: String,
@@ -222,19 +223,15 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
         digests.ok_or_else(|| altered(self.number, Part::Record))
     }
 
-    /// The revision with its documents, when all of it is as it was written.
-    pub(super) fn revision(self, moment: &Transaction<'_>) -> Result<Revision, Unreadable> {
+    /// What the row says, when it is as it was written. It reads no document.
+    pub(super) fn record(self) -> Result<RevisionRecord, Unreadable> {
         let digests = self.digests()?;
-        let mut documents = Section::ALL.map(SectionDocument::empty);
-        for document in &mut documents {
-            *document = self::document(moment, &digests, document.section())?;
-        }
         let published_at = time_from_micros(self.published_utc_us);
         let pins = serde_json::from_str(&self.pins).ok();
         let (published_at, pins) = published_at
             .zip(pins)
             .ok_or_else(|| altered(self.number, Part::Record))?;
-        Ok(Revision {
+        Ok(RevisionRecord {
             digests,
             published_at,
             publisher: self.publisher,
@@ -243,6 +240,28 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
                 node_version: self.node_version,
                 pins,
             },
+        })
+    }
+
+    /// The revision with its documents, when all of it is as it was written.
+    pub(super) fn revision(self, moment: &Transaction<'_>) -> Result<Revision, Unreadable> {
+        let RevisionRecord {
+            digests,
+            published_at,
+            publisher,
+            summary,
+            checked_by,
+        } = self.record()?;
+        let mut documents = Section::ALL.map(SectionDocument::empty);
+        for document in &mut documents {
+            *document = self::document(moment, &digests, document.section())?;
+        }
+        Ok(Revision {
+            digests,
+            published_at,
+            publisher,
+            summary,
+            checked_by,
             documents,
         })
     }
@@ -250,7 +269,7 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
 
 /// What the revision with these digests says in `section`, when it is as it was written. A text that is longer
 /// than any document is not the node's, and is not even read.
-pub(super) fn document(
+pub(crate) fn document(
     moment: &Transaction<'_>,
     digests: &Digests,
     section: Section,
@@ -319,7 +338,7 @@ fn micros(time: SystemTime) -> i64 {
 }
 
 /// `None` for a time that this system cannot hold.
-fn time_from_micros(micros: i64) -> Option<SystemTime> {
+pub(crate) fn time_from_micros(micros: i64) -> Option<SystemTime> {
     let distance = Duration::from_micros(micros.unsigned_abs());
     if micros < 0 {
         UNIX_EPOCH.checked_sub(distance)
