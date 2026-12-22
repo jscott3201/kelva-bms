@@ -1,0 +1,207 @@
+//! What one scan thread does: it waits until a frame is due and runs it, and it looks at its requests in
+//! between.
+//!
+//! It has no thread and no queue of its own. Whoever runs it hands it the way to wait, which is the queue
+//! of requests on a real thread, and simulated time in a test.
+
+use std::sync::mpsc::SyncSender;
+use std::time::Duration;
+
+use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_points::table::LatestValues;
+
+use super::meter::ThreadMeter;
+use super::overruns::{Overruns, Stage};
+use super::placement::Place;
+use crate::instance::Instance;
+use crate::sink::FrameSink;
+
+/// The longest wait before the clock is read again. The operating system's timers need not count the
+/// time in which the machine was suspended, and the node's clock does. So after a suspend a frame is at
+/// most this much later than it has to be.
+const LONGEST_WAIT: Duration = Duration::from_secs(1);
+
+/// How many requests wait for one thread at most. It takes as many between two frames.
+pub(super) const REQUESTS: usize = 16;
+
+/// What somebody asks of a thread.
+pub(super) enum Request {
+    /// To run this instance from now on.
+    Run(Box<Entry>),
+    /// To give the instance with this number back. When it has none the sender is dropped.
+    GiveBack {
+        number: u64,
+        /// It has room for the instance, so the thread does not wait for whoever takes it.
+        to: SyncSender<Instance>,
+    },
+}
+
+/// What ended a wait.
+pub(super) enum Heard {
+    /// Its time is over.
+    Nothing,
+    Request(Request),
+    /// Nobody can ask for anything any more, and the thread is to stop.
+    Stop,
+}
+
+/// An instance on its thread.
+pub(super) struct Entry {
+    /// It rises with each instance that is added. Of two whose frames are due at once, the lower is first.
+    pub(super) number: u64,
+    pub(super) instance: Instance,
+    pub(super) sink: Box<dyn FrameSink>,
+    /// When it was handed over. What it lost before is not the thread's doing.
+    pub(super) since: MonotonicTime,
+    /// Whether its next frame was due when its last one ended. Then that one was counted as an overrun, and
+    /// what is skipped next is the same loss.
+    pub(super) was_behind: bool,
+    pub(super) place: Place,
+}
+
+impl Entry {
+    /// The entry with the lowest has the next frame.
+    fn turn(&self) -> (MonotonicTime, u64) {
+        (self.instance.next_due(), self.number)
+    }
+}
+
+/// The work of one scan thread.
+pub(super) struct Worker {
+    latest: LatestValues,
+    clock: Clock,
+    meter: ThreadMeter,
+    overruns: Overruns,
+    /// By their turn, and the next one is the last. Nothing is allocated when a frame has run.
+    #[expect(
+        clippy::vec_box,
+        reason = "each frame moves the entries behind its own, and one is over a kilobyte"
+    )]
+    entries: Vec<Box<Entry>>,
+    /// When the last wait ended. The thread is at work since.
+    woke: MonotonicTime,
+}
+
+impl Worker {
+    /// The work of the thread with this name, without an instance yet. It counts in `meter`.
+    pub(super) fn new(
+        thread: String,
+        latest: LatestValues,
+        clock: Clock,
+        meter: ThreadMeter,
+    ) -> Self {
+        Self {
+            woke: clock.now().monotonic(),
+            overruns: Overruns::on(thread, meter.clone()),
+            latest,
+            clock,
+            meter,
+            entries: Vec::new(),
+        }
+    }
+
+    /// Works until `hear` says to stop. `hear` waits for a request, for no longer than it is told, and does
+    /// not wait at all when that is zero.
+    pub(super) fn work(mut self, mut hear: impl FnMut(Duration) -> Heard) {
+        while self.listens(&mut hear) {
+            self.run_next();
+        }
+        self.overruns.end(Stage::Stopped);
+    }
+
+    /// Waits until a frame is due or somebody asks for something, and does what is asked. False when the
+    /// thread is to stop.
+    fn listens(&mut self, hear: &mut impl FnMut(Duration) -> Heard) -> bool {
+        let mut wait = self.until_next();
+        if !wait.is_zero() {
+            self.overruns.end(Stage::Ended);
+        }
+        // There is an end to it, so that nobody holds up the frames by asking. All that waited is done
+        // when the thread is told to stop, and no frame runs in between.
+        for _ in 0..=REQUESTS {
+            let heard = hear(wait);
+            if !wait.is_zero() {
+                self.woke = self.now();
+                wait = Duration::ZERO;
+            }
+            match heard {
+                Heard::Nothing => break,
+                Heard::Request(request) => self.answer(request),
+                Heard::Stop => return false,
+            }
+        }
+        true
+    }
+
+    /// How long there is nothing to do, for all that the thread knows. Zero when a frame is due.
+    fn until_next(&self) -> Duration {
+        let next = self.entries.last().map(|it| it.instance.next_due());
+        next.map_or(LONGEST_WAIT, |due| {
+            let until_due = due.checked_duration_since(self.now());
+            until_due.unwrap_or_default().min(LONGEST_WAIT)
+        })
+    }
+
+    fn answer(&mut self, request: Request) {
+        match request {
+            Request::Run(entry) => self.put(entry),
+            Request::GiveBack { number, to } => {
+                let at = self.entries.iter().position(|it| it.number == number);
+                if let Some(at) = at {
+                    let Entry {
+                        instance,
+                        sink,
+                        place,
+                        ..
+                    } = *self.entries.remove(at);
+                    // Whoever has the instance finds its queue closed and its place free.
+                    drop((sink, place));
+                    // When nobody wants it any more it ends here.
+                    let _ = to.try_send(instance);
+                }
+            }
+        }
+    }
+
+    fn put(&mut self, entry: Box<Entry>) {
+        let turn = entry.turn();
+        let at = self.entries.partition_point(|it| it.turn() > turn);
+        self.entries.insert(at, entry);
+    }
+
+    /// Runs the next frame, if it is due.
+    fn run_next(&mut self) {
+        let now = self.now();
+        let next = self.entries.pop_if(|it| it.instance.next_due() <= now);
+        let Some(mut entry) = next else {
+            return;
+        };
+        let was_due = entry.instance.next_due();
+        if let Some(frame) = entry.instance.step(|| self.clock.now(), &self.latest) {
+            self.meter
+                .count_start(frame.late_by(), entry.instance.period());
+            // An instant is lost when the one after it comes. Before this time nothing was the thread's doing:
+            // it slept, or it did not have the instance yet.
+            let at_work_since = self.woke.max(entry.since);
+            let lost_one = frame.skipped > 0 && frame.due > at_work_since && !entry.was_behind;
+            let read_at = frame.read_at.monotonic();
+            let waited = read_at.checked_duration_since(was_due.max(at_work_since));
+            entry.sink.deliver(frame);
+
+            let ended = self.now();
+            let behind = ended.checked_duration_since(entry.instance.next_due());
+            entry.was_behind = behind.is_some();
+            let delay = waited.max(behind).unwrap_or_default();
+            let overran = lost_one || entry.was_behind;
+            self.overruns.frame(ended, delay, overran);
+        }
+        self.put(entry);
+    }
+
+    fn now(&self) -> MonotonicTime {
+        self.clock.now().monotonic()
+    }
+}
+
+#[cfg(test)]
+mod tests;
