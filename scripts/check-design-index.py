@@ -22,10 +22,10 @@ A number is a letter with one or two digits. It is cited when the same sentence 
 model" or the file's name, also as a link or in a code span, and it stands in one of these places:
 
 - right behind the name: "threat model F6", "the threat model's S11", "(threat-model.md, F10)";
-- right before it: "S2 (threat-model.md)", "B21 in the threat model";
-- before it with up to four words in lower case between, when they lead to it by "of" or "in", "the S6
-  egress guard of the threat model", or by a bracket that holds only the name, "S2's memory and time
-  bounds (threat-model.md)";
+- right before it, joined by "of", "in" or a bracket that holds only the name: "B21 in the threat
+  model", "S2 (threat-model.md)";
+- before it, joined in the same way, with up to four words in lower case between: "the S6 egress guard
+  of the threat model";
 - at most `REACH` characters from it: alone in brackets, "(F7)", behind a word for a case,
   "requirements L1 to L7", or between "its" and such a word, "its S1 and S2 cases".
 
@@ -36,13 +36,13 @@ A list with commas, "and" or "or" is read whole. So is a range with "to", "-" or
 two ends are checked. The lines of a wrapped paragraph are read as one text.
 
 The check does not see a number in any other place: "where S6 starts", one that begins a clause ("In
-the threat model, F6 says ..."), one in a later sentence than the name, or one in a text that names the
+the threat model, F6 says ..."), one before a bracket that holds more than the name ("B21
+(threat-model.md, section 6)"), one in a later sentence than the name, or one in a text that names the
 threat model only at its top, as `security.md` in the path rules does.
 
 It takes anything of the same form in one of these places for a case: Guideline 36 in "the G36 rules of
-the threat model", a register type in "read as F32 (threat model B21)", another list's number in
-brackets when a case has its letter. Put such a thing in a code span, where no number is read, or write
-it in words.
+the threat model", or a register type or another list's number alone in brackets, "(U16)", when a case
+has its letter. Put such a thing in a code span, where no number is read, or write it in words.
 
 It reads inline links and images. Reference-style links, anchors inside a file and angle-bracket
 targets with spaces are not checked. Links and numbers in fenced code and in inline code are quoted
@@ -84,10 +84,11 @@ ITEMS = rf"{ITEM}(?:(?:, (?:and |or )?| (?:and|or|to) | ?[-–] ?){ITEM})*"
 BEHIND = re.compile(
     rf"(?:['’]s)?(?: note)?(?: as)? {ITEMS}|\)? ?[,:;|] {ITEMS}(?= ?[^\w\s]| ?$)"
 )
-BEFORE = re.compile(rf"{ITEMS}(?: {KIND})?(?: \(| (?:in|of) (?:the )?)$")
-# Before the name with words between. A bracket that also holds a number cites that one, and not what
-# stands before it: "a reading arrives as F32 on the wire (threat model F2)".
-WORDS_BEFORE = re.compile(rf"{ITEMS}(?:['’]s)?(?: [a-z][\w-]*){{0,4}} (?:in|of) (?:the )?$")
+# Before the name, right beside it and with words between. A bracket that also holds a number cites
+# that one, and not what stands before it: "a reading arrives as F32 (threat model F2)".
+JOINT = r" (?:in|of) (?:the )?$"
+BEFORE = re.compile(rf"{ITEMS}(?: {KIND})?{JOINT}")
+WORDS_BEFORE = re.compile(rf"{ITEMS}(?:['’]s)?(?: [a-z][\w-]*){{0,4}}{JOINT}")
 # The start of a bracket that holds only the name, alone or on both sides of a link's text.
 NAME_ONLY = re.compile(rf" \((?=(?:{NAME.pattern}[^()\d]* )?{NAME.pattern}\))", re.I)
 # Near the name, on either side.
@@ -292,7 +293,6 @@ CITES = [
     "| [threat-model.md](threat-model.md), owner question 1 and B91; more |",
     "The [threat model](threat-model.md) (AIO-1, B91) has it.",
     "The parsers are fuzz targets of B91 ([threat-model.md](threat-model.md)).",
-    "The parsers are fuzz targets of B91 (threat-model.md, section 6).",
     "We take B91 in the threat model as it stands.",
     "The B91 finding of the threat model stands.",
     "A document is fetched through the B91 egress guard of\n[threat-model.md](threat-model.md): no more.",
@@ -324,8 +324,11 @@ CITES_NOT = [
     "In the threat model, G36 is a library.",
     "The threat model has no row for a G36 sequence, nor for G36's delay.",
     "The threat model holds for the library and its G36 sequences.",
-    "The challenge method is S256 (threat model B1).",
+    "The challenge method is S256 in the threat model.",
     "See [case B91](a.md).",
+    "The value is stored as F32 (threat model B1).",
+    "It holds at P99 (threat model B1).",
+    "The parsers are fuzz targets of B91 (threat-model.md, section 6).",
     "The driver stores B91 by default (threat model B1).",
     "The driver stores B91 by default ([threat-model.md](threat-model.md), B1).",
     "The driver stores B91 by default ([B1](threat-model.md)).",
