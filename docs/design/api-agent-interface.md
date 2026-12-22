@@ -325,7 +325,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_release` | Release this agent’s own claims | 3 |
 | `kelva_draft_model` | Propose classes, relations and bindings, or a draft naming rule or device profile, in a draft | 4 |
 
-Sixteen more tools, for diagnostics, schedules, energy, reports, drafts, settings, logs, replay, notes, the agent's own open work, cancelling and renewing, are in [agent-tools.md](agent-tools.md), “The tools added”.
+More tools, for diagnostics, schedules, energy, reports, drafts, settings, logs, replay, notes, the agent's own open work, cancelling and renewing, are in [agent-tools.md](agent-tools.md), “The tools added”.
 
 The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 5) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 

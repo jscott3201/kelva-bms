@@ -103,12 +103,17 @@ def self_test() -> None:
         )
         (rules / "full.md").write_text("x" * RULE_LIMIT, encoding="utf-8")
         (rules / "long.md").write_text("x" * (RULE_LIMIT + 1), encoding="utf-8")
+        # Fewer characters than the limit, and more bytes: the limit counts bytes.
+        wide = "\u00e9" * (RULE_LIMIT // 2 + 1)
+        (rules / "wide.md").write_text(wide, encoding="utf-8")
         expected = [
             "docs/design/README.md: the link to gone.md leads to no file",
             "docs/design/a.md: the link to c.md leads to no file",
             "docs/design/latin.md: cannot be read (UnicodeDecodeError)",
             ".claude/rules/x.md: the link to ../../docs/design/old.md leads to no file",
             f".claude/rules/long.md: {RULE_LIMIT + 1} bytes, over the limit of {RULE_LIMIT}; "
+            "leave the detail of a later release in its note",
+            f".claude/rules/wide.md: {RULE_LIMIT + 2} bytes, over the limit of {RULE_LIMIT}; "
             "leave the detail of a later release in its note",
             "docs/design/b.md: the design index does not link this note",
             "docs/design/latin.md: the design index does not link this note",
@@ -118,6 +123,7 @@ def self_test() -> None:
             sys.exit("check-design-index self-test failed:\n  got " + "\n      ".join(got))
         (design / "latin.md").unlink()
         (rules / "long.md").unlink()
+        (rules / "wide.md").unlink()
         (design / "README.md").write_text("[A](a.md) and [B](b.md)\n", encoding="utf-8")
         (design / "a.md").write_text("See [b](b.md#part).\n", encoding="utf-8")
         (rules / "x.md").write_text("Source: [a](../../docs/design/a.md).\n", encoding="utf-8")

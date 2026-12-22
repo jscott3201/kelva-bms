@@ -83,10 +83,10 @@ lead moves the rules in when the release opens.
   a whole frame after each block. Clear also needs every ready output of the rule to be true. The
   rule's vectors check the span in tests; admission refuses nothing for a difference. It refuses a
   rule with a block on that path that has no such time (a hysteresis, a counter, a latch, a loop),
-  unless the rule is on the note's named list of 13. An edge (`Edge`, `FallingEdge`, both
+  unless the rule is on the note's named list. An edge (`Edge`, `FallingEdge`, both
   `Change` classes) passes the arrival on when only stateless blocks stand between it and a
   `MovingAverage`, plus one frame when its arrival is 0; anything with state between them leaves
-  no figure. So 124 rules have a figure (HW-0011 3900 s, VAV-0005 4500 s, VFD-0004 2100 s).
+  no figure. HW-0011 (3900 s), VAV-0005 (4500 s) and VFD-0004 (2100 s) have one.
 - Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules. A time table,
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);

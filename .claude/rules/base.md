@@ -37,6 +37,8 @@ lead moves the rules in when the release opens.
 - A service never runs its own code inside a store transaction: it hands the writer a prepared
   change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
   Every change checks its writer's generation, so an abandoned writer cannot commit.
+- Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic
+  halfway, and never hold a lock across an await.
 - A core write that would raise authority fails with a typed busy error when the lock is taken;
   a release goes ahead from memory.
 
@@ -77,3 +79,4 @@ lead moves the rules in when the release opens.
 | --- | --- | --- |
 | v0.4 Serve | The log level settings, timed raises and reading the log | [`logging.md`](../../docs/design/logging.md) |
 | v0.9 Notify | Log destinations, which push from a cursor through the egress guard | [`logging.md`](../../docs/design/logging.md) |
+| v0.12 First release | The one release verifier, a module of `kelva-base` behind the feature `release-verify` | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md) |

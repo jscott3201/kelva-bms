@@ -44,8 +44,9 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - Acknowledging makes a person the owner of the occurrence; ownership moves only by an act (pass
   to, take over, the shift handover).
 - Acknowledging an alarm means seen; it never moves its fault case. "Acknowledge and take" is two
-  separate acts (owner, 2026-12-20). An edit that would end an active Critical occurrence needs the
-  Shelve Critical right (owner, 2026-12-20).
+  separate acts (owner, 2026-12-20). Every act that would end an active Critical occurrence needs the
+  Shelve Critical right (owner, 2026-12-20): an edit, a delete or a revert of the rule, a publish that
+  would orphan it, and a dismissal, snooze or hand close of the case that posted it.
 - Only a complete event-information sweep ends a mirrored occurrence; a partial or fallback sweep
   marks the device's mirrored alarms unknown.
 - `alarm.cleared` carries the end cause; only returned to normal and mirrored normal are a recovery.

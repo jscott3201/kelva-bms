@@ -38,7 +38,11 @@ lead moves the rules in when the release opens.
   `setting.*` code, and a plan or profile with an unknown key is refused whole. Agents read,
   explain and draft settings; `settings.change` refuses every agent. Each catalog operation names its
   Cedar action from the rights register.
-- A change is JSON of at most 64 KiB, except on the file store's upload routes.
+- Every request passes the door (`door.rs`) before its operation is known: a foreign Host, Origin or
+  Sec-Fetch-Site is refused, on the file store's upload routes too. These are the DNS-rebinding and
+  cross-site controls of the API.
+- A change is JSON of at most 64 KiB. Only the file store's upload routes take a raw body instead, with
+  a size limit of their own and a required length.
 - The MCP route lives in the node on rmcp and is not mounted with AI off. There is no model client in
   the node; the assistant is a separate optional process.
 - Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept

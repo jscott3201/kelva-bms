@@ -125,7 +125,7 @@ Path rule: [`api.md`](../../.claude/rules/api.md).
 | --- | --- | --- |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | One API (HTTP and JSON, an OpenAPI document and one event stream) with every operation defined once in a typed catalog, so a call has one schema, one permission check and one audit record whoever makes it |
 | [Agent experience and the MCP surface](agent-experience.md) | AIO-569 | The four doors (HTTP, MCP, the `kelva` tool, the assistant), how agent hosts sign in and reach `/mcp`, tool rules 11 to 18, the specialist roles and the checks that keep AI-off parity |
-| [The agent tool set](agent-tools.md) | AIO-932 | The 35 agent tools and what is not for agents, one road for every change, what an agent can watch, renewing a lease, limits on proposals, and one job record for long work |
+| [The agent tool set](agent-tools.md) | AIO-932 | The agent tools and what is not for agents, one road for every change, what an agent can watch, renewing a lease, limits on proposals, and one job record for long work |
 | [How the assistant runs beside the node](assistant-process.md) | AIO-779 | The assistant on the node box only, reaching the node on the agent socket with road-bound tokens, its unit and secrets, how it parks when AI is off, and how the updater installs its build at the node's version; no QUIC between the two |
 
 ## Workspace and tools: `web/`, `guide/`, the `kelva` tool
@@ -176,8 +176,8 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
   fine.
 - **Path rules stay short.** A rule in `.claude/rules/` holds what binds code that exists, or code
   that the next releases add, in at most 12 KiB, which the same script checks. The detail of a later
-  release waits in its note, and the table at the end of the rule names the release and the note. The
-  design lead moves it into the rule when that release opens.
+  release waits in its note, and a rule that leaves such detail out ends with a table that names the
+  release and the note. The design lead moves it into the rule when that release opens.
 - **Wording.** Rules 13 and 14 of `AGENTS.md` apply: a general term rather than another company's
   product name, and never text from a licensed standard.
 - **Where they came from.** The first twenty notes were exported on 2026-12-19 from the documents
