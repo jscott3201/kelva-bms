@@ -9,14 +9,21 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 use super::*;
+use crate::cases::{Failure, UnderTest, after, at_once, run};
 use crate::id::PointId;
 
+const SECOND: Duration = Duration::from_secs(1);
 const HOUR: Duration = Duration::from_secs(3600);
 const WEEK: Duration = Duration::from_secs(7 * 24 * 3600);
 
+/// An ordinary date for a clock to start at.
+fn ordinary_date() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+}
+
 /// A simulated clock at an ordinary date, and the clock a service would get from it.
 fn simulated() -> (SimulatedClock, Clock) {
-    let simulated = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_800_000_000));
+    let simulated = SimulatedClock::starting_at(ordinary_date());
     let clock = simulated.clock();
     (simulated, clock)
 }
@@ -68,6 +75,28 @@ impl Frames {
     }
 }
 
+impl UnderTest for Frames {
+    /// The period.
+    type Stored = Duration;
+    type Inputs = ();
+    /// What [`Frames::run_due`] says of a frame, and how long after the start it ran.
+    type Output = (u32, SystemTime, Duration);
+
+    fn start(period: Duration, clock: Clock) -> Self {
+        Self::new(clock, period)
+    }
+
+    fn stop(self) -> Duration {
+        self.period
+    }
+
+    fn step(&mut self, (): &mut ()) -> Option<Self::Output> {
+        let (frame, label) = self.run_due()?;
+        let now = self.clock.now().monotonic();
+        Some((frame, label, now.checked_duration_since(self.start)?))
+    }
+}
+
 #[test]
 fn a_service_runs_a_simulated_week_in_under_a_second_with_both_times_in_step() {
     let real = Instant::now();
@@ -101,44 +130,29 @@ fn a_service_runs_a_simulated_week_in_under_a_second_with_both_times_in_step() {
 }
 
 #[test]
-fn a_civil_jump_moves_labels_and_neither_ages_nor_frames() {
-    let (simulated, clock) = simulated();
-    let start = clock.now();
-    let mut service = Frames::new(clock.clone(), Duration::from_secs(5));
-    let right = start.civil();
-
-    // A correction, an hour each way, and a board that lost its battery and woke in 1970 or before.
-    let settings = [
-        right + Duration::from_secs(3),
-        right - Duration::from_secs(3),
-        right + HOUR,
-        right - HOUR,
-        UNIX_EPOCH,
-        UNIX_EPOCH - HOUR,
-        right,
+fn a_civil_jump_moves_labels_and_neither_ages_nor_frames() -> Result<(), Failure> {
+    let right = ordinary_date();
+    // Nothing is due because the clock was set, and the next frame comes when it would have.
+    let rows = [
+        // A correction.
+        at_once().set_civil(right + 3 * SECOND).expect_nothing(),
+        after(5 * SECOND).expect((1, right + 8 * SECOND, 5 * SECOND)),
+        at_once().set_civil(right - 3 * SECOND).expect_nothing(),
+        after(5 * SECOND).expect((2, right + 2 * SECOND, 10 * SECOND)),
+        // An hour each way.
+        at_once().set_civil(right + HOUR).expect_nothing(),
+        after(5 * SECOND).expect((3, right + HOUR + 5 * SECOND, 15 * SECOND)),
+        at_once().set_civil(right - HOUR).expect_nothing(),
+        after(5 * SECOND).expect((4, right - HOUR + 5 * SECOND, 20 * SECOND)),
+        // A board that lost its battery and woke in 1970 or before.
+        at_once().set_civil(UNIX_EPOCH).expect_nothing(),
+        after(5 * SECOND).expect((5, UNIX_EPOCH + 5 * SECOND, 25 * SECOND)),
+        at_once().set_civil(UNIX_EPOCH - HOUR).expect_nothing(),
+        after(5 * SECOND).expect((6, UNIX_EPOCH - HOUR + 5 * SECOND, 30 * SECOND)),
+        at_once().set_civil(right).expect_nothing(),
+        after(5 * SECOND).expect((7, right + 5 * SECOND, 35 * SECOND)),
     ];
-    for (set, frame) in settings.into_iter().zip(1..) {
-        let before = clock.now();
-        simulated.set_civil(set);
-        let after = clock.now();
-        assert_eq!(after.monotonic(), before.monotonic());
-        assert_eq!(after.civil(), set);
-
-        // Nothing is due because the clock was set, and the next frame comes when it would have.
-        assert_eq!(service.run_due(), None);
-        simulated.advance(Duration::from_secs(5));
-        assert_eq!(
-            service.run_due(),
-            Some((frame, set + Duration::from_secs(5)))
-        );
-        assert_eq!(
-            clock
-                .now()
-                .monotonic()
-                .checked_duration_since(start.monotonic()),
-            Some(Duration::from_secs(5) * frame)
-        );
-    }
+    run::<Frames>(right, 5 * SECOND, rows)
 }
 
 #[test]
