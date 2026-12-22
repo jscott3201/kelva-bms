@@ -58,7 +58,7 @@ operation exists by then, and with its operation otherwise.
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |
 | `kelva_replay` | Start a replay of a rule, program or draft over a window of history, as a job | 1, with Run replay | Histories, graph views |
-| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence or a case, a draft work item, a handover or morning brief paragraph ("Limits on notes") | 2 | Alarm handling, fault detection |
+| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence, a case or a comfort call, a draft work item, a handover or morning brief paragraph ("Limits on notes") | 2 | Alarm handling, fault detection |
 | `kelva_cancel` | Withdraw this agent's own open proposal, or cancel its own job | 1 | This note |
 | `kelva_renew` | Extend the leases of this agent's own claims | 3 | Command authority |
 | `kelva_draft_program` | Submit authoring text and vectors for a sequence or a fault rule, and get the admission findings | 4 | Sequence deployment, fault detection |
@@ -193,6 +193,7 @@ token marked as an agent's.
 | --- | --- |
 | Trip or reset a stop switch; use the Emergency level; take over another writer's value | None |
 | Submit, cancel or end an occupant request of any type | None, and no proposal ([api-agent-interface.md](api-agent-interface.md), "Operations and callers") |
+| Log, resolve or open again a comfort call, or read its caller text or occupant reference | A note on the call ([occupant-services.md](occupant-services.md), "Rights") |
 | Change the allow list or a limit in it, or the level table | None, and no draft. It may say in a note or a reply which limits the site model and the library card suggest |
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
 | Accept a fact | Draft the facts; they wait in the classification review |
@@ -201,6 +202,7 @@ token marked as an agent's.
 | Close a case, label an episode, change a severity; record a gate, an installation fact or a waiver; pause or retire a rule | Note on the case |
 | A test write, an observation, a sensor check, a commissioning run, the "in commissioning" mark, a sign-off | Draft the script or the text |
 | Start a survey or a capture; any device action; an engineering write | Propose the survey or capture; nothing for the rest |
+| Add, replace or remove an attached file, or read its bytes | None, and no proposal. `kelva_find` lists the files on equipment, points and floor plans and `kelva_reports` those on commissioning records: kind, title, state, time and the role of who added each, never the name ([file-store.md](file-store.md)) |
 | Change a setting | Draft or propose |
 | Agents, people, grants, tokens, webhooks, secrets, certificates | None |
 | Update, backup, restore, the support bundle, restarting or parking a part | Say so in a note |
@@ -288,7 +290,7 @@ A person's override has an end date, not a lease. It is extended by a new plan.
 | Limit | Value |
 | --- | --- |
 | Length | 2,000 characters |
-| Notes per occurrence or case | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
+| Notes per occurrence, case or comfort call | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
 | Handover sheet or morning brief | One paragraph from each agent on each sheet; its newer one replaces it until a person accepts the sheet |
 | Draft work items | They count toward the agent's 10 open proposals, and nothing is sent until a person sends it |
 

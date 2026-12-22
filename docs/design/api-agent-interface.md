@@ -14,6 +14,8 @@ Status: accepted by the owner on 2026-12-19 as the baseline. Design only; nothin
 
 **Amended by the building occupants review (AIO-159, AIO-51, owner, 2026-12-21).** Overlapping after-hours requests are all kept and the air runs until the latest end; adjustments such as too warm keep “latest wins”. An off-site tenant app may send occupant requests through the site link under their own setting. Both are in “Occupant request actions”. The full design of after-hours requests is [after-hours-requests.md](after-hours-requests.md), and the occupant reference no longer enters the audit trail (owner, 2026-12-21, AIO-270).
 
+**Amended by [occupant-services.md](occupant-services.md) (AIO-960, AIO-961, AIO-962, AIO-963, design lead, 2026-12-21).** The stream names the occupant requests and comfort calls topics, a third kind of request type reports a problem and moves nothing, and `spaces.summary` answers how a space is and when it is conditioned.
+
 ## Summary and recommendation
 
 The node has one API: HTTP with JSON, described by an OpenAPI document, with one event stream beside it. Every operation is defined once in a typed catalog. The HTTP routes, the agent tools, the description of what a caller may do and the generated clients all come from that catalog. An operation therefore has one schema, one permission check and one audit record, whichever door the call came through.
@@ -141,15 +143,15 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
-A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
+A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
 
 | Behaviour | Rule |
 | --- | --- |
 | Start | The stream opens with a snapshot of the selection, then sends changes. A client never needs a separate first read. |
-| Order and resume | Every event has a sequence number. A client that reconnects sends the last one it saw and gets what it missed. Events, claims and deployments are replayed from the node’s one journal, which lives in a bottom crate and is written in the same transaction as every change (AIO-79), in its one sequence space. Samples are held only in memory. |
+| Order and resume | Every event has a sequence number. A client that reconnects sends the last one it saw and gets what it missed. Events, claims, deployments, occupant requests and comfort calls are replayed from the node’s one journal, which lives in a bottom crate and is written in the same transaction as every change (AIO-79), in its one sequence space. An application sees a number of its own on the occupant topics, not the journal’s, and a request’s event is written just after its change ([occupant-services.md](occupant-services.md), “Events”). Samples are held only in memory. |
 | Gap | If the journal or the sample buffer no longer holds what was missed, the node sends a `reset` event and a new snapshot. It never pretends continuity. |
-| Coalescing | For samples, only the latest value per point is kept for a slow reader. Events and claims are never coalesced. |
-| Slow reader | A reader that falls behind on events or claims is disconnected with a code. The node never queues without bound. |
+| Coalescing | For samples, only the latest value per point is kept for a slow reader. Events, claims and comfort calls are never coalesced, and neither is the start or the end of an occupant request. A request’s changes among `running`, `partly` and `held_back` are told once they hold for 30 seconds, at most 12 an hour, with the status of that moment. |
+| Slow reader | A reader that falls behind on events, claims, occupant requests or comfort calls is disconnected with a code. The node never queues without bound. |
 | Rights | Checked when the stream opens and again when a grant, the model section of the site revision or a stop switch changes. |
 | Filters and the model | A filter is resolved against the model section of the published site revision, cited by revision number and section digest. When a revision changes that section the stream says so and re-resolves; a revision that changes only another section does not. |
 | Field traffic | Opening a stream changes nothing on the field network. The node collects enabled points at their own rates (AIO-8) and the stream carries what is collected. |
@@ -161,7 +163,7 @@ Server-Sent Events are recommended over WebSocket because the traffic is one-way
 
 A webhook sends events out to a system that cannot hold a stream open, such as a maintenance system (the work handoff decision of 2026-12-18).
 
-- Events only: alarm raised and cleared, fault opened and closed, work item changed, deployment state changed, proposal waiting. Never samples.
+- Events only: alarm raised and cleared, fault opened and closed, work item changed, deployment state changed, proposal waiting, occupant request and comfort call status. Never samples. The last two only to an endpoint that names an application, which receives what that application’s stream would.
 - The body is the same event shape as the stream.
 - Each delivery is signed with a per-endpoint secret over the body and a timestamp, so a receiver can reject forgeries and replays.
 - Delivery is at least once, with backoff, a bounded queue per endpoint and a visible list of failures. A receiver must tolerate duplicates.
@@ -358,14 +360,15 @@ An occupant asks for a bounded thing and never commands a point. The site define
 | Rate | An adjustment: 2 per space per hour. After hours: the limits in [after-hours-requests.md](after-hours-requests.md) |
 | Hours | An adjustment: while the space is occupied, by schedule or by an after-hours request. A separate type covers after-hours air |
 | Level | The Request level (13) of the command authority level table: below Demand, people and agents, above sequences (decided 2026-12-19, AIO-159) |
-| How requests combine | Fixed by the kind of request type, *adjustment* or *after hours*; see “Two kinds of request type” below. Stop automation releases request claims, ends the requests behind them and refuses new ones |
+| How requests combine | Fixed by the kind of request type, *adjustment*, *after hours* or *report*; see “Kinds of request type” below. Stop automation releases request claims, ends the requests behind them and refuses new ones |
 
-### Two kinds of request type
+### Kinds of request type
 
 | Kind | Example | Two requests on the same point |
 | --- | --- | --- |
 | Adjustment | Too warm, too cold | The latest request inside the bound wins and restarts its duration. The bound is measured from the value beneath, so requests never stack. An opposite request cancels the first (decided 2026-12-19, AIO-159) |
 | After hours | Air until 22:00 | Every accepted request is kept, and the air runs until the latest end. A later, shorter request never ends another tenant’s air early (owner, 2026-12-21, AIO-159) |
+| Report | Stuffy, noise | Has no effect and no point. It becomes a comfort call for staff ([occupant-services.md](occupant-services.md), “The report type”) |
 
 Two tenants on one air handler show why. One asks for air until 22:00, then the other until 20:00. Under “latest wins” the first would lose its air at 20:00.
 
@@ -374,22 +377,22 @@ For after-hours requests this means:
 - The point still carries one Request claim, held by the request service. Its end is the latest end of the requests in place ([command-authority.md](command-authority.md), “Two writers at one level”).
 - Each request keeps its own start, end, status and occupant reference, so its use can be recorded on its own.
 - Cancelling one request ends only that request. The air stops when none is left (design lead, 2026-12-21).
-- The two kinds never share a point: a type that could command a point the other kind commands is refused when it is saved (design lead, 2026-12-21).
+- An adjustment and an after-hours type never share a point: a type that could command a point the other kind commands is refused when it is saved (design lead, 2026-12-21).
 - When the claim ends early, for example at Stop automation, every request behind it ends with its own status and cause, and none comes back at a reset, a restart or a restore (design lead, 2026-12-21).
 
 What an after-hours request commands, booking ahead, limits, cancelling, restarts, a lost link and the list of statuses are in [after-hours-requests.md](after-hours-requests.md).
 
 ### Operations and callers
 
-The API offers five operations: list the request types offered for a space, submit a request, read its status, cancel it, and, for staff, end one request or all on a point. A submit returns accepted or refused with a code and an end time. Accepted for now means starting: the status says when the air is on.
+The API offers four operations to an app: list the request types offered for a space, submit a request, read its status and cancel it. Staff can also list requests, plan and make an end of one or of all on a point, and keep one whose app lost its access ([occupant-services.md](occupant-services.md), “Operations”). The status read and the cancel answer another app’s id like one that does not exist. A submit returns accepted or refused with a code and an end time. Accepted for now means starting: the status says when the air is on.
 
 The caller is a tenant app, which is a service principal with Invoke on named request types over named spaces. The app passes an opaque reference for the occupant. The node keeps it on the request only, as untrusted text, blanks it after 13 months and never copies it into the audit trail, which names the app and the request (owner, 2026-12-21, AIO-270). The node keeps no occupant accounts in the first release. A rate applies per space, and that is the one the node relies on, since the reference is text the app chooses. An adjustment type may add a rate per occupant reference, so one person cannot starve a floor while the app tells people apart honestly.
 
 Before the site link ships, a tenant app reaches the node over the site’s own network or a VPN road. A VPN road is remote, so the app’s grant needs the remote flag there, under the rules for its party ([remote-administration.md](remote-administration.md), “Remote as a permission”). Afterwards an off-site tenant app may also use the link, under a setting that covers occupant requests and no other write, off by default ([site-link.md](site-link.md), “Control in”; owner, 2026-12-21, AIO-51).
 
-Submitting, cancelling or ending an occupant request, of either kind, is never an agent operation (design lead, 2026-12-21). The node refuses it to an agent, and to any token marked as an agent’s, even when the grant names the request type, and offers no proposal for it. Otherwise an agent could place a Request claim that Stop agents does not release. A tenant app stays an application whatever software it runs inside: its requests keep their bounds, and Stop automation ends them.
+Submitting, cancelling or ending an occupant request, of any kind, is never an agent operation (design lead, 2026-12-21). The node refuses it to an agent, and to any token marked as an agent’s, even when the grant names the request type, and offers no proposal for it. Otherwise an agent could place a Request claim that Stop agents does not release. A tenant app stays an application whatever software it runs inside: its requests keep their bounds, and Stop automation ends them.
 
-With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s occupant requests page (AIO-962; not designed yet). With AI on, a conversational intake belongs to the tenant app and ends in the same operations.
+With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s Occupants tab ([occupant-services.md](occupant-services.md), “The staff page”). With AI on, a conversational intake belongs to the tenant app and ends in the same operations.
 
 ## The extension model
 
