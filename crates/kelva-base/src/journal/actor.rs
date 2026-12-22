@@ -2,7 +2,6 @@
 
 use std::error::Error;
 use std::fmt;
-use std::str::FromStr;
 
 use serde_json::{Map, Value as Json};
 
@@ -215,7 +214,8 @@ impl ActorWords {
     /// # Errors
     ///
     /// [`NotAnActor`] for every other text: when nobody can be like that, and also when it says the same in another
-    /// form. Somebody has altered it then.
+    /// form. Somebody has altered it then. As in the journal, a part of the node has to be a [`NodeService`] that this
+    /// build knows by its name.
     pub fn from_stored(text: &str) -> Result<Self, NotAnActor> {
         if text.len() > Self::LONGEST_STORED {
             return Err(NotAnActor);
@@ -233,7 +233,7 @@ impl ActorWords {
             known: word("known"),
         };
         // Whatever else is in the text is not in this one.
-        if words.can_be() && words.stored() == text {
+        if Actor::of_columns(&words.columns()).is_some() && words.stored() == text {
             Ok(words)
         } else {
             Err(NotAnActor)
@@ -256,28 +256,19 @@ impl ActorWords {
         Json::Object(words.collect()).to_string()
     }
 
-    /// Whether these are the words of some [`Actor`].
-    fn can_be(&self) -> bool {
-        let id = self.id.as_deref();
-        let is_named = self.name.as_deref().is_some_and(|it| Name::new(it).is_ok());
-        let is_who = match (&*self.kind, self.known.as_deref()) {
-            ("person", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<PersonId>),
-            ("person", Some(GIVEN)) => is_named && id.is_none(),
-            ("agent", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<AgentId>),
-            ("application", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<ApplicationId>),
-            ("node_service", Some(OWN)) => is_named && id.is_some_and(is_id::<ServiceId>),
-            ("at_the_device", None) => self.name.is_none() && id.is_none(),
-            _ => false,
-        };
-        let sponsor = self.sponsor.as_deref();
-        let has_sponsor = |id| self.kind == "agent" && is_id::<PersonId>(id);
-        let mut marks = [&self.session, &self.origin].into_iter().flatten();
-        is_who && sponsor.is_none_or(has_sponsor) && marks.all(|it| Mark::new(it).is_ok())
+    /// The [columns](Actor::columns) of the journal with these words.
+    fn columns(&self) -> [Value<'_>; 7] {
+        [
+            Some(&*self.kind),
+            self.id.as_deref(),
+            self.name.as_deref(),
+            self.sponsor.as_deref(),
+            self.session.as_deref(),
+            self.origin.as_deref(),
+            self.known.as_deref(),
+        ]
+        .map(Value::from)
     }
-}
-
-fn is_id<T: FromStr>(text: &str) -> bool {
-    text.parse::<T>().is_ok()
 }
 
 /// A text is not what [`Actor::to_stored`] gives of anybody. The error does not repeat it, because a name can be in it.

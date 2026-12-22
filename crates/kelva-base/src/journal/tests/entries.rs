@@ -264,8 +264,15 @@ fn a_stored_actor_that_the_node_cannot_have_written_is_refused() {
     };
     let (sponsor, agent_id) = (person.to_string(), agent.to_string());
     assert!(ActorWords::from_stored(&of("agent", &agent_id, &sponsor)).is_ok());
+    let service: ServiceId = id(3);
+    let service = |name| {
+        format!(r#"{{"id":"{service}","kind":"node_service","known":"own","name":"{name}"}}"#)
+    };
+    assert!(ActorWords::from_stored(&service("Node")).is_ok());
     let person = format!(r#""id":"{person}","#);
     let altered = [
+        // This build has no such part.
+        service("Boiler"),
         of("person", &sponsor, &sponsor),
         of("agent", &agent_id, &agent_id),
         // Nobody is so.
