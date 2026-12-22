@@ -135,8 +135,8 @@ Roles also fix origin. A request on a management listener has origin “site net
 
 | Listener | Port (default) | Interface | Serves | When open |
 | --- | --- | --- | --- | --- |
-| HTTPS | TCP 443 | Management | Workspace, `/api/v0`, event stream; `/mcp` only with AI on; the read-only Haystack view at `/haystack/` only while its setting is on (AIO-531) | Always, once a box with more than one interface has its roles |
-| Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery | Always |
+| HTTPS | TCP 443 | Management | Over HTTP/2 or HTTP/1.1: workspace, `/api/v0`, event stream, `/healthz`; `/mcp` only with AI on; the read-only Haystack view at `/haystack/` only while its setting is on (AIO-531) | Always, once a box with more than one interface has its roles |
+| Console socket | Unix socket, mode `0660`, owner `kelva`, group `kelva-admin` | The box only | The `kelva` tool with its setup and status screens, recovery: the operations marked for the console and the console's own list ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”) | Always |
 | Agent socket | Unix socket `/run/kelva-agent/agent.sock`, mode `0660`, owner `kelva`, group `kelva-agent` | The box only | The assistant process, origin site network, road `local-agent`; every agent credential it holds is bound to that road ([assistant-process.md](assistant-process.md)) | While the assistant package is installed and the node runs |
 | Site link | None: sessions arrive as streams on the node's outbound tunnel to the paired relay | Management routes only | The routes of the HTTPS listener, origin remote, road `site-link` ([site-link.md](site-link.md)) | While a link is paired |
 | BACnet/IP | UDP 47808 | Field | Drivers and the minimal BACnet device (AIO-8) | When a BACnet/IP network is configured |

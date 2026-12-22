@@ -53,6 +53,8 @@ These are settled. The note builds on them and does not reopen them.
 
 Out of scope here: the resource shapes of alarms, histories, schedules and faults (their own notes, AIO-10, 55, 56, 16), configuration files and backup (AIO-17), hardening of sign-in and sessions (platform security, FS-24, which has no note yet), and the workspace screens (FS-15, FS-18). This note fixes the conventions those notes follow.
 
+**Amended after the review of the API surface (AIO-1044, owner, 2026-12-22; AIO-1045, AIO-1046, AIO-657, design lead).** “How the node serves a request” is new: the node serves HTTP/2 with HTTP/1.1 as the fallback, limits count per request, a file goes out and comes in by one rule each, every route that is no operation is a row of one closed list, and the console socket carries the same operations. A catalog entry names who uses it. The stream takes a stored selection, and its caps are 16 for one caller and 64 for the node.
+
 ## One catalog of operations
 
 An operation is declared once, as data and types in `kelva-api`. Nothing reaches a service except through a catalog entry.
@@ -68,11 +70,13 @@ An operation is declared once, as data and types in `kelva-api`. Nothing reaches
 | Whether it is idempotent, and whether it takes an idempotency key | key required, kept as long as the claim; or idempotent by nature, no key |
 | Its agent exposure | none, or the tool it belongs to and the lowest autonomy level; for a change, its agent road: commit, propose, direct or none ([agent-tools.md](agent-tools.md)). A named action states its road on its own definition, `none` by default |
 | Whether it runs as a job | no, or the job's deadline and progress unit ([agent-tools.md](agent-tools.md), “Long work is a job”) |
+| Who uses it: its workspace page, its `kelva` command, or the reason it has neither yet | the override dialog and `kelva points command` |
+| Whether the console socket offers it, and whether it takes or gives a file, with the largest size and the media type | `parts.restart` at the console; a bundle, given |
 | Its error codes | `out_of_bounds`, `not_qualified`, `state_moved` |
 
 From the catalog the build produces:
 
-- the axum routes and the OpenAPI 3.1 document;
+- the HTTP routes and the OpenAPI 3.1 document;
 - the MCP tool list, with input and output schemas;
 - the answer to “what may I do here”, filtered to the caller;
 - the TypeScript client the web workspace uses, and later the Python SDK;
@@ -108,8 +112,52 @@ The conventions below apply to every operation. The notes for alarms, histories,
 | Changes | A change that creates a record or sends something to a device takes an `Idempotency-Key`. The same key with the same body returns the first result; the same key with a different body is refused. A key is kept as long as the record that holds it: a command's key lives in its claim row, which is never deleted, so a repeat after a restart or days later still gets the first claim and is never written twice. A key whose record does not hold it is kept in a `kelva-api` table for 7 days from first use, then the same key is a new call. An operation whose repeat cannot change the outcome takes no key: a release (a claim that is over is given as it is, and nothing is sent). A draft edit takes no key either; `If-Match` refuses its repeat as stale. Each catalog entry says which of these it is (amended 2026-12-20, AIO-583). |
 | Edits to drafts | The caller sends two numbers: the draft’s own that it read (`If-Match`), and the site revision from which it read the row. A stale draft is refused, and so is a change to a row that has moved on the head since. Neither is ever merged silently ([configuration-identity.md](configuration-identity.md), “The steps”) |
 | Text from devices and people | Returned only in typed fields, cleaned, capped in length and marked untrusted. It is never spliced into a message the node writes. |
-| Limits | Per caller: a request rate, a cap on open streams and a page budget. A refusal for rate says how long to wait. |
+| Limits | Per caller: a request rate, a cap on open streams and a page budget. A refusal for rate says how long to wait. The limits of one request and one connection are in “How the node serves a request”. |
 | Listening | Localhost only by default. Any other address requires TLS. Browser origins are checked and cross-origin calls are off unless a site allows an origin. |
+
+### How the node serves a request
+
+The owner decided the protocol versions on 2026-12-22 (AIO-1044). The rest is the design lead's, open to change, and every figure is a starting value for the bench (AIO-155).
+
+**Versions.** On the HTTPS listener the client and the node choose HTTP/2 or HTTP/1.1 in the TLS handshake (ALPN), and the node prefers HTTP/2. Each open tab of the workspace holds one stream, and a browser opens at most six connections to one site over HTTP/1.1, all tabs together; over HTTP/2 the tabs share one. HTTP/1.1 stays for scripts and older clients. The local sockets and a listener on localhost speak HTTP/1.1. The node offers no HTTP/3, no upgrade to HTTP/2 without TLS, and no server push. A site-link session has its own TLS inside the tunnel and chooses in the same way.
+
+**Limits belong to a request, not to a connection,** so both versions refuse the same things.
+
+| Limit | HTTP/1.1 | HTTP/2 |
+| --- | --- | --- |
+| Request head | 16 KiB, 64 fields, 10 s | The same, over the decoded fields |
+| Requests open at once on a connection | 1 | 100; one more is refused, not queued |
+| JSON body | 64 KiB, 10 s | The same; the flow control windows are set so that one connection never makes the node hold more than 1 MB of unread body |
+| A whole request | 60 s, except a stream and a file | The same |
+| A reader that takes nothing | 10 s on a stream; the file rule below for a file | The same, for each request |
+| A connection with no open request | Closed after 60 s | The same, after a notice (`GOAWAY`) |
+| Requests a client starts and resets | Not possible | More than 100 in 10 s closes the connection |
+
+No limit of the HTTP library is left at its default: the defaults are made for servers with other callers.
+
+**Places.** The node holds at most 128 connections. One source, an IPv4 address or an IPv6 /64, has at most 32, except a proxy the site has named. When no place is free, connections with no open request are closed first, the oldest one first. Sixteen places are kept back: a connection that takes one must send a request with a person's valid session within 5 seconds, or it is closed. So callers who hold connections cannot keep a person from a release or a stop switch; the reserved lane of the supervision note then admits the act itself. The local sockets have places of their own.
+
+**A file going out.** An operation that gives a file gives one that is finished: a bundle, an export or a capture is made by a job first. The answer states the length and the SHA-256 digest, and takes a range request bound to that digest, so a broken download carries on. In place of the 60 seconds, a download ends when its reader takes fewer than 256 KB in any 30 seconds, or after an hour; the client then asks for the rest. Two at once for one caller and eight for the node. The right is checked at the start of every request, and a session that ends or a right that is lost ends the download.
+
+**A file coming in.** The upload rule of [file-store.md](file-store.md), “Sending a file”, holds for every file the API takes: one raw body, `application/octet-stream`, a stated length, a size limit named in the catalog entry, the same slowest rate and the same caps. The upload answers with the file's digest and an upload id. Reading it is a second operation that names the upload id and runs as a job in the limited child process, never in the node's own. An upload that is no attachment waits in `incoming/` until its job ends, or 24 hours. Text that always fits in 64 KiB, such as a certificate chain, stays a field of a JSON body.
+
+**Routes that are not operations.** The router is built from the catalog and from this list, and from nothing else. A test fails on any other route.
+
+| Route | Without sign-in | Why it is no operation | From |
+| --- | --- | --- | --- |
+| `/` and `/help/`, the workspace and the guide | Yes: files only, the same for everyone | Static files | v0.4 |
+| Sign-in, the second factor and first boot | Yes, with the lockouts of sign-in | No principal exists yet | v0.4 |
+| `/healthz` | Yes | Asked by machines that hold no credential | v0.4 |
+| `/.well-known/kelva/keys` | Yes | [site-link.md](site-link.md) | With the site link |
+| `/mcp` | No | Another protocol; every tool in it is an operation | v0.11, AI on |
+| `/.well-known/oauth-protected-resource` and the token endpoint | Yes, with the lockouts of sign-in | OAuth fixes their form | v0.11, AI on |
+| The return address of an identity provider | Yes, once for each sign-in begun here | OpenID Connect fixes its form | v0.15 |
+
+`/haystack/` is not in the list: its operations are catalog entries whose form Haystack sets (“Haystack as an external interface”).
+
+**`GET /healthz`** answers `200` with the word `ok`, or `503` with the word `unavailable`, and says nothing more: no version, no site name, no cause. It is `ok` when the store is open and the core runtime's heartbeat is on time. It is answered from values in memory, takes no lock and starts no work. When the service runtime is wedged there is no answer, so a caller uses a time limit. The node calls it itself, over its own listener, for “the node's own call to its API answered” in `health.json` ([node-updater.md](node-updater.md)). The cause is in `parts.list`, `node.diagnose` and `health.json`.
+
+**The console socket** speaks HTTP/1.1 and carries catalog operations under the same `/api/v0` paths, with the same decision function and audit, and origin “console”. It is served on the core runtime, so it offers only operations whose entry says so, and those never wait for the service runtime: `parts.*`, `node.restart`, `node.diagnose`, `describe.site`, a person's release and the stop switches. Work that belongs to the box alone is a second closed list, served under `/console/` on this socket and nowhere else: the network part of first setup, recovery, the rotation of keys, the remote access switch, the updater's request to stop, and any other act that a note keeps at the console. A request for `/console/` on any other door gets the answer of an unknown route.
 
 ### Errors an agent or a script can recover from
 
@@ -143,7 +191,9 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
-A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model, node health and, from v0.7 Diagnose, live logic. The live logic topic takes one deployment as its selection, needs the Read logic right, sends the newest set of internal values at the frame rate or once a second, whichever is slower, and ends after an hour unless the caller renews it ([graph-views.md](graph-views.md), “Live mode”). A selection is a list of ids, a piece of equipment, or a filter.
+A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model, node health and, from v0.7 Diagnose, live logic. The live logic topic takes one deployment as its selection, needs the Read logic right, sends the newest set of internal values at the frame rate or once a second, whichever is slower, and ends after an hour unless the caller renews it ([graph-views.md](graph-views.md), “Live mode”). A selection is a list of ids, a piece of equipment, or a filter. The issue that builds a service adds its topic: the node log (v0.4), drafts and revisions, rule deployments and fault cases (v0.5.1), the stop switches (v0.6), and an update's progress (v0.12) are topics too.
+
+A short selection travels in the address. A longer one does not fit a request head, so `POST /api/v0/stream/selections` takes it as JSON and answers with a handle, which the stream's address then names. A selection past 64 KiB is refused with a hint to use equipment or a filter. The handle is random and no entity id. It works only for the principal and session that made it and lives in memory: it ends 5 minutes after its last stream closed, and at a restart. A stream that names an ended handle is refused with `selection_gone`, and the client sends the selection again. One caller holds at most 32. The call changes nothing, so it takes no key.
 
 | Behaviour | Rule |
 | --- | --- |
@@ -155,7 +205,7 @@ A caller names topics and a selection. Topics are samples, events (alarms and fa
 | Rights | Checked when the stream opens and again when a grant, the model section of the site revision or a stop switch changes. |
 | Filters and the model | A filter is resolved against the model section of the published site revision, cited by revision number and section digest. When a revision changes that section the stream says so and re-resolves; a revision that changes only another section does not. |
 | Field traffic | Opening a stream changes nothing on the field network. The node collects enabled points at their own rates (AIO-8) and the stream carries what is collected. |
-| Limits | A cap on points per stream and streams per caller, and a heartbeat every 15 seconds. Candidate caps: 2,000 points and 8 streams. These are guesses. |
+| Limits | At most 2,000 points for a stream, 16 streams for one caller (a person's session or one credential) and 64 for the node, and a heartbeat every 15 seconds. The caps are guesses for the bench. Eight for a caller, the first figure, is fewer than the tabs one operator keeps open (amended 2026-12-22, AIO-483). When the node's 64 are taken, a person's stream takes the place of a service's or an agent's newest one, which is told so. |
 
 Server-Sent Events are recommended over WebSocket because the traffic is one-way, it is plain HTTP, browsers reconnect by themselves, and it passes through proxies and a future site link without special handling. A WebSocket can be added later with the same event shapes. The frame instants a client sees for a sequence are the host’s `t0 + k * period` values until the engine’s frame helpers land.
 
@@ -261,7 +311,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 
 | Level | Name | Catalog operations open to the agent |
 | --- | --- | --- |
-| 0 | Off | None. Calls are refused with `agents-stopped` or `ai-off`. |
+| 0 | Off | None. Calls are refused with `agents_stopped` or `ai_off`. |
 | 1 | Observe | Read operations inside its scope. Start a replay with the Run replay right, and take back its own proposal or job. |
 | 2 | Propose | Also plan, create proposals, and add marked notes and draft work items. |
 | 3 | Act within bounds | Also commit the changes on the commit road inside its grant’s limits, a command at the Agent level always with a lease; renew and release its own claims; run a probe with the Diagnose right. |

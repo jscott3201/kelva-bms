@@ -36,14 +36,22 @@ lead moves the rules in when the release opens.
 - Settings operations (list, explain, change) come from the settings register
   ([`settings-and-rights.md`](../../docs/design/settings-and-rights.md), AIO-548); the Cedar action
   `settings.read` covers list and explain. Bad input is refused before Cedar with a typed
-  `setting.*` code, and a plan or profile with an unknown key is refused whole. Agents read,
+  `setting_*` code, and a plan or profile with an unknown key is refused whole. Agents read,
   explain and draft settings; `settings.change` refuses every agent. Each catalog operation names its
   Cedar action from the rights register.
 - Every request passes the door (`door.rs`) before its operation is known: a foreign Host, Origin or
   Sec-Fetch-Site is refused, on the file store's upload routes too. These are the DNS-rebinding and
   cross-site controls of the API.
-- A change is JSON of at most 64 KiB. Only the file store's upload routes take a raw body instead, with
-  a size limit of their own and a required length.
+- A change is JSON of at most 64 KiB. An upload route takes a raw body instead, with a size limit in
+  its catalog entry and a required length; a second operation reads the file, as a job in the child
+  process.
+- From v0.4: HTTP/2 or HTTP/1.1 by ALPN. A limit belongs to a request, never only to a connection, and
+  is the same in both; no library default stands. A download gives a finished file with its length and
+  digest, takes a range, and is bounded by progress, not by the 60 seconds.
+- The router is built from the catalog and the note's closed list of routes that are no operation
+  (static files, sign-in, `/healthz`), and from nothing else. An entry names who uses it.
+- The console socket serves the entries marked for it, on the core runtime; its own acts are under
+  `/console/` and exist on no other door.
 - The MCP route lives in the node on rmcp and is not mounted with AI off. There is no model client in
   the node; the assistant is a separate optional process.
 - Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept
