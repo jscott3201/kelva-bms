@@ -1,4 +1,4 @@
-//! Finds the part that ended without being asked.
+//! Finds what ended without being asked: a part, or what watches them.
 
 use std::future::pending;
 use std::time::Duration;
@@ -8,15 +8,17 @@ use tokio::select;
 use tokio::time::sleep;
 
 use super::parts::{ENDED, Parts, Task};
-use super::{Ended, Part};
+use super::{Ended, Part, Why};
 
 /// How often the threads are looked at. Tasks tell at once when they end, and threads do not.
 const LOOK: Duration = Duration::from_secs(1);
 
 impl Parts {
-    /// Waits until a part ends that nobody stopped. Nothing is lost when this is dropped, and it can be asked again.
-    pub(super) async fn until_one_ends(&mut self) -> Ended {
+    /// Waits until a part ends that nobody stopped, or the supervisor does. Nothing is lost when this is dropped, and it
+    /// can be asked again.
+    pub(super) async fn until_one_ends(&mut self) -> Why {
         let Self {
+            supervisor,
             authority,
             collection,
             recording,
@@ -51,11 +53,12 @@ impl Parts {
                 Err(_) => (Part::Collection, ended),
             },
             part = a_thread => (part, Ok(())),
+            () = supervisor.end() => return Why::Unwatched,
         };
-        Ended {
+        Why::Ended(Ended {
             part,
             cause: ended.err().unwrap_or_else(|| ENDED.to_owned()),
-        }
+        })
     }
 }
 

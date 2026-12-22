@@ -41,7 +41,7 @@ async fn a_port_that_another_program_has_is_named_and_nothing_starts() {
     let refused = refusal(&mut node);
     let words = format!("it cannot take the port of its API, {taken}");
     assert!(refused.contains(&words), "{refused}");
-    assert!(node.lines_with("started part=").is_empty());
+    assert!(node.lines_with("after=running").is_empty());
     assert!(!site.store().exists());
 }
 
@@ -90,7 +90,7 @@ async fn a_full_disk_at_the_start_is_said_and_nothing_starts() {
     let mut node = site.spawn(&mut command);
     let refused = refusal(&mut node);
     assert!(refused.contains("the store cannot be opened"), "{refused}");
-    assert!(node.lines_with("started part=driver").is_empty());
+    assert!(node.lines_with("a part has changed part=driver").is_empty());
 }
 
 /// The disk has no room for the change that counts the start, and that shows only when it is written at the end. The
@@ -116,7 +116,7 @@ async fn a_start_of_which_nobody_knows_whether_it_is_counted_does_not_run() {
     let words = "this start cannot be counted: nobody knows whether it is stored";
     assert!(refused.contains(words), "{refused}");
     assert!(node.lines_with("this start has its number").is_empty());
-    assert!(node.lines_with("started part=").is_empty());
+    assert!(node.lines_with("after=running").is_empty());
 
     // The disk has room again, and the next start goes on from what is there.
     drop(open);

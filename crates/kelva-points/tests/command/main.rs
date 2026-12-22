@@ -15,6 +15,7 @@
 mod any_order;
 mod crashes;
 mod edited_ledger;
+mod heartbeat;
 mod known_orders;
 mod log;
 mod lost_devices;

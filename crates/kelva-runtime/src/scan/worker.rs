@@ -10,6 +10,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
+use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
 
 use super::meter::ThreadMeter;
@@ -83,17 +84,19 @@ pub(super) struct Worker {
     woke: MonotonicTime,
     /// Whether the thread is to stop. It is set before `hear` says so, which waits for those who still ask.
     stops: Arc<AtomicBool>,
+    heartbeat: Heartbeat,
 }
 
 impl Worker {
     /// The work of the thread with this name, without an instance yet. It counts in `meter`, and runs no
-    /// frame any more when `stops` is set.
+    /// frame any more when `stops` is set. It marks `heartbeat`, which no other thread does.
     pub(super) fn new(
         thread: String,
         latest: LatestValues,
         clock: Clock,
         meter: ThreadMeter,
         stops: Arc<AtomicBool>,
+        heartbeat: Heartbeat,
     ) -> Self {
         Self {
             woke: clock.now().monotonic(),
@@ -103,6 +106,7 @@ impl Worker {
             meter,
             entries: Vec::new(),
             stops,
+            heartbeat,
         }
     }
 
@@ -110,6 +114,7 @@ impl Worker {
     /// not wait at all when that is zero.
     pub(super) fn work(mut self, mut hear: impl FnMut(Duration) -> Heard) {
         while self.listens(&mut hear) {
+            self.heartbeat.mark();
             if self.stops.load(Ordering::Acquire) {
                 self.answer_the_rest(&mut hear);
                 break;

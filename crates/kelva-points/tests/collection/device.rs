@@ -13,6 +13,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use bytes::{Bytes, BytesMut};
 use kelva_base::clock::{MonotonicTime, SimulatedClock};
 use kelva_base::id::{DeviceId, NetworkId, PointId};
+use kelva_base::supervision::{Heartbeat, Pulse, ROUND};
 use kelva_bench_device::{
     DeviceOptions, InMemoryLink, Instead, Point as Simulated, SimulatedDevice,
 };
@@ -76,6 +77,8 @@ struct Node {
     latest: LatestValues,
     collector: Arc<Collector>,
     driver: Driver,
+    /// What a look at the task that collects sees.
+    pulse: Pulse,
 }
 
 /// A temperature in degrees Celsius.
@@ -117,7 +120,9 @@ impl Node {
         });
         let intake = Intake::new(points, clock.clock(), 1).unwrap();
         let latest = intake.latest_values();
-        let collector = Arc::new(Collector::new(intake.clone()));
+        let heartbeat = Heartbeat::default();
+        let pulse = heartbeat.pulse();
+        let collector = Arc::new(Collector::new(intake.clone(), heartbeat));
 
         let device = DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap();
         let settings = NetworkSettings {
@@ -130,7 +135,10 @@ impl Node {
             limits: Limits::default(),
         };
         let port = link.clone();
-        let driver = start_on(settings, clock.clock(), move || Ok(port.node_port())).unwrap();
+        let driver = start_on(settings, clock.clock(), Heartbeat::default(), move || {
+            Ok(port.node_port())
+        })
+        .unwrap();
         let sources = (1..).zip(addresses).map(|(number, address)| PointSource {
             point: id(number),
             device,
@@ -146,6 +154,7 @@ impl Node {
             latest,
             collector,
             driver,
+            pulse,
         }
     }
 
@@ -208,6 +217,21 @@ impl Node {
             PointState::Down { reason, .. } => reason.as_str().to_owned(),
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// There is no device, so all the points go down, and after that the driver has nothing to say.
+#[tokio::test(start_paused = true)]
+async fn the_task_that_collects_shows_that_it_goes_on_while_no_update_comes() {
+    let mut node = Node::start();
+    node.pass(60 * SECOND).await;
+    assert_eq!(node.qualities(), [Quality::Down; 3]);
+    let _ = node.pulse.look(Duration::ZERO);
+    for second in 0..3600 {
+        node.clock.advance(SECOND);
+        sleep(SECOND).await;
+        let silence = node.pulse.look(SECOND);
+        assert!(silence <= ROUND, "{silence:?} at {second}");
     }
 }
 

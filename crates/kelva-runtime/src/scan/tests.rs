@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Sender, TrySendError, channel};
 use std::time::{Instant, UNIX_EPOCH};
 
+use kelva_base::supervision::Pulse;
+
 use super::*;
 use crate::frame::{Answer, Frame, NotEvaluated};
 use crate::sink::{FrameQueue, FrameReceiver, frame_queue};
@@ -39,7 +41,7 @@ fn table() -> Table {
 fn one_thread(sink: impl FrameSink + 'static) -> ScanPool {
     let table = Table::new();
     let clock = Clock::system();
-    let mut pool = ScanPool::start(some(1), &table.latest, &clock).unwrap();
+    let mut pool = ScanPool::start(some(1), &table.latest, &clock, Heartbeat::default).unwrap();
     let instance = Instance::start(table.bound(), clock.now());
     pool.add(equipment(1), instance, sink).unwrap();
     pool
@@ -47,7 +49,7 @@ fn one_thread(sink: impl FrameSink + 'static) -> ScanPool {
 
 /// Starts this many threads on the clock of `table`.
 fn threads(count: usize, table: &Table) -> ScanPool {
-    ScanPool::start(some(count), &table.latest, &table.clock.clock()).unwrap()
+    watched_threads(count, table).0
 }
 
 /// Adds an instance that starts now, and gives its frames too.
@@ -185,6 +187,64 @@ fn a_thread_gives_its_first_frame_at_once_and_stops_without_waiting_for_the_next
         frames.recv_timeout(PATIENCE),
         Err(RecvTimeoutError::Disconnected)
     );
+}
+
+/// Starts this many threads on the clock of `table`, and gives what a supervisor sees of each.
+fn watched_threads(count: usize, table: &Table) -> (ScanPool, Vec<Pulse>) {
+    let mut pulses = Vec::new();
+    let heartbeat = || {
+        let heartbeat = Heartbeat::default();
+        pulses.push(heartbeat.pulse());
+        heartbeat
+    };
+    let clock = table.clock.clock();
+    let pool = ScanPool::start(some(count), &table.latest, &clock, heartbeat).unwrap();
+    (pool, pulses)
+}
+
+/// The clock stands, so the next frame of the one never comes due, as if its rule had a period of an hour. The other
+/// has no instance.
+#[test]
+fn a_thread_without_a_frame_to_run_shows_each_second_that_it_goes_on() {
+    let table = table();
+    let (mut pool, mut pulses) = watched_threads(2, &table);
+    let (handle, frames) = add(&mut pool, &table, 1);
+    assert_eq!(handle.thread(), 0);
+    assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 0);
+    let mut marks = [0, 0];
+    let began = Instant::now();
+    // The first of them may belong to the frame.
+    while marks.iter().any(|marks| *marks < 3) {
+        assert!(began.elapsed() < PATIENCE, "{marks:?}");
+        thread::sleep(Duration::from_millis(5));
+        for (marks, pulse) in marks.iter_mut().zip(&mut pulses) {
+            *marks += u8::from(pulse.look(PERIOD).is_zero());
+        }
+    }
+    assert_eq!(frames.try_recv(), Err(TryRecvError::Empty));
+    assert_eq!(pool.stop(), Ok(()));
+}
+
+#[test]
+fn a_thread_that_hangs_in_a_frame_shows_while_the_other_one_works() {
+    let table = table();
+    let (mut pool, mut pulses) = watched_threads(2, &table);
+    let (hanging, held) = add_held(&mut pool, &table, 1, false);
+    let (working, frames) = add(&mut pool, &table, 2);
+    assert_eq!([hanging.thread(), working.thread()], [0, 1]);
+    assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, 0);
+    for pulse in &mut pulses {
+        pulse.look(PERIOD);
+    }
+    for number in 1..=3 {
+        pass(&pool, &table, &[1]);
+        assert_eq!(frames.recv_timeout(PATIENCE).unwrap().number, number);
+        let silences = [0, 1].map(|thread: usize| pulses[thread].look(PERIOD));
+        assert!(silences[0] >= PERIOD, "{silences:?}");
+        assert_eq!(silences[1], Duration::ZERO);
+    }
+    drop(held.let_go);
+    assert_eq!(pool.stop(), Ok(()));
 }
 
 #[test]

@@ -12,7 +12,10 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
-use kelva_drivers::contract::{Levels, NotSent, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace};
+use kelva_base::supervision::Heartbeat;
+use kelva_drivers::contract::{
+    Levels, NotSent, Pending, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace,
+};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
@@ -81,6 +84,7 @@ const MOST_WAITING: usize = 64;
 pub struct CommandPath {
     device: Box<dyn WriteHalf>,
     clock: Clock,
+    heartbeat: Heartbeat,
     table: LevelTable,
     boot: Boot,
     /// The points that may be written, and those that have a claim from before.
@@ -88,6 +92,8 @@ pub struct CommandPath {
     ledger: Ledger,
     /// How long a write without an answer may still land, as the driver says.
     in_flight: Duration,
+    /// How long the driver takes for an order at most, as it says.
+    longest_order: Duration,
     /// How often the driver had lost a device when that was last looked at.
     losses: u64,
     orders: mpsc::Receiver<Order>,
@@ -207,7 +213,7 @@ fn is_writable(point: &Point) -> bool {
 
 impl CommandPath {
     /// Opens the ledger in the node's `store`, and takes up every claim in it that is not over. The table is
-    /// made when it is not there. Nothing is sent before [`run`](Self::run).
+    /// made when it is not there. Nothing is sent before [`run`](Self::run), which marks `heartbeat`.
     ///
     /// It waits for the disk, and up to five seconds for another connection. Open one only for a store, and no
     /// second one after it in the same process.
@@ -221,6 +227,7 @@ impl CommandPath {
         device: Box<dyn WriteHalf>,
         store: &Store,
         clock: Clock,
+        heartbeat: Heartbeat,
     ) -> Result<(Self, Commands), StartRefused> {
         let now = clock.now();
         let mut spots = BTreeMap::new();
@@ -253,8 +260,10 @@ impl CommandPath {
         let path = Self {
             losses: device.losses(),
             in_flight,
+            longest_order: device.longest_order(),
             device,
             clock,
+            heartbeat,
             table: settings.table,
             boot: settings.boot,
             spots,
@@ -492,7 +501,7 @@ impl CommandPath {
     /// Reads the slots of `point`, and takes what that means for its claim.
     async fn look(&mut self, point: PointId) {
         let levels = match self.place(point) {
-            Ok(place) => self.device.inspect(place).await,
+            Ok(place) => self.answer(self.device.inspect(place)).await,
             Err(error) => Err(error),
         };
         let now = self.clock.now();
@@ -547,7 +556,7 @@ impl CommandPath {
         let claim = held.claim.clone();
         self.ledger.record(vec![claim]).await;
         self.decide_releases().await;
-        let result = self.device.release(order).await;
+        let result = self.answer(self.device.release(order)).await;
 
         let now = self.clock.now();
         let Some(held) = self.take_held(point) else {
@@ -560,6 +569,12 @@ impl CommandPath {
         let levels = levels.cloned();
         let step = held.released(result, was, self.in_flight, now);
         self.take(point, step, levels.as_ref(), now).await;
+    }
+
+    /// Waits for what the driver says to an order, or to a look. It shows that the path is alive for as long as the
+    /// driver may take for one.
+    async fn answer<T>(&mut self, order: Pending<'static, T>) -> T {
+        self.heartbeat.while_asking(self.longest_order, order).await
     }
 
     /// Takes the claim on `point` out, for what the device has just said of it.

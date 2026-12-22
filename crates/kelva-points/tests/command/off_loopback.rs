@@ -10,6 +10,7 @@ use bacnet_types::primitives::PropertyValue;
 use kelva_base::clock::Clock;
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{DeviceState, StationAddress, WriteHalf};
 use kelva_points::command::{
     Claim, ClaimState, CommandPath, CommandSettings, Commands, EndCause, Outcome, Refusal, Refused,
@@ -222,7 +223,8 @@ fn open(folder: &Folder, slots: &Slots) -> (JoinHandle<()>, Commands, Vec<(Claim
         ..settings(boot("first", false))
     };
     let device = Box::new(slots.clone());
-    let (path, commands) = CommandPath::open(settings, device, &store, Clock::system()).unwrap();
+    let (clock, heartbeat) = (Clock::system(), Heartbeat::default());
+    let (path, commands) = CommandPath::open(settings, device, &store, clock, heartbeat).unwrap();
     let off = path.claims_off_loopback();
     let path = tokio::spawn(async move { match path.run().await {} });
     (path, commands, off)

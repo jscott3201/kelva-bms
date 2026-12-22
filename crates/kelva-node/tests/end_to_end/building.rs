@@ -153,8 +153,9 @@ impl Building {
         let port = bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let api = port.local_addr().unwrap();
         let link = self.link.clone();
-        let connect =
-            move |settings, clock| start_on(settings, clock, move || Ok(link.node_port()));
+        let connect = move |settings, clock, heartbeat| {
+            start_on(settings, clock, heartbeat, move || Ok(link.node_port()))
+        };
         let outside = Outside {
             clock: self.clock.clock(),
             boot: BootId::new(boot).unwrap(),

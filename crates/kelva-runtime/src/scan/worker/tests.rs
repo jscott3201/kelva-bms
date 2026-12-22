@@ -69,6 +69,7 @@ impl Simulated {
                 clock,
                 meter.clone(),
                 Arc::default(),
+                Heartbeat::default(),
             ),
             table,
             meter,

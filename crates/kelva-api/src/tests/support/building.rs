@@ -21,6 +21,7 @@ use bacnet_types::primitives::PropertyValue;
 use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits as DriverLimits, NetworkSettings, start_on};
 use kelva_drivers::contract::{Driver, DriverTask, PointAddress, PointSource, StationAddress};
@@ -173,7 +174,12 @@ impl Building {
             limits: self.driver,
         };
         let link = self.link.clone();
-        let driver = start_on(network, self.clock.clock(), move || Ok(link.node_port()));
+        let driver = start_on(
+            network,
+            self.clock.clock(),
+            Heartbeat::default(),
+            move || Ok(link.node_port()),
+        );
         let Driver {
             read, write, task, ..
         } = driver.unwrap();
@@ -189,14 +195,20 @@ impl Building {
         let mut updates = read.watch(sources.collect()).unwrap();
         let intake = Intake::new(outputs(), self.clock.clock(), 1).unwrap();
         let points = intake.latest_values();
-        let collector = Collector::new(intake);
+        let collector = Collector::new(intake, Heartbeat::default());
         tokio::spawn(async move { collector.run(&mut updates).await });
 
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
         drop(Recorder::open(&store, &rule(), equipment(1)).unwrap());
         let (boot, clock) = (settings.boot.id.clone(), self.clock.clock());
-        let opened = CommandPath::open(settings, write, &store, self.clock.clock());
+        let opened = CommandPath::open(
+            settings,
+            write,
+            &store,
+            self.clock.clock(),
+            Heartbeat::default(),
+        );
         let (path, commands) = opened.unwrap();
         let is_hanging = Arc::new(AtomicBool::new(false));
         let hangs = Arc::clone(&is_hanging);

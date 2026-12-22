@@ -1,6 +1,7 @@
 //! Who gets in. Each refusal is tried on both changes, a command and a release, and on reading. Neither change may
 //! reach the ledger: it keeps a row of every command that does.
 
+use kelva_base::supervision::Heartbeat;
 use serde_json::{Value as Json, json};
 use tokio::net::TcpListener;
 
@@ -317,7 +318,13 @@ async fn the_node_serves_on_loopback_only() {
         };
         let bound = listener.local_addr().unwrap();
         // It would end at once anyway, so nothing is served if it does not refuse.
-        let served = crate::serve(listener, site.state(), std::future::ready(())).await;
+        let served = crate::serve(
+            listener,
+            site.state(),
+            Heartbeat::default(),
+            std::future::ready(()),
+        )
+        .await;
         match served {
             Err(ServeError::NotLoopback(refused)) => assert_eq!(refused, bound),
             other => panic!("{other:?}"),
