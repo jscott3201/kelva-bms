@@ -179,3 +179,36 @@ async fn a_node_whose_start_gets_no_entry_does_not_run_and_is_not_counted() {
         assert_eq!(counted(&building), ["1"]);
     }
 }
+
+/// The id that is made for a start that is not stored is nobody's. The next start makes another one, and every start
+/// after it has that one.
+#[tokio::test(start_paused = true)]
+async fn the_node_writes_by_the_id_that_the_store_has_for_it_also_after_a_start_that_was_not_stored()
+ {
+    let highest = i64::MAX;
+    let building = after(&format!(
+        "DELETE FROM base_service; UPDATE base_journal SET sequence = {highest} WHERE sequence = 2"
+    ))
+    .await;
+    let why = refused(&building).await;
+    assert!(matches!(why, StartFailed::NotCounted(_)), "{why:?}");
+    let in_the_store = "SELECT id FROM base_service";
+    assert_eq!(ask(&building, in_the_store), [""; 0]);
+
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let back = format!("UPDATE base_journal SET sequence = 2 WHERE sequence = {highest}");
+    store.execute_batch(&back).unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let node = building.start("first").await;
+        assert!(node.node.stop().await.is_in_order());
+    }
+    let by = ask(
+        &building,
+        "SELECT concat_ws(' ', actor, subject) FROM base_journal WHERE sequence > 2",
+    );
+    let [id] = &*ask(&building, in_the_store) else {
+        panic!("not one id");
+    };
+    assert_eq!(by, vec![format!("{id} {id}"); 4]);
+}
