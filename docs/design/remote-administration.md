@@ -183,6 +183,12 @@ session (`setting_remote_cannot_widen`):
    never from a remote session. Before the site is owner-held, that section lets an outside party
    set it up.
 
+**An update is no way round this** (design lead, 2026-12-22). Where an update gives a built-in role more, and an outside
+party's flagged grant names that role, accepting its preflight result widens that grant. So in a remote session the
+accept is refused to everyone (`setting_remote_cannot_widen`), and the refusal names the grants. Somebody accepts the
+update on site, or an owner administrator takes the flag off those grants first. An update that only takes away, or
+that is all "same", is not held up.
+
 Before the site is owner-held nobody can turn standing access on.
 
 **What still needs a window.** The flag replaces the window for the rights of the grant and nothing

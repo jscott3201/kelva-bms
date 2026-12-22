@@ -112,7 +112,7 @@ A class’s route is the chain. Each step has a delay from the occurrence start,
 
 Each step resolves its people afresh, so a rota handoff between steps changes who is told next. Only acknowledgement, or one of the stop events above, ends the loop; a Critical alarm does not stop on clear.
 
-The proposed default route for the Equipment class stays as the alarm note set it: the Operator role at once, the people responsible for the place after 15 minutes (the site level names the facility manager), the after-hours destination after 60. The node's fixed roles are in [settings-and-rights.md](settings-and-rights.md); “facility manager” is a persona and here the person named responsible for the site, not a role. This note adds a default Critical route that starts with the on-call rota and the Operator role together, reminds every 5 minutes, and repeats its last step until acknowledged.
+The proposed default route for the Equipment class stays as the alarm note set it: the Operator role at once, the people responsible for the place after 15 minutes (the site level names the facility manager), the after-hours destination after 60. The node's built-in roles are in [settings-and-rights.md](settings-and-rights.md); “facility manager” is a persona and here the person named responsible for the site, not a role. This note adds a default Critical route that starts with the on-call rota and the Operator role together, reminds every 5 minutes, and repeats its last step until acknowledged.
 
 Running timers wait on the monotonic clock, and the clock port decides when a step is due (pattern 14 of the data and service patterns note). Wall time is stored only so a due time survives a restart. The boot clock runs through a suspend but does not count a hypervisor pause, so on any possible or confirmed lost time the planner checks every pending step against wall time and runs the due ones at once.
 
@@ -257,7 +257,7 @@ A site may change these defaults per role, and a person their own, to any channe
 
 Decided 2026-12-21 (owner, AIO-971). The audit trail records a lockout or a new Administrator, and nobody reads it at the time. These changes are told within minutes. A security notice is never an alarm: it raises no occurrence, pages nobody and does not escalate.
 
-An **access role** below is the Administrator role, or any role that holds Administer access, End access or End outside access. **By any road** means a grant, a disable, a publish, an import, a restore, a provider group row, or an end date that passes.
+An **access role** below is the Administrator role, or any role that holds Administer access, End access or End outside access. **By any road** means a grant, a disable, a publish, an import, a restore, a provider group row, an end date that passes, or an update or a rollback that changes what a built-in role holds.
 
 | Kind | What happened | From |
 | --- | --- | --- |
@@ -268,6 +268,7 @@ An **access role** below is the Administrator role, or any role that holds Admin
 | Sign-in reset | The password or second factor of somebody who holds an access role is reset by another person | v0.9 |
 | Address changed | The email address of somebody who gets security notices changes | v0.9 |
 | Mark changed | A person's outside-party mark changes | v0.9 |
+| Built-in role changed | An update, or the return to the build before, changed what a built-in role may do with something the build before already had. One notice names each role with what it gained and lost ([configuration-identity.md](configuration-identity.md), “Built-in roles”) | v0.12 |
 | Remote access opened | Standing remote access for outside parties is turned on ([remote-administration.md](remote-administration.md)) | v0.9 |
 | Access ended | Other access is ended with End access or End outside access | v0.9 |
 | Outside account | An outside party makes an account on an owner-held site ([settings-and-rights.md](settings-and-rights.md), “Ending access”) | v0.9 |

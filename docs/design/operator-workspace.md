@@ -58,7 +58,7 @@ Out of scope, with the owner: import beyond scan, review and enable, binding, de
 | Saved trend views, chart styling and comparison layouts belong to FS-15 (AIO-55) | Designed below; history guarantees the raw, aligned and rollup reads |
 | Schedule editor, 14 day preview, a site timeline and an equipment timeline (AIO-56, issue AIO-107) | Reused as built in AIO-107: the site timeline is the Schedules section’s landing view, and the equipment timeline is one tab of the “why” panel |
 | Read-only live logic view and output trace (AIO-31) | The logic tab of the “why” panel, drawn by the shared graph canvas in live mode ([graph-views.md](graph-views.md)); the panel also gains a Lineage tab at v0.8.1 (who reads and who writes the point, AIO-880) |
-| Fixed built-in roles; the workspace hides what a person may not do, the node always checks (AIO-17) | Pages adapt to the role; nothing here is a permission check |
+| Built-in roles; the workspace hides what a person may not do, the node always checks (AIO-17) | Pages adapt to the role; nothing here is a permission check |
 | Site setting “units of display” and one IANA time zone per site (AIO-17, AIO-56) | The default for every person on the site |
 | AI is off by default; every AI feature has a manual path; AI output is labelled; proposals look like diffs; no dead ends (AI-optional note, AIO-6) | The assistant panel, the proposals inbox and the Now page follow these rules |
 | Agents may not acknowledge or shelve; only people promote, accept and approve (AIO-10, AIO-18, AIO-31) | No such action is ever offered to an agent session or rendered inside the assistant panel |

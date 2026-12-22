@@ -149,9 +149,11 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
   order that hangs shows after one call's time limit and the stall limit. This comes with the exit for a stalled core
   part (AIO-758).
-- **The supervisor itself** is a core part without a watcher. When its thread ends, the node stops as for any core
-  part that ends, and the stop entry has the cause `part_ended` and the part `supervisor`. That code is in the stop
-  entry only.
+- **The supervisor itself** is a core part without a watcher. Until the exit for a core fault is built (AIO-758), the
+  node stops in order when its thread ends, as for any core part that ends, and the stop entry has the cause
+  `part_ended` and the part `supervisor`. From then on its end is a core fault like any other: the process ends and
+  keeps its claims, and the stop entry, once a core fault writes one (AIO-541), has the cause of a core fault with the
+  same part. The code `supervisor` is in the stop entry only.
 
 ## Bulkheads
 

@@ -156,11 +156,11 @@ A looser change in any group needs Administer access as well as the group's righ
 
 ## The rights register
 
-Every right the notes name is declared once, with the roles that hold it, whether an agent may ever hold it, and whether it is granted by name only. Cedar's action groups, the starter roles, site-defined roles and the authorization matrix (AIO-410) are generated from it. "Never" in the agent column is a shipped forbid rule: no grant, role or sponsor gives that right to an agent.
+Every right the notes name is declared once, with the roles that hold it, whether an agent may ever hold it, and whether it is granted by name only. Cedar's action groups, the built-in roles, site-defined roles and the authorization matrix (AIO-410) are generated from it. "Never" in the agent column is a shipped forbid rule: no grant, role or sponsor gives that right to an agent.
 
 | Right | Allows | Held by role | Agent may hold |
 | --- | --- | --- | --- |
-| Read | Read points, model, alarms, history, settings and their explanation; export history and reports the person may read ([histories.md](histories.md)) | Every starter role | Under a grant |
+| Read | Read points, model, alarms, history, settings and their explanation; export history and reports the person may read ([histories.md](histories.md)) | Every built-in role | Under a grant |
 | Export site configuration | Export the site directory as text: references to secrets, never a secret. A backup bundle is Back up, not this | Engineer and up; Owner | Under a grant, without the `access` section: who holds which right never leaves through an agent ([threat-model.md](threat-model.md), G5) |
 | Write, with a level ceiling | Claim a point | Operator and up, ceiling per role | Under a grant, at its autonomy level and bounds ([command-authority.md](command-authority.md)) |
 | Invoke | Operator actions | Operator and up | Under a grant |
@@ -182,7 +182,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Commissioning records | Create and change a commissioning job, record a stage waiver, sign a piece of equipment off, and mark equipment “in commissioning” or end that mark ([engineering-commissioning.md](engineering-commissioning.md)) | Engineer and up | Never |
 | Work items | Raise, send, assign and move a work item, and claim the fix of a case ([alarm-handling.md](alarm-handling.md), [fault-detection.md](fault-detection.md)) | Operator and up; Analyst. A maintenance system's application, under its grant | A draft under a grant; the rest never |
 | Comfort calls | Log a comfort call, read its caller text, notes and occupant reference, add a note, set a follow-up, resolve one or a group and open it again ([occupant-services.md](occupant-services.md)) | Operator and up | A note under a grant; it reads calls without the caller text, the notes and the reference. The rest never |
-| Read space summary | The `spaces.summary` read and nothing else ([occupant-services.md](occupant-services.md)) | Every starter role that holds Read; a tenant app, under its grant | Under a grant |
+| Read space summary | The `spaces.summary` read and nothing else ([occupant-services.md](occupant-services.md)) | Every built-in role that holds Read; a tenant app, under its grant | Under a grant |
 | Energy work | Accept a meter fact, choose a factor set, seal a month or revise it as a new revision with a reason, import interval or bill data, set, change or clear a meter's high-use limit and name the schedules its check follows, with a reason ([metering-energy-emissions.md](metering-energy-emissions.md)); after v0.12, create, lock, adjust, revise or end a savings study, accept or withdraw an import, and accept a join ([energy-baselines.md](energy-baselines.md)) | Engineer and up; Analyst | Never; an agent drafts meter facts and proposes a high-use limit, a study or an adjustment |
 | Opt out of demand response | Opt an event, a group or the site out, with a reason and an end time, and end an opt out early ([demand-response.md](demand-response.md)) | Operator and up | Never |
 | Edit floor plans | Upload a floor plan and place its markers ([operator-workspace.md](operator-workspace.md)) | Engineer and up | Never |
@@ -196,7 +196,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Read tenant records | Tenant names and references, tenancies, meter shares and after-hours use records, in the reader's scope ([site-model.md](site-model.md), "Tenants"). A record that covers several spaces needs all of them in scope. Refused to an application that holds Invoke on an occupant request type, since a grant names spaces and a new tenant's app would read the last tenant's evenings; a tenant app reads the status of its own requests | Administrator; Analyst; Auditor, Security administrator and Owner, which hold Read audit; a facility operator by a grant that names it. On an owner-held site an outside party holds it only where an owner administrator's grant names it, as for a billing firm | Never; a billing system's application principal may hold it |
 | Tenant work | Create, name, rename and retire a tenant; save and import tenancies and meter shares; assign or change the tenant on an after-hours record; confirm or decline a correction; name, on a one-off change or a request sent by staff, a tenant that does not hold the space ([schedules-calendars.md](schedules-calendars.md), "After-hours use records"). It moves hours between tenants, so Operator, Technician and Engineer do not carry it. Erasing a tenant's name also needs Administer access and a fresh sign-in | Administrator; on an owner-held site that is an owner administrator, and an outside party only where one grants it by name. From `v0.11.2` a site-defined role may carry it, for a property manager | Never |
 | Open routing session | Open, extend or close a BACnet routing session ([remote-administration.md](remote-administration.md)) | Engineer and up | Never |
-| Shelve Critical | Shelve, include in maintenance, or end an active Critical alarm by any act | No starter role; granted to a person by name | Never |
+| Shelve Critical | Shelve, include in maintenance, or end an active Critical alarm by any act | No built-in role; granted to a person by name | Never |
 | Diagnose | Passive toolbox tools, traces, probes | Technician and up | Under a grant ([troubleshooting-toolbox.md](troubleshooting-toolbox.md)) |
 | Capture | Start a frame capture, a survey or a device scan ([device-onboarding.md](device-onboarding.md)) | Technician and up | Never: surveys, scans and captures need a person; an agent proposes a plan |
 | Test write and commissioning | Test writes, stroke runs, checkout, sensor checks (recorded from a local session only) | Technician and up | Never |
@@ -220,7 +220,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 
 **Rights a group never gives** (owner, 2026-12-21, AIO-953). A role that comes from a provider group holds none of the rights whose “Held by role” is the Administrator alone. The list is worked out from the register, never kept by hand, so a right added later is on it by itself. Today it is Administer access, Administer node, Manage certificates, Manage secrets, Restore and update, Back up, Tenant work, Remove signed evidence, and Change settings for each group that the groups table gives to the Administrator alone. That includes the site's values of Display and locale; a person's own preferences there are not that right, so somebody whose role comes from a group still sets theirs. By-name rights are in no role, so no group gives them either. The publish check, the shipped forbid rule and the solver proof read the same list ([configuration-identity.md](configuration-identity.md), “Roles from a provider group”; `access_not_by_group`).
 
-**Shelve Critical is a right of its own** in no starter role, granted to a named person. The alarm handling note names this right; this note makes it a by-name right in no role, so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
+**Shelve Critical is a right of its own** in no built-in role, granted to a named person. The alarm handling note names this right; this note makes it a by-name right in no role, so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
 
 **Proposals.** Where the agent column says never, an agent may still raise a proposal (AIO-158) that a person with the right approves, unless [agent-tools.md](agent-tools.md), “Not for agents”, gives the act no proposal: the allow list (a handover of equipment from the BMS is the one change of it that may be proposed; AIO-907), the level table, stop switches, access, secrets, certificates, device actions, test writes and occupant requests among them. For an operated setting the proposal names key, scope, value and reason, and the approving person's rights decide.
 
@@ -241,9 +241,9 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 
 ## Site-defined roles
 
-The fixed roles still ship. From `v0.11.2`, before the first release, a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
+The built-in roles still ship. From `v0.11.2`, before the first release, a site may also define roles (owner question 7, changing the timing of AIO-17 question 9):
 
-- A site-defined role is a named set of rights from the register, built as a Cedar action group. It is a row with an id of its own (`rl_`), and a grant names that id. The built-in roles come with the build and are not rows ([configuration-identity.md](configuration-identity.md), “Starter roles”).
+- A site-defined role is a named set of rights from the register, built as a Cedar action group. It is a row with an id of its own (`rl_`), and a grant names that id. The built-in roles come with the build and are not rows ([configuration-identity.md](configuration-identity.md), “Built-in roles”).
 - Its name is a label for people and decides nothing. So that nobody is misled by it, the name has at most 60 characters, none outside the field-text class of `kelva-base` and none that cannot be seen, with single spaces between words and none at either end. It is refused when it looks like the code of a built-in role, its name in English or in any language that ships, or the name of another role on the site: the comparison ignores case and uses Unicode's rule for characters that look alike (UTS #39). The rule on names runs only when a draft adds or renames a role, and at the publish of that draft. It never runs at a start, a preflight or a restore, so a later build with a new role or a newer Unicode table refuses nothing that was accepted; its preflight lists the clash. Every screen and every explanation says whether a role is built in or the site's own (design lead, 2026-12-22).
 - It never holds a by-name right (Emergency level, Until released, Shelve Critical). A publish-time check refuses a role that names one.
 - A role assigned to an agent never holds a right whose agent column says never; the same check refuses it.
@@ -533,7 +533,7 @@ These stay constants, listed as fixed floors: the continuity tolerance of a quar
 | Site ranges and locks, changed from default, posture rows | `v0.8.1` |
 | Workspace settings pages and personal preferences, generated from the register | `v0.8.1` |
 | Settings profiles | `v0.15` |
-| Security administrator, Owner and Analyst with the other starter roles; a right takes effect when its feature lands (Fault work and Case triage at `v0.5.1`, Accept handover and Energy work with theirs) | `v0.4` |
+| Security administrator, Owner and Analyst with the other built-in roles; a right takes effect when its feature lands (Fault work and Case triage at `v0.5.1`, Accept handover and Energy work with theirs) | `v0.4` |
 | Site-defined roles | `v0.11.2` |
 | The provider sign-in limit (AIO-269), linking (AIO-469), and roles from a provider group with the list of rights a group never gives, its forbid rule and its proof (AIO-953); cases 173 to 212 and 226 to 228 | `v0.15` |
 
