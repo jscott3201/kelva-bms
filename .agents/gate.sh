@@ -10,8 +10,8 @@
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
 #                                   CI OK, bench containment, crate graph, shipped build, npm
 #                                   licence and coverage table rules, the exceptions from the check
-#                                   of clock reads, the design index; needs no toolchain and no
-#                                   network
+#                                   of clock reads, the place of the files that only tests use, the
+#                                   design index; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -60,6 +60,7 @@ hygiene() {
   python3 scripts/check-shipped-build.py --self-test
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
+  python3 scripts/check-test-modules.py
   python3 scripts/check-design-index.py
 }
 
