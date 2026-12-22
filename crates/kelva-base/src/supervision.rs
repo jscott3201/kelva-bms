@@ -1,0 +1,413 @@
+//! How a part of the node is supervised: what it declares, how it shows that it is alive, and the states that it goes
+//! through.
+//!
+//! The one supervisor is in `kelva-node`. Whoever wires a part gives it a [`ChildSpec`]. The part takes a [`Heartbeat`]
+//! when it is made and [marks](Heartbeat::mark) its progress there, and the supervisor holds the [`Pulse`] of it, which
+//! can only look.
+//!
+//! # When a part marks
+//!
+//! Each time that it has finished a piece of work, and each time that its idle wait comes round, which is every
+//! [`ROUND`] at the latest. One try at the store is one piece of work, although it can take as long as the busy timeout
+//! of the store. So a part is never silent for long because it has nothing to do, whatever its periods are.
+//!
+//! A wait that can be longer than [`ROUND`] marks meanwhile. `Heartbeat::while_idle` is for one that may go on for
+//! ever: for news, or for the next poll. `Heartbeat::while_asking` is for the answer of a device. It marks for as long
+//! as the call may take by its own limit and no longer, because a call that outlives its limit is a defect of the node
+//! and has to show. Work is never done in either. A computation, a lock or a call that blocks and is marked from beside
+//! hides the very thing that a heartbeat is to show.
+//!
+//! # What a heartbeat does not show
+//!
+//! It shows that the loop which marks goes round, and nothing else:
+//!
+//! - Not whether what the part does is right.
+//! - Nothing of a task beside that loop. The API marks where it accepts connections, so a reader of the points that
+//!   hangs beside that is not seen.
+//! - Nothing of another part that this one waits for, until the wait is over its limit. Command authority marks while
+//!   the driver carries out its order, and the heartbeat of a driver that hangs is the first to fall silent.
+//!
+//! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor".
+
+use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+/// The longest that an idle part goes without a mark.
+pub const ROUND: Duration = Duration::from_secs(2);
+
+/// What becomes of the node when a part fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// Without it the node cannot tell the truth about the equipment, or cannot let go of it. It is never started again
+    /// in place.
+    Core,
+    /// The rest of the node goes on without it.
+    Service,
+    /// One piece of work with a deadline. It is never started again.
+    Job,
+}
+
+/// When a part is started again in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestartRule {
+    /// Whenever it has ended.
+    Always,
+    /// When it has ended without being asked.
+    AfterAnUnaskedEnd,
+    /// Not at all.
+    Never,
+}
+
+/// How often a part may be started again before it is parked: this many times in any span as long as the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestartLimit {
+    /// How many times.
+    pub restarts: u32,
+    /// The length of the span.
+    pub window: Duration,
+}
+
+/// The wait before a part is started again. It doubles each time, and begins with the first one again when a whole
+/// [window](RestartLimit::window) has passed without a restart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackOff {
+    /// The first wait.
+    pub first: Duration,
+    /// The longest one.
+    pub longest: Duration,
+}
+
+/// What a part declares of how it is supervised. It does so once, where the node is wired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChildSpec {
+    /// What becomes of the node when it fails.
+    pub class: Class,
+    /// When it is started again.
+    pub restart_rule: RestartRule,
+    /// How often it may be. `None` for a part that is never parked.
+    pub restart_limit: Option<RestartLimit>,
+    /// The wait before it is.
+    pub back_off: BackOff,
+    /// How long its heartbeat may be silent while it runs before it counts as stalled. It says nothing of a part
+    /// without a heartbeat, or of one that is starting or stopping.
+    pub stall_limit: Duration,
+    /// How long it may take to stop before it is given up.
+    pub stop_limit: Duration,
+    /// The name of the parts that are started again together, because they read what the others write.
+    pub group: Option<&'static str>,
+}
+
+impl ChildSpec {
+    /// A core part, which has this long to stop.
+    ///
+    /// Its stall limit is 10 s: more than a try at the store and an idle wait after it take together.
+    #[must_use]
+    pub const fn core(stop_limit: Duration) -> Self {
+        Self {
+            class: Class::Core,
+            restart_rule: RestartRule::Never,
+            restart_limit: Some(RestartLimit {
+                restarts: 3,
+                window: Duration::from_secs(600),
+            }),
+            back_off: BackOff {
+                first: Duration::from_secs(1),
+                longest: Duration::from_secs(60),
+            },
+            stall_limit: Duration::from_secs(10),
+            stop_limit,
+            group: None,
+        }
+    }
+}
+
+/// The state that a part is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChildState {
+    /// It is being started.
+    Starting,
+    /// It does its work, or waits for some.
+    Running,
+    /// It has ended, and waits until it is started again.
+    BackingOff,
+    /// It runs, and has not marked its heartbeat for its [stall limit](ChildSpec::stall_limit).
+    Stalled,
+    /// It is being stopped, or what is left of it is after it ended by itself.
+    Stopping,
+    /// It stays down until a person says otherwise, because it has failed too often or a person has parked it.
+    Parked,
+    /// It stays down until a person starts it or the node starts again.
+    StoppedByAPerson,
+}
+
+impl ChildState {
+    /// Every state.
+    pub const ALL: [Self; 7] = [
+        Self::Starting,
+        Self::Running,
+        Self::BackingOff,
+        Self::Stalled,
+        Self::Stopping,
+        Self::Parked,
+        Self::StoppedByAPerson,
+    ];
+
+    /// Its one spelling, in the log and in the entries of the journal, which stay for good.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::BackingOff => "backing_off",
+            Self::Stalled => "stalled",
+            Self::Stopping => "stopping",
+            Self::Parked => "parked",
+            Self::StoppedByAPerson => "stopped_by_a_person",
+        }
+    }
+}
+
+impl fmt::Display for ChildState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+/// Where a part marks that it goes on. Each part has one of its own and takes it when it is made.
+///
+/// One that nobody holds the [`Pulse`] of is as good as any other to the part, such as in a test.
+#[derive(Debug, Default)]
+pub struct Heartbeat(Arc<AtomicU64>);
+
+impl Heartbeat {
+    /// Marks that a piece of work is done or that an idle wait has come round.
+    ///
+    /// It is one count in memory. It reads no clock, takes no lock and never waits.
+    pub fn mark(&self) {
+        // Nothing else is read by it, so its order among other changes does not matter.
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// What the supervisor sees of it.
+    #[must_use]
+    pub fn pulse(&self) -> Pulse {
+        Pulse {
+            marks: Arc::clone(&self.0),
+            seen: self.0.load(Ordering::Relaxed),
+            silence: Duration::ZERO,
+        }
+    }
+
+    /// Waits for `what`, however long that takes, and marks every [`ROUND`] meanwhile. It is for a part that has
+    /// nothing to do until then.
+    ///
+    /// `what` only waits. When it blocks the thread that polls it, nothing marks, and that is how it is to be. When it
+    /// waits for a lock of Tokio that never comes free, this goes on marking and hides that, so take a lock outside.
+    ///
+    /// Nothing of `what` is lost when a round is over. Dropping this drops it.
+    ///
+    /// It is there with the feature `tokio`.
+    ///
+    /// # Panics
+    ///
+    /// Outside of a Tokio runtime with time enabled.
+    #[cfg(feature = "tokio")]
+    pub async fn while_idle<Wait: Future>(&self, what: Wait) -> Wait::Output {
+        self.while_asking(Duration::MAX, what).await
+    }
+
+    /// Waits for `what`, which is the end of a call that may take `limit`, and marks every [`ROUND`] until then. After
+    /// that it goes on waiting and marks no more, so that a call which never comes back shows.
+    ///
+    /// Take `limit` from the call itself and not from a figure beside it. Everything else is as for
+    /// [`while_idle`](Self::while_idle).
+    ///
+    /// # Panics
+    ///
+    /// Outside of a Tokio runtime with time enabled.
+    #[cfg(feature = "tokio")]
+    pub async fn while_asking<Call: Future>(&self, limit: Duration, what: Call) -> Call::Output {
+        let mut what = std::pin::pin!(what);
+        let mut left = limit;
+        self.mark();
+        while !left.is_zero() {
+            let round = left.min(ROUND);
+            if let Ok(done) = tokio::time::timeout(round, what.as_mut()).await {
+                self.mark();
+                return done;
+            }
+            self.mark();
+            left -= round;
+        }
+        let done = what.await;
+        self.mark();
+        done
+    }
+}
+
+/// The side of a [`Heartbeat`] that only looks. It has no way to mark:
+///
+/// ```compile_fail,E0599
+/// let heartbeat = kelva_base::supervision::Heartbeat::default();
+/// heartbeat.pulse().mark();
+/// ```
+#[derive(Debug)]
+pub struct Pulse {
+    marks: Arc<AtomicU64>,
+    /// How many there were at the last look.
+    seen: u64,
+    /// How long there had been no new one at the last look.
+    silence: Duration,
+}
+
+impl Pulse {
+    /// Looks whether there is a new mark, and gives for how long there has been none.
+    ///
+    /// `passed` is how much a silence has grown since the last look. Whoever looks decides that, because only it knows
+    /// whether it came late itself.
+    pub fn look(&mut self, passed: Duration) -> Duration {
+        let marks = self.marks.load(Ordering::Relaxed);
+        if marks == self.seen {
+            self.silence = self.silence.saturating_add(passed);
+        } else {
+            self.seen = marks;
+            self.silence = Duration::ZERO;
+        }
+        self.silence
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn a_silence_grows_by_what_the_looker_says_and_ends_with_a_mark() {
+        let heartbeat = Heartbeat::default();
+        heartbeat.mark();
+        let mut pulse = heartbeat.pulse();
+        // What was marked before anybody looked is nothing new.
+        assert_eq!(pulse.look(SECOND), SECOND);
+        assert_eq!(pulse.look(Duration::ZERO), SECOND);
+        assert_eq!(pulse.look(3 * SECOND), 4 * SECOND);
+        heartbeat.mark();
+        assert_eq!(pulse.look(3 * SECOND), Duration::ZERO);
+        assert_eq!(pulse.look(SECOND), SECOND);
+        assert_eq!(pulse.look(Duration::MAX), Duration::MAX);
+        assert_eq!(pulse.look(SECOND), Duration::MAX);
+    }
+
+    /// The journal keeps the codes for good, so two states may not share one.
+    #[test]
+    fn each_state_has_a_code_of_its_own_in_the_spelling_of_the_journal() {
+        let codes: BTreeSet<_> = ChildState::ALL.iter().map(|state| state.code()).collect();
+        assert_eq!(codes.len(), ChildState::ALL.len());
+        let is_plain = |code: &&str| code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        assert!(codes.iter().all(is_plain), "{codes:?}");
+    }
+
+    #[cfg(feature = "tokio")]
+    mod waiting {
+        use std::future::{pending, ready};
+        use std::sync::mpsc;
+
+        use tokio::time::{Instant, sleep, timeout};
+
+        use super::*;
+
+        /// The longest silence of `heartbeat` in `length`, looked at each second, while `wait` goes on without an end.
+        async fn longest_silence(
+            mut pulse: Pulse,
+            length: Duration,
+            wait: impl Future<Output = ()>,
+        ) -> Duration {
+            let looks = async {
+                let mut longest = Duration::ZERO;
+                for _ in 0..length.as_secs() {
+                    sleep(SECOND).await;
+                    longest = longest.max(pulse.look(SECOND));
+                }
+                longest
+            };
+            tokio::select! {
+                () = wait => panic!("it never comes"),
+                longest = looks => longest,
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn an_idle_wait_marks_for_as_long_as_it_lasts() {
+            let heartbeat = Heartbeat::default();
+            let idle = heartbeat.while_idle(pending());
+            let silence = longest_silence(heartbeat.pulse(), 3600 * SECOND, idle).await;
+            assert!(silence <= ROUND, "{silence:?}");
+        }
+
+        /// It marks for as long as the call may take, a part of a round included, and is silent from then on.
+        #[tokio::test(start_paused = true)]
+        async fn a_call_that_never_comes_back_is_silent_from_its_limit_on() {
+            for limit in [0, 1, 9, 15, 60] {
+                let heartbeat = Heartbeat::default();
+                let limit = limit * SECOND;
+                let asks = heartbeat.while_asking(limit, pending());
+                let silence = longest_silence(heartbeat.pulse(), limit, asks).await;
+                assert!(silence <= ROUND, "{silence:?} before {limit:?}");
+
+                let asks = heartbeat.while_asking(limit, pending());
+                let after = 10 * SECOND;
+                let silence = longest_silence(heartbeat.pulse(), limit + after, asks).await;
+                let is_so = (after - SECOND..=after).contains(&silence);
+                assert!(is_so, "{silence:?} at {after:?} after {limit:?}");
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_wait_ends_when_the_answer_comes_also_after_the_limit() {
+            let heartbeat = Heartbeat::default();
+            for limit in [Duration::ZERO, 3 * SECOND, 5 * SECOND, Duration::MAX] {
+                let mut pulse = heartbeat.pulse();
+                let began = Instant::now();
+                let answer = async {
+                    sleep(5 * SECOND).await;
+                    "it came"
+                };
+                assert_eq!(heartbeat.while_asking(limit, answer).await, "it came");
+                assert_eq!(began.elapsed(), 5 * SECOND, "{limit:?}");
+                assert_eq!(pulse.look(SECOND), Duration::ZERO);
+            }
+            assert_eq!(heartbeat.while_idle(ready(1)).await, 1);
+        }
+
+        /// What blocks its thread is no wait, so nothing marks beside it.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+        async fn a_call_that_blocks_is_not_marked_from_beside() {
+            let heartbeat = Heartbeat::default();
+            let mut pulse = heartbeat.pulse();
+            let (release, held) = mpsc::channel::<()>();
+            let (tell, begun) = mpsc::channel();
+            let task = tokio::spawn(async move {
+                let blocks = async move {
+                    tell.send(()).unwrap();
+                    let _ = held.recv();
+                };
+                heartbeat.while_idle(blocks).await;
+            });
+            begun.recv().unwrap();
+            assert_eq!(pulse.look(SECOND), Duration::ZERO);
+            for seconds in 1..=20 {
+                assert_eq!(pulse.look(SECOND), seconds * SECOND);
+            }
+            drop(release);
+            timeout(30 * SECOND, task).await.unwrap().unwrap();
+            assert_eq!(pulse.look(SECOND), Duration::ZERO);
+        }
+    }
+}
