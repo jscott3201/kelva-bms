@@ -137,7 +137,7 @@ also go to the system journal.
 | Format | Segment files of zstd frames holding JSON lines, one record a line, with zstd content checksums. A header per segment names the epoch, the format revision and the node version that wrote it. Beside each segment an index: time range, sequence range, counts per severity and category, a filter of subject ids. Revision 1, changed in place |
 | Segments | A segment closes at 1 hour or 64 MB uncompressed, whichever is first |
 | Writes | Batched and flushed every 5 s; synced at segment close, every 30 s and at once for error and fatal, so live tail and destinations do not lag an error. Readers and destinations see only synced records, so nothing sent off the box can be lost by a power cut and reissued under the same number |
-| Cursors | Each destination's cursor, and the journal copy's cursor with the last exported entry's hash, is kept in the log store directory, synced with the segments, never in the node store, so a node store restore or rollback does not rewind it. The journal copy goes on where the entry with its number still has the hash that it kept, whatever id the journal has now, and otherwise sends a fork marker first. A cursor ahead of the synced head resets to the head with a gap record |
+| Cursors | Each destination's cursor, and the journal copy's cursor with the last exported entry's hash and the journal's id, is kept in the log store directory, synced with the segments, never in the node store, so a node store restore or rollback does not rewind it. The journal copy goes on where the entry with its number still has the hash that it kept, whatever id the journal has now; “Security copy of the journal” says what it does otherwise. A cursor ahead of the synced head resets to the head with a gap record |
 | Daily share | Counted in uncompressed bytes handed to the writer, per UTC day: 100 MB on the edge class, 1 GB on the industrial PC, 5 GB on a server |
 | Limits, oldest segments first | Age (default 30 days), applied only while the clock is trusted and not within 24 hours after a step of more than an hour; total size (default 1 GB on the edge class, 5 GB on the industrial PC, 20 GB on a server). The store deletes its own oldest segments: command authority sets no order for logs |
 | Free-space floor | The store stops writing when free space on its file system falls under 5 % or 512 MB, whichever is larger, before history and the journal stop; it first deletes its oldest segments down to its own size limit |
@@ -325,7 +325,10 @@ and sessions, grants and roles, settings changes, commands and releases, stop sw
   be recomputed from what was sent, so it verifies links, not content.
 - **Fork markers.** A return, a restore or a rollback reuses sequence numbers with new hashes, so the
   copy first sends a fork marker naming the last entry it exported, that entry's hash, and the new chain's
-  start.
+  start. Beside the journal's id stands the number of the last entry when that id was made. When the id is another one
+  than before and the cursor is past that number, a different hash there, or no entry, is a fork: the copy sends the
+  marker and goes on after that number. In every other case it is damage: the copy says that this entry differs and
+  goes on after it.
 - **Redaction.** Each journal kind declares the class of its fields for the copy: actor ids and names
   personal, addresses site detail, reasons and notes field text. The destination's profile applies:
   Strict hashes actor ids, truncates addresses and drops reasons and notes.

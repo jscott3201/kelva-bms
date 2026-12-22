@@ -163,7 +163,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
   goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
   stop, from the look that sees the request, also when the node is still starting. After four minutes, which is more
-  than all steps together may take, it ends the process as for a core fault.
+  than all steps together may take, it ends the process as for a core fault. During the start the stop first waits for
+  the step under way, 20 s at most, and the four minutes count from there.
 - **The supervisor itself** is a core part without a watcher. Until the exit for a core fault is built (AIO-758), the
   node stops in order when its thread ends, as for any core part that ends, and the stop entry has the cause
   `part_ended` and the part `supervisor`. From then on its end is a core fault like any other: the process ends and
@@ -239,6 +240,10 @@ itself:
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
 | A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
+
+A stop for a restore or a rollback that is ended after its four minutes has not released what it should. The updater
+sees that by the exit code and abandons the act before the swap, so the store that knows these claims stays, and the
+node checks them at its next start.
 
 So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
 person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
