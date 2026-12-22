@@ -114,7 +114,7 @@ clock_lint_refuses() {
     return 1
   fi
   if ! found=$(grep -o '"code":"[^"]*"' <<<"$said" | LC_ALL=C sort) || [ "$found" != "$want" ]; then
-    printf '%s\n' "$said" "FAIL: the check of clock reads fails refused_reads.rs for something else"
+    printf '%s\n' "$said" "FAIL: the check of clock reads does not refuse refused_reads.rs for its three lints alone"
     return 1
   fi
   echo "The check of clock reads refuses a read that no exception is for."
