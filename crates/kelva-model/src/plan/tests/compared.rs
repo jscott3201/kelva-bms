@@ -1,9 +1,12 @@
 //! That the text of a plan never hides in what two values differ, however long they are.
 
 use proptest::prelude::*;
+use proptest::sample::Index;
 
 use super::super::compared::{Compared, compared};
 use super::*;
+use crate::draft::LONGEST_ROW;
+use crate::value::LONGEST_WORD;
 
 /// The rights of a role, with more characters in them than are shown of a value.
 pub(super) const RIGHTS: [&str; 15] = [
@@ -79,7 +82,7 @@ fn a_right_that_a_long_role_gets_or_loses_is_named() {
         let draft = site.open(1);
         let draft = site.change(draft, &json!([["role", "operator", { "rights": after }]]));
         let row = site.plan(draft).rows[0].to_string();
-        let expected = format!("~ role \"operator\"\n    rights: 15 values -> {says}\n");
+        let expected = format!("~ changed role \"operator\"\n    rights: 15 values -> {says}\n");
         assert_eq!(row, expected);
     }
 }
@@ -103,20 +106,106 @@ fn a_long_role_that_moved_says_what_somebody_did_and_what_the_draft_does() {
     );
 }
 
-/// With nothing beside it, there is no difference to name. So nothing of it is left out either.
+/// Somebody can put a right behind as many others as fit, which nobody has heard of.
 #[test]
-fn a_new_role_shows_every_right_that_it_gives() {
-    let rights: Vec<_> = (0..80).map(|it| format!("right_number_{it:02}")).collect();
+fn every_right_is_named_also_in_the_largest_list_that_a_row_can_have() {
+    let last = json!({ "rights": ["administer_access"] });
+    let longest = |number: usize| format!("right_{number:04}{}", "r".repeat(LONGEST_WORD - 10));
+    let more = (LONGEST_ROW - last.to_string().len()) / (LONGEST_WORD + 3);
+    let mut rights: Vec<_> = (0..more).map(longest).collect();
+    rights.push("administer_access".to_owned());
     let after = json!({ "rights": rights });
+    assert!(LONGEST_ROW - after.to_string().len() < LONGEST_WORD + 3);
+
     let mut site = Site::empty();
+    site.head(
+        None,
+        &json!({ "role": { "guest": { "rights": ["read"] } } }),
+    );
     let draft = site.open(1);
-    let draft = site.change(draft, &json!([["role", "operator", after]]));
-    let row = site.plan(draft).rows[0].to_string();
+    let changes = json!([["role", "guest", after], ["role", "helper", after]]);
+    let draft = site.change(draft, &changes);
+    let rows = site.plan(draft).rows;
+    let named = rights.iter().map(|right| format!("\"{right}\""));
     let expected = format!(
-        "+ role \"operator\"\n    rights: nothing -> {}\n",
+        "~ changed role \"guest\"\n    rights: 1 value -> {} values (added {}; taken away \"read\")\n",
+        rights.len(),
+        named.collect::<Vec<_>>().join(", ")
+    );
+    assert_eq!(rows[0].to_string(), expected);
+    let expected = format!(
+        "+ new role \"helper\"\n    rights: nothing -> {}\n",
         after["rights"]
     );
-    assert_eq!(row, expected);
+    assert_eq!(rows[1].to_string(), expected);
+}
+
+/// There are more than a hundred between the two, so nobody sees it by looking.
+#[test]
+fn two_values_far_apart_in_a_long_list_that_changed_places_are_in_another_order() {
+    let all: Vec<_> = (0..200).collect();
+    for (right, says) in [
+        ([150, 10], "; the others are in another order)"),
+        ([10, 150], "199)"),
+    ] {
+        let change = compared(Some(&json!(all)), Some(&json!(right))).change;
+        assert!(change.starts_with(" (taken away 0, 1, "), "{change}");
+        assert!(change.ends_with(says), "{change}");
+    }
+}
+
+/// Somebody has taken the right away already, as the draft does.
+#[test]
+fn a_long_list_that_is_the_same_is_written_once() {
+    let (read, head) = (json!(RIGHTS), json!(RIGHTS[..14]));
+    assert_eq!(
+        lines(&read, &head, &head),
+        format!(
+            "note: was 15 values, is 14 values (taken away \"write\")\n\
+             note: is {head} -> the same\n"
+        )
+    );
+}
+
+/// An \u{e9} can be one character or two, and letters of other alphabets look like those of this one.
+#[test]
+fn two_values_that_only_look_alike_are_told_apart() {
+    let (one, two) = ("Caf\u{e9}", "Cafe\u{301}");
+    let x = "x".repeat(300);
+    for (before, after, says) in [
+        (
+            json!(one),
+            json!(two),
+            format!(r#""Caf\u{{e9}}" -> "{two}""#),
+        ),
+        (
+            json!("Cafe"),
+            json!(two),
+            r#""Cafe" -> "Cafe\u{301}""#.to_owned(),
+        ),
+        (
+            json!(["read"]),
+            json!(["re\u{430}d", "B\u{fc}ro"]),
+            "[\"read\"] -> [\"re\\u{430}d\",\"B\u{fc}ro\"] \
+             (added \"re\\u{430}d\", \"B\\u{fc}ro\"; taken away \"read\")"
+                .to_owned(),
+        ),
+        (
+            json!(format!("{x}{one}{x}")),
+            json!(format!("{x}{two}{x}")),
+            {
+                let start = format!("(204 bytes left out, the same in both) ...{}", &x[..97]);
+                format!(
+                    "{start}Caf\\u{{e9}}{}... (202 bytes left out, the same in both) -> \
+                     {start}{two}{}... (203 bytes left out, the same in both)",
+                    &x[..99],
+                    &x[..98]
+                )
+            },
+        ),
+    ] {
+        assert_eq!(lines(&before, &before, &after), format!("note: {says}\n"));
+    }
 }
 
 #[test]
@@ -128,6 +217,18 @@ fn a_short_list_is_shown_with_what_was_added_and_what_was_taken_away() {
             json!([true, 1]),
             json!([1, true]),
             "(only the order differs)",
+        ),
+        // The two that stay were in this order before.
+        (
+            json!(["a", "b", "a"]),
+            json!(["b", "a"]),
+            "(taken away \"a\")",
+        ),
+        (json!(["b", "a"]), json!(["a", "b", "a"]), "(added \"a\")"),
+        (
+            json!(["a", "a", "b"]),
+            json!(["b", "a", "a", "c"]),
+            "(added \"c\"; the others are in another order)",
         ),
         // Of these the text says as much.
         (json!([[1]]), json!([[2]]), ""),
@@ -143,10 +244,14 @@ fn a_short_list_is_shown_with_what_was_added_and_what_was_taken_away() {
 #[test]
 fn a_hidden_character_is_spelled_out_also_where_a_value_is_named() {
     let list = |values: &[&str]| json!(values);
-    let line = lines(&list(&["a"]), &list(&["a"]), &list(&["a", "b\u{202e}c"]));
+    let line = lines(
+        &list(&["a"]),
+        &list(&["a"]),
+        &list(&["a", "b\u{202e}\u{7f}c"]),
+    );
     assert_eq!(
         line,
-        "note: [\"a\"] -> [\"a\",\"b\\u{202e}c\"] (added \"b\\u{202e}c\")\n"
+        "note: [\"a\"] -> [\"a\",\"b\\u{202e}\\u{7f}c\"] (added \"b\\u{202e}\\u{7f}c\")\n"
     );
 }
 
@@ -157,7 +262,18 @@ fn a_long_text_is_cut_so_that_its_first_difference_is_seen() {
         json!(format!("{}{middle}{}", "x".repeat(start), "z".repeat(end)))
     };
     let (x, y, z) = ("x".repeat(100), "y".repeat(100), "z".repeat(99));
+    let (short, long) = (text(150, "a", 0), text(150, "b", 99));
+    let of_short = format!("(51 bytes left out, the same in both) ...{x}a\"");
+    let of_long = format!(
+        "(51 bytes left out, the same in both) ...{x}b{z}... (1 byte left out, the same in both)"
+    );
     for (before, after, expected) in [
+        (
+            short.clone(),
+            long.clone(),
+            format!("{of_short} -> {of_long}"),
+        ),
+        (long, short, format!("{of_long} -> {of_short}")),
         (
             text(5_000, "a", 0),
             text(5_000, "b", 0),
@@ -261,24 +377,24 @@ fn a_long_value_that_moved_shows_both_differences() {
     );
 }
 
-/// Somebody hides one value between many others, or makes them so long that they cannot be named.
+/// It is as good as any other to hide a difference in.
 #[test]
-fn a_list_with_more_than_can_be_shown_says_how_much_is_left_out() {
-    let many: Vec<_> = (0..1_000).map(|it| json!(it + 1_000)).collect();
-    let named: Vec<_> = (1_000..1_500).map(|it| it.to_string()).collect();
+fn a_value_of_a_list_is_named_however_long_it_is() {
+    let of = |end: &str| format!("{}{end}", "x".repeat(3_000));
+    let (a, b) = (of("a"), of("b"));
     assert_eq!(
-        lines(&json!([]), &json!([]), &json!(many)),
-        format!(
-            "note: 0 values -> 1000 values (added {} and 500 more)\n",
-            named.join(", ")
-        )
+        lines(&json!([1, a]), &json!([1, a]), &json!([1, b])),
+        format!("note: 2 values -> 2 values (added \"{b}\"; taken away \"{a}\")\n")
     );
-    let long = |end: &str| json!(["a", format!("{}{end}", "x".repeat(3_000))]);
-    let x = "x".repeat(1_000);
-    let cut = "(2006 bytes left out, the same in both)";
+    // Beside what is no such list, the list is whole and the other one is cut where it differs.
+    let nested = json!([1, a, ["administer_access"]]);
+    let end = "x".repeat(98);
     assert_eq!(
-        lines(&long("a"), &long("a"), &long("b")),
-        format!("note: {cut} ...{x}a\"] -> {cut} ...{x}b\"]\n")
+        lines(&json!([1, a]), &json!([1, a]), &nested),
+        format!(
+            "note: [1,\"{a}\"] -> \
+             (2906 bytes left out, the same in both) ...{end}a\",[\"administer_access\"]]\n"
+        )
     );
 }
 
@@ -332,12 +448,12 @@ proptest! {
             prop_assert!(one != other || !change.is_empty(), "{one} {other}");
             prop_assert_ne!(&other, "the same");
         }
-        // Of each at most its 2,000 characters, or of the values that are named, and a few words. One that is spelled out
-        // here takes eight.
-        for text in [&one, &other, &change] {
-            prop_assert!(text.chars().count() < 2 * 2_000 + 8 * 3 * 3 + 200, "{text}");
+        for (value, text) in [(&left, &one), (&right, &other)] {
             let shows_it = text.contains('\u{202e}');
             prop_assert!(!shows_it, "{text}");
+            // At most 200 characters of it, of which one that is spelled out takes eight, and a few words.
+            let is_short = text.chars().count() < 200 + 8 * 4 + 100;
+            prop_assert!(value.is_array() || is_short, "{text}");
         }
         // It does not go by which of the two comes first.
         let turned = compared(Some(&right), Some(&left));
@@ -345,4 +461,42 @@ proptest! {
             prop_assert_eq!((turned.left, turned.right), (other, one));
         }
     }
+
+    /// Each side has lost some of the same values, so it takes more than a look to say whether the others have moved.
+    #[test]
+    fn the_order_is_said_to_differ_only_when_it_does(
+        all in prop::collection::vec(0..4_u8, 0..200),
+        gone in prop::array::uniform2(prop::collection::vec(any::<Index>(), 0..5)),
+    ) {
+        let [left, right] = gone.map(|gone| {
+            let mut left = all.clone();
+            for at in gone.iter().take(all.len()) {
+                left.remove(at.index(left.len()));
+            }
+            left
+        });
+        let count = |list: &[u8], value| list.iter().filter(|it| **it == value).count();
+        let in_both = (0..4).map(|value| count(&left, value).min(count(&right, value)));
+        let differs = in_order(&left, &right) < in_both.sum();
+        let change = compared(Some(&json!(left)), Some(&json!(right))).change;
+        prop_assert_eq!(change.contains("order"), differs, "{}", change);
+    }
+}
+
+/// How many values are in both in the same order, worked out one by one.
+fn in_order(left: &[u8], right: &[u8]) -> usize {
+    let mut most = vec![0; right.len() + 1];
+    for one in left {
+        let mut before = 0;
+        for (at, other) in right.iter().enumerate() {
+            let above = most[at + 1];
+            most[at + 1] = if one == other {
+                before + 1
+            } else {
+                above.max(most[at])
+            };
+            before = above;
+        }
+    }
+    most[right.len()]
 }

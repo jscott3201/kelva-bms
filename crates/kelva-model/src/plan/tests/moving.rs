@@ -154,7 +154,7 @@ fn a_field_that_somebody_else_has_changed_is_shown_when_the_draft_undoes_it() {
     site.head(Some(1), &points("Fan", "DEG_F"));
     let row = site.plan(draft).rows[0].to_string();
     let expected = format!(
-        "~ point \"{}\", \"Fan\"\n    \
+        "~ changed point \"{}\", \"Fan\"\n    \
          Somebody has changed this row since it was read in the site revision 1:\n    \
          name: was \"Fan\", is \"Fan\" -> \"Blower\"\n    \
          unit: was \"DEG_C\", is \"DEG_F\" -> \"DEG_C\"\n",

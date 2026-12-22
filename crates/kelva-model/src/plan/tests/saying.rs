@@ -13,12 +13,17 @@ fn the_text_of_a_plan_shows_every_change_and_hides_nothing() {
         |end: &str| json!({ "name": "Chiller", "address": format!("{}{end}", "a".repeat(300)) });
     let mut points = fields(points);
     points.insert(pt(5), long("1"));
-    let role = json!({ "guest": { "rights": rights } });
-    site.head(None, &json!({ "point": points, "role": role }));
+    let role = json!({ "guest": { "rights": rights }, "night": { "rights": ["read"] } });
+    let given = json!({ gt(2): grant(Some("night")) });
+    site.head(
+        None,
+        &json!({ "point": points, "role": role, "grant": given }),
+    );
     let draft = site.open(1);
     let more: Vec<_> = rights.iter().chain(&["administer_access"]).collect();
     let changes = json!([
         ["role", "guest", { "rights": more }],
+        ["role", "night", null],
         ["point", pt(5), long("2")],
         ["point", pt(1), { "name": "Blower", "unit": "a\u{202e}b" }],
         ["point", pt(2), null],
@@ -31,7 +36,10 @@ fn the_text_of_a_plan_shows_every_change_and_hides_nothing() {
     site.change(other, &json!([["point", pt(2), { "name": "Second pump" }]]));
     points.insert(pt(1), json!({ "name": "Exhaust fan" }));
     points.insert(pt(3), json!({ "name": "Damper" }));
-    site.head(Some(1), &json!({ "point": points, "role": role }));
+    site.head(
+        Some(1),
+        &json!({ "point": points, "role": role, "grant": given }),
+    );
     let text = site.plan(draft).to_string();
     assert_eq!(text, include_str!("saying/plan.txt"), "{text}");
 }
@@ -46,14 +54,14 @@ fn the_text_of_a_plan_says_when_there_is_no_revision_or_was_none() {
     let text = site.plan(draft).to_string();
     let expected = format!(
         "{id}, revision 2, on a site without a revision: \"Rename the fans\"\n\
-         + point \"{row}\", \"Blower\"\n    name: nothing -> \"Blower\"\n"
+         + new point \"{row}\", \"Blower\"\n    name: nothing -> \"Blower\"\n"
     );
     assert_eq!(text, expected);
     site.head(None, &json!({ "point": { pt(1): { "name": "Fan" } } }));
     let text = site.plan(draft).to_string();
     let expected = format!(
         "{id}, revision 2, on the site revision 1: \"Rename the fans\"\n\
-         ~ point \"{row}\", \"Fan\"\n    \
+         ~ changed point \"{row}\", \"Fan\"\n    \
          Somebody has changed this row since it was read on a site without a revision:\n    \
          name: was nothing, is \"Fan\" -> \"Blower\"\n"
     );
@@ -76,26 +84,72 @@ fn the_text_of_the_other_drafts_says_what_it_leaves_out_and_what_nobody_can_read
             rows: both,
         }
     };
-    let mut others = OtherDrafts {
-        not_looked_through: 3,
-        ..OtherDrafts::default()
-    };
+    let mut site = Site::empty();
+    let draft = site.open(1);
+    let mut plan = site.plan(draft);
+    let start = plan.to_string();
+    plan.other_drafts.not_looked_through = 3;
     let left_out = "Open drafts that were not looked through: 3\n";
-    assert_eq!(others.to_string(), left_out);
+    assert_eq!(plan.to_string(), format!("{start}{left_out}"));
     let many = Listed::<RowId>::MOST + 2;
-    others
-        .drafts
-        .extend([other(1, None, 1), other(2, Some("Two\nlines"), many)]);
+    let others = &mut plan.other_drafts.drafts;
+    others.extend([other(1, None, 1), other(2, Some("Two\nlines"), many)]);
     let rows = (1..=100).map(|number| format!("\n    point \"p{number:03}\""));
     let expected = format!(
-        "Also in other open drafts:\n  {}, which is altered and cannot be read\n    point \"p001\"\n  \
+        "{start}Also in other open drafts:\n  {}, which is altered and cannot be read\n    point \"p001\"\n  \
          {}, \"Two\\nlines\"{}\n    and 2 more\n{left_out}",
         text_id::<kind::Draft>(1),
         text_id::<kind::Draft>(2),
         rows.collect::<String>()
     );
-    assert_eq!(others.to_string(), expected);
-    assert_eq!(OtherDrafts::default().to_string(), "");
+    assert_eq!(plan.to_string(), expected);
+}
+
+#[test]
+fn what_is_not_checked_has_the_name_of_its_row_and_how_many_more_there_are() {
+    let mut site = Site::empty();
+    let draft = site.open(1);
+    let draft = site.change(draft, &json!([["point", pt(1), { "name": "Fan" }]]));
+    let mut plan = site.plan(draft);
+    let start = plan.to_string();
+    let place = Place {
+        row: plan.rows[0].row.clone(),
+        field: Some("unit".to_owned()),
+    };
+    let most = Listed::<Place>::MOST;
+    plan.not_checked.extend(vec![place; most + 2]);
+    let line = format!("  point \"{}\", \"Fan\", unit\n", pt(1));
+    let expected = format!("{start}Not checked:\n{}  and 2 more\n", line.repeat(most));
+    assert_eq!(plan.to_string(), expected);
+}
+
+/// Neither the head nor the draft has it, and somebody still has to know what this is about.
+#[test]
+fn a_row_that_is_gone_already_is_shown_with_the_name_that_it_had() {
+    let mut site = Site::empty();
+    site.head(None, &json!({ "point": { pt(1): { "name": "Fan" } } }));
+    let draft = site.open(1);
+    let draft = site.change(draft, &json!([["point", pt(1), null]]));
+    site.head(Some(1), &json!({}));
+    let expected = format!(
+        "= point \"{}\", \"Fan\" is already as the draft wants it\n    \
+         Somebody has changed this row since it was read in the site revision 1:\n    \
+         name: was \"Fan\", is nothing -> nothing\n",
+        pt(1)
+    );
+    assert_eq!(site.plan(draft).rows[0].to_string(), expected);
+}
+
+#[test]
+fn what_is_no_text_is_not_shown_as_the_name_of_a_row() {
+    let mut site = Site::empty();
+    let draft = site.open(1);
+    let draft = site.change(draft, &json!([["point", pt(1), { "name": ["Fan"] }]]));
+    let expected = format!(
+        "+ new point \"{}\"\n    name: nothing -> [\"Fan\"]\n",
+        pt(1)
+    );
+    assert_eq!(site.plan(draft).rows[0].to_string(), expected);
 }
 
 /// Nothing that stands in a title, in the name of a field or in a value turns the line round or begins another, also when the value
@@ -114,7 +168,7 @@ fn no_character_in_a_plan_changes_a_line_of_its_text() {
         let text = plan.to_string();
         assert_eq!(text.lines().count(), lines + 1, "{text}");
         assert!(!text.contains('\u{202e}'), "{text}");
-        // In the title, beside the key, and as the field and its value.
-        assert_eq!(text.matches("a\\u{202e}b").count(), 4, "{text}");
+        // In the title, beside the key in the finding and in the row, and as the field and its value.
+        assert_eq!(text.matches("a\\u{202e}b").count(), 5, "{text}");
     }
 }

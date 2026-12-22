@@ -3,6 +3,9 @@
 //! Anybody can write a long value, to hide a difference at its end or to make the plan long. So what is shown of one has
 //! a bound, and it is taken from around the first difference: what is left out is what both have. Where that is not
 //! enough, the text says how much is left out and that the two differ there.
+//!
+//! A list of plain values has no such bound, because each of them can be the one that matters: the rights of a role are
+//! such a list. A row has 64 KiB at most, and so has a list in it.
 
 use std::collections::BTreeMap;
 
@@ -11,12 +14,8 @@ use serde_json::Value;
 use crate::canonical;
 use crate::value::spelled_out;
 
-/// The most characters of a value that are shown. The plan itself has all of it.
+/// The most characters that are shown of a value, but for a list of plain values. The plan itself has all of it.
 const LONGEST_SHOWN: usize = 200;
-
-/// The same for a list of plain values, of which each can be the one that matters. The rights of a role are such a list,
-/// and there are dozens of rights.
-const LONGEST_LIST: usize = 2_000;
 
 /// Two values as text. Both have the same one only when the values are the same or cannot be shown.
 pub(super) struct Compared {
@@ -31,19 +30,13 @@ pub(super) struct Compared {
 
 pub(super) fn compared(left: Option<&Value>, right: Option<&Value>) -> Compared {
     let change = change_of(left, right);
-    let (left, right) = match (text(left), text(right)) {
-        (Ok((one, _)), Ok((other, _)))
-            if change.is_some() && [&one, &other].iter().any(|it| is_long(it, LONGEST_SHOWN)) =>
-        {
+    let (left, right) = match (Text::of(left), Text::of(right)) {
+        (Ok(one), Ok(other)) if change.is_some() && (one.is_long() || other.is_long()) => {
             (count(left), count(right))
         }
-        (Ok((left, longest)), Ok((right, other))) => both(&left, &right, longest.max(other)),
+        (Ok(left), Ok(right)) => both(&left, &right),
         (left, right) => {
-            let of = |side: Side| {
-                side.map_or_else(str::to_owned, |(text, longest)| {
-                    start_of(&text, longest, |_| "")
-                })
-            };
+            let of = |side: Result<Text, &str>| side.map_or_else(str::to_owned, |it| it.alone());
             (of(left), of(right))
         }
     };
@@ -59,20 +52,108 @@ pub(super) fn alone(value: &Value) -> String {
     compared(Some(value), None).left
 }
 
-/// The canonical text of a value with the most of it that may be shown, or what stands there for one without.
-type Side = Result<(String, usize), &'static str>;
+/// A value in its canonical text.
+struct Text {
+    text: String,
+    /// Whether it is a list of plain values. Nothing of one is left out.
+    is_list: bool,
+}
 
-fn text(value: Option<&Value>) -> Side {
-    let value = value.ok_or("nothing")?;
-    let longest = if plain(value).is_some() {
-        LONGEST_LIST
-    } else {
-        LONGEST_SHOWN
+impl Text {
+    /// Or what stands there for a value that has no text.
+    fn of(value: Option<&Value>) -> Result<Self, &'static str> {
+        let value = value.ok_or("nothing")?;
+        // Everything in a plan was read from a canonical text. If that is ever not so, nobody takes the value for an
+        // empty one.
+        let text = canonical::write(value).map_err(|_| "a value that cannot be shown")?;
+        let is_list = plain(value).is_some();
+        Ok(Self { text, is_list })
+    }
+
+    fn is_long(&self) -> bool {
+        self.text.chars().nth(LONGEST_SHOWN).is_some()
+    }
+
+    fn alone(&self) -> String {
+        self.part(0, self.text.len(), |_| "")
+    }
+
+    /// What is shown of it from the byte `start` on. A character at `differs` that is not of ASCII is spelled out, because
+    /// another one, or two, can look like it. `what` says what those bytes at the end are that are left out.
+    fn part(&self, start: usize, differs: usize, what: impl Fn(usize) -> &'static str) -> String {
+        let start = if self.is_list { 0 } else { start };
+        let mut behind = self.text[start..].char_indices().skip(LONGEST_SHOWN);
+        let end = behind.next().filter(|_| !self.is_list);
+        let end = end.map_or(self.text.len(), |(at, _)| start + at);
+        let (before, rest) = self.text[start..end].split_at(differs.min(end) - start);
+
+        let mut shown = match start {
+            0 => String::new(),
+            _ => format!("({} left out, the same in both) ...", bytes(start)),
+        };
+        shown.push_str(&spelled_out(before, &[]));
+        let mut rest = rest.chars();
+        if let Some(first) = rest.clone().next().filter(|first| !first.is_ascii()) {
+            shown.extend(first.escape_default());
+            rest.next();
+        }
+        shown.push_str(&spelled_out(rest.as_str(), &[]));
+        match self.text.len() - end {
+            0 => shown,
+            left_out => format!(
+                "{shown}... ({} left out{})",
+                bytes(left_out),
+                what(left_out)
+            ),
+        }
+    }
+}
+
+/// Each of the two from the same place on, with the first difference in it.
+fn both(left: &Text, right: &Text) -> (String, String) {
+    let (one, other) = (&*left.text, &*right.text);
+    if one == other && left.is_long() {
+        return (left.alone(), "the same".to_owned());
+    }
+    let mut pairs = one.char_indices().zip(other.chars());
+    let differs = pairs.find(|((_, one), other)| one != other);
+    let differs = differs.map_or(one.len().min(other.len()), |((at, _), _)| at);
+    let ends = one[differs..]
+        .chars()
+        .rev()
+        .zip(other[differs..].chars().rev());
+    let ends = ends.take_while(|(one, other)| one == other);
+    let same_at_the_end: usize = ends.map(|(one, _)| one.len_utf8()).sum();
+
+    let is_cut = left.is_long() || right.is_long();
+    let mut before = one[..differs].char_indices().rev();
+    let start = before.nth(LONGEST_SHOWN / 2 - 1).filter(|_| is_cut);
+    let start = start.map_or(0, |(at, _)| at);
+    let what = |left_out| {
+        if left_out <= same_at_the_end {
+            ", the same in both"
+        } else {
+            ", and it differs there"
+        }
     };
-    // Everything in a plan was read from a canonical text. If that is ever not so, nobody takes the value for an empty
-    // one.
-    let text = canonical::write(value).map_err(|_| "a value that cannot be shown")?;
-    Ok((text, longest))
+    (
+        left.part(start, differs, what),
+        right.part(start, differs, what),
+    )
+}
+
+fn bytes(count: usize) -> String {
+    match count {
+        1 => "1 byte".to_owned(),
+        count => format!("{count} bytes"),
+    }
+}
+
+fn count(list: Option<&Value>) -> String {
+    match list.and_then(Value::as_array).map_or(0, Vec::len) {
+        1 => "1 value".to_owned(),
+        count => format!("{count} values"),
+    }
 }
 
 /// The texts of the values in a list that has no list and no object in it.
@@ -85,88 +166,21 @@ fn plain(value: &Value) -> Option<Vec<String>> {
     values.collect()
 }
 
-fn count(list: Option<&Value>) -> String {
-    match list.and_then(Value::as_array).map_or(0, Vec::len) {
-        1 => "1 value".to_owned(),
-        count => format!("{count} values"),
-    }
-}
-
-fn is_long(text: &str, longest: usize) -> bool {
-    text.chars().nth(longest).is_some()
-}
-
-/// Each of the two from the same place on, with the first difference in it.
-fn both(left: &str, right: &str, longest: usize) -> (String, String) {
-    let is_cut = is_long(left, longest) || is_long(right, longest);
-    if left == right && is_cut {
-        return (start_of(left, longest, |_| ""), "the same".to_owned());
-    }
-    let mut pairs = left.char_indices().zip(right.chars());
-    let differs = pairs.find(|((_, one), other)| one != other);
-    let differs = differs.map_or(left.len().min(right.len()), |((at, _), _)| at);
-    let ends = left[differs..]
-        .chars()
-        .rev()
-        .zip(right[differs..].chars().rev());
-    let ends = ends.take_while(|(one, other)| one == other);
-    let same_at_the_end: usize = ends.map(|(one, _)| one.len_utf8()).sum();
-
-    let mut before = left[..differs].char_indices().rev();
-    let start = before.nth(longest / 2 - 1).filter(|_| is_cut);
-    let start = start.map_or(0, |(at, _)| at);
-    let what = |left_out| {
-        if left_out <= same_at_the_end {
-            ", the same in both"
-        } else {
-            ", and it differs there"
-        }
-    };
-    let of = |text: &str| {
-        let shown = start_of(&text[start..], longest, what);
-        match start {
-            0 => shown,
-            _ => format!("({} left out, the same in both) ...{shown}", bytes(start)),
-        }
-    };
-    (of(left), of(right))
-}
-
-/// The first characters of `text`. If that is not all of it, there is also how many bytes are left out, and what `what`
-/// says of them.
-fn start_of(text: &str, longest: usize, what: impl Fn(usize) -> &'static str) -> String {
-    let Some((end, _)) = text.char_indices().nth(longest) else {
-        return spelled_out(text, &[]);
-    };
-    let left_out = text.len() - end;
-    let shown = spelled_out(&text[..end], &[]);
-    format!(
-        "{shown}... ({} left out{})",
-        bytes(left_out),
-        what(left_out)
-    )
-}
-
-fn bytes(count: usize) -> String {
-    match count {
-        1 => "1 byte".to_owned(),
-        count => format!("{count} bytes"),
-    }
-}
-
-/// `None` when the two are the same, when one is no list of plain values, and when one of these is too long to be named.
+/// `None` when the two are the same, and when one is no list of plain values.
 fn change_of(left: Option<&Value>, right: Option<&Value>) -> Option<String> {
     let (left, right) = (plain(left?)?, plain(right?)?);
-    let (gone, kept) = apart(&left, &right);
-    let (added, stayed) = apart(&right, &left);
+    if left == right {
+        return None;
+    }
+    let (gone, added) = (without(&left, &right), without(&right, &left));
     let mut says = Vec::new();
     if !added.is_empty() {
-        says.push(format!("added {}", named(&added)?));
+        says.push(format!("added {}", named(&added)));
     }
     if !gone.is_empty() {
-        says.push(format!("taken away {}", named(&gone)?));
+        says.push(format!("taken away {}", named(&gone)));
     }
-    if kept != stayed {
+    if longest_in_both(&left, &right) < left.len() - gone.len() {
         let order = if says.is_empty() {
             "only the order differs"
         } else {
@@ -174,38 +188,70 @@ fn change_of(left: Option<&Value>, right: Option<&Value>) -> Option<String> {
         };
         says.push(order.to_owned());
     }
-    (!says.is_empty()).then(|| format!(" ({})", says.join("; ")))
+    Some(format!(" ({})", says.join("; ")))
 }
 
-/// Those of `values` that `others` has not, or not as often, and then the rest.
-fn apart<'a>(values: &'a [String], others: &[String]) -> (Vec<&'a str>, Vec<&'a str>) {
+/// Those of `values` that `others` has not, or not as often.
+fn without<'a>(values: &'a [String], others: &[String]) -> Vec<&'a str> {
     let mut left = BTreeMap::new();
     for other in others {
         *left.entry(other.as_str()).or_insert(0_usize) += 1;
     }
-    let values = values.iter().map(String::as_str);
-    values.partition(|value| match left.get_mut(value) {
+    let mut values: Vec<_> = values.iter().map(String::as_str).collect();
+    values.retain(|value| match left.get_mut(value) {
         Some(count) if *count > 0 => {
             *count -= 1;
             false
         }
         _ => true,
-    })
+    });
+    values
 }
 
-/// As many of these as may be shown, each of them whole, and how many more there are.
-fn named(values: &[&str]) -> Option<String> {
-    let mut room = LONGEST_LIST;
-    let fits = values.iter().take_while(|value| {
-        let rest = room.checked_sub(value.chars().count());
-        room = rest.unwrap_or_default();
-        rest.is_some()
-    });
-    let shown: Vec<_> = fits.map(|value| spelled_out(value, &[])).collect();
-    let more = values.len() - shown.len();
-    match (shown.len(), more) {
-        (0, _) => None,
-        (_, 0) => Some(shown.join(", ")),
-        _ => Some(format!("{} and {more} more", shown.join(", "))),
+/// All of these, with every character spelled out that is not of ASCII or cannot be seen: what it could be taken for does
+/// not stand beside it here.
+fn named(values: &[&str]) -> String {
+    let mut shown = String::new();
+    for ch in values.join(", ").chars() {
+        match ch {
+            ' '..='~' => shown.push(ch),
+            ch => shown.extend(ch.escape_default()),
+        }
     }
+    shown
+}
+
+/// How many values are in both lists in the same order, when as few as can be are taken out of each.
+///
+/// This is the longest common subsequence, for 64 values of `left` in one step: a bit of `open` is 0 where one more has
+/// been found. So two lists of 32,000 values, the most that a row has room for, take 16 million steps and not a
+/// thousand million.
+fn longest_in_both(left: &[String], right: &[String]) -> usize {
+    // Of each value the words with a bit where the value is. A list can have thousands that are there only once.
+    let mut places = BTreeMap::<_, Vec<(usize, u64)>>::new();
+    for (at, value) in left.iter().enumerate() {
+        let (word, bit) = (at / 64, 1 << (at % 64));
+        let places = places.entry(value).or_default();
+        match places.last_mut() {
+            Some((last, bits)) if *last == word => *bits |= bit,
+            _ => places.push((word, bit)),
+        }
+    }
+    let mut open = vec![u64::MAX; left.len().div_ceil(64)];
+    for value in right {
+        let Some(places) = places.get(value) else {
+            continue;
+        };
+        let mut places = places.iter().peekable();
+        let mut carry = false;
+        for (word, open) in open.iter_mut().enumerate() {
+            let places = places.next_if(|(at, _)| *at == word);
+            let places = places.map_or(0, |(_, bits)| *bits);
+            let (sum, one) = open.overflowing_add(*open & places);
+            let (sum, other) = sum.overflowing_add(carry.into());
+            carry = one || other;
+            *open = sum | (*open & !places);
+        }
+    }
+    open.iter().map(|open| open.count_zeros() as usize).sum()
 }

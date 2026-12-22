@@ -1,29 +1,32 @@
 dr_0000000000040g2081040g2081, revision 2, on the site revision 2: "Rename the fans"
 It cannot be published:
-  point "pt_0000000000040g2081040g2081", unit: this is no value for it (wrong_type)
-  point "pt_00000000000g2081040g208104", name: this is no value for it (wrong_type)
-  point "pt_00000000000m2ga1850m2ga185", address: this is no value for it (wrong_type)
+  point "pt_0000000000040g2081040g2081", "Exhaust fan", unit: this is no value for it (wrong_type)
+  point "pt_00000000000g2081040g208104", "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn... (102 bytes left out), name: this is no value for it (wrong_type)
+  point "pt_00000000000m2ga1850m2ga185", "Chiller", address: this is no value for it (wrong_type)
   grant "gt_0000000000040g2081040g2081", role: what it names is not there (leads_nowhere)
-+ grant "gt_0000000000040g2081040g2081"
+  grant "gt_0000000000081040g2081040g2", role: what it names is not there (leads_nowhere), in a row of the head that the draft does not change
++ new grant "gt_0000000000040g2081040g2081"
     given_by: nothing -> "us_0000000000081040g2081040g2"
     principal: nothing -> "us_0000000000040g2081040g2081"
     role: nothing -> "operator"
     scope: nothing -> "st_0000000000040g2081040g2081"
-~ point "pt_0000000000040g2081040g2081", "Exhaust fan"
+~ changed point "pt_0000000000040g2081040g2081", "Exhaust fan"
     Somebody has changed this row since it was read in the site revision 1:
     name: was "Fan", is "Exhaust fan" -> "Blower"
     unit: was nothing, is nothing -> "a\u{202e}b"
-- point "pt_0000000000081040g2081040g2", "Pump"
+- removed point "pt_0000000000081040g2081040g2", "Pump"
     name: "Pump" -> nothing
-= point "pt_00000000000c1g60r30c1g60r3", "Damper"
+= point "pt_00000000000c1g60r30c1g60r3", "Damper" is already as the draft wants it
     Somebody has changed this row since it was read in the site revision 1:
     name: was "Valve", is "Damper" -> "Damper"
-+ point "pt_00000000000g2081040g208104", "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn... (102 bytes left out)
++ new point "pt_00000000000g2081040g208104", "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn... (102 bytes left out)
     name: nothing -> "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn... (102 bytes left out)
-~ point "pt_00000000000m2ga1850m2ga185", "Chiller"
+~ changed point "pt_00000000000m2ga1850m2ga185", "Chiller"
     address: (201 bytes left out, the same in both) ...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1" -> (201 bytes left out, the same in both) ...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2"
-~ role "guest"
+~ changed role "guest"
     rights: 15 values -> 16 values (added "administer_access")
+- removed role "night"
+    rights: ["read"] -> nothing
 Not checked:
   grant "gt_0000000000040g2081040g2081", given_by
   grant "gt_0000000000040g2081040g2081", principal
@@ -31,4 +34,4 @@ Not checked:
   role "guest", rights
 Also in other open drafts:
   dr_0000000000081040g2081040g2, "Rename the fans"
-    point "pt_0000000000081040g2081040g2"
+    point "pt_0000000000081040g2081040g2", "Pump"

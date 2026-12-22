@@ -247,9 +247,9 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
     let plan = site.writer.read(|moment| plan(moment, draft.id)).unwrap();
     let rows: String = plan.rows.iter().map(ToString::to_string).collect();
     let expected = format!(
-        "~ point \"{}\", \"Fan\"\n    name: \"Fan\" -> \"Blower\"\n\
-         - point \"{}\", \"Pump\"\n    name: \"Pump\" -> nothing\n\
-         + point \"{}\", \"Valve\"\n    name: nothing -> \"Valve\"\n",
+        "~ changed point \"{}\", \"Fan\"\n    name: \"Fan\" -> \"Blower\"\n\
+         - removed point \"{}\", \"Pump\"\n    name: \"Pump\" -> nothing\n\
+         + new point \"{}\", \"Valve\"\n    name: nothing -> \"Valve\"\n",
         pt(1),
         pt(2),
         pt(3)
