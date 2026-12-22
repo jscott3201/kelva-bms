@@ -355,6 +355,7 @@ mod tests {
     use tokio::time::advance;
 
     use super::*;
+    use crate::node::tests::building::Building;
 
     fn stopping() -> Stopping {
         Stopping {
@@ -405,6 +406,28 @@ mod tests {
         let given_up = |(_, end): &(Part, StepEnd)| *end == StepEnd::TookTooLong;
         assert_eq!(stopping.steps.len(), 7);
         assert!(stopping.steps.iter().all(given_up), "{:?}", stopping.steps);
+    }
+
+    /// What runs where it may block cannot be cut off, such as a call to a disk that hangs.
+    #[tokio::test(start_paused = true)]
+    async fn a_path_that_goes_on_when_it_is_cut_off_is_given_up_after_two_seconds() {
+        let (_building, mut node) = Building::with_node().await;
+        let mut authority = node.node.parts.authority.take().unwrap();
+        let (go_on, hang) = mpsc::channel::<()>();
+        let hangs = move || {
+            let _ = hang.recv();
+            Ok(())
+        };
+        authority.path = Some(Task {
+            running: spawn_blocking(hangs),
+            ended: None,
+        });
+        let mut stopping = stopping();
+        let took = seconds_of(stopping.authority(authority, None)).await;
+        drop(go_on);
+        assert_eq!(took, 2);
+        let given_up = (Part::Commands, StepEnd::TookTooLong);
+        assert_eq!(stopping.steps, [given_up]);
     }
 
     #[tokio::test]

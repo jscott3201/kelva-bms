@@ -34,7 +34,8 @@ struct Waiting {
     /// When it was.
     stamp: Stamp,
     change: Change,
-    /// How many of the part were [held back](super::supervisor) since its last entry. This one counts when it was.
+    /// How many of the part were [held back](super::supervisor) since the one before it. This one counts when it was.
+    /// When it is not stored, the number is lost with it, and the log has only the changes.
     held_back: u64,
     /// How many found no room since the one before it.
     no_room_before: u64,

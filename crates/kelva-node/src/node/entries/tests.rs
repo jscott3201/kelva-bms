@@ -130,16 +130,55 @@ fn a_change_that_the_store_refused_is_counted_in_the_next_entry_and_not_tried_ag
     assert_eq!(told(&folder), expected);
 }
 
-/// The thread has no journal yet, so nothing leaves the queue until it is full.
+/// The store is back as soon as the log says that it refused the first change. Only a stop ends with a try that fails.
 #[test]
-fn a_change_without_room_is_counted_in_the_next_entry() {
+fn the_changes_after_a_refused_one_are_stored_while_nobody_stops_the_node() {
     let folder = Folder::new();
     let journal = journal(&folder);
-    let mut all = Entries::start(Clock::system()).unwrap();
+    let [first, second, third, ..] = PARTS;
+    let (queue, waits) = sync_channel(3);
+    for part in [first, second, third] {
+        queue.send(waiting(&journal, part)).unwrap();
+    }
+    drop(queue);
+    let (here, away) = (folder.store(), folder.store().with_file_name("away"));
+    fs::rename(&here, &away).unwrap();
+    let log = on_each_line(move |line| {
+        if line.contains("the journal misses a change of a part") {
+            fs::rename(&away, &here).unwrap();
+        }
+    });
+    let mut keeper = Keeper {
+        journal,
+        missing: 0,
+    };
+    // On this thread, because the log of another one does not get here.
+    let stop = Stop {
+        clock: Clock::system(),
+        called: OnceLock::new(),
+    };
+    keeper.run(&waits, &stop);
+    drop(log);
+    let expected = [(second, 1), (third, 0)];
+    let expected = expected.map(|(part, missing)| (part.code().to_owned(), missing));
+    assert_eq!(told(&folder), expected);
+}
+
+/// The queue is full, and three changes found no room. Nothing leaves it before the thread has the journal.
+fn three_too_many(journal: &Journal, clock: Clock) -> Entries {
+    let mut all = Entries::start(clock).unwrap();
     all.stamps = Some(journal.stamps());
     for _ in 0..ROOM + 3 {
         all.put(stalled(Part::Driver), 0);
     }
+    all
+}
+
+#[test]
+fn a_change_without_room_is_counted_in_the_next_entry() {
+    let folder = Folder::new();
+    let journal = journal(&folder);
+    let mut all = three_too_many(&journal, Clock::system());
     all.keep(journal);
     until_stored(&folder, ROOM);
     for (count, part) in (1..).zip([Part::Api, Part::Scan]) {
@@ -225,6 +264,35 @@ fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     assert_eq!(entries(&folder).pop().unwrap().0, "node.process.stopped");
     let missing = "ERROR the journal misses the last changes of the parts missing=2";
     assert_eq!(log.with("misses the last changes"), [missing]);
+}
+
+/// What found no room is counted where the changes are put in when no other comes, and with the next one when it does.
+#[test]
+fn what_found_no_room_before_the_stop_is_among_the_missing() {
+    for (is_stored, missing) in [(false, ROOM + 3), (true, 3 + 1)] {
+        let folder = Folder::new();
+        let log = Log::new();
+        let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+        let journal = journal(&folder);
+        let mut all = three_too_many(&journal, clock.clock());
+        let too_late = |all: &Entries| {
+            all.stop.call();
+            clock.advance(2 * LAST_TRY);
+        };
+        if is_stored {
+            all.keep(journal);
+            until_stored(&folder, ROOM);
+            too_late(&all);
+            all.put(stalled(Part::Api), 0);
+        } else {
+            too_late(&all);
+            all.keep(journal);
+        }
+        assert_eq!(all.stop(last()), Ok(()));
+        let expected =
+            format!("ERROR the journal misses the last changes of the parts missing={missing}");
+        assert_eq!(log.with("misses the last changes"), [expected]);
+    }
 }
 
 /// The cap on an entry is checked when it is stored.

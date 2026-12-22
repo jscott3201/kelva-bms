@@ -213,8 +213,9 @@ struct PartChanged {
     before: &'static str,
     after: &'static str,
     cause: &'static str,
-    /// How many changes of this part were held back since its last entry, because it [keeps
-    /// changing](super::supervisor). The one that this entry tells of counts too when it was.
+    /// How many changes of this part were held back since the entry before it, because it [keeps
+    /// changing](super::supervisor). The one that this entry tells of counts too when it was. An entry that was not
+    /// stored counts as the one before it all the same, and no other one says how many that had held back.
     held_back: u64,
     /// How many entries of any part before this one, and after the last one that is stored, the journal misses.
     not_stored_before: u64,
