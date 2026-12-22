@@ -8,6 +8,9 @@ node_modules/
 web/dist/
 *.tsbuildinfo
 
+# What Python keeps of an imported script
+__pycache__/
+
 # Environment and secrets
 .env
 .env.*

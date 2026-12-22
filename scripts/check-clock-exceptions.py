@@ -26,13 +26,9 @@ import re
 import sys
 from pathlib import Path
 
+from rust_text import blanked
+
 ROOT = Path(__file__).resolve().parent.parent
-# A comment, or what can hold a quote or a bracket that means nothing: a raw string, a string, a character. A
-# block comment can hold others, so only its beginning is here.
-PIECE = re.compile(
-    r"""//[^\n]*|/\*|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|'(?:\\.[^']*|[^\\'])'""", re.DOTALL
-)
-BLOCK_EDGE = re.compile(r"/\*|\*/")
 ATTRIBUTE = re.compile(r"#\s*!?\s*\[[^\[\]]*\]")
 # The lint by its old name too.
 LINT = re.compile(r"\bdisallowed_methods?\b")
@@ -45,21 +41,9 @@ MANY_PLACES = re.compile(
 ONLY_FOR_CLIPPY = re.compile(r"\bclippy\b(?!\s*::)")
 
 
-def bare(text: str) -> str:
-    """The source without its comments, strings and characters, each line where it was."""
-    code, at = "", 0
-    while piece := PIECE.search(text, at):
-        end, depth = piece.end(), int(piece[0] == "/*")
-        while depth and (edge := BLOCK_EDGE.search(text, end)):
-            end, depth = edge.end(), depth + (1 if edge[0] == "/*" else -1)
-        code += text[at : piece.start()] + ("\n" * text.count("\n", piece.start(), end) or " ")
-        at = end
-    return code + text[at:]
-
-
 def refused(text: str) -> list[tuple[int, str]]:
     """Each line of a source file with such an attribute, and what is wrong with it."""
-    code = bare(text)
+    code = blanked(text)
     found = []
     for attribute in ATTRIBUTE.finditer(code):
         if STRICTER.match(attribute[0]):

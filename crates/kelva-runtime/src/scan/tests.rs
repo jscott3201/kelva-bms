@@ -7,8 +7,8 @@ use std::sync::mpsc::RecvTimeoutError;
 
 use super::*;
 use crate::frame::{Answer, Frame, NotEvaluated, RunStart};
-use crate::made_up_rule::Table;
 use crate::sink::frame_queue;
+use crate::tests::made_up_rule::Table;
 
 /// Long enough for a thread that does its work, however busy the machine is.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -119,8 +119,8 @@ fn an_answer_of_the_wrong_shape_does_not_end_the_scan() {
     table.take(20.0, None);
     let mut instance = Instance::start(table.bound(), table.now());
     let high = ("high", "Reals.GreaterThreshold", &[("t", 0.1)][..]);
-    let nothing = crate::made_up_rule::program(&[high], &[("x", "high.u")]);
-    instance.answer_with(crate::made_up_rule::engine_of(&nothing), 20.0);
+    let nothing = crate::tests::made_up_rule::program(&[high], &[("x", "high.u")]);
+    instance.answer_with(crate::tests::made_up_rule::engine_of(&nothing), 20.0);
     let mut frames = Vec::new();
     let mut waited = 0;
     scan(

@@ -15,7 +15,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::declared;
+use crate::tests::declared;
 
 /// An empty folder that is gone when the test ends.
 struct Folder(PathBuf);

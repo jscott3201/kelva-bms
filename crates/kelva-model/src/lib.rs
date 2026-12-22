@@ -20,4 +20,4 @@ pub mod revision;
 pub mod section;
 
 #[cfg(test)]
-mod declared;
+mod tests;
