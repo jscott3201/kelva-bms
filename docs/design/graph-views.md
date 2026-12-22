@@ -136,8 +136,9 @@ as it stood in the frame that opened the case. The values come from a record, ne
    snapshot, and one episode never has two (AIO-909). Whether an episode has its snapshot is read from
    the case record, never from the mark: when an instance starts while its episode is still open and
    that episode has one, the service drops what the first frames carry and clears the mark again. An
-   episode that had none before the restart takes the first Fault answer after it, marked as taken after
-   a restart.
+   episode whose first Fault answer came without values, because the node restarted or the mark had not
+   reached the scan thread again yet, takes the next Fault answer that has them, and the snapshot says
+   how long after the first answer it was taken.
 3. **It is bounded.** One snapshot per episode, at most 64 KiB each; the largest library rule
    (83 blocks) needs a few kilobytes. A case keeps at most 16: the opening episode's and the 15 most
    recent. A later episode that joins the case adds its own, and the oldest but the first is removed.
@@ -238,11 +239,11 @@ A replay run is sealed off from the running site:
   never reach the promotion policy or a rule's trial (AIO-906).
 - **One at a time, and never in a queue.** A canvas run is a job (`agent-tools.md`, “Long work is a
   job”) and holds the node's one canvas slot from its start until its trace is dropped, so at most one
-  such trace is in memory. A second caller, or one that comes while a run for site
-  evidence is being computed, is refused with `replay.busy`, which says since when, and whose run it is if
-  the caller may read its subject. Its owner frees it by closing the run;
-  a person with Run replay may cancel it. A run for site evidence has no canvas slot: it waits as a
-  queued job while another run is being computed, and its trace goes to its record.
+  such trace is in memory. A second caller, or one that comes while a run for site evidence is being
+  computed, is refused with `replay.busy`, which says since when, and whose run it is if the caller may
+  read its subject. Its owner frees it by closing the run; a person with Run replay may cancel it, which
+  on a finished run drops the trace and frees the slot at once. A run for site evidence has no canvas
+  slot: it waits as a queued job while another run is being computed, and its trace goes to its record.
 - **Kept while somebody reads it.** The run is computed as a whole and the scrub reads the finished
   trace. Setting, changing or lifting a forced input computes the window again in the same slot and
   replaces the trace. The trace is dropped when the caller closes the run, when their sign-in or grant

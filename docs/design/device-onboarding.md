@@ -37,7 +37,7 @@ only after its checkout at stage 8. Stages overlap in time on a real job, and ev
 | Stage | What the person does | Record it leaves | Who may | Milestone | Settled in |
 | --- | --- | --- | --- | --- | --- |
 | 0. Network | On the box, in the node settings file: interface and local port, which the page shows read-only. On the row: network number, timing, foreign device registration, request budget | `network` row | Engineer; the node settings file, whoever administers the box | Node file v0.3; network settings on Drivers v0.7 Diagnose (AIO-311) | [driver-binding.md](driver-binding.md) |
-| 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered | A person with Capture (Technician and up); an agent proposes a plan | On the box v0.3 (“Before the pages”); API and page v0.5.1 | [driver-binding.md](driver-binding.md) |
+| 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered. The scan on the box at v0.3 prints and keeps no record | A person with Capture (Technician and up); an agent proposes a plan | On the box v0.3 (“Before the pages”); API and page v0.5.1 | [driver-binding.md](driver-binding.md) |
 | 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts, in a `drivers` draft | Edit drafts and Publish (Engineer and up); an agent with the Publish right | Node file v0.3; API and page v0.5.1 | [driver-binding.md](driver-binding.md) |
 | 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | The enabled flag and the settings on `point` rows, whose ids were minted at import, in the same draft | As stage 2 | Node file v0.3; API and page v0.5.1 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
 | 4. Describe | Accept proposed classes, owners and relations; make equipment; place it | Proposed and accepted facts in a draft | Engineer accepts; agents propose | Profile and naming-rule proposals and review by equipment v0.5.1; templates and bulk accept v0.7.1 | [site-model.md](site-model.md) |
@@ -101,7 +101,10 @@ stays in it until v0.7 Diagnose ([configuration-identity.md](configuration-ident
 the node compares the file with the head site revision and publishes a difference as a new revision
 whose author is the node's own service named "node file", with the file's digest in the record
 ([configuration-identity.md](configuration-identity.md), “The node settings file is kept small”).
-Whoever administers the box is the person behind it.
+Whoever administers the box is the person behind it. Only the tables the file still holds are compared.
+From v0.5.1 a file that still has devices, points, bindings or the rule is refused with the reason,
+already at the first start of that release, while the person who updated is there. Nothing is lost: the
+start before it had published them.
 
 To make that usable for more than a few points, `kelva-node` gains a scan command at v0.3 Collect. It
 runs on the box while the node is stopped, scans one network of the file within its request budget,
@@ -125,7 +128,11 @@ and paste. It never edits the file. An agent has no road to it.
   scan with that file recognises the device by its instance and the point by its object, prints neither
   again, and says in comments what changed about them.
 - **Incomplete is said.** A device that was not read to the end is named in a comment with the reason,
-  with no points. A name or description from the field is printed as one escaped string on one line.
+  with no points.
+- **Every text from a device is escaped.** Names, descriptions, vendor, model, unit and state texts,
+  reasons and what changed are each printed escaped on one line, in a string and in a comment alike,
+  with control and bidirectional characters escaped too. A line break in one of them could otherwise end
+  a comment and leave live text in the file that also holds the allow list.
 - **The file's limits hold.** The file is bounded in bytes and in entries, and comments count towards
   the bytes. The output starts with how many points were found and how much room the given file has. A
   site that does not fit is not cut short: everything is printed, and a person pastes what they take.

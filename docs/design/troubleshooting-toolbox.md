@@ -108,7 +108,7 @@ AIO-8’s three levels, with one counter shape that every driver fills, so the w
 | --- | --- |
 | Network | Requests sent, answered, timed out, errored, rejected, aborted; round trip median, 95th percentile and maximum; share of the budget used and the 95th percentile wait for a slot, by cause; driver task restarts; foreign-device registration (BBMD, time to live, last result) |
 | Device | The same request counts and round trips; last good exchange; points subscribed, polled and unreachable; subscriptions held against the device’s budget; COV support as learned; identity facts (vendor, model, firmware, database revision); restarts, moves and replacements seen |
-| Point | Collection state and its reason; how the last sample came (first read, notification, poll, check read); age against stale-after; the id of the last exchange that concerned it; the last error |
+| Point | Collection state and its reason; how the last sample came (first read, notification, poll, check read, read-back after a command); age against stale-after; the id of the last exchange that concerned it; the last error |
 
 A site can promote any network or device counter to a node health point (AIO-266) to trend or alarm it like any other point. Nothing is promoted by default.
 
@@ -206,7 +206,7 @@ Each tool is a typed operation that a driver declares, sorted into one of four c
 | Passive | Sends nothing: reads node evidence, decodes octets, opens a capture | None | Yes | Anyone who can see the point or device |
 | Probe | Unicast reads of one device, at most about 20 requests | The person’s account inside the diagnose share | Yes | Operator and above |
 | Survey | Broadcasts, or many devices, or more than about 20 requests | Shows its cost first; at most one a minute per network; runs as a job with progress and cancel | Yes, with a confirmation and the narrowest scope as default; a global Who-Is only by a deliberate choice | The Capture right: Technician and up |
-| Device management | Changes device state: communication control, reinitialize, time sync, BBMD table writes, object create or delete | Not a toolbox class: offered as command authority actions, off by default, enabled per device by an Administrator (owner question 3) | No | Each action's own right, in no role by default; object create or delete needs Engineering write |
+| Device management | Changes device state: communication control, reinitialize, time sync, BBMD table writes, object create or delete | Not a toolbox class: offered as command authority actions, off by default, enabled by an Administrator per network or device, per device only at a site with a BMS (owner question 3) | No | Each action's own right, in no role by default; object create or delete needs Engineering write |
 
 Every result says what it cost (requests sent, time waited for the budget) as bacnet-mcp’s results do, and every run is journaled with the person and the scope. Device text comes back in the untrusted envelope AIO-18 defines.
 

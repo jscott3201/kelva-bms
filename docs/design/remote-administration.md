@@ -313,7 +313,7 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)). The device actions not listed here (time sync, reinitialize, communication control, acknowledging on a controller and a field schedule write) run outside engineering mode and need only their own right (AIO-899).
 
-**Off until enabled for the device** (design lead, 2026-12-22, AIO-920). An act of items 1, 4 and 5 that changes a device is off by default, as every device action is. An Administrator enables engineering writes per network or device, and at a site with a BMS for one device at a time, in the Device actions settings group. The right and the mode do not replace that: without it the write is refused with `device.engineering_write_off`, which names the device and the setting. Reading a File object changes nothing and needs only the right and the mode.
+**Off until enabled for the device** (design lead, 2026-12-22, AIO-895). An act of items 1, 4 and 5 that changes a device is off by default, as every device action is. An Administrator enables engineering writes per network or device, and at a site with a BMS for one device at a time, in the Device actions settings group. The right and the mode do not replace that: without it the write is refused with `device.engineering_write_off`, which names the device and the setting. Reading a File object changes nothing and needs only the right and the mode. An engineering write names a device's property, not a point, so it needs no allow list entry. Where that property is one that a point of the site carries, the point's allow list entry, its limits and the claim rules hold as well, so the mode is never a way round them.
 
 The items:
 
@@ -545,11 +545,13 @@ store that only the `kelva` console command sets. Whoever administers the box ma
 is an entry of the audit trail, and a bundle neither carries the switch nor restores it.
 
 **No store that takes another's place opens it** (design lead, 2026-12-22, AIO-915). When one store
-replaces another on the same box, by a restore, by a return after a failed update or restore, or by a
-rollback, the switch is closed in the new one if it was closed in the one it replaces, or if that one
-cannot be read. A restore on a clean box, a copy included, starts with the switch closed, whatever the
-site had before, and the restore screen says so. Only the console command opens it. A first install is
-no restore and starts with it open.
+replaces another of the same site on a box, by an update, a restore, a return or a rollback, it takes
+over the switch as the replaced store had it, written before the store is moved into place, and closed
+if the replaced store cannot be read ([node-updater.md](node-updater.md), "Remote access stays closed").
+A restore on a clean box, a copy included, starts with the switch closed, whatever the site had before,
+and the restore screen says so; [configuration-identity.md](configuration-identity.md), "Restore", says
+what counts as clean. Only the console command opens it. A first install is no restore and starts with
+it open.
 
 | Setting | Default | Range or choices |
 | --- | --- | --- |

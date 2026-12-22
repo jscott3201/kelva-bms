@@ -96,7 +96,7 @@ lead moves the rules in when the release opens.
 | Release | What | Note |
 | --- | --- | --- |
 | v0.6 Command | The remote flag on grants, and what a remote session may never do | [`remote-administration.md`](../../docs/design/remote-administration.md) |
-| v0.8.1 Operate | Access windows, standing remote access for outside parties, and the console's remote access switch, which no restore or rollback opens | [`remote-administration.md`](../../docs/design/remote-administration.md) |
+| v0.8.1 Operate | Access windows, standing remote access for outside parties, and the console's remote access switch, which no restore, return or rollback opens | [`remote-administration.md`](../../docs/design/remote-administration.md) |
 | v0.11 Agents | The point roles no agent grant may cover | [`threat-model.md`](../../docs/design/threat-model.md) |
 | v0.12 First release | The host firewall profile the package ships | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`threat-model.md`](../../docs/design/threat-model.md) |
 | v0.11.2 to v0.15 | Certificates, revocation, the key rotations and the certificate tooling | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |

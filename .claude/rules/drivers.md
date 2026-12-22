@@ -14,7 +14,8 @@ wins: tell the lead so this file is corrected.
 
 - One shape: network, device, point. One supervised tokio task per network.
 - The trait has a read half (scan, inventory, watch, unwatch, read now, health) and a write half
-  (apply, release, inspect, and one one-shot call per device action of the rights register's list).
+  (apply, release, inspect, one one-shot call per device action of the rights register's list, and the
+  engineering write). Device actions and engineering writes are off until enabled for the device.
   Only command authority holds the write half; a driver never offers a write that goes around it.
 - Write models: slotted (BACnet, Haystack: write at the slot, inspect returns every slot, the
   relinquish default and each slot's writer where reported), virtual array (OPC UA, readable KNX,

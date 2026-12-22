@@ -194,7 +194,7 @@ token marked as an agent's.
 | Trip or reset a stop switch; use the Emergency level; take over another writer's value | None |
 | Submit, cancel or end an occupant request of any type | None, and no proposal ([api-agent-interface.md](api-agent-interface.md), "Operations and callers") |
 | Log, resolve or open again a comfort call, or read its caller text or occupant reference | A note on the call ([occupant-services.md](occupant-services.md), "Rights") |
-| Change the allow list or a limit in it, or the level table | None, and no draft. It may say in a note or a reply which limits the site model and the library card suggest |
+| Change the allow list or a limit in it, or the level table | None, and no draft, except a handover of equipment from the BMS, which it may propose. It may say in a note or a reply which limits the site model and the library card suggest |
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
 | Set or change the security contact; turn security notices off for anyone | None, and no proposal ([notifications-escalation.md](notifications-escalation.md), “Security notices”) |
 | Accept a fact | Draft the facts; they wait in the classification review |
@@ -322,7 +322,8 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
   stream. The workspace uses the same record for its progress bars.
 - An agent has at most 2 jobs open. Another is refused with `job_limit`.
 - Cancel is honoured at the job's next step and always allowed to its owner. A person with the right to
-  start that kind may cancel anyone's.
+  start that kind may cancel anyone's. Cancelling a finished job whose result is still held, such as a
+  canvas replay, drops the result at once.
 - A restart ends every job as failed with `node_restarted`, and the caller starts it again if it still
   wants it. Stop agents, a suspension or a disabled agent cancels that agent's jobs.
 - The protocol's own tasks extension stays unused in v0.11 (AIO-569). If it is taken up later it wraps

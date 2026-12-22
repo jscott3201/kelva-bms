@@ -97,7 +97,8 @@ The revision that was active drops to shadow and keeps running for a soak period
 
 **The soak period** is a setting of the Runtime and sequences group, per deployment: 7 days by default, so that a working week and a weekend are seen, 1 to 90 days, longer being the safer direction (design lead, 2026-12-22, AIO-913).
 
-- Its end is an instant, set at the promotion and stored with it. A restart neither ends nor extends it. When it passes while the node is off, the old revision retires at the next start.
+- Its end is an instant, set at the promotion and stored with it. A restart neither ends nor extends it. When it passes while the node is off, the old revision retires at the next start. While the clock is not trusted the end does not come: the old revision keeps soaking and retires once the clock is trusted and past it.
+- The retirement is part of what the promotion published, so it needs no publish of its own; it is journaled when it happens.
 - After a restart the old revision comes back as any shadow does: from its snapshot where the gap allows, otherwise fresh. Until it has warmed up the rollback says “not warm yet”, and taking it waits for the warm-up like any promotion.
 - One revision soaks at a time per deployment. Another promotion within the period retires the one soaking and starts a new period for the one just replaced. A rollback does the same with the two exchanged.
 - A person may end it early, which gives up the warm rollback and says so.
@@ -117,7 +118,7 @@ During the soak period, rollback is the same swap in reverse, warm on both sides
 | Suspended | No | Nothing | Not a mode; see below |
 | Retired | No | Nothing. Claims released | A person, or replacement after the soak period |
 
-The table mixes two fields, which the runtime host note keeps apart. The deployment mode (shadow, active, retired; a draft before its first start) is configured and changes only by publish. The instance state (loading, warming, running, holding, parked) is runtime, owned by the runtime host (AIO-7), and never published. Held above is the instance’s holding state: entered when input qualification fails or the engine refuses a frame, and cleared by itself when inputs recover. One refused or failed write is a recorded outcome, not a state change; repeated refusals park the instance (AIO-7); any other hold is a person’s or the host’s act. Suspended is not a mode: when a site model publish undercuts a binding, fault rules and shadows keep running flagged “needs rebinding”, and the publisher chooses hold or run for each active sequence (decided on AIO-9).
+The table mixes two fields, which the runtime host note keeps apart. The deployment mode (shadow, active, retired; a draft before its first start) is configured and changes only by publish; the retirement at the end of a soak period was published with the promotion that set it. The instance state (loading, warming, running, holding, parked) is runtime, owned by the runtime host (AIO-7), and never published. Held above is the instance’s holding state: entered when input qualification fails or the engine refuses a frame, and cleared by itself when inputs recover. One refused or failed write is a recorded outcome, not a state change; repeated refusals park the instance (AIO-7); any other hold is a person’s or the host’s act. Suspended is not a mode: when a site model publish undercuts a binding, fault rules and shadows keep running flagged “needs rebinding”, and the publisher chooses hold or run for each active sequence (decided on AIO-9).
 
 ## What the node stores
 

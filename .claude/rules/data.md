@@ -17,10 +17,11 @@ corrected.
   what that kind means for identity, change, deletion, journal and export.
 - Configured, operated and runtime facts never share a row.
 - The node deletes nothing of the first five kinds: a row ends, retires or is superseded with a
-  cause. The exceptions, each an audit record: an erased tenant's or company's name,
+  cause. The exceptions, each an audit record or an entry of the log it shortens: an erased tenant's or company's name,
   an occupant reference after 13 months, a comfort call's caller text after its retention, exported
-  after-hours use records, an attached file's bytes, whose row stays (`file-store.md`), and a passage
-  blanked in a savings study's words (`energy-baselines.md`).
+  after-hours use records, an attached file's bytes, whose row stays (`file-store.md`), a passage
+  blanked in a savings study's words (`energy-baselines.md`), a fault case's logic snapshots beyond its
+  first and 15 newest, and all but the last save of a program's layout record (`graph-views.md`).
 - A derived table can be dropped and rebuilt at start. If it cannot, it is not derived.
 
 ## Ids
