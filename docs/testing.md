@@ -138,16 +138,23 @@ To read the table:
 
 - **A crate measured alone can stand lower than in the daily table.** There, a line counts as reached
   when a test of any crate reaches it. Alone, only the crate's own tests run.
-- **Test code counts when it is inside a source file.** Files in a `tests/` folder and files named
-  `tests.rs` are left out. A test module inside another source file is part of that file, and raises its
-  numbers a little.
+- **Some test code counts.** Folders named `tests/`, `examples/` or `benches/` are left out, and so are
+  files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Any other file that only tests use counts as the
+  crate's code, and so does a test module inside a source file. That can move a crate's numbers either
+  way: because of such files `kelva-runtime` stands a little higher and `kelva-faults` a little lower.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.
-- **"No file measured"** means that the crate holds no code that can run yet. A percentage is rounded
-  down, so 100.0 % means every one.
-- **Not measured:** doctests, which need a nightly compiler, and a process that a test kills, which never
-  writes its counts. A line that only such a process ran shows as uncovered.
+- **"No file measured"** means that the crate holds no code that can run yet. The row comes only when
+  another crate is measured too: measured alone, such a crate fails, because the tool finds no data. A
+  crate with code that no test reaches stands at 0.0 %. A percentage is rounded down, so 100.0 % means
+  every one.
+- **Not measured:**
+  - Doctests, which need a nightly compiler.
+  - A process that a test kills, which never writes its counts. A line that only such a process ran shows
+    as uncovered.
+  - Code for another system than the one the tests run on. It is neither counted nor listed, so the
+    command above says nothing about it. The daily numbers are those of x86_64 Linux.
 - **The bench has rows too,** and is part of the total.
 
 ## CI

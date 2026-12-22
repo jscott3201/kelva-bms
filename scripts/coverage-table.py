@@ -14,6 +14,7 @@ says how to read the table. It measures and judges nothing: no number in it is a
   always add up to the total.
 - A crate with no file in the report says so. One with nothing to count, 0 of 0, has no percentage.
 - A percentage is rounded down, so 100.0 % means every one.
+- A line under the table says what its numbers leave out.
 
 A report that is missing, empty, cut off or of another shape, that measured no file, or whose files
 do not add up to its own totals is a failure, and prints no table. So is a crate that is no member.
@@ -35,6 +36,10 @@ HEADER = [
     "| Crate | Lines covered | | Regions covered | |",
     "| :--- | ---: | ---: | ---: | ---: |",
 ]
+NOTE = (
+    "Lines and regions, not branches. Left out: doctests, processes that their test killed, and code "
+    'for other systems than this one. How to read it: docs/testing.md, "Coverage".'
+)
 # For each kind, how many are covered and how many there are.
 Counts = dict[str, tuple[int, int]]
 
@@ -111,7 +116,7 @@ def row(name: str, parts: list[Counts]) -> str:
 
 
 def table(report: Path, root: Path, named: list[str]) -> str:
-    """The table for the crates named, in the order of their names."""
+    """The table for the crates named, in the order of their names, and what it leaves out."""
     crates = members(root)
     unknown = sorted(set(named) - set(crates.values()))
     if unknown:
@@ -122,7 +127,7 @@ def table(report: Path, root: Path, named: list[str]) -> str:
     if outside:
         rows.append(row(OUTSIDE, outside))
     every_file = [part for parts in by_crate.values() for part in parts] + outside
-    return "\n".join([*HEADER, *rows, row("**Total**", every_file)])
+    return "\n".join([*HEADER, *rows, row("**Total**", every_file), "", NOTE])
 
 
 def file_of(path: str, lines: tuple, regions: tuple) -> dict:
@@ -146,10 +151,15 @@ def report_of(*files: dict) -> dict:
 
 
 def self_test() -> None:
-    failures = []
+    failures = [
+        f"FAIL: coverage-table the_note_under_the_table: it does not name {left_out!r}"
+        for left_out in ("branches", "doctests", "killed", "other systems", "docs/testing.md")
+        if left_out not in NOTE
+    ]
     with tempfile.TemporaryDirectory() as folder:
-        # The whole program, started in another folder than the root of its tree.
-        tree = Path(folder, "tree")
+        # The whole program, started in another folder than the root of its tree. The tree's own path
+        # has no link in it, wherever the temporary folder is, and `link` is another way to it.
+        tree = Path(folder).resolve() / "tree"
         program = tree / "scripts" / "coverage-table.py"
         program.parent.mkdir(parents=True)
         program.write_bytes(Path(__file__).read_bytes())
@@ -161,8 +171,12 @@ def self_test() -> None:
             (tree / path).mkdir(parents=True)
             (tree / path / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n')
         report = Path(folder, "report.json")
+        link = tree.with_name("link")
+        link.symlink_to(tree, target_is_directory=True)
 
-        def run(name: str, text: str | None, want: list[str] | str, *named: str) -> None:
+        def run(
+            name: str, text: str | None, want: list[str] | str, *named: str, program: Path = program
+        ) -> None:
             """Want the rows below the header, or a failure that says the text and prints no table."""
             report.unlink(missing_ok=True)
             if text is not None:
@@ -172,7 +186,8 @@ def self_test() -> None:
             if isinstance(want, str):
                 good = done.returncode == 1 and not done.stdout and f"FAIL: {want}" in done.stderr
             else:
-                good = done.returncode == 0 and done.stdout.splitlines() == HEADER + want
+                shown = [*HEADER, *want, "", NOTE]
+                good = done.returncode == 0 and done.stdout.splitlines() == shown
             if not good:
                 failures.append(
                     f"FAIL: coverage-table {name}: want {want!r}, got status {done.returncode}: "
@@ -230,6 +245,10 @@ def self_test() -> None:
         )
         relative = json.dumps(report_of(file_of("crates/la/src/lib.rs", (9, 10), (19, 20))))
         run("a_path_from_the_root_of_the_tree", relative, [la_row, la_total], "la")
+        linked = json.dumps(report_of(file_of(f"{link}/crates/la/src/lib.rs", (9, 10), (19, 20))))
+        run("a_report_made_through_a_link_to_the_tree", linked, [la_row, la_total], "la")
+        through = link / "scripts" / program.name
+        run("a_program_started_through_a_link", only_la, [la_row, la_total], "la", program=through)
         run("only_the_crates_named", only_la, [la_row, la_total], "la", "la")
         run("a_named_crate_with_no_file", only_la, [la_row, no_lamp, la_total], "lamp", "la")
         run("another_crate_in_the_report_is_not_dropped", reversed_, whole, "la")
@@ -254,6 +273,16 @@ def self_test() -> None:
         short = report_of(la, lamp)
         short["data"][0]["files"].pop()
         run("a_file_missing_from_the_report", json.dumps(short), "the files in the report do not add")
+        for kind in KINDS:
+            off = report_of(la)
+            off["data"][0]["totals"][kind]["count"] += 1
+            wrong = "the files in the report do not add"
+            run(f"only_the_total_of_the_{kind}_disagrees", json.dumps(off), wrong)
+        for name, arguments in {"no_crate_named": [report], "nothing_named": []}.items():
+            command = [sys.executable, program, *arguments]
+            done = subprocess.run(command, capture_output=True, text=True)
+            if done.returncode != 1 or done.stdout or not done.stderr.startswith("usage: "):
+                failures.append(f"FAIL: coverage-table {name}: {done.stdout}{done.stderr}")
         for name, text in {"a_manifest_cut_off": "[workspace", "a_tree_of_no_workspace": ""}.items():
             manifest.write_text(text)
             run(name, only_la, "the workspace's crates cannot be read")

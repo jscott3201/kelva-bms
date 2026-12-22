@@ -89,11 +89,15 @@ rust_test() {
 }
 
 coverage() {
-  local reports=target/llvm-cov crates=$* crate selected=()
-  if [ $# -eq 0 ]; then
-    crates=$(python3 scripts/check-crate-graph.py --members)
-  fi
-  for crate in $crates; do
+  local reports=target/llvm-cov members crate selected=()
+  members=$(python3 scripts/check-crate-graph.py --members)
+  # shellcheck disable=SC2086 # one word a crate
+  [ $# -gt 0 ] || set -- $members
+  for crate in "$@"; do
+    if ! grep -qxF -e "$crate" <<< "$members"; then
+      echo "gate: no crate of this workspace is named '$crate'" >&2
+      exit 2
+    fi
     selected+=(-p "$crate")
   done
   # Without llvm-tools, stop and name the command that installs them, instead of installing them.
@@ -106,12 +110,13 @@ coverage() {
   # This removes the workspace's crates and keeps the dependencies.
   cargo llvm-cov clean --workspace
   # Every feature, so that a crate measured alone is the crate the whole workspace builds:
-  # kelva-base alone has no node store.
-  cargo llvm-cov nextest "${selected[@]}" --all-features --locked --profile ci --no-tests=fail \
+  # kelva-base alone has no node store. A crate with code and no test has 0 % and is no failure.
+  cargo llvm-cov nextest "${selected[@]}" --all-features --locked --profile ci --no-tests=warn \
     --lcov --output-path "$reports/lcov.info"
   cargo llvm-cov report "${selected[@]}" --json --summary-only --output-path "$reports/coverage.json"
-  # shellcheck disable=SC2086 # one word a crate
-  python3 scripts/coverage-table.py "$reports/coverage.json" $crates | tee "$reports/table.md"
+  python3 scripts/coverage-table.py "$reports/coverage.json" "$@" > "$reports/table.unfinished"
+  mv "$reports/table.unfinished" "$reports/table.md"
+  cat "$reports/table.md"
 }
 
 # CI installs the Node release in .node-version. A local run on another release is told so, and
