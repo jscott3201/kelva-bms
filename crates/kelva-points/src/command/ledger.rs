@@ -188,8 +188,12 @@ impl Ledger {
         self.unsaved.extend(claims);
     }
 
-    /// Whether only a new claim is stored now, because the store was just busy or slow.
-    pub(super) fn rests(&self) -> bool {
+    /// Until when only a new claim is stored, because the store was busy or slow. That time may be over.
+    pub(super) const fn rests_until(&self) -> Option<MonotonicTime> {
+        self.rests_until
+    }
+
+    fn rests(&self) -> bool {
         let now = self.clock.now().monotonic();
         self.rests_until.is_some_and(|until| now < until)
     }
@@ -208,7 +212,7 @@ impl Ledger {
         self.waited = Duration::ZERO;
     }
 
-    /// Stores what waits for the disk, unless the disk has just failed or the store [rests](Self::rests). If nothing
+    /// Stores what waits for the disk, unless the disk has just failed or the store [rests](Self::rests_until). If nothing
     /// waits, it looks now and then whether the disk still works.
     pub(super) async fn retry(&mut self) {
         self.take_up().await;

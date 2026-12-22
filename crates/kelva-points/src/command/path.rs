@@ -309,8 +309,12 @@ impl CommandPath {
             }
             if let Some(order) = order.or_else(|| self.orders.try_recv().ok()) {
                 // Each write waits long for a store that is busy or slow. So the ends that are due go before it, for as
-                // long as the ledger rests: a second at most.
-                while self.ledger.rests() && self.is_an_end_due() {
+                // long as the ledger rests now: a second and a step at most. A step may begin another rest, which is for
+                // the ends after this write.
+                let rest = self.ledger.rests_until();
+                while rest.is_some_and(|until| self.clock.now().monotonic() < until)
+                    && self.is_an_end_due()
+                {
                     self.step().await;
                 }
                 self.carry_out(order).await;
