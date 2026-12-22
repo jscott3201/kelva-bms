@@ -26,6 +26,9 @@ export default defineConfig({
   base,
   markdown: { processor: satteri({ mdastPlugins: [prefixBase] }) },
   trailingSlash: 'always',
+  // The gate's npm licence check builds the guide once more with source maps, outside dist/
+  // (scripts/check-npm-licences.py). The guide itself is built and served without them.
+  vite: { build: { sourcemap: process.env.GUIDE_SOURCEMAPS === '1' } },
   integrations: [
     starlight({
       title: 'Kelva',

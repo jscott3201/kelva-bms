@@ -148,6 +148,13 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **File size.** [`scripts/check-file-size.py`](../scripts/check-file-size.py) refuses a source file
   with more than 700 lines of code. Hygiene runs it, so a change to any file is checked. Its header says
   what counts.
+- **npm licences.** [`scripts/check-npm-licences.py`](../scripts/check-npm-licences.py) holds every
+  package in the lockfiles of `web/` and `guide/` to the licence list in `deny.toml`, except the
+  packages [`npm-licences.toml`](../npm-licences.toml) names build-only, each with a reason, which
+  may also use the licences listed there. The web part builds each workspace once more with source
+  maps, outside `dist/`, and a build-only package whose files the maps name fails. CSS and files
+  written outside the bundler have no maps, so a person classifies the packages behind them.
+  Hygiene runs the self-test.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
   each crate alone, rustdoc, cargo-deny, the release build) and test (nextest, doctests) run on
   separate runners with separate caches: check and release builds do not share artefacts with test
@@ -186,7 +193,7 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   same test counts (nextest's summary and the doctest results) as the gate's `rust-test` job on that
   commit. A run that silently leaves tests out on ARM is green too; only the count shows it. If
   `rust-test` was skipped or never ran on that commit, start the Gate workflow by hand on the same
-  branch or tag: a manual run takes every lane.
+  branch or tag: a manual run takes every lane. [`release.md`](release.md), step 3, has the steps.
 - **Runners.** While the repository is private, standard runners have two vCPUs and their minutes
   count against the account's allowance. Lanes and caches exist to spend those minutes only where a
   change needs them.

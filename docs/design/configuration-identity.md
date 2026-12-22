@@ -295,6 +295,7 @@ One encrypted file holds everything needed to bring a site back on a clean box, 
 | The ledger: claims, grants in use, stop switch state, the override register | Yes | Yes |
 | The audit trail | Yes | Yes |
 | Alarm and case state, discovery records, qualification records, closed months of the site summary | Yes | Yes |
+| Issued findings reports ([fault-detection.md](fault-detection.md)) | Rows and digests | Yes |
 | Attached files: photos, documents, controller files ([file-store.md](file-store.md), “Backup and handover”) | The rows, with each digest | Yes; a scheduled one carries the files added since the last whole one and names it |
 | Floor plan images | Yes | Yes |
 | History samples | No | Yes |
