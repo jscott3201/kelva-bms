@@ -140,8 +140,10 @@ services; the core keeps that rule. A child is declared once, when the node is w
   kind for it, `node.part.changed`, by the service `node`, which is also its subject: the part's code, the state
   before and after, and the cause as a code, with no free text. The changes that belong to an ordinary start or stop
   of the whole node are in the log only, because the node's own start and stop entries say the same. An entry that the
-  store cannot take is said in the log and not tried again, and nothing waits for it; the next one that is stored says
-  how many before it were not (AIO-744).
+  store cannot take is said in the log and not kept, and nothing waits for it; the next one that is stored says
+  how many before it were not (AIO-744). The part's state then counts as not told: a minute later one entry is tried
+  with the state of that moment, and so on once a minute until one is stored. Otherwise the journal could say
+  "running" for as long as the part hangs (AIO-745).
 - **A part that keeps changing** has at most one entry a minute, so that a part which falls silent and recovers for
   days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
   over, one entry is written with the state that holds then and how many were held back; where that state is the one

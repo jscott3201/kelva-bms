@@ -64,7 +64,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Budget | Edge | Industrial PC | Server | Basis | First checked |
 | --- | --: | --: | --: | --- | --- |
 | Node memory, steady (resident) | 1 GB | 4 GB | 12 GB | Derived: the edge sum below, with room | v0.6 Command (AIO-400) |
-| Node memory, peak | 1.5 GB | 6 GB | 16 GB | Derived: steady plus the peak extras below | v0.6 Command (AIO-400) |
+| Node memory, peak | 1.75 GB | 6 GB | 16 GB | Derived: steady plus the peak extras below | v0.6 Command (AIO-400) |
 | Assistant memory, resident, when installed ([assistant-process.md](assistant-process.md)) | 512 MB | 512 MB | 512 MB | Chosen: the unit's default ceiling, and on the edge class its highest; a model on the box is refused on the edge class | v0.11 Agents (AIO-779) |
 | Scan threads, all together | 0.5 core | 0.5 core | 1 core | Chosen ([runtime-host.md](runtime-host.md), “Processor budget”) | v0.10 Sequences |
 | Whole node, mean over a day | 25 % of all cores | 25 % | 25 % | Chosen | v0.6 Command (AIO-400) |
@@ -122,7 +122,15 @@ The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux
 | Peak extras: one seal, reads and exports at their limits | 320 MB | Read limits bound a query’s memory |
 | Peak extras: the kernel's buffers of 144 connections | 57 MB | Not in the resident memory of the peak row: they count for the service's memory limit only ([api-agent-interface.md](api-agent-interface.md), “What the node holds in all”). Where that limit is not in force and the node compares its own resident memory, its alarm can come up to 57 MB late |
 | Peak extras: two password checks at once | 40 MB | 19 MiB each, one on the listeners and one on the console |
-| Total of the peak extras | 417 MB, budget 0.5 GB |  |
+| Peak extras: one plan or publish of a configuration change | 250 MB | One at a time (AIO-725), and it may run beside an export, which can take minutes. What it loads, the head and the changes together, has a limit on its values (below). Measured by the build lead in release builds, each plan in a process of its own: 188 MB for 24,000 edited points on a head of 27,000, and 0.21 GB for 60,000 ordinary changes on a site without a revision. The second graph that a publish loads beside the first ([site-model.md](site-model.md)) is not in it: AIO-205 measures the graph |
+| Total of the peak extras | 667 MB, budget 0.75 GB |  |
+
+**What a plan may load** (design lead, 2026-12-22, AIO-725). The length of the text is no bound for memory, so the limit is on the number of values, counted from the stored text before anything is built from it:
+
+- A head has a limit of its own, lower than the whole by at least what one full call of changes needs. So a site at its limit can still be changed, and made smaller. A publish that would make a head past it is refused, never the next plan.
+- The head and the changes together have the limit that keeps a plan inside 250 MB. A plan past it is refused and says by how much, and the draft is published in smaller pieces.
+- A publish on a head that has moved holds rows of both heads. Where that would pass the limit, it is refused and planned again, which needs the present head alone.
+- AIO-725 sets the numbers by measurement. The two drafts in the table have to pass. From AIO-1035 on a plan reads by part, or that issue sets another figure, since a site of 100,000 points does not fit this one.
 
 The 8 GB floor holds this with room, and the sum would fit 4 GB. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot span in memory is about 1.4 GB (1,700 samples a second for 1.25 days), inside its 12 GB. At 300 to 350 GB a year, the server's 512 GB floor holds little more than a year of sealed history, so a server site that keeps more needs a larger disk or an archive target.
 
