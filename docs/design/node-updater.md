@@ -274,6 +274,8 @@ automation stopped, and it opens a window that returns to the displaced store on
 joins the updater's list of failed versions, so an unattended update window never installs it again; a person may,
 with `retry_failed`. Audit and journal records written since the update are exported from the displaced store by a
 `kelva` step, and one record naming that file and its hash is appended to the rolled-back chain, as a return does.
+That step also compares the access of the two stores and carries over security notices not yet sent, as a restore
+does ([`notifications-escalation.md`](notifications-escalation.md), "Security notices").
 Everything else changed since the update (configuration published, settings, cases) is lost from the running node
 and stays only in the displaced store, as a restore loses what came after its bundle (configuration note). The
 `rollback` act was added by the design lead on 2026-12-20, at the build lead's second review, to keep the promise of
