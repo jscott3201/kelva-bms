@@ -12,7 +12,7 @@ use kelva_base::id::{ClaimId, PointId};
 use kelva_drivers::contract::{CallError, ProtocolError, ReadProblem, WriteBlocked};
 
 use super::*;
-use crate::command::claim::{BootId, Hold, Made, Refusal};
+use crate::command::claim::{Hold, Made, Refusal};
 use crate::command::level::Level;
 use crate::command::request::{AskedEnd, PersonName};
 

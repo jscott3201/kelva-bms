@@ -94,8 +94,8 @@ mod settings;
 mod verdict;
 
 pub use claim::{
-    Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, NotABootId,
-    Orphan, Orphans, Outcome, Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
+    Answered, Attempt, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Orphan, Orphans,
+    Outcome, Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
 };
 pub use handle::{Answer, Commands, ReleaseRefused, Stopped};
 pub use ledger::SHAPE as LEDGER_SHAPE;

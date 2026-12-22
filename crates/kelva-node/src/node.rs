@@ -62,13 +62,13 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 
-use kelva_base::clock::Clock;
+use kelva_base::clock::{BootId, Clock};
 use kelva_base::store::start::NotRaised;
 use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::{Driver, WatchRefused};
 use kelva_faults::recorder;
-use kelva_points::command::{BootId, StartRefused};
+use kelva_points::command::StartRefused;
 use kelva_points::table::InvalidPoint;
 use kelva_runtime::binding::BindingError;
 use tokio::net::TcpSocket;

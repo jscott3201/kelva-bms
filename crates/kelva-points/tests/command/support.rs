@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use kelva_base::clock::{Clock, MonotonicTime, SimulatedClock};
+use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
@@ -20,9 +20,8 @@ use kelva_drivers::contract::{
     WriteBlocked, WriteHalf, WriteOrder, WritePlace,
 };
 use kelva_points::command::{
-    Answer, AskedEnd, Boot, BootId, Claim, CommandPath, CommandSettings, Commands, Level,
-    LevelTable, PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused, WriteRequest,
-    Writer,
+    Answer, AskedEnd, Boot, Claim, CommandPath, CommandSettings, Commands, Level, LevelTable,
+    PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused, WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;

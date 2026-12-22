@@ -184,7 +184,7 @@ pub(super) fn can_be_seen(text: &FieldText) -> bool {
 }
 
 /// Whether `raw` has 1 to `longest` characters and every one is visible ASCII.
-pub(super) fn is_visible_ascii(raw: &str, longest: usize) -> bool {
+fn is_visible_ascii(raw: &str, longest: usize) -> bool {
     !raw.is_empty() && raw.len() <= longest && raw.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
