@@ -116,6 +116,10 @@ struct Failing {
 impl Failing {
     /// It failed now. Gives for how long it has.
     fn again(&mut self) -> Duration {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "how long the listener has failed, on Tokio's clock like the pauses between"
+        )]
         let now = Instant::now();
         // It is asked again after each pause and fails at once then, or it works and waits for a connection. So
         // after a longer time without an error something new is wrong.

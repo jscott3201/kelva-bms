@@ -78,6 +78,10 @@ impl Log {
     }
 
     /// Waits until every line so far is written, for `limit` at most.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the limit of the last wait of the process, in a thread that blocks"
+    )]
     pub fn finish(&self, limit: Duration) {
         let end = Instant::now() + limit;
         let (tell, told) = channel();

@@ -239,6 +239,11 @@ async fn until_all_are_over(commands: &Commands, by: &Writer, driver: &dyn ReadH
 }
 
 /// Waits until no claim has ended for [`PATIENCE`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "how long the node has tried; the port would count a suspend too, in which no device \
+              could let go of a claim"
+)]
 async fn until_none_ends(commands: &Commands) {
     let (mut open, mut since) = (commands.open_claims().len(), Instant::now());
     while since.elapsed() < PATIENCE {

@@ -1,6 +1,9 @@
-//! What a build of this crate offers for telling time, seen from outside the crate.
+//! What a build of this crate offers for telling time, and what it tells, seen from outside the crate.
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+#[cfg(target_os = "linux")]
+mod time_namespace;
 
 use std::path::Path;
 use std::process::Command;

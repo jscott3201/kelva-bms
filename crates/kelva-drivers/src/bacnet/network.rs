@@ -251,6 +251,10 @@ where
         } else {
             board.started();
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "how long the link has been open, on Tokio's clock"
+        )]
         let opened = Instant::now();
         let end = tokio::select! {
             biased;
@@ -280,6 +284,10 @@ struct Plan {
 }
 
 impl Plan {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "when the first round of reads is due, on Tokio's clock"
+    )]
     fn new(limits: &Limits) -> Self {
         Self {
             next: Instant::now(),
@@ -297,6 +305,11 @@ impl Plan {
 /// not wait for that, because a call may take long: they go on over the old link, and when the device
 /// answers there, the link stays. Otherwise this ends between two reads, with every turn. It then also
 /// waits for the writes that stand in the line. They are few, and end soon at a device that is lost.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "when the next round of reads is due and how long the link has been open, on Tokio's \
+              clock"
+)]
 async fn collect<'a, T: TransportPort + 'static>(
     board: &'a Board,
     connection: &Connection<T>,
@@ -409,6 +422,10 @@ async fn read_round<T: TransportPort + 'static>(
     let mut has_missed = false;
     for (number, mut part) in calls.into_iter().enumerate() {
         part.retain(|target| !proofs.contains(&target.point));
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "whether the round has time for one more call, on Tokio's clock"
+        )]
         let now = Instant::now();
         let is_over = if has_missed {
             now + limits.request_timeout > due
