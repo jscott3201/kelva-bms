@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::MonotonicTime;
 use kelva_base::id::{ClaimId, PointId};
@@ -344,4 +344,19 @@ impl State {
         }
         wrong
     }
+}
+
+/// The node never answers it, and reads one slot after the other.
+#[test]
+fn a_release_without_an_answer_is_seen_to_wait_also_when_its_claim_is_over() {
+    let turns = Turns::default();
+    let _asked = turns.release_is_asked(ClaimId::mint(UNIX_EPOCH, [1; 10]).unwrap());
+    let now = MonotonicTime::from_origin(Duration::ZERO);
+    let may = |_: &str| May {
+        release: true,
+        look: true,
+    };
+    let read = || turns.state().begins("a slot", None, now, &[], may);
+    assert!(read().is_empty() && read().is_empty());
+    assert_eq!(read(), ["Read has two turns in a row, and First waits"]);
 }
