@@ -216,6 +216,25 @@ fn the_first_value_past_each_bound_has_no_text_and_the_one_before_has() {
     }
 }
 
+/// What is written of a value that is too long takes no more memory than one that fits.
+#[test]
+fn a_text_for_which_there_is_no_room_is_not_begun() {
+    let most = 100;
+    let long = "x".repeat(MAX_BYTES);
+    for value in [
+        json!(long),
+        json!(["x", long]),
+        json!({ "x": long }),
+        json!({ long: 1 }),
+        json!(vec!["x"; 1_000]),
+    ] {
+        let mut writer = Writer::up_to(most);
+        assert_eq!(writer.value(&value, 0), Err(Reason::TooLong));
+        // The marks around the last text that had room.
+        assert!(writer.text.len() <= most + 3, "{}", writer.text.len());
+    }
+}
+
 fn document() -> impl Strategy<Value = Value> {
     let number = -LARGEST_NUMBER..=LARGEST_NUMBER;
     let one = prop_oneof![

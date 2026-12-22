@@ -246,6 +246,13 @@ impl Table {
     pub fn bound(&self) -> BoundRule {
         rule().bind([binding()], &self.latest).unwrap()
     }
+
+    /// The same with frames that are due once in this many seconds.
+    pub fn bound_at(&self, seconds: u64) -> BoundRule {
+        let vectors = json!({"clock": {"step_s": seconds}}).to_string();
+        let rule = load(&graph(), &vectors, CARD, DESCRIPTIONS).unwrap();
+        rule.bind([binding()], &self.latest).unwrap()
+    }
 }
 
 pub fn start() -> SystemTime {

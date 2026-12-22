@@ -284,7 +284,7 @@ settings"; AIO-915):
 the pre-update store and history SQLite file, which are already in that build's layout. Sealed files written since the
 switch stay on disk and are listed in the displaced history file; the rollback screen says what span of history they hold.
 A sealed file's name carries the node version that sealed it, so two builds never write the same name, and a build
-never overwrites or deletes a file its manifest does not list. Hot samples of the failed window stay in the
+never overwrites or deletes a file its manifest does not list: the health condition names it until a person takes it in or removes it ([histories.md](histories.md), “Sealed files”). Hot samples of the failed window stay in the
 displaced or failed history file, read only; they are not merged back. It writes the hold as a switch does. Like a restore it is local only, it stops the node as a
 planned shutdown that releases claims, it keeps the displaced store and history SQLite file as `displaced/` in each directory, the node starts with
 automation stopped, and it opens a window that returns to the displaced store on failure. The rolled-back version
