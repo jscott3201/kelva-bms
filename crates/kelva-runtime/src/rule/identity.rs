@@ -56,7 +56,7 @@ pub struct ProgramIdentity {
     pub key: ProgramKey,
     /// The engine's own id for what it loaded from the source.
     pub content_id: String,
-    /// The version of that engine, such as `0.12.0`.
+    /// The version of that engine, such as `0.13.0`.
     pub engine_version: String,
 }
 

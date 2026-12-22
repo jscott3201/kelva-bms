@@ -126,6 +126,7 @@ fn a_rule_that_divides_judges_every_scenario_as_the_library_expects_and_no_frame
 
             let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
             reference.load_cxf(bundle.graph()).unwrap();
+            assert_eq!(reference.execution_mode(), ExecutionMode::Reference);
             let slots = reference.frame_slots().unwrap();
             replay(id, &vectors["clock"], scenario, (reference, slots));
         }
@@ -155,7 +156,9 @@ fn replay(id: &str, clock: &Json, scenario: &Json, (mut engine, slots): (Engine,
             .unwrap_or_else(|refusal| panic!("{name} at {time} s: {refusal}"));
         frames.push((time, accepted.outputs().cloned().collect::<Vec<_>>()));
     }
-    for expected in scenario["expect"].as_array().unwrap() {
+    let expectations = scenario["expect"].as_array().unwrap();
+    assert!(!expectations.is_empty(), "{name} expects nothing");
+    for expected in expectations {
         let output = expected["output"].as_str().unwrap();
         let mut paths = slots.outputs().iter();
         let slot = paths.position(|path| own_name(path) == output).unwrap();

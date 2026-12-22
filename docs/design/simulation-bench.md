@@ -143,9 +143,10 @@ from the start, which the fixed rule must report after its warm-up span.
   fan: on the fan alone it opens a case in every morning warm-up (AIO-77).
 - **Refusals.** In checked mode the engine refuses a frame in which a rule divides by zero. The pinned
   library guards the rules that divide by outdoor minus return air temperature, where the two can read
-  equal, and VAV-0004, whose flow setpoint can be zero (library #322). So no such refusal is expected,
-  and the bench's checked-mode run fails if a later library edit drops a guard on a pinned rule; the
-  library's own gate replays in checked mode only from library #331 (0.4.0).
+  equal, and VAV-0004, whose flow setpoint can be zero (library #322). So no such refusal is expected of
+  these rules. RTU-0007 has no guard: it divides by a baseline that the host gives. The bench's
+  checked-mode run fails if a later library edit drops a guard on a pinned rule; the library's own gate
+  replays in checked mode only from library #331 (0.4.0).
 
 ## Time
 
