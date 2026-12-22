@@ -9,6 +9,7 @@ mod document;
 mod door;
 mod events;
 mod following;
+mod guide;
 mod listening;
 mod points;
 mod schema;

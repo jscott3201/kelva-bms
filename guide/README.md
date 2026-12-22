@@ -56,6 +56,27 @@ npm run dev
 
 The gate's web part checks and builds the guide (`bash .agents/gate.sh web`).
 
+## The examples of the API are tested
+
+A test of `kelva-api` reads every page in `src/content/docs/api/` (`cargo nextest run -p kelva-api guide`).
+It fails when a page shows or says something that the node does not do, and names the page and the block:
+
+- **Requests** stand in blocks of `bash`. The test sends them in their order to a node with a simulated
+  building. It knows `curl` with `-H`, `-d` and `-N`, and a key from `KEY=$(uuidgen)`. Anything else fails.
+- **Answers** stand in blocks of `json`, after their request. Each field has to come back in that place with
+  that value. Only ages, times and the ids of claims may differ. A page can show a few fields without the
+  outer braces. One that shows the whole document names what it leaves out. A refusal needs no request
+  before it: `refuse` in the test's `scene.rs` makes the node give it.
+- **Words between backticks** that look like a field, a value or a code are ones that the API has. A table
+  under the name of a field has only words of that field.
+- **Figures** are those of the code. Add the sentence with a new one to `figures` in the test's `words.rs`.
+
+To keep a block out, put a comment with the reason on the line before it:
+
+```markdown
+<!-- untested: needs a disk that is full -->
+```
+
 ## Look
 
 `src/styles/kelva.css` maps the Kelva design system's tokens (colours for the light and dark
