@@ -768,6 +768,24 @@ async fn what_the_first_read_found_counts_also_while_the_disk_fails() {
     .await;
 }
 
+/// The first release waits for the write to the other point. By then its claim is over, and so it is for the two
+/// that follow. The node answers all three without the device, and reads a slot after each answer.
+#[tokio::test(start_paused = true)]
+async fn a_release_of_a_claim_that_is_over_takes_no_turn() {
+    let write = |ask| Event::Write { ask, lasts: 5 };
+    all_goes_well(vec![
+        write(Ask::Fan(false)),
+        Event::Device(Answers::Never),
+        write(Ask::Degrees(18)),
+        Event::Pass(Duration::from_millis(3100)),
+        Event::Release(0),
+        Event::Pass(6 * SECOND),
+        Event::Release(0),
+        Event::Release(0),
+    ])
+    .await;
+}
+
 /// The gate runs few cases, so that it stays fast. `PROPTEST_CASES` asks for more.
 fn cases() -> u32 {
     let cases = std::env::var("PROPTEST_CASES").ok();

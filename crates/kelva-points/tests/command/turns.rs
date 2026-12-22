@@ -8,6 +8,12 @@
 //! The command path alone knows when it wants to try again. Here a claim counts as due only when it has to be due by
 //! then: its end was decided since the last call for its slot, or a device was lost since, or the longest wait
 //! between two calls is over.
+//!
+//! A release whose claim is over needs nothing of the device: the node answers it before its next call there.
+//! Whether it did cannot be known here until whoever asked has run, and that may be after the call has begun. So
+//! such a release does not count as waiting at the first call that finds it here. It does from the second one on:
+//! by then its answer is overdue. One whose claim is open counts at once, also while the write of that is under
+//! way.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,6 +77,8 @@ struct State {
 struct Release {
     claim: ClaimId,
     is_over: Arc<AtomicBool>,
+    /// Whether it was here at the last call already.
+    is_seen: bool,
     turns: u32,
 }
 
@@ -125,6 +133,7 @@ impl Turns {
         self.state().releases.push(Release {
             claim,
             is_over: Arc::clone(&is_over),
+            is_seen: false,
             turns: 0,
         });
         Asked {
@@ -192,6 +201,7 @@ impl State {
         open: &[Claim],
         may: impl Fn(&str) -> May,
     ) -> Vec<String> {
+        let all_open: BTreeSet<_> = open.iter().map(|claim| claim.id).collect();
         let open = open.iter().filter_map(|claim| {
             let hold = claim.hold.as_ref()?;
             (claim.state != ClaimState::Pending).then_some((claim, hold.place.as_str()))
@@ -217,7 +227,7 @@ impl State {
         let turn = u32::from(!is_of_a_write);
 
         let mut wrong = self.claims_wait(place, turn, now, &open, may);
-        self.releases_wait(released, turn);
+        self.releases_wait(released, turn, &all_open);
         // It may have been the turn of one that is to end.
         let maybe = had.unwrap_or(Kind::End);
         self.kinds.retain(|kind, _| *kind != maybe);
@@ -266,13 +276,15 @@ impl State {
         is_to_end.then_some(Kind::End)
     }
 
-    /// Counts a `turn` for every release that is not answered.
-    fn releases_wait(&mut self, released: Option<ClaimId>, turn: u32) {
+    /// Counts a `turn` for every release that is not answered. One of a claim that is not among those that are
+    /// `open` counts only if it was here at the last call too.
+    fn releases_wait(&mut self, released: Option<ClaimId>, turn: u32, open: &BTreeSet<ClaimId>) {
         let mut longest = None;
         for release in &mut self.releases {
+            let was_seen = std::mem::replace(&mut release.is_seen, true);
             if Some(release.claim) == released {
                 release.turns = 0;
-            } else {
+            } else if was_seen || open.contains(&release.claim) {
                 release.turns += turn;
                 longest = longest.max(Some(release.turns));
             }
