@@ -79,6 +79,11 @@ impl News {
             // Nobody has had an answer. A stream waits for the first one before it says so.
             trouble: Some(Trouble {
                 cause: StoreCause::TookTooLong.into(),
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the order of the store's answers and the readings, within this \
+                              process alone"
+                )]
                 from: Instant::now(),
             }),
         });
@@ -92,6 +97,12 @@ impl News {
 
 impl Tick {
     pub(crate) fn read(clock: &Clock, points: &LatestValues, rules: &[WatchedRule]) -> Self {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "where a stream's wait for the next reading begins, on Tokio's clock, and the \
+                      order of the readings and the store's answers, within this process alone; \
+                      the age of a value goes by `at`"
+        )]
         let read = Instant::now();
         let (at, points) = read_points(clock, points, points.points());
         Self {
@@ -124,6 +135,11 @@ impl Newest {
         };
         let answer = events.ask(question).await?;
         // After the answer, or an event from since then could pass for an older one.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the order of the store's answers and the readings, within this process \
+                      alone"
+        )]
         let found = Instant::now();
         Ok(answer.unwrap_or_else(|(place, last_events)| {
             Arc::new(Self {
@@ -162,6 +178,11 @@ impl NewsDesk {
             loop {
                 every.tick().await;
                 let known = log.borrow().newest.clone();
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the order of the store's answers and the readings, within this \
+                              process alone"
+                )]
                 let asked = Instant::now();
                 let answer = Newest::ask(&app.events, known.clone()).await;
                 if let Ok(newest) = &answer
