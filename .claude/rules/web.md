@@ -48,7 +48,7 @@ decision, the note wins: tell the lead so this file is corrected.
   status band, the section tabs, an open command or confirmation dialog, or the attention list, which
   keeps the panel beside it. Closing it uncovers the page; focus never rests on a covered control.
 - Site, node state, attention counter, stop switches and the status band never fold. Site time folds
-  below 1280 pixels, but shows in the header at every width while the page is not live; search to an icon below 1180, the name to initials below 1100. Tabs that do not
+  below 1280 pixels, but shows in the header at every width while the page is not live; search to an icon below 1180, name to initials and logo to its mark below 1100 (phone: in the menu). Tabs that do not
   fit go into "More"; names are never cut short. A page head is one row (`operator-workspace.md`,
   "The shell").
 - Landing pages: Operations on Now; Engineering on Drivers from v0.5.1, on the readiness board from
