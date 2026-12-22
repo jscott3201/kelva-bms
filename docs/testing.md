@@ -175,8 +175,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   accepts a skipped job only when its lane was off
   ([`scripts/ci-ok.sh`](../scripts/ci-ok.sh)). Both scripts test their own rules in the hygiene
   part, and [`scripts/check-lane-inputs.py`](../scripts/check-lane-inputs.py) refuses a crate or
-  web module that reads a file outside its own directory, which would let a prose-only change skip
-  the lane that reads it. When you add a top-level path, add a rule and a self-test case for it.
+  web module that reads a file whose change would skip the lane that reads it: an include, a module
+  path or an import that leaves its own directory, a string in a crate that climbs to such a file
+  (`"../../docs/x.md"`), which is how a test or a build script reads one at run time, and a symbolic
+  link to one. The script's header lists the reads it does not see. When you add a top-level path,
+  add a rule and a self-test case for it.
 - **Pins.** [`scripts/check-pins.sh`](../scripts/check-pins.sh) runs twice. Hygiene reads the
   manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
   library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
