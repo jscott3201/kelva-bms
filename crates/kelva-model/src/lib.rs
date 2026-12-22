@@ -1,13 +1,15 @@
 //! The site model: typed tables, drafts, published revisions and the generated graph.
 //!
-//! So far there is the stream that all site configuration is published into:
+//! So far there is the stream that all site configuration is published into, and the draft of its next revision:
 //!
 //! 1. [`section`]: the seven parts of the site configuration.
 //! 2. [`record`]: what a section is made of, and whether a field is configured or operated.
 //! 3. [`canonical`] and [`document`]: the one text of what a section says, and its digest.
 //! 4. [`revision`]: the numbered revisions, which nothing changes once they are published.
+//! 5. [`draft`]: the changes that somebody collects for the next one.
 //!
-//! The tables are of the record kind content revision: `model_revision` and `model_section_document`.
+//! The tables `model_revision` and `model_section_document` are of the record kind content revision, and `model_draft`
+//! with its `model_draft_change` is a ledger record.
 //!
 //! The designs are the site model note, `docs/design/site-model.md` (AIO-9), and for the revisions the
 //! configuration and identity note, `docs/design/configuration-identity.md` (AIO-17). Nothing here is a stable
@@ -15,9 +17,12 @@
 
 pub mod canonical;
 pub mod document;
+pub mod draft;
 pub mod record;
 pub mod revision;
+pub mod rows;
 pub mod section;
+pub mod value;
 
 #[cfg(test)]
 mod tests;

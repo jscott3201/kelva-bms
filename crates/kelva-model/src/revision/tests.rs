@@ -3,6 +3,7 @@
 mod altered;
 mod lock_time;
 mod publishing;
+mod records;
 mod storage;
 
 use std::fs;
@@ -18,10 +19,10 @@ use super::*;
 use crate::tests::declared;
 
 /// An empty folder that is gone when the test ends.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-model-{}-{number}", std::process::id());
@@ -32,7 +33,7 @@ impl Folder {
         Self(path)
     }
 
-    fn file(&self) -> PathBuf {
+    pub(crate) fn file(&self) -> PathBuf {
         self.0.join("node.db")
     }
 
@@ -41,7 +42,7 @@ impl Folder {
     }
 
     /// What the disk holds when the node is killed now, with only the first bytes of the log.
-    fn as_after_a_kill(&self, log: u64) -> Self {
+    pub(crate) fn as_after_a_kill(&self, log: u64) -> Self {
         let left = Self::new();
         fs::copy(self.file(), left.file()).unwrap();
         fs::copy(self.log(), left.log()).unwrap();
@@ -50,7 +51,7 @@ impl Folder {
         left
     }
 
-    fn length_of_log(&self) -> u64 {
+    pub(crate) fn length_of_log(&self) -> u64 {
         fs::metadata(self.log()).unwrap().len()
     }
 }
@@ -69,7 +70,7 @@ fn writer(folder: &Folder) -> Writer {
 }
 
 /// Somebody with another program for the same file.
-fn by_hand(folder: &Folder, does: &str) {
+pub(crate) fn by_hand(folder: &Folder, does: &str) {
     let other = Connection::open(folder.file()).unwrap();
     other.execute_batch(does).unwrap();
 }
@@ -106,7 +107,7 @@ fn grant(right: &str) -> SectionDocument {
 }
 
 /// Publishes `sections` on `base`, in a change of its own.
-fn publish_on(
+pub(crate) fn publish_on(
     writer: &mut Writer,
     base: Option<u64>,
     sections: &[SectionDocument],

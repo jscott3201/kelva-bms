@@ -5,14 +5,14 @@
 
 mod wrong_shape;
 
-use std::io;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
 
 use kelva_points::sample::Value;
 use proptest::prelude::*;
 
 use super::*;
+use crate::tests::log_lines::Log;
 use crate::tests::made_up_rule::Table;
 
 const PERIOD: Duration = Duration::from_secs(5);
@@ -628,31 +628,9 @@ fn an_instance_that_got_no_engine_at_its_start_tries_again_in_its_first_frame() 
     }
 }
 
-/// The lines of the log.
-#[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Lines {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().write(bytes)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn an_instance_whose_clock_leaves_the_cadence_stops_for_good_and_the_log_says_so_once() {
-    let lines = Lines::default();
-    let writer = lines.clone();
-    let log = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .without_time()
-        .with_target(false)
-        .with_writer(move || writer.clone());
-    let _log = tracing::subscriber::set_default(log.finish());
-
+    let log = Log::new();
     let table = Table::new();
     let mut instance = start(&table);
     for _ in 0..4 {
@@ -681,12 +659,11 @@ fn an_instance_whose_clock_leaves_the_cadence_stops_for_good_and_the_log_says_so
         table.clock.advance(PERIOD);
     }
 
-    let lines = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
     let line = "ERROR a fault rule has stopped until the node starts again: its clock or the first \
                 instant of its run is wrong rule=\"MADE-UP\" run=1 \
                 seconds_since_first_instant=3193862420.0 error=the time is after the last window, or \
                 the index after the last instant";
-    assert_eq!(lines.trim(), line);
+    assert_eq!(log.lines(), [line]);
 }
 
 #[test]

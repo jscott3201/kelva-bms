@@ -63,7 +63,7 @@ use std::fmt;
 
 use rusqlite::{OptionalExtension, Transaction, params_from_iter};
 
-pub use self::actor::{Actor, Mark, Name, NotKept, Who};
+pub use self::actor::{Actor, ActorWords, Mark, Name, NotAnActor, NotKept, Who};
 pub use self::check::{Broken, Checked, Damage, Head, check_chain};
 pub use self::entry::{
     Act, Cap, Entry, LONGEST_BODY, MOST_OTHERS, NotAnEntry, Outcome, PartKind, Subject,

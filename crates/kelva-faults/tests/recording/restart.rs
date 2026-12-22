@@ -1,12 +1,13 @@
 //! A restart of the node, and what is known after it.
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 use kelva_faults::event::Evaluated;
 use kelva_faults::recorder::{Now, Recorder, Unknown};
 use kelva_runtime::frame::{Answer, HoldCause, NotEvaluated};
-use kelva_runtime::scan::ScanThread;
+use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::{FrameSink, frame_queue};
 
 use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule, start, warming};
@@ -224,7 +225,8 @@ fn a_node_that_stops_in_order_stores_the_last_frame_and_shows_no_answer_after_it
     let clock = fan.clock();
     let (queue, recording) = start_recording(&folder.file(), equipment(1), clock.clone());
     let monitor = recording.monitor();
-    let scan = ScanThread::start(fan.instance, fan.latest, clock, queue).unwrap();
+    let mut scan = ScanPool::start(NonZeroUsize::MIN, &fan.latest, &clock).unwrap();
+    scan.add(equipment(1), fan.instance, queue).unwrap();
     wait_until(|| matches!(monitor.status().now, Now::Says { .. }));
 
     scan.stop().unwrap();

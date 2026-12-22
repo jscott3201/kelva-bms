@@ -65,6 +65,15 @@ pub struct Stamp {
     pub(super) boot_ns: i64,
 }
 
+impl Stamp {
+    /// The time of day as a column `_utc_us` has it, for a table that says when the act happened: microseconds since
+    /// 1970, and negative before that.
+    #[must_use]
+    pub const fn at_utc_us(&self) -> i64 {
+        self.at_utc_us
+    }
+}
+
 /// A number that no start of a node has. The first is 1, and the highest is that of the store's integers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotAStart;

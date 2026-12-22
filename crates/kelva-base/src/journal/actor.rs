@@ -2,6 +2,9 @@
 
 use std::error::Error;
 use std::fmt;
+use std::str::FromStr;
+
+use serde_json::{Map, Value as Json};
 
 use super::bytes::Value;
 use super::service::NodeService;
@@ -82,6 +85,30 @@ const GIVEN: &str = "given_by_caller";
 const OWN: &str = "own";
 
 impl Actor {
+    /// The same in the words of the journal, for a table of another crate that says who did something.
+    #[must_use]
+    pub fn words(&self) -> ActorWords {
+        let words = self.columns().map(Value::into_text);
+        let [kind, id, name, sponsor, session, origin, known] = words;
+        ActorWords {
+            // It is never missing.
+            kind: kind.unwrap_or_default(),
+            id,
+            name,
+            sponsor,
+            session,
+            origin,
+            known,
+        }
+    }
+
+    /// The text that a table of another crate keeps of who did something: a JSON object with the
+    /// [words](Self::words) that there are. [`ActorWords::from_stored`] reads it.
+    #[must_use]
+    pub fn to_stored(&self) -> String {
+        self.words().stored()
+    }
+
     /// The columns `actor_kind` to `actor_known`, in the order of the table.
     pub(super) fn columns(&self) -> [Value<'_>; 7] {
         let mut sponsor = None;
@@ -154,6 +181,125 @@ impl Actor {
         };
         // Nothing of the columns is left out, such as a sponsor of somebody who is no agent.
         (actor.columns() == *columns).then_some(actor)
+    }
+}
+
+/// An [`Actor`] in the words in which the journal has one.
+///
+/// Its debug form does not show the name.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ActorWords {
+    /// `person`, `agent`, `application`, `node_service` or `at_the_device`.
+    pub kind: String,
+    /// The id. There is none for a person whose name the caller gave and for somebody at the device.
+    pub id: Option<String>,
+    /// The name of that moment. It is somebody's text: show it as data.
+    pub name: Option<String>,
+    /// The id of the person whose agent it was.
+    pub sponsor: Option<String>,
+    /// The id of the session or the token.
+    pub session: Option<String>,
+    /// Where the call came from.
+    pub origin: Option<String>,
+    /// How the node knows it: `signed_in`, `given_by_caller` or `own`. There is none for somebody at the device.
+    pub known: Option<String>,
+}
+
+impl ActorWords {
+    /// The most bytes that [`Actor::to_stored`] gives, for whoever looks at the length before the text: those of an
+    /// agent whose name has 256 quotation marks are some 900.
+    pub const LONGEST_STORED: usize = 1024;
+
+    /// Reads what [`Actor::to_stored`] has written.
+    ///
+    /// # Errors
+    ///
+    /// [`NotAnActor`] for every other text: when nobody can be like that, and also when it says the same in another
+    /// form. Somebody has altered it then.
+    pub fn from_stored(text: &str) -> Result<Self, NotAnActor> {
+        if text.len() > Self::LONGEST_STORED {
+            return Err(NotAnActor);
+        }
+        // The error of the reader can repeat a part of the text, and a name is in it.
+        let words: Map<String, Json> = serde_json::from_str(text).map_err(|_| NotAnActor)?;
+        let word = |name| words.get(name).and_then(Json::as_str).map(str::to_owned);
+        let words = Self {
+            kind: word("kind").unwrap_or_default(),
+            id: word("id"),
+            name: word("name"),
+            sponsor: word("sponsor"),
+            session: word("session"),
+            origin: word("origin"),
+            known: word("known"),
+        };
+        // Whatever else is in the text is not in this one.
+        if words.can_be() && words.stored() == text {
+            Ok(words)
+        } else {
+            Err(NotAnActor)
+        }
+    }
+
+    fn stored(&self) -> String {
+        // By their names, which is the order of the map in every build.
+        let words = [
+            ("id", self.id.as_deref()),
+            ("kind", Some(&*self.kind)),
+            ("known", self.known.as_deref()),
+            ("name", self.name.as_deref()),
+            ("origin", self.origin.as_deref()),
+            ("session", self.session.as_deref()),
+            ("sponsor", self.sponsor.as_deref()),
+        ];
+        let words = words.into_iter();
+        let words = words.filter_map(|(name, word)| Some((name.to_owned(), word?.into())));
+        Json::Object(words.collect()).to_string()
+    }
+
+    /// Whether these are the words of some [`Actor`].
+    fn can_be(&self) -> bool {
+        let id = self.id.as_deref();
+        let is_named = self.name.as_deref().is_some_and(|it| Name::new(it).is_ok());
+        let is_who = match (&*self.kind, self.known.as_deref()) {
+            ("person", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<PersonId>),
+            ("person", Some(GIVEN)) => is_named && id.is_none(),
+            ("agent", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<AgentId>),
+            ("application", Some(SIGNED_IN)) => is_named && id.is_some_and(is_id::<ApplicationId>),
+            ("node_service", Some(OWN)) => is_named && id.is_some_and(is_id::<ServiceId>),
+            ("at_the_device", None) => self.name.is_none() && id.is_none(),
+            _ => false,
+        };
+        let sponsor = self.sponsor.as_deref();
+        let has_sponsor = |id| self.kind == "agent" && is_id::<PersonId>(id);
+        let mut marks = [&self.session, &self.origin].into_iter().flatten();
+        is_who && sponsor.is_none_or(has_sponsor) && marks.all(|it| Mark::new(it).is_ok())
+    }
+}
+
+fn is_id<T: FromStr>(text: &str) -> bool {
+    text.parse::<T>().is_ok()
+}
+
+/// A text is not what [`Actor::to_stored`] gives of anybody. The error does not repeat it, because a name can be in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotAnActor;
+
+impl fmt::Display for NotAnActor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the text says of nobody who it was")
+    }
+}
+
+impl Error for NotAnActor {}
+
+/// Without the name, because this goes into the log.
+impl fmt::Debug for ActorWords {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActorWords")
+            .field("kind", &self.kind)
+            .field("id", &self.id)
+            .field("known", &self.known)
+            .finish_non_exhaustive()
     }
 }
 
