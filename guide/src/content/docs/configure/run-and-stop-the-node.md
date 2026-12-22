@@ -107,6 +107,10 @@ changes an entry. No page or API shows the journal yet.
   without notice, or that this is not known. Without notice means a loss of power, a kill, a second signal, a disk that
   did not take the last record, or a start that the node gave up because it could not find out whether the disk had it.
 - **Each stop** has its cause, each part that did not stop in time, and how many values may still be on the equipment.
+- **A part of the node that hangs** has an entry when the node notices it, and one when the part goes on. A part that
+  ends without being asked has one too. Each entry says how many such changes before it the disk did not take.
+
+The start and the ordinary stop of a part are only in the log.
 
 A start whose entry cannot be stored does not run.
 
@@ -120,7 +124,8 @@ node makes to the equipment, and for each change of its own state. It has none f
 
 A line that begins with `WARN` or `ERROR` after the time is one that a person should look at. All others have `INFO`.
 
-A part has a line at the start and one each time that its state changes.
+What the node watches, such as a device, has a line at the start and one each time that its state changes. So does each
+part of the node itself.
 
 | Line | What it tells |
 | --- | --- |
@@ -132,7 +137,10 @@ A part has a line at the start and one each time that its state changes.
 | `fault rule` | Whether the rule runs and its events are stored. `storage="file is gone"` means that the store was moved or deleted. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
+| `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-hangs) says why. |
 | `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. |
+| `a look at the parts came late` | The machine slept, or it was too busy for the node. The look came `late_ms` milliseconds late. No part counts as hanging for that. |
+| `the journal misses a change of a part` | The disk did not take the [record](#what-the-store-keeps-of-each-start-and-stop) that a part hangs, goes on or has ended. The node does not try again. The next record says how many are missing. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
 | `it did not stop in time, and is given up part=journal` | The disk did not answer for 10 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |
 
@@ -141,6 +149,26 @@ The state of a device or of the network can change many times in a second. It ha
 
 If nobody takes the lines, the node goes on without them. It never waits for its log. When somebody takes them again, a
 line says how many are lost.
+
+### When a part hangs
+
+Each part of the node but the store shows all the time that it goes on. After 10 seconds without that, the node reports
+it with an `ERROR` line. It neither stops the part nor starts it again.
+
+| `cause` | `after` | What happened |
+| --- | --- | --- |
+| `started` | `running` | The part is up. |
+| `silent` | `stalled` | The part has not moved for 10 seconds. |
+| `moved_again` | `running` | The part goes on. |
+| `node_stops` | `stopping` | The node stops, and it is the turn of this part. |
+
+A slow device does not make a part `stalled`.
+
+If a part stays `stalled`:
+
+1. [Stop the node](#stop-the-node). While the driver or command authority hangs, a value may stay on the equipment.
+2. Look at `claims_left`, as after every stop.
+3. Start the node again.
 
 ### Follow a write
 
