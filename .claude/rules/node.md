@@ -95,7 +95,7 @@ note or a later decision, the note wins: tell the lead so this file is corrected
   outside party leaves it without an owner administrator who can sign in by any road, a provider
   included, and no act by anyone takes the last one who can sign in with a password and no provider
   link (`access.last_owner_administrator`). An outside party's account counts in neither test.
-- Provider groups (v0.12): a row gives a role only if that role holds none of the rights the register
+- Provider groups (v0.15): a row gives a role only if that role holds none of the rights the register
   gives to the Administrator alone, site-defined roles included, checked over the whole `access`
   section at every publish (`access.not_by_group`). Claims are bounded before they are read, and a list
   over a bound gives no role. A row carries no remote flag, mark or company, and never gives back what

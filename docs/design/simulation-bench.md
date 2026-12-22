@@ -1,13 +1,13 @@
 # Simulation bench
 
 Design note for AIO-212, accepted by the owner on 2026-12-19, and amended on 2026-12-20 with the
-gate plant's physics and the v0.5 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
+gate plant's physics and the v0.5.1 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
 Haystack lane ([haxall-bench.md](haxall-bench.md)). The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
-The node goes into a pilot building only for the v0.12 run, so v0.1 to v0.11 are proven on this
+The node goes into a pilot building only for the v0.12 run, so v0.1 to v0.11.2 are proven on this
 bench. No real controller and no building management system (BMS) are used: the bench is simulation and test servers only.
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, design lead, 2026-12-21).** The bench onboarding measurement (AIO-530) runs on the gate plant: the plant's ground truth of each point's class, owner and feeds is a bench file the node never reads, and a bench command scans, lets the proposers run and compares. It reports coverage, accuracy and review actions left per thousand points, with relations proposed against needed, for AI off; a later issue adds an AI-on run from v0.11 with points covered per labelled example. The gate plant is small and no person is timed, so the figures say nothing about site scale or review time.
@@ -19,10 +19,10 @@ bench. No real controller and no building management system (BMS) are used: the 
 | Two plants behind one adapter: a Rust gate plant on every pull request, and a Modelica Buildings FMU as the fidelity plant, nightly and by hand. | AIO-213, AIO-222, AIO-221 |
 | The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate check that refuses it in a release build is still to come. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
-| v0.5 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
+| v0.5.1 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
-The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.11.
+The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.11.2.
 The BOPTEST worker image is pinned to x86-64, its proxy serves a whole building as one device, and
 Spawn ships Linux x86-64 and Windows binaries only. BOPTEST's test case, point list and KPI
 definitions are reused.
@@ -101,7 +101,7 @@ cooling loop outputs, and an operating state point (Guideline 36 states 1 to 5) 
 commands, because fault rule gates need them. Humidity, duct pressure distribution, the water
 plants and faults inside equipment are left out.
 
-## Fault injection in v0.5
+## Fault injection in v0.5.1
 
 AIO-214 proves the first set of eight rules. Each run names its day type and fault start time,
 because the rule a fault trips depends on the operating point. An expected-results file, reviewed

@@ -4,9 +4,9 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-388). This file
 
 Accepted by the owner on 2026-12-19, with the one owner question answered as recommended. Design only.
 
-**Since acceptance.** The four changes listed under “Changes the accepted notes would need” are made: [node-lifecycle-security.md](node-lifecycle-security.md) holds the interface roles rule, and the configuration, toolbox and commissioning notes name `kelva setup` and `kelva console`. On 2026-12-20 the owner moved the screens to v0.12 First release (setup and console) and v0.7 Commission (`diag watch`), as the phasing below says. The release sweep of 2026-12-20 brought the node lifecycle, toolbox and commissioning notes in line with those milestones. Until v0.12, when the HTTPS listener itself is the fault, the box has only the service manager’s status and the system log.
+**Since acceptance.** The four changes listed under “Changes the accepted notes would need” are made: [node-lifecycle-security.md](node-lifecycle-security.md) holds the interface roles rule, and the configuration, toolbox and commissioning notes name `kelva setup` and `kelva console`. On 2026-12-20 the owner moved the screens to v0.12 First release (setup and console) and v0.7 Diagnose (`diag watch`), as the phasing below says. The release sweep of 2026-12-20 brought the node lifecycle, toolbox and commissioning notes in line with those milestones. Until v0.12, when the HTTPS listener itself is the fault, the box has only the service manager’s status and the system log.
 
-**Amended 2026-12-20 by [certificate-tooling.md](certificate-tooling.md)** (AIO-785, owner): `kelva setup` gains a certificates step after the Version step that records the listener's source and the crypto profile as pending for the first Administrator to confirm on the web page; `kelva console` gains a read-only Certificates pane; `kelva authority` gets its own laptop screens under the same rules. Rule 1 is unchanged by it.
+**Amended 2026-12-20 by [certificate-tooling.md](certificate-tooling.md)** (AIO-785, owner; at v0.15 Integrate since 2026-12-22, with the sources it offers): `kelva setup` gains a certificates step after the Version step that records the listener's source and the crypto profile as pending for the first Administrator to confirm on the web page; `kelva console` gains a read-only Certificates pane; `kelva authority` gets its own laptop screens under the same rules. Rule 1 is unchanged by it.
 
 ## Verdict
 
@@ -106,7 +106,7 @@ are in [`certificate-tooling.md`](certificate-tooling.md); this section holds on
 | Milestone | What |
 | --- | --- |
 | v0.4 Serve | Interface roles (AIO-264): until `kelva setup` exists, a two-interface box takes its roles from `node.toml` |
-| v0.7 Commission | The sanitiser and the screen test harness (AIO-389), after the generated client (AIO-262); `kelva diag watch` over the diagnostics operations (AIO-392) |
+| v0.7 Diagnose | The sanitiser and the screen test harness (AIO-389), after the generated client (AIO-262); `kelva diag watch` over the diagnostics operations (AIO-392) |
 | v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-266, AIO-391), moved there by the owner on 2026-12-20; the Version step, the Updates pane and the `kelva release` picker ([releases-and-channels.md](releases-and-channels.md)) |
 | Later | Nothing else unless a need shows up in the field |
 

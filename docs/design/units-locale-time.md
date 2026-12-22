@@ -228,8 +228,8 @@ These lines were written onto the issues in the AIO team; the milestones below a
 | AIO-139, AIO-224, AIO-228 | API units (question 1); site locale settings; zone offsets from the node; locale number parsing; pseudo-locale test | v0.4, v0.5 |
 | AIO-87, AIO-84 | Zone rule source and version (question 3); device daylight saving status check; UTC time sync where supported | v0.8 |
 | AIO-98, AIO-122, AIO-225 | Messages per recipient; fixed export format with zone and version | v0.4, v0.5, v0.9 |
-| AIO-128, AIO-133, AIO-134 | Local-time imports, Trend Log timestamps, Haystack zone names | v0.6, v0.12 |
-| AIO-339 | Energy units, currency (question 4) | v0.11 |
+| AIO-128, AIO-133, AIO-134 | Local-time imports, Trend Log timestamps, Haystack zone names | v0.8.1, v0.12 |
+| AIO-339 | Energy units, currency (question 4) | v0.11.1 |
 | New: time profile for the install | chrony leap slew, the virtual machine profile, parser tests for a second of 60 | v0.2, Node platform |
 | New: guide locale groundwork | English root locale in Starlight; both unit systems in examples | v0.3, Low |
 

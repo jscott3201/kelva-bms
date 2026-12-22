@@ -2,7 +2,7 @@
 
 Status: the owner answered all four owner questions on 2026-12-21, each as recommended. Design only:
 nothing here is built or measured, and every number is a starting value. Issue AIO-159,
-milestone v0.8 Operate. It settles the points that [api-agent-interface.md](api-agent-interface.md),
+milestone v0.14 Tenants (moved from v0.8, owner, 2026-12-22). It settles the points that [api-agent-interface.md](api-agent-interface.md),
 "Kinds of request type", listed as open. What is not marked as the owner's is the design lead's
 call.
 

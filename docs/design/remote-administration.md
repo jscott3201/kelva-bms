@@ -178,7 +178,7 @@ session (`setting.remote_cannot_widen`):
    the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
    handover".
 5. Loosening who may open an access window, the window length, or remote update apply.
-6. From v0.12, setting up, marking, changing or removing the owner's identity provider or its group rows, as
+6. From v0.15, setting up, marking, changing or removing the owner's identity provider or its group rows, as
    [configuration-identity.md](configuration-identity.md), "Outside parties and handover", says, and
    never from a remote session. Before the site is owner-held, that section lets an outside party
    set it up.
@@ -207,7 +207,7 @@ request each is refused, unless a window is open for it. Their remote sessions e
 follow the rules for an ended session. The same act publishes a revision that takes the flag off
 every outside grant, so turning the setting on again restores none.
 
-**Seeing it.** From v0.8 the Sessions and access windows tab says whether the setting is on and lists
+**Seeing it.** From v0.8.1 the Sessions and access windows tab says whether the setting is on and lists
 each outside grant that carries the flag, with the flag's end and who set it. The posture view lists
 the same once it has a screen. Turning the setting on or off, and setting the flag on an outside
 grant, are audit records and also event kinds for the site's event routes. The audit record of every
@@ -309,9 +309,9 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 | Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files, the node's alarm recipient entry | Yes | Every act as a typed operation |
 | BACnet routing session | Their own BACnet tool reads the field networks | Reads only: the router refuses every write and every other request that changes a device | Each forwarded request: source, device, service; every refusal |
 
-### Toolbox engineering mode (v0.7 Commission)
+### Toolbox engineering mode (v0.7 Diagnose and v0.7.1 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority. Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
    and an automatic release time, except the properties a device action owns, such as a
@@ -361,9 +361,9 @@ every act is a command authority action. A maker's proprietary programming that 
 outside these operations is not offered through the node in v1: read-only routing lets a maker's
 tool look, and every change goes through engineering mode.
 
-### BACnet routing sessions (first release)
+### BACnet routing sessions
 
-Decided 2026-12-20 (question 6b). This amends the lifecycle note's rule that the node never routes
+Decided 2026-12-20 (question 6b); built at v0.15 Integrate, after the pilot (owner, 2026-12-22). This amends the lifecycle note's rule that the node never routes
 between management and field, for application-layer BACnet routing only. IP forwarding stays off,
 and the firewall profile keeps every other protocol apart.
 
@@ -582,21 +582,22 @@ something, so no setting undoes them.
 | --- | --- |
 | Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.6 Command |
 | Remote flag on grants and the remote ceiling in the decision function, with matrix cases; remote stop switch reset | v0.6 Command |
-| Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7 Commission |
-| Toolbox engineering mode | v0.7 Commission |
-| Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8 Operate |
-| Several identity providers marked by party | v0.12 First release, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565) |
-| BACnet routing sessions and the service role | v0.12 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
-| Passkeys when reached by a name | v0.12 First release |
+| Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7.1 Commission |
+| Toolbox engineering mode: property writes, BBMD, foreign-device and routing tables, the alarm recipient entry | v0.7 Diagnose |
+| Toolbox engineering mode: controller backup and restore, object create, delete and configuration, File objects | v0.7.1 Commission, with the file store |
+| Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8.1 Operate |
+| Several identity providers marked by party | v0.15 Integrate, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565, to ship with sign-in; both moved here by the owner on 2026-12-22) |
+| BACnet routing sessions and the service role | v0.15 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
+| Passkeys when reached by a name | v0.11.2 Harden |
 | Remote tunnels; the site link | After the first release |
 
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
-the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8 there are no access
+the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8.1 there are no access
 windows and no setting for standing outside access, so outside parties hold no remote flag at all: a
-grant's remote flag is for owner staff only until then. From v0.8 a window, and the check on an
+grant's remote flag is for owner staff only until then. From v0.8.1 a window, and the check on an
 outside grant's remote flag, read the outside-party mark on the person, application, service or
-standalone agent. Until v0.12 adds trusted issuers marked by party, that mark is the only one. Who may set or
+standalone agent. Until v0.15 adds trusted issuers marked by party, that mark is the only one. Who may set or
 change it is in [configuration-identity.md](configuration-identity.md), "Outside parties and
 handover". Clearing an outside mark is also refused from a remote session, as every change that
 widens remote reach is.
@@ -612,7 +613,7 @@ widens remote reach is.
 | 4 | May disruptive device actions be done remotely? | Yes, with the right, audited; witness per action is a setting, off (against the recommendation) |
 | 5 | May a stop switch be reset remotely? | Any Administrator with a fresh second factor (against the recommendation) |
 | 6 | May remote engineers reach field controllers with their own tools? | Answered in words: grow the toolbox, allow on-site routing, explore tunnels |
-| 6a | Grow the toolbox? | Engineering mode in v0.7 Commission through command authority (as recommended) |
+| 6a | Grow the toolbox? | Engineering mode in v0.7 Diagnose through command authority (as recommended) |
 | 6b | Where may on-site routing start from? | Service role by default; management network where a setting allows (as recommended) |
 | 6c | Which remote tunnels, and when? | BACnet, inside an access window, after the first release; the TCP tunnel is left out of v1 (owner, 2026-12-20, on review) |
 | 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through engineering mode (owner, 2026-12-20, on review) |

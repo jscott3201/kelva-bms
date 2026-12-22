@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 **Amended by [command-authority.md](command-authority.md) (AIO-780, owner, 2026-12-20).** The three write models, the virtual array and its checked write follow “One priority array for every point”. Corrected on 2026-12-21 (AIO-823): a point with no read back is commanded by nobody.
 
-**Amended on 2026-12-21 (owner, AIO-317).** Modbus reads over TCP are in the first release, v0.12, with write model “none” until its writes are built ([driver-binding.md](driver-binding.md), “Modbus”).
+**Amended on 2026-12-21 (owner, AIO-317).** Modbus reads over TCP are in the first release, at v0.11.1 Energy (first planned for v0.12), with write model “none” until its writes are built ([driver-binding.md](driver-binding.md), “Modbus”).
 
 ## Summary and recommendation
 
@@ -26,7 +26,7 @@ The recommendation, in nine points:
 6. **Diagnostics in the contract**, agreed with the integrator toolbox thread: health with closed reason lists, an exchange log, a frame tap, typed tools on the diagnose half, and every request tagged with its cause and principal.
 7. **One egress model.** What leaves the node is either pulled from a serving surface (the API, its stream, MCP, later Haystack and more BACnet objects) or pushed: through one durable outbox for events and acts (webhooks, alarm email and web push, OpenADR reports), or by one of two cursor exporters, the log destinations with the journal copy ([logging.md](logging.md)) and the archive copy ([histories.md](histories.md)). A sample feed to an MQTT broker or a data platform is a reader outside the node that publishes what it reads. A write arriving through any serving protocol becomes a claim in command authority, never a device write.
 8. **One conformance kit.** Protocol-neutral scenarios run against each driver’s simulator on the node’s clock, with per-protocol goldens for quality mapping and fuzzing of every decoder. It is part of the open developer kit.
-9. **Protocol order.** Modbus is the second implementation of the contract: its read half over Modbus TCP is in the first release, v0.12, because most energy meters speak Modbus (owner, 2026-12-21); a serial line wired to the node, writes and the diagnostic tools follow it. MQTT with Sparkplug B is the first new protocol after the first release, then OPC UA after a licence check. KNX gets its own small codec; LonWorks is reached through gateways.
+9. **Protocol order.** Modbus is the second implementation of the contract: its read half over Modbus TCP is in the first release, at v0.11.1 Energy, because most energy meters speak Modbus (owner, 2026-12-21); a serial line wired to the node, writes and the diagnostic tools follow it. MQTT with Sparkplug B is the first new protocol after the first release, then OPC UA after a licence check. KNX gets its own small codec; LonWorks is reached through gateways.
 
 ## Decisions this note respects, and scope
 
@@ -36,11 +36,11 @@ These are settled and are not reopened here.
 | --- | --- | --- |
 | One shape: network, device, point; read half and write half; write half held only by command authority | [Driver binding (AIO-8)](driver-binding.md) | The model widens this contract; it does not replace it |
 | Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow, loader after three drivers | AIO-8, owner decision 6 | Every rule here must hold for a plugin too |
-| BACnet first, Haystack in the first release, Modbus TCP reads in the first release (owner, 2026-12-21), oBIX dropped | Owner | Modbus is the second implementation. It waits for its stack refresh, and v0.12 takes the read half only |
+| BACnet first, Haystack in the first release, Modbus TCP reads in the first release (owner, 2026-12-21), oBIX dropped | Owner | Modbus is the second implementation. It waits for its stack refresh, and v0.11.1 takes the read half only |
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
-| Haystack served read-only on the API listener from v0.8 Operate (owner, 2026-12-20, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
+| Haystack served read-only on the API listener from v0.15 Integrate (owner, 2026-12-20 and 2026-12-22, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
 | No listener beyond HTTPS on the management interface and BACnet/IP on the field interface; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
 | One audit journal in a bottom crate, written in the change’s transaction | Data flow review, AIO-79 | Diagnose calls and egress registrations are journaled there |
 | Ontology = Brick plus named extension modules; a references module for protocol references | Ontology use review, ontology #38 | A protocol’s address becomes an RDF reference through that module |
@@ -59,16 +59,16 @@ Values from devices and outside systems enter through one intake; services read 
 
 | Path | What it carries | Enters through | When | State |
 | --- | --- | --- | --- | --- |
-| BACnet/IP driver | Samples, device facts, controller alarms by polling, trend logs, schedules | Read half to the point service; capabilities to alarms, history, schedules | v0.1 to v0.3; trend backfill v0.12 | Designed (AIO-8, AIO-92, AIO-84, AIO-133) |
-| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.12 | Designed (AIO-177, AIO-277) |
+| BACnet/IP driver | Samples, device facts, controller alarms by polling, trend logs, schedules | Read half to the point service; capabilities to alarms, history, schedules | v0.1 to v0.3; controller alarms v0.5.1; schedules v0.8; trend backfill v0.12 | Designed (AIO-8, AIO-92, AIO-84, AIO-133) |
+| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.15 | Designed (AIO-177, AIO-277) |
 | Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.12 | Designed (AIO-193, AIO-149, AIO-134) |
-| Modbus driver | Samples from register maps | Read half | v0.12, over Modbus TCP, serial devices behind a TCP gateway included | Designed (AIO-8; AIO-317 with AIO-862 to 865) |
+| Modbus driver | Samples from register maps | Read half | v0.11.1, over Modbus TCP, serial devices behind a TCP gateway included | Designed (AIO-8; AIO-317 with AIO-862 to 865) |
 | Read back after a write | The value the device now holds | Write half returns it as a sample | v0.6 | Designed (AIO-192) |
 | Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.6; Load Control after v1 | Designed (AIO-191, AIO-173) |
-| HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.4 to v0.10 | Designed (AIO-18) |
+| HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.4 to v0.10; occupant requests v0.14 | Designed (AIO-18) |
 | MCP | The same operations for agents | The same application layer | v0.11 | Designed (AIO-160) |
 | Content | Library data package, device profiles, templates, integrator file packs | Schema-checked data with a digest, through the API | As services land | Designed (AIO-18, AIO-260) |
-| Files | History CSV, bulk edit CSV, update file; BMS backup later | API, then the owning service | v0.6 to v0.12 | Designed (AIO-128, AIO-255, AIO-273) |
+| Files | History CSV, bulk edit CSV, update file; BMS backup later | API, then the owning service | v0.7.1 to v0.12 | Designed (AIO-128, AIO-255, AIO-273) |
 | OpenADR 3 | Demand events, polled from the utility’s server | Demand resolver | After v1 | Designed (AIO-58) |
 | Outside data with no device | Weather, utility interval data, prices, occupancy counts, sensors behind an IoT gateway | **None** | Not planned | **Gap 1** |
 
@@ -76,16 +76,16 @@ Values from devices and outside systems enter through one intake; services read 
 
 | Path | What it carries | Leaves through | When | State |
 | --- | --- | --- | --- | --- |
-| Field writes and device actions | Approved claims and the device actions of the rights register (time sync, reinitialise, communication control, acknowledge, schedule writes, BBMD and foreign-device edits, device backup and restore, router table edits, the node's alarm recipient entry) | Command authority, then the write half | v0.6 writes; v0.7 device actions; field schedule writes with schedules in v0.8 | Designed (AIO-15, AIO-192) |
+| Field writes and device actions | Approved claims and the device actions of the rights register (time sync, reinitialise, communication control, acknowledge, schedule writes, BBMD and foreign-device edits, device backup and restore, router table edits, the node's alarm recipient entry) | Command authority, then the write half | v0.6 writes; v0.7 device actions, with device backup and restore at v0.7.1; field schedule writes with schedules in v0.8 | Designed (AIO-15, AIO-192) |
 | HTTP API reads and the SSE stream | Values, events, claims, model, health | Pull | v0.4 | Designed (AIO-18, AIO-140) |
 | MCP reads | The same, for agents | Pull | v0.11 | Designed (AIO-160) |
 | Webhooks | Events only, never samples; signed, at least once | Push, own queue per endpoint | v0.9 | Designed (AIO-153) |
 | Alarm routes | Email, webhook, work item | Push, own outbox per destination | v0.9 | Designed (AIO-98) |
 | History export and archive | CSV and Parquet files; sealed files to a path or an S3 bucket | Pull; push to the archive | v0.5; archive v0.12 | Designed (AIO-122, AIO-135) |
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
-| Packages and bundles | Handover package, support bundle, audit export, decommission record, backup bundle | Files; the first four signed by the node signing pair as [certificates-and-keys.md](certificates-and-keys.md) lists (the audit export, from v0.8, is unsigned and marked so until v0.12); the backup bundle encrypted, not signed | v0.12 | Designed (AIO-261, AIO-275) |
+| Packages and bundles | Handover package, support bundle, audit export, decommission record, backup bundle | Files; the first four signed by the node signing pair as [certificates-and-keys.md](certificates-and-keys.md) lists (the audit export, from v0.8.1, is unsigned and marked so until v0.11.2); the backup bundle encrypted, not signed | v0.12 | Designed (AIO-261, AIO-275) |
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
-| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.8 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
+| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.15 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
 | Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3 store; v0.9 destinations | Designed (AIO-266, AIO-796) |
 | Samples to another system | A live feed to an MQTT broker or a data platform | Pull: `kelva feed`, a process outside the node, reads the stream by cursor and publishes; a complete copy reads sealed history files | After the first release | Designed (AIO-320) |
@@ -108,7 +108,7 @@ None of the twelve gaps changes an owner decision. Gaps 1, 2, 4 and 7 are the on
 | 8 | No rule for writes that arrive through a serving surface. Load Control requests are designed; Haystack pointWrite and writes to a future BACnet mirror are not | A later serving protocol could create a second write path | Every write arriving through a serving surface becomes a claim by that surface’s principal at a named level, or is refused |
 | 9 | Silence detection is written for BACnet (the check read). Protocols that only send on change have nothing to poll | A dead MQTT or KNX device would look steady forever | Each collection mode declares its silence rule; the conformance kit tests it |
 | 10 | Driver time. The bench runs drivers in lockstep on a simulated clock (AIO-244). rusty-bacnet reads Tokio’s clock, which a test can pause; a plugin has no Tokio | A driver that reads the system clock breaks lockstep runs and replays | Drivers read time only from the node’s clock port; a conformance check |
-| 11 | No build issue for Modbus, and the plugin pass named Modbus as the first proof of the contract | The contract is proven by one protocol until v0.12 | AIO-317, since 2026-12-21 in v0.12 for its read half, blocked by rusty-modbus #152, #153 and, for the conformance kit, #154 |
+| 11 | No build issue for Modbus, and the plugin pass named Modbus as the first proof of the contract | The contract is proven by one protocol until v0.11.1 | AIO-317, since 2026-12-22 in v0.11.1 for its read half, blocked by rusty-modbus #152, #153 and, for the conformance kit, #154 |
 | 12 | The contract’s version was left open in AIO-8 | Plugins and the developer kit need a stable target | Contract revision 1 lives in kelva-drivers and changes in place until Kelva 1.0, like every other format (repository rule 10); a published WIT package version starts with the loader |
 
 ## The common driver model
@@ -205,9 +205,9 @@ Every collection mode states how a device that stopped talking is told apart fro
 | --- | --- | --- | --- | --- |
 | Slotted | BACnet priority array, Haystack write levels | Write at the claim’s slot | Write null only if the slot still holds the node’s value | Read every slot |
 | Virtual array | Modbus registers and coils (after v0.12), BACnet properties with no priority array, OPC UA variables, KNX group objects that can be read, MQTT points with a state topic, Sparkplug metrics echoed after a command | Write the value the node’s virtual array resolved to, only if the device holds one of the node’s values, then read back | The same: the next slot or the relinquish default is the new resolved value | Read the value; command authority adds its virtual array |
-| None | API-fed points, KNX objects that cannot be read, MQTT command topics with no state topic, every SNMP object, every Modbus point in v0.12 | Not offered | Not offered | Not offered |
+| None | API-fed points, KNX objects that cannot be read, MQTT command topics with no state topic, every SNMP object, every Modbus point until its writes are built | Not offered | Not offered | Not offered |
 
-Command authority already requires an on-site test write with a read back before automation or an agent commands a point (AIO-15). A point with write model “none” cannot pass it, and no one may command it. Single-value devices cannot tell the node’s value from another writer’s identical value; the check before a write is best effort and the inspect call says so. Modbus declares “none” in v0.12 although its registers can be read back: the read half ships first, and no write half exists until the change that adds it. Every slotted and virtual array point is shown to the rest of the node as one sixteen-slot priority array with a relinquish default; a point with write model “none” has none (command authority, “One priority array for every point”; AIO-780, owner, 2026-12-20).
+Command authority already requires an on-site test write with a read back before automation or an agent commands a point (AIO-15). A point with write model “none” cannot pass it, and no one may command it. Single-value devices cannot tell the node’s value from another writer’s identical value; the check before a write is best effort and the inspect call says so. Modbus declares “none” in v0.11.1 although its registers can be read back: the read half ships first, and no write half exists until the change that adds it. Every slotted and virtual array point is shown to the rest of the node as one sixteen-slot priority array with a relinquish default; a point with write model “none” has none (command authority, “One priority array for every point”; AIO-780, owner, 2026-12-20).
 
 ### Requests, budgets and time
 
@@ -345,7 +345,7 @@ Stacks as read on crates.io on 2026-12-19; nothing was compiled or tried.
 
 | Protocol | Network / device / point | Collection and silence | Write model | Discovery | Rust stack | Route |
 | --- | --- | --- | --- | --- | --- | --- |
-| Modbus TCP and RTU | Gateway or serial line / unit id / register map entry | Poll; three missed refreshes | None in v0.12; virtual array when writes arrive | Probe a range of unit ids; register map in a profile | rusty-modbus `dev` at 70c8e50 or later, never tag v0.1.1 (own); needs typed decoding (#152) | Compiled in, second implementation: TCP reads in v0.12 (owner, 2026-12-21); a serial line on the node and writes later |
+| Modbus TCP and RTU | Gateway or serial line / unit id / register map entry | Poll; three missed refreshes | None in v0.11.1; virtual array when writes arrive | Probe a range of unit ids; register map in a profile | rusty-modbus `dev` at 70c8e50 or later, never tag v0.1.1 (own); needs typed decoding (#152) | Compiled in, second implementation: TCP reads in v0.11.1 (owner, 2026-12-21 and 2026-12-22); a serial line on the node and writes later |
 | MQTT with Sparkplug B | Broker connection / edge node and device / metric | Unsolicited; death certificates, and a rebirth request after a gap | Virtual array where the device echoes the metric after a command; else none | Birth messages list metrics and types | rumqttc 0.25.1 (Apache-2.0); sparkplug-rs 0.5.1 for the payloads, licence not checked | Compiled in, first new protocol after the first release |
 | MQTT with plain topics | Broker connection / topic prefix / topic and a JSON path | Unsolicited; last will, else declared longest silence | Virtual array where a state topic is declared; else none | None; profile required | rumqttc | Same driver, profile-driven |
 | OPC UA | Endpoint session / server / node id | Monitored items with keep-alive; poll fallback | Virtual array | Browse | async-opcua 0.20.0, MPL-2.0 (file-level copyleft: needs a `cargo deny` decision) | After a licence decision |
@@ -408,7 +408,7 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | Comments on AIO-156 and AIO-173: a write through a serving surface is a claim by its principal, or refused | As they are | 8 |
 | Comments on AIO-189 and AIO-179: silence rules per collection mode; status mapping tables | As they are | 5, 9 |
 | New (question 1, decided): API-fed networks, read only, and the catalog operation that feeds them | Kelva drivers and API and agents, v0.10 | 1 |
-| New: Modbus driver as the contract’s second implementation, blocked by rusty-modbus #152, #153 and #154 | Kelva drivers, no milestone; the read half v0.12 since 2026-12-21 | 11 |
+| New: Modbus driver as the contract’s second implementation, blocked by rusty-modbus #152, #153 and #154 | Kelva drivers, no milestone; the read half v0.11.1 since 2026-12-22 | 11 |
 | New (question 2, decided): MQTT Sparkplug B driver; sample feeds (since AIO-320, a reader outside the node); OPC UA licence decision | Kelva drivers, no milestone | 7 |
 
 One more line comes from the planned points section: a new issue for plan import (CSV from the address schema, BACnet EDE) and the match step, in Kelva drivers at v0.6, with a comment on AIO-188 that the planned state and plan sources belong to the import flow.

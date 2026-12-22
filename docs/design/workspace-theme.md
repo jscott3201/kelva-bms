@@ -94,7 +94,7 @@ else changes.
 
 ## Not drawn yet
 
-- **v0.8 forms:** put equipment in maintenance; take a point out of use (AIO-329); log a comfort call
+- **v0.8 and v0.8.1 forms:** put equipment in maintenance; take a point out of use (AIO-329); log a comfort call
   (AIO-325).
 - **v0.6 forms:** change a setpoint; set a configured value over a selection, with a plan that shows
   each row before and after; the "changed from commissioned" list and drift report; manual samples in

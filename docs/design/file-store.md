@@ -1,6 +1,6 @@
 # Kelva design note: photos, documents and other attached files
 
-Status: written 2026-12-21 from the owner's decisions of that day: photos are stored from v0.7 and equipment documents from v0.8 (AIO-979, AIO-980), and after a sign-off only an owner administrator removes a photo (AIO-979). The other rules and figures below are the design lead's calls, open to review. Design only: nothing here is built or measured.
+Status: written 2026-12-21 from the owner's decisions of that day: photos are stored from v0.7.1 and equipment documents from v0.8.1 (AIO-979, AIO-980), and after a sign-off only an owner administrator removes a photo (AIO-979). The other rules and figures below are the design lead's calls, open to review. Design only: nothing here is built or measured.
 
 ## Summary
 
@@ -16,13 +16,13 @@ A technician's photo of a damper, a unit's manual and a floor plan are all files
 
 | File | Belongs to | Kinds of file | Right to add it | From |
 | --- | --- | --- | --- | --- |
-| Photo | A checkout run (`ck_`), a sensor check (`sk_`) | Image | Test write and commissioning | v0.7 (AIO-979) |
-| Photo | A note on a point, equipment, a case or an override | Image | The right to add that note, and only its author, a person | v0.8, with those notes (AIO-872) |
-| Controller file: a backup, firmware or a configuration file | The device (`dv_`) | As the device or its maker gave it | Device backup, for a backup; Engineering write, for the rest | v0.7 (AIO-852, AIO-853) |
-| Floor plan image | A floor plan (`fp_`) | Image | Edit floor plans | v0.8 (AIO-227) |
-| Firm's logo | The site's Display and locale settings | Image, at most 1,000 pixels a side and 512 KB for the one the node made | Change settings for Display and locale, Administrator only | v0.8, with findings reports (AIO-924) |
-| Nameplate photo | Equipment (`eq_`) | Image | Add a nameplate photo, because the person at the unit takes it | v0.8 (AIO-980) |
-| Manual, drawing, submittal, balancing report, other | Equipment | PDF or image | Equipment documents | v0.8 (AIO-980) |
+| Photo | A checkout run (`ck_`), a sensor check (`sk_`) | Image | Test write and commissioning | v0.7.1 (AIO-979) |
+| Photo | A note on a point, equipment, a case or an override | Image | The right to add that note, and only its author, a person | v0.8.1, with those notes (AIO-872) |
+| Controller file: a backup, firmware or a configuration file | The device (`dv_`) | As the device or its maker gave it | Device backup, for a backup; Engineering write, for the rest | v0.7.1 (AIO-852, AIO-853) |
+| Floor plan image | A floor plan (`fp_`) | Image | Edit floor plans | v0.8.1 (AIO-227) |
+| Firm's logo | The site's Display and locale settings | Image, at most 1,000 pixels a side and 512 KB for the one the node made | Change settings for Display and locale, Administrator only | v0.8.1, with findings reports (AIO-924) |
+| Nameplate photo | Equipment (`eq_`) | Image | Add a nameplate photo, because the person at the unit takes it | v0.8.1 (AIO-980) |
+| Manual, drawing, submittal, balancing report, other | Equipment | PDF or image | Equipment documents | v0.8.1 (AIO-980) |
 | Balancing contractor's report | A commissioning job (`cj_`) | PDF or image | Commissioning records | v0.12, with the handover package (AIO-261) |
 
 The list is closed: a new kind of record that takes files is a change to this table. Notes on alarms and the shift note are journal entries and take none. The photo names a note by the id AIO-872 registers for it.
@@ -194,14 +194,14 @@ Bundles and the package are built at v0.12. Until then a photo has no copy but t
 
 | Part | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| The store, attachments, the upload route, images through the child process, the size limit, removal, the API operations | AIO-979 | Site model | v0.7 Commission |
-| The photo on the checkout page, and photos as unsent input | AIO-254, AIO-935 | Web workspace | v0.7 Commission |
-| Vouching for an owner administrator at the box, which Remove signed evidence reads | AIO-1011 | Node platform | v0.7 Commission |
-| Controller backups, and firmware and configuration files, kept here | AIO-852, AIO-853 | Kelva drivers | v0.7 Commission |
-| Documents on equipment: the PDF rules, versions, attaching one file to many units, and the list on the equipment page | AIO-980 | Site model | v0.8 Operate |
-| Photos on notes | AIO-872 | Site model | v0.8 Operate |
-| The firm's logo on this store | AIO-924 | Site services | v0.8 Operate |
-| Floor plan images on this store | AIO-227 | Site model | v0.8 Operate |
+| The store, attachments, the upload route, images through the child process, the size limit, removal, the API operations | AIO-979 | Site model | v0.7.1 Commission |
+| The photo on the checkout page, and photos as unsent input | AIO-254, AIO-935 | Web workspace | v0.7.1 Commission |
+| Vouching for an owner administrator at the box, which Remove signed evidence reads | AIO-1011 | Node platform | v0.7.1 Commission |
+| Controller backups, and firmware and configuration files, kept here | AIO-852, AIO-853 | Kelva drivers | v0.7.1 Commission |
+| Documents on equipment: the PDF rules, versions, attaching one file to many units, and the list on the equipment page | AIO-980 | Site model | v0.8.1 Operate |
+| Photos on notes | AIO-872 | Site model | v0.8.1 Operate |
+| The firm's logo on this store | AIO-924 | Site services | v0.8.1 Operate |
+| Floor plan images on this store | AIO-227 | Site model | v0.8.1 Operate |
 | Files in the bundle and the restore | AIO-115 | Node platform | v0.12 First release |
 | Photos and documents in the handover package | AIO-261 | Node platform | v0.12 First release |
 

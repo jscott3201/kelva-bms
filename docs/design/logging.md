@@ -353,7 +353,9 @@ security feed (threat model H8).
   needs a site anchor or a trusted key digest.
 - The log client certificate has one source: the site authority's listener issuing CA issues it by signing
   batch, with client-authentication usage only (never server use, so it cannot serve as a listener; the listener issuing CA's profile permits that use), a subject that names the node's id, which a collector matches, a one-year life, renewal at the register's lead time and the usual expiry alarm. No ACME source
-  and no imported reply serves this purpose.
+  and no imported reply serves this purpose. The signing batch comes at v0.15 Integrate (AIO-1025) and destinations at v0.9
+  Notify, so before v0.15 a destination that asks for a client certificate cannot be used: the node says so by name when the
+  connection is tried, and sends no record.
 - Destinations offer `prefer-hybrid`. X25519MLKEM768 is TLS 1.3 only, so a receiver on TLS 1.2 gets
   classical key exchange, and such receivers are listed on the security posture view. RFC 9662 updated RFC 5425's mandatory suite; the node's floor is stricter than both. A receiver that
   offers only suites below the node's floor (AEAD with ECDHE) is refused at the handshake, with that
@@ -460,11 +462,11 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 | AIO-800 | v0.4 Serve | Levels as operated site settings with their order, and timed raises |
 | AIO-801 | v0.4 Serve | `logs.read` with its search budget, `logs.tail`, the Read logs right, `kelva logs` |
 | AIO-802 | v0.6 Command | The flight recorder and triggers |
-| AIO-803 | v0.7 Commission | The Logs viewer and the Logs tab on device, network and equipment pages |
-| AIO-804 | v0.8 Operate | The Logging, Destinations and Triggers pages; the raise dialog and banner |
+| AIO-803 | v0.7 Diagnose | The Logs viewer and the Logs tab on device, network and equipment pages |
+| AIO-804 | v0.8.1 Operate | The Logging, Destinations and Triggers pages; the raise dialog and banner |
 | AIO-805 | v0.9 Notify | The export engine, the OpenTelemetry destination, delivery, bounds, pausing, trust purposes |
 | AIO-806 | v0.9 Notify | Syslog destinations |
-| AIO-807 | v0.12 First release | The journal copy |
+| AIO-807 | v0.11.2 Harden | The journal copy |
 
 The support bundle (AIO-275) reads its logs from the log store, and the resource meter (AIO-394) counts
 the store as a writer.

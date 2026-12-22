@@ -7,7 +7,7 @@ tested.
 This note ties the steps other notes already settle into one path a person walks with one field
 device, BACnet first, from an empty network to a device that is supervised and running. It adds
 little of its own: a computed onboarding strip on the device page, a guided flow for small jobs, a
-thin classification step in v0.5 Watch, and the agent's tools for tagging. Everything else is
+thin classification step in v0.5.1 Faults, and the agent's tools for tagging. Everything else is
 settled where the tables below point, and those notes win where this one summarises them.
 
 ## Summary
@@ -21,11 +21,11 @@ settled where the tables below point, and those notes win where this one summari
 - **Commissioning a device is three things**: point checkout (test write and physical effect, and
   sensors against an instrument), the device actions of command authority (time sync, reinitialize,
   the node's alarm recipient entry and the rest, each off by default per network or device), and
-  from v0.7 the toolbox's engineering mode
+  from v0.7 Diagnose the toolbox's engineering mode
   ([remote-administration.md](remote-administration.md)). Every one that writes is an audited
   command authority act; the node writes no control program of its own into a controller.
 - **Rules first, agents second, people accept.** Device profiles and naming rules propose classes
-  with AI off from v0.5. With AI on, an agent's main output is naming rules and profiles drafted from
+  with AI off from v0.5.1. With AI on, an agent's main output is naming rules and profiles drafted from
   a few examples a person labels, which then run with AI off.
 
 ## The stages
@@ -36,27 +36,27 @@ only after its checkout at stage 8. Stages overlap in time on a real job, and ev
 
 | Stage | What the person does | Record it leaves | Who may | Milestone | Settled in |
 | --- | --- | --- | --- | --- | --- |
-| 0. Network | Interface, port, network number, foreign device registration, request budget | `network` row | Engineer | Node file v0.3; network settings on Drivers v0.7 (AIO-311) | [driver-binding.md](driver-binding.md) |
-| 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered | People; an agent proposes a plan | API v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
-| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts | People; an agent with the Publish right | v0.3; page v0.5 | [driver-binding.md](driver-binding.md) |
-| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | `point` rows with stable ids; history starts | People; an agent with the Publish right | v0.3; page v0.5 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
-| 4. Describe | Accept proposed classes, owners and relations; make equipment; place it | Proposed and accepted facts in a draft | Engineer accepts; agents propose | Profile and naming-rule proposals and review by equipment v0.5; templates and bulk accept v0.7 | [site-model.md](site-model.md) |
-| 5. Publish | Read the plan and its impact; publish | Site revision | Engineer | v0.5 | [site-model.md](site-model.md) |
-| 6. Watch | Fault rules bind, trial and go live; alarms; controller alarms mirrored, faster where a person adds the node's alarm recipient entry | Binding revisions, deployments, alarm rules; the recipient entry's device action record | Engineer; the recipient entry needs its own device-action right; agents propose rules only | v0.5; binding by hand on screen and the recipient entry v0.7 | [fault-detection.md](fault-detection.md), [alarms-events.md](alarms-events.md) |
-| 7. Prepare commands | Allow list, fallback or safe-to-hold, slot survey, level table | Allow list, survey, confirmed table | Engineer, Administrator | API v0.6; allow list editor, slot survey and level table screens v0.7 | [command-authority.md](command-authority.md) |
-| 8. Check out | Test write with read-back and physical effect, and each sensor checked against an instrument, from a phone | Checkout record | Technician and up; never agents | v0.7 | [engineering-commissioning.md](engineering-commissioning.md) |
+| 0. Network | Interface, port, network number, foreign device registration, request budget | `network` row | Engineer | Node file v0.3; network settings on Drivers v0.7 Diagnose (AIO-311) | [driver-binding.md](driver-binding.md) |
+| 1. Discover | A scoped scan, paced by the request budget, schedulable, stoppable | A discovery record per device: complete, or not read with no rows offered | People; an agent proposes a plan | API v0.3; page v0.5.1 | [driver-binding.md](driver-binding.md) |
+| 2. Accept the device | Review beside known devices, instance conflicts, device profile match | `device` row, device facts | People; an agent with the Publish right | v0.3; page v0.5.1 | [driver-binding.md](driver-binding.md) |
+| 3. Enable points | Select by profile, filter or one by one; settings in layers; enable | `point` rows with stable ids; history starts | People; an agent with the Publish right | v0.3; page v0.5.1 | [driver-binding.md](driver-binding.md), [histories.md](histories.md) |
+| 4. Describe | Accept proposed classes, owners and relations; make equipment; place it | Proposed and accepted facts in a draft | Engineer accepts; agents propose | Profile and naming-rule proposals and review by equipment v0.5.1; templates and bulk accept v0.7.1 | [site-model.md](site-model.md) |
+| 5. Publish | Read the plan and its impact; publish | Site revision | Engineer | v0.5.1 | [site-model.md](site-model.md) |
+| 6. Watch | Fault rules bind, trial and go live; alarms; controller alarms mirrored, faster where a person adds the node's alarm recipient entry | Binding revisions, deployments, alarm rules; the recipient entry's device action record | Engineer; the recipient entry needs its own device-action right; agents propose rules only | Alarms v0.5, fault rules v0.5.1; the recipient entry v0.7 Diagnose; binding by hand on screen v0.7.1 | [fault-detection.md](fault-detection.md), [alarms-events.md](alarms-events.md) |
+| 7. Prepare commands | Allow list, fallback or safe-to-hold, slot survey, level table | Allow list, survey, confirmed table | Engineer, Administrator | v0.6, with the allow list editor, slot survey and level table screens | [command-authority.md](command-authority.md) |
+| 8. Check out | Test write with read-back and physical effect, and each sensor checked against an instrument, from a phone | Checkout record | Technician and up; never agents | v0.7.1 | [engineering-commissioning.md](engineering-commissioning.md) |
 | 9. Programs | Sequences in shadow, promoted by a named person | Program and binding revisions | Engineer | v0.10 | [sequence-deployment.md](sequence-deployment.md) |
 | 10. Test | Functional test scripts per unit | Test runs | Technician and up | v0.10 | [engineering-commissioning.md](engineering-commissioning.md) |
 | 11. Hand over | Package; the site's Administrator or Owner accepts | Package with digest | A person with Accept handover, never an outside party | v0.12 | [engineering-commissioning.md](engineering-commissioning.md) |
-| 12. Run and change | Rescan differences, replaced devices, device actions (the node's alarm recipient entry among them), the toolbox | Differences, confirmations, audited acts | Engineer; each device action needs its own right | v0.7 toolbox and device actions | [driver-binding.md](driver-binding.md), [troubleshooting-toolbox.md](troubleshooting-toolbox.md) |
+| 12. Run and change | Rescan differences, replaced devices, device actions (the node's alarm recipient entry among them), the toolbox | Differences, confirmations, audited acts | Engineer; each device action needs its own right | v0.7 Diagnose, toolbox and device actions | [driver-binding.md](driver-binding.md), [troubleshooting-toolbox.md](troubleshooting-toolbox.md) |
 
 ## The onboarding strip
 
 The device page carries a row of computed steps: Discovered, Accepted, Points enabled (n of m
 offered), Described (n of the enabled points with an accepted class and owner), Published, In use (n
-bound to a rule or an alarm), and from v0.7 Allow-listed and Checked out. Each step is done, in
+bound to a rule or an alarm), and from v0.7.1 Allow-listed and Checked out. Each step is done, in
 progress with a count, or blocked with a link to the record that blocks it. It stores nothing. It
-arrives with the device page in v0.5 Watch.
+arrives with the device page in v0.5.1 Faults.
 
 The readiness board cannot do this job: it has one row per piece of equipment, and until stage 4 a
 device's points are on no equipment.
@@ -77,7 +77,7 @@ to them:
    program, file and notification class objects by default. The enable summary shows the poll load
    against the network budget, the expected history growth per day and each point's recording
    policy, and says that history starts now.
-4. Until network settings become editable in v0.7, each network's page under Drivers shows them
+4. Until network settings become editable in v0.7 Diagnose, each network's page under Drivers shows them
    read-only with where each one is set. A point with no accepted owner has no generated page: it
    shows on its device page and on Unplaced, a page of the Drivers tab beside the list of drivers
    that lists every enabled point on the site with no accepted owner, until it is described. A point
@@ -86,29 +86,29 @@ to them:
 
 ### The guided flow
 
-Decided (owner, 2026-12-21, question 3): from v0.7 Commission, Drivers offers "Add a device", one page
+Decided (owner, 2026-12-21, question 3): from v0.7.1 Commission, Drivers offers "Add a device", one page
 that walks one device or one profile batch through stages 1 to 6 in order: scope, accept, enable,
 describe with the profile or template proposals, publish a small draft, and bind the rules that now
 apply. Every step writes the same records as the tab pages and the flow stores no state of its own,
 so a person can leave at any step and finish in the tabs. It is for small jobs, such as adding a few
 controllers to a running site; a first import of hundreds of devices stays on the tab pages.
 
-## Classification in v0.5 Watch
+## Classification in v0.5.1 Faults
 
-Decided (owner, 2026-12-21, question 1): a person can classify points in v0.5 Watch. Two pieces move
+Decided (owner, 2026-12-21, question 1): a person can classify points in v0.5.1 Faults. Two pieces move
 there: a proposer that turns device profiles and naming rules into proposed facts, each with its
 reason in words, and a classification review by equipment that accepts or rejects proposed facts one
-at a time into a draft. The review lives on the Model tab, which arrives at v0.5 with the review
+at a time into a draft. The review lives on the Model tab, which arrives at v0.5.1 with the review
 and naming rules as checked text ([operator-workspace.md](operator-workspace.md)). Template apply, bulk accept by template and
-the exception list stay in v0.7 Commission. Before this, nothing proposed a class until v0.7, and the
-v0.5 closing test (AIO-490), which walks a scan, review and enable, and a fault family raising a
+the exception list stay in v0.7.1 Commission. Before this, nothing proposed a class until then, and the
+v0.5.1 closing test (AIO-490), which walks a scan, review and enable, and a fault family raising a
 case, through the API and workspace, held only on a
 seeded site model.
 
-At v0.5 a naming rule enters a site as schema-checked text on the Model tab, or through the API
+At v0.5.1 a naming rule enters a site as schema-checked text on the Model tab, or through the API
 operation behind it, into a draft; it is kept in the site configuration's `model` section with the
 templates in use ([configuration-identity.md](configuration-identity.md)). `kelva site apply` carries
-it from v0.7, and file packs carry rules to the next site from v0.10.
+it from v0.7.1, and file packs carry rules to the next site from v0.15.
 
 ## Point tagging with AI off and AI on
 
@@ -156,8 +156,8 @@ the catalog ([api-agent-interface.md](api-agent-interface.md), "First tool set")
    profile, written into a draft under the agent's own identity, sized as a work package.
 
 Rule trial and template fit return point and device names read from the field, so those names come in
-the untrusted text envelope. The operations behind tools 1 to 4 arrive with the Model tab in v0.5
-Watch, for people in the workspace and the `kelva` tool with AI off; the MCP tools and the prompt
+the untrusted text envelope. The operations behind tools 1 to 4 arrive with the Model tab in v0.5.1
+Faults, for people in the workspace and the `kelva` tool with AI off; the MCP tools and the prompt
 arrive at v0.11 Agents, the agents' door to the same operations. The
 Commissioning mapper role, after the first release, has a ceiling of level 2: under it the agent uses
 the four reads and hands its proposals to the person, who writes them into a draft; only an agent
@@ -186,9 +186,9 @@ points, and no person is timed.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| 1 | Classify points in v0.5 Watch, or wait for v0.7? | v0.5: profile and naming-rule proposer, review by equipment; templates and bulk accept in v0.7 | Decided as recommended (owner, 2026-12-21) |
-| 2 | May engineering mode add the node to a controller's alarm recipient list? | Yes, one guided act per device from v0.7, refused at a BMS site unless enabled per device | Decided as recommended (owner, 2026-12-21). Confirmed by the owner the same day as a device action like the others: its own right, off until an Administrator enables it per network or device at every site, and per device only at a site with a BMS |
-| 3 | A guided "Add a device" flow for small jobs? | Yes, at v0.7, writing the same records as the tab pages | Decided as recommended (owner, 2026-12-21) |
+| 1 | Classify points before Commission, or wait for it? | Before it, with the first review pages (now v0.5.1 Faults): profile and naming-rule proposer, review by equipment; templates and bulk accept in Commission (now v0.7.1) | Decided as recommended (owner, 2026-12-21) |
+| 2 | May engineering mode add the node to a controller's alarm recipient list? | Yes, one guided act per device from v0.7 Diagnose, refused at a BMS site unless enabled per device | Decided as recommended (owner, 2026-12-21). Confirmed by the owner the same day as a device action like the others: its own right, off until an Administrator enables it per network or device at every site, and per device only at a site with a BMS |
+| 3 | A guided "Add a device" flow for small jobs? | Yes, at v0.7.1, writing the same records as the tab pages | Decided as recommended (owner, 2026-12-21) |
 
 ## Sources
 

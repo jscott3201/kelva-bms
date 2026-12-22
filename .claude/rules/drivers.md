@@ -48,7 +48,7 @@ wins: tell the lead so this file is corrected.
   points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes outside device actions enabled per device, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
-- Modbus in v0.12 is TCP and read only ([`driver-binding.md`](../../docs/design/driver-binding.md),
+- Modbus in v0.11.1 is TCP and read only ([`driver-binding.md`](../../docs/design/driver-binding.md),
   "Modbus"): write model "none", no write half; the stack's write calls are disallowed methods, only
   the driver module names the stack, from an allowed list with no raw transport; only function codes
   1 to 4 and 43/14 leave the node. Check transaction id, unit id, function code and exact byte count,

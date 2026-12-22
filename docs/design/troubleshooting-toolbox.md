@@ -4,9 +4,9 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 with all three questions answered. Design only; nothing here is built or tested.
 
-**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Commission, separate from the read-only tools: writes of any writable property, BBMD and router table edits, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Diagnose, separate from the read-only tools: writes of any writable property, BBMD and router table edits, and, from v0.7.1 Commission, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
 
-**Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Commission: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect keeps only the evidence they read (health counters, passive evidence, the point trace). See “Phasing by milestone”.
+**Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Diagnose: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect keeps only the evidence they read (health counters, passive evidence, the point trace). See “Phasing by milestone”.
 
 **Amended by [operator-workspace.md](operator-workspace.md), "Drivers" (owner, 2026-12-21).** The networks page (health card and evidence map) and the network and device tools open from Engineering's Drivers tab, on each network's and device's page; Diagnostics keeps the cross-network exchange log, captures and the Logs viewer.
 
@@ -302,7 +302,7 @@ The toolbox is a part of the engineering workspace (AIO-176), with one piece in 
 
 ### The kelva tool
 
-The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. Two terminal screens sit on the same data (decided 2026-12-19, owner). `kelva console`, at v0.12 First release (moved by the owner on 2026-12-20), is a live status screen at the box over the console socket, for when the HTTPS listener itself is the fault: listeners and certificates, services, driver tasks, network health, the last health events, the update window and clock trust (AIO-391). It replaces the small `kelva-node` command this note named before. `kelva diag watch`, at v0.7 Commission, is a live view over the `diag` operations (AIO-392). Both only read. The rules for every screen are in the [engineering and commissioning note](engineering-commissioning.md), “The kelva command line tool”.
+The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. Two terminal screens sit on the same data (decided 2026-12-19, owner). `kelva console`, at v0.12 First release (moved by the owner on 2026-12-20), is a live status screen at the box over the console socket, for when the HTTPS listener itself is the fault: listeners and certificates, services, driver tasks, network health, the last health events, the update window and clock trust (AIO-391). It replaces the small `kelva-node` command this note named before. `kelva diag watch`, at v0.7 Diagnose, is a live view over the `diag` operations (AIO-392). Both only read. The rules for every screen are in the [engineering and commissioning note](engineering-commissioning.md), “The kelva command line tool”.
 
 ### MCP, with AI on
 
@@ -364,10 +364,11 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | --- | --- | --- |
 | v0.1 Thin slice | The contract carries cause, accounts, the exchange log and the per-point collection state, filled by the BACnet read of one device | AIO-68 |
 | v0.3 Collect | Health counters and events; passive evidence; the point trace for BACnet: the data the later tools read | AIO-189, AIO-190 |
-| v0.7 Commission | The whole toolbox (owner, 2026-12-20, alignment review): BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` and `watch`; surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192); the `kelva` tool's site commands beside the commissioning worklist and readiness board | AIO-304 to 308, AIO-310, AIO-262, AIO-249 to 251, AIO-392 |
+| v0.7 Diagnose | The whole toolbox (owner, 2026-12-20, alignment review): BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` and `watch`; surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192); the `kelva` tool's site commands. The commissioning worklist and readiness board follow at v0.7.1 (AIO-249 to 251) | AIO-304 to 308, AIO-310, AIO-262, AIO-392 |
 | v0.11 Agents | The four MCP tools and the agent rights for diagnostics | AIO-160, AIO-157 |
-| v0.12 First release | `kelva console` at the box (AIO-391); Haystack tools; the SC connection doctor; the diagnostic snapshot in the support bundle | AIO-193, AIO-277, AIO-275 |
-| After the first release | Modbus tools and a Modbus frame tap: the driver’s reads are in v0.12 (owner, 2026-12-21) with the exchange log and health every driver has, the tools are not; wire capture if owner question 1 is answered yes later | AIO-867 |
+| v0.12 First release | `kelva console` at the box (AIO-391); Haystack tools; the diagnostic snapshot in the support bundle | AIO-193, AIO-275 |
+| v0.15 Integrate | The SC connection doctor | AIO-277 |
+| After the first release | Modbus tools and a Modbus frame tap: the driver’s reads are in v0.11.1 (owner, 2026-12-21) with the exchange log and health every driver has, the tools are not; wire capture if owner question 1 is answered yes later | AIO-867 |
 
 ## What this asks of the protocol stacks
 
@@ -378,7 +379,7 @@ The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to m
 | Ask | Why the node needs it |
 | --- | --- |
 | A library function that writes tapped frames as pcap (B/IP as Ethernet or raw IPv4, MS/TP as link type 165), moved out of the terminal UI’s capture code | Capture export without the node copying CLI code |
-| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.12, and the path step of the point trace |
+| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.15, and the path step of the point trace |
 | A per-request outcome hook on the client, if none exists: device address, service, invoke id, sizes, round trip, outcome (answered, error class and code, reject, abort, timeout) and the charged account. Filed as RB-3136; its request records are in review | The exchange log and the counters, without wrapping every call |
 | A share cap for a group of accounts within a network’s rate, beside the per-caller token buckets | The capped diagnose share |
 | A check command or schema for the tool’s profile file | The node writes profiles for laptops; the tool should be able to say one is valid |
