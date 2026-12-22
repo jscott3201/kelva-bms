@@ -28,11 +28,12 @@ report and carry on with the rest (threat model, F9).
 - The lead gives you the absolute path of the brief, in the main checkout: outcome, entry points,
   acceptance checks, "do not touch" list, blockers, the design note to follow. Copy it to
   `_brief/AIO-n.md` in your worktree. `_*/` folders are never committed.
-- The brief is the contract. You may also read the issue in Linear when that connector is
-  available to you. **Never write to Linear**: no status changes, comments or new issues. What you
-  need changed goes in your report, and the lead takes it from there.
+- The brief is the contract. When a Linear connector is available to you, you may read the issues that
+  the brief names, and no others. **Never write to Linear**: no status changes, comments or new
+  issues. What you need changed goes in your report, and the lead takes it from there.
 - Stop, without writing code, when:
-  - the issue is not Ready, or a "blocked by" issue is still open;
+  - a "blocked by" issue is still open, or the issue is neither Ready nor the one In Progress that this
+    brief names;
   - its entry points are outside your agent's paths and the brief does not allow them (say which
     lane they belong to);
   - something the brief states as fact turns out to be false;
@@ -63,11 +64,13 @@ number or milestone. The brief may name the branch.
 - Needs from another repository go through `kelva-upstream-ask`, never a patch or a workaround.
 - Add a changelog fragment when behaviour, a surface or a published claim changed
   (`changelog.d/README.md`), and update the guide page when the Guide rule in `AGENTS.md` asks.
-- Keep a running draft of your report in `_brief/report-AIO-n.md`, so another agent can take over.
+- Keep a running draft of your report in `_brief/report-AIO-n.md` in your worktree, and nowhere else:
+  an agent that takes over finds it beside the code.
 
 ## 4. Prove and report
 
-- Commit, then run the gate with `kelva-gate` on the final head. Do not push yet.
+- Commit, then run the gate with `kelva-gate` on that commit. Do not push yet, whatever the brief says
+  about the pull request: it opens after the review.
 - Report: the branch, the head commit, the worktree path, the tail of the gate's real output, each
   acceptance check with the test that proves it, the calls you made where the brief was silent,
   proposed follow-up issues (title and one line each), upstream asks, and anything left open. Then
@@ -81,14 +84,14 @@ The lead continues you with the review findings.
 - Bring the branch up to date: `git fetch origin`, then merge `origin/development`, and
   `origin/<branch>` too once the branch is pushed, because the lead may have updated it there. Never
   rebase a pushed branch and never force-push.
-- Commit and run the gate again on the new head.
-- **If a fix changed behaviour beyond what the finding asked for, stop and report before you push.**
-  The lead decides whether the branch needs another review, then continues you.
+- Commit and run the gate again on that commit.
+- **If the lead said not to push, or a fix changed behaviour beyond what the finding asked for, stop
+  here and report.** The branch gets another look, and then the lead continues you.
 - `git push -u origin <branch>`, then open the pull request into `development`.
-- Title `type(scope): what it does`, imperative. Body: `Fixes AIO-n` for each issue it closes
-  (`Part of AIO-n` only links; never write a negated closing phrase), what changed and why in two
-  paragraphs, the gate tail, the review findings and how each was handled, the fragments and
-  documents you updated.
+- Title `type(scope): what it does`, imperative. Body: `Fixes 590 in the AIO team` for each issue it
+  closes (`AGENTS.md`, "Issue names on GitHub", which holds for commit messages too), what changed and
+  why in two paragraphs, the gate tail, the review findings and how each was handled, the documents
+  you updated, and whether there is a fragment (without its file name, which holds a bare id).
 - Report the pull request number, the head commit, and anything the next issue in your lane should
   know. Then stop. The lead waits for `CI OK` and merges; it continues you again if CI is red or the
   branch conflicts with `development`, and the same steps apply, on the same pull request.
