@@ -1,7 +1,7 @@
 # Design note: a read-only SNMP driver
 
-Status: proposed 2026-12-21 for AIO-812. Owner question 1 is answered: the driver opens a
-notification listener, off by default and only a hint to poll now (owner, 2026-12-21). The build
+Status: accepted 2026-12-21 for AIO-812, not scheduled. Its one owner question is answered: the
+driver opens a notification listener, off by default and only a hint to poll now (owner, 2026-12-21). The build
 lead's review of the same day (stack source read at 0.19.1) is taken in: the SET and notification
 guards, strict stack policies, the node's own engine for informs, flood limits, restart detection,
 sensor tables and request sizing. Design only: nothing here is built, and every count and timing is
@@ -81,7 +81,8 @@ How it is taken in:
   every client explicitly, and a test asserts the built configuration: `DecodeConfig::STRICT` (no
   trailing bytes, no truncated out-of-range INTEGER or Unsigned32, no empty Counter64 read as zero);
   `ResponseShapePolicy::Strict` (a reply with the wrong count or the wrong OIDs is refused);
-  `strict_source(true)` (a reply from any address but the device's is dropped);
+  `strict_source(true)` (a reply from any address but the device's is dropped, counted per device
+  and raised as a device health alarm, as a BACnet answer from a new address is; F2);
   `CommunityResponsePolicy::Exact`; `allow_unauthenticated_v3_time_correction(false)`; and, on the
   listener, `NotificationVarbindValidation::Strict`. Any decode or shape anomaly makes the points of
   that request fault, "bad value", never a value delivered as good.
@@ -229,9 +230,10 @@ listener on UDP 162, which the node does not open unless a site turns it on
 ([node-lifecycle-security.md](node-lifecycle-security.md), "What listens"). The owner allowed it
 (2026-12-21) on these terms:
 
-- **Off by default.** Turning it on is a looser change in the Integration settings group
-  ([settings-and-rights.md](settings-and-rights.md)). It binds to field interfaces only, the way the
-  HTTPS listener binds its privileged port. While on, it is a row of the exposure statement and the
+- **Off by default.** Its switch and its port are in the node settings file, changed on the box only
+  and never a store setting, like every listener ([settings-and-rights.md](settings-and-rights.md),
+  “Three homes”; design lead, 2026-12-22, AIO-896). So no remote session and no restore can open it.
+  It binds to field interfaces only, the way the HTTPS listener binds its privileged port. While on, it is a row of the exposure statement and the
   firewall profile. On a box with one interface, field and management share it, as for BACnet/IP, and
   the exposure statement says so.
 - **Filtered before it is decoded.** A datagram from an address that is no SNMP device of the site is
@@ -278,8 +280,10 @@ fast class (5 s), which bounds the delay at the price of a few reads a second pe
 
 The SNMP settings join the register in these groups: the network's version (choosing v2c) and the
 legacy algorithms setting in Certificates and cryptography, each a looser change; poll classes,
-request sizes, timeouts and retries in Collection; the notification listener in Integration, turning
-it on a looser change.
+request sizes, timeouts and retries in Collection; the notification listener's rate limits in
+Integration: per source 4 datagrams a second by default, 1 to 16, and in total 64 a second by default,
+8 to 256. Lower is the safer direction of both, so raising one is a looser change. The source filter is no setting: it
+is the site's configured SNMP devices. The listener's switch and port are in the node settings file.
 
 ## Work, once AIO-812 is scheduled
 

@@ -95,6 +95,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 | v0.8.1 Operate | Comfort calls | [`occupant-services.md`](../../docs/design/occupant-services.md) |
 | v0.9 Notify | Routes, channels, quiet hours, rotas and receipts; security notices; the monthly summary | [`notifications-escalation.md`](../../docs/design/notifications-escalation.md) |
 | v0.9 Notify | Work items and their company | [`alarm-handling.md`](../../docs/design/alarm-handling.md) |
+| v0.10 Sequences | History as replay frames: `kelva-history` implements the port that `kelva-runtime` defines | [`histories.md`](../../docs/design/histories.md) |
 | v0.10 Sequences | Demand response | [`demand-response.md`](../../docs/design/demand-response.md) |
 | v0.11.1 | The energy ledger, peak demand and the high-use check | [`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md) |
 | v0.13 Savings | Baselines and savings studies | [`energy-baselines.md`](../../docs/design/energy-baselines.md) |

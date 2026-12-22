@@ -144,6 +144,7 @@ Changing a site’s zone is a journaled site setting change. Stored records do n
 | --- | --- | --- |
 | Schedules (decided) | An entry in the skipped hour takes effect at the first instant after it; saving such an entry warns | An entry in the repeated hour applies twice; the value before it returns for the second pass |
 | A time a person types (override end, shelve until, maintenance end, report start, “since yesterday 17:00”) | Refused, with the first valid time offered | The picker asks which one, showing both with their offsets |
+| A time of day in a setting (backup start) | Counts at the first instant after the skipped hour | Counts once, on the first pass |
 | A duration a person gives (override for 4 hours, shelve for 8) | Runs on the monotonic clock: 4 real hours. The end is shown in site time, so it may read “ends 05:00” after starting at 00:00 | The same; the end may read 3 hours on the wall clock |
 | Histories | Stored in UTC; a local day has 23 hours; a day is sealed by UTC day (decided) | A local day has 25 hours; hourly tables show two 01:00 rows, each labelled with its offset |
 | Energy | 15-minute UTC intervals; a local day of 92 intervals, a month of 743 hours | 100 intervals, 745 hours; billing periods and degree days use local dates |
