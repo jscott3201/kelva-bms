@@ -198,6 +198,7 @@ const COMMAND_POINT: Operation = Operation {
         Code::KeyOfAnotherRequest,
         Code::LevelTableNotConfirmed,
         Code::PointNotAllowed,
+        Code::NotOnLoopback,
         Code::LevelNotOffered,
         Code::WrongKind,
         Code::NotFinite,

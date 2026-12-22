@@ -7,7 +7,7 @@ use std::time::Duration;
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, DeviceId, PointId};
 
-use super::address::{DeviceIdentity, PointAddress};
+use super::address::{DeviceIdentity, PointAddress, StationAddress};
 use super::halves::{CallError, Pending};
 use super::sample::{DeviceUnit, ProtocolError, ReadProblem, Value};
 use super::updates::DownReason;
@@ -128,6 +128,15 @@ pub trait WriteHalf: Send + Sync {
     /// [`NotSent::OtherDevice`] when the driver has no device of that name now, and
     /// [`NotSent::NotCommandable`] when the text names no place that can be commanded.
     fn place_named(&self, text: &str) -> Result<WritePlace, NotSent>;
+
+    /// The address that `device` has in the driver's settings. It asks no device, and nothing that a frame
+    /// says changes it.
+    ///
+    /// Every order for the device goes to this address and to no other, and the answer stays the same for as
+    /// long as the driver lives.
+    ///
+    /// `None` when the network has no such device.
+    fn address_of(&self, device: DeviceId) -> Option<StationAddress>;
 
     /// The value that the device would be given for `value`, which is in the device's own unit. It asks no
     /// device.

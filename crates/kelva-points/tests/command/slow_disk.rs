@@ -9,8 +9,8 @@ use kelva_base::clock::Clock;
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::Store;
 use kelva_drivers::contract::{
-    DeviceIdentity, Levels, NotSent, Pending, PointAddress, ReleaseOrder, Report, Value,
-    WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
+    DeviceIdentity, Levels, NotSent, Pending, PointAddress, ReleaseOrder, Report, StationAddress,
+    Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
 };
 use kelva_points::command::{
     AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, Outcome,
@@ -28,9 +28,11 @@ const COUNT: u8 = 8;
 
 /// A device that does at once what it is asked. Its slots outlive the node.
 #[derive(Clone, Default)]
-struct Slots {
-    held: Arc<Mutex<BTreeMap<String, Value>>>,
+pub struct Slots {
+    pub held: Arc<Mutex<BTreeMap<String, Value>>>,
     released: Arc<Mutex<Vec<Instant>>>,
+    /// The point that is on another device than the others, and where that one is.
+    pub elsewhere: Option<(PointId, Option<StationAddress>)>,
 }
 
 impl Slots {
@@ -88,8 +90,9 @@ impl WriteHalf for Slots {
         let mut numbers = 1..=COUNT + 1;
         let number = numbers.find(|number| id(*number) == point);
         let number = number.ok_or(NotSent::NotCommandable)?;
+        let is_elsewhere = self.elsewhere.as_ref().is_some_and(|(it, _)| *it == point);
         Ok(WritePlace {
-            device: DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
+            device: device(is_elsewhere),
             identity: DeviceIdentity::Bacnet(1001),
             address: PointAddress::present_value(2, number.into()),
         })
@@ -99,6 +102,13 @@ impl WriteHalf for Slots {
         let mut places = (1..=COUNT + 1).map(|number| self.place_of(id(number)).unwrap());
         let place = places.find(|place| place.to_string() == name);
         place.ok_or(NotSent::OtherDevice)
+    }
+
+    fn address_of(&self, of: DeviceId) -> Option<StationAddress> {
+        if of == device(true) {
+            return self.elsewhere.as_ref()?.1.clone();
+        }
+        Some(StationAddress::Ip("127.0.0.2:47808".parse().unwrap()))
     }
 
     fn as_sent(&self, _: PointId, value: &Value) -> Result<Value, NotSent> {
@@ -122,6 +132,10 @@ impl WriteHalf for Slots {
         let levels = self.levels(&place);
         Box::pin(async move { Ok(levels) })
     }
+}
+
+fn device(is_elsewhere: bool) -> DeviceId {
+    DeviceId::mint(UNIX_EPOCH, [1 + u8::from(is_elsewhere); 10]).unwrap()
 }
 
 /// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end at the instant that this

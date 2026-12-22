@@ -14,10 +14,11 @@ use crate::problem::Code;
 
 /// The status of each rule, and which key to use after it. The rule that is not met here cannot be: JSON has no
 /// number that is none.
-const ANSWERS: [(Refusal, u16, &str); 26] = [
+const ANSWERS: [(Refusal, u16, &str); 27] = [
     (Refusal::KeyOfAnotherRequest, 422, "new_key"),
     (Refusal::LevelTableNotConfirmed, 409, "new_key"),
     (Refusal::PointNotAllowed, 403, "new_key"),
+    (Refusal::NotOnLoopback, 403, "new_key"),
     (Refusal::LevelNotOffered, 403, "new_key"),
     (Refusal::WrongKind, 422, "new_key"),
     (Refusal::NotFinite, 422, "new_key"),
@@ -202,6 +203,33 @@ async fn nothing_is_written_before_a_person_has_confirmed_the_level_table() {
     let answer = node.command(SETPOINT, "a", &to(21.0)).await;
     check(&answer, Refusal::LevelTableNotConfirmed);
     assert_eq!(building.sent(), (0, 0));
+}
+
+/// The address is one that no machine has (RFC 5737), and the link is in memory.
+#[tokio::test(start_paused = true)]
+async fn a_device_off_loopback_gets_no_write_and_no_release() {
+    let (building, mut node) = Building::with_node().await;
+    let held = node.set("a", 21.0).await;
+    node.crash().await;
+    building
+        .link
+        .move_device("192.0.2.2:47808".parse().unwrap());
+    let mut node = building.start(settings()).await;
+    let answer = node.command(SETPOINT, "b", &to(22.0)).await;
+    check(&answer, Refusal::NotOnLoopback);
+    // A release is taken, and its claim says that it is not over.
+    sleep(60 * SECOND).await;
+    assert_eq!(node.look_up(&held).await["state"]["is"], "unconfirmed");
+    let answer = node.release(&held).await;
+    assert_eq!(answer.status, 200);
+    sleep(300 * SECOND).await;
+    let ending = json!({"is": "ending", "is_abandoned": false});
+    for claim in [answer.json(), node.look_up(&held).await] {
+        assert_eq!(claim["state"], ending);
+        assert_eq!(claim["ending"]["cause"], "released");
+    }
+    assert_eq!(building.sent(), (1, 0));
+    assert_eq!(building.degrees().await, Some(21.0));
 }
 
 #[tokio::test(start_paused = true)]

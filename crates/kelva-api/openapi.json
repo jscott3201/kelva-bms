@@ -585,6 +585,7 @@
           "key_of_another_request",
           "level_table_not_confirmed",
           "point_not_allowed",
+          "not_on_loopback",
           "level_not_offered",
           "wrong_kind",
           "not_finite",
@@ -2021,6 +2022,7 @@
           "key_of_another_request",
           "level_table_not_confirmed",
           "point_not_allowed",
+          "not_on_loopback",
           "level_not_offered",
           "wrong_kind",
           "not_finite",
@@ -3879,7 +3881,7 @@
                 }
               }
             },
-            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign_origin`: The request comes from a foreign web page."
+            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `not_on_loopback`: This version writes to devices on the loopback interface only.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign_origin`: The request comes from a foreign web page."
           },
           "408": {
             "content": {

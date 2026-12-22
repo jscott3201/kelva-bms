@@ -22,7 +22,7 @@ use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
-use tracing::info;
+use tracing::{info, warn};
 
 use super::health::Sources;
 use super::lock::StoreLock;
@@ -115,6 +115,12 @@ where
     let (path, commands) = path.map_err(StartFailed::Commands)?;
     let by = claims::writer().map_err(|error| ended(Part::Commands, error.to_string()))?;
     tell_of_the_ledger(&commands);
+    for (claim, point) in path.claims_off_loopback() {
+        warn!(
+            %claim, %point,
+            "a claim cannot end, because its device is not on the loopback interface; look at the point"
+        );
+    }
     let authority = parts.authority.insert(Authority {
         commands: commands.clone(),
         by,

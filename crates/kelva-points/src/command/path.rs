@@ -10,7 +10,7 @@ use std::fmt;
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
-use kelva_base::id::PointId;
+use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
 use kelva_drivers::contract::{Levels, NotSent, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace};
 use tokio::sync::mpsc;
@@ -22,6 +22,7 @@ use super::handle::{Commands, Order, Release};
 use super::held::{Held, Step};
 use super::ledger::{Ledger, to_the_microsecond};
 use super::level::LevelTable;
+use super::loopback::is_on_loopback;
 use super::settings::{Boot, CommandSettings, StartRefused};
 use super::verdict::held_by;
 use crate::point::{Accepts, Point};
@@ -137,7 +138,8 @@ struct Spot {
 /// Whether the device of a point can be asked for what its slots hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reach {
-    /// No: the driver does not run, or another device is in the place of the configured one.
+    /// No: the driver does not run, or another device is in the place of the configured one. Or the point has a
+    /// claim, and its device is not on loopback.
     Nothing,
     /// The driver counts it as lost. It may be there all the same, if it does not answer for the points that
     /// are collected. So a release is tried, now and then, and whoever only wants to look waits.
@@ -368,11 +370,41 @@ impl CommandPath {
         if self.device.may_release(&place).is_err() {
             return Reach::Nothing;
         }
+        // The node writes to devices on loopback alone, so the slots of one at another address say nothing of the
+        // claim. A point without a claim is only read, wherever its device is.
+        if self.has_claim(point) && !self.is_on_loopback(&place) {
+            return Reach::Nothing;
+        }
         match self.device.may_write(place.device) {
             Err(WriteBlocked::DeviceLost(_)) => Reach::Lost,
             // That nothing may be written for another reason does not matter here.
             _ => Reach::There,
         }
+    }
+
+    fn has_claim(&self, point: PointId) -> bool {
+        self.spots
+            .get(&point)
+            .is_some_and(|spot| spot.held.is_some())
+    }
+
+    fn is_on_loopback(&self, place: &WritePlace) -> bool {
+        is_on_loopback(self.device.address_of(place.device).as_ref())
+    }
+
+    /// The claims that this path can neither look at nor end, because their device is not on the loopback interface
+    /// now, each with its point. They stay open, and are to end when their time comes, until the node starts with
+    /// the device on loopback again.
+    ///
+    /// Read it before [`run`](Self::run). The driver never changes where a device is.
+    #[must_use]
+    pub fn claims_off_loopback(&self) -> Vec<(ClaimId, PointId)> {
+        let claims = self.spots.iter().filter_map(|(point, spot)| {
+            let place = self.place(*point).ok()?;
+            let claim = spot.held.as_ref()?.claim.id;
+            (!self.is_on_loopback(&place)).then_some((claim, *point))
+        });
+        claims.collect()
     }
 
     /// Puts every claim in doubt when the driver has lost a device since the last time, or cannot ask it now.

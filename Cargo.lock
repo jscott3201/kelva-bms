@@ -868,6 +868,7 @@ dependencies = [
  "proptest",
  "rusqlite",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
