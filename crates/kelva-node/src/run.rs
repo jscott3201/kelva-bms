@@ -114,7 +114,12 @@ async fn run_to_the_end(
     let (ask, asked) = watch::channel(false);
     tokio::spawn(follow_signals(signals, ask, log.clone()));
 
-    let boot = match boot(Path::new(OF_LINUX)) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the node makes the production clock here, once, and hands it on"
+    )]
+    let clock = Clock::system();
+    let boot = match boot(Path::new(OF_LINUX), &clock) {
         Ok(boot) => boot,
         Err(error) => {
             refuse(&error.to_string());
@@ -134,7 +139,7 @@ async fn run_to_the_end(
     };
     let link = configuration.port();
     let outside = Outside {
-        clock: Clock::system(),
+        clock,
         boot: boot.id,
         port,
         connect: move |settings, clock| bacnet::start(link, settings, clock),
@@ -188,6 +193,10 @@ impl Signals {
 /// closes: nobody asks for an end without the releases by that.
 async fn follow_signals(mut signals: Signals, ask: watch::Sender<bool>, log: Log) {
     let signal = signals.next().await;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "how long a second signal counts as the first, on Tokio's clock"
+    )]
     let until = Instant::now() + ONE_SIGNAL;
     info!(signal, "told to stop");
     ask.send_replace(true);

@@ -234,6 +234,10 @@ impl<T: TransportPort + 'static> Reader<T> {
         if device != board.settings.device {
             return Err(CallError::UnknownDevice(device));
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the limit of the calls to a device, on Tokio's clock"
+        )]
         let deadline = Instant::now() + board.settings.limits.inventory_time;
         let facts = self.facts(deadline, cause).await?;
         let objects = self.objects(deadline, cause).await?;
@@ -327,6 +331,10 @@ impl<T: TransportPort + 'static> Reader<T> {
 
     /// When a call that begins now gives up its place in the line: not after `deadline`, and not after the
     /// [longest time](super::Limits::longest_call) for one call. An order may stand behind it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the limit of a call to a device, on Tokio's clock"
+    )]
     fn one_call(&self, deadline: Instant) -> Instant {
         let longest = self.0.board.settings.limits.longest_call;
         deadline.min(Instant::now() + longest)
