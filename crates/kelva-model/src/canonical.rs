@@ -57,8 +57,18 @@ pub const LARGEST_NUMBER: f64 = 9_007_199_254_740_991.0;
 ///
 /// [`Refused`] when the document has no canonical form. It says nothing of the place then.
 pub fn write(document: &Value) -> Result<String, Refused> {
-    let mut writer = Writer::default();
+    let mut writer = Writer::up_to(MAX_BYTES);
     match writer.value(document, 0) {
+        Ok(()) => Ok(writer.text),
+        Err(reason) => Err(Refused { reason, at: None }),
+    }
+}
+
+/// The canonical text of one row, as it stands in that of its section: in the rows of its record, which stand in the
+/// document. One that has more than `most` bytes is [`Reason::TooLong`], and is not written to its end.
+pub(crate) fn write_row(fields: &Map<String, Value>, most: usize) -> Result<String, Refused> {
+    let mut writer = Writer::up_to(most);
+    match writer.object(fields, 2) {
         Ok(()) => Ok(writer.text),
         Err(reason) => Err(Refused { reason, at: None }),
     }
@@ -92,13 +102,30 @@ pub fn read(text: &str) -> Result<Value, Refused> {
     })
 }
 
-#[derive(Default)]
 struct Writer {
     text: String,
     values: usize,
+    /// The most bytes that the text may have.
+    most: usize,
 }
 
 impl Writer {
+    const fn up_to(most: usize) -> Self {
+        Self {
+            text: String::new(),
+            values: 0,
+            most,
+        }
+    }
+
+    /// Whether there is room for so many more bytes.
+    fn has_room(&self, bytes: usize) -> Result<(), Reason> {
+        if self.text.len() + bytes > self.most {
+            return Err(Reason::TooLong);
+        }
+        Ok(())
+    }
+
     /// Writes `value`, which stands in `depth` lists and objects.
     fn value(&mut self, value: &Value, depth: usize) -> Result<(), Reason> {
         self.values = one_more(self.values)?;
@@ -106,7 +133,7 @@ impl Writer {
             Value::Null => return Err(Reason::Null),
             Value::Bool(yes) => self.text.push_str(if *yes { "true" } else { "false" }),
             Value::Number(number) => self.number(number)?,
-            Value::String(text) => self.string(text),
+            Value::String(text) => self.string(text)?,
             Value::Array(items) => {
                 let depth = deeper(depth)?;
                 self.text.push('[');
@@ -116,27 +143,27 @@ impl Writer {
                 }
                 self.text.push(']');
             }
-            Value::Object(members) => {
-                let depth = deeper(depth)?;
-                // The map has them in this order only while no crate of the build turns on a feature of
-                // serde_json that keeps the order of insertion.
-                let mut members: Vec<_> = members.iter().collect();
-                members
-                    .sort_by(|(one, _), (other, _)| one.encode_utf16().cmp(other.encode_utf16()));
-                self.text.push('{');
-                for (at, (key, value)) in members.into_iter().enumerate() {
-                    self.comma(at);
-                    self.string(key);
-                    self.text.push(':');
-                    self.value(value, depth)?;
-                }
-                self.text.push('}');
-            }
+            Value::Object(members) => self.object(members, depth)?,
         }
-        if self.text.len() > MAX_BYTES {
-            return Err(Reason::TooLong);
+        self.has_room(0)
+    }
+
+    /// Writes an object with these members, which stands in `depth` lists and objects.
+    fn object(&mut self, members: &Map<String, Value>, depth: usize) -> Result<(), Reason> {
+        let depth = deeper(depth)?;
+        // The map has them in this order only while no crate of the build turns on a feature of
+        // serde_json that keeps the order of insertion.
+        let mut members: Vec<_> = members.iter().collect();
+        members.sort_by(|(one, _), (other, _)| one.encode_utf16().cmp(other.encode_utf16()));
+        self.text.push('{');
+        for (at, (key, value)) in members.into_iter().enumerate() {
+            self.comma(at);
+            self.string(key)?;
+            self.text.push(':');
+            self.value(value, depth)?;
         }
-        Ok(())
+        self.text.push('}');
+        self.has_room(0)
     }
 
     fn comma(&mut self, at: usize) {
@@ -172,7 +199,9 @@ impl Writer {
         Ok(())
     }
 
-    fn string(&mut self, text: &str) {
+    fn string(&mut self, text: &str) -> Result<(), Reason> {
+        // Each character takes at least the bytes that it has.
+        self.has_room(text.len())?;
         self.text.push('"');
         for ch in text.chars() {
             match ch {
@@ -194,6 +223,7 @@ impl Writer {
             }
         }
         self.text.push('"');
+        Ok(())
     }
 }
 
