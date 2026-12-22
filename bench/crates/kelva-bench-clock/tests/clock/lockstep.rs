@@ -1,11 +1,11 @@
 //! The node's clock and Tokio's move together, and only by a step.
 
-use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_bench_clock::LockstepClock;
-use tokio::sync::mpsc::unbounded_channel;
+use tokio::sync::oneshot::channel;
+use tokio::task::yield_now;
 use tokio::time::{Instant, advance, sleep};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -24,7 +24,7 @@ async fn a_step_moves_what_the_node_reads_and_what_it_waits_by_together() {
         (began.elapsed(), read.now())
     });
     // It begins to wait before the first step.
-    tokio::task::yield_now().await;
+    yield_now().await;
 
     lockstep.step(5 * SECOND - Duration::from_millis(1)).await;
     assert!(!part.is_finished());
@@ -36,23 +36,38 @@ async fn a_step_moves_what_the_node_reads_and_what_it_waits_by_together() {
     assert_eq!(woke.civil(), UNIX_EPOCH + HOUR + 5 * SECOND);
 }
 
+#[tokio::test(start_paused = true)]
+async fn no_task_finds_one_clock_moved_and_not_the_other() {
+    let lockstep = LockstepClock::starting_at(UNIX_EPOCH);
+    let clock = lockstep.clock();
+    let (began, start) = (Instant::now(), clock.now().monotonic());
+    // It runs whenever the step gives way, and ends when the two have parted.
+    let watcher = tokio::spawn(async move {
+        while clock.now().monotonic().checked_duration_since(start) == Some(began.elapsed()) {
+            yield_now().await;
+        }
+    });
+    for _ in 0..10 {
+        lockstep.step(SECOND).await;
+        yield_now().await;
+    }
+    assert!(!watcher.is_finished());
+}
+
 /// Without the hold, Tokio would go to the end of the sleep as soon as every task waits, and the node's clock would
-/// stay where it is.
+/// stay where it is. A moment of real time shows that it does not, and a slow machine makes it only longer.
 #[tokio::test(start_paused = true)]
 async fn no_clock_moves_while_every_task_waits_and_nobody_steps() {
     let lockstep = LockstepClock::starting_at(UNIX_EPOCH);
     let (began, clock) = (Instant::now(), lockstep.clock());
     let sleeper = tokio::spawn(sleep(HOUR));
 
-    // Another thread answers, so every task here waits each time.
-    let (ask, asked) = mpsc::channel();
-    let (answer, mut answers) = unbounded_channel();
-    let other = thread::spawn(move || asked.iter().try_for_each(|()| answer.send(())));
-    for _ in 0..1000 {
-        ask.send(()).unwrap();
-        answers.recv().await.unwrap();
-    }
-    drop(ask);
+    let (wake, woken) = channel();
+    let other = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(20));
+        wake.send(())
+    });
+    woken.await.unwrap();
     other.join().unwrap().unwrap();
 
     assert_eq!(began.elapsed(), Duration::ZERO);

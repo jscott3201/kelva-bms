@@ -78,7 +78,7 @@ A node that a site runs reads time through the clock port (`kelva_base::clock`) 
 The gate checks that in four places:
 
 - **No read around the port.** Clippy's `disallowed_methods` finds a call by what it calls, so a read
-  under another name, in a closure or handed on as a function is found too. The list is in
+  under another name, in a closure, in a macro or handed on as a function is found too. The list is in
   [`clippy.toml`](../clippy.toml). The lint is off in the workspace, because a test may read any clock.
   The gate's lint part runs Clippy once more with it on, over the libraries and binaries in `crates/`
   without their tests.
@@ -91,8 +91,8 @@ The gate checks that in four places:
     read for each path and for each shape, each with an `#[expect]`, so one that the lint does not see
     fails. Add one there with every new path. A path that is gone from its crate does not compile there.
   - *The lint does not see* what a dependency reads for itself, such as the time in a line of the log or
-    the `Date` header of an answer, a read inside a macro of another crate, a time that a file or a
-    database gives, or an instant that a timer hands back (`Interval::tick`, `Sleep::deadline`).
+    the `Date` header of an answer, a time that a file or a database gives, or an instant that a timer
+    hands back (`Interval::tick`, `Sleep::deadline`).
 - **No steppable clock in the manifests.**
   [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses `kelva-base`'s
   `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's.

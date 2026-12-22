@@ -4,7 +4,7 @@
 //! [`SimulatedClock`] and the second is Tokio's paused clock, and neither follows the other. [`LockstepClock`] moves
 //! both by the same step, so what the node reads and what wakes it agree.
 //!
-//! The scenario runner of the bench drives it (`docs/design/simulation-bench.md`, "Time"). Nothing in `crates/` may
+//! It is for the scenario runner of the bench (`docs/design/simulation-bench.md`, "Time"). Nothing in `crates/` may
 //! build with this crate: `scripts/check-bench-containment.py` checks that, and the gate looks once more at the build
 //! that is shipped.
 
