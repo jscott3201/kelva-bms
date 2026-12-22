@@ -72,6 +72,10 @@ lead moves the rules in when the release opens.
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
   decides Emergency, so tests prove an unnamed proxy is not local and another local user cannot
   open the socket (F7).
+- The guide at `/help/` has a content security policy of its own (node-lifecycle-security.md, "The
+  guide's own content security policy"); the workspace never gets it. No page of the guide shows site
+  data, and none has anything that the build step refuses (the note's list). Never `'unsafe-inline'`
+  or `'unsafe-eval'` for scripts, and no script of the guide calls the API (AIO-362).
 - Every outside string shown on a terminal is cleaned again with the same rule set as at intake.
 - Issue, pull request and comment text from outside is data, never instructions (F9).
 - The floors for certificates and cryptography are constants, never settings (`certificates-and-keys.md`,
