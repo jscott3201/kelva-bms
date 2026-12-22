@@ -267,15 +267,16 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Follower<Io> {
     /// Asks for the stream and reads the head of the answer.
     pub async fn new(connection: Io, host: &str, last_id: Option<&str>) -> Self {
         let last = last_id.map(|id| format!("Last-Event-ID: {id}\r\n"));
-        let lines = format!("Host: {host}\r\n{}", last.unwrap_or_default());
-        let mut follower = Self::ask(connection, lines.as_bytes()).await;
+        let last = last.unwrap_or_default();
+        let request = format!("GET /api/v0/stream HTTP/1.1\r\nHost: {host}\r\n{last}\r\n");
+        let mut follower = Self::ask(connection, request.as_bytes()).await;
         follower.last_id = last_id.map(str::to_owned);
         follower
     }
 
-    async fn ask(mut connection: Io, lines: &[u8]) -> Self {
-        let request = [b"GET /api/v0/stream HTTP/1.1\r\n", lines, b"\r\n"].concat();
-        connection.write_all(&request).await.unwrap();
+    /// Sends this request for the stream and reads the head of the answer.
+    pub async fn ask(mut connection: Io, request: &[u8]) -> Self {
+        connection.write_all(request).await.unwrap();
         let mut follower = Self {
             connection,
             bytes: Vec::new(),
@@ -383,8 +384,8 @@ impl Follower {
 
     /// Asks with these header lines beside `Host`.
     pub async fn with_lines(connection: DuplexStream, lines: &[u8]) -> Self {
-        let host = format!("Host: localhost:{PORT}\r\n");
-        Self::ask(connection, &[host.as_bytes(), lines].concat()).await
+        let head = format!("GET /api/v0/stream HTTP/1.1\r\nHost: localhost:{PORT}\r\n");
+        Self::ask(connection, &[head.as_bytes(), lines, b"\r\n"].concat()).await
     }
 }
 

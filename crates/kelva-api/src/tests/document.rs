@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 
 use super::schema::wrong;
 use super::support::*;
-use crate::COMMANDS_PER_MINUTE;
 use crate::catalog::{Effect, FOR_ANY_REQUEST, Method, OPERATIONS, Operation};
-use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS, PAGE};
+use crate::limits::{Limits, PAGE};
 use crate::openapi::{Examples, document};
 use crate::problem::{Code, Problem};
 use crate::stream::message::KINDS;
@@ -22,13 +21,14 @@ use crate::stream::message::KINDS;
 /// Set this to write the document anew instead of comparing it.
 const WRITE: &str = "KELVA_WRITE_OPENAPI";
 
-fn plain() -> &'static Value {
+/// The document without examples.
+pub fn plain() -> &'static Value {
     static DOCUMENT: OnceLock<Value> = OnceLock::new();
     DOCUMENT.get_or_init(|| document(&Examples::default()))
 }
 
-/// The operation with this method at a path with its parts filled in.
-fn operation_at(method: &str, path: &str) -> &'static Operation {
+/// The operation with this method at a path with its parts filled in, if there is one.
+pub fn find_operation(method: &str, path: &str) -> Option<&'static Operation> {
     let path = path.split('?').next().unwrap();
     let fits = |operation: &&Operation| {
         let (asked, declared) = (path.split('/'), operation.path.split('/'));
@@ -38,8 +38,17 @@ fn operation_at(method: &str, path: &str) -> &'static Operation {
                 .zip(declared)
                 .all(|(asked, declared)| declared.starts_with('{') || asked == declared)
     };
-    let found = OPERATIONS.iter().find(fits);
+    OPERATIONS.iter().find(fits)
+}
+
+fn operation_at(method: &str, path: &str) -> &'static Operation {
+    let found = find_operation(method, path);
     found.unwrap_or_else(|| panic!("no operation to {method} at {path}"))
+}
+
+/// What the document says of an operation.
+pub fn described(operation: &Operation) -> &'static Value {
+    &plain()["paths"][operation.path][name_of(operation.method)]
 }
 
 const fn name_of(method: Method) -> &'static str {
@@ -423,21 +432,48 @@ async fn the_document_that_is_checked_in_is_current() {
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_bounds_that_the_texts_and_the_guide_name_are_the_real_ones() {
+/// `tests::guide` holds the figures on the pages of the guide.
+#[test]
+fn the_bounds_that_the_texts_name_are_the_real_ones() {
     let limits = Limits::default();
-    assert_eq!(limits.heartbeat, Duration::from_secs(15));
-    assert_eq!(limits.slow_reader, Duration::from_secs(10));
+    let text = plain().to_string().replace("\\n", " ");
+    let hangs = (limits.store_time + limits.tick).as_secs_f64();
+    let heartbeat = limits.heartbeat.as_secs_f64();
+    for (words, times) in [
+        (format!("A `heartbeat` comes every {heartbeat} seconds."), 1),
+        (
+            format!("When no message comes for twice {heartbeat} seconds"),
+            1,
+        ),
+        (
+            format!("that hangs is noticed after up to {hangs} seconds."),
+            2,
+        ),
+        (
+            format!("when more than {PAGE} events at the end cannot be read"),
+            1,
+        ),
+        (
+            format!(
+                "did not take a message for {} seconds.",
+                limits.slow_reader.as_secs_f64()
+            ),
+            1,
+        ),
+        (
+            format!(
+                "has not read the points for {} seconds,",
+                limits.silent_after.as_secs_f64()
+            ),
+            1,
+        ),
+    ] {
+        assert_eq!(text.matches(&words).count(), times, "{words}");
+    }
+    // These stand there as "once a second" and "half a minute".
     assert_eq!(limits.tick, Duration::from_secs(1));
+    assert_eq!(limits.change_time, Duration::from_secs(30));
+    // And these in the documentation of `serve`.
     assert_eq!(limits.accept_time, Duration::from_secs(30));
     assert_eq!(limits.stop_time, Duration::from_secs(5));
-    assert_eq!(limits.silent_after, Duration::from_secs(5));
-    assert_eq!(limits.store_time, Duration::from_secs(8));
-    assert_eq!(limits.head_time, Duration::from_secs(10));
-    assert_eq!(limits.request_time, Duration::from_secs(60));
-    assert_eq!((limits.streams, limits.connections), (8, 128));
-    assert_eq!(limits.change_time, Duration::from_secs(30));
-    assert_eq!(COMMANDS_PER_MINUTE.get(), 30);
-    assert_eq!((MOST_HEAD_BYTES, MOST_HEAD_FIELDS), (64 * 1024, 256));
-    assert_eq!(PAGE.get(), 100);
 }
