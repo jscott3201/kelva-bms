@@ -758,6 +758,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kelva-bench-clock"
+version = "0.1.0"
+dependencies = [
+ "bacnet-transport",
+ "jiff",
+ "kelva-base",
+ "rustix",
+ "tokio",
+]
+
+[[package]]
 name = "kelva-bench-device"
 version = "0.1.0"
 dependencies = [

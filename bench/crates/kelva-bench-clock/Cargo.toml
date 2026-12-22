@@ -1,0 +1,24 @@
+[package]
+name = "kelva-bench-clock"
+description = "The one clock that the bench steps: the node's simulated clock and Tokio's paused clock together."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kelva-base = { path = "../../../crates/kelva-base", features = ["simulated-clock"] }
+tokio = { version = "1.54.2", features = ["rt", "test-util", "time"] }
+
+[dev-dependencies]
+# The crates of the node that can read a clock, for `tests/clock/direct_reads.rs`.
+bacnet-transport.workspace = true
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+rustix = { version = "1.1.6", features = ["time"] }
+tokio = { version = "1.54.2", features = ["macros", "sync"] }
+
+[lints]
+workspace = true
