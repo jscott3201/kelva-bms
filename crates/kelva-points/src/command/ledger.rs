@@ -30,8 +30,12 @@
 //!
 //! The changes here go ahead of those of every other crate, and wait for their turn for less than anybody waits for a
 //! call. So a claim that finds the store busy for too long is [known](ChangeError::NotStored) not to be stored. The disk
-//! did not fail, so there is no pause and the next claim is tried at once. What only has to be recorded waits a second:
-//! else each end would wait for its turn in vain once more.
+//! did not fail, so there is no pause and the next claim is tried at once. What only has to be recorded rests for a
+//! second: else each end would wait for its turn in vain once more.
+//!
+//! A store that takes each change, but late, would delay every end by its own changes. So the ends that are due wait for
+//! it for [a second together](Ledger::ends_wait), and it rests after that as well. An end is not stored before its
+//! release is sent then, as with a disk that fails.
 //!
 //! # What the log says
 //!
@@ -61,7 +65,8 @@ const FIRST_PAUSE: Duration = Duration::from_secs(1);
 
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 
-/// How long nothing is stored but a new claim after the store was busy.
+/// How long nothing is stored but a new claim after the store was busy, or after the ends that are due have waited for it
+/// for as long.
 const REST: Duration = Duration::from_secs(1);
 
 /// How long nothing is asked of the disk when nothing is to be stored. Then the ledger looks whether its files
@@ -92,8 +97,10 @@ pub(super) struct Ledger {
     paused_until: Option<MonotonicTime>,
     /// How long the pause after the next failure is.
     pause: Duration,
-    /// When what is kept is stored after the store was busy, if no claim is made before.
+    /// When what is kept is stored after the store was busy or slow, if no claim is made before.
     rests_until: Option<MonotonicTime>,
+    /// How long the store has taken for all that was asked of it since no end was due, or since the last rest.
+    waited: Duration,
     /// When the disk is looked at again, if nothing is stored before.
     look_at: MonotonicTime,
     view: Arc<View>,
@@ -132,6 +139,7 @@ impl Ledger {
             paused_until: None,
             pause: FIRST_PAUSE,
             rests_until: None,
+            waited: Duration::ZERO,
             look_at: clock.now().monotonic().saturating_add(LOOK_AGAIN),
             clock,
             view: Arc::new(view),
@@ -180,12 +188,31 @@ impl Ledger {
         self.unsaved.extend(claims);
     }
 
-    /// Stores what waits for the disk, unless the disk has just failed or the store was just busy. If nothing waits, it
-    /// looks now and then whether the disk still works.
+    /// Whether only a new claim is stored now, because the store was just busy or slow.
+    pub(super) fn rests(&self) -> bool {
+        let now = self.clock.now().monotonic();
+        self.rests_until.is_some_and(|until| now < until)
+    }
+
+    /// Takes that an end is due, before something is recorded. All of them wait for the store for a second together,
+    /// however many there are and whatever else is stored between them. Then it rests.
+    pub(super) fn ends_wait(&mut self) {
+        if self.waited >= REST {
+            self.waited = Duration::ZERO;
+            self.rest();
+        }
+    }
+
+    /// Takes that no end is due. The next ones have a second of their own.
+    pub(super) fn no_end_waits(&mut self) {
+        self.waited = Duration::ZERO;
+    }
+
+    /// Stores what waits for the disk, unless the disk has just failed or the store [rests](Self::rests). If nothing
+    /// waits, it looks now and then whether the disk still works.
     pub(super) async fn retry(&mut self) {
         self.take_up().await;
-        let now = self.clock.now().monotonic();
-        if !self.may_ask() || self.rests_until.is_some_and(|until| now < until) {
+        if !self.may_ask() || self.rests() {
             return;
         }
         if !self.unsaved.is_empty() {
@@ -195,7 +222,7 @@ impl Ledger {
             || self.look_at <= self.clock.now().monotonic()
         {
             let look = |writer: &mut Writer| Done::Looked(writer.has_its_files());
-            match self.disk.call(look).await {
+            match self.call(look).await {
                 Some(done) => self.take(done),
                 None => self.is_late(),
             }
@@ -231,7 +258,7 @@ impl Ledger {
             let found = writer.read(|moment| find(moment, row::SELECT_BY_KEY, &key));
             Done::Found(Box::new(found))
         };
-        match self.disk.call(find).await {
+        match self.call(find).await {
             Some(Done::Found(found)) => *found,
             Some(done) => {
                 self.take(done);
@@ -253,7 +280,7 @@ impl Ledger {
             let stored = writer.change(|change| put(change, &claims));
             Done::Stored(stored.map(|()| claims))
         };
-        match self.disk.call(store).await {
+        match self.call(store).await {
             Some(Done::Stored(stored)) => self.stored(stored),
             // Nobody knows how far it came.
             Some(done) => {
@@ -265,6 +292,18 @@ impl Ledger {
                 Err(ChangeError::NotKnown(disk::no_answer()))
             }
         }
+    }
+
+    /// Asks the disk for something, and counts how long that takes.
+    async fn call(
+        &mut self,
+        work: impl FnOnce(&mut Writer) -> Done + Send + 'static,
+    ) -> Option<Done> {
+        let asked = self.clock.now().monotonic();
+        let done = self.disk.call(work).await;
+        let took = self.clock.now().monotonic().checked_duration_since(asked);
+        self.waited = self.waited.saturating_add(took.unwrap_or_default());
+        done
     }
 
     /// Whether the disk can be asked to store something now.
@@ -336,9 +375,13 @@ impl Ledger {
     /// The change did not get its turn or the lock. Nothing is known of the disk, so a pause that has grown stays as long
     /// as it is.
     fn is_busy(&mut self) {
+        self.rest();
+        self.view.lock().storage = Some(StoreError::Busy);
+    }
+
+    fn rest(&mut self) {
         let now = self.clock.now().monotonic();
         self.rests_until = Some(now.saturating_add(REST));
-        self.view.lock().storage = Some(StoreError::Busy);
     }
 
     /// The call that is out keeps everything else from the disk.

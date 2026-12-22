@@ -253,6 +253,56 @@ fn a_checkpoint_that_fails_without_an_error_of_the_disk_keeps_its_connection() {
     assert_eq!(*marks.lock().unwrap(), [false, true]);
 }
 
+/// Another process moves the log and waits for a reader, so SQLite is busy for the store. That is over before anybody
+/// is to hear of it.
+#[test]
+fn a_checkpoint_that_another_process_keeps_out_is_tried_again_and_told_as_well() {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    let (has_come, goes) = hold(&store);
+    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let moment = reader.unchecked_transaction().unwrap();
+    assert_eq!(notes_of(&moment).unwrap().len(), 0);
+    fill_the_log(&mut writer);
+    has_come.recv_timeout(PATIENCE).unwrap();
+    // True when SQLite is busy.
+    let moves = |by: &Connection, how: &str| -> bool {
+        let moves = format!("PRAGMA wal_checkpoint({how})");
+        by.query_row(&moves, [], |row| row.get(0)).unwrap()
+    };
+    let (process, looks) = (other(&folder, ""), other(&folder, ""));
+    process.busy_timeout(Duration::from_millis(700)).unwrap();
+    thread::scope(|scope| {
+        let process = scope.spawn(move || moves(&process, "FULL"));
+        wait_until("it is busy", || moves(&looks, "PASSIVE"));
+        drop(goes);
+        assert!(process.join().unwrap(), "the reader is still there");
+    });
+    let told = ended(&store);
+    assert_eq!(told.failed, None);
+}
+
+#[test]
+fn the_longest_time_stays_when_the_next_checkpoint_is_shorter() {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    let long = Duration::from_millis(300);
+    let mut waits = Some(long);
+    before(&store, move |_| {
+        thread::sleep(waits.take().unwrap_or_default());
+        Ok(())
+    });
+    fill_the_log(&mut writer);
+    let first = ended(&store).last.unwrap();
+    assert!(first >= long);
+    fill_the_log(&mut writer);
+    let told = ended_after(&store, &mut |told| {
+        told.last != Some(first) && told.running.is_none()
+    });
+    // The machine may be slow, and the second one the longer.
+    assert_eq!(told.longest, first.max(told.last.unwrap()));
+}
+
 /// How long the log can grow before anybody looks is a matter of the distances, which are those of a writer.
 #[test]
 fn a_checkpoint_that_cannot_open_its_connection_again_says_so() {

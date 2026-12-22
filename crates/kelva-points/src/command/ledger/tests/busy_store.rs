@@ -127,3 +127,41 @@ async fn after_a_panic_in_a_call_the_next_claim_after_the_pause_is_stored() {
     let mut service = folder.store().writer(&[]).unwrap();
     assert_eq!(service.change(|_| Ok::<_, StoreError>(())), Ok(()));
 }
+
+/// Some seconds of waiting are left over from a time when no end was due.
+#[tokio::test]
+async fn an_end_is_stored_first_unless_the_ends_that_are_due_have_waited_for_a_second() {
+    let folder = Folder::new();
+    let (mut ledger, _) = open(&folder);
+    let claims: Vec<_> = (1..=3).map(|number| claim(number, number)).collect();
+    ledger.commit(claims.clone()).await.unwrap();
+    let unrecorded = |ledger: &Ledger| ledger.view().unrecorded_claims().len();
+    ledger.waited = 5 * REST;
+    ledger.no_end_waits();
+    for (number, waited, is_left) in [
+        (0, REST - Duration::from_nanos(1), false),
+        (1, Duration::from_nanos(1), true),
+    ] {
+        ledger.waited += waited;
+        ledger.ends_wait();
+        assert_eq!(ledger.rests(), is_left);
+        ledger.record(vec![over(claims[number].clone())]).await;
+        assert_eq!(unrecorded(&ledger), usize::from(is_left), "{number}");
+    }
+    // It is no error, and a new claim is stored all the same, with what is left.
+    assert_eq!(ledger.view().storage_error(), None);
+    ledger.commit(vec![claim(4, 4)]).await.unwrap();
+    assert_eq!((unrecorded(&ledger), ledger.rests()), (0, false));
+    // The next ends have a second of their own. Nobody has to ask for what is left after a rest.
+    ledger.ends_wait();
+    assert!(!ledger.rests());
+    ledger.waited = REST;
+    ledger.ends_wait();
+    ledger.record(vec![over(claims[2].clone())]).await;
+    folder.1.advance(REST - Duration::from_nanos(1));
+    ledger.retry().await;
+    assert_eq!(unrecorded(&ledger), 1);
+    folder.1.advance(Duration::from_nanos(1));
+    ledger.retry().await;
+    assert_eq!(unrecorded(&ledger), 0);
+}

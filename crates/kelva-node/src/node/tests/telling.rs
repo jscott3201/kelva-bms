@@ -16,12 +16,13 @@ use kelva_drivers::contract::{
     NetworkHealth, NetworkState, Pending, PointSource, ReadHalf, Sample, ScanScope, Updates,
     WatchRefused,
 };
+use kelva_points::command::Orphans;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
 use super::building::{Building, DEVICE, Log, Running, SECOND};
 use crate::node::Why;
-use crate::node::health::{Pace, held_back, tell_checkpoints, tell_device};
+use crate::node::health::{Ledger, Pace, held_back, tell_checkpoints, tell_device, tell_ledger};
 
 impl Running {
     /// Lets the node run for a while.
@@ -107,6 +108,43 @@ fn a_checkpoint_that_fails_or_takes_long_has_one_line_until_one_succeeds_again()
         tell_checkpoints(before, now);
         let line: Vec<_> = line.into_iter().map(str::to_owned).collect();
         assert_eq!(log.with(""), line, "look {number}");
+        before = Some(now);
+    }
+}
+
+/// The guide tells people to go by the error.
+#[test]
+fn a_ledger_that_cannot_store_has_a_line_for_each_reason_and_none_while_that_stays() {
+    let ledger = |storage_error| Ledger {
+        open: 1,
+        unrecorded: 1,
+        storage_error,
+        orphans: Orphans::default(),
+    };
+    let well = ledger(None);
+    let busy = ledger(Some(StoreError::Busy));
+    let full = ledger(Some(StoreError::Full));
+    let again = "INFO ledger open=1 orphans=0 not_read=0";
+    let cannot = |error: &StoreError| {
+        format!(
+            "ERROR the ledger cannot store open=1 unrecorded=1 orphans=0 not_read=0 error=\"{error}\""
+        )
+    };
+    let looks = [
+        (&well, Some(again.to_owned())),
+        (&well, None),
+        (&busy, Some(cannot(&StoreError::Busy))),
+        (&busy, None),
+        (&full, Some(cannot(&StoreError::Full))),
+        (&full, None),
+        (&busy, Some(cannot(&StoreError::Busy))),
+        (&well, Some(again.to_owned())),
+    ];
+    let mut before = None;
+    for (number, (now, line)) in looks.into_iter().enumerate() {
+        let log = Log::new();
+        tell_ledger(before, now);
+        assert_eq!(log.with(""), Vec::from_iter(line), "look {number}");
         before = Some(now);
     }
 }

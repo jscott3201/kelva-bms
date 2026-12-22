@@ -122,7 +122,7 @@ impl Drop for Open {
     /// Takes the hook of a rollback away before the connection closes.
     ///
     /// A connection that has ended can still have its transaction, which SQLite rolls back while it closes. `rusqlite`
-    /// 0.44 has freed the hook by then, and SQLite would call it all the same.
+    /// 0.44 has freed the hook by then, and SQLite would call it all the same (`rusqlite` issue 2043).
     fn drop(&mut self) {
         // It needs no memory, so it does not fail.
         let _ = self.connection.rollback_hook(None::<fn()>);

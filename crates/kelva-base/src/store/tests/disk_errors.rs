@@ -100,6 +100,30 @@ fn an_error_of_the_disk_in_a_statement_ends_the_connection_also_when_nobody_says
     }
 }
 
+/// It is put in here, because SQLite ends the transaction itself after most of the real ones.
+#[test]
+fn an_error_of_the_disk_that_leaves_the_transaction_open_ends_the_connection_as_well() {
+    let (folder, _store, _writer, mut second) = two_writers();
+    let changed = second.change(|transaction| {
+        insert(transaction, "beside an error of the disk")?;
+        let failed = ffi::Error::new(ffi::SQLITE_IOERR_READ);
+        // The closure passes over it.
+        drop(StoreError::from(rusqlite::Error::SqliteFailure(
+            failed, None,
+        )));
+        assert!(!transaction.is_autocommit());
+        Ok::<_, StoreError>(())
+    });
+    assert!(
+        matches!(changed, Err(ChangeError::NotStored(_))),
+        "{changed:?}"
+    );
+    assert_eq!(notes(&folder), ["one"]);
+    assert!(!is_marked(&mut second));
+    write(&mut second, "two").unwrap();
+    assert_eq!(notes(&folder), ["one", "two"]);
+}
+
 #[test]
 fn an_error_of_the_disk_in_a_reading_ends_the_connection_also_when_nobody_says_so() {
     for is_told in [true, false] {

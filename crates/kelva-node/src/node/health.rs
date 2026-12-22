@@ -49,7 +49,8 @@ pub struct Ledger {
     /// How many of them stand in the store as they did before. Nothing more can be stored while that is so for
     /// longer than a moment.
     pub unrecorded: usize,
-    /// Why nothing can be stored, until something can be again. The node writes nothing new meanwhile.
+    /// Why nothing can be stored, until something can be again. The node writes nothing new meanwhile. When the store
+    /// was only busy, each new write is still tried.
     pub storage_error: Option<StoreError>,
     /// The slots of the node's levels that hold a value which no claim stands for.
     pub orphans: Orphans,
@@ -170,9 +171,7 @@ impl Health {
         if before.map(|it| state_of_rule(&it.rule)) != Some(state_of_rule(&self.rule)) {
             tell_rule(&self.rule);
         }
-        if before.map(|it| it.ledger.state()) != Some(self.ledger.state()) {
-            self.ledger.tell();
-        }
+        tell_ledger(before.map(|it| &it.ledger), &self.ledger);
         tell_checkpoints(before.map(|it| &it.checkpoints), &self.checkpoints);
     }
 }
@@ -393,10 +392,18 @@ pub(super) fn tell_checkpoints(before: Option<&Checkpoints>, now: &Checkpoints) 
     }
 }
 
+/// Only a try to store something changes the error, so one with other words each time has a line for each try at most.
+/// After every failure the ledger waits for twice as long, up to a minute.
+pub(super) fn tell_ledger(before: Option<&Ledger>, now: &Ledger) {
+    if before.map(Ledger::state) != Some(now.state()) {
+        now.tell();
+    }
+}
+
 impl Ledger {
-    /// Whether it can store, and how many slots hold a value without a claim.
-    const fn state(&self) -> (bool, usize) {
-        (self.storage_error.is_some(), self.orphans.found.len())
+    /// Why it cannot store, and how many slots hold a value without a claim.
+    const fn state(&self) -> (Option<&StoreError>, usize) {
+        (self.storage_error.as_ref(), self.orphans.found.len())
     }
 
     fn tell(&self) {

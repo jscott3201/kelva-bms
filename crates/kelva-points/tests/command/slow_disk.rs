@@ -2,12 +2,14 @@
 //! does not care for a simulated clock.
 
 use std::collections::BTreeMap;
+use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::clock::Clock;
 use kelva_base::id::{DeviceId, PointId};
-use kelva_base::store::Store;
+use kelva_base::store::{Shape, Store, StoreError};
 use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{
     DeviceIdentity, Levels, NotSent, Pending, PointAddress, ReleaseOrder, Report, StationAddress,
@@ -38,6 +40,8 @@ pub struct Slots {
     pub has_moved_since: bool,
     /// How long it takes for each order, on Tokio's clock.
     takes: Duration,
+    /// How long it takes for a release beside that.
+    release_takes: Duration,
     /// How long the driver says that an order may take.
     at_most: Duration,
 }
@@ -65,12 +69,12 @@ impl Slots {
     fn report(
         &self,
         place: &WritePlace,
+        takes: Duration,
         change: impl FnOnce(&mut BTreeMap<String, Value>),
     ) -> Pending<'static, Result<Report, NotSent>> {
         let before = self.levels(place);
         change(&mut self.held.lock().unwrap());
         let after = Ok(self.levels(place));
-        let takes = self.takes;
         Box::pin(async move {
             pass(takes).await;
             Ok(Report {
@@ -151,14 +155,14 @@ impl WriteHalf for Slots {
     }
 
     fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>> {
-        self.report(&order.place, |held| {
+        self.report(&order.place, self.takes, |held| {
             held.insert(order.place.to_string(), order.value);
         })
     }
 
     fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>> {
         self.released.lock().unwrap().push(Instant::now());
-        self.report(&order.place, |held| {
+        self.report(&order.place, self.takes + self.release_takes, |held| {
             held.remove(&order.place.to_string());
         })
     }
@@ -211,15 +215,19 @@ fn request(number: u8, end: AskedEnd) -> WriteRequest {
     }
 }
 
-/// Waits until every claim is released, and looks how long each has waited for that.
+/// Waits until every claim is released, and looks how long each has waited for that. Nothing else is on the device.
 async fn all_are_released(slots: &Slots, end: Instant) {
+    all_go_out(slots, end).await;
+    assert!(slots.held.lock().unwrap().is_empty());
+}
+
+async fn all_go_out(slots: &Slots, end: Instant) {
     // One second for the disk, up to another until the worker looks, and what a busy machine needs.
     let longest = 4 * SECOND;
     while slots.released().len() < COUNT.into() {
         assert!(end.elapsed() < longest, "{:?}", slots.released());
         sleep(SECOND / 50).await;
     }
-    assert!(slots.held.lock().unwrap().is_empty());
 }
 
 fn refused_with(outcome: &Outcome) -> &'static str {
@@ -227,6 +235,137 @@ fn refused_with(outcome: &Outcome) -> &'static str {
         panic!("{outcome:?}");
     };
     why.rule.code()
+}
+
+/// Asks for one write after another, without a pause between two, and notes when each has its answer.
+fn asks_all_the_time(commands: &Commands) -> Arc<Mutex<Vec<Instant>>> {
+    let answers: Arc<Mutex<Vec<Instant>>> = Arc::default();
+    let (commands, notes) = (commands.clone(), Arc::clone(&answers));
+    tokio::spawn(async move {
+        for number in 0.. {
+            let request = WriteRequest {
+                point: id(COUNT + 1),
+                ..set(&format!("more-{number}"), 21.0)
+            };
+            commands.write(request).await;
+            notes.lock().unwrap().push(Instant::now());
+        }
+    });
+    answers
+}
+
+/// How many writes have an answer from the first release until the last one.
+fn answered_between(answers: &Mutex<Vec<Instant>>, slots: &Slots) -> usize {
+    let released = slots.released();
+    let (first, last) = (released[0], released[released.len() - 1]);
+    let answers = answers.lock().unwrap();
+    answers
+        .iter()
+        .filter(|at| (first..last).contains(at))
+        .count()
+}
+
+/// Each write waits 0.8 s for the store before it is refused. An end that had to wait for one of them each time would
+/// go out after 7 s.
+#[test]
+fn claims_that_end_together_do_not_wait_for_the_writes_that_find_the_store_busy() {
+    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    runtime.block_on(async {
+        let (folder, slots) = (Folder::new(), Slots::default());
+        let (commands, end) = claims_that_end_together(&folder, &slots).await;
+        let other = Connection::open(folder.file()).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let answers = asks_all_the_time(&commands);
+        all_are_released(&slots, end).await;
+        let between = answered_between(&answers, &slots);
+        assert!(between <= 2, "{between} writes: {:?}", slots.released());
+    });
+}
+
+/// The device takes 0.3 s for each release, so more ends are always due than there is time for.
+#[test]
+fn a_write_has_its_answer_between_the_ends_that_go_first_while_the_store_is_busy() {
+    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    runtime.block_on(async {
+        let folder = Folder::new();
+        let slots = Slots {
+            release_takes: 3 * SECOND / 10,
+            at_most: SECOND,
+            ..Slots::default()
+        };
+        let (commands, end) = claims_that_end_together(&folder, &slots).await;
+        let other = Connection::open(folder.file()).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let answers = asks_all_the_time(&commands);
+        while slots.released().len() < COUNT.into() {
+            assert!(end.elapsed() < 20 * SECOND, "{:?}", slots.released());
+            sleep(SECOND / 50).await;
+        }
+        let between = answered_between(&answers, &slots);
+        assert!((1..COUNT.into()).contains(&between), "{between} writes");
+    });
+}
+
+const OF_ANOTHER_CRATE: Shape = Shape {
+    name: "faults_bulk",
+    table: "CREATE TABLE faults_bulk (x INTEGER) STRICT",
+    indexes: &[],
+};
+
+/// Another crate of the node makes changes that take 0.6 s each, one after another, until this is dropped.
+struct LongTurns(Option<(Sender<()>, JoinHandle<()>)>);
+
+impl LongTurns {
+    fn of(folder: &Folder) -> Self {
+        let store = Store::open(&folder.file()).unwrap();
+        let mut writer = store.writer(&[OF_ANOTHER_CRATE]).unwrap();
+        let (ends, is_over) = mpsc::channel();
+        let turns = thread::spawn(move || {
+            while is_over.try_recv() == Err(TryRecvError::Empty) {
+                let changed = writer.change(|_| {
+                    thread::sleep(6 * SECOND / 10);
+                    Ok::<_, StoreError>(())
+                });
+                changed.unwrap();
+            }
+        });
+        Self(Some((ends, turns)))
+    }
+}
+
+impl Drop for LongTurns {
+    fn drop(&mut self) {
+        if let Some((ends, turns)) = self.0.take() {
+            drop(ends);
+            let _ = turns.join();
+        }
+    }
+}
+
+/// The store takes every change of the ledger, each after 0.6 s. An end needs two of them, and a write as many.
+#[test]
+fn claims_that_end_together_wait_for_a_slow_store_once_and_not_each_for_itself() {
+    for is_asked in [false, true] {
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+        runtime.block_on(async {
+            let (folder, slots) = (Folder::new(), Slots::default());
+            let (commands, end) = claims_that_end_together(&folder, &slots).await;
+            let _turns = LongTurns::of(&folder);
+            let answers = is_asked.then(|| asks_all_the_time(&commands));
+            all_go_out(&slots, end).await;
+            assert_eq!(commands.storage_error(), None);
+            if let Some(answers) = answers {
+                let between = answered_between(&answers, &slots);
+                assert!(between <= 2, "{between} writes: {:?}", slots.released());
+                return;
+            }
+            // Every end is stored, when the store has had its rest.
+            while !commands.unrecorded_claims().is_empty() {
+                assert!(end.elapsed() < 20 * SECOND);
+                sleep(SECOND / 50).await;
+            }
+        });
+    }
 }
 
 #[test]
