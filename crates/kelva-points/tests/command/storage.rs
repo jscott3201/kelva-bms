@@ -58,7 +58,15 @@ async fn a_ledger_that_is_altered_while_the_node_runs_is_named_and_takes_no_new_
         panic!("{answer:?}");
     };
     assert_eq!(why.rule.code(), "storage_failed");
+    assert_eq!(why.altered_table, Some("points_claim"));
     assert_eq!(answer.sent, Sent::No);
+    // The name is for that answer alone, also while the ledger does not have the claim.
+    let id = answer.claim.as_ref().unwrap().id;
+    let kept = node.commands.claim(id).await.unwrap().unwrap();
+    assert!(
+        matches!(&kept.outcome, Outcome::Refused(why) if why.altered_table.is_none()),
+        "{kept:?}"
+    );
     let altered = StoreError::OtherShape("points_claim");
     assert_eq!(node.commands.storage_error(), Some(altered));
     site.wire.storage_fails(true);

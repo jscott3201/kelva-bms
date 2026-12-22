@@ -433,6 +433,7 @@ fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {
             rule: coded(row, "outcome_code", Refusal::from_code)?,
             text: text()?,
             try_again_in: None,
+            altered_table: None,
         }),
         "failed" => Outcome::Failed(Failed {
             cause: coded(row, "outcome_code", EndCause::from_code)?,

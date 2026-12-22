@@ -496,11 +496,15 @@ const SAYS_NOTHING: &str =
     "An earlier request with the same key may have sent its value all the same.";
 
 /// The words of the ledger for why it refused a write. Those of the disk do not leave the node: they can hold a
-/// path or a statement.
+/// path or a statement. A table of another shape is named, because the name is the node's own.
 pub(crate) fn words(why: &Refused) -> Cow<'_, str> {
     match why.rule {
         Refusal::StorageFailed => {
-            "the ledger cannot store it or look for its key, so nothing was sent".into()
+            let words = "the ledger cannot store it or look for its key, so nothing was sent";
+            match why.altered_table {
+                Some(table) => format!("{words}: {}", altered(table)).into(),
+                None => words.into(),
+            }
         }
         Refusal::StorageNotKnown => {
             "nobody knows whether the claim is stored, so nothing was sent".into()
@@ -522,10 +526,15 @@ pub(crate) fn with_short_numbers(text: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
-/// Why the store cannot be read when this table of it was altered. The name is one of the node's own, and what the
+/// Why the store cannot be used when this table of it was altered. The name is one of the node's own, and what the
 /// file has in its place is not told.
+fn altered(table: &'static str) -> String {
+    format!("the table {table} of the node store is not as this version of the node makes it")
+}
+
+/// The same as a sentence.
 pub(crate) fn other_table(table: &'static str) -> String {
-    format!("The table {table} of the node store is not as this version of the node makes it.")
+    sentence(altered(table))
 }
 
 /// The words of an error of ours, as a sentence. None of them repeats the text that it is about.
