@@ -204,4 +204,36 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
     );
     let bad = |line: &&String| line.contains("WARN") || line.contains("ERROR");
     assert_eq!(node.log.iter().find(bad), None);
+
+    // Whoever has nothing but the log can follow what the node did to the fan, and what its rule said.
+    let of_the_write = node.lines_with(&claim).into_iter();
+    let told: Vec<&str> = of_the_write
+        .map(|line| line.split_once("  INFO ").unwrap().1)
+        .collect();
+    let ids = format!(
+        "claim={claim} point={} level=\"operator\"",
+        id::<kind::Point>(1)
+    );
+    let expected = [
+        format!("a write is accepted {ids} reason_length=13 reason=\"Filter change\""),
+        format!("a write is sent {ids} outcome=\"applied\""),
+        format!("a write is to end {ids} cause=\"released\""),
+        format!("a write has ended {ids} cause=\"released\" outcome=\"applied\""),
+    ];
+    assert_eq!(told, expected);
+    let answers: Vec<&str> = (node.lines_with("a fault event is stored").into_iter())
+        .map(|line| {
+            line.split_once(" answer=\"")
+                .unwrap()
+                .1
+                .trim_end_matches('"')
+        })
+        .collect();
+    // The log may have more of them, from before the stream was open.
+    assert!(
+        answers.windows(said.len()).any(|told| told == said),
+        "{answers:?} without {said:?}"
+    );
+    // The names of persons are in the store alone.
+    assert!(node.lines_with("Ada").is_empty(), "{:#?}", node.log);
 }
