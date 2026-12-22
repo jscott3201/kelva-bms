@@ -78,22 +78,23 @@ impl Log {
     }
 
     /// Waits until every line so far is written, for `limit` at most.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the limit of the last wait of the process, in a thread that blocks"
-    )]
     pub fn finish(&self, limit: Duration) {
-        let end = Instant::now() + limit;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the limit of the last wait of the process, in a thread that blocks"
+        )]
+        let now = Instant::now;
+        let end = now() + limit;
         let (tell, told) = channel();
         let mut entry = Entry::Written(tell);
         while let Err(TrySendError::Full(back)) = self.entries.try_send(entry) {
-            if Instant::now() >= end {
+            if now() >= end {
                 return;
             }
             entry = back;
             thread::sleep(Duration::from_millis(5));
         }
-        let _ = told.recv_timeout(end.saturating_duration_since(Instant::now()));
+        let _ = told.recv_timeout(end.saturating_duration_since(now()));
     }
 }
 

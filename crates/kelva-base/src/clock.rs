@@ -39,7 +39,9 @@
 //! makes the production clock; a test makes a `SimulatedClock` and steps it. `SystemTime::now`,
 //! `Instant::now` and the `elapsed` of either read the operating system's clock around this port,
 //! and break every run on simulated time. The gate refuses them in the crates of the node, and what
-//! else it knows to read a clock (`disallowed-methods` in `clippy.toml`).
+//! else it knows to read a clock (`disallowed-methods` in `clippy.toml`). It does not see what a
+//! dependency reads for itself, nor code for another target than the one it runs on, which in CI is
+//! x86-64 Linux. `docs/testing.md`, "Clock reads", has every limit.
 //!
 //! A place that has to stay says why, with `#[expect(clippy::disallowed_methods, reason = "...")]`
 //! at the function or the statement. It is one that measures a wait, a limit of I/O or an order
@@ -57,8 +59,7 @@
 //! `SimulatedClock` is behind the cargo feature `simulated-clock`, and a build without the feature
 //! does not contain it. A crate of the node enables the feature in its `[dev-dependencies]` only, and
 //! the gate refuses it anywhere else, and once more in the build of each binary that a site runs. So
-//! nothing is ever packaged from a build of the tests, which has it. `docs/testing.md`, "Clock
-//! reads", says how each of these is checked.
+//! nothing is ever packaged from a build of the tests, which has it.
 //!
 //! The design is the simulation bench note, `docs/design/simulation-bench.md` (AIO-212).
 

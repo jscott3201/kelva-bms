@@ -305,11 +305,6 @@ impl Plan {
 /// not wait for that, because a call may take long: they go on over the old link, and when the device
 /// answers there, the link stays. Otherwise this ends between two reads, with every turn. It then also
 /// waits for the writes that stand in the line. They are few, and end soon at a device that is lost.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "when the next round of reads is due and how long the link has been open, on Tokio's \
-              clock"
-)]
 async fn collect<'a, T: TransportPort + 'static>(
     board: &'a Board,
     connection: &Connection<T>,
@@ -336,12 +331,20 @@ async fn collect<'a, T: TransportPort + 'static>(
             }
         };
         let was_lost = board.lost().is_some();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "when a round of reads that was not planned begins, on Tokio's clock"
+        )]
         let (which, began) = match (is_due, was_lost) {
             (true, false) => (Which::All, plan.next),
             (false, false) => (Which::Unread, Instant::now()),
             (_, true) => (Which::All, Instant::now()),
         };
         read_round(board, connection, which, began + limits.poll_interval).await?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "when the next round of reads is due, on Tokio's clock"
+        )]
         let now = Instant::now();
         if board.lost().is_some() {
             if was_lost && is_due {
@@ -359,6 +362,10 @@ async fn collect<'a, T: TransportPort + 'static>(
                 plan.next = planned.max(now);
             }
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "how long the link has been open, on Tokio's clock"
+        )]
         let is_old = opened.elapsed() >= limits.longest_probe_wait;
         if !(was_lost && is_old && board.is_silent()) {
             waiting = None;

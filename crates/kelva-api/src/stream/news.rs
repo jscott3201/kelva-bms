@@ -99,8 +99,9 @@ impl Tick {
     pub(crate) fn read(clock: &Clock, points: &LatestValues, rules: &[WatchedRule]) -> Self {
         #[expect(
             clippy::disallowed_methods,
-            reason = "where a stream's wait for the next reading begins, on Tokio's clock; the \
-                      age of a value goes by `at`"
+            reason = "where a stream's wait for the next reading begins, on Tokio's clock, and the \
+                      order of the readings and the store's answers, within this process alone; \
+                      the age of a value goes by `at`"
         )]
         let read = Instant::now();
         let (at, points) = read_points(clock, points, points.points());

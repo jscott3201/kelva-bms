@@ -21,12 +21,12 @@ pub fn now() -> Moment {
     reason = "the kernel never gives a negative time since boot, and no time the node could take \
               instead would be true: every age and deadline is measured on this clock"
 )]
-#[expect(clippy::disallowed_methods, reason = "the production clock itself")]
 fn monotonic() -> MonotonicTime {
     use rustix::time::{ClockId, clock_gettime};
 
     // `Monotonic` tells the same time until the system suspends. The test in a time namespace, where the
     // two are set apart, guards the choice (`tests/clock/time_namespace.rs`).
+    #[expect(clippy::disallowed_methods, reason = "the production clock itself")]
     let since_boot = clock_gettime(ClockId::Boottime)
         .try_into()
         .expect("the time since boot is not negative");
