@@ -35,6 +35,7 @@ hygiene() {
   bash scripts/check-pins.sh --manifests
   python3 scripts/check-profiles.py --self-test
   python3 scripts/check-profiles.py
+  python3 scripts/changelog.py --self-test
   python3 scripts/changelog.py check
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
