@@ -18,21 +18,29 @@ else. The adversaries (`A1. Someone on ...`) are therefore not cases. This check
 two cases have, a threat model in which it finds no case, and a cited case that does not exist. A
 citation of A1 to A8 can mean the adversary or the case, and passes either way.
 
-A number is cited when the same sentence has the words "threat model" or the file's name, and the
-number stands in one of these places:
+A number is a letter with one or two digits. It is cited when the same sentence has the words "threat
+model" or the file's name, also as a link or in a code span, and it stands in one of these places:
 
 - right behind the name: "threat model F6", "the threat model's S11", "(threat-model.md, F10)";
 - right before it: "S2 (threat-model.md)", "B21 in the threat model";
-- at most `REACH` characters from it, alone in brackets, "(F7)", or behind "its" or a word for a case,
-  "requirements L1 to L7". Here the letter must be one that a case has, because other notes cite lists
-  of their own in this way, "(K3)".
+- before it with up to four words in lower case between: "the S6 egress guard of the threat model";
+- at most `REACH` characters from it: alone in brackets, "(F7)", behind a word for a case,
+  "requirements L1 to L7", or between "its" and such a word, "its S1 and S2 cases".
 
-A list or a range is read whole, but only the two ends of a range are checked. The lines of a wrapped
-paragraph are read as one text. A number in any other place is left alone, because G36 is also how
-people write Guideline 36. So the check does not see "where S6 starts", a number in a later sentence
-than the name, or one in a text that names the threat model only at its top, as `security.md` in the
-path rules does. Another list's number that has a case's letter and stands in one of these places is
-taken for a case: name the thing in words there ("Guideline 36").
+Right beside the name any letter counts. In the last two places the letter must be one that a case has,
+because other notes cite lists of their own in this way, "(K3)".
+
+A list with commas, "and" or "or" is read whole. So is a range with "to", "-" or "–", of which only the
+two ends are checked. The lines of a wrapped paragraph are read as one text.
+
+The check does not see a number in any other place: "where S6 starts", one that begins a clause ("In
+the threat model, F6 says ..."), one in a later sentence than the name, or one in a text that names the
+threat model only at its top, as `security.md` in the path rules does.
+
+It takes anything of the same form in one of these places for a case: Guideline 36 in "the G36 rules of
+the threat model", a register type in "read as F32 (threat model B21)", another list's number in
+brackets when a case has its letter. Put such a thing in a code span, where no number is read, or write
+it in words.
 
 It reads inline links and images. Reference-style links, anchors inside a file and angle-bracket
 targets with spaces are not checked. Links and numbers in fenced code and in inline code are quoted
@@ -58,26 +66,30 @@ RULE_LIMIT = 12 * 1024
 
 THREAT_MODEL = "docs/design/threat-model.md"
 # A table row that is a case: its first cell holds the number alone, bold or not.
-CASE = re.compile(r"\|[ \t]*\**([A-Z]\d+)\**[ \t]*\|")
+CASE = re.compile(r" {0,3}\|[ \t]*\**([A-Z]\d+)\**[ \t]*\|")
 # The threat model by name or by file, once `plain` has reduced a link to it to its name.
 NAME = re.compile(r"threat[ -]model(?:\.md)?(?!\w)", re.I)
-# The most characters between the name and a number that is cited in brackets or behind a word.
+# The most characters between the name and a number that does not stand beside it.
 REACH = 100
-NUMBER = r"(?<!\w)[A-Z]\d+(?!\w|\.\d)"
+NUMBER = r"(?<!\w)[A-Z]\d{1,2}(?!\w|\.\d)"
 KIND = r"(?i:cases?|rows?|tests?|suites?|findings?|requirements?)"
 # What a list of citations holds: numbers, and the other things people cite beside them.
 ITEM = rf"(?:{NUMBER}|(?:owner )?(?:question|section) \d+|AIO-\d+)"
 ITEMS = rf"{ITEM}(?:(?:, (?:and |or )?| (?:and|or|to) | ?[-–] ?){ITEM})*"
-# Behind the name. After a punctuation mark the list must end at one too: "In the threat model, G36
-# is ..." begins a clause, and "(threat-model.md, F10)" cites.
+# Behind the name. After a punctuation mark the list must end at one too: "(threat-model.md, F10)"
+# cites, and "In the threat model, G36 is ..." begins a clause. "In the threat model, G36, the ..." has
+# the form of the first and is read as one.
 BEHIND = re.compile(
     rf"(?:['’]s)?(?: note)?(?: as)? {ITEMS}|\)? ?[,:;|] {ITEMS}(?= ?[^\w\s]| ?$)"
 )
-BEFORE = re.compile(rf"{ITEMS}(?: {KIND})?(?: \(| (?:in|of) (?:the )?)$")
+# What joins the words before the name to it.
+JOINT = r"(?: \(| (?:in|of) (?:the )?)$"
+BEFORE = re.compile(rf"{ITEMS}(?: {KIND})?{JOINT}")
+WORDS_BEFORE = re.compile(rf"{ITEMS}(?:['’]s)?(?: [a-z][\w-]*){{0,4}}{JOINT}")
 # Near the name, on either side.
-NEAR = re.compile(rf"\({ITEMS}\)|\b(?:{KIND}|its) {ITEMS}")
+NEAR = re.compile(rf"\({ITEMS}\)|\b{KIND} {ITEMS}|\bits {ITEMS} {KIND}")
 # Where a paragraph, a table row, a list item, a heading or a quotation begins.
-BLOCK = re.compile(r"\n(?=[ \t]*(?:\n|[|#>]|[-*+] |\d+\. ))")
+BLOCK = re.compile(r"\n(?=[ \t]*(?:\n|[|#>]|[-*+] |\d+[.)] ))")
 SENTENCE = re.compile(r"(?<=[.!?]) |(?<=[.!?][)”\"]) ")
 # A bracket that only shortens the words before it, as in "Guideline 36 (G36)".
 SHORT_FORM = re.compile(r"\b(\d+) \([A-Z]\1\)")
@@ -95,12 +107,11 @@ def targets(text: str) -> list[str]:
 
 
 def plain(block: str) -> str:
-    """One block of Markdown as a line of text, in which each link to the threat model names it."""
+    """One block of Markdown as a line of text, with the name on both sides of each link to the file."""
 
     def name(link: re.Match[str]) -> str:
-        if not re.search(r"(?:^|/)threat-model\.md(?:#|$)", link[2]) or NAME.search(link[1]):
-            return link[1]
-        return f"threat model {link[1]}"
+        named = re.search(r"(?:^|/)threat-model\.md(?:#|$)", link[2])
+        return f"threat model {link[1]} threat model" if named else link[1]
 
     def code(span: re.Match[str]) -> str:
         return "threat model" if span[0].endswith("threat-model.md`") else "code"
@@ -111,21 +122,21 @@ def plain(block: str) -> str:
 
 def cited(text: str, letters: set[str]) -> list[str]:
     """The numbers one Markdown text cites as cases of the threat model, whose cases have `letters`."""
-    beside: list[str] = []
-    around: list[str] = []
+    beside: list[str] = []  # Right beside the name, where any letter counts.
+    around: list[str] = []  # Further away, where only a letter that a case has counts.
     for block in BLOCK.split(FENCE.sub("", text)):
         for sentence in SENTENCE.split(plain(block)):
             gaps = NAME.split(sentence)
             # Each gap between two names lies behind the one and before the other. A cut at the reach
-            # takes the whole word away, so F10 never reads as F1.
+            # takes the whole word away, so F10 never reads as F1, nor "units S0" as "its S0".
             for gap in gaps[1:]:
                 near = gap if len(gap) <= REACH else gap[:REACH].rpartition(" ")[0]
                 beside += [match[0] for match in [BEHIND.match(gap)] if match]
                 around += [match[0] for match in NEAR.finditer(near)]
             for gap in gaps[:-1]:
-                near = gap[-REACH:]
+                near = gap if len(gap) <= REACH else gap[-REACH:].partition(" ")[2]
                 beside += [match[0] for match in [BEFORE.search(near)] if match]
-                around += [match[0] for match in NEAR.finditer(near)]
+                around += [match[0] for match in [WORDS_BEFORE.search(near), *NEAR.finditer(near)] if match]
     numbers = re.findall(NUMBER, " ".join(beside))
     numbers += [number for number in re.findall(NUMBER, " ".join(around)) if number[0] in letters]
     return list(dict.fromkeys(numbers))
@@ -276,15 +287,23 @@ CITES = [
     "The parsers are fuzz targets of B91 ([threat-model.md](threat-model.md)).",
     "We take B91 in the threat model as it stands.",
     "The B91 finding of the threat model stands.",
+    "A document is fetched through the B91 egress guard of\n[threat-model.md](threat-model.md): no more.",
+    "It runs under B91's memory and\ntime bounds ([threat-model.md](threat-model.md)).",
+    "The B91 and B1 rules of the threat model hold.",
     "From the threat model, each proxy and its interface (B91), when it is on.",
     "| It refuses every write (B91); the object is off (B1) | [threat-model.md](threat-model.md) |",
     "| Only with requirements B1 to B91 | [a.md](a.md); threat-model.md, section 6 |",
     "The threat model has its own row and its B1, B2 and B91 cases.",
     "The guard (threat model B1, test B91) refuses it.",
+    "| Case B91 | [threat-model.md](threat-model.md), section 6 |",
+    "The threat model is a note, and threat model B91 is in it.",
+    "The threat model is a note, and the parser has B91 (threat model).",
     "The threat model has it in section 6 (B1\u2013B91).",
     "The threat\n  model B91 is split over two lines.",
     "The note says so (threat model,\nB91).",
     "See [B91](threat-model.md#part).",
+    "See [the model](threat-model.md), B91.",
+    "See the [threat model and test plan](threat-model.md), B91.",
     "As `docs/design/threat-model.md`, B91, says.",
     "Threat model **B91** is bold.",
 ]
@@ -295,6 +314,9 @@ CITES_NOT = [
     "The threat model says nothing about G36.",
     "In the threat model, G36 is a library.",
     "The threat model has no row for a G36 sequence, nor for G36's delay.",
+    "The threat model holds for the library and its G36 sequences.",
+    "The challenge method is S256 (threat model B1).",
+    "See [case B91](a.md).",
     "The threat model leaves out Guideline 36 (G36).",
     "Unlike G36, the threat model has cases.",
     "The threat model keeps an alarm in view (K3), as rule C5 and row C8 of another note do.",
@@ -305,11 +327,16 @@ CITES_NOT = [
     "The threat model is a note.) Case B91 is in another list.",
     "The threat model is a note\n\nCase B91 is in another list",
     "- The threat model\n- Case B91",
+    "1. The threat model\n2. Case B91",
+    "1) The threat model\n2) Case B91",
+    "The threat model\n# Case B91",
+    "The threat model\n> Case B91",
     "| The threat model |\n| Case B91 |",
     "The threat model " + "and so on " * 10 + "(B91)",
     "(B91) " + "and so on " * 10 + "the threat model",
-    # Cut at the reach, the number would read as B9.
+    # Cut at the reach, the number would read as B9, and the word before it as "case".
     "The threat model " + "x" * (REACH - 9) + " case B91",
+    "suitcase B91 " + "x" * (REACH - 10) + " threat model",
     "Threat model B91a, or threat model B91.5, or LG91 in the threat model",
 ]
 
@@ -323,13 +350,17 @@ def self_test_cases(root: Path) -> None:
     twice = f"{THREAT_MODEL}: more than one case is B1, on lines 9 and 11"
     none = f"{THREAT_MODEL}: no table row has a case number alone in its first cell"
     trees = [
-        (THREAT_MODEL, MODEL + "| B1 | Twice | A1 |\n", [twice]),
+        # A row may be indented by three spaces. With four it is code.
+        (THREAT_MODEL, MODEL + "   | B1 | Twice | A1 |\n    | B1 | Code | A1 |\n", [twice]),
         (THREAT_MODEL, "| B1. | Reworded |\n", [none]),
     ]
+    # A2 is an adversary only, and no case has the letter C.
+    cites = "\nThreat model A1, A2, B91 and C91, and the C92 row of the threat model.\n"
+    cases = ("A2", "B91", "C91", "C92")
     for source in ("docs/design/README.md", "docs/design/b.md", ".claude/rules/x.md"):
-        text = (root / source).read_text(encoding="utf-8") + "\nThreat model A1, A2 and B91.\n"
-        cites = [f"{source}: cites {case}, which is no case of the threat model" for case in ("A2", "B91")]
-        trees.append((source, text, cites))
+        text = (root / source).read_text(encoding="utf-8") + cites
+        unknown = [f"{source}: cites {case}, which is no case of the threat model" for case in cases]
+        trees.append((source, text, unknown))
     for source, text, expected in trees:
         whole = (root / source).read_text(encoding="utf-8")
         (root / source).write_text(text, encoding="utf-8")
