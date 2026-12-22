@@ -178,14 +178,14 @@ Nothing here changes the accepted rules: one clock trust gate (AIO-83) read from
 
 **Why 30 minutes** (design lead, 2026-12-22). Without a time server nothing sets the chip and the system clock against each other, and they drift apart. At 20 to 40 parts in a million that is 2 to 3.5 s a day: under 2 minutes in a month, about 20 in a year. With less room, an ordinary reboot after a few weeks would end the trust in a clock that is right to a minute or two, and with it the schedules. 30 minutes covers more than a year at that rate, and a chip that lost its power is years off, so the room hides nothing. Past it the box is untrusted, which is right: after so long the time of day itself is in doubt, and somebody has to set it.
 
-**What the room costs.** After a reboot, the end of a claim from before it is judged by a clock that may be behind the one that gave the end. So on a box without a time server a claim can be held longer than it was granted, by as much as the chip fell behind: usually a minute or two, and 30 minutes at most after a short reboot. After a longer outage the rule cannot see how far the chip fell behind, and the drift alone sets the bound. Where a time server answers, the first synchronisation ends this. A person's release never waits for it.
+**What the room costs.** After a reboot, the end of a claim from before it is judged by a clock that may be behind the one that gave the end. So on a box without a time server a claim can be held longer than it was granted, by as much as the chip fell behind: usually a minute or two, and no more than 30 minutes where the journal was written just before a short reboot. After a longer gap the rule cannot see how far the chip fell behind, and the drift alone sets the bound. A chip that ran ahead ends such a claim sooner by as much. Where a time server answers, the first synchronisation ends this. A person's release never waits for it.
 
 **The details.**
 
 - The battery has to be on the chip that Linux reads at boot, `rtc0` as a rule. A carrier may bring a second chip; its battery does nothing here.
 - The chip keeps UTC. The install guide sets that, and `kelva setup` checks it.
 - A read of the chip that fails is tried again during the wait after the boot. After the wait the chip does not count for this boot.
-- The first look of a boot always writes `node.clock.trust_changed`, also when the answer is no. A restart of the process takes that answer and does not look again, so a clock set by hand does not become trusted by a restart.
+- The first look of a boot always writes `node.clock.trust_changed`, also when the answer is no. A restart of the process takes that answer and does not look again, so a clock set by hand does not become trusted by a restart. Only where the store could not take the entry does the next process look again.
 - Two faults of a chip stay hidden: one that starts at a random time in the future, since there is no upper limit, and one that stands still while the power is off and then goes on from there. Neither is known of the edge reference box.
 
 **The build date** is the time of the commit. The release build passes it in as `SOURCE_DATE_EPOCH` ([releases-and-channels.md](releases-and-channels.md)), so two builds of one commit are the same. A build without it has no build date and trusts no battery-backed clock.
