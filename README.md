@@ -135,8 +135,8 @@ coding agents alike. One script runs every check that CI runs:
 bash .agents/gate.sh
 ```
 
-It also needs Node 22 (22.23.4 or later), Python 3.11 or later, [cargo-nextest](https://nexte.st) and
-[cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
+It also needs Node 22.24.0 (pinned in `.node-version`), Python 3.11 or later,
+[cargo-nextest](https://nexte.st) and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
 [Build from source](guide/src/content/docs/develop/build-from-source.md) has the steps.
 
 ## Licence

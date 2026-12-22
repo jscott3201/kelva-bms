@@ -111,7 +111,10 @@ use, configuration, development and the API; design rationale stays in Linear an
 
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK`
-is green on a branch that is up to date with `development`; a specialist never merges. Releases go from `development` to `main` and are tagged `v0.x`.
+is green on a branch that is up to date with `development`; a specialist never merges. Releases go
+from `development` to `main` by the steps in [`docs/release.md`](docs/release.md) and are tagged
+`vX.Y.Z`, the version in the root `Cargo.toml`; the release pull request and the one that brings
+`main` back are merged with a merge commit, never squashed.
 `main` and `development` each require `CI OK` on a branch that is up to date with them and refuse
 force pushes and deletion, and the commit a release merge leaves on `main` gets its own `CI OK`. A
 tag ruleset keeps a `v*` tag from being moved or deleted. While these settings stand they bind
@@ -127,9 +130,9 @@ Change a gate command in the script; the workflow only chooses which part a job 
 `scripts/ci-lanes.sh` which lanes a change needs. A failing gate is fixed at its cause, never by
 weakening the gate.
 
-It needs rustup, Node 22 (22.23.4 or later, for the guide), Python 3.11 or later, cargo-nextest and
-cargo-deny. How tests are laid out and kept fast, and how CI uses lanes and caches, is in
-[`docs/testing.md`](docs/testing.md).
+It needs rustup, Node 22.24.0 (the release `.node-version` pins and CI uses; a later one installs,
+and the gate names it), Python 3.11 or later, cargo-nextest and cargo-deny. How tests are laid out
+and kept fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/testing.md).
 
 ## The lead and its specialists
 

@@ -4,8 +4,9 @@
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles,
-#                                   changelog fragments, CI lane, CI OK, bench containment and crate
-#                                   graph rules, the design index; needs no toolchain and no network
+#                                   changelog fragments, CI lane, CI OK, bench containment, crate
+#                                   graph and npm licence rules, the design index; needs no toolchain
+#                                   and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -13,13 +14,17 @@
 #                                   `kelva` tool each built alone in the release profile with
 #                                   warnings denied
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
-#   bash .agents/gate.sh web        typecheck, build and tests of the web workspace, and the user
-#                                   guide's check and build (a broken internal link fails it)
+#   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
+#                                   workspace, and the user guide's check and build (a broken
+#                                   internal link fails it); then each one's npm licences. It names
+#                                   the running Node when that is not the one .node-version pins,
+#                                   and carries on.
 #
 # CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+repo=$(pwd -P)
 mode=${1:-all}
 
 hygiene() {
@@ -30,12 +35,14 @@ hygiene() {
   bash scripts/check-pins.sh --manifests
   python3 scripts/check-profiles.py --self-test
   python3 scripts/check-profiles.py
+  python3 scripts/changelog.py --self-test
   python3 scripts/changelog.py check
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
+  python3 scripts/check-npm-licences.py --self-test
   python3 scripts/check-design-index.py
 }
 
@@ -70,12 +77,48 @@ rust_test() {
   cargo test --workspace --doc --locked
 }
 
+# CI installs the Node release in .node-version. A local run on another release is told so, and
+# goes on: both workspaces' engines floors and engine-strict decide what installs.
+node_notice() {
+  local pinned running
+  pinned=$(tr -d '[:space:]' < .node-version)
+  running=$(node --version)
+  running=${running#v}
+  if [ "$running" != "$pinned" ]; then
+    echo "gate: notice: Node $running is running; .node-version pins $pinned, which CI uses."
+  fi
+}
+
+# The npm licence check (scripts/check-npm-licences.py, npm-licences.toml) learns which packages'
+# code a build holds from a second build with source maps, written to a folder of its own outside
+# dist/. This sets maps to that folder's physical path, so the paths in the maps lead back into the
+# workspace. It is called directly, never in $(...), where bash clears set -e: a failed mktemp stops
+# the gate here. A path that is empty, the root or inside the repository is refused before anything
+# is built into it or the trap removes it.
+make_maps_folder() {
+  local made
+  made=$(mktemp -d)
+  maps=$(cd "$made" && pwd -P) || maps=''
+  case $maps in
+    '' | / | "$repo" | "$repo"/*)
+      echo "gate: refused '$maps' as the folder for the source maps: it must be new and outside the repository" >&2
+      exit 1 ;;
+  esac
+}
+
 web() (
   cd web
   npm ci --no-audit --no-fund
   npm run typecheck
+  npm run lint
   npm run build
   npm test
+  make_maps_folder
+  trap 'rm -rf "$maps"' EXIT
+  # Errors only: the build above showed its warnings, and this one adds Vite's note that it will
+  # not empty a folder outside the workspace, which names the temporary path.
+  npm run --silent build -- --sourcemap --outDir "$maps" --logLevel error
+  python3 ../scripts/check-npm-licences.py web "$maps"
 )
 
 guide() (
@@ -83,15 +126,19 @@ guide() (
   npm ci --no-audit --no-fund
   npm run check
   npm run build
+  make_maps_folder
+  trap 'rm -rf "$maps"' EXIT
+  GUIDE_SOURCEMAPS=1 npm run --silent build -- --outDir "$maps" --silent
+  python3 ../scripts/check-npm-licences.py guide "$maps"
 )
 
 case "$mode:$#" in
-  all:0 | all:1) hygiene; rust_lint; rust_test; web; guide ;;
+  all:0 | all:1) hygiene; rust_lint; rust_test; node_notice; web; guide ;;
   hygiene:1) hygiene ;;
   rust:1) rust_lint; rust_test ;;
   lint:1) rust_lint ;;
   test:1) rust_test ;;
-  web:1) web; guide ;;
+  web:1) node_notice; web; guide ;;
   *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web]' >&2; exit 2 ;;
 esac
 # The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).
