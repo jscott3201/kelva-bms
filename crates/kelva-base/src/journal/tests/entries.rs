@@ -310,15 +310,24 @@ fn sources(folder: &Path) -> Vec<PathBuf> {
     inside.flat_map(|path| sources(&path)).collect()
 }
 
-/// There is no way to shorten the journal, and no way to change what is in it.
+/// There is no way to shorten the journal, and no way to change what is in it. SQL has no case, and a statement may go
+/// over several lines.
 #[test]
 fn no_statement_of_this_crate_deletes_or_changes_a_row() {
     let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     assert!(sources.iter().any(|path| path.ends_with("src/journal.rs")));
     for path in sources {
-        let text = fs::read_to_string(&path).unwrap();
-        for word in ["DELETE", "UPDATE", "REPLACE", "DROP", "ON CONFLICT"] {
-            assert!(!text.contains(word), "{word} in {path:?}");
+        let text = fs::read_to_string(&path).unwrap().to_uppercase();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for words in [
+            "DELETE FROM",
+            "UPDATE ",
+            "REPLACE INTO",
+            "DROP TABLE",
+            "ALTER TABLE",
+            "ON CONFLICT",
+        ] {
+            assert!(!text.contains(words), "{words} in {path:?}");
         }
     }
 }
