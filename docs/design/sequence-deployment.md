@@ -78,7 +78,7 @@ A person resolves what the binder could not. The result is stored as an immutabl
 
 Library vectors prove the logic does what its author said. They say nothing about this building. Two site checks are available before anything runs live:
 
-- **Replay.** Run the bound program over recorded history for that equipment and read the trace: what it would have commanded, hour by hour.
+- **Replay.** Run the bound program over recorded history for that equipment and read the trace: what it would have commanded, hour by hour. Only this run, over recorded inputs with nothing forced, is kept as site evidence. A run started on a canvas is not kept ([graph-views.md](graph-views.md), “Replay and sandbox forcing”).
 - **Commissioning comparison.** Where the equipment already runs a sequence, compare the program’s computed outputs with the trended outputs, within a tolerance, and get a receipt.
 
 Both are optional for a fault rule and expected for a sequence that will write.
@@ -93,7 +93,7 @@ For a fault rule, shadow means its verdicts are recorded and raise no alarm.
 
 Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The node works out from the site model which sequences these are (decided by the owner, 2026-12-19): one with an output bound to a point on equipment whose class is in a list that the vocabulary pack keeps as data, which covers chillers, heat pumps, direct expansion units, compressors, boilers, furnaces and burners. A person may add the marker and can never remove one that the node worked out. Where an output’s equipment has no class yet, the person who promotes must answer yes or no, recorded with their name. The confirmation is stored for the piece of equipment in the site model, with name and date, so it outlives program revisions, and the promotion check refuses a marked deployment without it. A sequence that moves a setpoint other equipment follows also needs a closed-loop bench receipt, unless the site has waived it (decided by the owner, 2026-12-20; see "Closed-loop bench evidence" below). The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
 
-The revision that was active drops to shadow and keeps running for a soak period.
+The revision that was active drops to shadow and keeps running for a soak period. The same holds when the active program is another one, such as the program of a form that a site copy replaces ([graph-views.md](graph-views.md), “Forms first, blocks when needed”; AIO-913).
 
 ### 7. Roll back or retire
 
@@ -114,7 +114,7 @@ The table mixes two fields, which the runtime host note keeps apart. The deploym
 
 ## What the node stores
 
-Six records, all in the node store, the one SQLite file the node’s crates share. The first three are immutable once written.
+These records are all in the node store, the one SQLite file the node’s crates share. A program revision and a binding revision are immutable once written.
 
 | Record | Holds | Identity | Changes when |
 | --- | --- | --- | --- |
@@ -146,7 +146,7 @@ Every revision carries one level, shown wherever the revision is shown. The leve
 | Library derived | Same graph as a library-verified revision, different parameters | The diff says graph equal; the library’s vectors are re-run and their result is recorded, pass or fail |
 | Site authored | No library ancestry | Admission alone. Vectors written on site raise confidence but not the level |
 
-Site evidence is recorded separately per deployment: replay runs, commissioning receipts, shadow hours, shadow agreement and, for a sequence that moves a setpoint other equipment follows, its closed-loop bench receipt. The promotion policy reads both. A site-written or agent-drafted fault rule is site authored and also needs its own vectors, at least one that must raise the fault and one that must stay clear, as well as the trial, before a person makes it live (decided 2026-12-19; AIO-178 and the fault detection note).
+Site evidence is recorded separately per deployment: replay runs, commissioning receipts, shadow hours, shadow agreement and, for a sequence that moves a setpoint other equipment follows, its closed-loop bench receipt. The promotion policy reads both. A replay run with any forced input is never stored as evidence, and no policy, trial or report reads one; the promotion check has a test that offers it one and is refused (design lead, 2026-12-22, AIO-906). A site-written or agent-drafted fault rule is site authored and also needs its own vectors, at least one that must raise the fault and one that must stay clear, as well as the trial, before a person makes it live (decided 2026-12-19; AIO-178 and the fault detection note).
 
 ### Engine upgrades
 
@@ -225,7 +225,7 @@ From the [command authority note](command-authority.md), as it stood on 2026-12-
 - **Four outcomes:** applied, shadowed (with the level in control), refused (with a rule code and the allowed range), failed (with a device code, and rolled back).
 - **S**even named levels: Emergency, Operator, Demand, Agent, Request, Sequence, Schedule (Request added on 2026-12-19). A deployment’s source class is Sequence or Demand.
 - **Renewal is cheap.** A lease renewal is an in-memory update. A device write happens only when the value moves past the point’s deadband and minimum interval, so one frame a second across a few hundred deployments is acceptable.
-- **One deployment per point per level.** The node refuses a binding that would put two deployments on the same point at the same level, at deployment time.
+- **One active deployment per point per level.** The node refuses, at deployment time, a binding that would put two active deployments on the same point at the same level. A shadow holds no claim and does not count, so the old and the new program stand side by side through shadow and soak, and the claim moves between them in one step.
 - **A start-up grace period** covers sequence leases after a node restart, until the instance’s Warming ends, bounded by the warming limit.
 
 Three of that note’s owner questions bear on this one. All three were decided on 2026-12-19:

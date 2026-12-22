@@ -14,8 +14,8 @@ wins: tell the lead so this file is corrected.
 
 - One shape: network, device, point. One supervised tokio task per network.
 - The trait has a read half (scan, inventory, watch, unwatch, read now, health) and a write half
-  (apply, release, inspect). Only command authority holds the write half; a driver never offers a
-  write that goes around it.
+  (apply, release, inspect, and one one-shot call per device action of the rights register's list).
+  Only command authority holds the write half; a driver never offers a write that goes around it.
 - Write models: slotted (BACnet, Haystack: write at the slot, inspect returns every slot, the
   relinquish default and each slot's writer where reported), virtual array (OPC UA, readable KNX,
   Modbus once its writes are built, Sparkplug, MQTT with a state topic, a BACnet property with no
@@ -27,9 +27,10 @@ wins: tell the lead so this file is corrected.
   cannot meet the freshness it asks for.
 - Conversion and units happen at the binding in `kelva-points`, never in a driver.
 - Import is scan, record, review, enable. Only enabled points are collected. Device profiles are
-  schema-checked text and required for Modbus. A person starts a scan; an agent only proposes a
-  scan plan for a person to approve. A device row may carry a physical place; a BACnet point row
-  may name the Trend Log that logs it, proposed from the inventory and accepted by a person
+  schema-checked text and required for Modbus. A person with Capture starts a scan; an agent only
+  proposes a scan plan for a person to approve. Accepting a device and enabling a point are drafted
+  changes that need Publish, and a point is collected from the publish that enables it. A device row
+  may carry a physical place; a BACnet point row may name the Trend Log that logs it, proposed from the inventory and accepted by a person
   (`device-onboarding.md`).
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
   per-device subscription budget. Never write COV_Increment.

@@ -41,7 +41,7 @@ These are settled and are not reopened here.
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
 | Haystack served read-only on the API listener from v0.15 Integrate (owner, 2026-12-20 and 2026-12-22, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
-| No listener beyond HTTPS on the management interface and BACnet/IP on the field interface; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
+| No listener beyond those the lifecycle note names: HTTPS on the management interface, BACnet/IP on the field interface and, off by default, the SNMP notification listener; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
 | One audit journal in a bottom crate, written in the change’s transaction | Data flow review, AIO-79 | Diagnose calls and egress registrations are journaled there |
 | Ontology = Brick plus named extension modules; a references module for protocol references | Ontology use review, ontology #38 | A protocol’s address becomes an RDF reference through that module |
 
@@ -63,6 +63,7 @@ Values from devices and outside systems enter through one intake; services read 
 | BACnet/SC driver | The same, over the site’s SC hub | The same | v0.15 | Designed (AIO-177, AIO-277) |
 | Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.12 | Designed (AIO-193, AIO-149, AIO-134) |
 | Modbus driver | Samples from register maps | Read half | v0.11.1, over Modbus TCP, serial devices behind a TCP gateway included | Designed (AIO-8; AIO-317 with AIO-862 to 865) |
+| SNMP driver | Samples from OID maps by polling; a notification only brings a poll forward | Read half; the notification listener, UDP 162 on field interfaces, off by default | After the first release, not scheduled | Designed ([snmp-driver.md](snmp-driver.md), AIO-812) |
 | Read back after a write | The value the device now holds | Write half returns it as a sample | v0.6 | Designed (AIO-192) |
 | Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.6; Load Control after v1 | Designed (AIO-191, AIO-173) |
 | HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.4 to v0.10; occupant requests v0.14 | Designed (AIO-18) |
@@ -256,7 +257,7 @@ The API and its stream, MCP, the minimal BACnet device, and later the Haystack s
 - **Exposes an exposure list**, not the whole site: a filter over points resolved against the published site revision, as the stream already does (AIO-18). For the read-only Haystack view the caller's grant is the exposure list: rows it may not read are never served (AIO-531).
 - **Answers from the latest-value table**, never by asking a driver, so serving never adds field traffic.
 - **Turns any write it receives into a claim** by its own service principal at a named level, through plan and commit, or refuses it (gap 8). Load Control requests already work this way through the demand resolver (AIO-58). A Haystack pointWrite or a write to a mirrored BACnet object would follow the same rule if they are ever offered.
-- **Opens no listener the lifecycle note did not allow**: HTTPS on the management interface and BACnet/IP on the field interface (AIO-177). An MQTT broker or an OPC UA server inside the node would each need an owner decision.
+- **Opens no listener the lifecycle note did not allow**: HTTPS on the management interface, BACnet/IP on the field interface (AIO-177) and, once the SNMP driver ships and only where the node settings file turns it on, the SNMP notification listener on field interfaces (owner, 2026-12-21). An MQTT broker or an OPC UA server inside the node would each need an owner decision.
 
 ### Deliveries (push)
 

@@ -139,8 +139,8 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 - **Proposed facts are not proposals.** Classes, relations and bindings go into a draft with
   `kelva_draft_model` and wait in the classification review ([site-model.md](site-model.md)).
 - **A handover of equipment from the BMS** may be proposed ([bms-coexistence.md](bms-coexistence.md)) and
-  is never committed by an agent. Which right moves the automation owner, and so approves it, is open in
-  AIO-907. This note takes that answer and does not settle it.
+  is never committed by an agent. The approver holds Administer access and signs in afresh, because
+  the automation owner is a fact of the allow list ([bms-coexistence.md](bms-coexistence.md); AIO-907).
 
 ### Named actions
 

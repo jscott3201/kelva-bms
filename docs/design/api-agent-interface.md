@@ -143,7 +143,7 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
-A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model and node health. A selection is a list of ids, a piece of equipment, or a filter.
+A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model, node health and, from v0.7 Diagnose, live logic. The live logic topic takes one deployment as its selection, needs the Read logic right, sends the newest set of internal values at the frame rate or once a second, whichever is slower, and ends after an hour unless the caller renews it ([graph-views.md](graph-views.md), “Live mode”). A selection is a list of ids, a piece of equipment, or a filter.
 
 | Behaviour | Rule |
 | --- | --- |
@@ -316,7 +316,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_point_control` | Why an output has its present value | 1 |
 | `kelva_history` | Trend rows, or statistics only | 1 |
 | `kelva_alarms` | Alarms and events | 1 |
-| `kelva_faults` | Faults with the rule, the evidence and the playbook | 1 |
+| `kelva_faults` | Faults with the rule, the evidence and the playbook. A case's logic snapshot is `kelva_deployments`' to read, with Read logic | 1 |
 | `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
 | `kelva_watch` | Changes since a cursor to points (at most 500), alarms, cases, deployments, device health, and the agent's own claims, proposals and jobs, with a 30-second wait ([agent-tools.md](agent-tools.md)) | 1 |
 | `kelva_plan` | Dry run of any kind of change the agent may commit or propose | 2 |
@@ -479,8 +479,9 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. `logs.read` and `logs.tail` (AIO-801). |
 | v0.5.1 Faults | Model drafts, review (accept and reject proposed facts), the publish plan and publish; naming rules as checked text; the onboarding reads behind `kelva_vocabulary`, `kelva_check_proposal`, `kelva_try_rule` and `kelva_fit_template`, for people and the `kelva` tool ([device-onboarding.md](device-onboarding.md)). |
 | v0.6 Command | Plan and commit, the audit view, `points.control`. |
+| v0.7 Diagnose | The live logic topic, a deployment's graph, and a case's logic snapshot. The snapshot is a read of its own with the Read logic right: the case read, and `kelva_faults` with it, returns the rest of the evidence and says that a snapshot exists. |
 | v0.9 Notify | Signed webhooks on the one outbox (AIO-153, AIO-316). |
-| v0.10 Sequences | Deployment operations. |
+| v0.10 Sequences | Deployment operations; replay as a job, with forced inputs only for a caller with Force in replay; reading and saving a layout record. |
 | v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
 | v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener (AIO-155). The read-only Haystack and Brick view lands later, in v0.15 Integrate (AIO-531); a Haystack server that accepts writes stays later. |
 | v0.14 Tenants | Occupant request actions (AIO-159), tenant and after-hours records. |

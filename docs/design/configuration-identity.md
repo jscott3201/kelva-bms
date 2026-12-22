@@ -137,7 +137,7 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node --check <file>` runs the same check without starting (in `v0.1`, AIO-450), and the service unit runs it first.
 
-Everything else moves into the store: site settings into site configuration, so they are revisioned, exported and restored with the site, and per-box tuning such as the supervision figures into box settings, which change while the node runs under the Administer node right (owner, 2026-12-20; [settings-and-rights.md](settings-and-rights.md), Three homes). The thin slice’s one file may name devices, points and bindings for now. From `v0.2` those sections are imported into the store and leave the file.
+Everything else moves into the store: site settings into site configuration, so they are revisioned, exported and restored with the site, and per-box tuning such as the supervision figures into box settings, which change while the node runs under the Change settings right of their group: Administer node for Supervision and resources, the Platform group's own right for update, channel, backup and retention (owner, 2026-12-20; [settings-and-rights.md](settings-and-rights.md), Three homes). The thin slice’s one file may name devices, points and bindings for now. From `v0.2` the node publishes those sections into the store as a site revision at each start where they changed (AIO-1029). They leave the file at v0.5.1 Faults, when the operations that draft and publish them arrive ([device-onboarding.md](device-onboarding.md), “Before the pages”; design lead, 2026-12-22).
 
 ### Sections of the site configuration
 
@@ -367,6 +367,8 @@ A restore is treated as the hardest kind of restart. The risk is two nodes comma
 | Replace | The original box is gone | Kept | New | Enabled | Off until an administrator resets the stop |
 | Copy | A bench, a test, a training box | New | New | Disabled, and the node’s own BACnet instance cleared | Off; each network is enabled by hand |
 
+Neither kind opens a listener. Listeners, ports and interface roles are in the node settings file, which the bundle holds only as a reference copy, so a restored box listens where its own file says (AIO-896).
+
 A copy gets a new site id so that two sites never share one, and so its history and audit trail can never be mistaken for the original’s. Step 5 is owner question 6.
 
 A bundle written by a newer node is refused with a typed error. The first release’s exit criteria already ask for one backup restored to a clean box. Between such tests the node re-checks each stored bundle against the digest in its header, so a damaged file is found before it is needed.
@@ -375,7 +377,9 @@ A bundle written by a newer node is refused with a typed error. The first releas
 
 To a directory on the box, and by download through the API with the backup right. When the site sets an archive target, scheduled bundles are also copied there, under the same scoped push exception and exposure row as sealed history files ([histories.md](histories.md), AIO-135; decided by the owner on 2026-12-21, AIO-827). There is no other way out: no second push target, and the node copies bundles nowhere else.
 
-**Bundle retention** is a box setting of the Platform group beside the backup schedule: at most a number of bundles (default 14) and at most a size on disk (default 10 GiB), whichever comes first. `bundles/index.json` records each bundle's digest and when its archive copy was verified. When a cap is reached, the node removes first the oldest bundle that no other builds on and whose archive copy is verified; if none is, it removes the oldest unverified one that no other builds on, never the newest, and raises a Medium node alarm "bundle removed before its archive copy". A scheduled bundle is not written while the data disk is below the node's free-space floor, which raises its own node alarm. A whole bundle that later ones build on for their attached files therefore goes with the last of them, and the newest bundle always keeps the one it needs ([file-store.md](file-store.md)). Where those two alone pass the size cap, the node keeps both and raises a Medium node alarm that names the size. With no archive target the caps alone apply. Hosted off-site retention falls under the commercial line already drawn for history.
+**The backup schedule** is a box setting of the Platform group: every day, every second day or once a week, at a start time in the site time zone. The default is every day at 01:00, an hour before the default update window. More often is the safer direction; the start time has none. It cannot be turned off, and a week is the longest because the node alarms when no bundle was made in 7 days.
+
+**Bundle retention** is two box settings beside it: at most a number of bundles (default 14, 2 to 400) and at most a size on disk (default 10 GiB, 1 GiB to 1 TiB), whichever comes first. Higher is the safer direction of both, since a lower cap removes bundles. `bundles/index.json` records each bundle's digest and when its archive copy was verified. When a cap is reached, the node removes first the oldest bundle that no other builds on and whose archive copy is verified; if none is, it removes the oldest unverified one that no other builds on, never the newest, and raises a Medium node alarm "bundle removed before its archive copy". A scheduled bundle is not written while the data disk is below the node's free-space floor, which raises its own node alarm. A whole bundle that later ones build on for their attached files therefore goes with the last of them, and the newest bundle always keeps the one it needs ([file-store.md](file-store.md)). Where those two alone pass the size cap, the node keeps both and raises a Medium node alarm that names the size. With no archive target the caps alone apply. Hosted off-site retention falls under the commercial line already drawn for history.
 
 ## People, agents and services
 
@@ -531,7 +535,7 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Manage secrets | Write a secret. No right reads one back |
 | Manage certificates | As the rights register defines it ([settings-and-rights.md](settings-and-rights.md)); never granted by name, never held by an agent |
 | Change settings, one per settings group | Change that group's settings toward the safer side or where no direction exists. A looser change, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
-| Administer node | The Supervision and resources group's Change settings right, for box settings; park, unpark and restart a part; restart the node (`node.restart`) with a fresh sign-in |
+| Administer node | The Supervision and resources group's Change settings right, for its box settings, each change with a fresh sign-in; park, unpark and restart a part; restart the node (`node.restart`) with a fresh sign-in |
 
 Every right, including those other notes name, is declared once in the rights register of [settings-and-rights.md](settings-and-rights.md).
 

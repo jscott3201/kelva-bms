@@ -311,7 +311,7 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 ### Toolbox engineering mode (v0.7 Diagnose and v0.7.1 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)):
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)). The device actions not listed here (time sync, reinitialize, communication control, acknowledging on a controller and a field schedule write) run outside engineering mode and need only their own right (AIO-899):
 
 1. Engineering write of any writable property, not only Present_Value, as a claim with a reason
    and an automatic release time, except the properties a device action owns, such as a
@@ -518,8 +518,8 @@ registered tool alone, so the port still broadcasts nothing on the remote link.
 
 Every control above is a site setting with the owner's answers as defaults, in the "Remote access"
 group of the settings register ([settings-and-rights.md](settings-and-rights.md), AIO-548). That
-note owns the mechanics: changing one needs Administrator; a looser change also needs a fresh
-sign-in and a written reason; agents change none. The shipped Cedar forbid rule
+note owns the mechanics: changing one needs Administrator; every change needs a fresh
+sign-in and a written reason, since the group is a safety group; agents change none. The shipped Cedar forbid rule
 `setting.remote_cannot_widen` refuses, from a remote session, a change that widens remote reach,
 and only that: a setting the register marks as widening remote reach, such as those marked below,
 moved in its looser direction. The mark lives in the register, and any owning note may set it: certificates-and-keys.md
@@ -527,6 +527,15 @@ marks every looser change in its group, adding a trust anchor included. Other lo
 changed remotely under the register's usual rules. A remote range change from a remote session is
 refused as a fixed floor (`setting.fixed_floor`,
 case 48 of settings-and-rights.md).
+
+**Direction, scope and home of the rows below** (design lead, 2026-12-22, AIO-915). The safer
+direction of every row is the one that gives less reach from outside: off, shorter, fewer, required
+before waived, refused before allowed, local before remote. A range list, an interface role, a network
+number and a port have no order and declare "none". The banner and the event kinds are safer when on.
+Every row is a site setting at site scope only, with two exceptions that no API operation changes: the
+interface roles, in the node settings file, and the remote access switch, which is box state in the
+store that only the `kelva` console command sets. Whoever administers the box may use that command, it
+is an entry of the audit trail, and a bundle neither carries the switch nor restores it.
 
 | Setting | Default | Range or choices |
 | --- | --- | --- |
