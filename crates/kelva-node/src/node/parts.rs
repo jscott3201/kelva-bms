@@ -408,13 +408,15 @@ mod tests {
         assert!(stopping.steps.iter().all(given_up), "{:?}", stopping.steps);
     }
 
-    /// What runs where it may block cannot be cut off, such as a call to a disk that hangs.
+    /// What runs where it may block cannot be cut off once it has begun, such as a call to a disk that hangs.
     #[tokio::test(start_paused = true)]
     async fn a_path_that_goes_on_when_it_is_cut_off_is_given_up_after_two_seconds() {
         let (_building, mut node) = Building::with_node().await;
         let mut authority = node.node.parts.authority.take().unwrap();
         let (go_on, hang) = mpsc::channel::<()>();
+        let (begins, begun) = oneshot::channel();
         let hangs = move || {
+            let _ = begins.send(());
             let _ = hang.recv();
             Ok(())
         };
@@ -422,6 +424,8 @@ mod tests {
             running: spawn_blocking(hangs),
             ended: None,
         });
+        // One that no thread has taken yet is over as soon as it is cut off.
+        begun.await.unwrap();
         let mut stopping = stopping();
         let took = seconds_of(stopping.authority(authority, None)).await;
         drop(go_on);
