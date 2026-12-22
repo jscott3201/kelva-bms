@@ -4,25 +4,29 @@ Exported on 2026-12-20 from the note accepted on 2026-12-19 (AIO-393). This file
 
 Design note, no code, accepted by the owner on 19 December 2026. It sets what a Kelva site node must carry on three classes of hardware, and what the simulation bench must prove before each milestone tag. Every figure is a budget or an estimate, not a measurement, unless the table says measured.
 
-**Since acceptance.** The runtime host note now holds the snapshot rule in its final form, after the later note on engine time and outages: fault rules go to flash only at an orderly stop and never to memory; active sequences use the memory tier and the budgeted flash cadence, and shadows go to memory when a hold lasts as long as the command lease ([runtime-host.md](runtime-host.md), “What the host stores”). Stored snapshots are compressed with zstd at level 3. The 213-block controller the engine measured is a cooling-only terminal unit, not an air handler; the engine line, the snapshot line and finding 1 are corrected for it below. The hot store change in finding 2 is now in [histories.md](histories.md), and its in-memory index is counted in the history line. The candidate boxes wait for the pilot hardware (AIO-21); until then the budget runs use capped containers, cloud virtual machines and the owner’s 8 GB board as the edge stand-in. The milestones were renamed on 20 December; the tables use the current names.
+**Since acceptance.** The runtime host note now holds the snapshot rule in its final form, after the later note on engine time and outages: fault rules go to flash only at an orderly stop and never to memory; active sequences use the memory tier and the budgeted flash cadence, and shadows go to memory when a hold lasts as long as the command lease ([runtime-host.md](runtime-host.md), “What the host stores”). Stored snapshots are compressed with zstd at level 3. The 213-block controller the engine measured is a cooling-only terminal unit, not an air handler; the engine line, the snapshot line and finding 1 are corrected for it below. The hot store change in finding 2 is now in [histories.md](histories.md), and what it keeps in memory is counted in the history line. On 22 December the storage pass (AIO-1041) measured the hot store and changed finding 2, the history memory line and the sealed size. On the same day the owner chose the edge hardware (AIO-21): a box with 8 GB of memory and 64 GB of storage is the target and the floor (“The three hardware classes” names it), and an arm64 cloud virtual machine stands in for it for now. That raised the edge memory floor from 4 GB to 8 GB; the budgets did not move. The industrial PC still waits for the pilot. The milestones were renamed on 20 December; the tables use the current names.
 
 ## The three hardware classes
 
-Kelva sets one budget per class, not per product, so an integrator can pick any box that meets the class floor. Each class has a floor (the smallest box we support) and a candidate box, which the bench measures on once it is chosen with the pilot (AIO-21). The products behind the candidates are in Sources.
+Kelva sets one budget per class, not per product, so an integrator can pick any box that meets the class floor. Each class has a floor (the smallest box we design for and support) and a reference box, which the bench measures on. The edge reference box is chosen (owner, 22 December 2026, AIO-21); the industrial PC is still a candidate, chosen with the pilot. The products are in Sources.
 
 |  | Edge | Industrial PC | Server |
 | --- | --- | --- | --- |
-| Candidate box, chosen with the pilot (AIO-21) | A 64-bit Arm compute module on a 24 V DIN-rail carrier | A fanless x86-64 industrial PC | A virtual machine or a small rack server, x86-64 or arm64 |
+| Reference box | A Compute Module 5 with 8 GB and 64 GB of eMMC, on a carrier (the base target); or an 8 GB Raspberry Pi 5 with an SSD, or an equal or better 64-bit Arm box | Candidate, chosen with the pilot (AIO-21): a fanless x86-64 industrial PC | A virtual machine or a small rack server, x86-64 or arm64 |
 | Processor | 4 64-bit Arm cores at 2.4 GHz | 4 x86-64 cores, up to 3.6 GHz, 6 W | 8 vCPU |
-| Memory: floor / candidate | 4 GB / 8 GB | 8 GB / 16 GB | 16 GB / 32 GB |
-| Storage: floor / candidate | 64 GB eMMC / 64 GB eMMC | 256 GB industrial NVMe / 512 GB | 512 GB / 1 TB data-centre SSD |
+| Memory: floor / reference | 8 GB / 8 GB | 8 GB / 16 GB | 16 GB / 32 GB |
+| Storage: floor / reference | 64 GB eMMC, or an SSD of at least 64 GB that holds the node's data / 64 GB eMMC | 256 GB industrial NVMe / 512 GB | 512 GB / 1 TB data-centre SSD |
 | Kind of flash | TLC eMMC, 1,000 to 3,000 erase cycles | TLC NVMe with a rated write volume | Data-centre SSD |
-| Key store | TPM 2.0 on the carrier; none on a bare module | TPM 2.0 | vTPM or none (key file) |
-| Temperature | −25 to 60 °C (the candidate carrier) | 0 to 50 °C (the candidate); −40 to 70 °C models exist | Machine room |
+| Key store | None on either board, so the data key is in a key file; TPM 2.0 where a carrier adds one | TPM 2.0 | vTPM or none (key file) |
+| Temperature | −20 to 85 °C for the bare compute module; the enclosure decides for the box (one 24 V DIN-rail carrier: −25 to 60 °C) | 0 to 50 °C (the candidate); −40 to 70 °C models exist | Machine room |
 
-The edge class is the one that binds. Every budget below is set so that a 4 GB, 64 GB eMMC box still runs the edge design load, and the industrial PC and server carry more of the same software, never different software.
+The edge class is the one that binds. Every budget below is set so that an 8 GB box with 64 GB of storage runs the edge design load with room, and the industrial PC and server carry more of the same software, never different software.
 
-For scale, the current field controller of the studied BMS (see [bms-coexistence.md](bms-coexistence.md)) is a 4-core 64-bit Arm processor at 1.6 GHz with 2 GB of memory and 8 GB of eMMC. Its largest licence is 200 devices and 10,000 points (data sheets in Sources). The edge class has faster cores and two to four times the memory, so parity with that controller is a fair long-run aim for it. It is not the first-release aim, for the reasons in the findings section.
+**4 GB may work and is not a design target** (owner, 22 December). What follows from that is the design lead's reading. The node's own budgets were set when the floor was 4 GB and stay as they were, so a 4 GB box should still hold the edge design load without the assistant. No budget run has to prove it, no choice in a note is made for it, and the capacity statement of a release does not name it. The boundary runs record whether it holds.
+
+**Which part.** The base target is part CM5108064: 8 GB, 64 GB of eMMC, wireless (owner, 22 December); CM5008064 is the same module without wireless. The 8 GB parts with 32 GB of eMMC, CM5008032 and CM5108032, are under the storage floor: they last half as long at the same daily writes (“Assumptions on top”). A Raspberry Pi 5 has no eMMC and needs an SSD. A module with less eMMC meets the floor too, if the node's data is on an SSD of at least 64 GB.
+
+For scale, the current field controller of the studied BMS (see [bms-coexistence.md](bms-coexistence.md)) is a 4-core 64-bit Arm processor at 1.6 GHz with 2 GB of memory and 8 GB of eMMC. Its largest licence is 200 devices and 10,000 points (data sheets in Sources). The edge class has faster cores and four times the memory, so parity with that controller is a fair long-run aim for it. It is not the first-release aim, for the reasons in the findings section.
 
 32-bit Arm and a single-board computer booted from a microSD card are not supported classes. The runtime note already excludes 32-bit Arm, and an SD card fails the storage write budget.
 
@@ -66,12 +70,12 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Whole node, mean over a day | 25 % of all cores | 25 % | 25 % | Chosen | v0.6 Command (AIO-400) |
 | Whole node, worst minute (daily seal aside) | 60 % | 60 % | 60 % | Chosen | v0.6 Command (AIO-400) |
 | Daily seal of history | 10 min of one core | 10 min | 15 min | Chosen | v0.6 Command (AIO-400) |
-| Logical writes to storage a day | 1 GB (64 GB eMMC) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”) | v0.6 Command (AIO-400) |
+| Logical writes to storage a day | 1 GB (64 GB eMMC or SSD) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”) | v0.6 Command (AIO-400) |
 | Disk for node versions, store and journal | 4 GB | 8 GB | 16 GB | Chosen | v0.12 First release |
 | Disk for the log store, beside the row above | 1 GB | 5 GB | 20 GB | Chosen: the log store's default size limit ([logging.md](logging.md)) | v0.3 Collect (AIO-799) |
 | Disk for the file store, beside the rows above | 2 GB | 10 GB | 50 GB | Chosen: the file store's default size limit ([file-store.md](file-store.md)) | v0.7.1 Commission (AIO-979) |
-| Sealed history a year | 3 to 5 GB | 26 to 52 GB | 100 to 200 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
-| Power on to node process started | 30 s | 20 s | not set | Chosen | v0.8.1 Operate on a candidate box if AIO-21 has chosen one; v0.12 at the latest (AIO-200) |
+| Sealed history a year | 7 to 9 GB | 74 to 85 GB | 300 to 350 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
+| Power on to node process started | 30 s | 20 s | not set | Chosen | v0.8.1 Operate on the edge reference box if the bench has one; v0.12 at the latest (AIO-200) |
 | Process start to API answering | 10 s | 5 s | 5 s | Chosen | v0.6 Command (AIO-400) |
 | Process start to every instance built | 30 s | 30 s | 60 s | Chosen | v0.6 Command (AIO-400) |
 | Process start to active sequences running (IP field networks) | 90 s | 90 s | 120 s | Chosen | v0.10 Sequences |
@@ -87,7 +91,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Point read in the workspace, 95th percentile | 100 ms | 50 ms | 50 ms | Chosen | v0.6 Command (AIO-400) |
 | One year of one point as a chart | 2 s | 1 s | 1 s | Chosen | v0.6 Command (AIO-400), on generated history |
 | 24 hours raw of 10 series | 1 s | 0.5 s | 0.5 s | Chosen | v0.6 Command (AIO-400) |
-| No thermal throttling at enclosure air of | 50 °C | 45 °C | not set | Chosen | v0.8.1 Operate on a candidate box if chosen; v0.12 at the latest (AIO-200) |
+| No thermal throttling at enclosure air of | 50 °C | 45 °C | not set | Chosen | v0.8.1 Operate on the edge reference box if the bench has one; v0.12 at the latest (AIO-200) |
 
 The never-above lateness of a quarter period is the engine’s frame continuity tolerance (engine PR #1256), so a frame later than that is reported as not continuous. The 5 % figure keeps the node far from that edge.
 
@@ -101,7 +105,7 @@ The never-above lateness of a quarter period is the engine’s frame continuity 
 
 ### Edge memory, line by line
 
-The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux and its page cache, which SQLite and the Parquet reads lean on. With the assistant installed, its 512 MB ceiling leaves 2.5 GB, and its run records (256 MB by default) count in the disk and daily write rows ([assistant-process.md](assistant-process.md)).
+The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux and its page cache, which SQLite and the Parquet reads lean on. With the assistant installed, its 512 MB ceiling leaves 6.5 GB, and its run records (256 MB by default) count in the disk and daily write rows ([assistant-process.md](assistant-process.md)).
 
 | Part | Steady budget | Basis |
 | --- | --: | --- |
@@ -109,15 +113,18 @@ The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux 
 | Snapshots held in memory | 16 MB | Compressed, for active sequences and long-held shadows only: about 10 MB at the design load (finding 1) |
 | Point table, bindings, claims | 32 MB | About 1 KB a point |
 | Site model cache and the generated graph | 200 MB | Not measured; Oxigraph is measured in AIO-205 |
-| History recorder, writer, seal job and the hot store index | 140 MB | 64 MB, the histories note’s target, plus the in-memory index: 42 samples a second for 1.25 days is 4.5 million rows at about 16 bytes, 73 MB (finding 2) |
+| History recorder, writer, seal job and the hot span in memory | 110 MB | 64 MB, the histories note’s target, plus the compressed copy of the hot span: 42 samples a second for 1.25 days is 4.5 million samples at 5.9 bytes, 27 MB, and open chunks of at most 14 MB (finding 2) |
 | Drivers, with exchange logs of 2 MB a network | 64 MB | Troubleshooting note |
-| API, event stream, TLS, agents’ route, web files | 128 MB | Guess |
+| API, event stream, TLS, agents’ route, web files | 128 MB | 107 MB is the sum of the API's own limits when all are full at once ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”); the other 21 MB, for web files, the agents’ route and the site link's tunnel, are a guess |
 | Alarms, schedules, faults, journal | 64 MB | Guess |
 | Log queue, flight recorder, log destinations | 16 MB | Flight recorder 8 MB on the edge class (64 MB on a server); up to 2 MB of buffers per destination ([logging.md](logging.md)) |
-| Total steady | 820 MB, budget 1 GB |  |
-| Peak extras: one seal, reads and exports at their limits | 320 MB, budget 0.5 GB | Read limits bound a query’s memory |
+| Total steady | 790 MB, budget 1 GB |  |
+| Peak extras: one seal, reads and exports at their limits | 320 MB | Read limits bound a query’s memory |
+| Peak extras: the kernel's buffers of 144 connections | 57 MB | Not in the resident memory of the peak row: they count for the service's memory limit only ([api-agent-interface.md](api-agent-interface.md), “What the node holds in all”). Where that limit is not in force and the node compares its own resident memory, its alarm can come up to 57 MB late |
+| Peak extras: two password checks at once | 40 MB | 19 MiB each, one on the listeners and one on the console |
+| Total of the peak extras | 417 MB, budget 0.5 GB |  |
 
-The 4 GB floor holds this with room. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot store index is about 3 GB (1,700 samples a second for 1.25 days), inside its 12 GB.
+The 8 GB floor holds this with room, and the sum would fit 4 GB. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot span in memory is about 1.4 GB (1,700 samples a second for 1.25 days), inside its 12 GB. At 300 to 350 GB a year, the server's 512 GB floor holds little more than a year of sealed history, so a server site that keeps more needs a larger disk or an archive target.
 
 ## Where the numbers come from
 
@@ -144,12 +151,12 @@ The 137 fault rules at library commit 37b6f1f have graphs of 5.7 KB to 124 KB: m
 - **A fault rule’s child memory scales with its graph size.** Between the small graphs and the controller, a child is 0.75 to 1.4 times the graph size, so a median fault rule is about 20 KB of child. A terminal-unit sequence is the measured controller, 310 KB of child. An air handler is several programs, each larger than a terminal unit; about 1.5 MB of child each is a guess. Seeds average about 100 KB: most loaded revisions are fault rules of 10 to 40 KB, and a few dozen are sequences of up to 613 KB. Snapshot sizes are not interpolated: they are the engine’s measured, compressed figures. The bench replaces every estimate here (AIO-398).
 - **Arm is about 5 times slower than an M5 core** for the edge class, and the industrial PC’s processor about 2.5 times. Neither was measured; the engine has no Arm timing (OCE-1223 closed with byte figures only).
 - **Engine CPU is negligible.** At the edge design load, 2,000 fault rules at 60 s, 190 terminal-unit sequences at 5 s and 10 air handlers at 1 s cost under 1 ms a second, less than 0.1 % of one core, even at five times the M5 figure. The input gate, output handling and snapshot capture are host time, not counted here; the 0.5-core scan budget covers them, and is there for safety, not because it will be used.
-- **Flash endurance follows capacity.** With no rated write volume published for the candidate edge module’s eMMC, the budget uses the worst case of the published guidance: endurance = capacity × erase cycles ÷ write amplification, with 1,000 cycles for TLC ([Raspberry Pi white paper](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-010155-WP-2-Transitioning%20from%20MLC%20to%20TLC%20flash%20memory%20on%20Raspberry%20Pi%20Compute%20Modules.pdf)) and amplification of 20 ([congatec AN50](https://www.congatec.com/fileadmin/user_upload/Documents/Application_Notes/AN50_eMMC_Lifetime.pdf)). A 64 GB eMMC then lasts 3.2 TB of writes: about 10 years at 0.9 GB a day, the budget less its reserve, and about 8.8 years if the reserve is spent too. That is where the 1 GB a day comes from. With typical figures (3,000 cycles, amplification 8) the same chip lasts over 60 years at that rate.
-- **An industrial PC or server uses the drive’s rated write volume.** The daily budget times 3,650 days must stay under half of the drive’s rated terabytes written.
+- **Flash endurance follows capacity.** With no rated write volume published for the edge module’s eMMC, the budget uses the worst case of the published guidance: endurance = capacity × erase cycles ÷ write amplification, with 1,000 cycles for TLC ([Raspberry Pi white paper](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-010155-WP-2-Transitioning%20from%20MLC%20to%20TLC%20flash%20memory%20on%20Raspberry%20Pi%20Compute%20Modules.pdf)) and amplification of 20 ([congatec AN50](https://www.congatec.com/fileadmin/user_upload/Documents/Application_Notes/AN50_eMMC_Lifetime.pdf)). A 64 GB eMMC then lasts 3.2 TB of writes: about 10 years at 0.9 GB a day, the budget less its reserve, and about 8.8 years if the reserve is spent too. That is where the 1 GB a day comes from. With typical figures (3,000 cycles, amplification 8) the same chip lasts over 60 years at that rate. A 32 GB eMMC lasts half as long in both cases, so 64 GB is the floor. An SSD in place of the eMMC is held to the drive rule below.
+- **An industrial PC, a server or an edge box with an SSD uses the drive’s rated write volume.** The daily budget times 3,650 days must stay under half of the drive’s rated terabytes written. At the edge's 1 GB a day that asks for a drive rated for at least 7.3 TB.
 
 ## Findings that change accepted notes
 
-The write budget, not the processor, is what the accepted notes broke. Two writers, state snapshots and the history hot store, would each have written 18 to 25 times the edge budget as the notes stood on 19 December. Both have a fix that keeps the notes’ intent.
+The write budget, not the processor, is what the accepted notes broke. Two writers, state snapshots and the history hot store, would each have written 18 to 34 times the edge budget as the notes stood on 19 December. Both have a fix that keeps the notes’ intent.
 
 The owner accepted the note with these findings on 19 December 2026. Only finding 1 needed an owner question (question 2); the others are engineering changes accepted with the note. Each is now in its home note: finding 1 and the snapshot share of finding 3 in [runtime-host.md](runtime-host.md) (“How often”, “Storage wear”), finding 2 in [histories.md](histories.md), finding 4 in runtime-host.md (“Instance states”) and AIO-397, finding 5 in runtime-host.md (AIO-195) and the restart-loop threshold in node-lifecycle-security.md (health points), finding 6 in [node-lifecycle-security.md](node-lifecycle-security.md) (health points) and finding 7 in [site-model.md](site-model.md) (“Two query paths”).
 
@@ -166,17 +173,28 @@ When engine #1261 lands and a snapshot follows the state, the flash cadence tigh
 
 ### 2. The history hot store scatters its writes
 
-The histories note keyed hot rows by series and time and committed every 2 seconds. Each commit then touches about one storage page per series that changed: about 84 pages of 4 KB at the edge load, written once to the write-ahead log and again at checkpoint. That is roughly 25 GB a day to carry 110 MB of samples. This is arithmetic and needs a measurement, but the direction is clear.
+The histories note keyed hot rows by series and time and committed every 2 seconds. Each commit then touches about one storage page per series that changed: about 84 pages of 4 KB at the edge load, written once to the write-ahead log and again at checkpoint. That was estimated at 25 GB a day to carry 110 MB of samples, and measured at 33.7 GB on 22 December.
 
-The change, an engineering change accepted with the note: lay hot rows in arrival order with no per-series index on disk, keep the per-series index in memory, and commit every 10 s on the edge and industrial classes (2 s on a server). That brings the edge load near 0.3 GB a day. A power cut then loses up to 10 s of samples, and the start-up gap mark already records that; the owner accepted the longer window with the note. AIO-118 builds it; AIO-123 measures logical bytes written a day and, where the drive reports them, device bytes, not only bytes per sample.
+The first change, an engineering change accepted with the note, laid hot rows in arrival order with a per-series index in memory, and committed every 10 s on the edge and industrial classes (2 s on a server). The owner accepted the longer window with the note: a power cut loses up to 10 s of samples, and the start-up gap mark records that.
 
-The in-memory index costs about 16 bytes a row for up to 1.25 days of rows (a day closes 6 hours after its midnight): about 73 MB on the edge and 3 GB on the server, counted in the history line above. It is rebuilt in the background at start, so the API answers on time. Until it is ready, a read scans the hot rows by arrival range, which follows time closely, and its answer is marked as slower; writing goes on meanwhile. Live samples need no duplicate check, because each carries the start counter and a sequence number. A backfill (device logs, imports) waits for the index and uses it to find an existing row before inserting ([histories.md](histories.md), “Hot store”).
+The storage pass measured that layout on 22 December at the edge load (3.6 million samples, one day; commits every 10 s, and every 2 s for the first layout, as the note had it):
+
+| Layout | Written a day |
+| --- | --: |
+| One row a sample, keyed by series and time, every 2 s (the note at first) | 33.7 GB |
+| One row a sample in arrival order (the first change) | 344 MB, and about 235 MB more to delete the sealed day |
+| One compressed record a batch, in SQLite | 147 MB, and about 6 MB to delete |
+| The same record in an append file, for comparison | 39 MB |
+
+So the first change would have broken the 400 MB share too. Decided by the owner on 22 December (AIO-1041): one compressed record a batch, in the history SQLite file, and a compressed copy of the hot span in memory for reads ([histories.md](histories.md), “Hot store”). The commit intervals stay. Every commit is synced, which costs no more bytes and keeps the loss at one batch; a day has 8,640 syncs at 10 s and 43,200 at 2 s.
+
+The copy costs about 27 MB on the edge and 1.1 GB on the server, and its open chunks at most 14 MB and 290 MB, counted in the history line above. AIO-118 builds it; AIO-123 measures logical bytes written a day and, where the drive reports them, device bytes, not only bytes per sample. The figures above are bytes handed to files on an x86-64 cloud machine with synthetic samples; flash is not measured until AIO-136.
 
 ### 3. The edge write budget, split
 
 | Writer | Edge budget a day | As the notes stood on 19 December, edge load |
 | --- | --: | --: |
-| History hot store, seal and rollups | 400 MB | about 25 GB |
+| History hot store, seal and rollups | 400 MB | estimated at 25 GB, measured at 33.7 GB |
 | Snapshots, flash tier | 300 MB | about 18 GB |
 | Node store: configuration, ledger, journal, audit | 100 MB | not estimated |
 | Logs: the log store's daily share, uncompressed bytes, and the system journal rate-limited ([logging.md](logging.md)) | 100 MB | not capped |
@@ -202,7 +220,7 @@ The node reads the eMMC life estimates and pre-end-of-life flag from the kernel�
 
 ### 7. The generated graph is the largest unknown in memory
 
-The 200 MB for the site model and its Oxigraph graph is a guess. If AIO-205 measures more than that at 5,000 points, the graph path, which is already optional, is off by default on the edge class.
+The 200 MB for the site model and its Oxigraph graph is a guess. If AIO-205 measures more than that at 5,000 points, the graph path, which is already optional, is off by default on the edge class. With the 8 GB floor there is another answer, a larger budget for the graph; that is the owner's to choose, with the measurement attached.
 
 ## What the bench must prove at each milestone
 
@@ -212,17 +230,29 @@ Each milestone tag needs a recorded bench run that meets the rows due by then, o
 | --- | --- | --- | --- |
 | v0.1 Thin slice | A first baseline; the thin slice builds and passes on arm64 (AIO-360) | Measured on 20 December by the build lead: macOS and a 2-core Linux container, debug build, one device, one rule, at rest | Recorded: 24 to 27 MB resident, 0.1 to 0.2 % of one core, memory flat over a minute. Logical bytes written were not measured at v0.1. No budget gate |
 | v0.5 Watch and v0.5.1 Faults | Measurements, not gates: snapshot size, child memory and capture time of every library fault rule on arm64 (AIO-398); hot store bytes written a day and history timings (AIO-123) | x86-64 and an arm64 cloud VM | Tables recorded; the snapshot table sent to the engine team |
-| v0.6 Command | Points, devices, history and 2,000 fault rules at the edge design load, read only towards the field. One publish that writes the whole configuration and one rename, for the write lock. Startup to API and to every instance built. History read times (AIO-400, after AIO-395 and AIO-396) | A container held to 4 cores and 4 GB, and an arm64 cloud VM | 24 h run: memory, logical daily writes, write lock, startup and read budgets met |
-| v0.8.1 Operate | Command, stop switch and alarm latency under the edge design load; ledger and audit writes inside the store budget; the orderly shutdown row (AIO-401). The first boundary search (AIO-399). Rows only real hardware shows begin on the candidate boxes once AIO-21 has chosen them | Same, plus the candidate boxes if chosen | 7-day run with every row due by then met; the load at which each class first breaks a budget, recorded |
-| v0.10 Sequences | The full instance load: 2,000 fault rules, 200 sequences (10 air handlers), 40 shadows. Frame lateness. Shedding under a forced overload. An update across an engine pin with requalification. Snapshot tiers, with 50 killed processes and 50 simulated power cuts (the VM stopped hard) | Same, plus the industrial PC and server loads on larger VMs | Lateness 99th percentile under 5 %; update under 15 min; every stop ends in a correct continue or fresh start and an intact store |
-| v0.11 Agents | Agents and 10 workspace sessions on top of the full load. The generated graph’s memory (AIO-205) | Same | Lateness 99th percentile moves by under one percentage point; the edge default for the graph path decided |
-| v0.12 First release | Every budget for 30 days at the edge design load on the edge box; 7 days at the industrial PC and server loads; 7 days on a 4 GB floor box. The rows only real hardware shows: flash wear and life estimate, startup from power on with eMMC, Arm frame timing on the edge module, heat at 50 °C, 200 real power cuts | The boxes chosen with the pilot (AIO-21), and VMs for the server class | All rows green; flash life estimate implies at least 10 years; the board measurement pass (AIO-200) closed |
+| v0.6 Command | Points, devices, history and 2,000 fault rules at the edge design load, read only towards the field. One publish that writes the whole configuration and one rename, for the write lock. Startup to API and to every instance built. History read times (AIO-400, after AIO-395 and AIO-396) | An arm64 cloud VM with 4 vCPU and 8 GB, the edge stand-in; a container held to 4 cores and 8 GB on a workstation for repeats | 24 h run: memory and logical daily writes met; processor load, write lock, startup, seal and read budgets met as stand-in figures |
+| v0.8.1 Operate | Command, stop switch and alarm latency under the edge design load; ledger and audit writes inside the store budget; the orderly shutdown row (AIO-401). The first boundary search (AIO-399). Rows only real hardware shows begin on the edge reference box once the bench has one | Same, plus the edge reference box if the bench has one | 7-day run with every row due by then met, the command, stop switch and alarm latencies as stand-in figures; the load at which each class first breaks a budget, recorded |
+| v0.10 Sequences | The full instance load: 2,000 fault rules, 200 sequences (10 air handlers), 40 shadows. Frame lateness. Shedding under a forced overload. An update across an engine pin with requalification. Snapshot tiers, with 50 killed processes and 50 simulated power cuts (the VM stopped hard) | Same, plus the industrial PC and server loads on larger VMs | Lateness 99th percentile under 5 % and update under 15 min, both as stand-in figures; every stop ends in a correct continue or fresh start and an intact store |
+| v0.11 Agents | Agents and 10 workspace sessions on top of the full load. The generated graph’s memory (AIO-205) | Same | Lateness 99th percentile moves by under one percentage point (a stand-in figure); the edge default for the graph path decided |
+| v0.12 First release | Every budget for 30 days at the edge design load on the edge box; 7 days at the industrial PC and server loads. The rows only real hardware shows: flash wear and life estimate, startup from power on with eMMC, Arm frame timing on the edge module, heat at 50 °C, 200 real power cuts | The edge reference box, the industrial PC chosen with the pilot (AIO-21), and VMs for the server class | All rows green, and no edge row still marked stand-in; flash life estimate implies at least 10 years; the board measurement pass (AIO-200) closed |
 
 A failed row is a finding, like a failed library vector: the budget is not loosened to pass. Either the node changes, or the budget changes by an owner decision with the run attached.
 
-**Boundary runs in containers and cloud VMs** (owner, 19 December). Besides the pass-or-fail runs above, the bench raises load step by step until a budget breaks, to find where each class’s limit really is. These runs need no box: locally in Docker with the container held to a class’s cores and memory, and on cloud virtual machines (Arm VMs for the edge rows, small x86 for the industrial PC, larger ones for the server class and long soaks). They prove memory, processor, scan lateness, history throughput and read times. They cannot prove flash wear, eMMC startup time, Arm timing on the edge module or heat, which need the edge box itself.
+**Boundary runs in containers and cloud VMs** (owner, 19 December). Besides the pass-or-fail runs above, the bench raises load step by step until a budget breaks, to find where each class’s limit really is. These runs need no box: locally in Docker with the container held to a class’s cores and memory, and on cloud virtual machines (Arm VMs for the edge rows, small x86 for the industrial PC, larger ones for the server class and long soaks). They prove memory and history throughput, and show the rows that the next part lists as stand-in figures for the edge class. They cannot prove flash wear, eMMC startup time, Arm timing on the edge module or heat, which need the edge box itself. The search also runs the edge design load once in 4 GB and records the result; it is not a gate.
 
-**An interim edge stand-in.** The owner has an 8 GB single-board computer with the edge module’s processor. Booted from an SSD or eMMC module, never a microSD card, it joins the runs from v0.5 for what a VM cannot show: Arm frame timing on a small core, startup on real hardware, and heat. Its timing carries over to the edge module. Device-level flash wear still waits for the boxes chosen with the pilot.
+**The edge stand-in is a cloud virtual machine** (owner, 22 December). Until the bench has the reference box, the edge rows run on an arm64 cloud VM with 4 vCPU and 8 GB, of the generation whose cores are Armv8.2-A as the board's are (the instance type is in Sources). Four cores and 8 GB are the board's own figures, so memory, bytes written, write counts and behaviour under load carry over. These do not:
+
+| What differs | On the VM | On the board |
+| --- | --- | --- |
+| Core speed, and so frame time, seal time and startup | A server core with a server's caches | A Cortex-A76 at 2.4 GHz, slower by an amount that only the board shows |
+| Storage | A network volume with a write rate and a latency of its own | eMMC or a small SSD: commit time, the 50 ms write lock, wear and power cuts |
+| Memory page size | 4 KB with the usual distributions | 16 KB with the board maker's kernel, so resident memory can read higher |
+| Clock, watchdog, heat | The host's | A clock chip that keeps time only with a battery fitted; a hardware watchdog; the enclosure |
+| Memory limits of a service | In force | Off until the kernel's command line turns them on ([node-lifecycle-security.md](node-lifecycle-security.md), “The service unit”) |
+
+**A row that rests on one of these is met on the VM for the tag, marked “stand-in”, and stays open until the reference box has shown it,** at v0.12 at the latest (design lead, 22 December). These are startup, the daily seal, processor load, the read times, the write lock, the command, stop switch and alarm latencies, frame lateness and the update time. The milestone table and the bench's results mark the same rows. Resident memory is read again on the box, because of the page size. Flash wear, real power cuts, the hardware watchdog and heat have no stand-in figure at all.
+
+The owner also has an 8 GB board with the edge module's processor and may bring it to the bench; no date is set. It counts as an edge reference box from the day it joins, booted from an SSD or eMMC module, never a microSD card, and shows the rows of the table above. Its timing carries over to the module; wear on its SSD says nothing about the module's eMMC.
 
 ## Owner questions
 
@@ -232,22 +262,26 @@ Three choices were the owner’s. Each went to the owner as a card, one at a tim
 | --- | --- | --- | --- | --- |
 | 1 | How large a site must the edge class carry at the first release? | 5,000 points and 100 devices; parity with the studied BMS controller (10,000 and 200) as a later aim once snapshots and child copies shrink | 10,000 and 200 now; 2,500 and 50 | Decided 19 December 2026: 5,000 points and 100 devices, as recommended |
 | 2 | How should instance snapshots be stored, given they are about 100 times larger than assumed? | Two tiers: memory at the accepted cadence for process restarts, flash at every orderly stop and at the slowest cadence the write budget allows | Keep flash snapshots at the accepted cadence and require industrial PC storage; hold sequences back until engine #1261 lands | Decided 19 December 2026: two tiers, as recommended |
-| 3 | When should the bench get its reference boxes? | At v0.2: one edge box (8 GB, 64 GB), one 4 GB edge floor board and one industrial PC. The server class runs as a virtual machine | With the pilot hardware (AIO-21); measure only on GitHub’s arm64 runners, which are server cores with no eMMC | Decided 19 December 2026: wait for AIO-21, not as recommended. Until then the bench runs in capped containers and cloud VMs |
+| 3 | When should the bench get its reference boxes? | At v0.2: one edge box (8 GB, 64 GB), one 4 GB edge floor board and one industrial PC. The server class runs as a virtual machine | With the pilot hardware (AIO-21); measure only on GitHub’s arm64 runners, which are server cores with no eMMC | Decided 19 December 2026: wait for AIO-21, not as recommended. Until then the bench runs in capped containers and cloud VMs. Decided 22 December 2026 for the edge box: the edge reference box, emulated on a cloud VM until a pilot site is close. The 4 GB floor board leaves the plan (design lead) |
 
-The bench stays simulation only for the field (decided 19 December). Question 3 was about the computer the node runs on. With the boxes chosen with the pilot, every row that a container or VM can show is proven before then, and the risk carried to the boxes is the rows only the edge box shows: device-level flash wear, eMMC startup, Arm timing on the edge module and heat. Logical bytes written a day are counted from v0.5, so the snapshot and hot-store fixes are checked early.
+The bench stays simulation only for the field (decided 19 December). Question 3 was about the computer the node runs on. Until the bench has the boxes, every row that a container or VM can show is checked without them. The risk carried to the boxes is the rows marked stand-in and the rows only the edge box shows: device-level flash wear, eMMC startup, Arm timing on the edge module and heat. Logical bytes written a day are counted from v0.5, so the snapshot and hot-store fixes are checked early.
 
 ## What was checked and what was not
 
 Checked on 19 December 2026: the engine’s byte and time figures (`docs/benchmarks.md`, engine development at 377524cf); the size of every fault-rule graph (library development at 37b6f1f); engine issues #1261 and #1262 are open with no milestone; the hardware facts in the first table, from the pages below; the frame timing rules from the engine agent’s update of 19 December, relayed by the owner. On 20 December: the v0.1 baseline, measured by the build lead, and the orderly release of 250 claims.
 
-Not checked: any time on Arm or on the industrial PC’s processor; memory per fault rule, per terminal-unit child beyond the one measured controller, or per air handler; Oxigraph memory; SQLite write amplification (arithmetic only); whether the candidate edge module’s eMMC supports a pSLC mode, and its rated write volume (none is published); the candidate industrial PC’s memory ceiling; industrial NVMe rated write volumes; any server price. The run plan is not costed against the bench account’s monthly limit: the 7-day soaks from v0.8.1 and the larger server VMs need that check before they are scheduled.
+Not checked: any time on Arm or on the industrial PC’s processor; memory per fault rule, per terminal-unit child beyond the one measured controller, or per air handler; Oxigraph memory; SQLite write amplification on flash (since 22 December the bytes handed to files are measured, finding 2); whether the edge module’s eMMC supports a pSLC mode, and its rated write volume (none is published); the candidate industrial PC’s memory ceiling; industrial NVMe rated write volumes; any server price. The run plan is not costed against the bench account’s monthly limit: the 7-day soaks from v0.8.1 and the larger server VMs need that check before they are scheduled.
+
+On 22 December: the board's figures, from the product brief (July 2026); the kernel's page size, memory control group setting and clock chip driver, from the board maker's kernel sources; the cloud instance's figures. Not checked: any of these on a running board.
 
 ### Sources
 
-- [Raspberry Pi Compute Module 5 product page](https://www.raspberrypi.com/products/compute-module-5/) and [product brief](https://pip-assets.raspberrypi.com/categories/944-raspberry-pi-compute-module-5/documents/RP-008181-DS-10-cm5-product-brief.pdf): the edge candidate’s module; cores, memory and eMMC options, −20 to 85 °C, production to January 2036
+- [Raspberry Pi Compute Module 5 product page](https://www.raspberrypi.com/products/compute-module-5/) and [product brief](https://pip-assets.raspberrypi.com/categories/944-raspberry-pi-compute-module-5/documents/RP-008181-DS-10-cm5-product-brief.pdf): the edge module; cores, memory and eMMC options with their part numbers, −20 to 85 °C, production to January 2036
+- [Raspberry Pi kernel sources](https://github.com/raspberrypi/linux/tree/rpi-6.12.y): `bcm2712_defconfig` (16 KB pages) and `bcm2712-rpi.dtsi` (`cgroup_disable=memory` on the kernel command line)
+- [AWS C6g instances](https://aws.amazon.com/ec2/instance-types/c6g/): the edge stand-in, c6g.xlarge, 4 vCPU and 8 GiB; [its cores](https://github.com/aws/aws-graviton-getting-started) are Neoverse N1
 - [Tom’s Hardware CM5 review](https://www.tomshardware.com/raspberry-pi/raspberry-pi-compute-module-5-review): eMMC read 343 MB/s, write 106 MB/s, 2.65 W idle, 6.7 W under load, boot about 18 s
 - [Raspberry Pi white paper on MLC to TLC flash](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-010155-WP-2-Transitioning%20from%20MLC%20to%20TLC%20flash%20memory%20on%20Raspberry%20Pi%20Compute%20Modules.pdf) and [PCN 52, CM5 eMMC sources](https://pip-assets.raspberrypi.com/categories/1323-pcn/documents/RP-010100-PC-2-PCN%2052_%20CM5%20Alternative%20sources%20of%20eMMC.pdf): TLC 1,000 to 3,000 erase cycles, a TLC 64 GB part from 1 June 2026
 - [congatec AN50, eMMC lifetime](https://www.congatec.com/fileadmin/user_upload/Documents/Application_Notes/AN50_eMMC_Lifetime.pdf): the endurance formula, write amplification 8 to 20, the life estimate registers
-- [RevPi Connect 5 documentation](https://revolutionpi.com/documentation/revpi-connect-5) and [RS listing](https://uk.rs-online.com/web/p/ipc-industrial-computers/0428432): the edge candidate’s carrier; CM5, TPM 2.0, 24 V, −25 to 60 °C
+- [RevPi Connect 5 documentation](https://revolutionpi.com/documentation/revpi-connect-5) and [RS listing](https://uk.rs-online.com/web/p/ipc-industrial-computers/0428432): an example of a carrier for the edge module; CM5, TPM 2.0, 24 V, −25 to 60 °C
 - [OnLogic CL260 at CNX Software](https://www.cnx-software.com/2026/01/21/onlogic-cl260-fanless-intel-n150-n250-industrial-mini-pc-offers-rs232-rs485-terminal-block-12-24v-dc-input/): the industrial PC candidate; Intel N150, 8 GB, NVMe, TPM 2.0, 0 to 50 °C
 - [JACE 9000 data sheet](https://www.tridium.com/content/dam/tridium/en/documents/document-lists/jace/2023-0004-JACE9000-DataSheet.pdf) and [JENEsys PC-9000 data sheet](https://www.lynxspring.com/wp-content/uploads/2024/06/JENEsys-PC-9000-Data-Sheet.pdf): the studied BMS controller; i.MX 8M Plus at 1.6 GHz, 2 GB, 8 GB eMMC, licences up to 200 devices and 10,000 points

@@ -132,7 +132,7 @@ and answers `server/discover`, which the SDK supplies.
 
 A person holding the **Connect own agent** right may make one sponsored agent for themselves at
 Observe, without an administrator. The right is a new row in the rights register of
-[settings-and-rights.md](settings-and-rights.md): held by every starter role but Auditor, Security
+[settings-and-rights.md](settings-and-rights.md): held by every built-in role but Auditor, Security
 administrator and Owner while AI is on (Auditor stays read-only: owner, 2026-12-21, AIO-841), and never by an agent, so an agent cannot make another. The agent reads only within that person's
 rights, expires after 30 days at most, is listed on the administrator's agent page, and is disabled
 by the person or an administrator. Any level above Observe, and the remote flag, need an
