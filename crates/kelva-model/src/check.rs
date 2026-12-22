@@ -218,7 +218,6 @@ const RULES: &[Rule] = &[a_grant_gives_a_role_or_a_right, everything_leads_somew
 
 /// What is wrong with the site configuration of these rows, always in the same order: first in the rows of which
 /// `is_drafted` is true, so that no number of others hides them.
-#[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
 pub(crate) fn check(
     declared: &[Record],
     sections: &BTreeMap<Section, Records>,
@@ -245,7 +244,6 @@ pub(crate) fn check(
 
 /// The places of a row that nobody can check yet: an id of something that no revision holds, and a word of a list that
 /// is not known here. What is wrong is none of them.
-#[cfg_attr(not(test), expect(dead_code, reason = "the plan of a draft calls it"))]
 pub(crate) fn not_checked<'a>(
     declared: &'a [Record],
     record: &'a Record,
