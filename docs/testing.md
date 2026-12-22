@@ -203,7 +203,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a
-  path rule over 12 KiB. Hygiene runs it after its own cases.
+  path rule over 12 KiB, two cases of the [threat model](design/threat-model.md) with one number,
+  and a note or a path rule that cites a case the threat model does not have. Its header says what
+  counts as a case and as a citation, and what it does not see. Hygiene runs it after its own cases.
 - **Profiles.** [`scripts/check-profiles.py`](../scripts/check-profiles.py) reads the root
   `Cargo.toml` and refuses build profiles that would ship a build the tests do not stand for, one
   rule per function; its header lists them. Hygiene runs it after its own cases.
