@@ -280,6 +280,7 @@ export interface AppShellProps {
 }
 export interface SinceRow { priority?: Priority; icon?: string; subject: string; text: string; time: string; href?: string }
 export interface SinceSummaryProps { since: string; sections: Partial<Record<'Changed in control' | 'Equipment and devices' | 'Schedules' | 'Configuration' | 'Agents', SinceRow[]>>; ai?: boolean; shiftNote?: { by: string; at: string; text: string }; onMarkSeen?: () => void }
+/** Superseded for air handlers and terminal units by the equipment picture and its drawing state (equipment-views.md, AIO-242). Kept as the look of a stage and its values, not as the contract. */
 export interface SchematicStripProps { label?: string; stages: { label: string; icon: string; points: (PointDisplayProps & { name: string })[] }[] }
 export interface AlarmDetailProps {
   alarm: { priority: Priority; cls: string; acked?: boolean; subject: string; place: string; condition: string; point: PointDisplayProps; limit: string; since: string; occurrences: string;
