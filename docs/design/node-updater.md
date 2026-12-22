@@ -226,7 +226,7 @@ The updater itself never opens the store: every step on node data runs as `kelva
   against the fixed fields and events of the supervision note (`start`, `opened` with the store's start counter,
   `intent` for a planned restart, `end`, `cleared`); a line that fails is counted, and a log that fails as a whole
   counts as unhealthy;
-- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API answered,
+- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API (`/healthz`) answered `ok` (three missed in a row, 10 s each, count as unhealthy),
   clock trusted, each driver network back to its pre-update link state, each deployment back to its state or the one
   requalification gave it, and the store's published head revision (read before a switch's stop). A file older than
   60 seconds counts as unhealthy.
@@ -261,7 +261,7 @@ A return, a restore or a rollback only ever activates `current`, `previous` or a
 build is ever installed.
 
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
-the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
+the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. Until then the bundle waits in `/var/lib/kelva/incoming/` ([api-agent-interface.md](api-agent-interface.md), “A file coming in”). On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
 are released, paced, because the restored ledger replaces the running one. A `kelva` step keeps the displaced store
 as `store/displaced/` for 7 days and at least until the next successful bundle, and moves the prepared store into place, and the
 node starts with automation stopped, as the configuration note says. A restore opens a 15-minute window like an
