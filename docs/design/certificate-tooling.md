@@ -166,9 +166,9 @@ Rows for [threat-model.md](threat-model.md):
 | --- | --- | --- |
 | v0.4 Serve | Key register gains `source`, the `acme account` purpose and the `sc hub peer` purpose | AIO-578 |
 | v0.7 Commission | `kelva certs doctor` beside the `diag` group | AIO-791 |
-| v0.12 First release | ACME client for the listener | AIO-789 |
-| v0.12 First release | Crypto profiles, drift and the what-stops-strict list | AIO-790; amends AIO-549, AIO-278 |
-| v0.12 First release | `kelva authority` console, rounds and the hand-renewed choice | Amends AIO-579 |
+| v0.15 Integrate | ACME client for the listener | AIO-789 |
+| v0.15 Integrate | Crypto profiles, drift and the what-stops-strict list | AIO-790; amends AIO-549, AIO-278 |
+| v0.15 Integrate | `kelva authority` console, rounds and the hand-renewed choice | Amends AIO-579 |
 | v0.12 First release | Certificates step, Certificates pane, trust kit, SC enrolment kit | Amends AIO-390, AIO-391, AIO-580 |
 | After the first release | DNS challenge; device attestation; the automated enrolment annex client and `kelva authority serve` as its pass-through server | Not cut |
 

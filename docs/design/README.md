@@ -195,5 +195,25 @@ settings and parts operations, site export, the crypto policy, the key register 
 gate) or v0.5 Watch (alarms, history reads and export, fault rules and cases, the workspace pages). v0.4 Command to
 v0.10 First release each moved up two numbers, to v0.6 Command to v0.12 First release. The notes were
 converted the same day; a line that records what was decided under an older name keeps that name.
+
+On 2026-12-22 the owner split the large releases into smaller ones and moved 40 issues past the
+pilot. The releases are now v0.1 Thin slice, v0.1.1 Corrections, v0.2 Core, v0.3 Collect, v0.4 Serve,
+v0.5 Watch, v0.5.1 Faults, v0.6 Command, v0.7 Diagnose, v0.7.1 Commission, v0.8 Schedules, v0.8.1
+Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden and v0.12 First
+release, the pilot. After it come v0.13 Savings, v0.14 Tenants and v0.15 Integrate. The later ones take
+minor numbers because the store layout may change only at a minor version once a site is installed.
+Read an older name in a note this way:
+
+| A note says | The work is now in |
+| --- | --- |
+| v0.5 Watch | v0.5 Watch (alarms, histories, trends, the first pages), or v0.5.1 Faults (fault rules and cases, the device and model review pages, the demo, the developer preview) |
+| v0.7 Commission | v0.7 Diagnose (the toolbox, the `kelva` tool's site commands, the read-only graph canvas, the export to a BMS), or v0.7.1 Commission (the commissioning job, readiness, checkout, the file store) |
+| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day, comfort calls included), v0.14 Tenants (occupant requests, after-hours use, tenant records), or v0.15 Integrate (the Haystack and Brick view, settings profiles) |
+| v0.10 to v0.12, for meters, energy and emissions | v0.11.1 Energy |
+| v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
+| v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.15 Integrate |
+
+The notes that would have been wrong about what a release holds were changed the same day. Many
+others still say v0.5 Watch, v0.7 Commission or v0.8 Operate, and the table reads them.
 Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
 issue's milestone wins.

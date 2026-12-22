@@ -178,7 +178,7 @@ session (`setting.remote_cannot_widen`):
    the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
    handover".
 5. Loosening who may open an access window, the window length, or remote update apply.
-6. From v0.12, setting up, marking, changing or removing the owner's identity provider or its group rows, as
+6. From v0.15, setting up, marking, changing or removing the owner's identity provider or its group rows, as
    [configuration-identity.md](configuration-identity.md), "Outside parties and handover", says, and
    never from a remote session. Before the site is owner-held, that section lets an outside party
    set it up.
@@ -585,9 +585,9 @@ something, so no setting undoes them.
 | Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7 Commission |
 | Toolbox engineering mode | v0.7 Commission |
 | Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8 Operate |
-| Several identity providers marked by party | v0.12 First release, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565) |
-| BACnet routing sessions and the service role | v0.12 First release, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
-| Passkeys when reached by a name | v0.12 First release |
+| Several identity providers marked by party | v0.15 Integrate, beside OpenID Connect sign-in (owner, 2026-12-22, AIO-565) |
+| BACnet routing sessions and the service role | v0.15 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
+| Passkeys when reached by a name | v0.11.2 Harden |
 | Remote tunnels; the site link | After the first release |
 
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
@@ -596,7 +596,7 @@ the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.
 windows and no setting for standing outside access, so outside parties hold no remote flag at all: a
 grant's remote flag is for owner staff only until then. From v0.8 a window, and the check on an
 outside grant's remote flag, read the outside-party mark on the person, application, service or
-standalone agent. Until v0.12 adds trusted issuers marked by party, that mark is the only one. Who may set or
+standalone agent. Until v0.15 adds trusted issuers marked by party, that mark is the only one. Who may set or
 change it is in [configuration-identity.md](configuration-identity.md), "Outside parties and
 handover". Clearing an outside mark is also refused from a remote session, as every change that
 widens remote reach is.

@@ -52,10 +52,10 @@ was learned in and stays out of the repository.
 
 ## Which specialists run when
 
-Up to three slots, filled by milestone from the open issue counts. The milestones are the twelve the
-owner set when the releases were re-cut on 2026-12-20 (v0.1 Thin slice, v0.2 Core, v0.3 Collect, v0.4
-Serve, v0.5 Watch, v0.6 Command, v0.7 Commission, v0.8 Operate, v0.9 Notify, v0.10 Sequences, v0.11
-Agents, v0.12 First release), with v0.1.1 Corrections, the v0.1 review findings, between the first two.
+Up to three slots, filled by milestone from the open issue counts. The milestones are the releases the
+owner set on 2026-12-22, listed under "Milestone names" in [the design index](../design/README.md).
+A release opens only when all its issues are shaped, and design works one release ahead of the build,
+two at most.
 A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
 several crates carries most of a milestone, two slots hold the same specialist on issues in different
 crates.
@@ -65,23 +65,34 @@ crates.
 | v0.1 Thin slice | `kelva-field` | `kelva-platform`, then `kelva-command` | `kelva-control` | done on 2026-12-20; it ended with `kelva-api` and `kelva-platform` |
 | v0.1.1 Corrections | `kelva-platform`, one issue at a time | `kelva-command`, then `kelva-control`, `kelva-api` | `kelva-field`, then `kelva-web` | platform 11, command 3, control 2, field 1, API 1, web 1 |
 | v0.2 Core | `kelva-platform` | `kelva-control` | `kelva-platform` on another crate, or `kelva-services` | platform 25, control 13, services 5, command 1 |
-| v0.3 Collect | `kelva-field` | `kelva-command` | `kelva-model`, then `kelva-platform` | field 31, command 10, model 9, platform 5 |
-| v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 25 |
-| v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2, then `kelva-field`, `kelva-control` | web 42, services 41, field 5, control 5, model 2, platform 1 |
-| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 10, web 7, field 5, API 1 |
-| v0.7 Commission | `kelva-field` | `kelva-platform` | `kelva-web`, then `kelva-model` | field 13, platform 12, web 12, model 8, services 4, command 3, control 1, API 1 |
-| v0.8 Operate | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 19, web 14, platform 7, API 7, field 2, command 2, model 2 |
-| v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 10, web 5, platform 3, API 2, command 1 |
-| v0.10 Sequences | `kelva-control` | `kelva-services` | `kelva-web`, then `kelva-model` | control 13, services 11, web 10, model 7, platform 4, command 4, API 2, field 1 |
-| v0.11 Agents | `kelva-api` | `kelva-services` | `kelva-command`, then `kelva-platform` | API 12, services 4, platform 3, command 3, model 2, web 2 |
-| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-field`, then `kelva-api`, `kelva-services` | platform 45, field 12, API 8, web 8, services 7, control 1 |
+| v0.3 Collect | `kelva-field` | `kelva-command` | `kelva-model`, then `kelva-platform` | field 26, command 10, platform 10, model 9, control 1 |
+| v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 27, web 5 |
+| v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2 | web 26, services 26, platform 1 |
+| v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
+| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 10, web 7, field 3, API 1 |
+| v0.7 Diagnose | `kelva-field` | `kelva-web` | `kelva-platform`, then `kelva-command`, `kelva-control` | field 9, web 7, platform 4, command 1, control 1, API 1 |
+| v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | model 9, platform 9, web 7, services 4, command 3, field 3, API 1 |
+| v0.8 Schedules | `kelva-services` | `kelva-web` | `kelva-command`, then `kelva-field` | services 11, web 3, command 2, field 2, platform 1, API 1 |
+| v0.8.1 Operate | `kelva-web` | `kelva-services` | `kelva-platform`, then `kelva-model` | web 14, services 9, platform 4, model 3, API 2 |
+| v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 18, web 9, platform 4, API 3, model 1, command 1 |
+| v0.10 Sequences | `kelva-control` | `kelva-web` | `kelva-services`, then `kelva-model` | control 13, web 10, services 7, model 5, platform 4, command 4, API 1, field 1 |
+| v0.11 Agents | `kelva-api` | `kelva-command`, then `kelva-services` | `kelva-platform`, then `kelva-model` | API 13, platform 3, command 3, model 2, web 2, services 1 |
+| v0.11.1 Energy | `kelva-services` | `kelva-field` | `kelva-web`, then `kelva-api` | services 7, field 4, web 4, API 2, model 1 |
+| v0.11.2 Harden | `kelva-platform` | `kelva-platform` on another crate | `kelva-web` | platform 13, web 1 |
+| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 25, API 5, services 5, field 2, web 2, control 1 |
+| v0.13 Savings | `kelva-services` | `kelva-api` | `kelva-web` | services 4, API 1, web 1 |
+| v0.14 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
+| v0.15 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 10, field 5, API 5, model 1, services 1 |
+
+The counts are the issues of each release on 2026-12-22, without the simulation bench's, whose closing
+test each release has.
 
 Platform issues that change `.github/`, `.agents/`, `scripts/` or the root manifests run one at a
 time, in any milestone. A second `kelva-platform` slot takes an issue in `kelva-base`, `kelva-node` or
 `kelva-cli` that the first does not touch. Fewer than three slots run when the machine check says so
 (rule 5 below).
 
-`kelva-platform` issues are spread through every milestone, and 22 have no milestone yet. They go to
+`kelva-platform` issues are spread through almost every milestone. They go to
 whichever slot frees first, because platform work touches the files every other slot shares.
 
 ## From brief to merge

@@ -108,7 +108,7 @@ seeded site model.
 At v0.5 a naming rule enters a site as schema-checked text on the Model tab, or through the API
 operation behind it, into a draft; it is kept in the site configuration's `model` section with the
 templates in use ([configuration-identity.md](configuration-identity.md)). `kelva site apply` carries
-it from v0.7, and file packs carry rules to the next site from v0.10.
+it from v0.7, and file packs carry rules to the next site from v0.15.
 
 ## Point tagging with AI off and AI on
 

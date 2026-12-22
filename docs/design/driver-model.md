@@ -40,7 +40,7 @@ These are settled and are not reopened here.
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, boot counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
-| Haystack served read-only on the API listener from v0.8 Operate (owner, 2026-12-20, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
+| Haystack served read-only on the API listener from v0.15 Integrate (owner, 2026-12-20 and 2026-12-22, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
 | No listener beyond HTTPS on the management interface and BACnet/IP on the field interface; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
 | One audit journal in a bottom crate, written in the change’s transaction | Data flow review, AIO-79 | Diagnose calls and egress registrations are journaled there |
 | Ontology = Brick plus named extension modules; a references module for protocol references | Ontology use review, ontology #38 | A protocol’s address becomes an RDF reference through that module |
@@ -60,7 +60,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Path | What it carries | Enters through | When | State |
 | --- | --- | --- | --- | --- |
 | BACnet/IP driver | Samples, device facts, controller alarms by polling, trend logs, schedules | Read half to the point service; capabilities to alarms, history, schedules | v0.1 to v0.3; trend backfill v0.12 | Designed (AIO-8, AIO-92, AIO-84, AIO-133) |
-| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.12 | Designed (AIO-177, AIO-277) |
+| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.15 | Designed (AIO-177, AIO-277) |
 | Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.12 | Designed (AIO-193, AIO-149, AIO-134) |
 | Modbus driver | Samples from register maps | Read half | v0.12, over Modbus TCP, serial devices behind a TCP gateway included | Designed (AIO-8; AIO-317 with AIO-862 to 865) |
 | Read back after a write | The value the device now holds | Write half returns it as a sample | v0.6 | Designed (AIO-192) |
@@ -85,7 +85,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
 | Packages and bundles | Handover package, support bundle, audit export, decommission record, backup bundle | Files; the first four signed by the node signing pair as [certificates-and-keys.md](certificates-and-keys.md) lists (the audit export, from v0.8, is unsigned and marked so until v0.12); the backup bundle encrypted, not signed | v0.12 | Designed (AIO-261, AIO-275) |
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
-| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.8 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
+| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.15 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
 | Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3 store; v0.9 destinations | Designed (AIO-266, AIO-796) |
 | Samples to another system | A live feed to an MQTT broker or a data platform | Pull: `kelva feed`, a process outside the node, reads the stream by cursor and publishes; a complete copy reads sealed history files | After the first release | Designed (AIO-320) |

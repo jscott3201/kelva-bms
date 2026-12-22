@@ -464,7 +464,7 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 | AIO-804 | v0.8 Operate | The Logging, Destinations and Triggers pages; the raise dialog and banner |
 | AIO-805 | v0.9 Notify | The export engine, the OpenTelemetry destination, delivery, bounds, pausing, trust purposes |
 | AIO-806 | v0.9 Notify | Syslog destinations |
-| AIO-807 | v0.12 First release | The journal copy |
+| AIO-807 | v0.11.2 Harden | The journal copy |
 
 The support bundle (AIO-275) reads its logs from the log store, and the resource meter (AIO-394) counts
 the store as a writer.

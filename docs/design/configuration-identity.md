@@ -409,7 +409,7 @@ Local accounts are a product requirement here, not a fallback. Building control 
 
 ### Roles from a provider group
 
-Decided 2026-12-21 (owner; AIO-469, built by AIO-953 at v0.12). A site may let its identity provider's groups give roles, so that an IT team manages access where it manages everything else. It is off until an Administrator adds a row, and roles given by hand work as before beside it.
+Decided 2026-12-21 (owner; AIO-469, built by AIO-953 at v0.15). A site may let its identity provider's groups give roles, so that an IT team manages access where it manages everything else. It is off until an Administrator adds a row, and roles given by hand work as before beside it.
 
 - **A row** names a provider, one of its two claims (below), the id as the provider sends it, a node role and a scope. It is part of the `access` section: an authority change with a fresh sign-in, and nobody adds a row that gives more than they hold. A label a person types beside the id is for reading only. A row for an outside party's provider carries an end date like any outside grant. A row sets no outside-party mark and no company: an account takes the mark of its provider when it is made, and its company follows [alarm-handling.md](alarm-handling.md), “Companies”.
 - **Never a right the Administrator alone holds** (owner, 2026-12-21). A row may name a role only if that role holds none of the rights the register gives to the Administrator alone ([settings-and-rights.md](settings-and-rights.md), “Rights a group never gives”): Administer access, Administer node, Manage certificates, Manage secrets, Restore and update, and the others marked the same way. Those come only through a grant to a named principal, never through a group. Rows and roles are checked together at every publish and import of the `access` section, so neither a new row nor an edit to a role a row already names gets past (`access.not_by_group`).
@@ -435,7 +435,7 @@ An account made for a provider is linked from the start. An account that began w
 
 ### When a person is disabled at the provider
 
-Such a person can start no new session through it. Three things on the node outlive that, and each has an end (AIO-269, v0.12):
+Such a person can start no new session through it. Three things on the node outlive that, and each has an end (AIO-269, v0.15):
 
 - **A linked local password** works only while the person's last sign-in through the provider is inside the provider sign-in limit, 30 days by default (owner, 2026-12-21). After that it is refused with a reason that says to sign in through the provider. An account with no such sign-in on record counts as past the limit. The node stores no provider token for this, only the time.
 - **A group role** ends at the same limit.

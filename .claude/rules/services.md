@@ -151,14 +151,14 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   written by the node, and a node schedule on its points is a second schedule.
 - Time has three shapes: state schedule (never replayed), window (start and end, idle, running,
   expired; a window that ends a claim keeps command authority's boot clock), job (catches up once, marked late, writes only through command authority).
-- After-hours use records (v0.8, AIO-926): one per ask and tenant, or unassigned. What was asked belongs
+- After-hours use records (v0.14, AIO-926): one per ask and tenant, or unassigned. What was asked belongs
   to the ask and is never overwritten; what ran belongs to the place and is measured against the
   schedule without its one-off changes, at the zone’s own occupied point before the air handler’s. An
   hour nobody asked for still gets a record; an ask that never began gets none; units only.
   Stale, bad or lost occupancy, node off and untrusted clock are *not known*, never a held value.
 - The overlap mark is a yes or no and never names the other tenant. The tenant is an append-only
   assignment log, not a column a person edits. No tenant app and no agent reads these records.
-- After-hours records are kept for the node's life (export, then prune, from v0.12), never with the
+- After-hours records are kept for the node's life (export, then prune), never with the
   occupant's reference; the request's row stays and only its reference is blanked at 13 months.
 - Comfort calls (`cc_`) live in `kelva-schedules`. One per accepted adjustment, keyed by the
   request, one per report, and one per adjustment refused with a code the note lists, keyed by app and
@@ -169,7 +169,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 
 ## Energy
 
-- High-use check (v0.12): a limit a person sets per meter, outside occupied hours or at any time;
+- High-use check (v0.11.1): a limit a person sets per meter, outside occupied hours or at any time;
   judged intervals in a row over it for the hold (60 minutes by default) raise a Low alarm. It judges
   only complete or integrated intervals, says "not evaluated" with a reason otherwise, and never
   writes to equipment or starts a demand event. The result is a pure function of the ledger, the
@@ -182,7 +182,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - Every energy answer carries its coverage and basis; a total over meters the reader may not read
   gives no number. Setting a limit and revising a month are
   people's acts (`metering-energy-emissions.md`, "High-use check" and "The energy pages").
-- Savings (after v0.12): never a saving without its range, from a baseline that failed a limit, or for
+- Savings (v0.13): never a saving without its range, from a baseline that failed a limit, or for
   a day outside the temperatures the baseline saw. From the day the first measure starts a study is
   locked or says "no baseline"; only a person refits it, as a new revision with a reason. The node
   asks about other changes and a person adjusts. A utility file is parsed only in the limited child

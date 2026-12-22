@@ -380,9 +380,9 @@ Neither changes a schedule. Both read it and act at their own level.
 
 ### After-hours use records
 
-Added on 2026-12-21 (AIO-926). From v0.8 Operate the node keeps one list of the air that ran outside the schedule, with the tenant it was for. Comparing scheduled with effective occupancy gives the hours, but not who asked, and that cannot be worked out later.
+Added on 2026-12-21 (AIO-926). From v0.14 Tenants the node keeps one list of the air that ran outside the schedule, with the tenant it was for. Comparing scheduled with effective occupancy gives the hours, but not who asked, and that cannot be worked out later.
 
-The owner decided that day that these records are kept from v0.8, that they outlive the occupant request behind them, that overlapping requests are all kept, and that the statement per tenant follows the first release. The rest is the design lead’s, and the calls a site would notice are marked.
+The owner decided that day that these records are kept from v0.8 (moved to v0.14 on 2026-12-22, owner), that they outlive the occupant request behind them, that overlapping requests are all kept, and that the statement per tenant follows the first release. The rest is the design lead’s, and the calls a site would notice are marked.
 
 **Two facts, kept apart: what was asked, and what ran.**
 
@@ -427,7 +427,7 @@ All are in the node store and belong to `kelva-schedules`. The person-assigned t
 
 **Reading.** Reading needs the Read tenant records right, and assigning a tenant or confirming a correction needs Tenant work ([settings-and-rights.md](settings-and-rights.md)). A tenant app does not read these records; it reads the status of its own requests. A billing system reads them by period, place and tenant through one paged API read, as JSON or CSV. The read also answers “changed since this cursor”, so an assignment made after a month was read is not missed. The records are in the bundle, not in the site export.
 
-**How long.** They are kept for the node’s life (design lead), because a billing dispute can come later than the 13 months a request keeps its occupant’s reference. From v0.12 First release an administrator may prune records older than a chosen date after exporting them, as for the audit trail, and the pruning is an audit record. A record never holds the occupant’s reference. It links to the request, whose row stays when the reference on it is blanked ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”).
+**How long.** They are kept for the node’s life (design lead), because a billing dispute can come later than the 13 months a request keeps its occupant’s reference. An administrator may prune records older than a chosen date after exporting them, as for the audit trail, and the pruning is an audit record. A record never holds the occupant’s reference. It links to the request, whose row stays when the reference on it is blanked ([node-lifecycle-security.md](node-lifecycle-security.md), “Occupant data and privacy”).
 
 **Tests the build owes.** A one-off that extends the evening gives its hours; A and B as above; the overlap mark holds nothing that names or counts the other tenant; a run with no ask; B’s zone stays dry while A’s air runs on the shared air handler; a request missed or cancelled while waiting; a point that flaps all night; an override across two tenants; a record across midnight, across the end of a tenancy and across both clock changes; a stale point, a lost device and a restart part way each give *not known*; an ask ended early keeps its asked end; a one-off by an Operator that names a tenant who does not hold the space is refused; a ticket number with a letter is refused; a tenant app and an agent are refused the read; an assignment after a cursor is returned by the next read.
 
@@ -614,7 +614,7 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 17 | AIO-782 Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |
 | 18 | AIO-783 One window record and the Ending soon query across window kinds | Site services | v0.8 |
 | 19 | AIO-784 One job timer: next run from the evaluator, catch up once, recorded | Node platform | v0.8 |
-| 20 | AIO-925 Tenant records: tenancies, meter shares, names, corrections and import ([site-model.md](site-model.md), “Tenants”) | Site model | v0.8 |
-| 21 | AIO-926 After-hours use records: asks, runs, tenant assignment and the read by period; after AIO-925 and AIO-159 | Site services | v0.8 |
+| 20 | AIO-925 Tenant records: tenancies, meter shares, names, corrections and import ([site-model.md](site-model.md), “Tenants”) | Site model | v0.14 |
+| 21 | AIO-926 After-hours use records: asks, runs, tenant assignment and the read by period; after AIO-925 and AIO-159 | Site services | v0.14 |
 
 Rows 20 and 21 were added on 2026-12-21. Rows 17 to 19 were added on 2026-12-20. The same pass changes AIO-82 (full date forms, BACnet field names, state maps, follower fields), AIO-87 (pattern tests at month ends, job next-run), AIO-84 (decode every form, State_Text, UTC_Offset sign), AIO-94 (no state map means observed only), AIO-96 (followers take points from their parent), AIO-105 (reads of schedules by place with their source, and a preview across a parent and its followers), AIO-107 and AIO-522 (followers in the editor, Ending soon), AIO-86 (patterns and differently numbered Multi-state Values on the bench) and AIO-430 (personal quiet hours stored as a schedule).

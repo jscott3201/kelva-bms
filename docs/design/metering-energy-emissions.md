@@ -145,7 +145,7 @@ An estimate is never stored in place of a reading. A person may ask for a labell
 
 ### High-use check
 
-Decided (owner, 2026-12-21, AIO-934), for v0.12 First release. The checks above find bad data; none finds a building that ran all weekend. This one compares a meter’s use with a limit a person set, and works with AI off. It raises an alarm and does nothing else: it writes to no equipment and starts no demand event.
+Decided (owner, 2026-12-21, AIO-934), for v0.11.1 Energy. The checks above find bad data; none finds a building that ran all weekend. This one compares a meter’s use with a limit a person set, and works with AI off. It raises an alarm and does nothing else: it writes to no equipment and starts no demand event.
 
 - **Two limits per meter, both off until a person sets them.** One applies outside occupied hours; the other, optional, applies at any time. A share of occupied use was rejected: it moves with the season, and nobody can check it against the plant.
 - **What a limit is.** An absolute rate that carries its value, its unit and the meter’s carrier: kW for electricity and thermal energy, the metered unit per hour for gas and liquid fuels, such as 55 kW or 12 m³/h. A value that is not finite and above zero, a unit of another family, and an any-time limit below the outside-hours one are refused with a typed error. If the meter’s unit or carrier changes later, the check says “not evaluated: limit needs review” until a person confirms or changes it.
@@ -163,7 +163,7 @@ Decided (owner, 2026-12-21, AIO-934), for v0.12 First release. The checks above 
 - **The same answer after a restart.** The result is a pure function of four inputs: the ledger, the schedule revision, the after-hours requests with their actual start and end, and the limit revision. An interval is judged once it is over, when those times are known. An occurrence is named by its meter, its limit and its first interval, so a restart in the middle of a run loses no count, and judging the same intervals twice raises nothing twice.
 - **The alarm.** One per meter and limit, class Energy, through the alarm service’s posted intake; it is not a fault rule and opens no case. Priority is Low by default, so it shows in Operations at once and, by the rule for Low alarms outside working hours, reaches people with the morning digest: a weekend run is told on Monday morning. A site that wants to be told at once raises the priority. The proposed default route of the Energy class tells the Analyst role, or the Engineer role where nobody holds Analyst, with no later step. The alarm carries the interval, the use, the limit and the hours it was judged by.
 - **Who does what.** Setting, changing or clearing a limit, and naming the schedules it follows, is Energy work with a reason ([settings-and-rights.md](settings-and-rights.md)); an agent may only propose it. A person who may operate alarms acknowledges or shelves the alarm like any other. Its priority is changed with the right to engineer alarms, to Low, Medium or High and never Critical. The right to tune alarm limits does not reach it, because this limit is not an alarm rule.
-- **Where it is kept.** The limit is an operated record of the energy service: journaled with who and why, with a history of its values, and it never moves a site revision. Like every operated record it is in the bundle and the configuration export ([data-and-service-patterns.md](data-and-service-patterns.md)). It is new at v0.12, so it is part of the first frozen layout.
+- **Where it is kept.** The limit is an operated record of the energy service: journaled with who and why, with a history of its values, and it never moves a site revision. Like every operated record it is in the bundle and the configuration export ([data-and-service-patterns.md](data-and-service-patterns.md)). It is new at v0.11.1, before the pilot, so it is part of the first frozen layout.
 
 The 60 minutes, the 2 hours, the 1 hour and the figures of the suggestion are guesses for the bench and the pilot to correct. The bench holds a known answer for a weekend run, a normal weekend, a holiday, a gap, a clock change, a changed schedule, a warm-up, a meter whose areas keep different hours, an after-hours request, one that ended early with the equipment left running, an interval that straddles closing, a limit changed in the middle of a run, a restart in the middle of a run, a burst of late data that raises nothing, and a lost meter and an untrusted clock that both read “not evaluated”. Unit tests refuse each bad limit and judge the same intervals twice.
 
@@ -193,7 +193,7 @@ Hour, day, month and year roll up in the site’s local time zone, so a daylight
 
 ### Virtual meters and attribution
 
-A virtual meter is a signed sum of other meters, for example a building total or the unmetered remainder. Any member missing makes the interval missing, the same rule as the ontology’s derived-point eligibility ([ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35)). Energy is attributed to buildings, spaces, systems and tenants only through `meters` links. Allocation by floor area or fixed shares is a later, labelled kind of virtual meter. A tenant’s share of a shared meter is a dated fact on the tenant record from v0.8 Operate ([site-model.md](site-model.md), “Tenants”); splitting the units by it stays open and comes with the statement per tenant, after the first release (owner, 2026-12-21). Rates and charges are not in the node.
+A virtual meter is a signed sum of other meters, for example a building total or the unmetered remainder. Any member missing makes the interval missing, the same rule as the ontology’s derived-point eligibility ([ontology #35](https://github.com/jscott3201/open-control-ontology/issues/35)). Energy is attributed to buildings, spaces, systems and tenants only through `meters` links. Allocation by floor area or fixed shares is a later, labelled kind of virtual meter. A tenant’s share of a shared meter is a dated fact on the tenant record from v0.14 Tenants ([site-model.md](site-model.md), “Tenants”); splitting the units by it stays open and comes with the statement per tenant, after the first release (owner, 2026-12-21). Rates and charges are not in the node.
 
 ### Normalization
 
@@ -203,7 +203,7 @@ A virtual meter is a signed sum of other meters, for example a building total or
 
 ### Baselines and savings
 
-Settled in [energy-baselines.md](energy-baselines.md) (AIO-930; owner, 2026-12-21): a savings study compares a meter with a weather baseline, a regression of daily energy on outdoor temperature, and gives a saving with its range, “no clear change”, or no result with the reason. The baseline locks when the savings period begins, or the study says there is none. Import of utility interval files and bills is built with it. All of it comes first after v0.12 First release (AIO-931). A study uses neither the degree-day trend above nor its 18 °C base. The demand response baseline (10 of 10) stays its own method for event days, and no screen says “baseline” alone.
+Settled in [energy-baselines.md](energy-baselines.md) (AIO-930; owner, 2026-12-21): a savings study compares a meter with a weather baseline, a regression of daily energy on outdoor temperature, and gives a saving with its range, “no clear change”, or no result with the reason. The baseline locks when the savings period begins, or the study says there is none. Import of utility interval files and bills is built with it. All of it comes first after the pilot, at v0.13 Savings (AIO-931). A study uses neither the degree-day trend above nor its 18 °C base. The demand response baseline (10 of 10) stays its own method for event days, and no screen says “baseline” alone.
 
 ### Emissions
 
@@ -269,7 +269,7 @@ The ledger reaches people through the operator workspace, the one report shape a
 
 ### The energy pages
 
-Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy tab of Site summary, joined by a fourth, Savings, after v0.12, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
+Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy tab of Site summary, joined by a fourth, Savings, at v0.13, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
 
 | Page | What it answers | What a person can do there | Issue |
 | --- | --- | --- | --- |
@@ -277,7 +277,7 @@ Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Ene
 | Meters | Every meter in its tree by carrier: now, today, this month, share, a quality mark per day, the state in words, and the unmetered remainder | Accept or correct proposed meter facts, through the site model’s draft | AIO-976 |
 | One meter | When it used energy, when it peaked, and whether it ran high outside occupied hours | Set or clear the high-use limits | AIO-977 |
 | Emissions | Each month’s figures, factors, measured share and revisions | Revise a month, seeing the figures before and after, with a reason | AIO-978 |
-| Savings, after v0.12 | What a change to the building saved, with its range ([energy-baselines.md](energy-baselines.md)) | Create, lock, adjust, revise or end a study | AIO-1007 |
+| Savings, v0.13 | What a change to the building saved, with its range ([energy-baselines.md](energy-baselines.md)) | Create, lock, adjust, revise or end a study | AIO-1007 |
 
 - **Decisions, not alarms.** The Overview’s list holds what only energy work settles: proposed meter facts, a broken register, a month waiting to seal, a limit that needs review. Alarms stay in Operations; a high-use alarm is a link to it, never a second list.
 - **The meter tree is a table in the page**, not a second navigation column. The place a person has selected filters it by what each meter serves.
@@ -306,7 +306,7 @@ Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Ene
 
 **Runtime settings** (defaults in brackets): interval edge tolerance (2 min), rate sampling bound (60 s), degree-day bases (18 °C), month close delay (7 days), remainder tolerance (2%), bill tolerance (1%), blended rate per carrier (none), fiscal year start (January). The first two are in the History settings group, the fiscal year in Display and locale, the rest in Energy ([settings-and-rights.md](settings-and-rights.md)). The factor set per carrier and region starts from the site's country; choosing another is an act of Energy work with a record of its own, not a setting.
 
-**Settings the energy pages and the high-use check add** (2026-12-21): the hold (60 min) and the warm-up before occupied hours (2 h), beside the energy settings above, and the energy totals unit (kWh or kBtu), a display setting of the site. The high-use limits are set per meter, are records and not settings, and have no default. The hour after which data is late, the 95 % coverage and the 100 degree days are constants in v0.12.
+**Settings the energy pages and the high-use check add** (2026-12-21): the hold (60 min) and the warm-up before occupied hours (2 h), beside the energy settings above, and the energy totals unit (kWh or kBtu), a display setting of the site. The high-use limits are set per meter, are records and not settings, and have no default. The hour after which data is late, the 95 % coverage and the 100 degree days are constants in v0.11.1.
 
 **Operations.** The ledger is read through one family in the operation catalog, which the workspace, the `kelva` tool and an agent’s energy tool share: the meter tree, intervals with quality, rollups, peaks, measured share, emissions months with every revision, and the high-use limits with their latest results. Its two acts, setting a limit and revising a month, are people’s acts (AIO-972). Each answer carries coverage and basis with the figure, and a read over too long a range is refused with a typed error: 35 days of 15-minute intervals, 400 days of hours, 10 years of days or months (guesses).
 
@@ -339,26 +339,26 @@ The engine owes nothing for this feature; the library and ontology get four smal
 
 Filed as [library #316](https://github.com/jscott3201/open-control-library/issues/316) (emissions block), [library #317](https://github.com/jscott3201/open-control-library/issues/317) (the 16 cards citing the missing reference; each will state its method or cite a public source), a request on [library #292](https://github.com/jscott3201/open-control-library/issues/292) (carrier per term and the thermal versus input basis; the library publishes terms and inputs as data, not executable estimates), and [ontology #52](https://github.com/jscott3201/open-control-ontology/issues/52) (meter facts, separate from #37). Nothing more is filed for these.
 
-Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a client reads `Value_Before_Change` and `Logging_Record` to spot a reset is checked when the BACnet meter work starts. Typed Modbus meter decoding (32- and 64-bit values, word order, scale registers) belongs to rusty-modbus (#152); the driver that uses it is in v0.12 since 2026-12-21.
+Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a client reads `Value_Before_Change` and `Logging_Record` to spot a reset is checked when the BACnet meter work starts. Typed Modbus meter decoding (32- and 64-bit values, word order, scale registers) belongs to rusty-modbus (#152); the driver that uses it is in v0.11.1.
 
 ### Kelva build issues (proposed)
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual, type approval, seal, last test date; Haystack tag mapping (builds on AIO-163) | Site model | v0.10 |
-| E2 | `kelva-energy`: register-to-interval calculation with rollover, reset, replacement, spans and quality states | Site services | v0.10 |
-| E3 | Bench: simulated meters with rollover, reset, replacement, gaps and a multiplier change; known-answer ledger goldens | Simulation bench | v0.10 |
-| E4 | Virtual meters, unmetered remainder and the four check alarms | Site services | v0.11 |
-| E5 | Rollups in site local time, periods, fuel heating value, degree days, energy use intensity | Site services | v0.11 |
-| E6 | Factor set format, the public pack with licence check, site-defined sets | Site services | v0.11 |
-| E7 | Emissions by scope and method, sealed months and revisions | Site services | v0.12 |
-| E8 | Workspace: meter tree, load profile and heat map, energy and emissions views; split on 2026-12-21 into the operations (AIO-972, API and agents) and four pages (AIO-975 to 978) | Web workspace | v0.12 |
-| E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.12 |
+| E1 | Meter facts in the site model: class, carrier, role, parent, serves, direction, multiplier, modulus, grid region, virtual, type approval, seal, last test date; Haystack tag mapping (builds on AIO-163) | Site model | v0.11.1 |
+| E2 | `kelva-energy`: register-to-interval calculation with rollover, reset, replacement, spans and quality states | Site services | v0.11.1 |
+| E3 | Bench: simulated meters with rollover, reset, replacement, gaps and a multiplier change; known-answer ledger goldens | Simulation bench | v0.11.1 |
+| E4 | Virtual meters, unmetered remainder and the four check alarms | Site services | v0.11.1 |
+| E5 | Rollups in site local time, periods, fuel heating value, degree days, energy use intensity | Site services | v0.11.1 |
+| E6 | Factor set format, the public pack with licence check, site-defined sets | Site services | v0.11.1 |
+| E7 | Emissions by scope and method, sealed months and revisions | Site services | v0.11.1 |
+| E8 | Workspace: meter tree, load profile and heat map, energy and emissions views; split on 2026-12-21 into the operations (AIO-972, API and agents) and four pages (AIO-975 to 978) | Web workspace | v0.11.1 |
+| E9 | Monthly energy and emissions report on the one report shape; interval CSV and hourly export | API and agents | v0.11.1 |
 | E10 | Avoided energy, emissions and cost on fault cases and demand events (blocked by library #292) | Site services | none |
 
 After the first release, unscheduled: Portfolio Manager push; refrigerant service records; a weather service source; allocation by area or share, with the statement per tenant and period; a marginal-emissions connector with the site’s key.
 
-Added on 2026-12-21 (owner): E11, the high-use check (AIO-934, Site services, v0.12). Baselines and savings, with the import of utility files and bills, are the first build after v0.12: [energy-baselines.md](energy-baselines.md) is the design note, and AIO-931 is the parent of AIO-1001 to AIO-1007.
+Added on 2026-12-21 (owner): E11, the high-use check (AIO-934, Site services, v0.11.1). Baselines and savings, with the import of utility files and bills, are the first build after the pilot, v0.13: [energy-baselines.md](energy-baselines.md) is the design note, and AIO-931 is the parent of AIO-1001 to AIO-1007.
 
 ## Sources and what was not checked
 
