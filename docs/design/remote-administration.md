@@ -183,6 +183,20 @@ session (`setting_remote_cannot_widen`):
    never from a remote session. Before the site is owner-held, that section lets an outside party
    set it up.
 
+**An update is no way round this** (design lead, 2026-12-22). Where an update lets an outside party's flagged grant do
+more with something that the running build already has, through a built-in role, a site-defined role or a right that
+the grant holds, accepting it widens that grant. A grant whose flag has ended does not count. The preflight lists the
+grants that do, and then:
+
+- In a remote session the accept is refused to everyone (`setting_remote_cannot_widen`).
+- In a local session only an owner administrator may accept it (`access_needs_owner_administrator`), so an outside
+  Administrator who stands in the building cannot widen their own reach.
+- Or somebody with End access or End outside access takes the flag off first, which a remote session may do as well.
+  That publishes a revision, so the preflight runs again. A site that is run only from afar is therefore not stuck.
+
+The refusal names the grants. An update that lets no flagged grant do more is not held up, and none of this lets an
+update in by itself: any difference in who may do what makes the result "not all same", and a person accepts it.
+
 Before the site is owner-held nobody can turn standing access on.
 
 **What still needs a window.** The flag replaces the window for the rights of the grant and nothing
@@ -250,7 +264,7 @@ every session is.
 | Drafts, publish within the grant, sequence promotion | Yes | Yes |
 | End access, End outside access | With the right, fresh sign-in and a reason | The same, with a second factor in the last 5 minutes |
 | Authority changes, including opening an access window | Administrator, fresh sign-in | The same, with a fresh second factor |
-| Stage and apply an update | Administrator, fresh sign-in | An owner administrator with a fresh second factor; the health window protects it |
+| Stage and apply an update | Administrator, fresh sign-in; only an owner administrator where it lets an outside party's flagged grant do more ("An update is no way round this") | An owner administrator with a fresh second factor; the health window protects it. Never where it lets such a grant do more |
 | Unpair the site link | Administrator, fresh sign-in | Administrator with a fresh second factor (after the first release) |
 | Restore a bundle, roll back an update | With the right | Never (fixed) |
 | Node settings file, recovery, decommission | Console only | Never (fixed) |

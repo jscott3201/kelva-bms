@@ -354,7 +354,7 @@ Version step does the rest on site.
 | Find | The channel's releases newer than the running one, from the index or an uploaded release file; security fixes first; engine or library changes marked "requalifies sequences"; on a box with the assistant marker, whether each version's assistant release is present | none |
 | Get | Download progress for the node release file and, with the marker, the assistant's; or the upload | none |
 | Verify | Signer, tag, commit, timestamp, bill of materials, release notes, for each product; a refusal with its typed reason | `stage` (both files when both are present) |
-| Preflight | Per deployment: same, changed or cannot load; the store conversion; the settings check; the assistant's check mode; the expected stopped time | `preflight` |
+| Preflight | Per deployment: same, changed or cannot load; what each built-in role gains and loses; the store conversion; the settings check; the assistant's check mode; the expected stopped time | `preflight` |
 | Apply | Now or at the next update window; fresh sign-in; what keeps running meanwhile. A missing or failed assistant build does not block (decided) | `switch` |
 | Watch | The 15-minute health window as a checklist that fills: store open, API answering, each network back, each deployment back, clock trusted; then committed or returned | window |
 
