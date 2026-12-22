@@ -9,7 +9,7 @@ use kelva_base::store::StoreError;
 
 use super::{
     DEEPEST_ROW, LARGEST_CALL, LARGEST_DRAFT, LONGEST_REASON, LONGEST_ROW, MOST_IN_A_CALL,
-    MOST_IN_A_DRAFT, State,
+    MOST_IN_A_DRAFT, NotAsPublished, State,
 };
 use crate::canonical;
 use crate::record::FieldRefused;
@@ -70,6 +70,8 @@ pub enum DraftRefused {
     IdTaken(DraftId),
     /// The draft takes nothing any more, because this became of it.
     NotOpen(State),
+    /// The draft was published, and somebody has set it back in the file. It is published no second time.
+    WasPublished(NotAsPublished),
     /// The draft is not as the caller has seen it.
     Moved {
         /// The revision of the draft that the caller gave.
@@ -185,6 +187,7 @@ impl fmt::Display for DraftRefused {
                 write!(f, "the draft is published, as the site revision {revision}")
             }
             Self::NotOpen(state) => write!(f, "the draft is {}", state.code()),
+            Self::WasPublished(altered) => altered.fmt(f),
             Self::Moved { given, present } => write!(
                 f,
                 "the draft was changed: this is for its revision {given}, and it has the revision {present}"

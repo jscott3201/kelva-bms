@@ -71,6 +71,11 @@ impl Place {
         self.line.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(test)]
+    pub(super) fn is_taken(&self) -> bool {
+        self.line().is_taken
+    }
+
     /// How many wait.
     #[cfg(test)]
     pub(super) fn waiting(&self) -> usize {

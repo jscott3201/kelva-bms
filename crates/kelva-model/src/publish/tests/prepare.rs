@@ -23,6 +23,12 @@ fn a_refused_prepare_publishes_nothing_and_names_the_subsystem() {
     let refused = publisher.publishes(&site, &planned).unwrap_err();
     let expected = "the node cannot take the change:\n  drivers: the port \"MSTP 1\"\\nis in use";
     assert_eq!(refused.to_string(), expected);
+    // The debug form goes into the log, and the reason can say what somebody has written.
+    let shown = format!("{refused:?} {:?}", planned.answers);
+    assert!(
+        shown.contains("Refused") && !shown.contains("MSTP"),
+        "{shown}"
+    );
     assert_eq!(site.everything(), before);
     assert_eq!(state(&mut site, draft), State::Open);
 }
@@ -159,4 +165,32 @@ fn a_panic_in_a_subsystem_is_a_refusal() {
     let refused = publisher.publishes(&site, &planned);
     assert!(matches!(refused, Err(Refused::NotReady(_))), "{refused:?}");
     assert_eq!(head(&mut site).0.revision, 1);
+}
+
+/// It has no thread any more that could hang.
+#[test]
+fn a_subsystem_that_has_panicked_is_asked_again() {
+    let (site, draft) = renamed();
+    let is_first = AtomicUsize::new(0);
+    let once = part("points", move |_| {
+        assert!(is_first.fetch_add(1, Ordering::SeqCst) > 0, "a defect");
+        Ok(())
+    });
+    let publisher = publisher(&site, vec![once]);
+    let answers = [(); 2].map(|()| first(publisher.plan(draft).unwrap().answers));
+    assert_eq!(answers, [Err(NotReady::Failed), Ok(())]);
+}
+
+/// The system gives the node no thread for it.
+#[test]
+fn a_subsystem_that_could_not_be_asked_has_not_said_yes_and_is_asked_again() {
+    let (mut site, draft) = renamed();
+    let what = site.writer.read(|moment| plan_of(&RULES, moment, draft));
+    let what = Arc::new(what.unwrap().1.unwrap());
+    let these = [Asked::of(part("points", |_| Ok(())))];
+    let (clock, mut left) = (site.clock.clock(), LONGEST_PREPARE);
+    let refuses = first(Some(ask(&these, &what, &clock, &mut left, |_, _| false)));
+    assert_eq!(refuses, Err(NotReady::NotAsked));
+    let asks = first(Some(ask(&these, &what, &clock, &mut left, start)));
+    assert_eq!(asks, Ok(()));
 }

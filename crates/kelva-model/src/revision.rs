@@ -28,21 +28,18 @@
 //! - removes everything, that number too, as if nothing had been published, or
 //! - works every digest out again.
 //!
-//! The node journal can tell that, once it has an entry for each publication. But it is in the same file: an older
-//! copy of the whole file, or a journal that was cut back as well, shows nothing there either. Only a head of its
+//! The node journal can tell that, because it has an entry for each publication of a draft. But it is in the same file: an
+//! older copy of the whole file, or a journal that was cut back as well, shows nothing there either. Only a head of its
 //! chain that is kept outside of the node tells then (`docs/design/configuration-identity.md`, "Tamper evidence").
 //!
 //! # The way out
 //!
-//! Nothing in these tables is ever written over, also when it is altered. A head whose record is altered takes no
-//! next revision, and the way out is a restore. When it is the document of a section, the next revision has to
-//! bring another one for that section: a publication that leaves the section as it is would make a head that
-//! nobody can read, and is refused. The section cannot go back to the content that was altered, because another
-//! text has its digest. That takes a restore as well.
+//! Only a restore helps when something of the head is altered or gone, be it its record or the document of any section.
+//! Nothing in these tables is ever written over, and no draft can repair it: a [plan](crate::plan) reads every section of
+//! the head and refuses, also when the draft would bring another one for the section that is damaged.
 //!
-//! When the text is not altered but gone, a publication that gives the same content for the section that the error
-//! names puts it back. That matters most for `{}`, because all sections with nothing in them share its one row.
-//! Without it no revision with an empty section can be read. When that row is altered, only a restore helps.
+//! That matters most for `{}`, because all sections with nothing in them share its one row: without it no revision with an
+//! empty section can be read.
 //!
 //! # Outside of a transaction
 //!

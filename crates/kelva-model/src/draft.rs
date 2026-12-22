@@ -67,8 +67,8 @@ use rusqlite::Transaction;
 use serde_json::{Value, json};
 
 pub(crate) use self::digest::digest;
-pub(crate) use self::entry::publication;
-pub use self::entry::{NotAsPublished, altered_since};
+pub use self::entry::{NoMatch, NotAsPublished, altered_since};
+pub(crate) use self::entry::{expect_never_published, publication};
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
 pub(crate) use self::table::{numbers_and_rows, other_open, texts};
@@ -681,7 +681,7 @@ pub struct Page {
     /// The changes, in their order.
     pub changes: Vec<DraftChange>,
     /// That these are not what was published: the draft is altered since. Whoever shows the changes shows this with
-    /// them. It is `None` for a draft that is not published, because nobody can tell there.
+    /// them. It is `None` for a draft that was never published, because nobody can tell there.
     pub altered: Option<NotAsPublished>,
 }
 
@@ -694,7 +694,7 @@ pub struct Page {
 /// # Errors
 ///
 /// Those of [`read`](fn@read). A page that would leave out a change, or have one that the node cannot have written, is an
-/// error.
+/// error. A draft that was published gives an empty page then, with what says that it is [altered](Page::altered).
 pub fn changes(moment: &Transaction<'_>, id: DraftId, after: u64) -> Result<Page, DraftRefused> {
     changes_of(RECORDS, moment, id, after)
 }
@@ -706,12 +706,14 @@ fn changes_of(
     id: DraftId,
     after: u64,
 ) -> Result<Page, DraftRefused> {
-    let draft = read(moment, id)?;
+    let altered = altered_since(moment, &read(moment, id)?)?;
     let after = i64::try_from(after).unwrap_or(i64::MAX);
-    Ok(Page {
-        changes: table::changes(declared, moment, id, after)?,
-        altered: altered_since(moment, &draft)?,
-    })
+    let changes = match table::changes(declared, moment, id, after) {
+        // They cannot be shown, and that they are not what was published can be said.
+        Err(DraftRefused::Altered(_)) if altered.is_some() => Vec::new(),
+        changes => changes?,
+    };
+    Ok(Page { changes, altered })
 }
 
 #[cfg(test)]

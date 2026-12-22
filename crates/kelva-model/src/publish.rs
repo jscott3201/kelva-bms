@@ -15,7 +15,8 @@
 //!    the revision, the draft and the [entry of the journal](kelva_base::journal).
 //!
 //! When the head has moved between 2 and 4, nothing is written and all of it is done once more, and the subsystems are
-//! asked again when the sections are other ones then. The second time it is [`Refused::KeepsMoving`].
+//! asked again when the sections are other ones then. The second time it is [`Refused::KeepsMoving`]. A draft that has moved
+//! is refused at once, because the plan names another revision of it.
 //!
 //! The comparison in 4 is by number, so it does not see a change of the draft that somebody has altered in the file. When
 //! that was before 2, the digest in 2 finds it. When it was after, [`altered_since`](crate::draft::altered_since) does,
@@ -33,7 +34,8 @@
 //!
 //! After a [`Refused::NotKnown`], or when an answer got lost, the same publish can be asked for again. When the first one
 //! was stored, the draft is [published](crate::draft::State::Published) with the number of its site revision, and that is
-//! what the refusal of the second one says. No draft becomes two revisions.
+//! what the refusal of the second one says. No draft becomes two revisions: one that has an entry of its publication is
+//! refused also when somebody has set it back to an open one in the file.
 
 mod place;
 mod prepare;
@@ -50,17 +52,21 @@ use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 
 use self::place::{Place, Turn};
 pub use self::prepare::{Answer, NotReady, Subsystem, Subsystems};
-use self::prepare::{Asked, ask};
+use self::prepare::{Asked, ask, start};
 use crate::draft::{self, DraftRefused};
 use crate::plan::{Plan, PlanRefused, PlanToken, Rules, ToPublish, plan_of, to_publish_of};
-use crate::revision::{self, Build, Digests, NotPublished, Publication};
+use crate::revision::{self, Build, Digests, NotPublished, Publication, Unreadable};
 use crate::value::is_word;
 
 /// How long a plan or a publish waits for the place.
 pub const LONGEST_WAIT: Duration = Duration::from_secs(8);
 
-/// How long all subsystems together have to answer everything that one plan or publish asks them. It is shorter than
-/// [`LONGEST_WAIT`], so whoever comes behind a subsystem that hangs still has their turn.
+/// How long all subsystems together have to answer everything that one plan or publish asks them.
+///
+/// It is shorter than [`LONGEST_WAIT`], so whoever comes behind a plan with a subsystem that hangs has their turn as a rule.
+/// Behind a publish that is not sure. It can have the place for this time, for its own work twice, and in each of its two
+/// rounds for as long as [another program keeps the store busy](kelva_base::store::BUSY_TIMEOUT). Whoever waits longer than
+/// they may is refused then, and tries it again.
 pub const LONGEST_PREPARE: Duration = Duration::from_secs(5);
 
 /// The most plans that wait for the place at a time, and the most publishes. Each keeps a thread of its caller.
@@ -235,7 +241,7 @@ impl Publisher {
         Err(Refused::KeepsMoving)
     }
 
-    /// The turn to write. `None` when the head or the draft is another one by now, and then nothing is written.
+    /// The turn to write. `None` when the head is another one by now, and then nothing is written.
     fn write(
         &self,
         store: &mut Writer,
@@ -263,10 +269,13 @@ impl Publisher {
         });
         match stored {
             Ok(revision) => Ok(Some(revision)),
-            Err(ChangeError::NotStored(
-                Refused::Revision(NotPublished::HeadMoved { .. })
-                | Refused::Draft(DraftRefused::Moved { .. } | DraftRefused::NotOpen(_)),
-            )) => Ok(None),
+            Err(ChangeError::NotStored(Refused::Revision(NotPublished::HeadMoved { .. }))) => {
+                Ok(None)
+            }
+            // The next round could only find the same: the plan names the revision of the draft.
+            Err(ChangeError::NotStored(Refused::Draft(
+                moved @ (DraftRefused::Moved { .. } | DraftRefused::NotOpen(_)),
+            ))) => Err(PlanRefused::Draft(moved).into()),
             Err(ChangeError::NotStored(refused)) => Err(refused),
             Err(ChangeError::NotKnown(error)) => Err(Refused::NotKnown(error)),
         }
@@ -274,7 +283,7 @@ impl Publisher {
 
     fn ask(&self, what: &Arc<ToPublish>, left: &mut Duration) -> Option<Vec<Answer>> {
         let these = self.subsystems.as_ref()?;
-        Some(ask(these, what, &self.clock, left))
+        Some(ask(these, what, &self.clock, left, start))
     }
 
     /// The writer. A panic of whoever had it has ended their transaction, and it is as good as before.
@@ -309,7 +318,7 @@ pub enum Busy {
 pub enum Refused {
     /// Another plan or publish is at work. Try it again later.
     Busy(Busy),
-    /// The site has moved twice while the publish was at work. Try it again.
+    /// The head has moved twice while the publish was at work. Try it again.
     KeepsMoving,
     /// There is no plan of the draft, or what was planned cannot be published any more.
     Plan(PlanRefused),
@@ -371,10 +380,10 @@ impl fmt::Display for NotAPublisher {
 impl fmt::Display for Busy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("the node is busy with another change of the site configuration")?;
-        match self {
-            Self::WaitedTooLong => Ok(()),
-            Self::TooManyWait => f.write_str(", and too many wait for it"),
+        if *self == Self::TooManyWait {
+            f.write_str(", and too many wait for it")?;
         }
+        f.write_str(": try it again later")
     }
 }
 
@@ -393,9 +402,17 @@ impl fmt::Display for Refused {
                     .into_iter()
                     .try_for_each(|it| write!(f, "\n  {it}"))
             }
-            Self::Revision(refused) => refused.fmt(f),
-            Self::Draft(refused) => refused.fmt(f),
-            Self::Journal(refused) => refused.fmt(f),
+            Self::Revision(refused) => {
+                write!(f, "nothing is published: {refused}")?;
+                match refused {
+                    NotPublished::Unreadable(Unreadable::Store(StoreError::Busy)) => {
+                        f.write_str(". Try it again later")
+                    }
+                    _ => Ok(()),
+                }
+            }
+            Self::Draft(refused) => write!(f, "nothing is published: {refused}"),
+            Self::Journal(refused) => write!(f, "nothing is published: {refused}"),
             Self::NotKnown(error) => {
                 write!(f, "nobody knows whether it is published: {error}")
             }

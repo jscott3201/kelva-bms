@@ -28,6 +28,9 @@ pub trait Subsystem: Send + Sync {
     /// It is asked on a thread of its own, once at a time, and while no change of the store waits for it. An answer that
     /// comes after [`LONGEST_PREPARE`](super::LONGEST_PREPARE) counts for nothing.
     ///
+    /// A yes is about [these sections](ToPublish::sections), whatever the others become. When somebody else has published
+    /// another section by the time that these are written, nobody is asked again.
+    ///
     /// # Errors
     ///
     /// Why it cannot, in one line of at most [`LONGEST_REASON`] bytes. A longer one is cut.
@@ -53,8 +56,8 @@ pub struct Answer {
     pub answer: Result<(), NotReady>,
 }
 
-/// Why a subsystem does not take what is to be published.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Why a subsystem does not take what is to be published. Its debug form does not show the reason.
+#[derive(Clone, PartialEq, Eq)]
 pub enum NotReady {
     /// It cannot, and this is why: one line, with every character that cannot be seen spelled out.
     Refused(String),
@@ -66,6 +69,19 @@ pub enum NotReady {
     Failed,
     /// The node could not start a thread to ask it.
     NotAsked,
+}
+
+/// Without the reason, which can repeat what a device or a person wrote, because this goes into the log.
+impl fmt::Debug for NotReady {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Refused(_) => "Refused",
+            Self::Silent => "Silent",
+            Self::StillSilent => "StillSilent",
+            Self::Failed => "Failed",
+            Self::NotAsked => "NotAsked",
+        })
+    }
 }
 
 impl fmt::Display for NotReady {
@@ -122,12 +138,19 @@ pub(super) fn cleaned(reason: &str) -> String {
     }
 }
 
-/// Asks all of them at the same time, and takes what that has needed off the time that is `left`.
+/// Starts a thread with this name for this work, and says whether there is one.
+pub(super) fn start(name: String, work: Box<dyn FnOnce() + Send>) -> bool {
+    thread::Builder::new().name(name).spawn(work).is_ok()
+}
+
+/// Asks all of them at the same time, each on what `start_one` starts, and takes what that has needed off the time that is
+/// `left`.
 pub(super) fn ask(
     these: &[Asked],
     what: &Arc<ToPublish>,
     clock: &Clock,
     left: &mut Duration,
+    start_one: fn(String, Box<dyn FnOnce() + Send>) -> bool,
 ) -> Vec<Answer> {
     let start = clock.now().monotonic();
     // There is room for every answer, so nobody waits to give one.
@@ -159,7 +182,7 @@ pub(super) fn ask(
             // Nobody takes one that is late.
             let _ = give.send((at, answer));
         };
-        if thread::Builder::new().name(name).spawn(asks).is_ok() {
+        if start_one(name, Box::new(asks)) {
             open += 1;
         } else {
             is_thinking.store(false, Ordering::Release);

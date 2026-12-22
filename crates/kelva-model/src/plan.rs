@@ -284,6 +284,7 @@ pub(crate) fn plan_of(
 ) -> Result<(Plan, Option<ToPublish>), PlanRefused> {
     let declared = rules.declared;
     let found = draft::read_open(moment, draft)?;
+    draft::expect_never_published(moment, draft)?;
     let base = Base::read(moment)?;
     let changes = draft::digest(moment, draft)?;
     let texts = draft::texts(moment, draft)?;
@@ -361,6 +362,7 @@ pub(crate) fn to_publish_of(
 ) -> Result<ToPublish, PlanRefused> {
     let (declared, draft) = (rules.declared, plan.draft);
     draft::expect_open(moment, draft)?;
+    draft::expect_never_published(moment, draft.id)?;
     let base = Base::read(moment)?;
     // It is looked at also when it is still the head: a digest that is not its own is no plan of this site.
     let planned_on = match plan.head {
@@ -418,10 +420,10 @@ pub(crate) fn to_publish_of(
     if !findings.is_empty() {
         return Err(PlanRefused::NotValid { head, findings });
     }
-    let classes = rows.iter().map(|it| it.classes);
+    let of_each = rows.iter().map(|it| it.classes);
     // The counts come from whoever asks, so they are compared too: somebody has looked at them to say who may publish.
-    if digest_of_classes(classes.clone()) != plan.row_classes
-        || classes.collect::<ClassCounts>() != plan.classes
+    if digest_of_classes(of_each.clone()) != plan.row_classes
+        || of_each.collect::<ClassCounts>() != plan.classes
     {
         return Err(PlanRefused::OtherClasses);
     }

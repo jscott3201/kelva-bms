@@ -62,6 +62,37 @@ fn a_second_plan_waits_until_the_first_one_has_ended_also_when_its_caller_has_go
     assert!(other.join().unwrap().is_ok());
 }
 
+/// The subsystem thinks about the publish, and somebody wants a plan.
+#[test]
+fn a_plan_waits_until_a_publish_has_ended() {
+    let (site, draft) = renamed();
+    let planned = willing(&site).plan(draft).unwrap();
+    let (part, gate) = gated("points");
+    let publisher = publisher(&site, vec![part]);
+    let actor = site.by().actor;
+    let request = Request {
+        plan: planned.plan.token,
+        by: &actor,
+        summary: "Fans renamed",
+        operation: None,
+    };
+    let (is_taken, published, plan) = thread::scope(|scope| {
+        let publish = scope.spawn(|| publisher.publish(&request));
+        gate.begun.recv().unwrap();
+        // Without the place nobody would wait for it, and this would never end.
+        let is_taken = publisher.place.is_taken();
+        let plan = scope.spawn(|| publisher.plan(draft));
+        if is_taken {
+            until_waiting(&publisher, 1);
+        }
+        gate.answer.send(Ok(())).unwrap();
+        (is_taken, publish.join().unwrap(), plan.join().unwrap())
+    });
+    assert!(is_taken && published.is_ok());
+    let published = DraftRefused::NotOpen(State::Published(2));
+    assert_eq!(plan, Err(Refused::Plan(PlanRefused::Draft(published))));
+}
+
 #[test]
 fn a_publish_goes_before_the_plans_that_wait_and_those_go_in_the_order_of_arrival() {
     let (site, [first, second, third]) = three_drafts();
