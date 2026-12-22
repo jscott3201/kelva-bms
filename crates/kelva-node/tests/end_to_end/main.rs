@@ -6,6 +6,8 @@
 //!   one fan, the same way every time.
 //! - Started as root, the node refuses ([`as_root`]). A test that runs as root starts every other node as another user
 //!   ([`node_user`]).
+//! - The simulated device's failure to start lasts longer than the delay of the rule that the node runs on it, and
+//!   none of its steps falls on a frame of that rule ([`failure_outlasts_delay`]).
 //!
 //! What each part does alone is tested inside its crate.
 
@@ -20,6 +22,7 @@
 mod as_root;
 mod building;
 mod ending;
+mod failure_outlasts_delay;
 #[path = "../node_user/mod.rs"]
 mod node_user;
 mod refusing;
