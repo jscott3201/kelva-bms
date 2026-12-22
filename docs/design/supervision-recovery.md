@@ -149,6 +149,21 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
   order that hangs shows after one call's time limit and the stall limit. This comes with the exit for a stalled core
   part (AIO-758).
+- **The exit for a core fault is the supervisor's own act** (design lead, 2026-12-22, AIO-758). Its thread belongs to
+  no runtime and takes no lock of a part, so it goes on when every task of the node hangs. It writes the line that
+  names the part, gives the log 1 s for its last lines and ends the process with exit code 3. The crash record, once
+  there is one (AIO-541), is written by another thread, and the exit waits for it only inside its 5 s. The one
+  fault that it cannot see is its own end; the node's task sees that and ends the process the same way.
+- **What a hung part must not hold up.** A part that hangs can hold the lock of its own state, and a limit on a task
+  does not interrupt a wait for a lock. So the task that waits for a stop, and the one that runs it, read nothing from a
+  part themselves: each such read, the health for the log among them, runs in a task or thread of its own that they can
+  give up at a limit. The health for the log has a thread of its own, with one read at a time, because a read that
+  hangs on a runtime would take one of its workers. What a stop could not read in time is "not known" in its last line
+  and in its journal entry.
+- **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
+  goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
+  stop, from the look that sees the request, also when the node is still starting. After four minutes, which is more
+  than all steps together may take, it ends the process as for a core fault.
 - **The supervisor itself** is a core part without a watcher. Until the exit for a core fault is built (AIO-758), the
   node stops in order when its thread ends, as for any core part that ends, and the stop entry has the cause
   `part_ended` and the part `supervisor`. From then on its end is a core fault like any other: the process ends and
@@ -159,7 +174,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
 
 | Runs on | What | Why apart |
 | --- | --- | --- |
-| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the supervisor, the console socket, the watchdog ping | Nothing a person or a service does can delay a lease timer, a field reply or a release |
+| The supervisor's own thread | The look at the parts, the exit for a core fault, the watchdog ping | It goes on when every worker of both runtimes is stuck |
+| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket | Nothing a person or a service does can delay a lease timer, a field reply or a release |
 | Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, schedules, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
 | Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
 | One writer thread per crate | Store writes | Unchanged, now with heartbeats |
@@ -181,11 +197,14 @@ socket is the only route.
 3. **The supervisor** pings only while every core child has shown progress inside its stall limit: each scan thread,
    command authority's lease tick, collection, the core crates' writers, and a heartbeat task on each runtime that
    measures how late it is scheduled. A core stall found here ends the process within about 5 s, with a crash record
-   that names the silent child.
+   that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four
+   minutes: without it the service manager would cut off the releases that still work.
 4. **A service stall never stops the ping.** It restarts or parks the service.
 
 The node heartbeat object on BACnet (question 5) advances under exactly the condition that feeds the ping, from the
-same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating.
+same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating. The one
+difference is a stop: the ping goes on for the sake of the releases, and the object does not advance while a core part is
+silent.
 
 An orderly stop with many claims takes up to about four minutes, which is longer than a usual stop timeout. The node
 sends `EXTEND_TIMEOUT_USEC` while releases make progress, and the unit's `TimeoutStopSec` is set above the stop budget.
@@ -215,7 +234,7 @@ itself:
 | What ends the process | Claims |
 | --- | --- |
 | A planned restart (`node.restart`, its own exit code) | Kept and checked at the next start (command authority) |
-| A core fault, ending the process from inside | Kept and checked at the next start (question 1) |
+| A core fault, ending the process from inside, and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
 | A stop for an update (console request) | Kept and checked at the next start (updater note) |
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
 | A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
@@ -454,7 +473,8 @@ it, a crash loop can leave no automated write on real equipment.
 A fault-injection kit in test builds makes any child panic, stall, block a worker, hold the store lock or grow its
 memory. Each issue that adds a child ships its tests with it. The bench proves at each milestone that a stalled or
 panicking service never stops a lease renewal, a release or a frame; that a core stall restarts the process in the
-stated time with claims kept; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
+stated time with claims kept, also when the part holds its lock; that a stop asked for meanwhile ends inside its
+limits; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
 lock past the guard; an abandoned writer that wakes is refused by its generation; a stop signal releases
 automation while a planned restart and a console stop keep every claim and a return stop releases only this start's; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
