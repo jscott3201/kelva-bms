@@ -108,9 +108,10 @@ impl Journal {
         &mut self,
         stamp: Stamp,
         change: Change,
+        held_back: u64,
         not_stored_before: u64,
     ) -> Result<(), String> {
-        let changed = PartChanged::of(change, not_stored_before);
+        let changed = PartChanged::of(change, held_back, not_stored_before);
         let entry = entry(PART_CHANGED, stamp, self.by, changed);
         let entry = entry.map_err(|error| error.to_string())?;
         let written = self.writer.change(|change| append_late(change, &entry));
@@ -221,17 +222,22 @@ struct PartChanged {
     before: &'static str,
     after: &'static str,
     cause: &'static str,
-    /// How many such changes of any part before this one, and after the last one with an entry, are not in the journal.
+    /// How many changes of this part were held back since the entry before it, because it [keeps
+    /// changing](super::supervisor). The one that this entry tells of counts too when it was. An entry that was not
+    /// stored counts as the one before it all the same, and no other one says how many that had held back.
+    held_back: u64,
+    /// How many entries of any part before this one, and after the last one that is stored, the journal misses.
     not_stored_before: u64,
 }
 
 impl PartChanged {
-    fn of(change: Change, not_stored_before: u64) -> Self {
+    fn of(change: Change, held_back: u64, not_stored_before: u64) -> Self {
         Self {
             part: change.part.code(),
             before: change.before.code(),
             after: change.after.code(),
             cause: change.cause.code(),
+            held_back,
             not_stored_before,
         }
     }
