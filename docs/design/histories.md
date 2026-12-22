@@ -466,7 +466,7 @@ These are named here and cut in the Site services project once the note is accep
 | v0.12 First release | Compaction and retention rules | Monthly files, rule preview and audit |
 | v0.12 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
 | v0.12 First release | Archive target | Verified copy to a path or bucket, catalog of archived spans |
-| v0.12 First release | ARM measurement | Size, write volume and read time on the edge reference box (AIO-21) |
+| v0.12 First release | ARM measurement | Size, write volume and read time on the edge reference box (AIO-136) |
 
 The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.8.1 (AIO-124), and timed fast capture for commissioning in v0.7.1 (AIO-129).
 

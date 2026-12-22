@@ -402,7 +402,7 @@ Scheduling stops. Each instance is captured after its last frame, one at a time,
 
 ## Resource limits on ARM
 
-The edge hardware is a Compute Module 5 with 8 GB of memory and 64 GB of eMMC, or an equal or better box (owner, 2026-12-22, AIO-21; [performance-budget.md](performance-budget.md)). This section was written before that choice, for a 64-bit ARM board with four cores, 2 to 8 GB of memory and eMMC or SSD storage, running Linux. Its rules hold on the chosen board and on a server. None of the figures below was measured on ARM hardware.
+The edge reference box is chosen (owner, 2026-12-22, AIO-21; [performance-budget.md](performance-budget.md), “The three hardware classes”). This section was written before that choice, for a 64-bit ARM board with four cores, 2 to 8 GB of memory and eMMC or SSD storage, running Linux. Its rules hold on the chosen board and on a server. None of the figures below was measured on ARM hardware.
 
 ### What is known
 

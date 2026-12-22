@@ -47,10 +47,12 @@ wins: tell the lead so this file is corrected.
   finding: never loosen a budget to pass. A budget changes only by an owner decision with the run
   attached.
 - The edge stand-in is an arm64 cloud virtual machine with 4 vCPU and 8 GB (owner, 2026-12-22), and a
-  container held to 4 cores and 8 GB for repeats. A run on either never claims flash wear, eMMC
-  startup, Arm core timing, commit time on eMMC or heat. Those come from the edge reference box: a
-  Compute Module 5 with 8 GB and 64 GB of eMMC, or an 8 GB Raspberry Pi 5 booted from an SSD, never
-  from a microSD card. 4 GB is recorded once by the boundary search and is never a gate.
+  container held to 4 cores and 8 GB for repeats. Memory, bytes written and behaviour under load carry
+  over. Startup, the daily seal, read times, the write lock and frame lateness are met there for the
+  tag, marked "stand-in", and stay open until the edge reference box shows them, by v0.12. Resident
+  memory is read again on the box (16 KB pages). Flash wear, power cuts, the hardware watchdog and heat
+  have no stand-in figure. The box boots from eMMC or an SSD, never a microSD card. 4 GB is recorded
+  once by the boundary search and is never a gate.
 - Resident memory is the process RSS; logical writes are the bytes the node's writers hand to
   files. Until the resource meter (AIO-394) lands, read the kernel's per-process bytes written.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per

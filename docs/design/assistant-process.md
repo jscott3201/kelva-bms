@@ -157,7 +157,7 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
 | Order | `After=kelva-node.service`; no `Requires=` and no `BindsTo=` | A node restart does not restart the assistant; it reconnects. No node unit names the assistant |
 | Hold and binary | `ConditionPathExists=!/run/kelva-updater/hold` and `ConditionPathExists=` the assistant binary in `builds/current/assistant/` | Never started mid-swap, and never retried in a loop when the current build has no assistant |
 | CPU and IO | `CPUWeight=20` against the node's 100; `IOWeight=20`, best effort | Under CPU contention the node gets five times the share. IO weights need the iocost controller or BFQ, which default Debian on eMMC and NVMe does not enable |
-| Memory | `MemoryHigh` and `MemoryMax`, box settings (below), 384 MB and 512 MB by default | A leak ends the assistant, not the node |
+| Memory | `MemoryHigh` and `MemoryMax`, box settings (below), 384 MB and 512 MB by default | Where the limit is in force ([node-lifecycle-security.md](node-lifecycle-security.md), “The service unit”), a leak ends the assistant, not the node |
 | Kill order | `OOMScoreAdjust=500` | The kernel picks the assistant before the node |
 | Binding | `SocketBindDeny=any` | It binds no address. A socket bound implicitly is not covered: the host firewall profile, generated from the exposure statement and on by default (threat model F3), gains a rule that drops inbound traffic to the unit's cgroup as a second layer, and the bench checks both. The unit joins the `systemd-analyze security` list of threat model S12 |
 | Address families | Unix and IP only | It reads no interface list; the node hands it addresses |
@@ -285,7 +285,7 @@ package manager, so an assistant updated by the package manager would drift from
   The build issue for the unit, the socket and the encrypted credentials is cut with v0.11 Agents.
 - **The performance budget** gains one row: the assistant's resident memory, measured when the
   assistant is built, against its ceiling. On the edge class it takes the room Linux and its page cache
-  have from 3 GB to 2.5 GB; its run records count in the disk and daily write rows.
+  have from 7 GB to 6.5 GB; its run records count in the disk and daily write rows.
 
 ## What this changes in other notes
 

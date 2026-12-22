@@ -254,7 +254,7 @@ window after a return counts, as the updater note says.
 
 **Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
 in 30 minutes, counted since the last `cleared` line, it starts restricted. The 30 minutes run on the boot clock
-within one boot; across a reboot no clock can be trusted on a board without a real-time clock, so only the runs' own
+within one boot; across a reboot no clock can be trusted on a board whose clock has no battery, so only the runs' own
 lengths count there, which can make the window look shorter but never longer. One crash never leads to a restricted
 start.
 
@@ -314,8 +314,10 @@ Tokio's stable runtime metrics, scan load, queue depths and drop counts, writer 
 reports, diagnostics, graph builds, and agents' calls other than releases) with `503` and `Retry-After`, the outbox
 holds notifications in its bounded queue, slow stream readers are cut off as the API note already says, and the
 reserved lane still passes.
-`MemoryHigh` throttles and raises a node alarm, and the node drops what it can rebuild (graph query cache, history read
-cache). `MemoryMax` with `OOMPolicy=kill` ends the whole unit, which then restarts like any core fault. The scan
+`MemoryHigh` throttles where the limit is in force ([`node-lifecycle-security.md`](node-lifecycle-security.md), “The
+service unit”). The node compares its own resident memory with that figure itself, so without the kernel's limit it
+still raises a node alarm and drops what it can rebuild (graph query cache, history read
+cache). `MemoryMax` with `OOMPolicy=kill`, where it is in force, ends the whole unit, which then restarts like any core fault. The scan
 threads keep their own shedding order (AIO-7).
 
 ## Managing and watching the parts
