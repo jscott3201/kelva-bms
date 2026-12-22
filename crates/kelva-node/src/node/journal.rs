@@ -1,0 +1,527 @@
+//! What the node writes into the [journal](kelva_base::journal) of itself: that it started, and that it stopped.
+//!
+//! Both entries are by the service [`NodeService::Node`], and about it.
+//!
+//! `node.process.started` is stored in the change that counts the start, so there is no start without it. It says
+//! [how the run before ended](RunBefore).
+//!
+//! `node.process.stopped` is the last thing that the node writes. It is there whenever the node came to its own end,
+//! also when a start failed after it was counted. So a start that has none was killed, lost its power, had a store that
+//! did not take it, or never learned that it was counted: the store took the start and could not say so in time. A part
+//! that was given up may write until the process ends, and then its entry comes after this one.
+//!
+//! Neither holds a text from outside. Why a part ended can quote a device, and that is in the log.
+//!
+//! The design is the data schema note, `docs/design/data-and-service-patterns.md` (AIO-446), "The start and the stop
+//! of the node".
+
+use std::error::Error;
+use std::fmt;
+use std::time::UNIX_EPOCH;
+
+use kelva_base::clock::{BootId, Clock};
+use kelva_base::id::ServiceId;
+use kelva_base::journal::{
+    Act, Entry, NodeService, NotAStart, NotAnEntry, NotAppended, Place, SERVICE_SHAPE, SHAPE,
+    SUBJECT_SHAPE, Stamps, Subject, Who, append, newest,
+};
+use kelva_base::store::start::{self, NotRaised};
+use kelva_base::store::{Store, StoreError, Writer};
+use kelva_runtime::rule::engine_version;
+use serde::{Serialize, Serializer};
+
+use super::{ClaimsLeft, Part, StartFailed, StepEnd};
+
+const STARTED: &str = "node.process.started";
+const STOPPED: &str = "node.process.stopped";
+
+/// What a start that was counted needs for its last entry.
+pub(super) struct Journal {
+    /// Open from the start on, so that the stop makes no table that somebody took away.
+    writer: Writer,
+    stamps: Stamps,
+    by: ServiceId,
+}
+
+impl Journal {
+    /// Counts this start and writes the entry of it, in one change. Gives the number of the start, which is higher
+    /// than that of every start before it.
+    ///
+    /// The number is this start's only once it is stored: without that the next start could get the same one.
+    pub(super) fn start(
+        store: &Store,
+        clock: Clock,
+        boot: BootId,
+    ) -> Result<(u64, Self), StartFailed> {
+        let writer = store.writer(&[start::SHAPE, SHAPE, SUBJECT_SHAPE, SERVICE_SHAPE]);
+        let mut writer = writer.map_err(StartFailed::Store)?;
+        let fresh = fresh_id(&clock);
+        let counted = writer.change(|change| {
+            let start = start::raise(change)?;
+            let by = NodeService::Node.id(change, fresh.ok_or(NotCounted::NoId)?)?;
+            let stamps = Stamps::new(clock, boot, Some(start))?;
+            let started = Started {
+                node_version: env!("CARGO_PKG_VERSION"),
+                engine_version: engine_version(),
+                run_before: RunBefore::of(
+                    start,
+                    newest(change, STARTED)?,
+                    newest(change, STOPPED)?,
+                ),
+            };
+            append(change, &entry(STARTED, &stamps, by, started)?)?;
+            Ok((start, stamps, by))
+        });
+        let (start, stamps, by) = counted.map_err(StartFailed::NotCounted)?;
+        Ok((start, Self { writer, stamps, by }))
+    }
+
+    /// Writes the entry of the stop, and lets go of the store. It tries once: the next start sees that there is none.
+    ///
+    /// The error says why it is not stored, or that nobody knows whether it is.
+    pub(super) fn stop(mut self, stopped: Stopped) -> Result<(), String> {
+        let entry = entry(STOPPED, &self.stamps, self.by, stopped);
+        let entry = entry.map_err(|error| error.to_string())?;
+        let written = self.writer.change(|change| append(change, &entry));
+        written.map(drop).map_err(|error| error.to_string())
+    }
+}
+
+/// An id for the service, if this site has none for it yet.
+fn fresh_id(clock: &Clock) -> Option<ServiceId> {
+    let mut random = [0; 10];
+    getrandom::fill(&mut random).ok()?;
+    // A clock that was never set may be before the first time that an id can hold.
+    let id = ServiceId::mint(clock.now().civil(), random);
+    id.or_else(|_| ServiceId::mint(UNIX_EPOCH, random)).ok()
+}
+
+/// The entry of what the node itself did, now.
+fn entry<Body: Serialize>(
+    kind: &'static str,
+    stamps: &Stamps,
+    by: ServiceId,
+    body: Body,
+) -> Result<Entry, NotAnEntry> {
+    Entry::of(Act {
+        stamp: stamps.now(),
+        kind,
+        source: None,
+        operation: None,
+        actor: Who::Service {
+            service: NodeService::Node,
+            id: by,
+        }
+        .into(),
+        subject: Subject::of(by),
+        others: Vec::new(),
+        outcome: None,
+        body,
+    })
+}
+
+/// The body of `node.process.started`.
+#[derive(Serialize)]
+struct Started {
+    node_version: &'static str,
+    engine_version: String,
+    run_before: RunBefore,
+}
+
+/// How the run of the start before this one ended, as far as the journal can say.
+#[derive(Serialize)]
+#[serde(tag = "ended", rename_all = "snake_case")]
+enum RunBefore {
+    /// No start was counted before.
+    FirstStart,
+    /// It came to its own end, and this is the number of the entry that says so.
+    Stopped { entry: u64 },
+    /// It has started and has not said that it stopped.
+    WithoutNotice,
+    /// It has no entry of its start, because it was counted before the store had a journal. Or somebody took the counted
+    /// starts away and the numbers began again, so the entries that are there may be those of another run.
+    NotKnown,
+}
+
+impl RunBefore {
+    /// How the run before `start` ended, by the newest entry of a start and that of a stop. `start` itself has none
+    /// yet.
+    ///
+    /// Nothing in the store tells that somebody put it back from a copy. Then this says how the last run looked in the
+    /// copy: in the copy of a store whose node was running it has no stop, and is told as ended without notice, although
+    /// it went on.
+    fn of(start: u64, started: Option<Place>, stopped: Option<Place>) -> Self {
+        let before = start.checked_sub(1);
+        if before == Some(0) {
+            return match (started, stopped) {
+                (None, None) => Self::FirstStart,
+                _ => Self::NotKnown,
+            };
+        }
+        // An entry of an earlier start says nothing of the one before this.
+        let of_it = |place: &Place| place.start == before;
+        match (started.filter(of_it), stopped.filter(of_it)) {
+            (None, _) => Self::NotKnown,
+            // A stop from before that start is one of another run with the same number.
+            (Some(started), Some(stopped)) if stopped.sequence > started.sequence => {
+                Self::Stopped {
+                    entry: stopped.sequence,
+                }
+            }
+            (Some(_), _) => Self::WithoutNotice,
+        }
+    }
+}
+
+/// The body of `node.process.stopped`. Every field is bounded and there is no list, so it always fits.
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct Stopped {
+    cause: &'static str,
+    /// The part that the cause is about.
+    part: Option<&'static str>,
+    given_up: GivenUp,
+    /// How many claims may still have their values on the equipment, those that could not be read included.
+    claims_left: Count,
+    /// How many claims the store has in another state than they are in.
+    ends_not_stored: Count,
+}
+
+impl Stopped {
+    /// What there is to say after these `steps`. `claims` is `None` when the ledger was not opened.
+    pub(super) fn of(cause: Cause, steps: &[(Part, StepEnd)], claims: Option<&ClaimsLeft>) -> Self {
+        let (cause, part) = match cause {
+            Cause::Asked => ("asked", None),
+            Cause::PartEnded(part) => ("part_ended", Some(part)),
+            Cause::StartFailed(part) => ("start_failed", Some(part)),
+        };
+        Self {
+            cause,
+            part: part.map(Part::code),
+            given_up: GivenUp::of(steps),
+            claims_left: Count(claims.map(ClaimsLeft::on_the_equipment)),
+            ends_not_stored: Count(claims.map(ClaimsLeft::not_recorded)),
+        }
+    }
+}
+
+/// Why the node stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cause {
+    /// Somebody asked for it, also during the start.
+    Asked,
+    /// This part ended without being asked.
+    PartEnded(Part),
+    /// It did not start, because of this part.
+    StartFailed(Part),
+}
+
+impl From<&StartFailed> for Cause {
+    fn from(why: &StartFailed) -> Self {
+        Self::StartFailed(match why {
+            StartFailed::Asked => return Self::Asked,
+            StartFailed::Lock(_) | StartFailed::Store(_) | StartFailed::NotCounted(_) => {
+                Part::Store
+            }
+            StartFailed::Driver(_) => Part::Driver,
+            StartFailed::Commands(_) => Part::Commands,
+            StartFailed::Point(_) | StartFailed::Watch(_) => Part::Collection,
+            StartFailed::Rule(_) => Part::Scan,
+            StartFailed::Listen(_) => Part::Api,
+            StartFailed::Events(part, _)
+            | StartFailed::Thread(part, _)
+            | StartFailed::NoAnswer(part) => *part,
+            StartFailed::Ended(ended) => ended.part,
+        })
+    }
+}
+
+/// Whether each part did not stop in time and was given up. The names are the [codes](Part::code) of the parts that are
+/// stopped before the entry is written.
+#[derive(Clone, Debug, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a kind that lowers authority has fixed fields and no list"
+)]
+struct GivenUp {
+    api: bool,
+    scan_thread: bool,
+    event_recorder: bool,
+    command_authority: bool,
+    driver: bool,
+    collection: bool,
+}
+
+impl GivenUp {
+    fn of(steps: &[(Part, StepEnd)]) -> Self {
+        let is = |part| steps.contains(&(part, StepEnd::TookTooLong));
+        Self {
+            api: is(Part::Api),
+            scan_thread: is(Part::Scan),
+            event_recorder: is(Part::Recorder),
+            command_authority: is(Part::Commands),
+            driver: is(Part::Driver),
+            collection: is(Part::Collection),
+        }
+    }
+}
+
+/// A number, or `not_known` for `None`. That nobody knows is never a 0.
+#[derive(Clone, Copy, Debug)]
+struct Count(Option<usize>);
+
+impl Serialize for Count {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Some(count) => count.serialize(serializer),
+            None => serializer.serialize_str("not_known"),
+        }
+    }
+}
+
+/// Why a start was not counted. Nothing of it is stored then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotCounted {
+    /// The counter was not raised.
+    Number(NotRaised),
+    /// The journal did not take the entry of the start.
+    Entry(NotAppended),
+    /// The number is none that a stamp takes.
+    NoStart(NotAStart),
+    /// What there is to say of the start makes no entry.
+    NoEntry(NotAnEntry),
+    /// The operating system gives no random numbers for the id of the node's own service.
+    NoId,
+}
+
+impl From<StoreError> for NotCounted {
+    fn from(error: StoreError) -> Self {
+        Self::Number(error.into())
+    }
+}
+
+impl From<NotRaised> for NotCounted {
+    fn from(error: NotRaised) -> Self {
+        Self::Number(error)
+    }
+}
+
+impl From<NotAppended> for NotCounted {
+    fn from(error: NotAppended) -> Self {
+        Self::Entry(error)
+    }
+}
+
+impl From<NotAStart> for NotCounted {
+    fn from(error: NotAStart) -> Self {
+        Self::NoStart(error)
+    }
+}
+
+impl From<NotAnEntry> for NotCounted {
+    fn from(error: NotAnEntry) -> Self {
+        Self::NoEntry(error)
+    }
+}
+
+impl fmt::Display for NotCounted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Number(error) => error.fmt(f),
+            Self::Entry(error) => error.fmt(f),
+            Self::NoStart(error) => error.fmt(f),
+            Self::NoEntry(error) => error.fmt(f),
+            Self::NoId => f.write_str("the operating system gives no random numbers for an id"),
+        }
+    }
+}
+
+impl Error for NotCounted {}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+    use std::io::ErrorKind;
+
+    use kelva_base::store::ChangeError;
+    use kelva_drivers::bacnet::InvalidSettings;
+    use kelva_drivers::contract::WatchRefused;
+    use kelva_faults::store::StoreError as EventsError;
+    use kelva_points::command::StartRefused;
+    use kelva_points::table::InvalidPoint;
+    use kelva_runtime::binding::{BindingCause, BindingError};
+    use serde_json::json;
+
+    use super::super::NotLocked;
+    use super::*;
+
+    const PARTS: [Part; 8] = [
+        Part::Store,
+        Part::Driver,
+        Part::Commands,
+        Part::Collection,
+        Part::Recorder,
+        Part::Scan,
+        Part::Api,
+        Part::Journal,
+    ];
+
+    fn stamps() -> Stamps {
+        let boot = BootId::new("first").unwrap();
+        Stamps::new(Clock::system(), boot, Some(i64::MAX.unsigned_abs())).unwrap()
+    }
+
+    fn id() -> ServiceId {
+        ServiceId::mint(UNIX_EPOCH, [255; 10]).unwrap()
+    }
+
+    /// Whatever happens at a stop, there is room to say it.
+    #[test]
+    fn an_entry_of_a_stop_or_a_start_fits_with_every_field_at_its_longest() {
+        for part in PARTS {
+            for cause in [
+                Cause::Asked,
+                Cause::PartEnded(part),
+                Cause::StartFailed(part),
+            ] {
+                let mut stopped = Stopped::of(cause, &[], None);
+                for count in [None, Some(usize::MAX)] {
+                    (stopped.claims_left, stopped.ends_not_stored) = (Count(count), Count(count));
+                    entry(STOPPED, &stamps(), id(), stopped.clone()).unwrap();
+                }
+            }
+        }
+        let started = Started {
+            node_version: env!("CARGO_PKG_VERSION"),
+            engine_version: engine_version(),
+            run_before: RunBefore::Stopped { entry: u64::MAX },
+        };
+        entry(STARTED, &stamps(), id(), started).unwrap();
+    }
+
+    /// The store and the entry itself come after it, so it says nothing of those.
+    #[test]
+    fn each_part_that_was_given_up_is_named_by_its_code() {
+        let mut named = Vec::new();
+        for part in PARTS {
+            let steps = PARTS.map(|other| {
+                let end = if other == part {
+                    StepEnd::TookTooLong
+                } else {
+                    StepEnd::InOrder
+                };
+                (other, end)
+            });
+            let given_up = json!(Stopped::of(Cause::Asked, &steps, None))["given_up"].clone();
+            let given_up = given_up.as_object().unwrap().iter();
+            let given_up = given_up.filter(|(_, is_so)| **is_so == json!(true));
+            let given_up: Vec<_> = given_up.map(|(name, _)| name.clone()).collect();
+            assert!(
+                given_up.is_empty() || given_up == [part.code()],
+                "{part}: {given_up:?}"
+            );
+            named.extend(given_up);
+        }
+        let expected = [
+            "driver",
+            "command_authority",
+            "collection",
+            "event_recorder",
+            "scan_thread",
+            "api",
+        ];
+        assert_eq!(named, expected);
+    }
+
+    /// The entries of an earlier start than the one before are no word of it, whatever they are.
+    #[test]
+    fn how_the_run_before_ended_is_told_by_its_own_entries_only() {
+        let place = |sequence, start| {
+            Some(Place {
+                sequence,
+                start: Some(start),
+            })
+        };
+        for (start, started, stopped, expected) in [
+            (1, None, None, json!({"ended": "first_start"})),
+            // The numbers began again, and what is there is of runs before that.
+            (1, place(8, 4), place(9, 4), json!({"ended": "not_known"})),
+            (1, place(1, 1), None, json!({"ended": "not_known"})),
+            (1, None, place(2, 1), json!({"ended": "not_known"})),
+            (
+                2,
+                place(3, 1),
+                place(2, 1),
+                json!({"ended": "without_notice"}),
+            ),
+            (
+                5,
+                place(8, 4),
+                place(9, 4),
+                json!({"ended": "stopped", "entry": 9}),
+            ),
+            (
+                5,
+                place(8, 4),
+                place(7, 3),
+                json!({"ended": "without_notice"}),
+            ),
+            (5, place(8, 4), None, json!({"ended": "without_notice"})),
+            (5, place(6, 3), place(7, 3), json!({"ended": "not_known"})),
+            (5, None, None, json!({"ended": "not_known"})),
+        ] {
+            let found = json!(RunBefore::of(start, started, stopped));
+            assert_eq!(found, expected, "{start} {started:?} {stopped:?}");
+        }
+    }
+
+    /// A stop during the start is asked for, and nothing has failed.
+    #[test]
+    fn the_cause_of_a_failed_start_is_the_part_that_failed() {
+        let ended = super::super::Ended {
+            part: Part::Driver,
+            cause: "the words of a device".to_owned(),
+        };
+        let point = kelva_base::id::PointId::mint(UNIX_EPOCH, [1; 10]).unwrap();
+        let events = |part| StartFailed::Events(part, EventsError::Full);
+        let not_counted = ChangeError::NotStored(NotCounted::NoId);
+        let not_bound = BindingError {
+            input: "fan".to_owned(),
+            cause: BindingCause::NotBound,
+        };
+        assert_eq!(Cause::from(&StartFailed::Asked), Cause::Asked);
+        for (why, expected) in [
+            (
+                StartFailed::Lock(NotLocked::InUse("node.db".into())),
+                Part::Store,
+            ),
+            (StartFailed::Store(StoreError::Gone), Part::Store),
+            (StartFailed::NotCounted(not_counted), Part::Store),
+            (events(Part::Recorder), Part::Recorder),
+            (events(Part::Api), Part::Api),
+            (
+                StartFailed::Driver(InvalidSettings::DeviceInstance(u32::MAX)),
+                Part::Driver,
+            ),
+            (
+                StartFailed::Commands(StartRefused::AllowedTwice(point)),
+                Part::Commands,
+            ),
+            (
+                StartFailed::Point(InvalidPoint::DuplicateId(point)),
+                Part::Collection,
+            ),
+            (StartFailed::Watch(WatchRefused::Stopped), Part::Collection),
+            (StartFailed::Rule(not_bound), Part::Scan),
+            (
+                StartFailed::Thread(Part::Scan, ErrorKind::OutOfMemory.into()),
+                Part::Scan,
+            ),
+            (StartFailed::Listen(ErrorKind::AddrInUse.into()), Part::Api),
+            (StartFailed::NoAnswer(Part::Recorder), Part::Recorder),
+            (StartFailed::Ended(ended), Part::Driver),
+        ] {
+            assert_eq!(Cause::from(&why), Cause::StartFailed(expected), "{why}");
+        }
+    }
+}

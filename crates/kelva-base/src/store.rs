@@ -28,7 +28,7 @@
 //!
 //! # Which start it was
 //!
-//! The store counts the [starts](start) of the node. What happens in one belongs into the
+//! The store counts the [starts](start) of the node. What happens in one is in the
 //! [journal](crate::journal).
 //!
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.

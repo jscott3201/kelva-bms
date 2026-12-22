@@ -80,12 +80,12 @@ async fn a_store_that_another_node_has_open_is_refused() {
     assert!(!site.fan_is_held().await);
 }
 
-/// No file can grow, which is what a full disk does. The shell lets the node see the error instead of ending it.
+/// No file can grow.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_full_disk_at_the_start_is_said_and_nothing_starts() {
     let site = Site::new().await;
     fs::write(site.folder.join("node.toml"), site.file()).unwrap();
-    let mut command = site.command_in_a_shell("trap '' XFSZ; ulimit -f 0");
+    let mut command = site.command_on_a_full_disk(0);
     let mut node = site.spawn(&mut command);
     let refused = refusal(&mut node);
     assert!(refused.contains("the store cannot be opened"), "{refused}");
@@ -109,7 +109,7 @@ async fn a_start_of_which_nobody_knows_whether_it_is_counted_does_not_run() {
          DROP TABLE long;",
     )
     .unwrap();
-    let mut command = site.command_in_a_shell("trap '' XFSZ; ulimit -f 128");
+    let mut command = site.command_on_a_full_disk(128);
     let mut node = site.spawn(&mut command);
     let refused = refusal(&mut node);
     let words = "this start cannot be counted: nobody knows whether it is stored";
