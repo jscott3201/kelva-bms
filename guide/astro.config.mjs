@@ -22,6 +22,12 @@ const prefixBase = {
   },
 };
 
+// A sidebar section with every page of one folder.
+const section = (label, directory) => ({
+  label,
+  items: [{ autogenerate: { directory, attrs: { 'data-section': directory } } }],
+});
+
 export default defineConfig({
   base,
   markdown: { processor: satteri({ mdastPlugins: [prefixBase] }) },
@@ -32,20 +38,28 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Kelva',
+      // The drawn name stands in for the title, which stays for screen readers.
+      logo: {
+        light: './src/assets/kelva-logo-light.svg',
+        dark: './src/assets/kelva-logo-dark.svg',
+        replacesTitle: true,
+      },
       description: 'Use, configure, develop and call the Kelva site node.',
       // A broken internal link, or a relative one, fails the build.
       plugins: [starlightLinksValidator()],
       // Five sections, one per surface: Product, Use, Configure, Develop, API (see README.md).
-      // A section appears here when its first page lands, never as an empty page.
+      // A section appears here when its first page lands, never as an empty page. Its pages carry the
+      // section's name, by which kelva.css gives the section its icon.
       sidebar: [
-        { label: 'Product', items: ['index'] },
-        { label: 'Configure', items: [{ autogenerate: { directory: 'configure' } }] },
-        { label: 'Develop', items: [{ autogenerate: { directory: 'develop' } }] },
-        { label: 'API', items: [{ autogenerate: { directory: 'api' } }] },
+        { label: 'Product', items: [{ slug: 'index', attrs: { 'data-section': 'product' } }] },
+        section('Configure', 'configure'),
+        section('Develop', 'develop'),
+        section('API', 'api'),
       ],
       customCss: ['./src/styles/kelva.css'],
-      // A plain mark in the primary colour until the design system has a logo.
       favicon: '/favicon.svg',
+      // For a browser that shows no SVG as its tab's icon.
+      head: [{ tag: 'link', attrs: { rel: 'icon', href: prefixed('/favicon.ico'), sizes: '32x32' } }],
       lastUpdated: false,
     }),
   ],
