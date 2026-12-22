@@ -10,7 +10,8 @@ Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspa
 [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176),
 [`device-onboarding.md`](../../docs/design/device-onboarding.md) (AIO-871),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408),
-[`graph-views.md`](../../docs/design/graph-views.md) (AIO-258) and the
+[`graph-views.md`](../../docs/design/graph-views.md) (AIO-258),
+[`equipment-views.md`](../../docs/design/equipment-views.md) (AIO-242) and the
 owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
 
@@ -78,8 +79,10 @@ decision, the note wins: tell the lead so this file is corrected.
   classification review by equipment and naming rules as checked text, gains the allow list editor, slot survey and level table at v0.6 and
   template apply and bulk accept at v0.7.1; the guided "Add a device" flow (v0.7.1) stores no state of its own
   (`device-onboarding.md`).
-- Equipment pages lead with the generated schematic and live values where the class has parts;
-  other classes fall back to key values by role and a 24 hour trend (AIO-242).
+- Equipment pages lead with the generated picture and live values where the unit has parts; other
+  units show key values by role and a 24 hour trend (AIO-242). Both drawings, flat and 3D, read one
+  drawing state. Only a feedback reading moves a part: a command draws an outline, a stale or missing
+  value stops and greys it, every value is also in the list, and the picture never writes (v0.10).
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
 - Writes show the plan first and wait for the node; no optimistic updates.
