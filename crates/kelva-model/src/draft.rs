@@ -26,18 +26,36 @@
 //! another one by then, the step is refused with the present one. So nobody changes what they have not seen, and what
 //! the first part has read is still so in the second.
 //!
-//! The same holds for a second try when [nobody knows](kelva_base::store::ChangeError::NotKnown) whether a step is
-//! stored: it is refused when the first was. For the opening of a draft that is [`DraftRefused::IdTaken`].
+//! The site moves on as well while somebody edits a draft. A change has the whole row, so one that is made from a row
+//! that somebody else has published anew since would undo that in silence. So [`add`] also takes the number of the site
+//! revision that its caller has read, and refuses the change when the row is another one in the head, or is in only one
+//! of the two. When the draft has changed the row before, its own revision says what the caller has seen.
+//!
+//! Each change keeps that number, and one of a row that the draft has changed before keeps that of the first, whatever
+//! its caller says. So the plan goes on saying that somebody else has published the row since, until the change is taken
+//! back and made again.
+//!
+//! # When nobody knows whether a step is stored
+//!
+//! After a [`NotKnown`](kelva_base::store::ChangeError::NotKnown) the same step can be tried again. It is refused when
+//! the first try was stored, and nothing is there twice. To find out which it was:
+//!
+//! - The opening: [`DraftRefused::IdTaken`] says that it was stored, because the id was minted for this one draft.
+//! - Every other step: [`DraftRefused::Moved`] or [`DraftRefused::NotOpen`] say only that the draft has moved, and that
+//!   can be somebody else's step. [Read](changes) what came after the last change that the caller knows, and compare who
+//!   made it and when, to the microsecond. For a change that was taken back that is in its mark. A discard is in the
+//!   journal, with who did it and when.
 //!
 //! # What a change says that a row was
 //!
 //! Nobody has to say it, and nobody can: it is what the draft has made of the row so far, or else the row of the head
-//! at that time. When the head has another one by the time of the plan, the plan says so.
+//! at that time, which is what the caller has seen. When the head has another one by the time of the plan, the plan
+//! says so.
 
 mod refused;
 mod table;
 
-use std::collections::BTreeMap;
+use std::fmt;
 use std::time::SystemTime;
 
 use kelva_base::id::DraftId;
@@ -47,27 +65,31 @@ use serde_json::{Value, json};
 
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
-use crate::canonical;
+use crate::canonical::{self, Reason};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};
 use crate::rows::{Fields, RowId, Rows};
 use crate::value::{LONGEST_TEXT, is_line};
 
-/// The most changes in one call. As many, with [`LARGEST_CALL`] of rows, held the lock of the store for 4 ms in the median
-/// and 22 ms at most when it was measured on a laptop, of the 50 that one change should take. Whoever brings a whole site
-/// calls several times.
+/// The most changes in one call. Whoever brings a whole site calls several times.
 pub const MOST_IN_A_CALL: usize = 1_000;
 
-/// The most bytes of rows in one call, before and after each change together: a kilobyte for each of the most changes,
-/// where a point has about 300 bytes.
-pub const LARGEST_CALL: usize = 1024 * 1024;
+/// The most bytes in one call: the keys, the reasons, and the rows before and after each change. That is some 800 new
+/// points.
+///
+/// This and [`MOST_IN_A_CALL`] bound how long a call holds the lock of the node store, which is to be at most 50 ms. It
+/// was measured on a laptop, with the longest keys, reasons and names that there can be, in a draft that grew to 50,000
+/// changes. The slowest shape of a call took 8.5 ms in the median when the drive wrote its cache out. An edge processor
+/// may take five times as long, which is 43 ms. Of a thousand calls the slowest took 26 ms, so there a single one can
+/// pass the 50.
+pub const LARGEST_CALL: usize = 256 * 1024;
 
 /// The most changes in one draft, those that were taken back too. The largest section that there can be has about
 /// 28,000 points, and a draft may bring all of them with what they mean.
-pub const MOST_IN_A_DRAFT: usize = 50_000;
+pub const MOST_IN_A_DRAFT: usize = 60_000;
 
-/// The most bytes of rows in one draft, before and after each change together: twice what one section has at most. It
-/// bounds the memory that a plan takes.
+/// The most bytes in one draft, counted as in one call and with the changes that were taken back: twice what one section
+/// has at most. It bounds the memory that a plan takes.
 pub const LARGEST_DRAFT: usize = 2 * canonical::MAX_BYTES;
 
 /// The most bytes in one row, as its canonical text. A point has about 300.
@@ -139,7 +161,7 @@ impl Source {
 }
 
 /// What somebody wants a row to be.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct RowChange<'a> {
     /// The name of its record.
     pub record: &'a str,
@@ -151,8 +173,8 @@ pub struct RowChange<'a> {
     pub reason: Option<&'a str>,
 }
 
-/// A draft, without its changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A draft, without its changes. Its debug form does not show the title.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Draft {
     /// Its id and the revision that it has now.
     pub at: DraftRef,
@@ -164,6 +186,18 @@ pub struct Draft {
     pub opened_at: SystemTime,
     /// What became of it.
     pub state: State,
+}
+
+/// Without the title, because this goes into the log.
+impl fmt::Debug for Draft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Draft")
+            .field("at", &self.at)
+            .field("author", &self.author)
+            .field("opened_at", &self.opened_at)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What became of a draft.
@@ -189,8 +223,8 @@ impl State {
     }
 }
 
-/// One change of a draft.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One change of a draft. Its debug form shows neither the reason nor the rows.
+#[derive(Clone, PartialEq, Eq)]
 pub struct DraftChange {
     /// Its number in the draft, from 1 on.
     pub ordinal: u64,
@@ -204,12 +238,30 @@ pub struct DraftChange {
     pub source: Source,
     /// Why, if somebody said so.
     pub reason: Option<String>,
+    /// The site revision that the row was read in before this draft changed it: the same for every change of the row
+    /// from the first one that counts. `None` when there was no revision.
+    pub read_in: Option<u64>,
     /// The row as it was. `None` when there was none.
     pub before: Option<Fields>,
     /// The row as it is to be. `None` when it is to go.
     pub after: Option<Fields>,
     /// Who took the change back and when. It counts for nothing then.
     pub taken_back: Option<(ActorWords, SystemTime)>,
+}
+
+/// Without the reason and the rows, because this goes into the log.
+impl fmt::Debug for DraftChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DraftChange")
+            .field("ordinal", &self.ordinal)
+            .field("row", &self.row)
+            .field("by", &self.by)
+            .field("at", &self.at)
+            .field("source", &self.source)
+            .field("read_in", &self.read_in)
+            .field("taken_back", &self.taken_back)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A step that is ready to be stored.
@@ -239,8 +291,17 @@ struct NewRow {
     key: String,
     source: Source,
     reason: Option<String>,
+    read_in: Option<u64>,
     before: Option<String>,
     after: Option<String>,
+}
+
+/// What a draft has made of a row so far.
+#[derive(Clone)]
+struct Made {
+    row: Option<String>,
+    /// The site revision that the row was read in before all that.
+    read_in: Option<u64>,
 }
 
 /// Opens a draft with nothing in it. `id` was minted for it, and `title` is one line of at most [`LONGEST_TEXT`] bytes.
@@ -260,21 +321,27 @@ pub fn open(id: DraftId, title: &str, by: &By) -> Result<Prepared, DraftRefused>
 
 /// Adds `changes` to a draft, all of them or none, in their order. One can be of a row that an earlier one has changed.
 ///
+/// `read_in` is the number of the site revision that the caller has read the rows in, and `None` when there was none. A
+/// change of a row that is another one in the head is refused, whoever has published that, unless the draft has changed
+/// the row before. What else has changed since does not matter.
+///
 /// Only the form is checked here: the record and the fields are declared, and the row has a canonical text. What the
 /// values are and where they lead is in the findings of the plan, so a draft can hold what is not right
 /// yet.
 ///
 /// # Errors
 ///
-/// [`DraftRefused`], with the first change that cannot be drafted.
+/// [`DraftRefused`], with the first change that cannot be drafted: [`NotAChange::RowMoved`] for one of a row that is
+/// another one by now. [`DraftRefused::Revision`] also when there is no revision with the number `read_in`.
 pub fn add(
     moment: &Transaction<'_>,
     draft: DraftRef,
+    read_in: Option<u64>,
     changes: &[RowChange<'_>],
     source: Source,
     by: &By,
 ) -> Result<Prepared, DraftRefused> {
-    add_of(RECORDS, moment, draft, changes, source, by)
+    add_of(RECORDS, moment, draft, read_in, changes, source, by)
 }
 
 /// Like [`add`], for the rows of these records.
@@ -282,6 +349,7 @@ fn add_of(
     declared: &[Record],
     moment: &Transaction<'_>,
     draft: DraftRef,
+    read_in: Option<u64>,
     changes: &[RowChange<'_>],
     source: Source,
     by: &By,
@@ -295,10 +363,14 @@ fn add_of(
     let (count, bytes) = table::size(moment, draft.id)?;
     Bound::ChangesInADraft.holds(count + changes.len())?;
 
-    let head = revision::head_record(moment)?;
-    let mut head = Rows::of(moment, head.as_ref().map(|head| &head.digests));
-    // What this call has made of a row so far.
-    let mut made: BTreeMap<(&str, &str), Option<String>> = BTreeMap::new();
+    let head = revision::head_record(moment)?.map(|head| head.digests);
+    let seen = read_in.map(|number| revision::read_record(moment, number));
+    let seen = seen.transpose()?.map(|seen| seen.digests);
+    let mut present = Rows::of(moment, head.as_ref());
+    let mut seen = Rows::of(moment, seen.as_ref());
+    // Of each row, by the draft and then by this call as well.
+    let wanted = changes.iter().map(|change| (change.record, change.key));
+    let mut made = table::made(moment, draft.id, wanted)?;
     let mut rows = Vec::with_capacity(changes.len());
     let mut added = 0;
     for (at, change) in changes.iter().enumerate() {
@@ -308,20 +380,35 @@ fn add_of(
             record.ok_or_else(|| refused(NotAChange::NoSuchRecord(shown(change.record))))?;
         let after = change.checked(record).map_err(refused)?;
         let row = (record.name, change.key);
-        let before = if let Some(before) = made.get(&row) {
-            before.clone()
-        } else if let Some(before) = table::latest(moment, draft.id, row)? {
-            before
+        let last = if let Some(last) = made.remove(&row) {
+            last
         } else {
-            let fields = head.row(record, change.key)?;
-            fields.map(canonical::write_row).transpose()?
+            let may_differ = !seen.has_the_section_of(&present, record);
+            let fields = present.row(record, change.key)?;
+            if may_differ && seen.row(record, change.key)? != fields {
+                let head = head.as_ref().map_or(0, Digests::revision);
+                let (record, key) = (record.name.to_owned(), change.key.to_owned());
+                let row = RowId { record, key };
+                return Err(refused(NotAChange::RowMoved { row, head }));
+            }
+            // It comes from such a text.
+            let text = fields.map(|fields| canonical::write_row(fields, canonical::MAX_BYTES));
+            let text = text.transpose();
+            let text = text.map_err(|form| refused(NotAChange::Form(form)))?;
+            Made { row: text, read_in }
         };
+        let (before, read_in) = (last.row, last.read_in);
         if before == after {
             return Err(refused(NotAChange::Nothing));
         }
-        added += table::length(&before) + table::length(&after);
+        let texts = [change.reason, before.as_deref(), after.as_deref()];
+        added += change.key.len() + texts.map(table::length).iter().sum::<usize>();
         Bound::BytesInACall.holds(added)?;
-        made.insert(row, after.clone());
+        let now = Made {
+            row: after.clone(),
+            read_in,
+        };
+        made.insert(row, now);
         rows.push(NewRow {
             // No draft has more than fit.
             ordinal: (count + at + 1) as i64,
@@ -329,13 +416,14 @@ fn add_of(
             key: change.key.to_owned(),
             source,
             reason: change.reason.map(str::to_owned),
+            read_in,
             before,
             after,
         });
     }
     Bound::BytesInADraft.holds(bytes + added)?;
     let on = draft.revision;
-    Prepared::of(draft.id, Step::Add { on, rows }, by, None)
+    Ok(Prepared::of(draft.id, Step::Add { on, rows }, by, None))
 }
 
 /// Takes back the change with this number. The draft is then as if it had never been made.
@@ -355,13 +443,18 @@ pub fn take_back(
     let change = i64::try_from(ordinal).ok();
     let last = change.map(|change| table::last_of_its_row(moment, draft.id, change));
     match (change, last.transpose()?.flatten()) {
-        (Some(ordinal), Some(last)) if ordinal == last => {
-            let on = draft.revision;
-            Prepared::of(draft.id, Step::TakeBack { on, ordinal }, by, None)
+        (Some(change), Some(last)) if ordinal == last => {
+            let (on, ordinal) = (draft.revision, change);
+            Ok(Prepared::of(
+                draft.id,
+                Step::TakeBack { on, ordinal },
+                by,
+                None,
+            ))
         }
-        (Some(_), Some(last)) => Err(DraftRefused::LaterChange {
+        (Some(_), Some(later)) => Err(DraftRefused::LaterChange {
             change: ordinal,
-            later: last.unsigned_abs(),
+            later,
         }),
         _ => Err(DraftRefused::NoSuchChange(ordinal)),
     }
@@ -400,23 +493,23 @@ impl RowChange<'_> {
         for field in after.keys() {
             record.configured(field).map_err(NotAChange::Field)?;
         }
-        let after = canonical::write_row(after).map_err(NotAChange::Form)?;
-        if after.len() > LONGEST_ROW {
-            return Err(NotAChange::TooLong);
+        match canonical::write_row(after, LONGEST_ROW) {
+            Ok(after) => Ok(Some(after)),
+            Err(refused) if refused.reason == Reason::TooLong => Err(NotAChange::TooLong),
+            Err(refused) => Err(NotAChange::Form(refused)),
         }
-        Ok(Some(after))
     }
 }
 
 impl Prepared {
-    fn of(id: DraftId, step: Step, by: &By, entry: Option<Entry>) -> Result<Self, DraftRefused> {
-        Ok(Self {
+    fn of(id: DraftId, step: Step, by: &By, entry: Option<Entry>) -> Self {
+        Self {
             id,
             step,
-            who: table::json(&by.actor.words())?,
+            who: by.actor.to_stored(),
             at_utc_us: by.stamp.at_utc_us(),
             entry,
-        })
+        }
     }
 
     fn journaled(
@@ -437,7 +530,7 @@ impl Prepared {
             outcome: Some(Outcome::Applied),
             body,
         })?;
-        Self::of(id, step, by, Some(entry))
+        Ok(Self::of(id, step, by, Some(entry)))
     }
 
     /// Stores the step inside `change`, with its entry in the journal if it has one, and gives the draft as it is then.
@@ -488,13 +581,18 @@ impl Prepared {
 ///
 /// # Errors
 ///
-/// [`DraftRefused`], also when somebody has changed the draft since the sections of the revision were made. The change
-/// is to be given up then, and the revision with it.
+/// [`DraftRefused`], also when somebody has changed the draft since the sections of the revision were made.
+/// [`DraftRefused::NotTheHead`] when the revision is not the head, and [`DraftRefused::Store`] when another draft is this
+/// revision already. The change is to be given up then, and the revision with it.
 pub fn published(
     change: &Transaction<'_>,
     draft: DraftRef,
     revision: &Digests,
 ) -> Result<(), DraftRefused> {
+    let head = revision::head_record(change)?;
+    if head.is_none_or(|head| head.digests != *revision) {
+        return Err(DraftRefused::NotTheHead(revision.revision()));
+    }
     let state = State::Published(revision.revision());
     raise(change, draft.id, draft.revision, state).map(drop)
 }
@@ -537,7 +635,7 @@ fn read_open(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefuse
 ///
 /// # Errors
 ///
-/// [`DraftRefused::NoSuchDraft`], and [`DraftRefused::Store`] also when the row is none that the node writes.
+/// [`DraftRefused::NoSuchDraft`], and [`DraftRefused::Altered`] when the row is none that the node writes.
 pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
     table::find(moment, id)?.ok_or(DraftRefused::NoSuchDraft(id))
 }
@@ -545,18 +643,29 @@ pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused
 /// The changes of the draft with this id after the one with the number `after`, in their order, also those that were
 /// taken back. `after` is 0 for the first ones, and then the last number that came, until nothing comes.
 ///
-/// At most [`LONGEST_PAGE`] come at a time, and fewer when their rows have [`LARGEST_CALL`] bytes before that.
+/// At most [`LONGEST_PAGE`] come at a time, and fewer when they have [`LARGEST_CALL`] bytes before that.
 ///
 /// # Errors
 ///
-/// Those of [`read`](fn@read), and [`DraftRefused::Rows`].
+/// Those of [`read`](fn@read). A page that would leave out a change, or have one that is altered, is an error.
 pub fn changes(
     moment: &Transaction<'_>,
     id: DraftId,
     after: u64,
 ) -> Result<Vec<DraftChange>, DraftRefused> {
+    changes_of(RECORDS, moment, id, after)
+}
+
+/// Like [`changes`], for the rows of these records.
+fn changes_of(
+    declared: &[Record],
+    moment: &Transaction<'_>,
+    id: DraftId,
+    after: u64,
+) -> Result<Vec<DraftChange>, DraftRefused> {
     read(moment, id)?;
-    table::changes(moment, id, i64::try_from(after).unwrap_or(i64::MAX))
+    let after = i64::try_from(after).unwrap_or(i64::MAX);
+    table::changes(declared, moment, id, after)
 }
 
 #[cfg(test)]

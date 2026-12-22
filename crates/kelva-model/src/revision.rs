@@ -142,8 +142,9 @@ impl Digests {
     }
 }
 
-/// What the record of a published revision says, without what the revision says in any section.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What the record of a published revision says, without what the revision says in any section. Its debug form does not
+/// show the publisher.
+#[derive(Clone, PartialEq, Eq)]
 pub struct RevisionRecord {
     /// What names the revision and its sections.
     pub digests: Digests,
@@ -155,6 +156,18 @@ pub struct RevisionRecord {
     pub summary: String,
     /// The build that checked it.
     pub checked_by: Build,
+}
+
+/// Without the publisher, because this goes into the log.
+impl fmt::Debug for RevisionRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RevisionRecord")
+            .field("digests", &self.digests)
+            .field("published_at", &self.published_at)
+            .field("summary", &self.summary)
+            .field("checked_by", &self.checked_by)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A published revision, as it was published.

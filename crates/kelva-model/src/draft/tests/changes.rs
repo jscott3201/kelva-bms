@@ -32,6 +32,7 @@ fn a_change_is_kept_with_everything_that_is_known_of_it() {
         at: now,
         source: Source::Workspace,
         reason: Some("The label on the unit says so".to_owned()),
+        read_in: Some(1),
         before: Some(named("Fan")),
         after: Some(blower),
         taken_back: None,
@@ -228,6 +229,41 @@ fn a_change_that_is_taken_back_is_marked_and_counts_for_nothing() {
     assert_eq!(site.changes(id(1))[2].taken_back, Some(mark));
 }
 
+/// Another draft has the same numbers and the same rows, and another record the same key.
+#[test]
+fn a_change_is_taken_back_in_its_draft_and_its_record_alone() {
+    let mut site = Site::new();
+    let (one, two) = (site.open(1), site.open(2));
+    let (blower, theirs) = (named("Blower"), named("Theirs"));
+    let device = |after| RowChange {
+        record: "device",
+        ..point("pt_1", Some(after))
+    };
+    let one = site.add(one, &[point("pt_1", Some(&blower)), device(&blower)]);
+    let two = site.add(two, &[device(&theirs), point("pt_1", Some(&theirs))]);
+    let two = site.add(two, &[point("pt_1", Some(&blower))]);
+
+    // The device comes after the point, and so do the changes of the other draft.
+    let one = site.take_back(one, 1);
+    let marked = |site: &mut Site, number| {
+        let changes = site.changes(id(number)).into_iter();
+        let marked = changes.filter(|change| change.taken_back.is_some());
+        marked.map(|change| change.ordinal).collect::<Vec<_>>()
+    };
+    assert_eq!(marked(&mut site, 1), [1]);
+    assert_eq!(marked(&mut site, 2), [0; 0]);
+    let later = unprepared(site.taking_back(two, 2));
+    let expected = DraftRefused::LaterChange {
+        change: 2,
+        later: 3,
+    };
+    assert_eq!(later, expected);
+    site.take_back(two, 1);
+    site.take_back(one, 2);
+    assert_eq!(marked(&mut site, 1), [1, 2]);
+    assert_eq!(marked(&mut site, 2), [1]);
+}
+
 #[test]
 fn a_change_that_the_draft_does_not_have_cannot_be_taken_back() {
     let mut site = Site::new();
@@ -249,9 +285,17 @@ fn every_source_is_kept_under_its_one_spelling() {
     for (at, source) in Source::ALL.into_iter().enumerate() {
         let name = named(&format!("Fan {at}"));
         let changes = [point("pt_1", Some(&name))];
-        let step = site
-            .writer
-            .read(|moment| add_of(declared::RECORDS, moment, draft, &changes, source, &by));
+        let step = site.writer.read(|moment| {
+            add_of(
+                declared::RECORDS,
+                moment,
+                draft,
+                Some(1),
+                &changes,
+                source,
+                &by,
+            )
+        });
         draft = site.store(&step.unwrap()).unwrap();
     }
     let kept = site.changes(id(1)).into_iter();
@@ -284,9 +328,12 @@ fn a_draft_takes_the_records_of_the_node() {
     ];
     let step = site
         .writer
-        .read(|moment| add(moment, draft, &changes, Source::Agent, &by));
+        .read(|moment| add(moment, draft, Some(1), &changes, Source::Agent, &by));
     let draft = site.store(&step.unwrap()).unwrap();
-    let kept = site.changes(id(1)).into_iter().map(|change| change.after);
+    let kept = site
+        .writer
+        .read(|moment| changes_of(RECORDS, moment, id(1), 0));
+    let kept = kept.unwrap().into_iter().map(|change| change.after);
     let kept: Vec<_> = kept.map(Option::unwrap).collect();
     assert_eq!(kept, [grant, role, entry]);
     // That one is only in the tests.
@@ -294,7 +341,7 @@ fn a_draft_takes_the_records_of_the_node() {
     let changes = [point("pt_1", Some(&blower))];
     let step = site
         .writer
-        .read(|moment| add(moment, draft, &changes, Source::Agent, &by));
+        .read(|moment| add(moment, draft, Some(1), &changes, Source::Agent, &by));
     let why = NotAChange::NoSuchRecord("point".to_owned());
     assert_eq!(unprepared(step), DraftRefused::Change { at: 0, why });
 }

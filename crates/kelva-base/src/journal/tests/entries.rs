@@ -214,9 +214,9 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
         let others = others.map(or_dash).join(" ");
         assert_eq!(&format!("{kind} {others}"), expected);
         // Another table keeps exactly these, and says nothing of what is missing.
-        let kept = serde_json::to_string(&words).unwrap();
+        let kept = actor.to_stored();
         assert!(!kept.contains("null"), "{kept}");
-        assert_eq!(serde_json::from_str::<ActorWords>(&kept).unwrap(), words);
+        assert_eq!(ActorWords::from_stored(&kept).unwrap(), words);
         assert!(!format!("{words:?}").contains("Ada"));
         let entry = altered(|act| act.actor = actor).unwrap();
         writer.change(|change| append(change, &entry)).unwrap();
@@ -226,6 +226,82 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
                   ifnull(actor_sponsor, '-'), ifnull(actor_session, '-'), ifnull(actor_origin, '-'), \
                   ifnull(actor_known, '-')) FROM base_journal ORDER BY sequence";
     assert_eq!(ask(&folder, stored), expected);
+}
+
+/// The text of another table is not in the hash of any entry, so whatever the node cannot have written there is refused.
+#[test]
+fn a_stored_actor_that_the_node_cannot_have_written_is_refused() {
+    let (person, agent): (PersonId, AgentId) = (id(1), id(2));
+    let name = Name::new(&"\"".repeat(256)).unwrap();
+    let mark = Some(Mark::new(&"\\".repeat(64)).unwrap());
+    let longest = Actor {
+        who: Who::Agent {
+            id: agent,
+            name,
+            sponsor: Some(person),
+        },
+        session: mark.clone(),
+        origin: mark,
+    };
+    let stored = longest.to_stored();
+    assert!(
+        stored.len() <= ActorWords::LONGEST_STORED,
+        "{}",
+        stored.len()
+    );
+    assert_eq!(ActorWords::from_stored(&stored), Ok(longest.words()));
+
+    let ada = format!(r#"{{"id":"{person}","kind":"person","known":"signed_in","name":"Ada"}}"#);
+    assert!(ActorWords::from_stored(&ada).is_ok());
+    let with = |from: &str, to: &str| {
+        assert!(ada.contains(from), "{from}");
+        ada.replace(from, to)
+    };
+    let person = format!(r#""id":"{person}","#);
+    let altered = [
+        // Nobody is so.
+        with(r#""kind":"person""#, r#""kind":"ghost""#),
+        with(r#""kind":"person","#, ""),
+        with(r#""kind":"person""#, r#""kind":"agent""#),
+        with(r#""kind":"person""#, r#""kind":"node_service""#),
+        with(r#""kind":"person""#, r#""kind":"at_the_device""#),
+        with("signed_in", "given_by_caller"),
+        with("signed_in", "own"),
+        with("signed_in", "guessed"),
+        with(r#""known":"signed_in","#, ""),
+        with(&person, ""),
+        with(&person, r#""id":"us_1","#),
+        with(r#","name":"Ada""#, ""),
+        with(r#""name":"Ada""#, r#""name":["Ada"]"#),
+        with("Ada", ""),
+        with("Ada", "Ada\\nLovelace"),
+        with("Ada", "Ada\u{202e}ecalevoL"),
+        with("Ada", &"A".repeat(257)),
+        with(r#""Ada""#, r#""Ada","session":"""#),
+        with(r#""Ada""#, r#""Ada","origin":"a b""#),
+        with(r#""Ada""#, &format!(r#""Ada","sponsor":"{agent}""#)),
+        r#"{"kind":"at_the_device","name":"Ada"}"#.to_owned(),
+        // It says the same, and the node would not have written it so.
+        with(r#""Ada""#, r#""Ada","origin":null"#),
+        with(r#""Ada""#, r#""Ada","title":"Countess""#),
+        with(r#""Ada""#, r#""Ada","name":"Ada""#),
+        with(r#"{"id""#, r#"{ "id""#),
+        with("Ada", "\\u0041da"),
+        r#"{"known":"given_by_caller","kind":"person","name":"Ada"}"#.to_owned(),
+        // It is no such object at all.
+        String::new(),
+        "Ada".to_owned(),
+        r#""Ada""#.to_owned(),
+        r#"["Ada"]"#.to_owned(),
+        ada[..ada.len() - 1].to_owned(),
+        "[".repeat(ActorWords::LONGEST_STORED),
+        format!("{ada}{}", " ".repeat(ActorWords::LONGEST_STORED)),
+    ];
+    for text in altered {
+        let refused = ActorWords::from_stored(&text).unwrap_err();
+        assert_eq!(refused, NotAnActor, "{text}");
+        assert!(!format!("{refused} {refused:?}").contains("Ada"));
+    }
 }
 
 /// Every outcome, and the reason of those that have one.

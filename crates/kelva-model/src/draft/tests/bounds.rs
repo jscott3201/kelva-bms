@@ -38,21 +38,37 @@ fn line(bytes: usize) -> String {
     text
 }
 
+/// The bytes of the canonical text of a row.
+fn bytes_of(row: &Fields) -> usize {
+    canonical::write_row(row, canonical::MAX_BYTES)
+        .unwrap()
+        .len()
+}
+
 /// A row whose canonical text has this many bytes.
 fn row_of(bytes: usize) -> Fields {
-    let empty = canonical::write_row(&named("")).unwrap().len();
-    let row = named(&"n".repeat(bytes - empty));
-    assert_eq!(canonical::write_row(&row).unwrap().len(), bytes);
+    let row = named(&"n".repeat(bytes - bytes_of(&named(""))));
+    assert_eq!(bytes_of(&row), bytes);
     row
 }
 
-/// Fills a draft up without this crate. The rows have the numbers from 1 to `count`, and `after` as their new row.
-fn fill(site: &mut Site, draft: DraftRef, count: usize, after: &str) {
+/// Fills a draft up without this crate, with so many changes, each with a key of 9 bytes and with a reason, a row before
+/// and a row after of this many bytes.
+pub(super) fn fill(
+    site: &Site,
+    draft: DraftRef,
+    count: usize,
+    [reason, before, after]: [usize; 3],
+) {
     let id = draft.id;
+    let text = |bytes| format!("CAST(zeroblob({bytes}) AS TEXT)");
+    let [reason, before, after] = [reason, before, after].map(text);
     let does = format!(
         "WITH RECURSIVE number (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < {count}) \
-         INSERT INTO model_draft_change (draft, ordinal, at_utc_us, actor, source, record, key, after) \
-         SELECT '{id}', n, 0, '{{\"kind\":\"at_the_device\"}}', 'node', 'point', 'in_' || n, {after} FROM number"
+         INSERT INTO model_draft_change \
+             (draft, ordinal, at_utc_us, actor, source, reason, record, key, before, after) \
+         SELECT '{id}', n, 0, '{{\"kind\":\"at_the_device\"}}', 'node', {reason}, 'point', \
+             printf('in_%06d', n), {before}, {after} FROM number"
     );
     by_hand(&site.folder, &does);
 }
@@ -190,15 +206,31 @@ fn a_row_that_no_revision_could_have_is_refused() {
 fn a_row_has_at_most_64_kib() {
     let mut site = Site::new();
     let draft = site.open(1);
-    let why = refusal(
-        &mut site,
-        draft,
-        point("pt_1", Some(&row_of(LONGEST_ROW + 1))),
-    );
+    let longer = row_of(LONGEST_ROW + 1);
+    let why = refusal(&mut site, draft, point("pt_1", Some(&longer)));
     assert_eq!(why, NotAChange::TooLong);
     let longest = row_of(LONGEST_ROW);
     site.add(draft, &[point("pt_1", Some(&longest))]);
     assert_eq!(site.changes(id(1))[0].after, Some(longest));
+}
+
+/// What comes after the bound would be another refusal, and nobody has got there.
+#[test]
+fn a_row_that_is_too_long_is_not_written_to_its_end() {
+    let mut site = Site::new();
+    let draft = site.open(1);
+    let texts = vec!["n".repeat(1_000); 66];
+    for name in [
+        json!("n".repeat(LONGEST_ROW)),
+        // Many small ones, and the names of the members count as well.
+        json!(vec![1; LONGEST_ROW / 2]),
+        json!(texts),
+        json!({ "n".repeat(LONGEST_ROW): 1 }),
+    ] {
+        let row = fields(json!({ "name": name, "unit": null }));
+        let why = refusal(&mut site, draft, point("pt_1", Some(&row)));
+        assert_eq!(why, NotAChange::TooLong);
+    }
 }
 
 #[test]
@@ -215,66 +247,59 @@ fn a_call_has_at_most_a_thousand_changes() {
 
     // They come in pages of as many, in their order and each once.
     let draft = site.add(draft, &changes[..1]);
-    let first = site.writer.read(|moment| changes_after(moment, draft, 0));
-    assert_eq!(first.unwrap(), MOST_IN_A_CALL);
-    let second = site
-        .writer
-        .read(|moment| changes_after(moment, draft, 1_000));
-    assert_eq!(second.unwrap(), 1);
+    assert_eq!(site.page(draft.id, 0).unwrap().len(), MOST_IN_A_CALL);
+    assert_eq!(site.page(draft.id, 1_000).unwrap().len(), 1);
     let ordinals = site.changes(id(1)).into_iter().map(|change| change.ordinal);
     assert!(ordinals.eq(1..=1_001));
     for after in [1_001, u64::MAX] {
-        let none = site
-            .writer
-            .read(|moment| changes_after(moment, draft, after));
-        assert_eq!(none.unwrap(), 0);
+        assert_eq!(site.page(draft.id, after), Ok(vec![]));
     }
 }
 
-/// How many changes the page after this one has.
-fn changes_after(
-    moment: &Transaction<'_>,
-    draft: DraftRef,
-    after: u64,
-) -> Result<usize, DraftRefused> {
-    super::super::changes(moment, draft.id, after).map(|page| page.len())
-}
-
-/// A row counts as it was and as it is to be.
+/// The key and the reason count, and the row as it was and as it is to be.
 #[test]
-fn a_call_has_at_most_a_mebibyte_of_rows() {
+fn a_call_has_at_most_256_kib() {
     let mut site = Site::new();
     let draft = site.open(1);
     let row = row_of(LONGEST_ROW);
-    let fan = canonical::write_row(&named("Fan")).unwrap().len();
-    let keys: Vec<_> = (0..15).map(|at| format!("in_{at}")).collect();
-    let mut changes: Vec<_> = keys.iter().map(|key| point(key, Some(&row))).collect();
-    // One is there already, and what it was fills the rest up with what it is to be.
-    let over = row_of(LONGEST_ROW - fan + 1);
-    changes.push(point("pt_1", Some(&over)));
+    let mut changes = ["in_1", "in_2", "in_3"]
+        .map(|key| point(key, Some(&row)))
+        .to_vec();
+    let reason = line(LONGEST_REASON);
+    // Of this one there is a row already.
+    let of_the_last = |bytes| {
+        let used = 3 * (4 + LONGEST_ROW) + 4 + LONGEST_REASON + bytes_of(&named("Fan"));
+        row_of(LARGEST_CALL - used + bytes)
+    };
+    let last = |after| RowChange {
+        reason: Some(&reason),
+        ..point("pt_1", Some(after))
+    };
+    let (exact, over) = (of_the_last(0), of_the_last(1));
+    changes.push(last(&over));
     let too_much = unprepared(site.prepared(draft, &changes));
     assert_eq!(too_much, DraftRefused::TooMuch(Bound::BytesInACall));
-    let exact = row_of(LONGEST_ROW - fan);
-    changes[15] = point("pt_1", Some(&exact));
-    let mut draft = site.add(draft, &changes);
+    changes[3] = last(&exact);
+    let draft = site.add(draft, &changes);
 
     // A page of the changes stops there as well, and goes on without a gap.
-    for name in ["a", "b"] {
-        let row = named(&name.repeat(LONGEST_ROW / 2));
-        let changes: Vec<_> = keys.iter().map(|key| point(key, Some(&row))).collect();
-        draft = site.add(draft, &changes[..10]);
-    }
-    let first = site.writer.read(|moment| changes_after(moment, draft, 0));
-    assert_eq!(first.unwrap(), 16);
+    let draft = site.add(draft, &[point("in_4", Some(&row))]);
+    let reasons: Vec<_> = (0..200).map(|at| format!("re_{at}")).collect();
+    let reasons = reasons.iter().map(|key| RowChange {
+        reason: Some(&reason),
+        ..point(key, Some(&exact))
+    });
+    site.add(draft, &reasons.take(3).collect::<Vec<_>>());
+    assert_eq!(site.page(id(1), 0).unwrap().len(), 4);
     let ordinals = site.changes(id(1)).into_iter().map(|change| change.ordinal);
-    assert!(ordinals.eq(1..=36));
+    assert!(ordinals.eq(1..=8));
 }
 
 #[test]
-fn a_draft_has_at_most_fifty_thousand_changes_with_those_that_were_taken_back() {
+fn a_draft_has_at_most_sixty_thousand_changes_with_those_that_were_taken_back() {
     let mut site = Site::new();
     let draft = site.open(1);
-    fill(&mut site, draft, MOST_IN_A_DRAFT - 1, "'{}'");
+    fill(&site, draft, MOST_IN_A_DRAFT - 1, [1, 0, 2]);
     let (blower, pump) = (named("Blower"), named("Another pump"));
     let changes = [point("pt_1", Some(&blower)), point("pt_2", Some(&pump))];
     let full = DraftRefused::TooMuch(Bound::ChangesInADraft);
@@ -288,52 +313,33 @@ fn a_draft_has_at_most_fifty_thousand_changes_with_those_that_were_taken_back() 
     site.discard(draft);
 }
 
+/// Everything counts that counts in a call, also of a change that was taken back: its row stays.
 #[test]
-fn a_draft_has_at_most_sixteen_mebibytes_of_rows() {
+fn a_draft_has_at_most_sixteen_mebibytes() {
     let mut site = Site::new();
     let draft = site.open(1);
     let blower = named("Blower");
     // What the change of `pt_1` adds.
-    let adds = [named("Fan"), blower.clone()].map(|row| canonical::write_row(&row).unwrap().len());
-    let rest = LARGEST_DRAFT - adds.iter().sum::<usize>();
-    let (rows, large) = (256, rest / 256);
-    fill(
-        &mut site,
-        draft,
-        rows,
-        &format!("CAST(zeroblob({large}) AS TEXT)"),
-    );
+    let adds = 4 + bytes_of(&named("Fan")) + bytes_of(&blower);
+    let rest = LARGEST_DRAFT - adds;
+    let each = [100, 5_000, 60_000];
+    let (count, large) = (257, 9 + each.iter().sum::<usize>());
+    fill(&site, draft, count, each);
     let last = format!(
-        "UPDATE model_draft_change SET after = CAST(zeroblob({}) AS TEXT) WHERE ordinal = 1",
-        large + rest % 256
+        "UPDATE model_draft_change SET before = CAST(zeroblob({}) AS TEXT) WHERE ordinal = 1",
+        each[1] + rest - count * large
     );
     by_hand(&site.folder, &last);
     let over = named("Blowers");
     let full = DraftRefused::TooMuch(Bound::BytesInADraft);
-    let refused = site.prepared(draft, &[point("pt_1", Some(&over))]);
-    assert_eq!(unprepared(refused), full);
+    let more = site.prepared(draft, &[point("pt_1", Some(&over))]);
+    assert_eq!(unprepared(more), full);
     let draft = site.add(draft, &[point("pt_1", Some(&blower))]);
-    let refused = site.prepared(draft, &[point("pt_1", None)]);
-    assert_eq!(unprepared(refused), full);
-}
-
-/// What the bounds are, in the words of a refusal.
-#[test]
-fn a_refusal_says_how_much_there_may_be() {
-    let says = [
-        Bound::ChangesInACall,
-        Bound::BytesInACall,
-        Bound::ChangesInADraft,
-        Bound::BytesInADraft,
-    ]
-    .map(|bound| DraftRefused::TooMuch(bound).to_string());
-    let expected = [
-        "there are at most 1000 changes in one call",
-        "there are at most 1048576 bytes of rows in one call",
-        "there are at most 50000 changes in one draft",
-        "there are at most 16777216 bytes of rows in one draft",
-    ];
-    assert_eq!(says, expected);
+    let more = site.prepared(draft, &[point("pt_1", None)]);
+    assert_eq!(unprepared(more), full);
+    let draft = site.take_back(draft, 2);
+    let more = site.prepared(draft, &[point("pt_1", None)]);
+    assert_eq!(unprepared(more), full);
 }
 
 proptest! {

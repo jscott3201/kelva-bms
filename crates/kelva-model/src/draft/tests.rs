@@ -1,19 +1,24 @@
 //! That a draft keeps what somebody put into it, whatever happens, and takes nothing that it should not.
 
+mod altered;
 mod bounds;
 mod changes;
 mod lock_time;
+mod moving;
+mod refusals;
 mod steps;
 mod storage;
 
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::time::{Duration, UNIX_EPOCH};
 
-use kelva_base::clock::{BootId, SimulatedClock};
+use kelva_base::clock::{BootId, Clock, SimulatedClock};
 use kelva_base::id::{Id, Kind};
 use kelva_base::journal::{self, Mark, Name, Stamps, Who};
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 use rusqlite::Connection;
+use rusqlite::types::ValueRef;
 use serde_json::json;
 
 use super::*;
@@ -122,15 +127,36 @@ impl Site {
         self.store(&step).unwrap()
     }
 
-    /// Prepares changes of the records for the tests.
+    /// Prepares changes of the records for the tests, as somebody does who has read the present head.
     fn prepared(
         &mut self,
         draft: DraftRef,
         changes: &[RowChange<'_>],
     ) -> Result<Prepared, DraftRefused> {
+        let head = self.writer.read(revision::head_record);
+        // One that is altered was read before that.
+        let seen = head.map_or(Some(1), |head| head.map(|head| head.digests.revision()));
+        self.prepared_on(draft, seen, changes)
+    }
+
+    /// The same, as somebody who has read the site revision `seen`.
+    fn prepared_on(
+        &mut self,
+        draft: DraftRef,
+        seen: Option<u64>,
+        changes: &[RowChange<'_>],
+    ) -> Result<Prepared, DraftRefused> {
         let (by, source) = (self.by(), Source::Workspace);
         let writer = &mut self.writer;
-        writer.read(|moment| add_of(declared::RECORDS, moment, draft, changes, source, &by))
+        let declared = declared::RECORDS;
+        writer.read(|moment| add_of(declared, moment, draft, seen, changes, source, &by))
+    }
+
+    /// Publishes these points, as somebody else does.
+    fn publish(&mut self, names: &[(&str, &str)]) -> Digests {
+        let head = self.writer.read(revision::head_record).unwrap();
+        let base = head.map(|head| head.digests.revision());
+        publish_on(&mut self.writer, base, &[points(names)]).unwrap()
     }
 
     /// Adds changes that a draft can take.
@@ -160,13 +186,18 @@ impl Site {
         self.writer.read(|moment| read(moment, id))
     }
 
+    /// The changes of a draft after the one with this number.
+    fn page(&mut self, id: DraftId, after: u64) -> Result<Vec<DraftChange>, DraftRefused> {
+        let writer = &mut self.writer;
+        writer.read(|moment| changes_of(declared::RECORDS, moment, id, after))
+    }
+
     /// Every change of a draft, page by page.
     fn changes(&mut self, id: DraftId) -> Vec<DraftChange> {
         let mut all: Vec<DraftChange> = Vec::new();
         loop {
             let last = all.last().map_or(0, |change| change.ordinal);
-            let page = self.writer.read(|moment| changes(moment, id, last));
-            let page = page.unwrap();
+            let page = self.page(id, last).unwrap();
             if page.is_empty() {
                 return all;
             }
@@ -197,15 +228,18 @@ impl Site {
             let mut query = reader.prepare(&sql).unwrap();
             let count = query.column_count();
             let rows = query.query_map([], |row| {
-                let columns = (0..count).map(|at| row.get::<_, rusqlite::types::Value>(at));
-                Ok(format!(
-                    "{table}: {:?}",
-                    columns.collect::<Result<Vec<_>, _>>()?
-                ))
+                let columns = (0..count).map(|at| match row.get_ref(at).unwrap() {
+                    // Somebody can have written bytes that are none.
+                    ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
+                    other => format!("{other:?}"),
+                });
+                let columns: Vec<_> = columns.collect();
+                Ok(format!("{table}: {columns:?}"))
             });
             rows.unwrap().map(Result::unwrap).collect::<Vec<_>>()
         };
         let tables = [
+            "model_revision",
             "model_draft",
             "model_draft_change",
             "base_journal",
@@ -213,6 +247,30 @@ impl Site {
         ];
         tables.into_iter().flat_map(of).collect()
     }
+}
+
+/// Publishes the next revision, in which `pt_1` is a blower.
+fn publish_next(change: &Transaction<'_>) -> Digests {
+    let head = revision::head_record(change).unwrap().unwrap();
+    let checked_by = revision::Build {
+        node_version: "0.2.0".to_owned(),
+        pins: BTreeMap::new(),
+    };
+    let publication = revision::Publication {
+        base: Some(head.digests.revision()),
+        at: Clock::system().now(),
+        publisher: "J. Meyer",
+        summary: "Fan renamed",
+        checked_by: &checked_by,
+        sections: &[points(&[("pt_1", "Blower"), ("pt_2", "Pump")])],
+    };
+    revision::publish(change, &publication).unwrap()
+}
+
+/// Publishes the next revision as `draft`, in the same change.
+fn publish_as(change: &Transaction<'_>, draft: DraftRef) -> Result<(), DraftRefused> {
+    let digests = publish_next(change);
+    published(change, draft, &digests)
 }
 
 /// The refusal of a step of which nothing is stored.

@@ -18,9 +18,8 @@ store = ["dep:rusqlite", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 rusqlite = { workspace = true, optional = true }
-# The body of a journal entry is written as JSON from a type of the crate that appends it, and so is who acted for a
-# table of another crate.
-serde = { version = "1.0.230", features = ["derive"], optional = true }
+# The body of a journal entry is written as JSON from a type of the crate that appends it.
+serde = { version = "1.0.230", optional = true }
 serde_json = { version = "1.0.157", optional = true }
 # The digest that names content. The engine uses the same version.
 sha2 = "0.10.9"

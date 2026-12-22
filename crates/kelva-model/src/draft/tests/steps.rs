@@ -48,10 +48,10 @@ fn a_draft_that_nobody_opened_can_be_neither_read_nor_changed() {
         id: id(1),
         revision: 1,
     };
+    let before = site.everything();
     let none = DraftRefused::NoSuchDraft(id(1));
     assert_eq!(site.read(id(1)), Err(none.clone()));
-    let page = site.writer.read(|moment| changes(moment, id(1), 0));
-    assert_eq!(page, Err(none.clone()));
+    assert_eq!(site.page(id(1), 0), Err(none.clone()));
     let blower = named("Blower");
     let add = site.prepared(draft, &[point("pt_1", Some(&blower))]);
     assert_eq!(unprepared(add), none);
@@ -59,7 +59,7 @@ fn a_draft_that_nobody_opened_can_be_neither_read_nor_changed() {
     let discard = discard(draft, &site.by()).unwrap();
     assert_eq!(refused(site.store(&discard)), none);
     assert_eq!(refused(publish_draft(&mut site, draft)), none);
-    assert_eq!(site.everything(), [""; 0]);
+    assert_eq!(site.everything(), before);
 }
 
 /// The journal has the two ends of a draft's life. What is between them is in the rows of the draft.
@@ -76,6 +76,7 @@ fn a_draft_that_is_opened_or_discarded_has_an_entry_and_its_changes_have_none() 
         json!({ "title": "Rename the fans" }),
     );
     assert_eq!(site.entries(), std::slice::from_ref(&opened));
+    site.clock.advance(Duration::from_secs(60));
     site.discard(draft);
     let discarded = (
         "model.draft.discarded".to_owned(),
@@ -83,6 +84,17 @@ fn a_draft_that_is_opened_or_discarded_has_an_entry_and_its_changes_have_none() 
         json!({ "revision": 3 }),
     );
     assert_eq!(site.entries(), [opened, discarded]);
+
+    // Who, how the node knows it, with what, what came of it and when, each as the step was given it.
+    let reader = Connection::open(site.folder.file()).unwrap();
+    let sql = "SELECT concat_ws(' ', actor_kind, actor, actor_name, actor_known, actor_session, operation, outcome, \
+               at_utc_us - 1766400000000000) FROM base_journal ORDER BY sequence";
+    let mut query = reader.prepare(sql).unwrap();
+    let entries = query.query_map([], |row| row.get(0)).unwrap();
+    let entries: Vec<String> = entries.map(Result::unwrap).collect();
+    let person: kelva_base::id::PersonId = id(9);
+    let by = format!("person {person} {PERSON} signed_in session-4 draft.change applied");
+    assert_eq!(entries, [format!("{by} 0"), format!("{by} 60000000")]);
 }
 
 #[test]
@@ -196,6 +208,61 @@ fn a_step_on_another_revision_than_the_present_one_is_refused() {
         assert_eq!(refused(site.store(&discard)), moved);
         assert_eq!(refused(publish_draft(&mut site, draft)), moved);
     }
+    assert_eq!(site.everything(), before);
+}
+
+/// Whoever publishes a draft publishes what they have seen of it. A revision without its draft would be one that nobody
+/// can account for, so it goes as well.
+#[test]
+fn a_draft_that_has_moved_takes_the_revision_along_that_was_to_be_made_of_it() {
+    let mut site = Site::new();
+    let seen = site.open(1);
+    let blower = named("Blower");
+    let present = site.add(seen, &[point("pt_1", Some(&blower))]);
+    let before = site.everything();
+    let moved = DraftRefused::Moved {
+        given: 1,
+        present: 2,
+    };
+    let done = site.writer.change(|change| publish_as(change, seen));
+    assert_eq!(refused(done), moved);
+    assert_eq!(site.everything(), before);
+    // With what it is now, both are stored.
+    let done = site.writer.change(|change| publish_as(change, present));
+    assert!(done.is_ok());
+    assert_eq!(site.read(id(1)).unwrap().state, State::Published(2));
+    let head = site.writer.read(revision::head_record).unwrap().unwrap();
+    assert_eq!(head.digests.revision(), 2);
+}
+
+/// Nobody can say of a draft that it is an older revision, one that is not stored, or the one that another draft is.
+#[test]
+fn a_draft_becomes_only_the_head_and_no_two_drafts_become_the_same() {
+    let mut site = Site::new();
+    let old = site.writer.read(revision::head_record).unwrap().unwrap();
+    let (one, two) = (site.open(1), site.open(2));
+    let mut gone = None;
+    let given_up = site.writer.change(|change| {
+        gone = Some(publish_next(change));
+        Err::<(), _>(DraftRefused::Title)
+    });
+    assert_eq!(refused(given_up), DraftRefused::Title);
+    let gone = gone.unwrap();
+    let head = site.publish(&[("pt_1", "Theirs")]);
+    // The revision that was given up had the number of the head, and something else in it.
+    assert_eq!(gone.revision(), head.revision());
+    let before = site.everything();
+    for (digests, number) in [(&old.digests, 1), (&gone, 2)] {
+        let done = site.writer.change(|change| published(change, one, digests));
+        assert_eq!(refused(done), DraftRefused::NotTheHead(number));
+    }
+    assert_eq!(site.everything(), before);
+
+    let done = site.writer.change(|change| published(change, one, &head));
+    assert!(done.is_ok());
+    let before = site.everything();
+    let done = site.writer.change(|change| published(change, two, &head));
+    assert!(matches!(refused(done), DraftRefused::Store(_)));
     assert_eq!(site.everything(), before);
 }
 

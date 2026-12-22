@@ -3,19 +3,30 @@
 use super::*;
 use crate::revision::{Part, Unreadable};
 
-/// Every step on a draft with one change, as somebody prepares it who has seen `draft`.
-fn steps(site: &mut Site, draft: DraftRef) -> [(&'static str, Prepared); 4] {
+/// What somebody does to a draft, inside a change.
+type Does = Box<dyn Fn(&Transaction<'_>) -> Result<(), DraftRefused>>;
+
+/// Everything that somebody can do who has seen `draft`, which has one change. To publish it is a revision as well.
+fn steps(site: &mut Site, draft: DraftRef) -> [(&'static str, Does); 5] {
     let by = site.by();
     let blower = named("Blower");
+    let add = site.prepared(draft, &[point("pt_2", Some(&blower))]);
+    let [open, add, take_back, discard] = [
+        open(id(2), "Another one", &by),
+        add,
+        site.taking_back(draft, 1),
+        discard(draft, &by),
+    ]
+    .map(|step| {
+        let step = step.unwrap();
+        Box::new(move |change: &Transaction<'_>| step.store(change).map(drop)) as Does
+    });
     [
-        ("open", open(id(2), "Another one", &by).unwrap()),
-        (
-            "add",
-            site.prepared(draft, &[point("pt_2", Some(&blower))])
-                .unwrap(),
-        ),
-        ("take back", site.taking_back(draft, 1).unwrap()),
-        ("discard", discard(draft, &by).unwrap()),
+        ("open", open),
+        ("add", add),
+        ("take back", take_back),
+        ("discard", discard),
+        ("publish", Box::new(move |change| publish_as(change, draft))),
     ]
 }
 
@@ -64,16 +75,16 @@ fn a_draft_is_there_as_it_was_after_the_node_starts_again() {
 /// The first of the two moments is when everything of the step is done and nothing is stored.
 #[test]
 fn a_kill_leaves_a_draft_without_the_step_or_with_all_of_it() {
-    for at in 0..4 {
+    for at in 0..5 {
         let (mut site, draft) = drafted();
-        let (what, step) = steps(&mut site, draft)[at].clone();
+        let (what, step) = &steps(&mut site, draft)[at];
         let before = site.everything();
         let mut killed = None;
         let stored = site.writer.change(|change| {
-            let draft = step.store(change)?;
+            step(change)?;
             let log = site.folder.length_of_log();
             killed = Some(site.folder.as_after_a_kill(log));
-            Ok::<_, DraftRefused>(draft)
+            Ok::<_, DraftRefused>(())
         });
         assert!(stored.is_ok(), "{what}");
         let after = site.everything();
@@ -108,19 +119,27 @@ fn a_step_of_which_the_store_refuses_a_part_leaves_neither_the_draft_nor_the_ent
             "discard",
             ["UPDATE ON model_draft", "INSERT ON base_journal"],
         ),
+        // The revision is there by the time that the draft is refused.
+        (
+            "publish",
+            [
+                "UPDATE ON model_draft",
+                "UPDATE OF site_revision ON model_draft",
+            ],
+        ),
     ];
     for (at, (name, statements)) in writes.into_iter().enumerate() {
         for statement in statements {
             let (mut site, draft) = drafted();
-            let (what, step) = steps(&mut site, draft)[at].clone();
-            assert_eq!(what, name);
+            let (what, step) = &steps(&mut site, draft)[at];
+            assert_eq!(*what, name);
             let before = site.everything();
             // It lets the row in first.
             let trigger = format!(
                 "CREATE TRIGGER refuses AFTER {statement} BEGIN SELECT RAISE(ABORT, 'no'); END"
             );
             by_hand(&site.folder, &trigger);
-            let refusal = refused(site.store(&step));
+            let refusal = refused(site.writer.change(step));
             let of_the_store = match &refusal {
                 DraftRefused::Store(_) => statement.contains("model"),
                 DraftRefused::Journal(_) => statement.contains("journal"),
@@ -130,7 +149,7 @@ fn a_step_of_which_the_store_refuses_a_part_leaves_neither_the_draft_nor_the_ent
             assert_eq!(site.everything(), before, "{what}, {statement}");
             by_hand(&site.folder, "DROP TRIGGER refuses");
             // The same step is taken when the store takes it.
-            assert!(site.store(&step).is_ok(), "{what}, {statement}");
+            assert!(site.writer.change(step).is_ok(), "{what}, {statement}");
         }
     }
 }
@@ -174,88 +193,6 @@ fn a_disk_that_fills_up_has_every_draft_with_its_entry() {
     assert!(full);
 }
 
-/// Somebody has another program for the file, or the disk has lost something.
-#[test]
-fn a_draft_that_somebody_has_altered_is_a_typed_error() {
-    let alter = |does: &str| {
-        let (site, draft) = drafted();
-        by_hand(
-            &site.folder,
-            &format!("PRAGMA ignore_check_constraints = ON; {does}"),
-        );
-        (site, draft)
-    };
-    for column in [
-        "state = 'half open'",
-        "state = 'published'",
-        "site_revision = 1",
-        "author = 'Ada Example'",
-        "author = '{\"kind\":\"person\",\"name\":\"Ada Example\",\"title\":\"\"}'",
-        "author = '{\"name\":\"Ada Example\"}'",
-        "title = CAST(x'ff' AS TEXT)",
-    ] {
-        let (mut site, draft) = alter(&format!("UPDATE model_draft SET {column}"));
-        let error = site.read(id(1)).unwrap_err();
-        assert!(matches!(error, DraftRefused::Store(_)), "{column}");
-        let blower = named("Blower");
-        let add = site.prepared(draft, &[point("pt_2", Some(&blower))]);
-        assert_eq!(unprepared(add), error, "{column}");
-        let says = format!("{error} {error:?}");
-        assert!(!says.contains("Ada"), "{column}: {says}");
-    }
-    for (column, is_a_row) in [
-        ("actor = '\"Ada Example\"'", false),
-        (
-            "actor = '{\"kind\":\"person\",\"name\":[\"Ada Example\"]}'",
-            false,
-        ),
-        ("source = 'a dream'", false),
-        (
-            "taken_back_by = 'Ada Example', taken_back_utc_us = 1",
-            false,
-        ),
-        ("taken_back_by = '{\"kind\":\"at_the_device\"}'", false),
-        ("reason = CAST(x'ff' AS TEXT)", false),
-        ("after = '[]'", true),
-        ("after = '{'", true),
-        ("after = '{\"name\":null}'", true),
-        ("before = '\"Ada\"'", true),
-    ] {
-        let (mut site, _) = alter(&format!("UPDATE model_draft_change SET {column}"));
-        let error = site.writer.read(|moment| changes(moment, id(1), 0));
-        let error = error.unwrap_err();
-        let expected = match &error {
-            DraftRefused::Store(_) => !is_a_row,
-            DraftRefused::Rows(_) => is_a_row,
-            _ => false,
-        };
-        assert!(expected, "{column}: {error:?}");
-        let says = format!("{error} {error:?}");
-        assert!(!says.contains("Ada"), "{column}: {says}");
-    }
-}
-
-/// No digest says that somebody has altered it, and every one that fits into the column is a time.
-#[test]
-fn a_time_far_from_any_that_the_node_wrote_is_read_as_it_is() {
-    for micros in [i64::MIN, -1, 0, i64::MAX] {
-        let (mut site, _) = drafted();
-        let does = format!(
-            "UPDATE model_draft SET opened_utc_us = {micros}; \
-             UPDATE model_draft_change SET at_utc_us = {micros}"
-        );
-        by_hand(&site.folder, &does);
-        let far = Duration::from_micros(micros.unsigned_abs());
-        let time = if micros < 0 {
-            UNIX_EPOCH.checked_sub(far)
-        } else {
-            UNIX_EPOCH.checked_add(far)
-        };
-        assert_eq!(Some(site.read(id(1)).unwrap().opened_at), time);
-        assert_eq!(Some(site.changes(id(1))[0].at), time);
-    }
-}
-
 /// Nobody can say what a row was then.
 #[test]
 fn a_change_on_a_head_that_is_altered_is_refused() {
@@ -278,7 +215,7 @@ fn a_change_on_a_head_that_is_altered_is_refused() {
         let blower = named("Blower");
         let add = site.prepared(draft, &[point("pt_2", Some(&blower))]);
         let altered = Unreadable::Altered { revision: 1, part };
-        assert_eq!(unprepared(add), DraftRefused::Head(altered), "{does}");
+        assert_eq!(unprepared(add), DraftRefused::Revision(altered), "{does}");
         // The draft itself is as it was.
         assert_eq!(site.changes(id(1)).len(), 1);
     }
@@ -289,7 +226,7 @@ fn tables_of_another_shape_are_refused_before_anything_is_written() {
     for does in [
         "ALTER TABLE model_draft ADD COLUMN colour TEXT",
         "ALTER TABLE model_draft_change ADD COLUMN colour TEXT",
-        "DROP INDEX model_draft_change_by_row",
+        "DROP INDEX model_draft_change_by_draft",
     ] {
         let (site, _) = drafted();
         let Site { folder, writer, .. } = site;

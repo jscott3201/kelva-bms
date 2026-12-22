@@ -14,6 +14,7 @@ use super::{
 use crate::canonical;
 use crate::record::FieldRefused;
 use crate::revision::Unreadable;
+use crate::rows::RowId;
 use crate::value::LONGEST_TEXT;
 
 /// What a draft may have only so much of.
@@ -21,11 +22,11 @@ use crate::value::LONGEST_TEXT;
 pub enum Bound {
     /// The changes in one call: [`MOST_IN_A_CALL`].
     ChangesInACall,
-    /// The bytes of the rows in one call: [`LARGEST_CALL`].
+    /// The bytes in one call: [`LARGEST_CALL`].
     BytesInACall,
     /// The changes in one draft: [`MOST_IN_A_DRAFT`].
     ChangesInADraft,
-    /// The bytes of the rows in one draft: [`LARGEST_DRAFT`].
+    /// The bytes in one draft: [`LARGEST_DRAFT`].
     BytesInADraft,
 }
 
@@ -58,11 +59,11 @@ pub enum DraftRefused {
     Journal(NotAppended),
     /// There is no entry for the step.
     Entry(NotAnEntry),
-    /// The head could not be read, which says what a row was.
-    Head(Unreadable),
-    /// A row of the draft is stored as something that the node does not write, or the rows have more values together
-    /// than one document.
-    Rows(canonical::Refused),
+    /// The head, or the site revision that the caller has seen, could not be read. They say what a row was.
+    Revision(Unreadable),
+    /// The draft is stored as something that the node does not write there: somebody has altered it, or the disk has.
+    /// This is the name of the column, or says what is wrong of all changes.
+    Altered(&'static str),
     /// There is no draft with this id.
     NoSuchDraft(DraftId),
     /// There is a draft with this id already.
@@ -76,6 +77,8 @@ pub enum DraftRefused {
         /// The one that it has.
         present: u64,
     },
+    /// The site revision with this number is not the head, so no draft has just become it.
+    NotTheHead(u64),
     /// The title is not one line of at most [`LONGEST_TEXT`] bytes with something in it that can be seen.
     Title,
     /// There would be more than this.
@@ -113,6 +116,14 @@ pub enum NotAChange {
     Form(canonical::Refused),
     /// The row has more than [`LONGEST_ROW`] bytes.
     TooLong,
+    /// Somebody has published the row anew since the revision that the caller has read it in, or has removed or
+    /// created it. Nobody has to lose that: read the row in the head, and make the change from it.
+    RowMoved {
+        /// The row.
+        row: RowId,
+        /// The number of the head.
+        head: u64,
+    },
     /// The row is so already.
     Nothing,
 }
@@ -137,13 +148,7 @@ impl From<NotAnEntry> for DraftRefused {
 
 impl From<Unreadable> for DraftRefused {
     fn from(error: Unreadable) -> Self {
-        Self::Head(error)
-    }
-}
-
-impl From<canonical::Refused> for DraftRefused {
-    fn from(refused: canonical::Refused) -> Self {
-        Self::Rows(refused)
+        Self::Revision(error)
     }
 }
 
@@ -152,9 +157,9 @@ impl fmt::Display for Bound {
         let most = self.most();
         match self {
             Self::ChangesInACall => write!(f, "{most} changes in one call"),
-            Self::BytesInACall => write!(f, "{most} bytes of rows in one call"),
+            Self::BytesInACall => write!(f, "{most} bytes of keys, reasons and rows in one call"),
             Self::ChangesInADraft => write!(f, "{most} changes in one draft"),
-            Self::BytesInADraft => write!(f, "{most} bytes of rows in one draft"),
+            Self::BytesInADraft => write!(f, "{most} bytes of keys, reasons and rows in one draft"),
         }
     }
 }
@@ -165,8 +170,11 @@ impl fmt::Display for DraftRefused {
             Self::Store(error) => error.fmt(f),
             Self::Journal(error) => error.fmt(f),
             Self::Entry(error) => error.fmt(f),
-            Self::Head(error) => error.fmt(f),
-            Self::Rows(refused) => write!(f, "the rows of the draft cannot be read: {refused}"),
+            Self::Revision(error) => error.fmt(f),
+            Self::Altered(what) => write!(
+                f,
+                "the draft is not as the node has stored it: {what} is altered"
+            ),
             Self::NoSuchDraft(id) => write!(f, "there is no draft {id}"),
             Self::IdTaken(id) => write!(f, "there is a draft {id} already"),
             Self::NotOpen(State::Published(revision)) => {
@@ -177,6 +185,9 @@ impl fmt::Display for DraftRefused {
                 f,
                 "the draft was changed: this is for its revision {given}, and it has the revision {present}"
             ),
+            Self::NotTheHead(revision) => {
+                write!(f, "the site revision {revision} is not the head")
+            }
             Self::Title => write!(
                 f,
                 "the title of a draft is one line of 1 to {LONGEST_TEXT} bytes that can be read"
@@ -211,6 +222,11 @@ impl fmt::Display for NotAChange {
             Self::Field(refused) => refused.fmt(f),
             Self::Form(refused) => refused.fmt(f),
             Self::TooLong => write!(f, "a row has at most {LONGEST_ROW} bytes"),
+            Self::RowMoved { row, head } => write!(
+                f,
+                "somebody has changed the row \"{}\" of the record {} since you read it: read it in the site revision {head}",
+                row.key, row.record
+            ),
             Self::Nothing => f.write_str("it changes nothing"),
         }
     }

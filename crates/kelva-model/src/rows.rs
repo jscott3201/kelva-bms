@@ -59,6 +59,12 @@ impl<'a, 'c> Rows<'a, 'c> {
         }
     }
 
+    /// Whether the section of `record` has the same content here and there. It reads no document.
+    pub(crate) fn has_the_section_of(&self, other: &Self, record: &Record) -> bool {
+        let digest = |of: &Digests| of.cite(record.section).section_digest;
+        self.of.map(digest) == other.of.map(digest)
+    }
+
     /// The row of `record` that is found by `key`.
     pub(crate) fn row(
         &mut self,
