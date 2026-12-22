@@ -1,82 +1,292 @@
-//! The thread that runs an instance.
+//! The threads that run the instances.
 //!
-//! It waits until a frame is due, runs it and hands the record to the sink. It never waits for a
-//! device, a disk or whoever takes the records. Everything that decides something is in
-//! [`Instance::step`].
+//! A [`ScanPool`] has a few threads, and each instance has its place on one of them for as long as it is
+//! there. A thread waits until a frame is due, runs it and hands the record to the sink that came with
+//! the instance. Everything that decides something about a frame is in [`Instance::step`].
+//!
+//! # A thread never waits
+//!
+//! It waits for the next frame and for nothing else: no device, no disk, and nobody who adds an instance,
+//! takes one back or takes the records. Nothing in this module is under a lock. What a thread uses has two
+//! kinds of them, and whoever holds one waits for nothing:
+//!
+//! - The latest-value table has one for each point. A reader holds it while it copies one pointer, and a
+//!   writer while it swaps one ([`kelva_points::table`], "How readers and writers share it").
+//! - A queue of the standard library has one inside, for the list of those who wait at the queue. It is held to
+//!   put a thread on that list, and to wake one. The requests come through such a queue, and the records and
+//!   the lines of the log leave through others.
+//!
+//! # Which thread
+//!
+//! Whoever adds an instance names its equipment. The first instance of an equipment goes to the thread with
+//! the fewest frames a second, and to the one with the lowest number when two have as few. The others of
+//! that equipment follow it. On a thread the frame that is due first runs first, and of those that are due
+//! at once the one whose instance was added first.
+//!
+//! # An overrun
+//!
+//! An overrun is an instant that an instance loses while its thread is at work, and each counts once. An instant
+//! is lost when the next one of its instance comes and its frame has not begun. Whether a slow frame of the
+//! instance itself was in the way or its neighbours were makes no difference. An instant whose frame only begins
+//! late is not lost.
+//!
+//! The thread is at work from the end of one wait to the beginning of the next. One that wakes late, as after a
+//! suspend, has lost instants asleep: they are [skipped](crate::frame::Frame::skipped), and no overruns. Nor are
+//! those that an instance lost before it was added. A machine that is suspended in the middle of a frame cannot be
+//! told from a slow frame, and all that it costs counts.
+//!
+//! The next frame of the instance tells what was lost, and nothing does before. A thread that is behind never
+//! waits before it has run that frame, so its run of overruns is still open when the loss is seen. When the thread
+//! stops before that frame, or gives the instance back, nobody has seen the loss, and it is not counted. Moving an
+//! instance off a thread that has too much to do therefore hides the instants that it had lost since its last frame.
+//!
+//! A run of overruns ends when the thread has caught up and waits again. The log has one line for each run, at
+//! its end or when it has lasted for a minute. A thread that dies says nothing of a run that is open: the panic
+//! has a line of its own. A [`ThreadMeter`] has the count, and how late the frames started.
+
+mod meter;
+mod overruns;
+mod placement;
+mod worker;
 
 use std::error::Error;
 use std::fmt;
 use std::io;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
+use std::sync::{Arc, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::id::EquipmentId;
 use kelva_points::table::LatestValues;
 
 use crate::instance::Instance;
 use crate::sink::FrameSink;
 
-/// The longest wait before the clock is read again. The operating system's timers need not count the
-/// time in which the machine was suspended, and the node's clock does. So after a suspend a frame is at
-/// most this much later than it has to be.
-const LONGEST_WAIT: Duration = Duration::from_secs(1);
+pub use meter::ThreadMeter;
 
-/// A thread that runs one instance until it is stopped.
+use placement::Placement;
+use worker::{Entry, Heard, REQUESTS, Request, Worker};
+
+/// A fixed number of scan threads, and the instances that they run.
 ///
-/// Dropping this tells the thread to stop and does not wait for it. The sink is dropped with the thread,
-/// so the receiver of a [`frame_queue`](crate::sink::frame_queue) finds its queue closed, also when the
-/// thread died.
+/// Dropping this tells the threads to stop and does not wait for them. The sink of an instance is dropped
+/// with its thread, so the receiver of a [`frame_queue`](crate::sink::frame_queue) finds its queue closed,
+/// also when the thread died.
 #[derive(Debug)]
-pub struct ScanThread {
-    /// Nothing is ever sent. The thread stops when this is dropped.
-    stop: Sender<()>,
-    thread: JoinHandle<()>,
+pub struct ScanPool {
+    clock: Clock,
+    placement: Placement,
+    /// The number of the next instance.
+    next: u64,
+    /// By their numbers. There is at least one.
+    threads: Vec<ScanThread>,
+}
+
+#[derive(Debug)]
+struct ScanThread {
+    requests: Requests,
+    running: JoinHandle<()>,
+    meter: ThreadMeter,
+}
+
+/// The pool's end of what it asks of a thread. The thread stops when this is dropped.
+#[derive(Debug)]
+struct Requests {
+    /// Whoever waits for room to ask for an instance holds it open too.
+    queue: Arc<SyncSender<Request>>,
+    /// Set before the queue is let go of. The thread would run frames as long as somebody waits otherwise.
+    stops: Arc<AtomicBool>,
+}
+
+impl Drop for Requests {
+    fn drop(&mut self) {
+        self.stops.store(true, Ordering::Release);
+    }
+}
+
+impl ScanPool {
+    /// Starts this many threads, without an instance yet. They run the instances on the values of `latest`.
+    ///
+    /// `clock` is the clock that `latest` judges ages with, and that every instance has to be started at.
+    ///
+    /// # Errors
+    ///
+    /// When the operating system cannot start a thread. Those that were started stop.
+    pub fn start(threads: NonZeroUsize, latest: &LatestValues, clock: &Clock) -> io::Result<Self> {
+        let started = (0..threads.get()).map(|number| ScanThread::start(number, latest, clock));
+        Ok(Self {
+            clock: clock.clone(),
+            placement: Placement::on(threads.get()),
+            next: 0,
+            threads: started.collect::<io::Result<_>>()?,
+        })
+    }
+
+    /// Hands `instance`, which belongs to `equipment`, to one of the threads. That one runs its frames from
+    /// now on and gives each record to `sink`.
+    ///
+    /// It gives the instance's handle. Without it nobody can take the instance back, and it runs until the
+    /// pool stops.
+    ///
+    /// This does not wait for the thread, unless many requests wait there already: then it waits until the
+    /// frame that is running has ended.
+    ///
+    /// # Errors
+    ///
+    /// [`ScanThreadDied`] when the thread for this equipment had died. The instance and its sink are dropped.
+    pub fn add(
+        &mut self,
+        equipment: EquipmentId,
+        instance: Instance,
+        sink: impl FrameSink + 'static,
+    ) -> Result<InstanceHandle, ScanThreadDied> {
+        let since = self.clock.now().monotonic();
+        let (thread, place) = self.placement.place(equipment, instance.period());
+        let number = self.next;
+        self.next += 1;
+        let requests = &self.threads[thread].requests.queue;
+        let entry = Entry {
+            number,
+            instance,
+            sink: Box::new(sink),
+            since,
+            place,
+        };
+        let asked = requests.send(Request::Run(Box::new(entry)));
+        asked.map_err(|_| ScanThreadDied)?;
+        Ok(InstanceHandle {
+            thread,
+            number,
+            requests: Arc::downgrade(requests),
+        })
+    }
+
+    /// What each thread has counted, by the numbers of the threads.
+    pub fn meters(&self) -> impl Iterator<Item = &ThreadMeter> {
+        self.threads.iter().map(|thread| &thread.meter)
+    }
+
+    /// Whether one of the threads has ended. Before [`stop`](Self::stop) was called, that means that it died,
+    /// and its instances with it.
+    #[must_use]
+    pub fn has_ended(&self) -> bool {
+        self.threads
+            .iter()
+            .any(|thread| thread.running.is_finished())
+    }
+
+    /// Stops the threads and waits for them. A frame that is running is finished and delivered first, and no
+    /// other begins. Every instance that somebody has asked for is given back.
+    ///
+    /// # Errors
+    ///
+    /// [`ScanThreadDied`] when one of them had died of a panic. The others have stopped all the same.
+    pub fn stop(self) -> Result<(), ScanThreadDied> {
+        let threads = self.threads.into_iter();
+        // All are told before the first is waited for.
+        let running: Vec<_> = threads.map(|thread| thread.running).collect();
+        let ended: Vec<_> = running.into_iter().map(JoinHandle::join).collect();
+        let ended: Result<(), _> = ended.into_iter().collect();
+        ended.map_err(|_| ScanThreadDied)
+    }
 }
 
 impl ScanThread {
-    /// Starts a thread that runs `instance` on the values of `latest` and gives every record to `sink`.
-    ///
-    /// `clock` is the clock that `latest` judges ages with, and that the instance was started at.
-    ///
-    /// # Errors
-    ///
-    /// When the operating system cannot start a thread.
-    pub fn start(
-        instance: Instance,
-        latest: LatestValues,
-        clock: Clock,
-        sink: impl FrameSink + 'static,
-    ) -> io::Result<Self> {
-        let (stop, stopped) = channel();
-        let thread = thread::Builder::new()
-            .name("kelva-scan".to_owned())
-            .spawn(move || {
-                scan(instance, &latest, &clock, sink, |wait| {
-                    goes_on(&stopped, wait)
-                })
-            })?;
-        Ok(Self { stop, thread })
-    }
-
-    /// Whether the thread has ended. Before [`stop`](Self::stop) was called, that means that it died.
-    #[must_use]
-    pub fn has_ended(&self) -> bool {
-        self.thread.is_finished()
-    }
-
-    /// Stops the thread and waits for it. A frame that is running is finished and delivered first.
-    ///
-    /// # Errors
-    ///
-    /// [`ScanThreadDied`] when the thread had died of a panic.
-    pub fn stop(self) -> Result<(), ScanThreadDied> {
-        drop(self.stop);
-        self.thread.join().map_err(|_| ScanThreadDied)
+    fn start(number: usize, latest: &LatestValues, clock: &Clock) -> io::Result<Self> {
+        let name = format!("kelva-scan-{number}");
+        let meter = ThreadMeter::default();
+        let (queue, asked) = sync_channel(REQUESTS);
+        let requests = Requests {
+            queue: Arc::new(queue),
+            stops: Arc::default(),
+        };
+        let (latest, clock) = (latest.clone(), clock.clone());
+        let stops = Arc::clone(&requests.stops);
+        let worker = Worker::new(name.clone(), latest, clock, meter.clone(), stops);
+        let work = move || worker.work(|wait| hear(&asked, wait));
+        Ok(Self {
+            requests,
+            running: thread::Builder::new().name(name).spawn(work)?,
+            meter,
+        })
     }
 }
 
-/// The scan thread died of a panic, and no frame ran after it.
+/// Waits for a request, for at most this long.
+fn hear(requests: &Receiver<Request>, wait: Duration) -> Heard {
+    let heard = if wait.is_zero() {
+        let heard = requests.try_recv();
+        heard.map_err(|none| none == TryRecvError::Disconnected)
+    } else {
+        let heard = requests.recv_timeout(wait);
+        heard.map_err(|none| none == RecvTimeoutError::Disconnected)
+    };
+    match heard {
+        Ok(request) => Heard::Request(request),
+        Err(true) => Heard::Stop,
+        Err(false) => Heard::Nothing,
+    }
+}
+
+/// An instance that runs in a [`ScanPool`]. It runs on when this is dropped.
+#[derive(Debug)]
+pub struct InstanceHandle {
+    thread: usize,
+    number: u64,
+    /// Those of its thread. The pool alone keeps them open, so that a handle does not keep a thread.
+    requests: Weak<SyncSender<Request>>,
+}
+
+impl InstanceHandle {
+    /// The number of the thread that the instance runs on, counted from 0. It never changes.
+    #[must_use]
+    pub const fn thread(&self) -> usize {
+        self.thread
+    }
+
+    /// Asks the thread to give the instance back. It does so before its next frame, and does not wait for
+    /// whoever takes it.
+    ///
+    /// This does not wait for the thread, unless many requests wait there already: then it waits until the
+    /// frame that is running has ended.
+    ///
+    /// # Errors
+    ///
+    /// [`NotReturned`] when the thread is gone already.
+    pub fn take_back(self) -> Result<Returning, NotReturned> {
+        let requests = self.requests.upgrade().ok_or(NotReturned)?;
+        let (to, instance) = sync_channel(1);
+        let number = self.number;
+        let asked = requests.send(Request::GiveBack { number, to });
+        asked.map_err(|_| NotReturned)?;
+        Ok(Returning(instance))
+    }
+}
+
+/// An instance on its way back from its thread. When this is dropped the instance leaves the thread all the
+/// same, and ends.
+#[derive(Debug)]
+pub struct Returning(Receiver<Instance>);
+
+impl Returning {
+    /// Waits for the instance, for as long as the frame that is running takes.
+    ///
+    /// It has the state that its last frame left, and goes on from there when it is
+    /// [added](ScanPool::add) again. Every frame that it ran has been delivered, and its sink is dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`NotReturned`] when the thread died before it could give the instance back.
+    pub fn wait(self) -> Result<Instance, NotReturned> {
+        self.0.recv().map_err(|_| NotReturned)
+    }
+}
+
+/// A scan thread died of a panic, and no frame ran on it after that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanThreadDied;
 
@@ -88,33 +298,17 @@ impl fmt::Display for ScanThreadDied {
 
 impl Error for ScanThreadDied {}
 
-/// Waits. False when the thread is to stop.
-fn goes_on(stopped: &Receiver<()>, wait: Duration) -> bool {
-    stopped.recv_timeout(wait) == Err(RecvTimeoutError::Timeout)
-}
+/// The instance does not come back, and its state is lost: its thread has stopped, or died of a panic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotReturned;
 
-/// Runs `instance` until `wait` says to stop. `wait` is given how long to wait for at most.
-fn scan(
-    mut instance: Instance,
-    latest: &LatestValues,
-    clock: &Clock,
-    mut sink: impl FrameSink,
-    mut wait: impl FnMut(Duration) -> bool,
-) {
-    loop {
-        if let Some(frame) = instance.step(|| clock.now(), latest) {
-            sink.deliver(frame);
-        }
-        // `None` is a frame that came due while the last one ran.
-        let until_due = instance
-            .next_due()
-            .checked_duration_since(clock.now().monotonic())
-            .unwrap_or_default();
-        if !wait(until_due.min(LONGEST_WAIT)) {
-            return;
-        }
+impl fmt::Display for NotReturned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the instance does not come back, because its scan thread is gone")
     }
 }
+
+impl Error for NotReturned {}
 
 #[cfg(test)]
 mod tests;
