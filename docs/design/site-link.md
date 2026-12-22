@@ -271,7 +271,7 @@ holds up a scan thread, a store writer, a lease timer or a release.
 | Reconnect | 1 s, doubling to 5 minutes, with full jitter | A relay restart brings no thundering herd |
 | Address change | QUIC connection migration; on TCP, reconnect | A DHCP renewal or a failover uplink keeps sessions on QUIC |
 | 0-RTT | Off on both layers, outer tunnel and inner sessions | Replayable early data has no place on a path that carries commands |
-| Streams accepted | 256 at once, 32 per client address the relay reports | An office behind one NAT fits; one noisy client cannot crowd out the rest |
+| Streams accepted | 64 at once on the edge class, 128 on an industrial PC, 256 on a server; a quarter of them per client address the relay reports | Each is a connection with buffers of its own, which count in the API's memory ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”). Over HTTP/2 a browser needs one, so an office behind one NAT fits; one noisy client cannot crowd out the rest |
 | Priority | Sessions and `/mcp`, then the event stream, then history files | A backfill never delays a click or a release |
 | Bulk rate | Capped by a setting in the Remote access group, 25% of the measured path by default | The link shares the building's uplink |
 

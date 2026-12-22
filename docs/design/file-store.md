@@ -64,7 +64,7 @@ Left out of the first release: video, HEIC and SVG images, office documents, sea
 
 ## Sending a file
 
-The API's door takes a change only as JSON of at most 64 KiB. The upload routes are the one exception, and it is a narrow one. Every other file the API takes in, such as an import or a restore bundle, comes by the same rule with a limit of its own ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”):
+The API's door takes a change only as JSON of at most 64 KiB. The upload routes are the one exception, and it is a narrow one. A file that is neither an attachment nor a utility file, such as an import, a restore bundle or a release file, has its own rule and its own directory outside this store ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”):
 
 - **One request, one file, as a raw body.** What it is for (subject, kind, title, document date, time taken) is in the query, bounded and checked like any input. The request log keeps the route and never the query ([logging.md](logging.md)).
 - **The content type is `application/octet-stream`, and nothing else is accepted.** A browser lets no other site send that type without asking the node first, and the node grants that to nobody. A form or multipart body is always refused. The door's checks of Host, Origin and Sec-Fetch-Site stay as they are.

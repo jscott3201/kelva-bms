@@ -53,7 +53,7 @@ These are settled. The note builds on them and does not reopen them.
 
 Out of scope here: the resource shapes of alarms, histories, schedules and faults (their own notes, AIO-10, 55, 56, 16), configuration files and backup (AIO-17), hardening of sign-in and sessions (platform security, FS-24, which has no note yet), and the workspace screens (FS-15, FS-18). This note fixes the conventions those notes follow.
 
-**Amended after the review of the API surface (AIO-1044, owner, 2026-12-22; AIO-1045, AIO-1046, AIO-657, design lead).** “How the node serves a request” is new: the node serves HTTP/2 with HTTP/1.1 as the fallback, limits count per request, a file goes out and comes in by one rule each, every route that is no operation is a row of one closed list, and the console socket carries the same operations. A catalog entry names who uses it. The stream takes a stored selection, and its caps are 16 for one caller and 64 for the node.
+**Amended after the review of the API surface (2026-12-22).** The owner decided two things (AIO-1044): the node serves HTTP/2 with HTTP/1.1 as the fallback, and the web framework stays axum. The rest is the design lead's (AIO-1044, AIO-1045, AIO-1046, AIO-657): “How the node serves a request” is new. Limits count per request, the totals add up to the memory the API has, a file goes out and comes in by one rule each, every route that is no operation is a row of one closed list, and the console socket carries the operations marked for it. A catalog entry names who uses it and its largest answer. The stream takes a stored selection, with 16 streams for one caller and 160, 400 or 800 for the node by class.
 
 ## One catalog of operations
 
@@ -72,6 +72,7 @@ An operation is declared once, as data and types in `kelva-api`. Nothing reaches
 | Whether it runs as a job | no, or the job's deadline and progress unit ([agent-tools.md](agent-tools.md), “Long work is a job”) |
 | Who uses it: its workspace page, its `kelva` command, or the reason it has neither yet | the override dialog and `kelva points command` |
 | Whether the console socket offers it, and whether it takes or gives a file, with the largest size and the media type | `parts.restart` at the console; a bundle, given |
+| Its largest answer | 256 KiB unless it says otherwise |
 | Its error codes | `out_of_bounds`, `not_qualified`, `state_moved` |
 
 From the catalog the build produces:
@@ -86,7 +87,7 @@ The HTTP door and the MCP door both call the same application functions. Neither
 
 The gate holds the catalog still. The OpenAPI document, the tool list and the error code list are checked in, and the gate fails when the build produces something different. A change to the surface is then always a visible diff with a changelog fragment.
 
-`kelva-api` is the only crate that depends on the web framework and the MCP library. The framework is axum, for routing only. The node drives hyper itself, because its limits, its doors and the site link's byte streams need the connection, which a framework's own server does not hand over. rmcp's Tower service mounts on the same router. The services below it expose plain Rust functions and know nothing about HTTP.
+`kelva-api` is the only crate that depends on the web framework and the MCP library. The framework is axum, for routing only (owner, 2026-12-22, AIO-1044). The node drives hyper itself, because its limits, its doors and the site link's byte streams need the connection, which a framework's own server does not hand over. rmcp's Tower service mounts on the same router. The services below it expose plain Rust functions and know nothing about HTTP.
 
 ## Style, transport and conventions
 
@@ -121,46 +122,131 @@ The owner decided the protocol versions on 2026-12-22 (AIO-1044). The rest is th
 
 **Versions.** On the HTTPS listener the client and the node choose HTTP/2 or HTTP/1.1 in the TLS handshake (ALPN), and the node prefers HTTP/2. Each open tab of the workspace holds one stream, and a browser opens at most six connections to one site over HTTP/1.1, all tabs together; over HTTP/2 the tabs share one. HTTP/1.1 stays for scripts and older clients. The local sockets and a listener on localhost speak HTTP/1.1. The node offers no HTTP/3, no upgrade to HTTP/2 without TLS, and no server push. A site-link session has its own TLS inside the tunnel and chooses in the same way.
 
-**Limits belong to a request, not to a connection,** so both versions refuse the same things.
+**Limits belong to a request, not to a connection,** so both versions refuse the same things. A **caller** is a person's session or one credential. Before sign-in it is the address the request came from: an IPv4 address or an IPv6 /64, as a named proxy reports it.
 
 | Limit | HTTP/1.1 | HTTP/2 |
 | --- | --- | --- |
-| Request head | 16 KiB, 64 fields, 10 s | The same, over the decoded fields |
-| Requests open at once on a connection | 1 | 100; one more is refused, not queued |
-| JSON body | 64 KiB, 10 s | The same; the flow control windows are set so that one connection never makes the node hold more than 1 MB of unread body |
-| A whole request | 60 s, except a stream and a file | The same |
-| A reader that takes nothing | 10 s on a stream; the file rule below for a file | The same, for each request |
-| Answer bytes the node holds because the client has not read them | 8 MB for one caller, 32 MB for the node | The same |
+| Request head | 16 KiB, 64 fields, 10 s | The same size and fields, over the decoded fields. There is no timer for one head; the time without an open request, below, bounds it |
+| Requests open at once on a connection | 1 | 100 |
+| JSON body | A stated length of at most 64 KiB, 10 s; 4 KiB before sign-in; 128 KiB for a stream selection | The same |
+| Body the node holds unread | 64 KiB for a connection | 64 KiB for a connection and 32 KiB for a request, by the flow control windows. An upload is read to disk as it comes, so it holds nobody up |
+| Work on a request | 60 s until its answer starts | The same |
+| An answer or a file under way, in or out | At least 256 KiB in every 30 s, and all of it when less is left | The same, for each request |
+| A message on a stream | Taken whole within 10 s | The same |
 | A connection with no open request | Closed after 60 s | The same, after a notice (`GOAWAY`) |
-| Requests a client starts and resets | Not possible | More than 100 in 10 s closes the connection |
 
-No limit of the HTTP library is left at its default: the defaults are made for servers with other callers.
+- **Over HTTP/1.1** a body has a stated length. A request with `Transfer-Encoding` is refused with `length_required` and its connection closed, so a connection that stays open cannot be used to smuggle a second request. The wait for a head and the wait between requests are two timers of the node's own, since the library has one for both.
+- **Over HTTP/2** the host is `:authority`, and the door checks it as it checks `Host`; a `Host` field beside it must say the same.
+- **Every limit that hyper offers is set,** none is left at its default: the two windows, the frame size (16 KiB), the header table (4 KiB), the header list (16 KiB), the bytes waiting to be sent for one request (32 KiB), both reset limits, and extended CONNECT stays off. What h2 has and hyper does not offer, such as the budget for very small data frames, stays as h2 sets it and is read again when either version moves.
+- **Floods.** After more than 100 requests in 10 s that the client reset, or made the node reset, the connection takes no new one (`GOAWAY`), and its open changes and streams finish. The node also counts the bytes a connection sends that belong to no request, such as pings and settings: more than 64 KiB in 10 s closes it. One byte for every 100 the node sent it is left out of that count, because a fast download is acknowledged in small frames.
 
-**Unread answers.** A client over HTTP/2 can ask for a hundred pages on one connection and read none. The 60 seconds end that and do not bound it: on a test server, 20 such connections held 169 MB, and the whole API has 128 MB ([performance-budget.md](performance-budget.md)). So the node counts the bytes of every answer from the moment it makes them until the client takes them, stream buffers and the part of a file in memory included. Past either cap a new read gets `503` with `Retry-After`; a release and a stop switch are still taken, because their answers are small and have room of their own. The time limit on a reader that takes nothing sits on each answer and not on the connection: over HTTP/2 one stalled answer leaves the rest of the connection moving.
+**What the node holds in all.** The API has 128 MB on the edge class ([performance-budget.md](performance-budget.md)). Each total below is chosen so that all of them full at once stay inside it. MB here is 1,024 KiB.
 
-**Places.** The node holds at most 128 connections. One source, an IPv4 address or an IPv6 /64, has at most 32, except a proxy the site has named. When no place is free, connections with no open request are closed first, the oldest one first. Sixteen places are kept back: a connection that takes one must send a request with a person's valid session within 5 seconds, or it is closed. So callers who hold connections cannot keep a person from a release or a stop switch; the reserved lane of the supervision note then admits the act itself. The local sockets have places of their own.
+| For the whole node | Edge | Industrial PC | Server | One holds at most | Edge, when full |
+| --- | --: | --: | --: | --- | --: |
+| Connections on the HTTPS listener | 128 | 256 | 512 | 96 KiB of TLS and protocol buffers, 64 KiB of unread body | 20 MB |
+| Connections through the site link | 64 | 128 | 256 | The same | 10 MB |
+| Connections on the console and the agent socket, 8 each | 16 | 16 | 16 | The same | 2.5 MB |
+| Requests of signed-in callers, streams aside | 192 | 448 | 960 | A head of 16 KiB, a body of 64 KiB | 15 MB |
+| Requests before sign-in | 64 | 64 | 64 | A head of 16 KiB, a body of 4 KiB, an answer of 16 KiB | 2.25 MB |
+| Streams | 160 | 400 | 800 | A head of 16 KiB, one message of 64 KiB, 32 KiB of what changed since | 17.5 MB |
+| Answers not read yet | 32 MB | 80 MB | 160 MB |  | 32 MB |
+| Answers to a release or a stop switch, room of their own | 1 MB | 1 MB | 1 MB |  | 1 MB |
+| Stored stream selections | 128 | 320 | 640 | 2,000 ids, 32 KiB | 4 MB |
+| Selections being read | 8 | 8 | 8 | 64 KiB more than another body | 0.5 MB |
+| Files under way, 8 out and 8 in | 16 | 16 | 16 | Two pieces of 64 KiB | 2 MB |
+| **Sum** | **107 MB** | **237 MB** | **471 MB** |  | **107 MB** |
 
-**A file going out.** An operation that gives a file gives one that is finished: a bundle, an export or a capture is made by a job first. The answer states the length and the SHA-256 digest, and takes a range request bound to that digest, so a broken download carries on. In place of the 60 seconds, a download ends when its reader takes fewer than 256 KB in any 30 seconds, or after an hour; the client then asks for the rest. Two at once for one caller and eight for the node. The right is checked at the start of every request, and a session that ends or a right that is lost ends the download.
+The other 21 MB of the edge line are for the workspace's files, the agents' route and the tunnel of the site link. The TLS layer holds at most 32 KiB to send for a connection. The kernel's own send buffer is outside the node's memory and has a fixed size of 128 KiB.
 
-**A file coming in.** The upload rule of [file-store.md](file-store.md), “Sending a file”, holds for every file the API takes: one raw body, `application/octet-stream`, a stated length, a size limit named in the catalog entry, the same slowest rate and the same caps. The upload answers with the file's digest and an upload id. Reading it is a second operation that names the upload id and runs as a job in the limited child process, never in the node's own. An upload that is no attachment waits in `incoming/` until its job ends, or 24 hours. Text that always fits in 64 KiB, such as a certificate chain, stays a field of a JSON body.
+One caller has at most 64 of the requests, 16 of the streams, 8 MB of the unread answers, and 32 of the stored selections. One address has at most 32 of the requests before sign-in. A caller's 64 requests and 16 streams are fewer than the 100 of a connection, so there is always room on it for a release.
 
-**Routes that are not operations.** The router is built from the catalog and from this list, and from nothing else. A test fails on any other route.
+**When a total is full, whoever holds the most gives way.** A newcomer who holds less gets the place; one who holds as much or more is refused with `node_busy`.
+
+| Total | What ends |
+| --- | --- |
+| Requests of signed-in callers, and answers not read | The oldest unread answer of the caller that holds the most, then that caller's newest read still at work |
+| Requests before sign-in | The newest request of the address that holds the most, the oldest one where all hold the same |
+| Streams | A service's or an agent's newest one; when people hold them all, the newest one of the person with the most |
+| Stored selections | The oldest one that no stream uses, of the caller that holds the most |
+
+A change is never ended this way. A release and a stop switch are outside every count here: the reserved lane of [supervision-recovery.md](supervision-recovery.md) admits them. So a person can always load the list that a release needs, whatever others hold. Over HTTP/2 an answer that is cut off is reset, and over HTTP/1.1 its connection is closed. The workspace then keeps the last values, greyed with their age, says that the node is busy, and asks again.
+
+**Answers not read yet.** A client over HTTP/2 can ask for a hundred pages on one connection and read none. On a test server, 20 connections that each asked for 100 pages of 82 KB and read none held 169 MB (axum 0.8.9 on hyper 1.13.1).
+
+- **Room is reserved before the work.** A catalog entry states the largest answer of its operation: 256 KiB unless it says otherwise, and 1 MB at most. A list ends its page there, even with fewer rows than asked for, and the cursor carries on. The node reserves that size, or the size of the file, and gives back the rest once the answer is made. A read over its caller's 8 MB waits up to 5 s for room, and is then refused with `answers_not_read`.
+- **A change is refused before it is carried out, or not at all.** Its answer has its room by then and is always sent.
+- **On `/mcp`** all tools share one address, so the entry is that of the tool the call names, and the check is made for each call. `kelva_release` counts as a release.
+- **Not in this count:** a file of the workspace or the guide, which is sent from the one copy in the binary; a refusal, whose text is fixed (a connection that leaves 16 of them unread is closed); streams and files under way, which have lines of their own.
+- **How the node counts.** It hands an answer to the library in pieces of 16 KiB, each with an owner that lowers the count once the piece has gone to the TLS layer. An answer that is cut off frees at once what was not handed over. At most 48 KiB of it stays in the library while the client opens no window, and counts until then. A client that opens none within 10 s after that has its connection closed, because hyper gives no other way to end that one answer.
+
+**Places for connections.** Of the 128 places on the edge, 96 are ordinary and 32 are entry places; the other classes keep the same shares.
+
+1. **Every new connection takes an entry place,** for at most 10 s until its first request is whole, the TLS handshake included. When all 32 are taken, the oldest one in them is closed, so a newcomer always gets in. One address has at most 8, and there its own oldest goes. That cap does not hold for a proxy the site has named.
+2. **With its first request** the connection moves to an ordinary place. When none can be had, the files of the workspace and the sign-in are still answered from the entry place, for at most 60 s, so a person whose session has ended can sign in.
+3. **When the ordinary places are full,** a connection with no person's session takes the place of one that also has none and has no open request, the oldest first, or is refused. One that shows a person's valid session takes that place too, or else that of the newest connection without a person's session, or else that of the newest connection of the session that holds the most.
+4. **One address** has at most 32 ordinary places for connections without a person's session, and a named proxy 64. A connection that has shown a person's session is outside that count, and one session holds at most 32.
+
+So nobody who only opens connections keeps a person from a release, and a workspace that is open over HTTP/2 sends its release on the connection it already has. One case is left: a flood that opens 32 connections, from at least four addresses, in the time one handshake and one request take. Then the console socket is the road for a release. The console socket, the agent socket and the site link have places of their own.
+
+**A file going out.** An operation that gives a file gives one that is finished: a bundle, an export or a capture is made by a job first. The answer states the length and the SHA-256 digest of the bytes sent, which for a controller file are the decrypted ones, and takes a range request bound to that digest, so a broken download carries on. It is bounded by the 256 KiB in every 30 s and ends after an hour; the client then asks for the rest. Two at once for one caller and eight for the node. The right is checked at the start of every request, and a session that ends or a right that is lost ends the download.
+
+- **A file of at most 1 MB,** such as a preview or a floor plan, is an ordinary answer and counts as one. A list with 20 previews loads them all at once.
+- **The filtered log download** ([logging.md](logging.md)) is the one file made while it is sent, because writing 100 MB to flash first would cost a tenth of a day's writes. It has no length, digest or range, and its last line says that it is complete. The other rules here hold for it.
+
+**A file coming in** is one raw body, `application/octet-stream`, with a stated length and a size limit named in the catalog entry, at the same slowest rate. Two at once for one caller and eight for the node.
+
+- **An attachment and a utility file** follow [file-store.md](file-store.md), “Sending a file”: one operation takes the file and answers with the attachment or the draft import.
+- **Any other file** is received first and answered with its digest and an upload id. A second operation names the id and runs as a job. An import is read in the limited child process of [supervision-recovery.md](supervision-recovery.md); a restore bundle and a release file are read as [node-updater.md](node-updater.md) says.
+- **Where such a file waits.** In `/var/lib/kelva/incoming/`, outside the file store and its `files.max_size`, so a store full of photos never refuses a security fix or a restore. It holds one restore bundle or the release files of one version, and 256 MB of other files. Space is reserved from the stated length, and 1 GB of the disk stays free. In place of the 10 minutes an upload has at most 2 hours; one that breaks off is sent again from the start.
+- **How long.** Until its job ends, or 24 hours. A restart empties the directory, and the id is then refused with `upload_gone`. An upload id is random and no entity id, and works only for the caller that sent the file.
+
+Text that always fits in 64 KiB, such as a certificate chain, stays a field of a JSON body.
+
+**Codes.** A refusal for one of these limits says which one, and `Retry-After` where waiting helps.
+
+| Code | Status | When |
+| --- | --- | --- |
+| `too_many_requests` | 429 | The caller's or the address's open requests, or its rate |
+| `answers_not_read` | 429 | The caller's 8 MB of unread answers |
+| `too_many_transfers` | 429 | The caller's two uploads or two downloads |
+| `too_many_selections` | 429 | The caller's stored selections, or a second one sent while one is read |
+| `too_many_streams` | 503 | The caller's or the node's streams |
+| `too_many_connections` | 503 | No place for the connection |
+| `node_busy` | 503 | A total of the node is full, or the overload limit of the supervision note is passed |
+| `length_required` | 411 | A body without a stated length |
+| `selection_gone`, `upload_gone` | 410 | The handle or the upload id has ended |
+
+A `429` or `503` of this table always means that nothing was carried out. A stream that the node ends says why in its last message, or, where the reader takes nothing, only closes: `slow_reader`, `place_taken`.
+
+**Routes that are not operations.** The router is built from the catalog and from this list, and from nothing else. A test fails on any other route. Every row passes the door's checks of host and origin, like an operation.
 
 | Route | Without sign-in | Why it is no operation | From |
 | --- | --- | --- | --- |
 | `/` and `/help/`, the workspace and the guide | Yes: files only, the same for everyone | Static files | v0.4 |
 | Sign-in, the second factor and first boot | Yes, with the lockouts of sign-in | No principal exists yet | v0.4 |
-| `/healthz` | Yes | Asked by machines that hold no credential | v0.4 |
+| `/healthz` | Yes, on the HTTPS listener only, not through the site link | Asked by machines that hold no credential | v0.4 |
 | `/.well-known/kelva/keys` | Yes | [site-link.md](site-link.md) | With the site link |
 | `/mcp` | No | Another protocol; every tool in it is an operation | v0.11, AI on |
 | `/.well-known/oauth-protected-resource` and the token endpoint | Yes, with the lockouts of sign-in | OAuth fixes their form | v0.11, AI on |
 | The return address of an identity provider | Yes, once for each sign-in begun here | OpenID Connect fixes its form | v0.15 |
+| The authorization endpoint and its metadata, for sponsored agents ([agent-experience.md](agent-experience.md)) | The metadata only; the endpoint sends a person to sign in first | OAuth fixes their form | v0.15, AI on |
 
 `/haystack/` is not in the list: its operations are catalog entries whose form Haystack sets (“Haystack as an external interface”).
 
-**`GET /healthz`** answers `200` with the word `ok`, or `503` with the word `unavailable`, and says nothing more: no version, no site name, no cause. It is `ok` when the store is open and the core runtime's heartbeat is on time. It is answered from values in memory, takes no lock and starts no work. When the service runtime is wedged there is no answer, so a caller uses a time limit. The node calls it itself, over its own listener, for “the node's own call to its API answered” in `health.json` ([node-updater.md](node-updater.md)). The cause is in `parts.list`, `node.diagnose` and `health.json`.
+**`GET /healthz`** answers `200` with the word `ok`, or `503` with the word `unavailable`, and says nothing more: no version, no site name, no cause. It is `ok` when the store is open and the core runtime's heartbeat is on time. It is answered from values in memory, takes no lock and starts no work, and the overload limit does not refuse it. When the service runtime is wedged there is no answer, so a caller uses a time limit. The cause is in `parts.list`, `node.diagnose` and `health.json`.
 
-**The console socket** speaks HTTP/1.1 and carries catalog operations under the same `/api/v0` paths, with the same decision function and audit, and origin “console”. It is served on the core runtime, so it offers only operations whose entry says so, and those never wait for the service runtime: `parts.*`, `node.restart`, `node.diagnose`, `describe.site`, a person's release and the stop switches. Work that belongs to the box alone is a second closed list, served under `/console/` on this socket and nowhere else: the network part of first setup, recovery, the rotation of keys, the remote access switch, the updater's request to stop, and any other act that a note keeps at the console. A request for `/console/` on any other door gets the answer of an unknown route.
+The node calls it itself, over its own listener, for `health.json` ([node-updater.md](node-updater.md)). **That call has a connection place and an answer of its own that no limit takes away.** The node knows it by the address and port it dialled from. Without that, whoever fills the places could end the health window of an update and keep a security fix out.
+
+**The console socket** speaks HTTP/1.1 under the same `/api/v0` paths, with the same decision function and audit, and origin “console”. It needs nothing from the service runtime, so it is the road when that is wedged; long work, such as reading a restore bundle, has a thread of its own. It offers three things and nothing else:
+
+| What | Who may | Which |
+| --- | --- | --- |
+| Reads of the box's state | Whoever can open the socket; the node records the operating system user that connects | `describe.site`, `parts.list`, `parts.get`, `node.diagnose`, and the reads behind `kelva console`: listeners, certificates, networks, the last health events, the state of an update |
+| The other catalog operations whose entry is marked for the console | A person who has signed in on the socket, with the right the entry names | `parts.restart`, `parts.park`, `parts.unpark`, `node.restart`, a person's release, tripping a stop switch, the acts of an update, a restore, a rollback |
+| Acts that belong to the box alone, under `/console/` | Whoever can open the socket, which is the proof of presence of [configuration-identity.md](configuration-identity.md); where the act's own note asks for a sign-in too, that | The network part of first setup; `recover`; `decommission`; the rotation of the data key, the recovery key, the node authority and the node signing key; the listener's certificate (`reissue`, `renew`, `source`); the remote access switch; `index-reset`; the updater's request to stop |
+
+A person signs in on the socket with a password and the second factor. The core checks them, one at a time, on a thread of its own. An account that signs in only through an identity provider cannot sign in there; who holds root can still stop the service, which releases every claim the automation holds. Another act joins the last row only by a change of this table. A request for `/console/` on any other door gets the answer of an unknown route.
 
 ### Errors an agent or a script can recover from
 
@@ -194,21 +280,21 @@ The address in `type` is a placeholder. Diagnostics that come from the engine ke
 
 Live data is pushed, not polled. One endpoint, `GET /api/v0/stream`, serves Server-Sent Events to the workspace, to scripts and to any other client.
 
-A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model, node health and, from v0.7 Diagnose, live logic. The live logic topic takes one deployment as its selection, needs the Read logic right, sends the newest set of internal values at the frame rate or once a second, whichever is slower, and ends after an hour unless the caller renews it ([graph-views.md](graph-views.md), “Live mode”). A selection is a list of ids, a piece of equipment, or a filter. The issue that builds a service adds its topic: the node log (v0.4), drafts and revisions, rule deployments and fault cases (v0.5.1), the stop switches (v0.6), and an update's progress (v0.12) are topics too.
+A caller names topics and a selection. Topics are samples, events (alarms and fault cases), claims, deployments, proposals, jobs, device health, occupant requests, comfort calls, the site model, node health and, from v0.7 Diagnose, live logic. The live logic topic takes one deployment as its selection, needs the Read logic right, sends the newest set of internal values at the frame rate or once a second, whichever is slower, and ends after an hour unless the caller renews it ([graph-views.md](graph-views.md), “Live mode”). A selection is a list of ids, a piece of equipment, or a filter. The issue that builds a service adds its topic: the node log (v0.4), drafts and revisions, rule deployments (v0.5.1), the stop switches (v0.6), and an update's progress (v0.12) are topics too.
 
-A short selection travels in the address. A longer one does not fit a request head, so `POST /api/v0/stream/selections` takes it as JSON and answers with a handle, which the stream's address then names. A selection past 64 KiB is refused with a hint to use equipment or a filter. The handle is random and no entity id. It works only for the principal and session that made it and lives in memory: it ends 5 minutes after its last stream closed, and at a restart. A stream that names an ended handle is refused with `selection_gone`, and the client sends the selection again. One caller holds at most 32. The call changes nothing, so it takes no key.
+A short selection travels in the address. A longer one does not fit a request head, so `POST /api/v0/stream/selections` takes it as JSON of at most 128 KiB, one at a time for a caller, and answers with a handle, which the stream's address then names. A selection past 2,000 points is refused with `too_many_points` and a hint to use equipment or a filter. The handle is random and no entity id. It works only for the principal and session that made it and lives in memory: it ends 5 minutes after it was made or after its last stream closed, at sign-out, and at a restart. A stream that names an ended handle is refused with `selection_gone`, and the client sends the selection again. The call is a read, so a credential that may only read can make it, and it takes no key. Rights are not checked here but when the stream opens: its first message lists the ids it does not carry, in the same words for one that does not exist and one the caller may not read.
 
 | Behaviour | Rule |
 | --- | --- |
-| Start | The stream opens with a snapshot of the selection, then sends changes. A client never needs a separate first read. |
+| Start | The stream opens with a snapshot of the selection, then sends changes. A snapshot is made and sent in messages of at most 64 KiB, and the last one says that it is complete. A client never needs a separate first read. |
 | Order and resume | Every event has a sequence number. A client that reconnects sends the last one it saw with the id of the journal it came from (`jn_`), and gets what it missed. A restored store has another journal id, because it gives numbers a second time; a client that names the old one gets a `reset` and a new snapshot, as for a gap (AIO-617, AIO-666). Events, claims, deployments, occupant requests and comfort calls are replayed from the node’s one journal, which lives in a bottom crate and is written in the same transaction as every change (AIO-79), in its one sequence space. An application sees a number of its own on the occupant topics, not the journal’s, and a request’s event is written just after its change ([occupant-services.md](occupant-services.md), “Events”). Samples are held only in memory. |
 | Gap | If the journal or the sample buffer no longer holds what was missed, the node sends a `reset` event and a new snapshot. It never pretends continuity. |
 | Coalescing | For samples, only the latest value per point is kept for a slow reader. Events, claims and comfort calls are never coalesced, and neither is the start or the end of an occupant request. A request’s changes among `running`, `partly` and `held_back` are told once they hold for 30 seconds, at most 12 an hour, with the status of that moment. |
-| Slow reader | A reader that falls behind on events, claims, occupant requests or comfort calls is disconnected with a code. The node never queues without bound. |
+| Slow reader | A reader that falls behind on events, claims, occupant requests or comfort calls, or does not take a message whole within 10 s, is disconnected with `slow_reader`. The node never queues without bound. |
 | Rights | Checked when the stream opens and again when a grant, the model section of the site revision or a stop switch changes. |
 | Filters and the model | A filter is resolved against the model section of the published site revision, cited by revision number and section digest. When a revision changes that section the stream says so and re-resolves; a revision that changes only another section does not. |
 | Field traffic | Opening a stream changes nothing on the field network. The node collects enabled points at their own rates (AIO-8) and the stream carries what is collected. |
-| Limits | At most 2,000 points for a stream, 16 streams for one caller (a person's session or one credential) and 64 for the node, and a heartbeat every 15 seconds. The caps are guesses for the bench. Eight for a caller, the first figure, is fewer than the tabs one operator keeps open (amended 2026-12-22, AIO-483). When the node's 64 are taken, a person's stream takes the place of a service's or an agent's newest one, which is told so. |
+| Limits | At most 2,000 points for a stream, 16 streams for one caller, and 160, 400 or 800 for the node by class: 16 for each of the 10, 25 or 50 workspace sessions of the design load. A heartbeat every 15 seconds. The caps are guesses for the bench. Eight for a caller, the first figure, is fewer than the tabs one operator keeps open (amended 2026-12-22, AIO-483). “How the node serves a request” says whose stream makes room when all are taken; it is told `place_taken`. |
 
 Server-Sent Events are recommended over WebSocket because the traffic is one-way, it is plain HTTP, browsers reconnect by themselves, and it passes through proxies and a future site link without special handling. A WebSocket can be added later with the same event shapes. The frame instants a client sees for a sequence are the host’s `t0 + k * period` values until the engine’s frame helpers land.
 
@@ -529,7 +615,7 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | Milestone | API work |
 | --- | --- |
 | v0.1 Thin slice | The catalog with the five operations of AIO-72, routes, the OpenAPI document checked by the gate, the stream with snapshot and resume, the error shape, an idempotency key on the command. Localhost, no sign-in. |
-| v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. `logs.read` and `logs.tail` (AIO-801). |
+| v0.4 Serve | The describe operations, paging and filters, the generated TypeScript client. Sign-in, people and services, roles, the permission check on Cedar and the rights register (AIO-113), when the listener opens to the management network. `logs.read` and `logs.tail` (AIO-801). HTTP/2, the limits and places of “How the node serves a request”, `/healthz`, the closed list of routes, files in and out, stored selections (AIO-1044, AIO-1045, AIO-1046, AIO-657). |
 | v0.5.1 Faults | Model drafts, review (accept and reject proposed facts), the publish plan and publish; naming rules as checked text; the onboarding reads behind `kelva_vocabulary`, `kelva_check_proposal`, `kelva_try_rule` and `kelva_fit_template`, for people and the `kelva` tool ([device-onboarding.md](device-onboarding.md)). |
 | v0.6 Command | Plan and commit, the audit view, `points.control`. |
 | v0.7 Diagnose | The live logic topic, a deployment's graph, and a case's logic snapshot. The snapshot is a read of its own with the Read logic right: the case read, and `kelva_faults` with it, returns the rest of the evidence and says that a snapshot exists. |
@@ -619,6 +705,7 @@ Not checked:
 - The MCP specification text itself. Statements about the 2026-07-28 revision come from the SDK’s documentation and rusty-bacnet’s design document.
 - Which agent hosts support which revision today. rusty-bacnet’s document lists Claude Code and Codex; that list was not re-verified.
 - Nothing was built, so the claim that the catalog can generate both the routes and the tools is untested. The thin slice (AIO-72) is the place to prove it with one operation.
+- The limits of “How the node serves a request”: the sums are arithmetic, and the buffers of a connection and of a stream are estimates. What hyper 1.13.1 and h2 0.4.21 offer was read in their source on 2026-12-22; nothing was run against the node.
 - Stream buffer sizes, caps, token lifetimes and the plan token lifetime are guesses to be set on the bench.
 - The OpenID Connect crate against a real provider. Of the Haystack server side, only the file list and signatures of `rusty-haystack-core` 0.10.1 were read (its `auth` module has the server half of SCRAM, its `codecs` Zinc and JSON); nothing was compiled, and which clients complete the exchange against it is for the bench.
 

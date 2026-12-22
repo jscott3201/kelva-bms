@@ -43,16 +43,21 @@ lead moves the rules in when the release opens.
   Sec-Fetch-Site is refused, on the file store's upload routes too. These are the DNS-rebinding and
   cross-site controls of the API.
 - A change is JSON of at most 64 KiB. An upload route takes a raw body instead, with a size limit in
-  its catalog entry and a required length; a second operation reads the file, as a job in the child
-  process.
+  its catalog entry and a required length. An attachment is one operation (`file-store.md`); any other file
+  waits in `/var/lib/kelva/incoming/`, and a second operation names its upload id and runs as a job.
 - From v0.4: HTTP/2 or HTTP/1.1 by ALPN. A limit belongs to a request, never only to a connection, and
-  is the same in both; no library default stands. Unread answer bytes are capped for a caller and the
-  node, and the slow-reader limit sits on each answer. A download gives a finished file with its length and
-  digest, takes a range, and is bounded by progress, not by the 60 seconds.
+  is the same in both; every limit hyper offers is set. An answer or a file must move 256 KiB in 30 s, a
+  stream message must be taken whole in 10 s.
+- The node's totals add up to the API's memory: a change to one changes the note's table and its sum. Room
+  for an answer is reserved before the work, so a change is refused before it is carried out or its answer
+  is sent. When a total is full, whoever holds the most gives way; a change is never cut off.
+- Never keep a person from a release: a release and a stop switch are outside every count, a new connection
+  always gets an entry place, and one with a person's session goes before one without. The node's own call
+  to `/healthz` has a place and an answer that no limit takes away, or an update could be undone.
 - The router is built from the catalog and the note's closed list of routes that are no operation
   (static files, sign-in, `/healthz`), and from nothing else. An entry names who uses it.
-- The console socket serves the entries marked for it, on the core runtime; its own acts are under
-  `/console/` and exist on no other door.
+- The console socket serves the entries marked for it, on the core runtime; a change there needs a person
+  signed in on the socket. Its own acts are the note's closed list under `/console/`, on no other door.
 - The MCP route lives in the node on rmcp and is not mounted with AI off. There is no model client in
   the node; the assistant is a separate optional process.
 - Long work is a job (`jb_`): state, progress in a named unit or "unknown", deadline, cancel, result kept

@@ -111,7 +111,7 @@ The 1 GB steady budget is the sum below. It leaves 3 GB of a 4 GB box for Linux 
 | Site model cache and the generated graph | 200 MB | Not measured; Oxigraph is measured in AIO-205 |
 | History recorder, writer, seal job and the hot store index | 140 MB | 64 MB, the histories note’s target, plus the in-memory index: 42 samples a second for 1.25 days is 4.5 million rows at about 16 bytes, 73 MB (finding 2) |
 | Drivers, with exchange logs of 2 MB a network | 64 MB | Troubleshooting note |
-| API, event stream, TLS, agents’ route, web files | 128 MB | Guess |
+| API, event stream, TLS, agents’ route, web files | 128 MB | 107 MB is the sum of the API's own limits when all are full at once ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”); the other 21 MB, for web files, the agents’ route and the site link's tunnel, are a guess |
 | Alarms, schedules, faults, journal | 64 MB | Guess |
 | Log queue, flight recorder, log destinations | 16 MB | Flight recorder 8 MB on the edge class (64 MB on a server); up to 2 MB of buffers per destination ([logging.md](logging.md)) |
 | Total steady | 820 MB, budget 1 GB |  |
