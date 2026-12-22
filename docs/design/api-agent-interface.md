@@ -152,14 +152,14 @@ Before sign-in a caller is an **address**: an IPv4 address, an IPv6 address on o
 | Connections on the console and the agent socket, 8 each | 16 | 16 | 16 | The same | 2.6 MB |
 | Requests of signed-in callers; streams, releases and the console aside | 192 | 448 | 960 | A head of 16 KiB, a body of 64 KiB | 15.7 MB |
 | Requests before sign-in | 64 | 64 | 64 | A head of 16 KiB, a body of 4 KiB, an answer of 16 KiB | 2.4 MB |
-| Releases and stop switches | 64 | 64 | 64 | A head of 16 KiB, a body of 4 KiB, an answer of 4 KiB | 1.6 MB |
+| Releases and stop switches | 64 | 64 | 64 | A head of 16 KiB, a body of 4 KiB, an answer of 8 KiB | 1.8 MB |
 | Requests on the console, one for a connection | 8 | 8 | 8 | A head of 16 KiB, a body of 64 KiB, an answer of 256 KiB | 2.8 MB |
 | Streams | 160 | 400 | 800 | A head of 16 KiB, one message of 64 KiB, 32 KiB of what changed since | 18.4 MB |
 | Answers not read yet | 24 MB | 60 MB | 120 MB |  | 24.0 MB |
 | Stored stream selections | 160 | 400 | 800 | 2,000 ids, 32 KiB | 5.2 MB |
 | Selections being read | 8 | 8 | 8 | 64 KiB more than another body | 0.5 MB |
 | Files under way, 8 out and 8 in | 16 | 16 | 16 | Two pieces of 64 KiB | 2.1 MB |
-| **Sum** | **107 MB** | **231 MB** | **454 MB** |  | **107 MB** |
+| **Sum** | **107 MB** | **231 MB** | **455 MB** |  | **107 MB** |
 
 The TLS layer holds at most 32 KiB to send for a connection, set by the node, since the library's own figure is 64 KiB. The other 21 MB of the edge line are for the workspace's files, the agents' route and the tunnel of the site link, a guess.
 
@@ -171,7 +171,7 @@ The TLS layer holds at most 32 KiB to send for a connection, set by the node, si
 
 **What one caller may hold:** 64 of the requests, 16 of them changes; 16 streams; 8 MB of the unread answers; 32 stored selections; and 50 requests a second, in bursts of up to 200, the workspace's files and releases aside. One address has at most 32 of the requests before sign-in. All that one caller may have open is fewer than the 100 requests of a connection, so there is always room on it for a release.
 
-**A release and a stop switch have a line of their own.** Once the head of a request is whole, the node knows its route and, from memory, its session or credential, before it reads the body. With a valid one, a release goes straight to this line and never counts as a request before sign-in. The node takes 64 at once and 8 for one caller; the reserved lane of [supervision-recovery.md](supervision-recovery.md) admits them all. One more than that waits in the place of an ordinary request of its caller. It is refused only when that caller has all 64 of those open too. Callers take turns, people first. The place is free when the release has been handed over to the command path, not when its answer has been read. The answer then counts with its caller's unread answers, where that caller's oldest one makes room for it.
+**A release and a stop switch have a line of their own.** Once the head of a request is whole, the node knows its route and, from memory, its session or credential, before it reads the body. With a valid one, a release goes straight to this line and never counts as a request before sign-in. The node takes 64 at once and 8 for one caller; the reserved lane of [supervision-recovery.md](supervision-recovery.md) admits them all. One more than that waits in the place of an ordinary request of its caller. It is refused only when that caller has all 64 of those open too. Callers take turns, people first. The place is free when the release is decided and its answer is made, not when that answer has been read. Decided means that the end of the claim is stored, or held in memory while the disk fails ([command-authority.md](command-authority.md)). A list is one entry in the line of the command path, and its answer gives id and state for each claim. The answer then counts with its caller's unread answers and never waits for room: that caller's oldest read answer gives way, or, where it has none, one of the caller that holds the most.
 
 **A release needs no plan and has routes of its own:** one claim, or a list of at most 100 claims. The entry says that it is a release. `commands.commit` and `actions.commit` never carry one.
 
@@ -180,19 +180,20 @@ The TLS layer holds at most 32 KiB to send for a connection, set by the node, si
 | Total | What ends |
 | --- | --- |
 | Requests of signed-in callers | The newest read of the caller that holds the most. A change whose body is not whole yet counts as a read here |
-| Answers not read | A read first waits up to 5 s for room. Then the oldest answer that was ready 5 s ago and is still not taken whole, of the caller that holds the most, or, where there is none, the newest read still at work of the caller that holds the most |
+| Answers not read | A read first waits up to 5 s for room. Then the oldest answer that was ready 5 s ago and is still not taken whole, of the caller that holds the most, or, where there is none, the newest read still at work of the caller that holds the most, one that still waits for a thread before any other |
 | Requests before sign-in | The oldest unfinished request of the address that holds the most, or of all where they hold the same. At its own 32, an address's oldest one |
 | Streams | For a person, whatever they hold, a service's or an agent's newest one; when people hold them all, the newest one of the person with the most |
 | Stored selections | The oldest one that no stream uses, of the caller that holds the most |
 | Selections being read | None: one more waits its turn, and so does a caller's second one |
 | Files under way | The newest transfer of the caller with the most |
 
-**Changes leave room for reads,** because no rule takes a change away once its body is whole. They hold at most half of the requests: 96, 224 or 480. One more is refused with `node_busy`, after a change whose body is not whole has given way. The answer of a change is at most 64 KiB, and a longer result is read in pages, so all of them together hold at most 6.3 of the 24 MB on the edge. A plan counts as a read here, also one that is longer than 64 KiB, and an administer operation as a change. A caller's right is checked before the body is read. Callers take turns for the threads that read the store. So a person who holds less than another caller gets room for the list that a release needs, however many slow reads the others have at work.
+**Changes leave room for reads,** because no rule takes a change away once its body is whole. They hold at most half of the requests: 96, 224 or 480. One more is refused with `node_busy`, after a change whose body is not whole has given way. The answer of a change is at most 64 KiB, and a longer result is read in pages, so all of them together hold at most 6.3 of the 24 MB on the edge. A plan counts as a read here, also one that is longer than 64 KiB, and an administer operation as a change. A caller's right is checked before the body is read. At most 8, 16 or 32 threads read the store for the API, by class, and callers take turns for them. What a release needs waits for none of them: the open claims, the state of a point, the session and the rights are in memory. The list of open claims takes its room as the answer of a release does. A sign-in reads its account on the thread of the password check, with a connection of its own. So a person can load the list that a release needs, however many slow reads the others have at work.
 
 **A change is answered,** and these rules keep it so:
 
 - **It runs on a task of its own.** A connection that breaks loses the answer and never stops the change. The same `Idempotency-Key`, or the list of claims, tells afterwards what became of it.
-- **A place belongs to the work and not to the connection.** It is free when the task has ended, also when the connection broke or `outcome_unknown` was sent. That holds for reads on a blocking thread too. Only a release gives its place back sooner, when it has been handed over. So nobody can pile up work by dropping connections.
+- **A place belongs to the work and not to the connection.** It is free when the task has ended, also when the connection broke or `outcome_unknown` was sent. That holds for reads on a blocking thread too. So nobody can pile up work by dropping connections.
+- **A read that is ended stops.** That holds for one that gives way, one whose connection breaks and one that reaches 60 s. It looks for this between two pieces of its work: in SQLite through the progress handler, in a sealed file after each row group, in a log search after each block, in the graph through the evaluator's cancellation. A piece takes at most 100 ms on the reference box, a target for the bench. Its thread, its place and its room are free when it has stopped and not before, and a newcomer waits for that. A read that hangs on the disk cannot stop and keeps all three.
 - **Its connection stays.** No rule here takes or closes a connection with a change or a release under way until the answer has been taken, or 30 s after it was ready. Where a rule would close one, the connection takes no new request, everything else on it ends, and it closes after that answer.
 - **It is refused before it is carried out, or not at all.** Its answer has its room by then. One that turns out larger than its entry says is sent all the same, counted, and logged as a fault of the node.
 - **After 60 s** a change still at work is answered with `outcome_unknown`, and goes on.
@@ -204,7 +205,7 @@ Over HTTP/2 an answer that is cut off is reset, and over HTTP/1.1 its connection
 
 - **Room is reserved before the work.** A catalog entry states the largest answer of its operation: 256 KiB unless it says otherwise, 1 MB at most, and 64 KiB for a change. A list ends its page there, even with fewer rows than asked for, and the cursor carries on. The node reserves that size, or the size of the file, and gives back the rest once the answer is made. A read over its caller's 8 MB waits up to 5 s for room as well, and is then refused with `answers_not_read`.
 - **On `/mcp`** all tools share one address, so the entry is that of the tool the call names, and the check is made for each call. `kelva_release` counts as a release.
-- **Not in this count:** a file of the workspace or the guide, which is sent from the one copy in the binary; a refusal, whose text is fixed (a connection that leaves 16 of them unread is closed); releases, the console, streams and files under way, which have lines of their own.
+- **Not in this count:** a file of the workspace or the guide, which is sent from the one copy in the binary; a refusal, whose text is fixed (a connection that leaves 16 of them unread is closed); a release until its answer is made, the console, streams and files under way, which have lines of their own.
 - **How the node counts.** It hands an answer to the library in pieces of 16 KiB, each with an owner that lowers the count once the piece has gone to the TLS layer. At most 48 KiB of one answer is in the library at a time.
 - **How it ends one answer.** The library runs each HTTP/2 answer as a task on an executor the node supplies, so the node can drop that task alone. The library then resets that one request and frees what it held; the connection and the other requests on it go on. The end is sent alone, after the last piece has gone to the TLS layer, so the task lives until then. A small test program did this with a client that never opened its window, and with one that had taken part of the answer: both saw a reset and not a whole answer. Without holding the end back, a short answer stayed in memory after the drop (hyper 1.13.1, h2 0.4.21).
 
@@ -379,7 +380,7 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 | Change | Path | Who may finish it |
 | --- | --- | --- |
 | Command a point | `commands.plan`, then `commands.commit` with the plan token. Command authority decides. | A person, or an agent at level 3 inside its bounds. |
-| Release a point | One call and no plan: `claims.release` for one claim, or its form for a list of at most 100 claims. It has the line of its own of “How the node serves a request”. “Release every override on this air handler” is such a list. | Whoever command authority lets end the claim; an agent only its own, and it proposes the release of another writer's. |
+| Release a point | One call and no plan: `claims.release` for one claim, or its form for a list of at most 100 claims. It has the line of its own of “How the node serves a request”. “Release every override on this air handler” is such a list. The definition of the action gives the right for this list. | Whoever command authority lets end the claim; an agent only its own, and it proposes the release of another writer's. |
 | Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. It never carries a release. | Any holder of Invoke on that action; an agent only where the action’s definition gives it the commit road ([agent-tools.md](agent-tools.md), “Named actions”). |
 | Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts. A person publishes; an agent at level 4 with the Publish right may publish a draft of its own label and additive changes. |
 | Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |

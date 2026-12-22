@@ -55,7 +55,8 @@ lead moves the rules in when the release opens.
 - A change is refused before it is carried out, or it is answered: it runs on a task of its own, and no
   rule closes its connection before the answer is taken (30 s at most). After 60 s: `outcome_unknown`.
 - A place belongs to the work and not to the connection: it is free when the task has ended, also for a
-  read on a blocking thread.
+  read on a blocking thread. A read that is ended stops, and its room is free only then.
+- Open claims are read from memory, so the list a release needs waits for no thread that reads the store.
 - Keep the way to a release open: a release and a stop switch have a line of their own, a new connection
   takes an entry place, where one address only pushes out its own, and one with a person's session goes
   before one without. The note lists what can still keep a release off the network: add to it, never hide.
