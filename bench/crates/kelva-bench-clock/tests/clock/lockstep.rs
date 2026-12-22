@@ -102,5 +102,7 @@ async fn a_step_after_something_else_moved_the_clock_of_tokio_is_refused() {
 #[should_panic(expected = "have parted")]
 async fn a_step_beside_a_clock_that_was_never_paused_is_refused() {
     let lockstep = LockstepClock::starting_at(UNIX_EPOCH);
+    let began = Instant::now();
+    while began.elapsed().is_zero() {}
     lockstep.step(SECOND).await;
 }
