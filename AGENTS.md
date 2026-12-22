@@ -92,17 +92,25 @@ anything is built.
 **Build.** One pull request may close several related issues. Keep the diff to the scope of the
 issues it closes; a fix you notice elsewhere is a new issue, not a drive-by.
 
-**Prove.** Run `bash .agents/gate.sh` first-hand on the final head and paste the tail of the real
-output into the pull request. A summary of a gate is a claim about a gate. A fix round re-runs it.
+**Prove.** Run `bash .agents/gate.sh` first-hand on the last commit you wrote, a merge whose conflict
+you resolved included, and paste the tail of the real output into the pull request. A summary of a
+gate is a claim about a gate. A fix round re-runs it. An update from `development` without a conflict
+needs no local run: `CI OK` on the new head covers it.
 
 **Pull request.** Title `type(scope): what it does` in the imperative (`feat(points): …`,
-`fix(drivers): …`, `ci: …`). Body: `Fixes AIO-n` for each issue it closes (`Part of AIO-n` only
-links), what changed and why in two paragraphs, the gate tail, and the fragments and documents
-you updated. Never write a negated closing phrase: it still closes the issue. A fix round pushes
-to the same branch; never a second pull request for the same work.
+`fix(drivers): …`, `ci: …`). Body: `Fixes 590 in the AIO team` for each issue it closes (`Part of 590
+in the AIO team` where it closes none), what changed and why in two paragraphs, the gate tail, and
+the fragments and documents you updated. A fix round pushes to the same branch; never a second pull
+request for the same work.
+
+**Issue names on GitHub.** Titles, bodies, comments and commit messages name an issue as "590 in the
+AIO team", never as a bare `AIO-n` and never with a link to the tracker. Linear's GitHub integration
+acts on a bare id, and has moved an issue that nobody was working on. The lead moves issues by hand.
+Tracked files, changelog fragments among them, keep `AIO-n`.
 
 **Changelog.** Every change to behaviour, a surface or a published claim adds a fragment in
-`changelog.d/` in the same pull request. See [the fragment rules](changelog.d/README.md).
+`changelog.d/` in the same pull request. See [the fragment rules](changelog.d/README.md). The gate
+checks the fragments that exist; the reviewer checks that none is missing.
 
 **Guide.** A change that adds or changes something a person does or calls (an operator or
 integrator task, a setting, a CLI flag, an API operation) updates its page in `guide/` in the same
@@ -111,7 +119,9 @@ use, configuration, development and the API; design rationale stays in Linear an
 
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK`
-is green on a branch that is up to date with `development`; a specialist never merges. Releases go
+is green on a branch that is up to date with `development`; a specialist never merges. Before it
+merges, the lead reads the latest scheduled runs of the Gate and the ARM64 tests on `development`: a
+red one is fixed first, or has an open issue that somebody has picked up. Releases go
 from `development` to `main` by the steps in [`docs/release.md`](docs/release.md) and are tagged
 `vX.Y.Z`, the version in the root `Cargo.toml`; the release pull request and the one that brings
 `main` back are merged with a merge commit, never squashed.
@@ -123,8 +133,10 @@ bypasses them: a red or missing `CI OK` is fixed at its cause, never merged past
 
 ## The gate
 
-`bash .agents/gate.sh` is the single source of the build, lint and test commands, and CI calls it
-and nothing else. Do not restate its commands in another document: point at the script. Its parts
+`bash .agents/gate.sh` is the single source of the build, lint and test commands: every one that CI
+runs is a part of it. Beside it, the workflows run only the scripts that choose the lanes and decide
+`CI OK`, and the ARM64 run's check of the commit it tests. Do not restate its commands in another
+document: point at the script. Its parts
 (`hygiene`, `rust`, `web`, and `rust` split as `lint` and `test`) can be run alone while you work.
 Change a gate command in the script; the workflow only chooses which part a job runs, and
 `scripts/ci-lanes.sh` which lanes a change needs. A failing gate is fixed at its cause, never by
@@ -139,7 +151,8 @@ and kept fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/
 One Claude Code session in the main checkout, the **lead**, orchestrates the build: it writes the
 briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to the owner. It
 does not build issues itself and writes no product code; documents and the `.claude/` kits it may
-change directly, through the same gate, review and pull request. Up to three **specialists** build
+change directly, through the same gate, review and pull request. Its procedure is the `kelva-lead`
+skill. Up to three **specialists** build
 at once, each for one part of the stack, and always as the lead's subagents: the Agent tool with a
 `kelva-<lane>` profile and a worktree of its own, never a session started by hand.
 
