@@ -13,6 +13,7 @@
 )]
 
 mod answers;
+mod arrivals;
 mod gate;
 mod losses;
 mod properties;

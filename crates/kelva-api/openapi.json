@@ -2334,7 +2334,7 @@
           },
           {
             "const": "input_gap",
-            "description": "An input had no reading for longer than it may, or its subscription lapsed.",
+            "description": "The rule had no new reading of an input for longer than the input may be silent, or its subscription lapsed.",
             "type": "string"
           }
         ]

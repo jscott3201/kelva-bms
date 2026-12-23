@@ -12,8 +12,8 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 use crate::support::{
-    CLEAR, COMMAND, Fan, HOUR, PERIOD, RESTARTED, STALE_AFTER, STATUS, answer_at, held, point,
-    start,
+    CLEAR, COMMAND, Fan, HOUR, ON_TIME, PERIOD, RESTARTED, STALE_AFTER, STATUS, TICK, answer_at,
+    held, point, start,
 };
 
 /// The shortest time after which a sample is from after a loss.
@@ -227,6 +227,25 @@ fn a_sample_counts_as_new_only_when_it_arrived_after_the_loss_was_told() {
     assert_eq!(began(&fan.frame(true, true)), (0, RunStart::ClockStep));
 }
 
+/// The frame is told the time of its instant, which was before the loss. The samples are from after it all the same.
+#[test]
+fn a_sample_from_after_a_loss_counts_also_when_both_came_after_the_instant_of_the_frame() {
+    let mut fan = Fan::new();
+    fan.until_clear();
+    fan.clock.advance(TICK);
+    fan.lose_an_hour();
+    fan.clock.advance(TICK);
+    for input in [COMMAND, STATUS] {
+        fan.take(input, true);
+    }
+    let after = fan.step().unwrap();
+    assert_eq!(
+        (after.late_by(), after.engine_time),
+        (TICK * 2, Duration::ZERO)
+    );
+    assert_eq!(began(&after), (0, RunStart::ClockStep));
+}
+
 /// A bad sample from before the loss says as little about now as a good one.
 #[test]
 fn a_bad_sample_from_before_a_loss_is_stale_and_one_from_after_it_is_bad() {
@@ -365,13 +384,14 @@ fn an_input_that_is_read_faster_than_the_frames_come_never_starts_the_rule_fresh
     }
 }
 
-/// What happens in the period before a frame, and how late that one is, in milliseconds.
+/// What happens in the period before a frame, and how late that one is. Every time is in steps of [`TICK`].
 #[derive(Clone, Copy, Debug)]
 struct Before {
-    late_by: u64,
-    /// When a sample comes, in milliseconds after the last instant, and what it says: of the command, and of the status.
-    samples: [Option<(u64, bool)>; 2],
-    loss: Option<(u64, Loss)>,
+    late_by: u32,
+    /// The samples of the command, and those of the status: when each comes, after the last instant, and what it says. Of
+    /// two the frame sees only the later one.
+    samples: [[Option<(u32, bool)>; 2]; 2],
+    loss: Option<(u32, Loss)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -383,23 +403,27 @@ enum Loss {
 
 const INPUTS: [&str; 2] = [COMMAND, STATUS];
 
-/// Few, so that a sample and a loss often come at the same one. The first is the last at which a frame is on time.
-const MOMENTS: [u64; 5] = [1250, 1251, 3000, 4999, WITH_THE_FRAME];
-
-/// Just before the frame looks, which is after its instant when it is late.
-const WITH_THE_FRAME: u64 = 5000;
+/// From just after the frame before to just before the frame looks, both of which can be after their instants. Some are
+/// taken from a few, so that a sample and a loss often come at the same one.
+fn moment() -> impl Strategy<Value = u32> {
+    const LAST: u32 = 5 * ON_TIME;
+    prop_oneof![
+        0..=LAST,
+        prop::sample::select(&[0, ON_TIME, ON_TIME + 1, 3 * ON_TIME, LAST][..]),
+    ]
+}
 
 fn before_a_frame() -> impl Strategy<Value = Before> {
-    let moment = || prop::sample::select(&MOMENTS);
-    let sample = move || prop::option::weighted(0.5, (moment(), prop::bool::weighted(0.8)));
+    let sample = || prop::option::weighted(0.3, (moment(), prop::bool::weighted(0.8)));
+    let samples = || [sample(), sample()];
     let loss = prop_oneof![
         2 => Just(Loss::Step),
         1 => Just(Loss::Lapse(0)),
         1 => Just(Loss::Lapse(1)),
     ];
     let loss = prop::option::weighted(0.05, (moment(), loss));
-    let late_by = prop::sample::select(vec![0, 0, 1, 1250]);
-    (late_by, [sample(), sample()], loss).prop_map(|(late_by, samples, loss)| Before {
+    let late_by = prop::sample::select(vec![0, 0, 1, ON_TIME]);
+    (late_by, [samples(), samples()], loss).prop_map(|(late_by, samples, loss)| Before {
         late_by,
         samples,
         loss,
@@ -414,8 +438,26 @@ struct Known {
     /// When the last one came, and what it said.
     last: Option<(Duration, bool)>,
     lost_at: Option<Duration>,
-    /// The number of the sample that the run used last, and the instant of the frame that used it first.
+    /// The number of the sample that the run used last, and the time that counts for it.
     used: Option<(u64, Duration)>,
+}
+
+impl Known {
+    /// The time that counts for the sample of the frame of `instant`: when it came, or the instant of the first frame that
+    /// uses it when that is earlier.
+    fn counts_at(&self, instant: Duration) -> Option<Duration> {
+        let of_this_one = self.used.filter(|(used, _)| *used == self.samples);
+        let first_use = || Some(self.last?.0.min(instant));
+        of_this_one.map(|(_, at)| at).or_else(first_use)
+    }
+
+    /// Whether the input was silent for longer than `longest`, between the sample that the run used last and this one or
+    /// since this one.
+    fn was_silent(&self, instant: Duration, longest: Duration) -> bool {
+        self.used
+            .zip(self.counts_at(instant))
+            .is_some_and(|((_, last), at)| at - last > longest || instant - at > longest)
+    }
 }
 
 /// What the rule and the host promise together, worked out from the times alone.
@@ -448,8 +490,7 @@ impl Model {
         let inputs = self.known.iter().zip(self.stale_after).zip(&usable);
         let mut inputs = inputs.filter(|(_, usable)| usable.is_some());
         let was_silent = inputs.any(|((known, stale_after), _)| {
-            let is_too_long = |(_, first)| instant - first > stale_after;
-            stale_after > PERIOD && known.used.is_some_and(is_too_long)
+            stale_after > PERIOD && known.was_silent(instant, stale_after)
         });
         // In the order in which they are given.
         let is_held = usable.contains(&None);
@@ -471,9 +512,7 @@ impl Model {
             return None;
         };
         for known in &mut self.known {
-            if known.used.is_none_or(|(used, _)| used != known.samples) {
-                known.used = Some((known.samples, instant));
-            }
+            known.used = known.counts_at(instant).map(|at| (known.samples, at));
         }
         self.run.push(match (command, status) {
             (true, false) => Some("yFailToStart"),
@@ -514,36 +553,41 @@ proptest! {
         let mut now = Duration::ZERO;
         for (before, number) in trace.into_iter().zip(1..) {
             let instant = PERIOD * number;
-            let frame_at = instant + Duration::from_millis(before.late_by);
+            let frame_at = instant + TICK * before.late_by;
             let mut told = None;
-            for moment in MOMENTS {
-                let then = match moment {
-                    WITH_THE_FRAME => frame_at,
-                    _ => PERIOD * (number - 1) + Duration::from_millis(moment),
-                };
-                fan.clock.advance(then - now);
-                now = then;
-                for (which, sample) in before.samples.into_iter().enumerate() {
-                    if let Some((_, on)) = sample.filter(|(when, _)| *when == moment) {
+            // Nothing comes before the frame before this one, nor after this one.
+            let since = |moment| (PERIOD * (number - 1) + TICK * moment).clamp(now, frame_at);
+            let mut happens = Vec::new();
+            for (which, samples) in before.samples.iter().enumerate() {
+                let samples = samples.iter().flatten();
+                happens.extend(samples.map(|&(moment, on)| (since(moment), Ok((which, on)))));
+            }
+            happens.extend(before.loss.map(|(moment, loss)| (since(moment), Err(loss))));
+            // Of a sample and a loss at the same moment the sample is first.
+            happens.sort_by_key(|(when, _)| *when);
+            for (when, what) in happens {
+                fan.clock.advance(when - now);
+                now = when;
+                match what {
+                    Ok((which, on)) => {
                         fan.take(INPUTS[which], on);
                         model.known[which].last = Some((now, on));
                         model.known[which].samples += 1;
                     }
-                }
-                match before.loss.filter(|(when, _)| *when == moment) {
-                    Some((_, Loss::Step)) => {
+                    Err(Loss::Step) => {
                         fan.lose_an_hour();
                         model.known.iter_mut().for_each(|known| known.lost_at = Some(now));
                         told = Some(RunStart::ClockStep);
                     }
-                    Some((_, Loss::Lapse(which))) => {
+                    Err(Loss::Lapse(which)) => {
                         fan.losses.lapsed([point(INPUTS[which])]);
                         model.known[which].lost_at = Some(now);
                         told = Some(RunStart::InputGap);
                     }
-                    None => {}
                 }
             }
+            fan.clock.advance(frame_at - now);
+            now = frame_at;
             let frame = fan.step().unwrap();
             let Some((place, answer)) = model.frame(instant, now, told) else {
                 prop_assert!(

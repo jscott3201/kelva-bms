@@ -86,6 +86,7 @@ use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_points::sample::Arrival;
 use kelva_points::table::{LatestValues, Reading};
 use oce_cadence::CadenceError;
 use tracing::error;
@@ -132,8 +133,8 @@ pub struct Instance {
     listener: Listener,
     /// The values for one frame. It is empty between frames: no value is kept from one to the next.
     values: Vec<oce_api::Value>,
-    /// For each input the sequence number of the reading that the last frame let through, or `None`.
-    readings: Vec<Option<u64>>,
+    /// For each input how the reading came that the last frame let through, or `None`.
+    readings: Vec<Option<Arrival>>,
     orders: Orders,
     /// The order that is open. Without an engine the instance is loading while there is one.
     ticket: Option<Ticket>,
@@ -200,7 +201,7 @@ impl Instance {
                     began: now,
                 },
                 first: 0,
-                continuity: trackers(&rule),
+                continuity: trackers(&rule, first_due),
                 is_late: false,
                 engine: None,
                 begins: RunStart::Load,
@@ -465,8 +466,8 @@ impl Instance {
             self.rule.program.faults.meet(Place::Gate);
             let checked = input.check(reading, lost_at);
             let arrival = reading.as_ref().ok().and_then(Reading::arrival);
-            let sequence = arrival.map(|arrival| arrival.stamp.sequence);
-            self.readings.push(sequence.filter(|_| checked.is_ok()));
+            self.readings
+                .push(arrival.copied().filter(|_| checked.is_ok()));
             match checked {
                 Ok(value) => {
                     *was_ok = true;
@@ -512,11 +513,11 @@ impl Instance {
         self.rule.grid.place(number, late_by)
     }
 
-    /// The trackers for an engine that has run no frame.
+    /// The trackers for an engine that has run no frame of the current run.
     fn new_trackers(&self) -> Continuity {
         #[cfg(test)]
         self.rule.program.faults.meet(Place::Tracker);
-        trackers(&self.rule)
+        trackers(&self.rule, self.program.run.origin)
     }
 
     /// Runs the program once on `self.values`, in a new run when it cannot go on from its state.
@@ -620,7 +621,7 @@ impl Instance {
 impl Running {
     /// Judges the frame that lies there. It drops the engine when the frame may not go on from it, and so has to begin
     /// another run. `skipped` is how many frames were missed since the last, and `readings` what the gate let through.
-    fn judge(&mut self, placed: &Placed, skipped: u64, readings: &[Option<u64>]) -> Judged {
+    fn judge(&mut self, placed: &Placed, skipped: u64, readings: &[Option<Arrival>]) -> Judged {
         // The host's own fresh start, because the tracker finds nothing lost after a late frame. It comes
         // before the tracker is asked: a late frame can have run past this one's instant, and an engine takes
         // no time before its last.
@@ -743,10 +744,11 @@ impl Instance {
     }
 }
 
-/// The trackers for the first engine of an instance of `rule`, or for another one that has run no frame.
-fn trackers(rule: &BoundRule) -> Continuity {
+/// The trackers for the first engine of an instance of `rule`, or for another one that has run no frame. The first frame
+/// of its run is due at `origin`.
+fn trackers(rule: &BoundRule, origin: MonotonicTime) -> Continuity {
     let gaps = rule.inputs.iter().map(|input| input.longest_silence);
-    Continuity::new(rule.grid, gaps)
+    Continuity::new(rule.grid, origin, gaps)
 }
 
 /// What a frame that the engine accepted gave.

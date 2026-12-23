@@ -99,7 +99,7 @@ then says `not_evaluated` with the reason `restarted` until it has run for long 
 | --- | --- |
 | `load` | It is the first run since the node started. |
 | `inputs_back` | An input had no usable value, and now every input has one. |
-| `input_gap` | An input had no reading for longer than it may, or the node lost its subscription to it. |
+| `input_gap` | The rule had no new reading of an input for longer than the input may be silent, or the node lost its subscription to it. |
 | `clock_step` | The clock of the node jumped forward, as after a virtual machine was paused. |
 | `frame_missed` | The rule did not run at a moment when it should have. |
 | `frame_late` | The rule ran too late to count. |

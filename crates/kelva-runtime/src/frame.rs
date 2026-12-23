@@ -112,9 +112,9 @@ pub enum RunStart {
     /// The clock that the frames are due on lost time, as when the machine under the node was paused. It
     /// was reported, and is given here also when an input was held since.
     ClockStep,
-    /// An input had no reading for longer than it may, or its subscription lapsed. It is given here also when the rule
-    /// had to wait for a new reading since. An input that the gate held because its value was stale is no gap: the run
-    /// that begins when it is back says [`InputsBack`](Self::InputsBack).
+    /// The rule had no new reading of an input for longer than the input may be silent, or its subscription lapsed. It is
+    /// given here also when the rule had to wait for a new reading since. An input that the gate held because its value
+    /// was stale is no gap: the run that begins when it is back says [`InputsBack`](Self::InputsBack).
     InputGap,
     /// The run before it ended in a panic, or an engine did while it was made. It is given here also when an input was
     /// held since. The text of the panic is in the log.

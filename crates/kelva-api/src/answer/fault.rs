@@ -210,7 +210,7 @@ pub(crate) enum RunCause {
     FrameMissed,
     FrameLate,
     ClockStep,
-    /// An input had no reading for longer than it may, or its subscription lapsed.
+    /// The rule had no new reading of an input for longer than the input may be silent, or its subscription lapsed.
     InputGap,
     Panicked,
     NotContinuous,

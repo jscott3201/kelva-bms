@@ -19,10 +19,16 @@
 //!   A frame has the time of its instant only when the engine finds it nearest to the very instant that
 //!   the node ran it for: a frame that is due at 10 s and runs at 14 s is near the instant at 15 s, and
 //!   is no observation of it.
-//! - A reading counts at the time of the first frame that it passed the gate for, also when it had come before. A frame
-//!   on a reading that was there already tells the tracker of its input nothing new. In a run the first reading of each
-//!   input is that of its first frame. So a silence is counted from frame to frame, and can seem longer than it was by up
-//!   to a period: what reads an input again has to do so that much sooner than the gap ends.
+//! - A reading counts at the time at which it arrived, once it has passed the gate for a frame. So the tracker measures
+//!   the silence itself, and not how far apart the frames were that found its ends. The reading that the first frame of
+//!   a run is on usually came before the run began, and its time is then below zero: a silence that began before the run
+//!   did counts whole. Nothing is taken over from the trackers of the run before.
+//! - One that arrived after the time that its frame is told counts at that time, because the engine would take a later one
+//!   for a step of the clock. So a silence can seem shorter or longer than it was by what a frame ran after its instant:
+//!   at most a quarter of a period.
+//! - A reading that no frame is on is told to no tracker. An input that is read more often than its rule runs has such
+//!   readings, so two that count can lie further apart than any silence did, and one missed read can start the rule fresh
+//!   for nothing. No answer is wrong for it, and AIO-1145 ends it.
 //! - The time of the last accepted frame comes from the engine at each frame. The node keeps no copy.
 //! - Every frame that the engine accepted, and whose answer the node took, is told to every tracker, a late
 //!   one too. One that was refused is not, so its instant stays empty.
@@ -33,6 +39,8 @@
 
 use std::time::Duration;
 
+use kelva_base::clock::MonotonicTime;
+use kelva_points::sample::Arrival;
 pub(crate) use oce_cadence::Break;
 use oce_cadence::{
     Cadence, CadenceError, EngineMarks, FrameContinuity, MaxGap, Reason, Schedule, Slot, Token,
@@ -159,6 +167,8 @@ pub(crate) fn longest_silence(
 /// The continuity of the frames of one engine: what every tracker together says.
 #[derive(Debug)]
 pub(crate) struct Continuity {
+    /// When the first frame of the run was due. The times that the trackers are told count from here.
+    origin: MonotonicTime,
     frames: Tracker,
     /// In the order of the rule's inputs. `None` for one that needs no tracker.
     inputs: Vec<Option<InputTracker>>,
@@ -194,14 +204,19 @@ pub(crate) struct Judged {
 }
 
 impl Continuity {
-    /// The trackers for an engine that has run no frame, whose frames are due on `grid`. `gaps` has the
-    /// [longest silence](longest_silence) of each input, in the order of the rule.
-    pub(crate) fn new(grid: Grid, gaps: impl IntoIterator<Item = Option<MaxGap>>) -> Self {
+    /// The trackers for an engine that has run no frame, whose frames are due on `grid`, the first of them at `origin`.
+    /// `gaps` has the [longest silence](longest_silence) of each input, in the order of the rule.
+    pub(crate) fn new(
+        grid: Grid,
+        origin: MonotonicTime,
+        gaps: impl IntoIterator<Item = Option<MaxGap>>,
+    ) -> Self {
         let input = |gap: MaxGap| InputTracker {
             tracker: Tracker::new(gap),
             reading: None,
         };
         Self {
+            origin,
             frames: Tracker::new(grid.cadence),
             inputs: gaps.into_iter().map(|gap| gap.map(input)).collect(),
         }
@@ -224,13 +239,13 @@ impl Continuity {
     /// Judges a frame that is about to run. `last_frame_time` is what the engine says of its last frame, and
     /// `None` without an engine. Nothing else may use the engine until the frame has run.
     ///
-    /// `readings` has the sequence number of the reading of each input, and `None` for one that did not pass the gate.
-    /// Such a frame does not run, and that input is for the gate to tell of and not for its tracker.
+    /// `readings` says of the reading of each input how it came, and has `None` for one that did not pass the gate. Such a
+    /// frame does not run, and that input is for the gate to tell of and not for its tracker.
     pub(crate) fn judge(
         &mut self,
         placed: &Placed,
         last_frame_time: Option<f64>,
-        readings: &[Option<u64>],
+        readings: &[Option<Arrival>],
     ) -> Judged {
         let marks = EngineMarks::new(last_frame_time);
         let mut inputs_go_on = true;
@@ -238,7 +253,8 @@ impl Continuity {
         // Each is asked, because each has to have a token of this frame.
         for (input, reading) in self.inputs.iter_mut().zip(readings) {
             if let (Some(input), Some(reading)) = (input, reading) {
-                let verdict = input.judge(placed.seconds, marks, *reading);
+                let arrived = seconds_between(self.origin, reading.received);
+                let verdict = input.judge(placed.seconds, marks, reading.stamp.sequence, arrived);
                 inputs_go_on &= verdict.is_some_and(|verdict| verdict.continuous);
                 // Its reading is that old, or a new one ended a silence of that length.
                 one_was_silent |= verdict.is_some_and(|verdict| {
@@ -317,14 +333,29 @@ impl Tracker {
 }
 
 impl InputTracker {
-    /// What the tracker says of a frame that has the reading with this number.
-    fn judge(&mut self, seconds: f64, marks: EngineMarks, reading: u64) -> Option<Verdict> {
+    /// What the tracker says of a frame that has the reading with this number, which arrived at that time of the run.
+    fn judge(
+        &mut self,
+        seconds: f64,
+        marks: EngineMarks,
+        reading: u64,
+        arrived: f64,
+    ) -> Option<Verdict> {
         if self.reading.replace(reading) != Some(reading) {
-            // It refuses only a time that is no number, and tells of the gap that it finds in its verdict.
-            let _ = self.tracker.continuity.sighted(seconds);
+            // Its answer says nothing of the input. It refuses only a time that is no number, and none from a clock is
+            // that. A time below zero is as good as any other, and the gap that a reading ends is in the verdict.
+            let _ = self.tracker.continuity.sighted(arrived.min(seconds));
         }
         self.tracker.judge(seconds, marks)
     }
+}
+
+/// How many seconds after `origin` it is at `time`. Below zero when that is before it.
+fn seconds_between(origin: MonotonicTime, time: MonotonicTime) -> f64 {
+    let nanos =
+        |time: MonotonicTime| i128::try_from(time.since_origin().as_nanos()).unwrap_or(i128::MAX);
+    // The difference is exact. Only the seconds are rounded.
+    seconds_from_nanos(nanos(time) - nanos(origin))
 }
 
 #[cfg(test)]

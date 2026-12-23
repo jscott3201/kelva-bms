@@ -109,14 +109,20 @@ pub type Block<'a> = (&'a str, &'a str, &'a [(&'a str, f64)]);
 /// The CXF of a program with the one input `x`, a number. A wire leads from an output to an input, and
 /// the targets that are no block's are the outputs of the program.
 pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
-    let mut ports = vec![("x".to_owned(), "RealInput")];
+    program_on(&["x"], blocks, wires)
+}
+
+/// The same with these inputs, all of them numbers.
+pub fn program_on(own_inputs: &[&str], blocks: &[Block], wires: &[(&str, &str)]) -> Json {
+    let of_a_number = |input: &&str| ((*input).to_owned(), "RealInput");
+    let mut ports: Vec<_> = own_inputs.iter().map(of_a_number).collect();
     let mut nodes = Vec::new();
     for (name, class, parameters) in blocks {
         let full = |own: &str| format!("{name}.{own}");
         let (inputs, output) = ports_of(class);
-        let mut own_inputs = Vec::new();
+        let mut block_inputs = Vec::new();
         for (own, port_type) in inputs {
-            own_inputs.push(full(own));
+            block_inputs.push(full(own));
             ports.push((full(own), *port_type));
         }
         ports.push((full("y"), output));
@@ -125,7 +131,7 @@ pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
             "@id": id(name),
             "@type": format!("http://example.org#Buildings.Controls.OBC.CDL.{class}"),
             "S231:hasParameter": ids(own_parameters),
-            "S231:hasInput": ids(own_inputs),
+            "S231:hasInput": ids(block_inputs),
             "S231:hasOutput": ids([full("y")]),
         }));
         nodes.extend(parameters.iter().map(|(own, value)| {
@@ -140,7 +146,7 @@ pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
     let outputs = wires.iter().filter(|(_, to)| !to.contains('.'));
     for (from, to) in outputs.clone() {
         let (_, port_type) = ports.iter().find(|(name, _)| name == from).unwrap();
-        // The input `x` can be an output of the program as well.
+        // An input can be an output of the program as well.
         let is_number = port_type.starts_with("Real");
         let port_type = if is_number {
             "RealOutput"
@@ -166,7 +172,7 @@ pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
     nodes.push(json!({
         "@id": "urn:made-up",
         "@type": "S231:Block",
-        "S231:hasInput": ids(["x"]),
+        "S231:hasInput": ids(own_inputs),
         "S231:hasOutput": ids(outputs.map(|(_, to)| to)),
         "S231:containsBlock": ids(blocks.iter().map(|(name, ..)| name)),
     }));

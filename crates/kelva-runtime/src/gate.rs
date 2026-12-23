@@ -20,7 +20,8 @@ impl BoundInput {
         lost_at: Option<MonotonicTime>,
     ) -> Result<oce_api::Value, HoldCause> {
         let reading = reading.as_ref().map_err(|_| HoldCause::NoSuchPoint)?;
-        // What arrived at that very moment may have been read before it.
+        // What arrived at that very moment may have been read before it. It is the arrival itself that is compared, and
+        // not the time that the tracker of the input is told, which can be earlier.
         let is_from_before = lost_at.is_some_and(|lost_at| {
             let arrival = reading.arrival();
             arrival.is_none_or(|arrival| arrival.received <= lost_at)

@@ -9,6 +9,7 @@ mod losses;
 mod marked;
 mod panics;
 mod parked;
+mod three_inputs;
 mod wrong_shape;
 
 use std::sync::Arc;
@@ -136,12 +137,17 @@ fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_t
 
         // Nothing was lost up to the following instant, says the tracker.
         let on_time = instance.rule.grid.place(following, Duration::ZERO).unwrap();
+        // It has a new reading of its own.
+        table.take(HIGH, None);
+        let point = instance.rule.inputs[0].binding.point;
+        let newest = table.latest.read(point).unwrap();
+        let readings = [newest.arrival().copied()];
         let Running {
             continuity, engine, ..
         } = &mut instance.program;
         let last = engine.as_ref().unwrap().engine.last_frame_time();
         assert_eq!(last, Some(told(&late)));
-        let judged = continuity.judge(&on_time, last, &[Some(u64::MAX)]);
+        let judged = continuity.judge(&on_time, last, &readings);
         assert!(judged.continuous, "{late_by:?}");
 
         table.clock.advance(PERIOD.saturating_sub(late_by));

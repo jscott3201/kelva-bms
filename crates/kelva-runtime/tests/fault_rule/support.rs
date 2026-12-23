@@ -22,6 +22,13 @@ pub const STALE_AFTER: Duration = Duration::from_secs(15);
 
 pub const HOUR: Duration = Duration::from_secs(3600);
 
+/// The step of the times in the random traces. In seconds every multiple of it is an exact number, so that a silence of
+/// just the longest length is one in the model and in the engine.
+pub const TICK: Duration = Duration::from_micros(15_625);
+
+/// How many steps of [`TICK`] a frame may run after its instant and be on time.
+pub const ON_TIME: u32 = 80;
+
 pub const COMMAND: &str = "Start_Stop_Command__Supply_Fan";
 pub const STATUS: &str = "Fan_On_Off_Status__Supply_Fan";
 
@@ -97,11 +104,15 @@ impl Fan {
         self.answer(input, Ok(Value::Boolean(on)), None);
     }
 
-    /// The time of day is set right after an hour that the boot clock did not count, as when a machine was paused.
-    pub fn lose_an_hour(&self) {
+    /// The time of day is set right after a time that the boot clock did not count, as when a machine was paused.
+    pub fn lose(&self, time: Duration) {
         let before = self.now();
-        self.clock.set_civil(before.civil() + HOUR);
+        self.clock.set_civil(before.civil() + time);
         self.losses.clock_stepped(before, self.now());
+    }
+
+    pub fn lose_an_hour(&self) {
+        self.lose(HOUR);
     }
 
     pub fn set_enabled(&self, input: &str, enabled: bool) {
