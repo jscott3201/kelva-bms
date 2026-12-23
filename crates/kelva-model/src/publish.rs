@@ -52,8 +52,10 @@ use kelva_base::journal::{self, Actor, NotAppended, Stamps};
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 
 use self::place::{Place, Turn};
+use self::prepare::ask;
 pub use self::prepare::{Answer, NotReady, Subsystem, Subsystems};
-use self::prepare::{Asked, ask, start};
+pub(crate) use self::prepare::{Asked, Starts, Work, cleaned, start};
+use crate::apply::Told;
 use crate::draft::{self, DraftRefused};
 use crate::plan::{Plan, PlanRefused, PlanToken, Rules, ToPublish, plan_of, to_publish_of};
 use crate::revision::{self, Build, Digests, NotPublished, Publication, Unreadable};
@@ -80,7 +82,7 @@ pub const MOST_SUBSYSTEMS: usize = 64;
 const ROUNDS: usize = 2;
 
 /// How often somebody who waits looks at the clock. The time that is over is that of the clock, and not of this.
-const LOOK_AGAIN: Duration = Duration::from_millis(50);
+pub(crate) const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// The tables that a plan and a publish use.
 const SHAPES: [Shape; 6] = [
@@ -99,8 +101,10 @@ pub struct Publisher {
     /// Only whoever has the place uses it.
     store: Mutex<Writer>,
     /// `None` when nothing of the node runs.
-    subsystems: Option<Vec<Asked>>,
-    clock: Clock,
+    pub(crate) subsystems: Option<Arc<[Asked]>>,
+    /// Where whoever [applies](crate::apply) a revision hears of it.
+    pub(crate) told: Arc<Told>,
+    pub(crate) clock: Clock,
     stamps: Stamps,
     build: Build,
 }
@@ -130,7 +134,7 @@ pub struct Request<'a> {
     pub operation: Option<&'static str>,
 }
 
-/// What was published, ready to be applied.
+/// What was published. Whoever [applies](crate::apply) it has heard of it, and nobody has waited for them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Published {
     /// The new head.
@@ -179,6 +183,7 @@ impl Publisher {
             place: Place::default(),
             store: Mutex::new(store.writer(&SHAPES)?),
             subsystems: subsystems.map(asked),
+            told: Arc::default(),
             clock,
             stamps,
             build,
@@ -258,6 +263,14 @@ impl Publisher {
             journal::append(change, &entry)?;
             Ok(revision)
         });
+        let number = match &stored {
+            Ok(revision) => Some(Some(revision.revision())),
+            Err(ChangeError::NotKnown(_)) => Some(None),
+            Err(ChangeError::NotStored(_)) => None,
+        };
+        if let Some(number) = number {
+            self.told.published(number, self.clock.now().monotonic());
+        }
         match stored {
             Ok(revision) => Ok(Some(revision)),
             Err(ChangeError::NotStored(Refused::Revision(NotPublished::HeadMoved { .. }))) => {
@@ -418,4 +431,4 @@ impl Error for Busy {}
 impl Error for Refused {}
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
