@@ -97,8 +97,8 @@ impl Default for Holding {
     }
 }
 
-/// The crate that changes these tables, for all of its parts together. The tables of `kelva-base` are in the changes of every crate, so it has the change
-/// only when there are no others.
+/// The crate that changes these tables, for all of its parts together. The tables of `kelva-base` are in the changes of
+/// every crate, so it has the change only when there are no others.
 pub(super) fn crate_of(shapes: &[Shape]) -> &'static str {
     const BASE: &str = "base";
     let mut names = shapes

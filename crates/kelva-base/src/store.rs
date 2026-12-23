@@ -281,8 +281,8 @@ impl Store {
     }
 
     /// The writer of a service, which is a part of the node that the rest can do without: `part` is its name, and no other
-    /// service has the same. Its crate can have others, and [writers](Self::writer) of core parts beside them. A change of it may hold the lock for `limit`, which is [`SERVICE_LIMIT`] unless the site has
-    /// another.
+    /// service has the same. Its crate can have others, and [writers](Self::writer) of core parts beside them. A change
+    /// of it may hold the lock for `limit`, which is [`SERVICE_LIMIT`] unless the site has another.
     ///
     /// It takes the place of the writer that the service had before, whose changes are
     /// [refused](StoreError::Replaced) from then on. For that it raises the
