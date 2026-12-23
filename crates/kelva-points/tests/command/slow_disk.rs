@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use kelva_base::clock::Clock;
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::{Shape, Store, StoreError};
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat};
 use kelva_drivers::contract::{
     DeviceIdentity, Levels, NotSent, Pending, PointAddress, ReleaseOrder, Report, StationAddress,
     Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
@@ -39,18 +39,23 @@ pub struct Slots {
     pub elsewhere: Option<(PointId, Option<StationAddress>)>,
     /// Whether that point has moved to the device of the others since. What it left stays where it was.
     pub has_moved_since: bool,
-    /// How long it takes for each order, on Tokio's clock.
+    /// How long it takes for each call of an order, on Tokio's clock.
     takes: Duration,
     /// How long it takes for a release beside that.
     release_takes: Duration,
-    /// How long the driver says that an order may take.
+    /// How long the driver says that a call may take.
     at_most: Duration,
+    /// How many calls the driver makes for an order beside the first.
+    pub more_calls: u32,
+    /// How long the driver does nothing after the last of them, before it says what came of the order.
+    pub hangs: Duration,
+    calls: Calls,
     /// The clock of the node, when that is not the one of the system.
     pub clock: Option<Clock>,
 }
 
 impl Slots {
-    /// The same on a device that `takes` so long for each order, and may take `at_most`.
+    /// The same on a device that `takes` so long for each call, and may take `at_most`.
     pub fn slow(takes: Duration, at_most: Duration) -> Self {
         Self {
             takes,
@@ -78,8 +83,9 @@ impl Slots {
         let before = self.levels(place);
         change(&mut self.held.lock().unwrap());
         let after = Ok(self.levels(place));
+        let calls = self.make_calls(takes);
         Box::pin(async move {
-            pass(takes).await;
+            calls.await;
             Ok(Report {
                 before,
                 taken: true,
@@ -87,6 +93,19 @@ impl Slots {
                 after,
             })
         })
+    }
+
+    /// Makes the calls of an order one after the other, and says when each begins.
+    fn make_calls(&self, takes: Duration) -> impl Future<Output = ()> + Send + 'static {
+        let (calls, number) = (self.calls.clone(), 1 + self.more_calls);
+        let (at_most, hangs) = (self.at_most, self.hangs);
+        async move {
+            for _ in 0..number {
+                let _call = calls.begin(at_most);
+                pass(takes).await;
+            }
+            pass(hangs).await;
+        }
     }
 
     fn released(&self) -> Vec<Instant> {
@@ -118,8 +137,8 @@ impl WriteHalf for Slots {
         6 * SECOND
     }
 
-    fn longest_order(&self) -> Duration {
-        self.at_most
+    fn calls(&self) -> Calls {
+        self.calls.clone()
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
@@ -171,9 +190,9 @@ impl WriteHalf for Slots {
     }
 
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
-        let (levels, takes) = (self.levels(&place), self.takes);
+        let (levels, calls) = (self.levels(&place), self.make_calls(self.takes));
         Box::pin(async move {
-            pass(takes).await;
+            calls.await;
             Ok(levels)
         })
     }

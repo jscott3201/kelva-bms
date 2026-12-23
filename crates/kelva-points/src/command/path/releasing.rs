@@ -64,7 +64,7 @@ impl CommandPath {
             self.record(decided.changed).await;
             // Every turn of the path comes by here, also when nothing waits. And whoever releases one claim after
             // another can keep this going for as long as there are claims.
-            self.heartbeat.mark();
+            self.ledger.heartbeat.mark();
             let view = self.ledger.view();
             for (answer, claim) in decided.answers {
                 let is_recorded = view.shown(claim.id).is_none_or(|shown| shown.is_recorded);

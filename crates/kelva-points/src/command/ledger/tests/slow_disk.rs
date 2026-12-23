@@ -18,7 +18,8 @@ fn on_the_real_clock() -> Runtime {
 }
 
 fn opened(folder: &Folder) -> Ledger {
-    Ledger::open(&folder.store(), Clock::system()).unwrap().0
+    let opened = Ledger::open(&folder.store(), Clock::system(), Heartbeat::default());
+    opened.unwrap().0
 }
 
 /// Keeps the connection of `ledger` busy until something comes, as a disk does that does not answer.
@@ -37,6 +38,38 @@ async fn hang(ledger: &mut Ledger) -> mpsc::Sender<()> {
         began.elapsed()
     );
     end
+}
+
+/// A turn of the path can make several tries, one after the other. Each may take a second, so each marks when it is over,
+/// also when it was given up.
+#[test]
+fn each_try_at_the_disk_marks_when_it_is_over() {
+    const SECOND: Duration = Duration::from_secs(1);
+    on_the_real_clock().block_on(async {
+        let folder = Folder::new();
+        let mut ledger = opened(&folder);
+        let mut pulse = ledger.heartbeat.pulse();
+        let mut has_marked = || pulse.look(SECOND).is_zero();
+        assert!(!has_marked());
+        ledger.commit(vec![claim(1, 1)]).await.unwrap();
+        assert!(has_marked());
+        ledger.by_key(&claim(3, 3).key.unwrap()).await.unwrap();
+        assert!(has_marked());
+        ledger.record(vec![over(claim(1, 1))]).await;
+        assert!(has_marked());
+
+        let (end, ended) = mpsc::channel::<()>();
+        let given_up = ledger.call(move |_| {
+            let _ = ended.recv();
+            Done::Failed
+        });
+        assert!(given_up.await.is_none());
+        assert!(has_marked());
+        // Nobody asks the disk while that one is out.
+        ledger.record(vec![over(claim(1, 1))]).await;
+        assert!(!has_marked());
+        drop(end);
+    });
 }
 
 #[test]
