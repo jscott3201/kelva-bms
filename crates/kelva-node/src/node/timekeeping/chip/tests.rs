@@ -81,16 +81,11 @@ fn a_chip_whose_files_hold_no_number_does_not_answer() {
     assert_eq!(read_all(&folder), Chip::Unreadable, "it is no text");
 }
 
-/// Whoever opens a pipe waits until somebody writes to it.
 #[test]
 #[cfg(unix)]
 fn a_chip_that_hangs_keeps_nobody_waiting_and_its_answer_is_there_later() {
     let folder = Folder::new();
-    System::in_folder(&folder).chip("rtc0", "1\n", "");
-    let pipe = folder.0.join("rtc/rtc0/since_epoch");
-    fs::remove_file(&pipe).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+    let pipe = System::in_folder(&folder).chip_that_hangs("rtc0");
     let mut reader = reader(&folder);
     for _ in 0..3 {
         assert_eq!(reader.read(Duration::ZERO), Chip::Unreadable);

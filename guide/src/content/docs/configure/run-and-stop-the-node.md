@@ -133,7 +133,7 @@ time by default and then kill the node. Its values then stay on the equipment.
 ## Keep the clock right
 
 The node never sets the clock of its machine. It asks Linux once a second whether a time service keeps the clock right,
-and trusts the clock only with a reason. No other system can tell it.
+and trusts the clock only if something speaks for it. No other system has that answer.
 
 **What this changes in the building:** after a restart of the machine, a value stays until its time is over only if the
 node trusts the clock. Without that the node [releases the value](#after-a-loss-of-power).
@@ -272,7 +272,7 @@ part of the node itself.
 | `the journal has the overruns of a scan thread again` | The disk took a record of this thread after it had refused `refused` of them. `frames` counts all that the record has. |
 | `the journal misses an entry of the clock` | The disk did not take a [record](#what-the-store-keeps-of-each-start-and-stop) of the clock, and `error` says why. `of` says which: `the steps of the clock` or `the trust in the clock`. The next record has it too. For the trust the node tries again each minute, and for a step not before the next one. |
 | `the journal has an entry of the clock again` | The disk took such a record after it had refused `refused` of them. |
-| `the journal cannot say how the clock stood before` | The node could not read the store when it started, and `error` says why. It then looks at the clock as after a start of the machine, and trusts no clock chip. |
+| `the journal cannot say how the clock stood before` | The node could not read the store when it started, and `error` says why. It then looks at the clock as after a start of the machine. |
 | `this build cannot read what the journal has of the clock` | Another version of the node wrote the record with the number `entry`. The node looks at the clock as after a start of the machine. |
 | `the journal misses the last entries of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
 | `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |

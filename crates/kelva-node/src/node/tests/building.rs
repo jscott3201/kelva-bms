@@ -117,6 +117,18 @@ impl System {
         fs::write(folder.join("since_epoch"), since_epoch).unwrap();
     }
 
+    /// The clock chip `name`, which the system took its time from, has no answer until somebody writes one into the pipe that
+    /// this gives.
+    #[cfg(unix)]
+    pub fn chip_that_hangs(&self, name: &str) -> PathBuf {
+        self.chip(name, "1\n", "");
+        let pipe = self.chips.join(name).join("since_epoch");
+        fs::remove_file(&pipe).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        pipe
+    }
+
     /// What a node asks. Its build is of 1970.
     pub fn timekeeping(&self) -> Timekeeping {
         let kernel = Arc::clone(&self.kernel);

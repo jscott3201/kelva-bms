@@ -3,6 +3,7 @@
 use std::fs;
 use std::slice::from_ref;
 use std::sync::mpsc::channel;
+use std::time::Instant;
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::clock::trust::{ClockEvent, TrustReason};
@@ -233,6 +234,89 @@ fn a_process_that_cannot_read_what_held_before_begins_as_after_a_boot() {
         let node = site.start("first");
         assert_eq!(node.reason(), TrustReason::NoBatteryBackedClock, "{change}");
     }
+    // The journal says that this boot was further on than it is.
+    let mut site = Site::new();
+    site.clock.advance(HOUR);
+    site.system.says(true);
+    drop(site.start("first"));
+    site.clock = SimulatedClock::starting_at(noon());
+    site.system.says(false);
+    assert_eq!(
+        site.start("first").reason(),
+        TrustReason::NoBatteryBackedClock
+    );
+}
+
+#[test]
+fn a_process_knows_when_the_clock_was_synchronised_last_before_it() {
+    for at in [noon(), UNIX_EPOCH - HOUR] {
+        let site = Site::new();
+        site.clock.set_civil(at);
+        site.system.says(true);
+        drop(site.start("first"));
+        site.system.says(false);
+        site.clock.advance(MINUTE);
+        assert_eq!(site.start("first").reason(), TrustReason::Kept);
+        let [first, second] = &site.bodies(CHANGED)[..] else {
+            panic!("the first look and the change have an entry each")
+        };
+        let last = "last_synchronisation";
+        assert_eq!(
+            (&second[last], first[last].is_object()),
+            (&first[last], true)
+        );
+    }
+}
+
+/// The chip answers a minute after the first look, and that has an entry of its own.
+#[test]
+fn the_wait_ends_two_minutes_after_the_first_look_of_the_boot_for_the_next_process_too() {
+    let site = Site::new();
+    site.system.chip("rtc0", "1\n", "no number");
+    let mut node = site.start("first");
+    site.chip_is_ahead(-7200);
+    site.clock.advance(MINUTE);
+    while node.reason() == TrustReason::ChipUnreadable {
+        // Another thread reads the chip.
+        std::thread::sleep(Duration::from_millis(1));
+        node.look_after(Duration::ZERO);
+    }
+    assert_eq!(site.reasons().len(), 2);
+    drop(node);
+    site.clock.advance(MINUTE);
+    let state = site.start("first").watch.trust().now();
+    assert_eq!(state.reason, TrustReason::ChipDiffers);
+    assert_eq!(state.wait, BootWait::Untrusted);
+}
+
+/// The time service set the clock before it said that the clock is synchronised, so that step takes no trust away.
+#[test]
+fn a_step_that_came_before_the_trust_does_not_end_it_after_a_restart() {
+    let site = Site::new();
+    let mut node = site.start("first");
+    node.is_set_by(10);
+    site.system.says(true);
+    node.look_after(MINUTE);
+    drop(node);
+    assert_eq!(site.bodies(STEPPED).len(), 1);
+    site.system.says(false);
+    assert_eq!(site.start("first").reason(), TrustReason::Kept);
+}
+
+/// A chip on a bus that is stuck. The supervisor looks, and a part that hangs is found by nobody else.
+#[test]
+#[cfg(unix)]
+fn a_clock_chip_that_hangs_keeps_no_look_waiting_after_the_first() {
+    let site = Site::new();
+    let pipe = site.system.chip_that_hangs("rtc0");
+    let mut node = site.begin("first");
+    let began = Instant::now();
+    for _ in 0..20 {
+        node.watch.look(&mut None);
+    }
+    assert!(began.elapsed() < 10 * LONGEST_READ);
+    assert_eq!(node.reason(), TrustReason::ChipUnreadable);
+    fs::write(pipe, "0\n").unwrap();
 }
 
 /// An entry of the first boot has a time that is years off. Entries of this boot have one that is an hour late.
@@ -256,6 +340,20 @@ fn a_battery_backed_clock_is_held_against_the_newest_entry_by_number_of_an_earli
     site.clock.set_civil(noon() - 31 * MINUTE);
     site.chip_is_ahead(0);
     assert_eq!(site.start("fourth").reason(), TrustReason::BeforeTheJournal);
+}
+
+/// The entry of the start is there, and that of the first look is not. So the next process of this boot looks again.
+#[test]
+fn no_clock_chip_is_trusted_when_the_newest_entry_of_an_earlier_boot_is_damaged() {
+    let site = Site::new();
+    site.chip_is_ahead(0);
+    drop(site.start("first"));
+    drop(site.begin("second"));
+    let newest = "UPDATE base_journal SET at_utc_us = at_utc_us + 1 WHERE sequence = \
+                  (SELECT max(sequence) FROM base_journal WHERE boot = 'first')";
+    assert_eq!(site.store().execute(newest, []).unwrap(), 1);
+    let node = site.start("second");
+    assert_eq!(node.reason(), TrustReason::JournalUnreadable);
 }
 
 #[test]

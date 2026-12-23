@@ -21,9 +21,6 @@ pub(super) const OF_LINUX: &str = "/sys/class/rtc";
 /// The longest text that a file can have. The largest number of seconds has 20 digits, and a line end comes after it.
 const LONGEST: usize = 21;
 
-/// The most chips that are looked at. A box has one or two.
-const MOST: usize = 32;
-
 /// Reads the chip on a thread of its own, because a chip on a bus that is stuck keeps whoever reads it waiting.
 pub(super) struct Reader {
     folder: PathBuf,
@@ -92,7 +89,7 @@ fn find(folder: &Path) -> io::Result<Option<u64>> {
         chips => chips?,
     };
     let mut answer = Ok(None);
-    for chip in chips.take(MOST) {
+    for chip in chips {
         let chip = chip?.path();
         match number(&chip.join("hctosys")) {
             Ok(1) => return number(&chip.join("since_epoch")).map(Some),
