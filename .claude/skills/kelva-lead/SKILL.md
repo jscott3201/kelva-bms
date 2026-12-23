@@ -100,6 +100,17 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
    checkout. Watch the Gate run on that commit, not only the pull request's. Move the issue to Done. Run
    `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch.
    Prune the lessons that said "until" this issue.
+7. **The README.** Count the merges since somebody last read it as a whole: the newest commit that changed it,
+   or a later one that `STATE.md` names.
+
+   ```bash
+   git rev-list --count "$(git log -1 --format=%H origin/development -- README.md)"..origin/development
+   ```
+
+   At five, read it as a person who runs a building would. Is what it says of today still true? Did
+   something arrive that they can see or do? Is the version that is being built the right one? Does each link
+   into the guide lead to its page? Correct it as "The lead's own change" says, or write into `STATE.md` at
+   which commit it was read and holds. `AGENTS.md`, "README", says what belongs in it.
 
 A change of the build profiles in the root `Cargo.toml`, or of the toolchain, starts both Rust jobs cold, for
 its own branch and for every other until `development`'s run after the merge has saved the new cache. Wait for

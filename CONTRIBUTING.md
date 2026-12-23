@@ -34,6 +34,16 @@ Some work belongs elsewhere. Fault rules and sequences live in the
 [Open Control Engine](https://github.com/jscott3201/open-control-engine), and the BACnet protocol in
 [rusty-bacnet](https://github.com/jscott3201/rusty-bacnet).
 
+## Find your way around
+
+| Path | What is there |
+| --- | --- |
+| [`crates/`](crates/) | The site node, the `kelva` tool and the parts they are made of, in Rust |
+| [`bench/`](bench/) | The simulated controllers, for tests only |
+| [`web/`](web/) | The web workspace, in React and TypeScript |
+| [`guide/`](guide/) | The user guide. Each page arrives with the feature it describes |
+| [`docs/design/`](docs/design/README.md) | The design notes: what was decided, and why |
+
 ## Build and test
 
 [Build from source](guide/src/content/docs/develop/build-from-source.md) lists the tools you need. One

@@ -7,21 +7,20 @@
 
 **Open building automation that works with the controllers you already have.**
 
-Kelva BMS, Kelva for short, is a **site node**: one program, written in Rust, that runs in your building
-and supervises the controllers already on its equipment. It is being built to read their points (a point
-is one reading or one setting), find faults, run supervisory sequences, and keep the alarms, history and
-schedules of the site. The controllers keep running their own loops.
+Kelva BMS, Kelva for short, is one program that runs in your building and supervises the controllers
+already on its equipment. It is being built to show every reading, find faults, run control sequences,
+and keep the alarms, history and schedules of the site. The controllers keep running their own loops.
 
+**[Read the user guide](https://jscott3201.github.io/kelva-bms/)** ·
 [What it is for](#what-it-is-for) · [How it fits](#how-it-fits-in-a-building) ·
 [Writing to equipment](#how-a-write-reaches-equipment) · [Try it](#try-what-runs-today) ·
 [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!IMPORTANT]
-> **Kelva is not ready for a building.** There is no release yet. Today the node reads one BACnet/IP
-> device, runs one fault rule and takes commands from programs on its own machine, without sign-in. The
-> `kelva` tool only prints new ids. The rest of this page describes what is being built, with the version
-> each part is planned for. Its first run in a real building is planned for v0.12, the first release. Nothing is stable before
-> 1.0.
+> **Kelva is not ready for a building.** There is no release yet. Today it reads one BACnet/IP device,
+> runs one fault rule and takes commands from programs on its own machine, without sign-in. The rest of
+> this page describes what is being built, with the version each part is planned for. Its first run in a
+> real building is planned for v0.12, the first release. Nothing is stable before 1.0.
 
 ## What it is for
 
@@ -39,13 +38,15 @@ schedules of the site. The controllers keep running their own loops.
 
 ![The web workspace, your own software and an optional AI agent use one API. The Kelva site node reads the controllers a building already has, and writes to them only through one command path.](docs/images/where-kelva-sits.svg)
 
+One program, the **site node**, looks after one building.
+
 The design holds to five rules:
 
 - **Beside your controllers, not instead of them.** Kelva supervises. A valve loop stays in the
   controller that runs it now.
 - **Complete without AI.** A person can do every task in the workspace, and no control loop waits for a
   model. What an agent may change has limits, and its writes end by themselves.
-- **Complete without the internet.** The node, its web workspace and its help run on site.
+- **Complete without the internet.** Kelva, its web workspace and its help run on site.
 - **Honest about bad data.** A value that is stale, bad or missing says so. It is never shown as live,
   and a fault rule that could not run is never shown as healthy.
 - **One node, one site.** This repository holds the whole single-site product, under an open licence.
@@ -57,45 +58,50 @@ takes the same path.
 
 ![Four steps: ask, check, record, write. A command that fails a check is refused with the rule that refused it. The command is recorded before anything is sent. The node reads the priority first, writes, and reads back. The result is applied, shadowed, refused or failed.](docs/images/how-a-write-reaches-equipment.svg)
 
-- A point cannot be commanded until you put it on the site's allow list. Before a sequence, a schedule
-  or an agent may command it, a person also tests it on site.
-- A BACnet point keeps sixteen priorities, and the strongest one in use wins. Automation and agents
-  never overwrite a value that another system holds there. Only a person with a specific right can, and
-  it is recorded.
-- One switch stops all automation, and another stops only the agents.
+- **You choose what may be commanded.** A point is off limits until you put it on the site's list, and a
+  person tests it on site before a schedule, a sequence or an agent may command it.
+- **Other systems keep their say.** Automation and agents never overwrite a value that another system
+  holds on a BACnet point. Only a person with a specific right can, and that is recorded.
+- **You can stop it.** One switch stops all automation, and another stops only the agents.
 
-**One limit to know.** BACnet keeps a written value until something releases it. If the node loses
-power or crashes, the values it wrote stay on the controllers until it is back. It then releases every
-write whose time has run out. For that reason Kelva is designed to write settings and modes wherever a
-controller offers them. Automation and agents may drive a valve or a damper directly only where the
-controller can let go on its own, or where you marked the point as safe to hold.
+**One limit to know.** BACnet keeps a written value until something releases it. If the machine that runs
+Kelva loses power or crashes, the values it wrote stay on the controllers until it is back. It then
+releases every write whose time has run out. So Kelva is designed to write settings and modes wherever a
+controller offers them, and drives a valve or a damper by itself only where the controller can let go on
+its own, or where you marked the point as safe to hold.
+
+The design note on [command authority](docs/design/command-authority.md) has the rules in full.
 
 ## Try what runs today
 
-You need [rustup](https://rustup.rs), which installs the pinned toolchain. None of this touches a
-building.
+You can run Kelva on your own computer against a simulated fan controller: see a value, cause a fault,
+send a command and release it. Nothing in this touches a building. You need
+[rustup](https://rustup.rs), which installs the right version of Rust.
 
 ```bash
 git clone https://github.com/jscott3201/kelva-bms.git
 cd kelva-bms
-cargo run -p kelva-node -- --help        # what the node takes: a file to check, or to run from
-cargo run -p kelva-cli -- id new eq      # a new id for a piece of equipment
-cargo test -p kelva-bench-device         # a simulated BACnet fan controller, and its tests
+cargo run -p kelva-bench-device          # the simulated fan controller; Ctrl+C stops it
 ```
 
-The node is tested against that simulated controller. It speaks real BACnet, has the sixteen
-priorities of a real one, and a test can make it stop answering or lose its replies. To run the node
-against it yourself, follow the guide page
-[Run the node against the simulated device](guide/src/content/docs/develop/run-the-node-against-the-simulated-device.md).
+The guide takes it from there, step by step:
+[Run the node against the simulated device](https://jscott3201.github.io/kelva-bms/develop/run-the-node-against-the-simulated-device/).
+
+| In the guide | What it helps you do |
+| --- | --- |
+| [Write the configuration file](https://jscott3201.github.io/kelva-bms/configure/write-the-configuration-file/) | Tell Kelva about a device, its points, and what may be commanded |
+| [Run the node and stop it](https://jscott3201.github.io/kelva-bms/configure/run-and-stop-the-node/) | Start it, see that it works, and stop it without leaving a value on the equipment |
+| [Read points and follow the stream](https://jscott3201.github.io/kelva-bms/api/read-points-and-follow-the-stream/) | Read values and faults from your own software |
+| [Command a point and release it](https://jscott3201.github.io/kelva-bms/api/command-a-point/) | Write one value for a time, see what came of it, and let it go |
 
 ## Roadmap
 
-Versions have no dates. Each ships when its work is proven.
+**v0.1 is done, and v0.2 is being built.** Versions have no dates. Each ships when its work is proven.
 
 | Version | What it adds |
 | --- | --- |
 | v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
-| v0.2 Core | The node store and journal, site revisions, clock trust, the runtime host and its supervision, the settings register: the base every later part stands on |
+| v0.2 Core | The base for everything after it: records that survive a power cut, every change to the site's setup kept and able to be rolled back, a clock that is checked before it is trusted, and parts that come back by themselves after a fault |
 | v0.3 Collect | BACnet discovery, the site model, points and history recording: the node gathers and keeps the building's data |
 | v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
 | v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
@@ -123,35 +129,17 @@ Versions v0.1 to v0.11.2 are proven on a [simulated building](docs/design/simula
 | Project | What Kelva uses it for |
 | --- | --- |
 | [Open Control Engine](https://github.com/jscott3201/open-control-engine) | Runs sequences and fault rules. The same inputs always give the same outputs |
-| [Open Control Library](https://github.com/jscott3201/open-control-library) | 137 HVAC fault rules, each tested against its own scenarios, which is not proof in the field. Many still need their points matched by hand |
+| [Open Control Library](https://github.com/jscott3201/open-control-library) | 137 HVAC fault rules. Each is tested against its own scenarios, which is not proof in the field, and many still need their points matched by hand |
 | [Open Control Ontology](https://github.com/jscott3201/open-control-ontology) | Names for equipment and points, built on Brick |
 | [rusty-bacnet](https://github.com/jscott3201/rusty-bacnet) | The BACnet stack, for the first field protocol |
 
-## Find your way around
-
-| Path | What is there |
-| --- | --- |
-| [`crates/`](crates/) | The node, the `kelva` tool and the parts they are made of, in Rust |
-| [`bench/`](bench/) | The simulated controllers, for tests only |
-| [`web/`](web/) | The web workspace, in React and TypeScript |
-| [`guide/`](guide/) | The user guide. Each page arrives with the feature it describes |
-| [`docs/design/`](docs/design/README.md) | The design notes: what was decided, and why |
-
 ## Contributing
 
-Bug reports, ideas and patches are welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md) says how. Report a
-security vulnerability in private, as [`SECURITY.md`](SECURITY.md) describes.
+Bug reports, ideas and patches are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how, and where
+things are in this repository. Report a security vulnerability in private, as
+[`SECURITY.md`](SECURITY.md) describes.
 
-[`AGENTS.md`](AGENTS.md) has the layout crate by crate and the rules for a change, for people and
-coding agents alike. One script runs every check that CI runs:
-
-```bash
-bash .agents/gate.sh
-```
-
-It also needs Node 22.24.0 (pinned in `.node-version`), Python 3.11 or later,
-[cargo-nextest](https://nexte.st) and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
-[Build from source](guide/src/content/docs/develop/build-from-source.md) has the steps.
+How Kelva works inside, and why, is in the [design notes](docs/design/README.md).
 
 ## Licence
 

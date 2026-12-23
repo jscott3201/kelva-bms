@@ -123,6 +123,12 @@ integrator task, a setting, a CLI flag, an API operation) updates its page in `g
 pull request, following [the guide's writing rules](guide/README.md). The guide covers product,
 use, configuration, development and the API; design rationale stays in Linear and `docs/design/`.
 
+**README.** `README.md` is the front page of a public repository, for people who run, integrate or choose
+a building automation system: what Kelva is for, what runs today, what comes next, and the way into the
+guide. How it works inside belongs in `docs/design/`, and how to work on it in `CONTRIBUTING.md`. The lead
+reads it again after every fifth merge at the latest and brings it up to date (owner, 2026-12-23). A change
+that makes a sentence there untrue corrects that sentence in the same pull request.
+
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK` is
 green on a branch that is up to date with `development`; a specialist never merges. Before it merges,
