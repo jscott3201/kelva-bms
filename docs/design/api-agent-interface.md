@@ -231,7 +231,7 @@ Over HTTP/2 an answer that is cut off is reset, and over HTTP/1.1 its connection
 | Six windows visible at once over HTTP/1.1 | A tab in use ends its own stream first. A browser that cannot get a connection for a new page needs one window closed |
 | The network, the relay or a proxy is down or full, or the processor is busy with handshakes | Nothing in the API can help |
 | The listener's certificate has run out or is refused by the browser | Nothing in the API can help |
-| The service runtime is wedged | The console socket runs on the core runtime. After 30 s the node restarts itself and keeps every claim ([supervision-recovery.md](supervision-recovery.md)) |
+| The service runtime is wedged | The console socket runs on the core runtime. After 30 s the node replaces that runtime, and the process and its claims go on. When three hang at one time the API stays down until the node restarts ([supervision-recovery.md](supervision-recovery.md)) |
 | The node is stopped, for an update, a restore, a rollback or a restart | No road through Kelva until it runs again. The equipment's own controls are the road |
 
 **A file going out.** An operation that gives a file gives one that is finished: a bundle, an export or a capture is made by a job first. The answer states the length and the SHA-256 digest of the bytes sent, which for a controller file are the decrypted ones, and takes a range request bound to that digest, so a broken download carries on. It is bounded by the 256 KiB in every 30 s and ends after an hour; the client then asks for the rest. Two at once for one caller and eight for the node; when all eight are taken, the newest transfer of the caller with the most gives way. The right is checked at the start of every request, and a session that ends or a right that is lost ends the download.
@@ -258,6 +258,7 @@ Text that always fits in 64 KiB, such as a certificate chain, stays a field of a
 | `too_many_streams` | 503 | The caller's or the node's streams |
 | `too_many_connections` | 503 | No place for the connection |
 | `node_busy` | 503 | A total of the node is full, the overload limit of the supervision note is passed, a plan or publish found no place in time, or the head moved twice while a publish was at work |
+| `part_down` | 503 | The service behind this route is parked, stopped or waits to be started again. The answer names it |
 | `length_required` | 411 | A body without a stated length |
 | `outcome_unknown` | 504 | A change is still at work after 60 s. It goes on |
 | `selection_gone`, `upload_gone` | 410 | The handle or the upload id has ended |
