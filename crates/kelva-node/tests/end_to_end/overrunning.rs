@@ -63,7 +63,8 @@ fn lose_a_frame(site: &Site, node: &mut Node, frame: Instant) -> Instant {
         let until = frame + Duration::from_millis(until);
         thread::sleep(until.saturating_duration_since(Instant::now()));
     };
-    wait(3500);
+    // The test may have seen the frame two seconds late, and the rest holds all the same.
+    wait(2500);
     mark(site);
     wait(10_300);
     mark(site);
