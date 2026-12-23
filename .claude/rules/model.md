@@ -72,8 +72,9 @@ wins: tell the lead so this file is corrected.
   (`access_not_vouched_for`). Only a person in a session adds or removes a file or reads its bytes;
   every token is refused. A key sent again with other bytes or other query fields is a different body. The driver never writes the store: the device action that asked does.
 - From v0.10 a unit's values are rows on equipment: name, value with unit and limits, source, proposed or
-  accepted, confirmed or assumed, at most 64. A publish that takes away one that a deployment in shadow
-  or active reads is refused (`engineering-workflows.md`, "Values for each unit", AIO-1069).
+  accepted, confirmed or assumed, at most 64. While a deployment in shadow or active reads one, a publish that
+  removes or renames it, changes kind or unit, unaccepts it or moves its limits outside the input's is refused.
+  Class read behaviour, so never an agent's; an assumed one for an active deployment also needs Promote (`engineering-workflows.md`, "Values for each unit", AIO-1069).
 - Company records (`co_`, v0.9, AIO-984) live here; the name is kept apart so it can be erased, and none of
   it reaches the graph. Records and whose company is whose are Authority changes (`alarm-handling.md`,
   "Companies"). A company is not a tenant.

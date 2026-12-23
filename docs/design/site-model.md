@@ -129,7 +129,7 @@ The reads and acts here are operations of the one API catalog like any other, ma
 
 ### Values for each unit
 
-A number that a program needs and that differs from unit to unit, such as a box’s design airflow, is a row on the equipment: a name, a value with its unit and limits, a source, and proposed or accepted like every fact, an accepted one also confirmed or assumed. It changes through a draft and a publish, whose plan lists each running deployment that reads it with the old and new number. A publish that would take away a value that a deployment in shadow or active reads is refused. At most 64 on one unit. The rules are in [engineering-workflows.md](engineering-workflows.md), “Values for each unit” (AIO-1069, v0.10; added 2026-12-22).
+A number that a program needs and that differs from unit to unit, such as a box’s design airflow, is a row on the equipment: a name, a value with its unit and limits, a source, and proposed or accepted like every fact, an accepted one also confirmed or assumed. It changes through a draft and a publish, whose plan lists each running deployment that reads it with the old and new number. While a deployment in shadow or active reads a value, a publish that removes or renames it, changes its kind or unit, sets it back to proposed or moves its limits outside the input’s is refused. A change is of the class read behaviour, so an agent never publishes one, and an assumed number for an active deployment also needs Promote on the unit. At most 64 on one unit. The rules are in [engineering-workflows.md](engineering-workflows.md), “Values for each unit” (AIO-1069, v0.10; added 2026-12-22).
 
 ### Derived points
 

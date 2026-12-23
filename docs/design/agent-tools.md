@@ -58,7 +58,7 @@ operation exists by then, and with its operation otherwise.
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |
 | `kelva_replay` | Start a replay of a rule, program or draft over a window of history, as a job | 1, with Run replay | Histories, graph views |
-| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence, a case or a comfort call, a draft work item, a handover or morning brief paragraph ("Limits on notes") | 2 | Alarm handling, fault detection |
+| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence, a case or a comfort call, a commissioning finding it opens or a note on one, a draft work item, a handover or morning brief paragraph ("Limits on notes") | 2 | Alarm handling, fault detection |
 | `kelva_cancel` | Withdraw this agent's own open proposal, or cancel its own job | 1 | This note |
 | `kelva_renew` | Extend the leases of this agent's own claims | 3 | Command authority |
 | `kelva_draft_program` | Submit authoring text and vectors for a sequence or a fault rule, and get the admission findings | 4 | Sequence deployment, fault detection |
@@ -113,7 +113,7 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 | `kelva_renew` | No new value; it is judged like a write ("Renewing a lease") |
 | `kelva_propose` | The plan token it carries is the plan. It adds a row to the inbox and touches nothing else |
 | `kelva_cancel` | It only takes back the agent's own proposal or job. A proposal is a record others rely on, so withdrawing one is of the change class; a job is of the plan class |
-| `kelva_note` | Words marked as the agent's, inside their own limits |
+| `kelva_note` | Words marked as the agent's, inside their own limits. A finding it opens is one: it stops no sign-off until a person says so |
 | `kelva_draft_model`, `kelva_draft_program` | A draft runs nowhere until it is planned and published, or promoted |
 | `kelva_run_diagnostic`, for a probe | It writes no property; it has its own class, cost and share |
 
@@ -205,6 +205,9 @@ token marked as an agent's.
 | Approve any proposal, its own or another's | None |
 | Close a case, label an episode, change a severity; record a gate, an installation fact or a waiver; pause or retire a rule | Note on the case |
 | A test write, an observation, a sensor check, a commissioning run, the "in commissioning" mark, a sign-off | Draft the script or the text |
+| Claim, verify, accept, put off or open again a commissioning finding, or say that it stops sign-off; review a trend; change the test plan | Open a finding, or a note on one |
+| Accept, confirm or publish a unit value; accept a clause of the written sequence; answer a check on a drawing; keep or retire a test from a replay; save or import a pattern | Draft the value with `kelva_draft_model`, the clause or the vectors with `kelva_draft_program` |
+| Start, confirm, go on with, resume or stop a roll out, or put the earlier revision back | None, and no proposal of a list of units. It may read one, and propose the promotion of one deployment |
 | Start a survey or a capture; any device action; an engineering write | Propose the survey or capture; nothing for the rest |
 | Add, replace or remove an attached file, or read its bytes | None, and no proposal. `kelva_find` lists the files on equipment, points and floor plans and `kelva_reports` those on commissioning records: kind, title, state, time and the role of who added each, never the name ([file-store.md](file-store.md)) |
 | Change a setting | Draft or propose |
@@ -295,7 +298,8 @@ A person's override has an end date, not a lease. It is extended by a new plan.
 | Limit | Value |
 | --- | --- |
 | Length | 2,000 characters |
-| Notes per occurrence, case or comfort call | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
+| Commissioning findings | An agent has at most 10 open on a node that no person has touched since, each with a title of 120 characters. They need the Commissioning findings right under its grant ([engineering-workflows.md](engineering-workflows.md)) |
+| Notes per occurrence, case, comfort call or finding | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
 | Handover sheet or morning brief | One paragraph from each agent on each sheet; its newer one replaces it until a person accepts the sheet |
 | Draft work items | They count toward the agent's 10 open proposals, and nothing is sent until a person sends it |
 

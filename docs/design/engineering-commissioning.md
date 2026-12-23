@@ -6,7 +6,7 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered (a 
 
 **Amended by [graph-views.md](graph-views.md) (AIO-258, owner, 2026-12-21).** The sequence editor is the edit mode of one shared graph component. Its read-only half, with live mode for fault rules and programs and a fault case "Why" tab, ships at v0.7 Diagnose; the editor came later, at v0.10 as decided then and at v0.10.1 Engineer since 2026-12-22. The layout record also holds named frames, notes and a view-only fold. Replay with sandbox forcing and "Open as blocks" for form-generated programs join the editor.
 
-**Amended by [engineering-workflows.md](engineering-workflows.md) (AIO-1067, owner, 2026-12-22).** Commissioning findings get their own list on the job from v0.7.1, closed only after a retest or by a second person. The drawn editor moves from v0.10 to v0.10.1 Engineer, with the trend review, counted test attempts, tests put off to a season and a sampling plan. An unanswered check on a drawing holds back promotion of a site program.
+**Amended by [engineering-workflows.md](engineering-workflows.md) (AIO-1067, 2026-12-22).** Decided by the owner: commissioning findings get their own list on the job from v0.7.1. A retest closes one wherever a test exists for it, and only where none exists does a second person record what they checked and how. The drawn editor moves from v0.10 to v0.10.1 Engineer. Design-lead calls: the trend review, counted test attempts, tests put off to a season, the sampling plan, and that an unanswered check on a drawing holds back promotion of a site program.
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The local witness must be local by the same definition: console or site network, never a remote road. Device actions may be used remotely by whoever holds the right; a local witness per action is a site setting, off by default.
 
@@ -85,7 +85,7 @@ The stages overlap in time: a VAV box can be in checkout while its air handler i
 3. **Prepare commands.** Points added to the allow list with limits and behaviour on loss; a device fallback or safe-to-hold flag for each direct output; the priority slot survey; the level table confirmed (AIO-15, AIO-19). Done when the table is confirmed and every point the job will command is on the allow list.
 4. **Check out.** A test write per allow-listed point, with the physical effect where AIO-185 requires it, and a sensor check per sensor (this note). Done when every allow-listed point in scope has a current checkout record and every sensor on the checkout list has a current check that passed.
 5. **Programs.** Fault rules bound, replayed, trialled and made live (AIO-16); sequences bound, run in shadow, reviewed and promoted (AIO-31). Done per deployment.
-6. **Test.** Functional tests from the job’s plan (this note). Done when each planned test has a passing run or a waiver.
+6. **Test.** Functional tests from the job’s plan (this note). Done when each planned test has a passing run or a waiver. From v0.10.1 the run must still be current, a test put off to a date counts and is named, and a unit the sample left out has no planned test ([engineering-workflows.md](engineering-workflows.md), “Trend review and retests”).
 7. **Hand over.** Package built, owner accepts, the configuration handover checklist done (AIO-17). Done when a person with Accept handover accepts.
 
 ### The readiness board
@@ -98,7 +98,7 @@ The board is the job’s main screen: one row per piece of equipment, one column
 | VAV-2-14 | Done | Done | Done | Done | 3 rules in trial | Waived: no reheat valve | Not started |
 | VAV-2-15 | Done | 2 proposals open | Blocked: not published | Not started | Not started | Not started | Not started |
 
-A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. A blocked cell links to the record that blocks it.
+A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. From v0.10.1 the Test cell may also read “not in the sample”, and a done cell counts the tests put off. A Hand over cell of a piece that is signed off says how many findings were opened since. A blocked cell links to the record that blocks it.
 
 The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is the Engineering workspace's landing page from v0.7.1 Commission. Before it lands, from v0.5.1 Faults, Engineering lands on Drivers ([operator-workspace.md](operator-workspace.md), "The shell").
 
@@ -444,7 +444,9 @@ The promotion screen shows the decided gate (an evidence level the site accepts,
 - beside a BMS, the equipment’s automation owner is the node (AIO-19);
 - the equipment is not marked in commissioning, or the person promoting confirms they mean to promote during commissioning;
 - every unit value the program reads is there, and confirmed or accepted by name by the person promoting ([engineering-workflows.md](engineering-workflows.md), “Values for each unit”);
-- from v0.10.1, for a site program, every check on the drawing that needs an answer has one ([engineering-workflows.md](engineering-workflows.md), “Checks on a drawing”).
+- from v0.10.1, for a site program, every check on the drawing that needs an answer has one, and every test kept from a replay passes or is retired ([engineering-workflows.md](engineering-workflows.md), “Checks on a drawing” and “Keeping a replay as a test”).
+
+The last two lines guard the way to a new revision. They refuse no roll back.
 
 From v0.10.1 the screen also shows a saved comparison with the revision that runs now, where there is one. It is information, not a condition.
 

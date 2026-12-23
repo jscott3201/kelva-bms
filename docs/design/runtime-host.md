@@ -662,7 +662,7 @@ Replay runs on its own standalone engine on a worker thread, never on a scan thr
 
 ### Amendment from engineering-workflows.md (AIO-1067, 2026-12-22)
 
-**A unit value is an input with no point.** The frame builder takes it from the site revision in force, with quality ok and no age, so no staleness rule applies to it. A publish that changes one takes effect at a frame boundary for every deployment that reads it, and the deployment's record says so. A missing value refuses the start; a running deployment never loses one, since the publish that would take it away is refused (AIO-1077).
+**A unit value is an input with no point.** The frame builder takes it from the site revision in force, with quality ok and no age, so no staleness rule applies to it. A publish that changes one takes effect at a frame boundary for every deployment that reads it, and the deployment's record says so. A missing value refuses the start of that deployment, at a restart too. A running one never loses a value or finds it in another kind or unit, since a publish that would do that is refused (AIO-1077).
 
 ## Sources, and what was not checked
 

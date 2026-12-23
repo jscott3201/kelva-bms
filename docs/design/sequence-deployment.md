@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all seven owner decisions answered that day. Design only; nothing here was built or run. Amended on 2026-12-19 with the corrections of the cross-feature reviews; where this note and a later accepted note differed, the section “Amendments after the cross-feature reviews” lists the change and its source. On 2026-12-20 the owner added decision 8, closed-loop bench evidence for sequences that move a setpoint other equipment follows; see "Closed-loop bench evidence".
 
-**Amended by [engineering-workflows.md](engineering-workflows.md) (AIO-1067, owner, 2026-12-22).** The site model holds the values that differ per unit and a binding names them. From v0.10.1 one confirmation may promote a revision on many units, one unit at a time, stopping at the first trouble. A site program carries its written sequence, answers to the checks on its drawing and kept comparisons beside its revision, all outside the program key.
+**Amended by [engineering-workflows.md](engineering-workflows.md) (AIO-1067, 2026-12-22).** Decided by the owner: from v0.10.1 one confirmation may promote a revision on many units, one unit at a time, stopping at the first trouble. Design-lead calls: the site model holds the values that differ per unit and a binding names them, and a site program carries its written sequence, answers to the checks on its drawing and kept comparisons beside its revision, all outside the program key.
 
 ## Summary
 
@@ -109,7 +109,7 @@ The revision that was active drops to shadow and keeps running for a soak period
 
 ### 7. Roll back or retire
 
-During the soak period, rollback is the same swap in reverse, warm on both sides. After it, the old instance stops and a rollback is a fresh deployment that must warm up in shadow first. A retired deployment releases its claims and keeps its records.
+During the soak period, rollback is the same swap in reverse, warm on both sides. After it, the old instance stops and a rollback is a fresh deployment that must warm up in shadow first. An assumed unit value, an unanswered check on the drawing and a failing kept test refuse a promotion and never a roll back ([engineering-workflows.md](engineering-workflows.md), “Where a program runs, and rolling it out”). A retired deployment releases its claims and keeps its records.
 
 ### Deployment states
 
@@ -136,7 +136,7 @@ These records are all in the node store, the one SQLite file the node’s crates
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
 | Layout record | Block positions, the viewport, named frames, notes and folds for one program revision; presentation only, bounded, each save journaled ([graph-views.md](graph-views.md), amended 2026-12-21) | Program and program key | Saved; never part of the program key, the content id or a site revision |
 | Written sequence, answers to checks, kept comparisons | The words of a site program by clause, a person’s answer to each check on the drawing, and the figures of a comparison with another revision ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | Program revision and a number | Appended; never part of the program key, the content id or a site revision |
-| Roll out | One program revision, the units in order, who confirmed, and what came of each unit ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | A minted `ru_` id | By its named steps only |
+| Roll out | One program revision, the units in order, who confirmed, and what came of each unit ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | A minted `ru_` id | By the steps of its states only: waiting, running, stopped, finished, closed. A start of the node stops one that is under way |
 | Deployment record | Promotions, rollbacks and holds. State snapshots are kept by the runtime (AIO-196). No per-frame receipt: inputs are in history, outputs are published points, full frames are kept only on capture | Append-only | Appended |
 
 ### Tuning and per-unit values

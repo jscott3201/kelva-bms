@@ -17,6 +17,7 @@ A technician's photo of a damper, a unit's manual and a floor plan are all files
 | File | Belongs to | Kinds of file | Right to add it | From |
 | --- | --- | --- | --- | --- |
 | Photo | A checkout run (`ck_`), a sensor check (`sk_`) | Image | Test write and commissioning | v0.7.1 (AIO-979) |
+| Photo | A commissioning finding (`fd_`) | Image | Commissioning findings, a person | v0.7.1 (AIO-1070) |
 | Photo | A note on a point, equipment, a case or an override | Image | The right to add that note, and only its author, a person | v0.8.1, with those notes (AIO-872) |
 | Controller file: a backup, firmware or a configuration file | The device (`dv_`) | As the device or its maker gave it | Device backup, for a backup; Engineering write, for the rest | v0.7.1 (AIO-852, AIO-853) |
 | Floor plan image | A floor plan (`fp_`) | Image | Edit floor plans | v0.8.1 (AIO-227) |
