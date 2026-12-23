@@ -120,7 +120,7 @@ pub trait WriteHalf: Send + Sync {
     /// Whoever waits for one of the three [marks its heartbeat](kelva_base::supervision::Heartbeat::while_calling) by it.
     /// So a driver ends each call itself at the limit that it gives here, and its wait for the turn at the device is a
     /// call too. **What it does between two calls takes no time**: an order that hangs there counts as one that never
-    /// comes back.
+    /// comes back, and the node ends itself for it.
     fn calls(&self) -> Calls;
 
     /// Where a write of `point` goes. It asks no device.

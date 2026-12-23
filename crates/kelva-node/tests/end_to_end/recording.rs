@@ -27,7 +27,7 @@ fn ask(site: &Site, question: &str) -> Vec<String> {
 }
 
 /// Each entry: the start in which it was, what it is, and how the run before ended or why this one does.
-fn journal(site: &Site) -> Vec<String> {
+pub fn journal(site: &Site) -> Vec<String> {
     let entries = "SELECT concat_ws(' ', start, kind, body ->> 'run_before', body ->> 'cause') \
                    FROM base_journal ORDER BY sequence";
     ask(site, entries)
