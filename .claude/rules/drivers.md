@@ -72,8 +72,10 @@ wins: tell the lead so this file is corrected.
 - Drivers are compiled-in Rust, BACnet and Modbus included. Plugins ([`driver-plugins.md`](../../docs/design/driver-plugins.md))
   run in a locked process beside the node; the loader has no date, so build nothing for it.
 - Before Modbus, the board, the network task, pacing and the frame gate move out of `bacnet/` into the shared
-  driver base (`driver-model.md`, "The shared driver base"), with no behaviour changed. The gate refuses by default and
-  every driver sends through it. No Tokio type in `contract/`. Modbus is one function, `step(now, event) -> actions`.
+  driver base (`driver-model.md`, "The shared driver base"), with no behaviour changed. The gate refuses by default,
+  and BACnet and Modbus send through it. A source check refuses `std::net`, `tokio::net` and `socket2` in a driver
+  module; a stack's transport is built at one named place per driver. Pacing comes before the gate, and nothing waits
+  between the gate and the link. No Tokio type in `contract/`. Modbus is one function, `step(now, event) -> actions`.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
 - Tests use Tokio's paused clock and simulated devices; never a real network. One exception: the
   SNMP stack's v3 timeliness code reads `std::time::Instant`, so those paths are covered by short

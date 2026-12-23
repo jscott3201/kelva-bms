@@ -52,7 +52,8 @@ The node stays one process and one binary (owner decision). Inside it:
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network, with every task and listener it owns (the SNMP notification listener among them); one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds after a panic, and a second one within an hour parks it (AIO-663) | Network: down, points down, alarm. Instance: parked |
 | Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
-| Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
+| Job | One API request, an export, a survey, a capture, a bundle, a graph query, one parse of an untrusted file in the parser child | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
+| Plugin runner (only if a loader ships, no date) | One process per network that uses a driver plugin | Its network goes down and starts again with the driver's back-off; never a core fault, never an unclean end of the node | Its network is parked with a High node alarm until a person with the Administer node right unparks it, or the node restarts |
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
 The loader and the state writer fail that test: running instances keep their frames without them, and slow flash
@@ -445,19 +446,41 @@ site is the field controller: when the node goes, its leases lapse and each cont
 Parsing an imported BMS export, decoding an uploaded image (a photo or a floor plan, one at a time,
 [`file-store.md`](file-store.md)) and, from v0.12, reading the advisories of a release file
 ([`releases-and-channels.md`](releases-and-channels.md)) meet hostile input that a bound in code does not always catch. They run in a short-lived child process of the same binary, with a memory and time limit, no network
-and no access to the data directory (it gets its input over a pipe and answers over one),
-from v0.4 Serve (owner, 2026-12-20, question 4).
+and no access to the data directory, from v0.4 Serve (owner, 2026-12-20, question 4). It gets its input and answers
+over one local connection.
 
-**The lock needs two layers** (design lead, 2026-12-23). The kernel that the Raspberry Pi project ships for the base box
-has no Landlock (its 6.12 and 6.18 configurations), and a child of the same user can there still read the node's memory
-or lower its limits. So the child locks itself before it reads the first byte (no new privileges, an address space
-limit, a system call filter, and Landlock where the kernel has it), and it runs as a system user of its own, which the
-unit of AIO-544 has to supply. Its test runs with Landlock turned off.
+**The lock needs two layers** (design lead, 2026-12-23). The board maker's kernel on the edge reference board has no
+Landlock (its 6.12 and 6.18 configurations), and a child of the same user can there still read the node's memory or
+lower its limits. So:
+
+1. The child locks itself before it reads the first byte: no new privileges, an address space limit, a system call
+   filter, and Landlock where the kernel has it.
+2. It runs as a system user of its own. A process that the node starts keeps the node's user, so the service manager
+   starts this one: a socket unit, `kelva-parser.socket` with `Accept=yes`, and a templated unit behind it with
+   `DynamicUser=` and `PrivateNetwork=`. It is then no longer the node's own child, and its purpose is unchanged.
+
+**The second layer is a plan and not a fact.** Nobody has tried it. AIO-544 tries it first, and when it fails the work
+stops there and this section is settled anew. What it has to show:
+
+- **What ends the child.** The node can neither end it nor read how it ended. The node sends the limits in force at the
+  head of the input, and the child sets them on itself before it reads the file: the memory limit as an address space
+  limit, the time limit as a clock that a second thread watches. That thread also ends the child when the connection
+  closes, which is how the node cancels a parse. The unit has fixed bounds behind that, at the top of the ranges under
+  "Settings". The edge reference board does not enforce a unit's memory limit by default, so the trial counts only with
+  the kernel's memory controller off.
+- **What a clean end is.** An answer counts only when it is whole: its length, its digest and a closing word. Everything
+  else is the same typed refusal, and it is counted. The node reads the answer as hostile input all the same.
+- **How many at once.** One. The node keeps the queue. The socket unit allows two (`MaxConnections=2`), so that a child
+  which is still ending does not turn the next one away.
+- **Who may connect.** Only the node: the socket belongs to `kelva` with mode `0600`.
+- **Without the unit.** An installed node refuses the file with a typed error and never falls back by itself. Only the
+  gate's tests and a node in development mode start the child directly, with the first layer alone.
+
+Its tests run with Landlock turned off.
 
 **One other thing leaves the process, later: a driver plugin** (owner, 2026-12-23). Its runner lives as long as its
-network and has the same two layers ([`driver-plugins.md`](driver-plugins.md)). It is a service of its network: its loss
-takes that network down, it starts again with the driver's back-off, it is parked past the restart limit, and it is
-ended before the node when memory runs short. It is never a core fault and is not counted as an unclean end of the
+network and has the same two layers ([`driver-plugins.md`](driver-plugins.md)). Its loss takes that network
+down, as "Failure classes" says, and it is ended before the node when memory runs short. It is never a core fault and is not counted as an unclean end of the
 node. Nothing else leaves the process.
 
 ## Settings
@@ -496,7 +519,7 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Runtime sizes | Core 2 workers; services the rest, at least 2 | Core 1 to 4; services at least 2 | No | At the next start |
 | Overload limit for the API | Service runtime late by 250 ms | 50 ms to 5 s; the reserved lane cannot be turned off | No | Live |
 | `MemoryHigh`, `MemoryMax` | From the hardware class (performance budget) | `MemoryHigh` below `MemoryMax` | No | Unit |
-| Parser child limits | 512 MB, 60 s, no network | Memory 64 MB to 4 GB, time 5 to 600 s; network never | Per parser | Live |
+| Parser child limits | 512 MB, 60 s, no network | Memory 64 MB to 4 GB, time 5 to 600 s; network never | Per parser | Live: sent to the child with each file |
 
 A part parked by a person stays parked across a restart of the node; a part parked by the supervisor gets a fresh
 start, because the restart is its new chance.
@@ -551,7 +574,7 @@ restricted start; a suspended host is not read as every core child stalled; the 
 | --- | --- |
 | Keep v0.1's rule: any part that ends stops the node | Every service defect becomes a restart of the node and, through the orderly stop, a release of every claim |
 | OTP's default escalation, where a child out of restarts takes its parent down | For a supervisory node the climb costs every subscription and a frame of evidence on every fault rule; a parked service is an alarm instead |
-| Each service in its own process | Against the one-binary decision, and every value would cross a process boundary; kept for untrusted parsers only |
+| Each service in its own process | Against the one-binary decision, and every value would cross a process boundary; kept for untrusted parsers and, if a loader ships, for driver plugins |
 | One shared Tokio runtime with priorities | Tokio has no task priorities; a blocking defect starves every task on its worker |
 | Let systemd give up after its start limit | A node that stays down blinds the operator while the field runs alone |
 

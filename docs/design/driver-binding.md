@@ -71,13 +71,15 @@ A driver never decides whether a write is allowed, never retries a write that ti
 | --- | --- | --- |
 | BACnet | `bacnet-ops` 0.16.0: Who-Is by scope, router discovery, `Device::inventory`, the watch hub, request limits, `write`, `relinquish`, `priority_array`, `preview_write` | Mapping to point ids, poll classes, the check read, health roll-up |
 | Haystack | `rusty-haystack-core` and `rusty-haystack-client` 0.10.1: reads, watches (per its review; point writes were not checked), `pointWrite`, SCRAM, HTTP Basic and mTLS | Reconnect, watch renewal and retry, which the client leaves to its caller |
-| Modbus | `rusty-modbus-client` (`dev` at 70c8e50, whose crate version is still 0.1.1) and `rusty-modbus-pool`: typed function codes, pipelining, pooled connections with idle health checks | Register maps, typed decoding, poll grouping. None of these exist in the library today |
+| Modbus | The codec and types of rusty-modbus, and the I/O-free client core asked for in rusty-modbus #153, at the commit that AIO-862 takes in. Read at `dev` 70c8e50 the client and its pool are Tokio crates; the driver uses neither | Register maps, poll grouping, the connection through the shared base. Typed decoding is asked of the stack (rusty-modbus #152) |
 
 ### Adding a driver
 
 In the first release a driver is a Rust crate compiled into the node. It implements the trait, registers its address columns and ships a simulator. There is no plugin loader. A protocol that cannot be written in Rust reaches the node from outside through the API as a writer and a point source with its own identity. The owner decided this on 2026-12-19 and asked that the node’s own drivers be designed around a sandboxed plugin model, as some BMS products let others add drivers as modules. The next section says where that stands.
 
 Every driver ships with a simulator that runs in the node’s test suite. `rusty-bacnet` has an in-repo server and an MS/TP simulator, and `rusty-modbus` has `rusty-modbus-sim`. A driver without a simulator is not accepted.
+
+A driver from outside that can be public joins the repository as a crate of its own; [driver-plugins.md](driver-plugins.md), “Upstream first”, says what that asks and what the author gets for it.
 
 ## Driver plugins
 
@@ -87,7 +89,7 @@ A driver plugin is a driver that somebody else writes and a site installs. Its d
 - It runs in a separate locked process beside the node, not inside the node binary as this note first said.
 - The node owns every channel and checks each frame in a gate before it leaves. A plugin only reads at first.
 - BACnet and Modbus stay compiled in, on the base they share ([driver-model.md](driver-model.md), “The shared driver base”).
-- The loader has no date. It starts after the pilot when the demand is there, and ships when its exit tests pass.
+- The loader has no date. It starts after the pilot when three organisations need it, one of which has to keep its driver private (owner, 2026-12-23), and ships when its exit tests pass.
 
 ### The acceptance suite
 
@@ -110,7 +112,7 @@ The owner maintains all three protocol stacks, so they can be shaped to fit inst
 | Stack | Where it stands | What the node's driver does |
 | --- | --- | --- |
 | BACnet | The most mature. Its codecs, the MS/TP master, the B/IP node, the router and the device core are already free of I/O. The client’s timers, retries, segmentation and COV renewal, and `bacnet-ops`, still live in tokio crates | Uses `bacnet-ops` over tokio and stays compiled in. It moves onto the I/O-free cores (RB-2995) as they land, for the tests' sake and not to become a plugin |
-| Modbus | Codec and types are free of I/O and need no allocator. Client, pool and transports are tokio; an I/O-free client core is asked for (rusty-modbus #153) | Written on that core as a step function at v0.11.1, compiled in, and later the first driver tried in the loader |
+| Modbus | Codec and types are free of I/O and need no allocator. Client, pool and transports are tokio; an I/O-free client core is asked for (rusty-modbus #153) | Written on that core as a step function at v0.11.1 (design lead, 2026-12-23), compiled in, and later the first driver tried in the loader (owner, 2026-12-23) |
 | Haystack | An HTTP client | Compiled in, over a transport the node supplies once the client can take one |
 
 So the rule for a built-in driver is the contract, the shared base and the acceptance suite, with no access to the database, the point table or command authority except through the contract.
@@ -146,7 +148,7 @@ A device profile is a schema-checked text file that names a kind of device and s
 
 Profiles are data in the site’s configuration, shareable between sites. A profile proposes; the import still shows what will be created before it is accepted.
 
-**One profile, one file** (owner, 2026-12-23, AIO-864). From v0.11.1 a person exports a profile as one file and imports it at another site, without waiting for the file packs of v0.15 (AIO-260). The file is the profile’s own text and nothing beside it: no address, no site name, no credential. The import reads it as hostile input under the profile limits, checks it against the schema, shows its digest and puts it in a draft. A profile of the same name with other content is shown as a difference and replaces nothing until a person accepts it. It creates no point. It carries no signature, so the screen shows who imported it and claims nothing about who wrote it. A pack carries the same file unchanged, so there is one format and one reader.
+**One profile, one file** (owner, 2026-12-23, AIO-864). From v0.11.1 a person exports a profile as one file and imports it at another site, without waiting for the file packs of v0.15 (AIO-260). The file is the profile’s own text under the head that every exchange file has, its layout number and the node version ([configuration-identity.md](configuration-identity.md)). It holds no address, no site name and no credential. The import reads it as hostile input under the profile limits, in the parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”), checks it against the schema, shows its digest and puts it in a draft. Export needs the Export site configuration right and import the Edit drafts right ([settings-and-rights.md](settings-and-rights.md)). A profile of the same name with other content is shown as a difference and replaces nothing until a person accepts it. It creates no point. It carries no signature, so the screen shows who imported it and claims nothing about who wrote it. A pack carries the same file unchanged, so there is one format and one reader.
 
 ### Scanning again
 
@@ -469,9 +471,9 @@ Modbus describes nothing, so every Modbus point comes from a register map in a d
 
 - The Modbus manifest declares write model “none”, so no write half exists and conformance scenario 9 applies ([driver-model.md](driver-model.md)). It becomes “virtual array” in the change that adds writes.
 - Only the driver module names the stack’s crates, and only an allowed list of their items, kept by a source check, which joins the hygiene part of `.agents/gate.sh` with the driver crate (AIO-863). The list leaves out the raw transport and the request encoders.
-- The stack’s write calls are disallowed methods in the root `clippy.toml`. At rusty-modbus 70c8e50 they are `write_single_coil`, `write_multiple_coils`, `write_single_register`, `write_multiple_registers`, `mask_write_register`, `read_write_multiple_registers` and `write_file_record`; AIO-862 checks the names again after the refresh.
+- The stack’s write calls are disallowed methods in the root `clippy.toml`. At rusty-modbus 70c8e50 they are `write_single_coil`, `write_multiple_coils`, `write_single_register`, `write_multiple_registers`, `mask_write_register`, `read_write_multiple_registers` and `write_file_record`; AIO-862 checks the names again after the refresh. Those are methods of the Tokio client, which a step function never calls: on the I/O-free core the two lists, of allowed items and of refused calls, are the core’s own, and AIO-862 sets them.
 - Only function codes 1 to 4 and the device identification read (43, type 14) leave the node. A manifest test proves the write model, and a bench test records every frame a simulated device receives through scan, enable, polling, errors and restart, and fails on any other code.
-- The frame gate of the shared driver base decodes every request before it goes on the connection and refuses any other function code ([driver-model.md](driver-model.md), “The shared driver base”). It is the one of the five that also holds when Modbus is tried as a plugin.
+- The frame gate of the shared driver base decodes every request before it goes on the connection and refuses any other function code ([driver-model.md](driver-model.md), “The shared driver base”). It and the manifest’s “none” also hold when Modbus is tried as a plugin; the source checks do not.
 
 **What a hostile or broken device can do.** Modbus TCP has no authentication, so a device, a gateway or anyone on its network can answer anything. The driver bounds what that costs:
 

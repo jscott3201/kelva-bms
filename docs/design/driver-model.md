@@ -151,16 +151,20 @@ BACnet is built, and the parts of it that know nothing of BACnet sit inside its 
 | Part | In the BACnet driver today | In the base |
 | --- | --- | --- |
 | The board | `board.rs`: the watched points, the order of what is heard, silence, replacement, health and the exchange log | The same, for any driver |
-| The network task and its supervision | `network.rs`: start, back-off, the turn of each cause, the end of calls | The same; the driver supplies how to open its link and how to read a round |
-| Pacing | Spread over the task and the settings | One place that charges every request to its cause and its network’s budget |
-| The frame gate | `gate.rs`: looks once more at a write when its frame is handed to the link | One gate per channel, with a rule per protocol. It refuses by default, lets reads through by decoding them, and lets one write through per opening that command authority’s order made |
+| The network task and its supervision | `network.rs`: start, back-off, the end of calls | The same; the driver supplies how to connect |
+| The polling turn | `network.rs`: rounds, misses and probes, until the stack’s watch hub polls for BACnet in v0.3 | For step functions only, with tests of its own |
+| Pacing | The stack paces each request (`bacnet_ops::limits`); the board holds the diagnose share | An interface: the budget, the accounts per cause and the diagnose share. BACnet’s stack stays behind it; for a step function the base paces itself |
+| The frame gate | `gate.rs`: looks once more at a write when its frame is handed to the link | One gate per channel, with a rule per protocol that decodes each frame. It lets through what changes nothing on a device, refuses the rest, and lets one request that changes something through per opening, which only an order of command authority makes |
 
-What stays in a driver: its address, its codec, its status mapping, how it opens a link, and its gate rule.
+What stays in a driver: its address, its codec, its status mapping, its `connect`, and its gate rule.
 
 - **The move changes nothing that a device sees.** The BACnet driver’s tests, the conformance kit and the write lane’s tests pass before and after, with no expectation edited. The gate still asks its last question at the moment the frame is handed to the link, and “not sent” still means that nothing went out.
-- **A driver cannot pass the gate by.** The base opens the channel and keeps it; the driver gets only the half behind the gate. A source check holds that no driver module opens a socket.
+- **A driver cannot pass the gate by.** The base calls the driver’s `connect`, puts the result behind the gate and hands the driver only that. What wraps a stack’s own transport stays with the driver. A source check allows a stack’s transport constructor at one named place per driver and refuses `std::net`, `tokio::net` and `socket2` everywhere else in a driver module.
+- **Pacing comes before the gate, and nothing waits between the gate and the link.** Only the BACnet stack knows each request that it sends, so its limits stay where they are. A second limiter would pace twice, and one at the gate would hold a frame after the stack’s timer has started.
+- **On a stream, one `send` is one whole frame.** A frame with octets missing or left over is refused, and nothing is joined across sends.
 - **No runtime type in the contract.** `contract/halves.rs` and `contract/updates.rs` use Tokio’s one-shot channel, join handle and notifier today. They move behind types of our own, so that the contract can be written down later without them.
-- **A new driver is a step function.** Modbus is the first: `step(now, event) -> actions`, the shape of [driver-plugins.md](driver-plugins.md), called in the node by the base. It is tested with no network and no waiting. BACnet keeps `bacnet-ops` and its own task, and joins the base with its link and its gate rule.
+- **BACnet runs on the base’s network task (start, back-off, end of calls) and board.** From v0.3 the stack’s watch hub does its polling (AIO-585), so it reports what it heard instead of reading rounds.
+- **A new driver is a step function** (design lead, 2026-12-23). Modbus is the first: `step(now, event) -> actions`, the shape sketched in [driver-plugins.md](driver-plugins.md), called in the node by the base. It is tested with no network and no waiting. The frame gate’s issue (AIO-1103) settles the events and actions before the Modbus driver starts.
 
 The work comes after the BACnet driver collects many devices on one network (AIO-585) and has its write lane (AIO-192), and before the Modbus driver crate (AIO-863).
 

@@ -1,7 +1,7 @@
 # Kelva design note: driver plugins (AIO-8)
 
 Design note written on 2026-12-23 from a design pass on plugins for drivers, routines and the other services. Status:
-the owner answered its five questions on 2026-12-23, each as recommended. Design only: no loader is built, and none has
+the owner answered its six questions on 2026-12-23, each as recommended. Design only: no loader is built, and none has
 a date. It replaces the section "Driver plugins: a design pass" of [`driver-binding.md`](driver-binding.md), which put
 the plugin inside the node binary. The base that the built-in drivers share, which is built first, is in
 [`driver-model.md`](driver-model.md), "The shared driver base".
@@ -18,10 +18,11 @@ project will never write.
 3. **Every frame passes a gate in the node.** The node owns every channel and checks each frame before it leaves.
 4. **Command authority alone decides a write.** At first a plugin only reads. Later it writes only where the node has a
    gate for the protocol and builds the frame itself.
-5. **BACnet and Modbus stay compiled in** (owner, 2026-12-23), on a base they share. Modbus is written in the plugin's
-   shape at v0.11.1 and is the first to be tried in the loader.
-6. **The loader has no date** (owner, 2026-12-23). Work starts after the pilot when the demand is there, and it ships
-   when its exit tests pass.
+5. **BACnet and Modbus stay compiled in** (owner, 2026-12-23), on a base they share. Modbus is the first to be tried in the
+   loader, and is written in the plugin's shape at v0.11.1 for that (design lead).
+6. **The loader has no date** (owner, 2026-12-23). Work starts after the pilot when three organisations need it, one of
+   which has to keep its driver private, and it ships when its exit tests pass. A driver that can be public joins the
+   repository instead ("Upstream first").
 
 ## Decisions this note respects
 
@@ -29,7 +30,7 @@ project will never write.
 | --- | --- |
 | Nothing writes to equipment except through the command path (standing rule 5) | A plugin has no write call of its own |
 | In the first release a driver is a Rust crate compiled into the node (owner, 2026-12-19, AIO-8) | Unchanged. Until the loader exists, an outside driver joins the repository when it passes the conformance kit and has a named maintainer (owner, 2026-12-21, AIO-313) |
-| The node is one process; parsers of imported files run in a child (owner, 2026-12-20, AIO-537) | The plugin runner is a second kind of child ([`supervision-recovery.md`](supervision-recovery.md), "Untrusted heavy work") |
+| The node is one process; parsers of imported files run in a child (owner, 2026-12-20, AIO-537) | The plugin runner is a second kind of process beside the node ([`supervision-recovery.md`](supervision-recovery.md), "Untrusted heavy work") |
 | Block modules, if they come, follow driver plugins (owner, 2026-12-21, AIO-886) | See "What else the runner can carry": they share signing and installing, and need a timing test of their own |
 | No application plugins inside the node, no scripts stored and run by it (AIO-18) | Unchanged. This note is about drivers |
 | Formats stay at revision 1 until 1.0 and freeze per minor version from the pilot (standing rule 10) | See "The step contract" |
@@ -48,31 +49,58 @@ project will never write.
 A routine needs no sandbox. The engine runs it as a checked graph of known blocks, it cannot open a socket or loop for
 ever, and it reaches equipment only through command authority after a person promotes it.
 
+## Upstream first
+
+The owner wants joining in to be easy, code to come back to the project, and a modular way to add to the system
+(2026-12-23). So the public way has to be the better one, and the loader is for those who cannot take it (design lead,
+2026-12-23):
+
+- **A driver that can be public joins the repository.** It passes the conformance kit against its own simulator and has
+  a named maintainer (owner, 2026-12-21, AIO-313). It is reviewed, it ships in every release, and it can grow a write
+  half, which a plugin of a private publisher cannot do at first.
+- **Adding one touches one place.** It is a crate of its own that implements the contract, has its simulator beside it
+  and depends on `kelva-drivers`. The node's list of drivers names it in one line. Its addresses go into the table that
+  plugins would use ("Points, limits and failure"), so a contributed driver needs no change to the store. The template
+  driver (AIO-957) shows it.
+- **Whoever changes the contract carries the merged drivers along,** in the same pull request, because the gate builds
+  them and runs the kit on them. A driver kept outside is its author's to move. The contract does change: the shared
+  base and the step function arrive at v0.11.1, after the preview opens at v0.5.1, and the guide says so.
+- **When a maintainer leaves,** the driver is marked as without one and looks for another. It is removed only at a minor
+  version, after one release that said so.
+
 ## The step contract
 
-A plugin exports one function, `step(now, event) -> actions`, and imports nothing.
+A plugin exports one function, `step(now, event) -> actions`, and imports nothing. The table is a sketch
+(design lead, 2026-12-23). AIO-1103 settles it before the Modbus driver, its first real user, starts (AIO-863).
 
 | Events in | Actions out |
 | --- | --- |
-| `refresh(points)`: these points are due | `send(device, octets)`: put these octets on this device's channel |
-| `received(device, octets)`: a frame came from this device | `wake-in(duration)`: call me again after this long |
-| `woke`: the time asked for has passed | `sample(point, value or reason, flags)`: what the device said |
+| `opened(channel)`, `closed(channel, why)`, `refused(channel, why)`: what became of a connection | `close(channel, why)`: end this connection; the node opens it again under its own pause and back-off |
+| `watch(points)`, `unwatch(points)`: these points, each with its number, address and type, are yours from now on, or are gone | `sample(point, value or reason, flags)`: what the device said |
+| `ask(id, cause, what)`: poll these points, read them now, probe this device, scan this scope, or identify this device | `send(channel, id, octets)`: one whole frame for this ask |
+| `sent(id)`: the frame was handed to the link; an answer's time limit starts here | `found(id, row)`: something that a scan or an identification found |
+| `received(channel, octets)`: a frame came in on this connection | `done(id, device, outcome)`: this ask has ended, and how |
+| `woke`: the time asked for has passed | `wake-in(duration)`: call me again after this long |
 | | `fault(device, reason)`: this device cannot be read, and why |
 
 - `now` counts from the start of the plugin and never goes back. It is no wall clock.
-- A device is a number that the node gives. The core never sees an address, a socket or a credential.
-- Behind a device number is a channel that the node opened from the network row a person set up: UDP on one interface,
-  TCP or TLS to a listed host, one serial line, or requests to one web server, where the node adds the credentials.
-- It writes no log. What it has to tell goes through `fault`, and the node counts and logs the rest.
+- **A channel and a device are two things.** A gateway has one connection and many units behind it, so a frame arrives
+  from a channel, and only the decoded frame says which device it is about. Both are numbers that the node gives. The
+  core never sees an address of the network, a socket or a credential.
+- The node opens each channel from the network row a person set up: UDP on one interface, TCP or TLS to a listed host,
+  one serial line, or requests to one web server, where the node adds the credentials.
+- **The node paces and keeps the exchange log.** It hands out an `ask` when the budget of its cause has room, charges
+  every frame to that ask, and measures the round trip itself, from the hand-over to the answer. The function adds only
+  the outcome.
+- It writes no log. What it has to tell goes through `done` and `fault`, and the node counts and logs the rest.
 - It runs on a paused clock like any driver, so the conformance kit runs it twice with the same trace.
 - Any language that compiles to a WebAssembly module without imports will do. Rust is the supported path first.
 
-The contract stays inside the repository until three unlike protocols have passed the conformance kit on it: Modbus,
-BACnet reads, and one that uses a serial line or talks without being asked. A contract that was shaped by one protocol
-would be published wrong. What an outside author can use before that is the manifest and the kit.
-
-Before the pilot the project writes down only the types that any shape needs: the address, the sample, the reason for no
-value, health, the inventory and the cause. A test in the gate sends each through its written form and back.
+The contract stays inside the repository until the loader is built. Before it is published, three unlike protocols
+should have passed the conformance kit on it: Modbus, BACnet reads, and one that uses a serial line or talks without
+being asked (design lead; no issue builds the third yet). A contract that was shaped by one protocol would be published
+wrong. What an outside author can use before that is the manifest and the kit. The written form of the contract's types
+belongs to the loader's work too.
 
 Until 1.0 a node runs only the current revision of the contract. The revision changes only at the first candidate of a
 minor version, and the kit for it ships with that candidate. Before an update is installed, its check names each plugin
@@ -84,8 +112,8 @@ manifest"), and with a simulator that plays a device for the conformance kit.
 ## The runner
 
 One runner process per network that uses a plugin. It is a mode of the installed node build, so node and runner are
-always the same version. It is started for the network, takes the plugin and its events over one pipe, and answers over
-another.
+always the same version. It is started for the network, takes the plugin and its events over one local
+connection, and answers over the same one.
 
 Two fences hold it, because either may be missing or have a hole:
 
@@ -96,7 +124,7 @@ Two fences hold it, because either may be missing or have a hole:
   system call filter that allows what it needs and ends it on anything else, and Landlock where the kernel has it. Once
   the plugin is compiled, it also gives up making new memory executable.
 
-The two are both needed. The kernel that the Raspberry Pi project ships for the base box has no Landlock (checked in its
+The two are both needed. The board maker's kernel on the edge reference board has no Landlock (checked in its
 6.12 and 6.18 configurations on 2026-12-23), and a process of the same user could still lower the node's limits or read
 its memory there.
 
@@ -107,8 +135,11 @@ Further rules:
 - wasmtime is pinned on its long-term support line, and an advisory for it is handled like one for the node.
 - The memory and time of one step are bounded. Past either, the runner ends.
 - When memory runs short, a runner is ended before the node.
+- A runner ends with the node: it ends itself when its connection closes. A new start of either gets a new start number,
+  and a frame or a sample that carries an earlier one is dropped and counted.
 - The loss of a runner is the loss of one network: its points go down by the ordinary rules, it starts again with the
-  driver's back-off, and past the restart limit it is parked. It is never a core fault, and it never counts towards the
+  driver's back-off, and past the restart limit it is parked until a person with the Administer node right unparks it, or
+  the node restarts. It is never a core fault, and it never counts towards the
   unclean ends that lead to a restricted start.
 - A plugin that does not fit the memory planned for drivers ([`performance-budget.md`](performance-budget.md)) is
   refused when it is installed, with the numbers.
@@ -116,9 +147,10 @@ Further rules:
 ### Why a separate process
 
 WebAssembly alone is not a wall that this node can rest on. wasmtime published critical escapes from its sandbox in
-April, October and December 2026, some of them on arm64, which the base box uses. Inside the node, one escape reaches
+April, October and December 2026 (the last is GHSA-wpp4-fx5c-2pjv of 4 December), some of them on arm64, which the base
+box uses. Inside the node, one escape reaches
 the claim ledger, the keys and every network, and one plain crash ends the core. In a process with no network, both end
-at one pipe. The earlier reason for one process, no bus and one file to install, still holds: the runner is the same
+at one connection. The earlier reason for one process, no bus and one file to install, still holds: the runner is the same
 file, and it talks to nobody but the node.
 
 ### What was measured
@@ -132,7 +164,8 @@ and decoded.
 | Start, compiling included | 36 ms to compile | 45 ms for Modbus, 310 ms for a BACnet reader |
 | Private memory | 4 MB | 11 MB for Modbus, 28 MB for a BACnet reader |
 
-Memory is the limit and not speed: 64 MB are planned for all drivers, so a small box holds two to five plugins. An
+Memory is the limit and not speed: 64 MB are planned for all drivers, and the built-in ones share them. Two to five
+plugins would fill all of it, so a small box holds fewer. An
 endless loop, a memory bomb and a crash each ended the runner alone. Fourteen acts that escaped code might try each
 ended the runner, with Landlock turned off. Nothing ran on arm64, on the base box's own kernel or under a systemd unit,
 and no real exploit was used.
@@ -140,18 +173,21 @@ and no real exploit was used.
 ## Rules for every driver plugin
 
 1. **Every frame passes a gate in the node, which refuses by default.** A sandbox does not stop a driver from sending a
-   write and calling it a read. For a protocol that the node knows, the node decodes the frame itself and lets only
-   reads through. In the trial, a Modbus gate held a write that was hidden behind a read, and 5 million damaged frames
+   write and calling it a read. For a protocol that the node knows, the node decodes the frame itself and lets through
+   only what changes nothing on a device. In the trial, a Modbus gate held a write that was hidden behind a read, and 5 million damaged frames
    got no write past it.
 2. **A protocol that the node does not know is never called read only.** Its gate compares frames with the read shapes
    that the author declared in the manifest. That catches a mistake and not a dishonest author, so the screen says that
    Kelva cannot confirm that this driver only reads. Its write model is "none". It reaches only the hosts a person
    listed or one serial line of its own, it cannot broadcast, and it is refused on a network segment that BACnet uses.
-3. **A write needs the gate and the encoder in the node.** Then the node can release every value without the plugin. A
+3. **A write needs the gate, the encoder and the decoder of the read before and after it in the node.** A release first
+   reads whether the device still holds our value, and reads back after it. With all three the node can release every
+   value without the plugin. A
    plugin that dies while its values are in equipment is the worst case, and this rule is what takes it away. For a
    protocol the node does not know, that means a frame rule that was reviewed in the public repository.
-4. **One step closes a plugin's channel.** Anyone who may trip a stop switch may take it. The network goes down and the
-   readings with it, which is the safe side. What the node itself sends to release a value still goes out. Opening it again needs the right to administer the node.
+4. **One step closes a plugin's channel.** Anyone who may trip Stop all automation may take it. The network goes down and the
+   readings with it, which is the safe side. What the node itself sends to release a value still goes out. Opening it again needs the right to administer the node. A closed
+   channel stays closed across a restart, a new version of the plugin or the node, and a restore.
 5. **A read back through a plugin is the plugin's own word.** Command authority still compares it with the claim, but it
    proves less than it does for a built-in driver, and the point's page says so.
 
@@ -166,8 +202,8 @@ node keeps the request budget of every channel, so a plugin that asks for too mu
 - **The signature covers the module, the manifest and the simulator,** and the installed version is pinned by digest.
   The project's own plugins and those of public publishers are signed as releases are
   ([`node-lifecycle-security.md`](node-lifecycle-security.md)).
-- **A site may accept a private publisher's key** (owner, 2026-12-23). The Administrator accepts it, with no review by
-  this project, and every plugin signed with it is shown as not reviewed by Kelva. Such plugins are read only at first.
+- **A site may accept a private publisher's key** (owner, 2026-12-23). The Administrator accepts it from a local session only, as
+  any trust anchor is ([`certificates-and-keys.md`](certificates-and-keys.md)), with no review by this project, and every plugin signed with it is shown as not reviewed by Kelva. Such plugins are read only at first.
 - **A signature never expires while the plugin runs.** A site that is cut off from the outside does not lose a network
   because of a date. It is checked when a version is installed, and the digest at every start.
 - **An unsigned plugin runs only in development mode,** which every status page shows and which refuses any device that
@@ -180,7 +216,7 @@ A signature says who published a plugin. It does not say that the plugin is righ
 ## Points, limits and failure
 
 - **Address.** The manifest declares the point address as a schema. The points of all plugins are in one table,
-  `point_plugin`, with the address as a document that is checked against that schema at every write. Everything else about
+  `point_document`, with the address as a document that is checked against that schema at every write. Everything else about
   a point stays in the typed `point` table, so a consumer sees no difference.
 - **Samples** go through the one intake. A sample for a point the network does not own is dropped and counted.
 - **Misbehaviour.** A plugin that keeps asking for frames the gate refuses, sends samples for points it does not own or
@@ -197,7 +233,7 @@ A signature says who published a plugin. It does not say that the plugin is righ
 | Today | Built, reads and writes | Reads planned for v0.11.1 |
 | What a move would cost | A client without network code in the stack, 28 MB, and weaker write guarantees | Little, when it is written in this shape from the start |
 | What it would buy | Isolation of our own safe Rust, which already restarts alone | Proof that the loader works on a real protocol |
-| Decided (owner, 2026-12-23) | Stays compiled in | Compiled in at v0.11.1, then the loader's first test |
+| Decided (owner, 2026-12-23) | Stays compiled in, on the shared base | Compiled in, on the shared base, then the loader's first test |
 
 Two guarantees of the BACnet write path decide it. The driver asks its last safety question when the frame is handed to
 the link, and "not sent" means that nothing went out. Across a process boundary the answer is older, and a third outcome
@@ -208,7 +244,7 @@ appears: unknown. A node that restarts would also need its runner before it coul
 | Service | Fit | Why |
 | --- | --- | --- |
 | Readers of imported files (BMS exports, device lists, register maps) and of utility bills, tariffs and meter files | Good | Hostile files, no network, no equipment. The same fences as the parser child planned for v0.4 (AIO-544); a reader as a plugin could follow the driver loader |
-| Haystack, SNMP and MQTT drivers | The shape only | Compiled in, on the shared driver base and its gate |
+| Haystack, SNMP and MQTT drivers | The shape only | Compiled in. Each note says how its driver meets the shared base and its gate before the driver is built; today none does |
 | Notifications, exporters, reports | Outside | Webhooks and the API serve them |
 | Workspace screens | As data | Page templates; no outside script in an operator's browser |
 | Control blocks (AIO-886) | Its own test | A block runs inside a control frame, so a slow or lost runner would stall control. It can share signing and installing, and not simply this loader |
@@ -220,11 +256,11 @@ Nothing here moves the pilot, and each stage is of use even if the next never co
 
 | Stage | When | What is built | What opens the next |
 | --- | --- | --- | --- |
-| 1. Base | v0.3 to v0.5.1 | The conformance kit, usable from outside the repository; the manifest; the template driver; a form where preview users name the protocol they need | Planned work with small additions |
-| 2. Shape | Before and at v0.11.1 | The shared driver base and its gate, Modbus on the step contract, a profile as one file | Three unlike protocols pass the kit |
-| 3. Demand test | From v0.10 | An example that runs a step-shaped core outside the node and pushes read-only points | Three organisations run such a driver or are blocked without one, at least one of them privately |
-| 4. Read-only loader | After the pilot, no date | The runner, signing, the install screen, the published contract | The exit tests below |
-| 5. Writes and file readers | Later | Writes where the node has the gate and the encoder | A removal drill for each gate, and an observed test write on a real device |
+| 1. Base | v0.3 to v0.5.1 | The conformance kit, usable from outside the repository; the manifest; the template driver; a form where preview users name the protocol they need | Nothing; stages 2 and 3 are planned releases |
+| 2. Shape | Before and at v0.11.1 | The shared driver base and its gate, Modbus on the step contract, a profile as one file | Nothing; stage 3 does not wait for it |
+| 3. Demand test | From v0.10 | An example that runs a step-shaped core outside the node and pushes read-only points | Three organisations run such a driver or are blocked without one, at least one of them because it has to keep its driver private (owner, 2026-12-23) |
+| 4. Read-only loader | After the pilot, no date | The runner, signing, the install screen, the published contract once three unlike protocols pass the kit on it (design lead) | The exit tests below |
+| 5. Writes and file readers | Later | Writes where the node has the gate, the encoder and the decoder of the read back | A removal drill for each gate, and an observed test write on a real device |
 
 If the demand is not there a year after the developer preview opens, the loader is dropped. Data files, drivers merged
 into the repository and programs outside the node stay.
@@ -246,6 +282,7 @@ into the repository and programs outside the node stay.
 | 3 | Does the loader start on demand and ship on exit tests, with no date? | Decided 2026-12-23: yes |
 | 4 | May a site's Administrator accept a private publisher's key without a review by this project? | Decided 2026-12-23: yes, read only at first |
 | 5 | Can a device profile be shared as one file at v0.11.1? | Decided 2026-12-23: yes ([`driver-binding.md`](driver-binding.md), "Device profiles") |
+| 6 | Must one of the three organisations need to keep its driver private? | Decided 2026-12-23: yes. Three that would publish are served by joining the repository. The owner also asks for an easy way in for developers that brings code upstream, and is open to changes of this design for it |
 
 ## Open until the loader is designed
 
