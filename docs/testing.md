@@ -103,7 +103,8 @@ The gate checks that in four places:
   The second finds a read in code that only a release build has.
   - *Who makes the clock.* A binary makes the production clock once, where it starts, and hands it on.
     `Clock::system` is on the list too: a service that makes one for itself reads a time that no test can
-    step.
+    step. So is `ClockDecider::new`: one place in `kelva-node` says whether the clock is trusted, and everybody
+    else asks the handle that it hands out.
   - *A place that has to stay* carries `#[expect(clippy::disallowed_methods, reason = "...")]`, at the
     function or the statement and never for a module. It measures a wait, a limit of I/O or an order
     within the process. A time that a person or a record sees, or that decides about a value, an age or
@@ -328,8 +329,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   normal and build dependencies are `kelva-base` only, while its own tests may build with other
   crates of the node. It also refuses `kelva-base`'s `simulated-clock`, `fault-injection` and `journal-schemas`
   turned on outside `[dev-dependencies]` by any crate but the bench's. A crate in `crates/` that its table does not
-  place fails it too, and so does a member of the workspace that does not take the workspace's lints, which forbid
-  `unsafe` code. Only `kelva-kernel-clock` has a list of its own, which may differ in that one word. Lint runs it on the graph cargo resolves, and hygiene checks its rules. Lint
+  place fails it too, and so does a crate of this repository that does not take the workspace's lints, which forbid
+  `unsafe` code. Only `kelva-kernel-clock` has a list of its own, which may differ in that one word, and only
+  `kelva-node` may name that crate. Hygiene holds the code to the one place with `unsafe` in it
+  ([`scripts/check-unsafe-code.py`](../scripts/check-unsafe-code.py)). Lint runs the check of the graph on what cargo
+  resolves, and hygiene checks its rules. Lint
   then checks each workspace member alone, with warnings denied. Clippy and the tests build the
   workspace together, and there cargo builds each crate once with every feature any member asks of
   it, so a crate that compiles only because another member turns a feature on would pass them

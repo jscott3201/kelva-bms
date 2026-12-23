@@ -108,6 +108,10 @@ where
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
     // Nothing asks the system yet.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that decides for the node"
+    )]
     let trust = ClockDecider::new(ClockState {
         reason: TrustReason::CannotSay,
         wait: BootWait::Untrusted,
