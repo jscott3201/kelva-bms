@@ -18,6 +18,8 @@
 //!    is alive, the states that it goes through, and the fence that keeps a start of it that is over from commanding. The
 //!    supervisor itself is in `kelva-node`. The faults that a test puts into a part are there with the feature
 //!    `fault-injection`.
+//! 9. `time_zone`: the site's time zone, which of the two copies of the zone data its rules come from, and what the
+//!    local time is at an instant. It is there with the feature `time-zone`.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -37,3 +39,5 @@ pub mod site_revision;
 pub mod store;
 pub mod supervision;
 pub mod text;
+#[cfg(feature = "time-zone")]
+pub mod time_zone;
