@@ -45,14 +45,15 @@ lead moves the rules in when the release opens.
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
 - Journal every reported break once, with cause and time, and every fresh start and restore: replay
   needs them.
-- An input whose stale-after is longer than the period has a gap tracker. After a report each input
-  concerned holds the frame until a new reading. Order: `panicked`, `clock_step`, `input_gap`.
+- An input whose stale-after is longer than the period has a gap tracker. After a report of lost time
+  or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
 - A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
   when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
-  first sighting, and a reading from before the last report never counts.
+  first sighting. One that arrived before the last report of lost time, or a lapse of its point,
+  never counts.
 - Report every accepted frame as accepted, a late one included, and make the next frame not continuous
   with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets no `accept`.
-  Never copy a tracker. Names as in `oce-cadence`.
+  Never copy a tracker.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
   the input by default; only a binding that names a reason and an approver passes it, for a sequence
   too. An unknown flag passes and is journaled at first sight. Out of service passes with a mark
@@ -71,8 +72,9 @@ lead moves the rules in when the release opens.
   timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it
   (paused time runs from the end of the lease to a release that restores; a hold past the limit, a
   restart, a suspend or a panic does not count), and so does the third fresh start after a hold within
-  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock as long as command authority does.
-  A clock that reads earlier than the last accepted frame gives an unknown gap, never zero: start fresh.
+  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock like command authority.
+  A clock that now reads earlier than at the last accepted frame gives an unknown gap: start fresh.
+  A confirmed loss adds to a boot clock gap, never to a UTC gap.
 - A fault rule continues after a restart only from an orderly stop and within a period and a
   quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
   which every input is current; so does the next frame on time after a late one, although it reads
@@ -108,8 +110,8 @@ lead moves the rules in when the release opens.
 - Memory budget: measure an instance's footprint per program revision and engine version; an engine
   pin advance re-measures before admission (engine #1286 grew the checked reservation for a `Line`
   without moving content ids). A load refused for memory is a refused deployment, never a frame failure.
-- Run-time warnings are counted per instance and code; one that repeats every frame raises one
-  condition while it lasts, never an event per frame.
+- Run-time warnings are counted per instance and code; one that repeats raises one
+  condition while it lasts.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
   after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
