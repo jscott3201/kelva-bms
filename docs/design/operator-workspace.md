@@ -16,7 +16,7 @@ Status: accepted by the owner on 2026-12-19, with all six owner questions answer
 
 **Amended on 2026-12-21 (owner).** Administration gains a Security tab at v0.11.2 Harden (“The Security tab” below), and the new built-in roles Security administrator, Owner and Analyst see the workspaces their rights allow ([settings-and-rights.md](settings-and-rights.md)).
 
-**Amended on 2026-12-21 (owner, building operator review).** Open fault cases join the attention list at v0.8.1 Operate, not v0.10 (AIO-100, AIO-959). Five items the operator’s day review of 2026-12-19 asked for now have a place here: equipment summary tables (AIO-938), the shelve and out of service screens (AIO-939), favourites (AIO-484), an office alarm screen, still to be designed (AIO-940), and the “How it is meant to run” tab (AIO-941). A person may approve some proposals on a phone (AIO-243), and every page head has a help link (AIO-612). Operators first use the workspace at the pilot. The screen inventory follows the milestones Linear holds. The bounds around these items (sort rules, caps, addresses, what a count says before the node can count it) are design lead calls of the same day.
+**Amended on 2026-12-21 (owner, building operator review).** Open fault cases join the attention list at v0.8.1 Operate, not v0.10 (AIO-100, AIO-959). Five items the operator’s day review of 2026-12-19 asked for now have a place here: equipment summary tables (AIO-938), the shelve and out of service screens (AIO-939), favourites (AIO-484), an office alarm screen, still to be designed (AIO-940), and the “How it is meant to run” tab (AIO-941). A person may approve some proposals on a phone (AIO-243), and every page head has a help link (AIO-612). Operators first use the workspace at the pilot. *Amended 2026-12-23:* the owner took the pilot out of the plan (AIO-1137); at v0.12 a person works through an operator’s day on the simulated site (design lead), and a building’s own staff first use it at a first real site. The screen inventory follows the milestones Linear holds. The bounds around these items (sort rules, caps, addresses, what a count says before the node can count it) are design lead calls of the same day.
 
 **Amended on 2026-12-21 (owner, AIO-935).** A phone keeps what a person typed and has not yet sent, and nothing else, so a dropped signal does not lose it. Building data is still never stored on a phone, and no command ever waits there (“Unsent input on a phone”).
 
@@ -591,7 +591,7 @@ The target is WCAG 2.2 level AA for every screen in the first release (owner que
 - Contrast of at least 4.5 to 1 for text, in light, dark and a high contrast theme; palettes for value colouring are checked for the common forms of colour blindness.
 - Live regions announce new Critical alarms and outcomes of writes; nothing else updates the reader on every sample.
 - Motion is reduced when the person’s system asks for it; nothing flashes more than once.
-- Automated checks run on every component in the gate; a manual keyboard and screen reader pass happens at v0.12 before the pilot.
+- Automated checks run on every component in the gate; a manual keyboard and screen reader pass happens at v0.12 before the tag.
 
 ## Front-end build and browser safety rules
 
@@ -819,7 +819,7 @@ Not checked:
 
 - The WCAG 2.2 text. The target and the 4.5 to 1 and 44 pixel figures are from working knowledge and are confirmed in W1 and W18.
 - Any library’s real size in this build, or React Aria’s fit with the point display; each is a candidate until its issue measures it.
-- Whether procurement at the pilot target (a school or an office) requires a named accessibility level.
+- Whether procurement at the kind of site aimed at first (a school or an office) requires a named accessibility level.
 - The stream’s real caps and heartbeat; the 2,000 points and 15 seconds are AIO-18’s guesses, and the “not live” rule follows whatever the stream sets.
 - How a technician’s phone reaches the node on a real site network; that depends on AIO-177’s listener and certificate choices.
-- Any operator: no screen here was shown to an operator or technician. Operators first use it at the pilot, v0.12 First release (owner, 2026-12-21), so the pilot needs an operator with time for it and room to change screens afterwards.
+- Any operator: no screen here was shown to an operator or technician. Operators first use it at the pilot, v0.12 First release (owner, 2026-12-21), so the pilot needs an operator with time for it and room to change screens afterwards. *Amended 2026-12-23:* the owner took the pilot out of the plan (AIO-1137). At v0.12 a person works through an operator’s day on the simulated site, best one who did not build the workspace (design lead). That is not evidence from a building’s own staff, and the release notes say so. The need for an operator with time, and room for changes, moves to the first real site.

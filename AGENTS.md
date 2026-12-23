@@ -45,7 +45,7 @@ a pull request.
 | `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
 | `crates/kelva-node` | The binary. The only crate that wires the others together. |
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
-| `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
+| `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. `kelva-simulator`, a building of simulated devices that others can use too, joins it (`docs/design/building-simulator.md`). |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
 | `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by `guide-pages.yml`: until v0.2.0 after each merge that changes the guide or what builds it, then with a release. Meant to be served by the node at `/help/` too, which is not wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
@@ -210,8 +210,8 @@ design note; where they disagree, the note wins and the rule is corrected.
     that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml` are TOML until AIO-1126
     and AIO-1128 (v0.3 Collect).
     Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
-    importer, no dual-read path. One exception begins with the first build installed at a real site,
-    planned as the `v0.12` pilot (the first release): from then the node store, the history store's
+    importer, no dual-read path. One exception begins with the first candidate of
+    `v0.12`, the first release (design lead, 2026-12-23, after the owner took the pilot out of the plan): from then the node store, the history store's
     SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and
     device profiles are frozen per minor version, under one layout number, and change only at a minor
     version's first candidate; patches and later candidates convert nothing. Each layout change ships
@@ -222,7 +222,7 @@ design note; where they disagree, the note wins and the rule is corrected.
     keeps the format revision it was sealed with, a new revision appears only at a minor version's
     first candidate, and every build reads every revision the node has written with a bounded
     hostile-input reader and refuses a newer one it does not know with a typed error. Until 1.0 every
-    build carries every conversion since the first site layout. The node store reads only its own layout;
+    build carries every conversion since the layout of `v0.12`. The node store reads only its own layout;
     an older exchange file is converted when it is loaded, and a sealed file is read in its own
     revision (owner, 2026-12-19,
     2026-12-20 and 2026-12-21; `docs/design/configuration-identity.md`, question 7;

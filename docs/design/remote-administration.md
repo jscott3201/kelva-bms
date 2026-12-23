@@ -402,7 +402,7 @@ tool look, and a change goes through engineering mode or a device action's own r
 
 ### BACnet routing sessions
 
-Decided 2026-12-20 (question 6b); built at v0.15 Integrate, after the pilot (owner, 2026-12-22). This amends the lifecycle note's rule that the node never routes
+Decided 2026-12-20 (question 6b); built at v0.15 Integrate, after the first release (owner, 2026-12-22). This amends the lifecycle note's rule that the node never routes
 between management and field, for application-layer BACnet routing only. IP forwarding stays off,
 and the firewall profile keeps every other protocol apart.
 
@@ -655,7 +655,7 @@ something, so no setting undoes them.
 
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
-the v0.12 pilot, and no node before v0.6 Command opens a command path. Until v0.8.1 there are no access
+v0.12 First release, and no node before v0.6 Command opens a command path. Until v0.8.1 there are no access
 windows and no setting for standing outside access, so outside parties hold no remote flag at all: a
 grant's remote flag is for owner staff only until then. From v0.8.1 a window, and the check on an
 outside grant's remote flag, read the outside-party mark on the person, application, service or
