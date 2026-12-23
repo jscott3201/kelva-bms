@@ -11,6 +11,11 @@ const A_TABLE_OF_THE_MODEL: Shape = Shape {
     indexes: &[],
 };
 
+const A_TABLE_OF_THE_FAULTS: Shape = Shape {
+    name: "faults_note",
+    ..A_TABLE_OF_THE_MODEL
+};
+
 const NEVER: Duration = Duration::from_secs(1_000_000);
 
 /// From now on a change is long when it holds the lock for more than this.
@@ -61,11 +66,13 @@ fn while_it_holds(store: &Store, writer: &mut Writer, meanwhile: impl FnOnce()) 
 }
 
 #[test]
-fn a_crate_is_named_by_the_first_of_its_tables_that_is_not_of_the_base() {
+fn a_crate_is_named_by_its_tables_that_are_not_of_the_base_and_the_node_by_those_of_two_crates() {
     let crate_of = super::super::holding::crate_of;
     assert_eq!(crate_of(&[A_TABLE_OF_THE_MODEL]), "model");
     assert_eq!(crate_of(&[NOTES, A_TABLE_OF_THE_MODEL, LETTERS]), "model");
     assert_eq!(crate_of(&[NOTES, LETTERS]), "base");
+    let of_two = [NOTES, A_TABLE_OF_THE_MODEL, A_TABLE_OF_THE_FAULTS];
+    assert_eq!(crate_of(&of_two), "node");
     assert_eq!(crate_of(&[]), "base");
 }
 
@@ -109,6 +116,43 @@ fn a_change_that_is_refused_as_busy_tells_who_holds_the_lock_once_and_its_end_do
     });
     assert_eq!(told(&store), [(Some("model"), 1)]);
     assert_eq!(store.holder(), None);
+}
+
+/// The second change is refused while the first is young, and that does not say that the first is quick.
+#[test]
+fn a_refusal_early_in_a_slow_change_does_not_make_the_slow_ones_told_again() {
+    let (_folder, store, mut base, mut model) = opened();
+    base.wait_at_most(Duration::from_millis(5));
+    for _ in 0..3 {
+        while_it_holds(&store, &mut model, || {
+            for long in [NEVER, Duration::from_millis(5)] {
+                long_is(&store, long);
+                assert!(write(&mut base, "one").is_err());
+            }
+        });
+        assert_eq!(told(&store), [(Some("model"), 1)]);
+    }
+}
+
+#[test]
+fn a_change_that_does_not_get_the_lock_has_not_held_it() {
+    let (folder, store, mut base, _model) = opened();
+    base.wait_at_most(Duration::from_millis(5));
+    let process = other(&folder, "BEGIN IMMEDIATE");
+    assert!(write(&mut base, "one").is_err());
+    assert_eq!(store.take_lock_times(), []);
+    drop(process);
+    assert_eq!(write(&mut base, "one"), Ok(()));
+    assert_eq!(store.take_lock_times()[0].changes, 1);
+}
+
+/// The design has both figures, and the guide tells people the second.
+#[test]
+fn a_service_may_hold_the_lock_for_two_seconds_and_a_longer_hold_of_anybody_is_told() {
+    let (_folder, store, _base, _model) = opened();
+    let two_seconds = Duration::from_secs(2);
+    assert_eq!(SERVICE_LIMIT, two_seconds);
+    assert_eq!(store.0.queue.holding().long, two_seconds);
 }
 
 /// A slow disk takes its time over the last step of a service, which is not the fault of the service.

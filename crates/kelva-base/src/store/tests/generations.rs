@@ -255,6 +255,43 @@ fn a_connection_that_is_opened_again_keeps_the_generation_and_so_the_refusal() {
     assert_eq!(notes(&folder), ["core", "first", "core", "second"]);
 }
 
+/// The one that takes its place comes while the first waits for the lock, and gets no generation itself. If the first
+/// raised one all the same, it would store.
+#[test]
+fn a_writer_that_is_given_up_while_it_waits_for_the_lock_raises_no_generation() {
+    let folder = Folder::new();
+    let (store, mut core) = open(&folder);
+    // It makes the tables.
+    drop(store.service_writer("another", &[NOTES], PATIENCE).unwrap());
+    let process = other(&folder, "BEGIN IMMEDIATE");
+    let wait = Wait::of(Duration::from_millis(20));
+    let mut first = ServiceWriter::open(&store, PART, &[NOTES], PATIENCE, &wait).unwrap();
+    drop(process);
+    first.pass_over_the_pause();
+    thread::scope(|scope| {
+        let (goes, may_go) = mpsc::channel();
+        scope.spawn(move || {
+            core.change(|_| {
+                may_go.recv().unwrap();
+                Ok::<_, StoreError>(())
+            })
+            .unwrap();
+        });
+        wait_until("the lock is held", || {
+            store.holder().is_some_and(|holder| holder.by.is_some())
+        });
+        let late = scope.spawn(|| first.change(&notes_with(&["late"])));
+        wait_until("it waits", || store.0.queue.who_waits().1 == 1);
+        let second = hasty(&store).unwrap();
+        assert_eq!(second.has_no_generation(), Some(&StoreError::Busy));
+        goes.send(()).unwrap();
+        let replaced = no_generation(StoreError::Replaced);
+        assert_eq!(late.join().unwrap(), refused(replaced));
+    });
+    assert_eq!(stored(&folder, PART), None);
+    assert_eq!(notes(&folder), [""; 0]);
+}
+
 /// It has its generation, and its connection has ended.
 #[test]
 fn a_service_that_ends_opens_a_connection_at_once_although_the_last_try_has_just_failed() {

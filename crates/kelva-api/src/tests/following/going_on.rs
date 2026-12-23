@@ -274,6 +274,25 @@ async fn after_a_restart_the_last_event_of_before_is_not_shown_as_what_led_to_no
     assert_eq!(now["because"]["code"], "no_frame_yet");
 }
 
+/// As when another program holds the store while the node starts. Then nobody knows which session it is, but no event in
+/// the store is of it.
+#[tokio::test(start_paused = true)]
+async fn while_the_session_is_not_known_no_event_is_shown_as_what_led_to_now() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_fault();
+    site.refuse_the_next_recorder();
+    let site = site.restart();
+    assert_eq!(site.status().session, None);
+    let mut api = Api::new(&site);
+    let page = api.get("/api/v0/events").await.json();
+    assert_eq!(page["rules"][0]["session"], json!(null));
+    let mut follower = Follower::open(&mut api, None).await;
+    let snapshot = follower.expect("snapshot").await;
+    assert_eq!(snapshot["last_events"], json!([]));
+    assert_eq!(snapshot["newest"], 4);
+}
+
 #[tokio::test(start_paused = true)]
 async fn one_with_much_to_catch_up_on_does_not_hold_up_the_end_of_the_node() {
     let (site, count) = with_many_events();

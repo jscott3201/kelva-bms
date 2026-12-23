@@ -16,8 +16,9 @@ const LONG: Duration = Duration::from_secs(2);
 /// Who keeps the store from the other writers at this moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Holder {
-    /// The crate whose change has the lock, as its tables name it: `model` for `model_draft`. `None` when the change
-    /// whose turn it is waits for the lock, which a writer outside of this process has then.
+    /// The crate whose change has the lock, as its tables name it: `model` for `model_draft`, and `node` when they are of
+    /// more than one crate. `None` when the change whose turn it is waits for the lock, which a writer outside of this
+    /// process has then.
     pub by: Option<&'static str>,
     /// Since the change has the lock, or has waited for it.
     pub lasts: Duration,
@@ -98,13 +99,20 @@ impl Default for Holding {
 }
 
 /// The crate that changes these tables, for all of its parts together. The tables of `kelva-base` are in the changes of
-/// every crate, so it has the change only when there are no others.
+/// every crate, so it has the change only when there are no others. No crate changes those of another one, but
+/// `kelva-node` makes them all at its start.
 pub(super) fn crate_of(shapes: &[Shape]) -> &'static str {
     const BASE: &str = "base";
-    let mut names = shapes
+    let names = shapes
         .iter()
         .filter_map(|shape| shape.name.split('_').next());
-    names.find(|name| *name != BASE).unwrap_or(BASE)
+    let mut names = names.filter(|name| *name != BASE);
+    let first = names.next().unwrap_or(BASE);
+    if names.all(|name| name == first) {
+        first
+    } else {
+        "node"
+    }
 }
 
 impl Holding {

@@ -1,6 +1,7 @@
 //! Everything that a rule can say, in the words of the API.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use kelva_faults::event::{Evaluated, StoredEvent};
 use kelva_faults::recorder::{Now, Status, Unknown, WriteError};
@@ -247,6 +248,24 @@ fn a_rule_tells_how_its_recording_goes() {
             "gone",
             None,
         ),
+        // Why the store has not taken the generation, also when that is a connection that could not be opened.
+        (
+            StoreError::NoGeneration(Box::new(StoreError::Busy)),
+            "busy",
+            None,
+        ),
+        (
+            StoreError::NoGeneration(Box::new(StoreError::NotOpen(Box::new(StoreError::Full)))),
+            "disk_full",
+            None,
+        ),
+        (
+            StoreError::HeldTooLong(Duration::from_secs(2)),
+            "took_too_long",
+            None,
+        ),
+        (StoreError::TooMuch, "failed", None),
+        (StoreError::Replaced, "failed", None),
         (
             StoreError::Unreadable {
                 sequence: 5,

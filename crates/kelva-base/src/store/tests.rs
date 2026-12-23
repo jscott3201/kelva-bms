@@ -675,14 +675,22 @@ fn an_error_says_what_is_wrong_in_words_of_its_own_on_one_short_line() {
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
         StoreError::NotOpen(Box::new(StoreError::NoTable)),
+        StoreError::HeldTooLong(Duration::from_millis(1_500)),
+        StoreError::TooMuch,
+        StoreError::NoGeneration(Box::new(StoreError::NoTable)),
+        StoreError::Replaced,
         StoreError::Sqlite("disk I/O error".to_owned()),
     ];
     let words: std::collections::BTreeSet<_> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(words.len(), errors.len());
     let other_shape = StoreError::OtherShape("base_note").to_string();
     assert!(other_shape.contains(" base_note "), "{other_shape}");
-    let not_open = StoreError::NotOpen(Box::new(StoreError::NoTable)).to_string();
-    assert!(not_open.ends_with(&StoreError::NoTable.to_string()));
+    for why in [StoreError::NotOpen, StoreError::NoGeneration] {
+        let words = why(Box::new(StoreError::NoTable)).to_string();
+        assert!(words.ends_with(&StoreError::NoTable.to_string()), "{words}");
+    }
+    let too_long = StoreError::HeldTooLong(Duration::from_millis(1_500)).to_string();
+    assert!(too_long.contains(" longer than 1.5 s "), "{too_long}");
     let long = StoreError::from(io::Error::other("a\n\u{1b}b".repeat(200)));
     let StoreError::Sqlite(text) = long else {
         panic!("{long:?}");

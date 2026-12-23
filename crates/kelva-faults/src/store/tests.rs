@@ -538,6 +538,10 @@ fn an_error_says_what_is_wrong_in_words() {
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
         StoreError::NotOpen(Box::new(StoreError::NoTable)),
+        StoreError::HeldTooLong(Duration::from_millis(1_500)),
+        StoreError::TooMuch,
+        StoreError::NoGeneration(Box::new(StoreError::NoTable)),
+        StoreError::Replaced,
         StoreError::Unreadable {
             sequence: 7,
             column: "answer",
@@ -546,13 +550,23 @@ fn an_error_says_what_is_wrong_in_words() {
     ];
     let words: std::collections::BTreeSet<_> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(words.len(), errors.len());
+    let too_long = StoreError::HeldTooLong(Duration::from_millis(1_500)).to_string();
+    assert!(too_long.contains(" longer than 1.5 s "), "{too_long}");
     // The reason of the node's store is the reason here.
-    let not_open = store::StoreError::NotOpen(Box::new(store::StoreError::Gone));
-    let not_open = StoreError::from(not_open);
-    assert_eq!(not_open, StoreError::NotOpen(Box::new(StoreError::Gone)));
-    assert!(
-        not_open
-            .to_string()
-            .ends_with(&StoreError::Gone.to_string())
-    );
+    let gone = || Box::new(store::StoreError::Gone);
+    for (error, expected) in [
+        (
+            store::StoreError::NotOpen(gone()),
+            StoreError::NotOpen(Box::new(StoreError::Gone)),
+        ),
+        (
+            store::StoreError::NoGeneration(gone()),
+            StoreError::NoGeneration(Box::new(StoreError::Gone)),
+        ),
+    ] {
+        let error = StoreError::from(error);
+        assert_eq!(error, expected);
+        let words = error.to_string();
+        assert!(words.ends_with(&StoreError::Gone.to_string()), "{words}");
+    }
 }
