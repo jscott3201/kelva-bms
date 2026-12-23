@@ -8,7 +8,7 @@ use std::thread::ThreadId;
 use tokio::runtime::{Builder, Runtime};
 use tokio::select;
 use tokio::sync::oneshot;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use super::hanging::wait_until;
 use super::*;
@@ -147,6 +147,8 @@ fn lose_a_worker(workers: usize, which: usize) {
             let unit = json!({"code": "DEG_C", "scale": "absolute"});
             let value = json!({"kind": "number", "number": degrees, "unit": unit});
             let renewal = api.command(crate::node::tests::building::setpoint(), value);
+            // A runtime whose timers stand still may never answer.
+            let renewal = async { timeout(30 * SECOND, renewal).await.unwrap() };
             let (status, claim) = outside.block_on(renewal);
             assert_eq!(status, 200, "{claim}");
             assert_eq!(outside.block_on(building.slot(FAN)), Some(ON));
