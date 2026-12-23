@@ -45,7 +45,8 @@
 //!
 //! The engine of a run that begins after such a gap is made from the program's seed, on the scan thread and in the frame
 //! that needs it. That takes microseconds. The first engine and the one after a panic come from the
-//! [loader](crate::loader).
+//! [loader](crate::loader). No engine is made of a program that hung the loader: the frame that needs one parks the
+//! instance.
 //!
 //! # States
 //!
@@ -64,12 +65,17 @@
 //!
 //! After the first panic another engine is ordered, and the instance is loading until it is there. The run that begins
 //! then says [why](RunStart::Panicked). After a second one within an hour the instance is parked. The hour is on the boot
-//! clock, and begins with the first of the two.
+//! clock, and begins with the first of the two. When its program has hung the loader, the first panic parks it, because
+//! no other engine will come.
 //!
 //! # Parked
 //!
 //! A parked instance runs nothing, its gate neither, and only a start of the node ends that. The log says once
 //! [why](Parked). The records go on, so whoever takes them sees a rule that is parked and not one that is silent.
+//!
+//! One whose program [hung the loader](crate::loader) goes on with the engine that it has, or that was handed over to it
+//! before, and is parked in the frame that needs another one. One that waits for its first engine is parked in its next
+//! frame.
 
 use std::time::Duration;
 
@@ -158,7 +164,7 @@ impl Instance {
     fn start_with(rule: BoundRule, offset: Offset, now: Moment, book: &OrderBook) -> Self {
         let inputs = rule.inputs.len();
         let first_due = offset.first_instant(now.monotonic());
-        let orders = book.orders();
+        let orders = book.orders(&rule.program);
         Self {
             program: Running {
                 run: Run {
@@ -175,7 +181,7 @@ impl Instance {
                 begins: RunStart::Load,
                 next: None,
             },
-            ticket: Some(orders.order(&rule.program)),
+            ticket: Some(orders.order()),
             orders,
             rule,
             first_due,
@@ -339,6 +345,9 @@ impl Instance {
         if self.panics.is_second(looked) {
             return self.park(Parked::Panicked);
         }
+        if self.orders.is_marked() {
+            return self.park(Parked::EngineBuildStalled);
+        }
         error!(
             rule = self.rule.id,
             run = self.program.run.number,
@@ -351,7 +360,7 @@ impl Instance {
         self.program.is_late = false;
         self.values.clear();
         if self.ticket.is_none() {
-            self.ticket = Some(self.orders.order(&self.rule.program));
+            self.ticket = Some(self.orders.order());
         }
         NotEvaluated::NotRunning(NotRunning::Loading)
     }
@@ -376,7 +385,14 @@ impl Instance {
     ///
     /// What the frame says when no engine comes of the order.
     fn take_what_was_handed_over(&mut self, looked: MonotonicTime) -> Result<(), NotEvaluated> {
-        let Some(handed) = self.ticket.as_ref().and_then(Ticket::look) else {
+        let Some(ticket) = &self.ticket else {
+            return Ok(());
+        };
+        let Some(handed) = ticket.look() else {
+            // Nobody does the order any more, and there may be no loader that could say so.
+            if self.orders.is_marked() {
+                return Err(self.park(Parked::EngineBuildStalled));
+            }
             return Ok(());
         };
         self.ticket = None;
@@ -387,7 +403,6 @@ impl Instance {
             }
             Handed::NoEngine(why) => Err(self.park(Parked::EngineNotBuilt(why))),
             Handed::Panicked => Err(self.has_panicked(looked)),
-            Handed::Stalled => Err(self.park(Parked::EngineBuildStalled)),
         }
     }
 
@@ -558,6 +573,10 @@ impl Instance {
         let placed = self.place(instant, late_by)?;
         if let Some(made) = self.program.next.take() {
             return Ok((placed, made));
+        }
+        // What hung the loader would hang this thread, and with it the rules that share it.
+        if self.orders.is_marked() {
+            return Err(self.park(Parked::EngineBuildStalled));
         }
         match self.rule.program.make() {
             Ok(made) => Ok((placed, made)),

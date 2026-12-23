@@ -5,7 +5,8 @@
 //! finds it in its next frame. An instance has one order open at most, so there are never more than there are instances.
 //!
 //! The engines that a scan thread makes itself are those of a rule that starts fresh: one in the frame that finds a gap,
-//! and another in the next one after a late frame ([`crate::instance`], "Runs").
+//! and another in the next one after a late frame ([`crate::instance`], "Runs"). It makes none of a program that hung a
+//! loader.
 //!
 //! # Nobody waits for a loader
 //!
@@ -13,20 +14,28 @@
 //! without waiting. The book has a lock, and only loaders take it. None holds it while it makes an engine, and one that
 //! waits for an order lets go of it when another starts.
 //!
-//! # A loader that ends
+//! # A loader that ends or is given up
 //!
-//! The book outlives it, so another one goes on with the orders that are left. The order that a loader is at is marked as
-//! under way. A loader that starts and finds a mark takes neither that order again nor any other for the same revision of
-//! the program, now or later: their instances are [parked](Parked::EngineBuildStalled). Whatever ended the loader before
-//! it, a program that hangs one would hang the next one too. It holds until the node starts again. The instances of the
-//! program that run go on. When one of them starts fresh after a gap, the scan thread still makes its engine (AIO-756).
+//! The book outlives it, so another one goes on with the orders that are left. The supervisor of the node starts it, after
+//! a wait. Before that, as soon as it finds that the loader has ended or hangs, it [ends its turn](OrderBook::end_turn).
+//! When the loader was at an order then, that revision of the program is marked. It hung one loader, or ended it, so it
+//! would do the same to the next one, and to a scan thread too.
 //!
-//! One loader works at a time, and it is the last one that was started. What an earlier one still makes is dropped. An
-//! order that an earlier one hears of only then stays in the book, as the first that the next one takes.
-//! Nothing starts a second one in the node yet (AIO-756).
+//! No engine of a marked program is ever made again, by a loader or on a scan thread. Each instance of it goes on for as
+//! long as it needs no other engine, and is [parked](Parked::EngineBuildStalled) in the frame that needs one. An instance
+//! has the mark since its start and reads it as a flag. So it learns of it in its next frame, also when no other loader ever
+//! starts. The mark holds until the node starts again.
 //!
-//! An order comes with its program read and checked, so it is marked when it is taken. Whatever a loader reads for an
-//! order one day, it has to read before it marks it. Otherwise a slow disk would park a good rule.
+//! One loader works at a time, and it is the last one whose turn began. What an earlier one still makes is dropped, and it
+//! ends when it is done with that. An order that an earlier one hears of only then stays in the book, as the first that
+//! the next one takes.
+//!
+//! A loader [begins](Loader::begin) only when whoever started it says so. One that is started too late, after its turn, is
+//! dropped and was never at an order.
+//!
+//! An order comes with its program read and checked, so the loader is at the program from the moment that it takes the
+//! order. Whatever a loader reads for an order one day, it has to read before that. Otherwise a slow disk would park a
+//! good rule.
 //!
 //! # A panic
 //!
@@ -36,8 +45,10 @@
 //!
 //! It marks its [`Heartbeat`] between two orders, and once a second while it has none.
 
+mod turns;
+
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
@@ -45,10 +56,11 @@ use std::time::Duration;
 
 use kelva_base::supervision::Heartbeat;
 
+use self::turns::{Mark, Number, Turns};
 use crate::boundary::{contain, drop_inside, let_go};
 #[cfg(doc)]
 use crate::frame::Parked;
-use crate::rule::{Made, Program, ProgramKey};
+use crate::rule::{Made, Program};
 
 /// The longest wait for an order, after which a loader marks its heartbeat again.
 const LONGEST_WAIT: Duration = Duration::from_secs(1);
@@ -56,23 +68,29 @@ const LONGEST_WAIT: Duration = Duration::from_secs(1);
 /// The orders for engines. A clone is the same book. The [`Loader`]s work from it, and instances order in it.
 #[derive(Clone, Debug)]
 pub struct OrderBook {
-    orders: Orders,
+    queue: Queue,
     shared: Arc<Shared>,
 }
 
 /// What the loaders of a book share.
 #[derive(Debug)]
 struct Shared {
-    /// The number of the loader that works. Each one that starts takes the next. It is no part of the book, so that one
-    /// that waits for an order with the book open sees that it is over.
-    turn: AtomicU64,
+    /// It is no part of the book, so that one that waits for an order with the book open sees that its turn is over.
+    turns: Turns,
     /// Only a loader locks it. It holds the lock while it waits for an order, and never while it makes an engine.
     book: Mutex<Book>,
 }
 
-/// Where an instance orders. It does not keep the book.
+/// The end of the book where the orders are put in. It does not keep the book.
 #[derive(Clone, Debug)]
-pub(crate) struct Orders(Sender<Asked>);
+struct Queue(Sender<Asked>);
+
+/// Where the instances of one revision of a program order.
+pub(crate) struct Orders {
+    queue: Queue,
+    program: Arc<Program>,
+    mark: Mark,
+}
 
 #[derive(Debug)]
 enum Asked {
@@ -83,11 +101,12 @@ enum Asked {
 
 /// An order for an engine.
 ///
-/// It is gone when something was handed over, or when its instance is gone or parked. What a restart needs besides
-/// belongs in here (AIO-196).
+/// It is gone when something was handed over, when its instance is gone or parked, or when its program is marked. What a
+/// restart needs besides belongs in here (AIO-196).
 #[derive(Debug)]
 struct Order {
     program: Arc<Program>,
+    mark: Mark,
     /// It has room for what is handed over, so no loader waits for the instance.
     to: SyncSender<Handed>,
     /// Whether somebody still has the ticket.
@@ -108,35 +127,23 @@ pub(crate) enum Handed {
     NoEngine(String),
     /// It panicked while it was made.
     Panicked,
-    /// A loader ended while it was at an order for this revision of the program.
-    Stalled,
 }
 
 #[derive(Debug)]
 struct Book {
     asked: Receiver<Asked>,
-    /// An order that a loader heard of when it was over already. It comes before those that are asked.
+    /// An order that a loader heard of when its turn was over already. It comes before those that are asked.
     left: Option<Order>,
-    /// The one that the loader is at.
-    under_way: Option<Order>,
-    /// The revisions of programs that a loader ended with. No loader makes an engine of them any more.
-    stalled: Vec<ProgramKey>,
 }
 
 impl Default for OrderBook {
     fn default() -> Self {
-        let (orders, asked) = channel();
-        let book = Book {
-            asked,
-            left: None,
-            under_way: None,
-            stalled: Vec::new(),
-        };
+        let (queue, asked) = channel();
         Self {
-            orders: Orders(orders),
+            queue: Queue(queue),
             shared: Arc::new(Shared {
-                turn: AtomicU64::new(0),
-                book: Mutex::new(book),
+                turns: Turns::default(),
+                book: Mutex::new(Book { asked, left: None }),
             }),
         }
     }
@@ -147,43 +154,96 @@ impl OrderBook {
     /// of its own: one that worked before it works no more. The node has a [`Loader`], and a test that steps an instance
     /// itself calls this.
     pub fn work_off(&self) {
-        let turn = Turn::begin(self);
+        let turn = self.next_turn();
         loop {
             match turn.next(Duration::ZERO) {
-                Next::Make(program) => turn.make(&program),
+                Next::Make(order) => turn.make(order),
                 Next::Another => {}
                 Next::Nothing | Next::Over => return,
             }
         }
     }
 
-    pub(crate) fn orders(&self) -> Orders {
-        self.orders.clone()
+    /// Ends the turn of the loader that works, because it has ended or is given up. It does no order from now on. When it
+    /// was at one, no engine of that program is made any more ([module](self), "A loader that ends or is given up").
+    ///
+    /// It takes no lock and waits for nobody, whatever the loader is at.
+    pub fn end_turn(&self) {
+        self.shared.turns.end();
+    }
+
+    /// Begins the turn of another loader, and [ends](Self::end_turn) the one before it. It waits for nobody.
+    #[must_use]
+    pub fn next_turn(&self) -> Turn {
+        Turn {
+            number: self.shared.turns.end(),
+            book: self.clone(),
+        }
+    }
+
+    /// Where the instances of `program` order. It looks for the mark of the program, so an instance asks once.
+    pub(crate) fn orders(&self, program: &Arc<Program>) -> Orders {
+        Orders {
+            queue: self.queue.clone(),
+            mark: self.shared.turns.mark(program.key),
+            program: Arc::clone(program),
+        }
     }
 }
 
-impl Orders {
+#[cfg(test)]
+impl OrderBook {
+    /// Has a loader come to the next order and hang there, and gives it up. The program of the order is marked.
+    pub(crate) fn hang_a_loader(&self) {
+        let turn = self.next_turn();
+        loop {
+            match turn.next(Duration::ZERO) {
+                Next::Make(_) => return self.end_turn(),
+                Next::Another => {}
+                Next::Nothing | Next::Over => panic!("there is no order to hang at"),
+            }
+        }
+    }
+
+    /// Takes every order out, and gives how many there were.
+    pub(crate) fn take_the_orders(&self) -> usize {
+        let mut book = self.shared.open();
+        let all = std::iter::from_fn(|| book.hear(Duration::ZERO));
+        all.filter(|asked| matches!(asked, Asked::For(_))).count()
+    }
+}
+
+impl Queue {
     /// Wakes the loader that waits for an order, if one does.
     fn wake(&self) {
         let _ = self.0.send(Asked::Nothing);
     }
+}
 
-    /// Orders an engine of `program`, and does not wait.
+impl Orders {
+    /// Orders an engine, and does not wait.
     ///
-    /// When the book is gone, nothing is ever handed over. That is so once the node stops.
-    pub(crate) fn order(&self, program: &Arc<Program>) -> Ticket {
+    /// When the book is gone, nothing is ever handed over. That is so once the node stops. Nothing is either when the
+    /// program [is marked](Self::is_marked), now or later.
+    pub(crate) fn order(&self) -> Ticket {
         let (to, handed) = sync_channel(1);
         let open = Arc::new(());
         let order = Order {
-            program: Arc::clone(program),
+            program: Arc::clone(&self.program),
+            mark: self.mark.clone(),
             to,
             ticket: Arc::downgrade(&open),
         };
-        let _ = self.0.send(Asked::For(order));
+        let _ = self.queue.0.send(Asked::For(order));
         Ticket {
             handed,
             _open: open,
         }
+    }
+
+    /// Whether the program has hung a loader, or ended one, so that nobody may make an engine of it. It reads one flag.
+    pub(crate) fn is_marked(&self) -> bool {
+        self.mark.is_set()
     }
 }
 
@@ -204,52 +264,42 @@ impl Order {
     }
 }
 
-/// The time in which one loader works.
-struct Turn {
-    shared: Arc<Shared>,
-    number: u64,
+/// The time in which one loader works. The [next](OrderBook::next_turn) one ends it.
+#[derive(Debug)]
+pub struct Turn {
+    number: Number,
+    book: OrderBook,
 }
 
 /// What there is for a loader to do.
 enum Next {
-    /// To make an engine of this program. The order is marked.
-    Make(Arc<Program>),
+    /// To make an engine for this order. The loader is at its program.
+    Make(Order),
     /// To ask again. An order is done with.
     Another,
     /// Nothing, for now.
     Nothing,
-    /// Another loader works.
+    /// The turn is over.
     Over,
 }
 
 impl Turn {
-    /// Begins one, and ends that of the loader before it. The order that was under way is done with.
-    fn begin(book: &OrderBook) -> Self {
-        let shared = Arc::clone(&book.shared);
-        let number = shared.turn.fetch_add(1, Ordering::AcqRel) + 1;
-        // One that waits for an order has the book open. It would go on doing so.
-        book.orders.wake();
-        let mut open = shared.open();
-        if let Some(order) = open.under_way.take() {
-            open.stalled.push(order.program.key);
-            order.hand_over(Handed::Stalled);
-        }
-        drop(open);
-        Self { shared, number }
-    }
-
-    /// Whether another loader has begun since.
+    /// Whether it has ended.
     fn is_over(&self) -> bool {
-        self.shared.turn.load(Ordering::Acquire) != self.number
+        self.turns().is_over(self.number)
     }
 
-    /// The book, or `None` when another loader has begun since. It does not wait for that one, which may have the book
+    fn turns(&self) -> &Turns {
+        &self.book.shared.turns
+    }
+
+    /// The book, or `None` when the turn is over. It does not wait for the loader of a later one, which may have the book
     /// open for as long as there is no order.
     fn open(&self) -> Option<MutexGuard<'_, Book>> {
         if self.is_over() {
             return None;
         }
-        let book = self.shared.open();
+        let book = self.book.shared.open();
         (!self.is_over()).then_some(book)
     }
 
@@ -265,44 +315,76 @@ impl Turn {
         }
     }
 
-    /// Takes this order, and marks it when there is an engine to make for it.
+    /// Takes this order, when there is an engine to make for it.
     fn take(&self, book: &mut Book, order: Order) -> Next {
-        // Another may have begun during the wait. It would find the mark, and take a good program for one that hangs.
-        if self.is_over() {
+        // The instance of a marked program sees the mark by itself.
+        if order.ticket.strong_count() == 0 || order.mark.is_set() {
+            return Next::Another;
+        }
+        // The turn may have ended during the wait, and nobody may take a good program for one that hangs.
+        if !self.turns().takes(self.number, &order.mark) {
             book.left = Some(order);
             return Next::Over;
         }
-        if order.ticket.strong_count() == 0 {
-            return Next::Another;
-        }
-        if book.stalled.contains(&order.program.key) {
-            order.hand_over(Handed::Stalled);
-            return Next::Another;
-        }
-        let program = Arc::clone(&order.program);
-        book.under_way = Some(order);
-        Next::Make(program)
+        Next::Make(order)
     }
 
-    /// Makes an engine for the order that is under way, and hands it over.
-    fn make(&self, program: &Program) {
-        let handed = match contain(|| program.make()) {
+    /// Makes an engine for the order that the loader is at, and hands it over.
+    fn make(&self, order: Order) {
+        let handed = match contain(|| order.program.make()) {
             Ok(Ok(made)) => Handed::Engine(Box::new(made)),
             Ok(Err(why)) => Handed::NoEngine(why.to_string()),
             Err(_) => Handed::Panicked,
         };
+        let is_done = self.turns().is_done(self.number, &order.mark);
+        let left = if is_done {
+            order.hand_over(handed)
+        } else {
+            Some(handed)
+        };
         // The instance that a panic here would count for is gone, and the engine with it.
-        let _ = drop_inside(self.hand_over(handed));
+        let _ = drop_inside(left);
     }
 
-    /// Gives back what nobody takes.
-    fn hand_over(&self, handed: Handed) -> Option<Handed> {
-        // When another has begun, the order is done with.
-        let order = self.open().and_then(|mut book| book.under_way.take());
-        match order {
-            Some(order) => order.hand_over(handed),
-            None => Some(handed),
-        }
+    /// Starts the thread of the loader of this turn. It does nothing before it is told to [begin](Loader::begin). Nobody
+    /// else marks `heartbeat`.
+    ///
+    /// # Errors
+    ///
+    /// When the operating system cannot start the thread. The loader of the turn before works no more then either.
+    pub fn start(self, heartbeat: Heartbeat) -> io::Result<Loader> {
+        // One that waits for an order has the book open. It would go on doing so.
+        self.book.queue.wake();
+        let ends = Ends {
+            stops: Arc::default(),
+            wakes: self.book.queue.clone(),
+        };
+        let stops = Arc::clone(&ends.stops);
+        let (begins, may_begin) = channel();
+        let work = move || {
+            if may_begin.recv().is_err() {
+                return;
+            }
+            loop {
+                heartbeat.mark();
+                if stops.load(Ordering::Acquire) {
+                    return;
+                }
+                match self.next(LONGEST_WAIT) {
+                    Next::Make(order) => self.make(order),
+                    Next::Another | Next::Nothing => {}
+                    Next::Over => return,
+                }
+            }
+        };
+        let running = thread::Builder::new()
+            .name("kelva-loader".to_owned())
+            .spawn(work)?;
+        Ok(Loader {
+            running,
+            begins,
+            ends,
+        })
     }
 }
 
@@ -333,6 +415,8 @@ impl Shared {
 #[derive(Debug)]
 pub struct Loader {
     running: JoinHandle<()>,
+    /// The thread waits for one word of it. When this is gone before that, it ends.
+    begins: Sender<()>,
     ends: Ends,
 }
 
@@ -340,7 +424,7 @@ pub struct Loader {
 #[derive(Debug)]
 struct Ends {
     stops: Arc<AtomicBool>,
-    wakes: Orders,
+    wakes: Queue,
 }
 
 impl Drop for Ends {
@@ -351,39 +435,26 @@ impl Drop for Ends {
 }
 
 impl Loader {
-    /// Starts one on the orders of `book`. One that was started on it before does no other order from now on, and what it
-    /// is at is not done again ([module](self), "A loader that ends"). Nobody else marks `heartbeat`.
+    /// Starts one on the orders of `book`, in the [next turn](OrderBook::next_turn), and has it [begin](Self::begin) at
+    /// once.
     ///
     /// # Errors
     ///
-    /// When the operating system cannot start the thread. The one before it works no more then either.
+    /// Those of [`Turn::start`].
     pub fn start(book: &OrderBook, heartbeat: Heartbeat) -> io::Result<Self> {
-        let ends = Ends {
-            stops: Arc::default(),
-            wakes: book.orders(),
-        };
-        let (turn, stops) = (Turn::begin(book), Arc::clone(&ends.stops));
-        let work = move || {
-            loop {
-                heartbeat.mark();
-                if stops.load(Ordering::Acquire) {
-                    return;
-                }
-                match turn.next(LONGEST_WAIT) {
-                    Next::Make(program) => turn.make(&program),
-                    Next::Another | Next::Nothing => {}
-                    Next::Over => return,
-                }
-            }
-        };
-        let running = thread::Builder::new()
-            .name("kelva-loader".to_owned())
-            .spawn(work)?;
-        Ok(Self { running, ends })
+        let loader = book.next_turn().start(heartbeat)?;
+        loader.begin();
+        Ok(loader)
     }
 
-    /// Whether the thread has ended. Before [`stop`](Self::stop) was called, and while no other loader was started, that
-    /// means that it died.
+    /// Lets the thread begin. It waits for nothing.
+    pub fn begin(&self) {
+        // One that is gone is seen as one that has ended.
+        let _ = self.begins.send(());
+    }
+
+    /// Whether the thread has ended. Before [`stop`](Self::stop) was called, and while its turn goes on, that means that it
+    /// died.
     #[must_use]
     pub fn has_ended(&self) -> bool {
         self.running.is_finished()
@@ -396,8 +467,12 @@ impl Loader {
     ///
     /// [`LoaderDied`] when it had died of a panic.
     pub fn stop(self) -> Result<(), LoaderDied> {
-        let Self { running, ends } = self;
-        drop(ends);
+        let Self {
+            running,
+            begins,
+            ends,
+        } = self;
+        drop((begins, ends));
         running.join().map_err(|carried| {
             let_go(carried);
             LoaderDied

@@ -11,7 +11,7 @@ use kelva_base::supervision::Pulse;
 
 use super::*;
 use crate::tests::faults::{DiesAgain, Hanging, Place};
-use crate::tests::made_up_rule::{Table, graph, load};
+use crate::tests::made_up_rule::{self, Table};
 
 /// Long enough for a thread that does its work, however busy the machine is.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -29,14 +29,9 @@ fn program() -> Arc<Program> {
     Table::new().bound().program
 }
 
-/// The same with another limit, which is another revision.
+/// That of another revision.
 fn another_revision() -> Arc<Program> {
-    use crate::tests::made_up_rule::{CARD, DESCRIPTIONS, VECTORS};
-    let graph = graph().to_string().replace("0.1", "0.2");
-    let graph = serde_json::from_str(&graph).unwrap();
-    let card = CARD.replace("0.1", "0.2");
-    let rule = load(&graph, VECTORS, &card, DESCRIPTIONS).unwrap();
-    Arc::clone(rule.program())
+    Arc::clone(made_up_rule::another_revision().program())
 }
 
 fn start(book: &OrderBook) -> Loader {
@@ -49,7 +44,6 @@ fn word(handed: &Handed) -> &'static str {
         Handed::Engine(_) => "engine",
         Handed::NoEngine(_) => "none",
         Handed::Panicked => "panicked",
-        Handed::Stalled => "stalled",
     }
 }
 
@@ -73,7 +67,7 @@ fn stuck() -> Stuck {
     let book = OrderBook::default();
     let program = program();
     let hangs = program.faults.hang();
-    let ticket = book.orders().order(&program);
+    let ticket = book.orders(&program).order();
     let loader = start(&book);
     hangs.until_it_hangs();
     Stuck {
@@ -88,10 +82,10 @@ fn stuck() -> Stuck {
 #[test]
 fn each_order_is_done_whether_it_came_before_the_loader_or_after_it() {
     let book = OrderBook::default();
-    let before = [program(), another_revision()].map(|it| book.orders().order(&it));
+    let before = [program(), another_revision()].map(|it| book.orders(&it).order());
     let loader = start(&book);
     assert_eq!(before.each_ref().map(comes), ["engine"; 2]);
-    let after = book.orders().order(&program());
+    let after = book.orders(&program()).order();
     assert_eq!(comes(&after), "engine");
     assert!(!loader.has_ended());
     assert_eq!(loader.stop(), Ok(()));
@@ -103,70 +97,159 @@ fn a_program_that_panics_or_gives_no_engine_holds_up_no_other() {
     let [panics, refuses, good] = [program(), program(), program()];
     panics.faults.panic_at(&[Place::Make]);
     refuses.faults.refuse_engines(1);
-    let orders = [&panics, &refuses, &good].map(|it| book.orders().order(it));
+    let orders = [&panics, &refuses, &good].map(|it| book.orders(it).order());
     let loader = start(&book);
     let came = orders.each_ref().map(comes);
     assert_eq!(came, ["panicked", "none", "engine"]);
     // A panic was caught, so the thread did not end, and the program may be ordered again.
-    assert_eq!(comes(&book.orders().order(&panics)), "engine");
+    assert_eq!(comes(&book.orders(&panics).order()), "engine");
     assert_eq!(loader.stop(), Ok(()));
 }
 
+/// The program that hangs has its mark while the loader still hangs and before there is another one, and every instance of
+/// the revision sees it. The test has the book open meanwhile, as a loader does that waits for an order.
 #[test]
-fn a_loader_that_starts_beside_one_that_hangs_leaves_that_program_out_and_makes_the_others() {
+fn a_loader_that_is_given_up_marks_the_program_that_it_is_at_at_once_and_no_other() {
     let first = stuck();
-    let (book, ticket, hanging) = (first.book, first.ticket, first.program);
-    let orders = book.orders();
+    let (book, other) = (&first.book, another_revision());
+    let of = [&first.program, &program(), &other].map(|it| book.orders(it));
+    assert_eq!(of.each_ref().map(Orders::is_marked), [false; 3]);
+    let open = book.shared.open();
+    book.end_turn();
+    assert_eq!(of.each_ref().map(Orders::is_marked), [true, true, false]);
+    drop(open);
+    // So does one that starts later.
+    assert!(book.orders(&program()).is_marked());
+    assert!(!first.loader.has_ended());
+}
+
+#[test]
+fn the_next_loader_leaves_out_every_order_for_a_program_that_hung_one_and_makes_the_others() {
+    let first = stuck();
+    let book = first.book;
     // They wait behind it: the same revision for another instance, and another program.
-    let (same, other) = (orders.order(&program()), orders.order(&another_revision()));
-    assert!(ticket.look().is_none() && same.look().is_none() && other.look().is_none());
-
+    let (same, other) = (program(), another_revision());
+    let waits = [&same, &other].map(|it| book.orders(it).order());
+    book.end_turn();
     let second = start(&book);
-    assert_eq!(
-        [&ticket, &same, &other].map(comes),
-        ["stalled", "stalled", "engine"]
-    );
-    // One that asks for it later is an instance of it that ran and panicked.
-    let (later, good) = (orders.order(&hanging), orders.order(&another_revision()));
-    assert_eq!([&later, &good].map(comes), ["stalled", "engine"]);
-
-    // What the first one hands over late is dropped, and it does nothing more.
-    hanging.faults.panic_at(&[Place::Drop]);
-    let next = orders.order(&another_revision());
+    assert_eq!(comes(&waits[1]), "engine");
+    let later = [&same, &other].map(|it| book.orders(it).order());
+    assert_eq!(comes(&later[1]), "engine");
+    // Whatever comes back is dropped, and the first one does nothing more.
+    first.program.faults.panic_at(&[Place::Drop]);
     drop(first.hangs);
     wait_until("the first one ends", || first.loader.has_ended());
-    assert_eq!(hanging.faults.panics_left(), 0);
-    assert!(ticket.look().is_none() && later.look().is_none());
-    assert_eq!(comes(&next), "engine");
+    assert_eq!(first.program.faults.panics_left(), 0);
+    for ticket in [&first.ticket, &waits[0], &later[0]] {
+        assert!(ticket.look().is_none());
+    }
+    assert_eq!(comes(&book.orders(&other).order()), "engine");
+    assert!(same.faults.makers().is_empty());
     // Its own end was in order, and the second one works on.
     assert_eq!((first.loader.stop(), second.has_ended()), (Ok(()), false));
     assert_eq!(second.stop(), Ok(()));
 }
 
-/// The first one ended in the middle of an order, as after a panic of its own that nobody caught.
+/// The first one ended in the middle of an order, as after a panic of its own that nobody caught. Whoever begins the next
+/// turn finds that, also when nobody ended the one before.
 #[test]
 fn an_order_that_was_under_way_is_not_taken_again_whatever_ended_the_loader_and_the_rest_are() {
     let book = OrderBook::default();
     let (at, waits) = (program(), another_revision());
-    let tickets = [&at, &waits].map(|it| book.orders().order(it));
-    let turn = Turn::begin(&book);
+    let tickets = [&at, &waits].map(|it| book.orders(it).order());
+    let turn = book.next_turn();
     assert!(matches!(turn.next(Duration::ZERO), Next::Make(_)));
     drop(turn);
 
-    at.faults.panic_at(&[Place::Make]);
     let loader = start(&book);
-    assert_eq!(tickets.each_ref().map(comes), ["stalled", "engine"]);
-    assert_eq!(at.faults.panics_left(), 1);
+    assert_eq!(comes(&tickets[1]), "engine");
+    assert!(tickets[0].look().is_none() && at.faults.makers().is_empty());
+    assert!(book.orders(&at).is_marked() && !book.orders(&waits).is_marked());
     assert_eq!(loader.stop(), Ok(()));
+}
+
+/// It ends or hangs where it marks its heartbeat. The test makes the steps of the loader itself.
+#[test]
+fn a_loader_that_is_given_up_between_two_orders_marks_no_program() {
+    let book = OrderBook::default();
+    let orders = book.orders(&program());
+    let tickets = [orders.order(), orders.order()];
+    let turn = book.next_turn();
+    let Next::Make(order) = turn.next(Duration::ZERO) else {
+        panic!("it is an order");
+    };
+    turn.make(order);
+    book.end_turn();
+    assert!(!orders.is_marked());
+    // It has done nothing more when it comes back.
+    assert!(matches!(turn.next(Duration::ZERO), Next::Over));
+    assert_eq!(comes(&tickets[0]), "engine");
+    assert!(tickets[1].look().is_none());
+    book.work_off();
+    assert_eq!(comes(&tickets[1]), "engine");
+}
+
+/// Neither of them comes to an order, not even to one that has waited all the time.
+#[test]
+fn a_loader_that_comes_too_late_or_never_begins_does_no_order_and_ends() {
+    let book = OrderBook::default();
+    let ticket = book.orders(&program()).order();
+    let never_begins = book.next_turn().start(Heartbeat::default()).unwrap();
+    assert!(!never_begins.has_ended());
+    assert_eq!(never_begins.stop(), Ok(()));
+    assert!(ticket.look().is_none());
+
+    // Its turn was over before its thread was there, and another one works.
+    let late = book.next_turn();
+    let works = start(&book);
+    let late = late.start(Heartbeat::default()).unwrap();
+    late.begin();
+    wait_until("it ends", || late.has_ended());
+    assert_eq!(comes(&ticket), "engine");
+    assert_eq!(comes(&book.orders(&program()).order()), "engine");
+    assert_eq!((late.stop(), works.stop()), (Ok(()), Ok(())));
+}
+
+/// The two come to the end of the order at about the same time, and each is the first one now and then. Either the order is
+/// done, or the program has its mark.
+#[test]
+fn an_order_is_done_or_its_program_is_marked_and_never_both_or_neither() {
+    let key = program().key;
+    let mut done = 0;
+    for round in 0..1000_u32 {
+        let turns = Turns::default();
+        let mark = turns.mark(key);
+        let turn = turns.end();
+        assert!(turns.takes(turn, &mark));
+        let goes_on = AtomicBool::new(false);
+        let waits = |rounds: u32| (0..rounds * 50).for_each(|_| std::hint::spin_loop());
+        let is_done = thread::scope(|scope| {
+            let makes = scope.spawn(|| {
+                while !goes_on.load(Ordering::Acquire) {
+                    thread::yield_now();
+                }
+                waits(round.saturating_sub(500));
+                turns.is_done(turn, &mark)
+            });
+            goes_on.store(true, Ordering::Release);
+            waits(500_u32.saturating_sub(round));
+            turns.end();
+            makes.join().unwrap()
+        });
+        assert_ne!(is_done, mark.is_set(), "{round}");
+        assert!(turns.is_over(turn) && !turns.takes(turn, &mark));
+        done += u32::from(is_done);
+    }
+    assert!((1..1000).contains(&done), "one was always first: {done}");
 }
 
 #[test]
 fn the_orders_that_a_loader_left_are_done_by_the_next_one() {
     let book = OrderBook::default();
     let first = start(&book);
-    assert_eq!(comes(&book.orders().order(&program())), "engine");
+    assert_eq!(comes(&book.orders(&program()).order()), "engine");
     assert_eq!(first.stop(), Ok(()));
-    let left = [program(), program()].map(|it| book.orders().order(&it));
+    let left = [program(), program()].map(|it| book.orders(&it).order());
     assert!(left.iter().all(|it| it.look().is_none()));
     let second = start(&book);
     assert_eq!(left.each_ref().map(comes), ["engine"; 2]);
@@ -178,34 +261,32 @@ fn the_orders_that_a_loader_left_are_done_by_the_next_one() {
 fn a_loader_that_waits_for_an_order_makes_way_for_one_that_starts() {
     let book = OrderBook::default();
     let first = start(&book);
-    assert_eq!(comes(&book.orders().order(&program())), "engine");
+    assert_eq!(comes(&book.orders(&program()).order()), "engine");
     let second = start(&book);
     wait_until("the first one ends", || first.has_ended());
-    assert_eq!(comes(&book.orders().order(&program())), "engine");
+    assert_eq!(comes(&book.orders(&program()).order()), "engine");
     assert_eq!((first.stop(), second.stop()), (Ok(()), Ok(())));
 }
 
-/// The turn is raised here by hand, at the moment between the end of the wait and the mark.
+/// The turn ends here by hand, at the moment between the end of the wait and the taking.
 #[test]
 fn an_order_that_a_loader_hears_of_after_its_turn_is_the_first_one_of_the_next_and_condemns_no_program()
  {
     let book = OrderBook::default();
     let (heard, behind) = (program(), another_revision());
-    let first = Turn::begin(&book);
-    let ticket = book.orders().order(&heard);
+    let first = book.next_turn();
+    let ticket = book.orders(&heard).order();
     let mut open = first.open().unwrap();
-    // The beginning of a turn wakes whoever waits, so that is the first thing that it hears.
-    assert!(matches!(open.hear(Duration::ZERO), Some(Asked::Nothing)));
     let Some(Asked::For(order)) = open.hear(Duration::ZERO) else {
         panic!("it is an order");
     };
-    book.shared.turn.fetch_add(1, Ordering::AcqRel);
+    book.end_turn();
     assert!(matches!(first.take(&mut open, order), Next::Over));
     drop(open);
 
     // The one behind it hangs, so the first can only be done before it.
     let hangs = behind.faults.hang();
-    let waits = book.orders().order(&behind);
+    let waits = book.orders(&behind).order();
     let next = start(&book);
     assert_eq!(comes(&ticket), "engine");
     hangs.until_it_hangs();
@@ -218,10 +299,9 @@ fn an_order_that_a_loader_hears_of_after_its_turn_is_the_first_one_of_the_next_a
 #[test]
 fn hundreds_of_orders_wait_beside_a_loader_that_hangs_and_none_of_those_who_order_does() {
     let it = stuck();
-    let orders = it.book.orders();
-    let program = another_revision();
+    let orders = it.book.orders(&another_revision());
     let ordering = thread::spawn(move || {
-        let tickets = (0..500).map(|_| orders.order(&program));
+        let tickets = (0..500).map(|_| orders.order());
         tickets.collect::<Vec<_>>()
     });
     wait_until("they have ordered", || ordering.is_finished());
@@ -237,8 +317,8 @@ fn an_order_of_which_nobody_has_the_ticket_is_not_done() {
     let book = OrderBook::default();
     let (gone, wanted) = (program(), program());
     gone.faults.panic_at(&[Place::Make]);
-    drop(book.orders().order(&gone));
-    let ticket = book.orders().order(&wanted);
+    drop(book.orders(&gone).order());
+    let ticket = book.orders(&wanted).order();
     book.work_off();
     assert_eq!(ticket.look().as_ref().map(word), Some("engine"));
     assert_eq!(gone.faults.panics_left(), 1);
@@ -251,7 +331,7 @@ fn an_engine_that_nobody_takes_any_more_is_dropped_and_the_loader_goes_on() {
     drop(it.ticket);
     it.program.faults.panic_at(&[Place::Drop]);
     drop(it.hangs);
-    assert_eq!(comes(&it.book.orders().order(&program())), "engine");
+    assert_eq!(comes(&it.book.orders(&program()).order()), "engine");
     assert_eq!(it.program.faults.panics_left(), 0);
     assert_eq!(it.loader.stop(), Ok(()));
 }
@@ -262,7 +342,7 @@ fn a_stop_wakes_a_loader_that_waits_and_waits_for_one_that_makes_an_engine() {
     assert_eq!(idle.stop(), Ok(()));
 
     let it = stuck();
-    let waits = it.book.orders().order(&program());
+    let waits = it.book.orders(&program()).order();
     let stops = Arc::clone(&it.loader.ends.stops);
     let stopping = thread::spawn(move || it.loader.stop());
     wait_until("it is told", || stops.load(Ordering::Acquire));
@@ -277,19 +357,22 @@ fn a_stop_wakes_a_loader_that_waits_and_waits_for_one_that_makes_an_engine() {
 /// No panic of an engine gets that far, so the thread here is another one.
 #[test]
 fn whoever_stops_a_loader_that_died_is_told_so_though_dropping_what_it_died_of_panics() {
-    let ends = Ends {
-        stops: Arc::default(),
-        wakes: OrderBook::default().orders(),
+    let died = Loader {
+        running: thread::spawn(|| panic_any(DiesAgain)),
+        begins: channel().0,
+        ends: Ends {
+            stops: Arc::default(),
+            wakes: OrderBook::default().queue,
+        },
     };
-    let running = thread::spawn(|| panic_any(DiesAgain));
-    assert_eq!(Loader { running, ends }.stop(), Err(LoaderDied));
+    assert_eq!(died.stop(), Err(LoaderDied));
 }
 
 #[test]
 fn a_loader_that_is_dropped_ends_by_itself() {
     let book = OrderBook::default();
     let loader = start(&book);
-    assert_eq!(comes(&book.orders().order(&program())), "engine");
+    assert_eq!(comes(&book.orders(&program()).order()), "engine");
     let held = Arc::downgrade(&book.shared);
     drop((loader, book));
     // The thread has the last hold of the book.
@@ -309,7 +392,7 @@ fn a_loader_marks_between_orders_and_while_it_has_none_and_not_while_it_is_at_on
     }
     let hanging = program();
     let hangs = hanging.faults.hang();
-    let orders = [&hanging, &program()].map(|it| book.orders().order(it));
+    let orders = [&hanging, &program()].map(|it| book.orders(it).order());
     hangs.until_it_hangs();
     has_marked();
     assert!(!has_marked());
