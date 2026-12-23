@@ -274,7 +274,7 @@ A change is checked as a whole, shown as a plan, put in force by one transaction
    Until a section is stored in parts (AIO-1035, v0.3), the transaction also writes each changed section whole, so by the figures of AIO-110 the 50 ms hold only up to about 3 MB of changed sections. After it, the parts that a lost try wrote stay, and the next try uses them.
 
    **One plan or publish runs at a time in a node,** since each takes much memory ([performance-budget.md](performance-budget.md)). Publishes go before plans, and otherwise the order is that of arrival. The next one waits for its place, 8 s at most, and is then refused as busy, with the advice to try again. One publish can hold the place for longer than that: its work twice, 5 s for the subsystems, and its waits for the store. The place is free when the work has ended, not when the caller has gone. Which caller goes first is for the API ([api-agent-interface.md](api-agent-interface.md)).
-6. **Apply.** Each subsystem takes the revision at its own boundary and reports the revision it now runs.
+6. **Apply.** Each subsystem is given the newest revision, takes it at its own boundary and reports the revision it now runs, or why it could not take it. It may skip those between. One that has said nothing 60 s after the publish counts as a gap (“When apply fails part way”); its late answer still counts, other than in prepare.
 7. **Confirm,** for changes that can cut off access only. See below.
 
 A dry run stops after step 4. It is the same call an agent uses to explain what a draft would do.
@@ -297,15 +297,27 @@ Two rules hold across the classes. A change that narrows authority is applied be
 
 ### The confirm window
 
-A reachability change can lock out the person who made it. After such a change is applied, the node waits for a confirmation from a new session that reaches it through the changed path. With no confirmation inside the window, proposed at 10 minutes, the node publishes the reverse change itself and records why. When that publish is refused as busy, the node tries again until it is stored, so nobody stays locked out for want of a place.
+A reachability change can lock out the person who made it. After such a change is applied, the node waits for a confirmation from a new session that reaches it through the changed path. With no confirmation inside the window, 10 minutes, the node publishes the reverse change itself and records why.
 
-This is the only automatic rollback in the design. It undoes a change to how people reach the node, never a change to what the node commands.
+This is the only automatic rollback in the design. It undoes a change to how people reach the node, never a change to what the node commands. The rules (design lead, 2026-12-23, AIO-733):
+
+- **Such a draft holds nothing else.** A plan with a reachability change beside any other has a finding that says so. So the reverse change is always the whole revision, the other way round. A rollback over several revisions, one of them of reachability, makes two drafts (AIO-734).
+- **One is unconfirmed at a time.** Another is refused until it is confirmed or undone, with the time that is left. So is a publish that changes a row of the unconfirmed one, adds a reference to a row that it made, or removes a row that the reverse change needs again. Everything else is published as usual. So the reverse change can have no finding. An act that only takes authority away is not refused for this; how it goes past is settled in AIO-1091.
+- **The window** runs on the boot clock, from when the last subsystem has reported the new revision or has a gap, so from 60 s after the publish at the latest.
+- **That a change waits is stored in the transaction of its revision,** so a crash right after the publish does not lose it. A confirmation names the revision, and counts for as long as the reverse change is not stored, also after the window has ended: the transaction of either looks whether the change still waits. Whoever sees that the change was wrong can have it undone at once, since a draft of their own on those rows is refused.
+- **The reverse change** goes through the same door as every publish, by the service `node` or the person who asked, and needs no confirmation of its own. A subsystem that says no in prepare, or nothing, does not stop it: it has run on that configuration before. When it is refused as busy, or the store does not take it, it is tried again every 10 s without an end, and the change counts as undone only when it is stored. While a damaged part of the store refuses it, the console at the box is the way in.
+- **A start that finds an unconfirmed change undoes it,** before the listener opens and before the node file is compared with the head. The boot clock has begun anew, the wall clock may not be trusted yet, and a new window at each start would never end while the node keeps restarting. So a person who is locked out gets in again by switching the box off and on. The price is that a power cut or a restart inside the window undoes a good change as well, and the journal says so.
+- **A revision that the node file makes at a start** waits for no confirmation and may hold everything at once (AIO-1029): whoever edits that file is at the box.
 
 Node settings on the box are outside this, since they need a restart. The command line edits that file through a check, keeps the previous copy beside it, and tells the person how to put it back.
 
 ### When apply fails part way
 
-Prepare exists so that apply rarely fails. When a subsystem still cannot take a revision, it stays on the one before, reports the gap and raises an alarm. Other subsystems proceed.
+Prepare exists so that apply rarely fails. When a subsystem still cannot take a revision, it stays on the one before, reports the gap and raises an alarm (from v0.5; until then a line in the log at WARN and a value that can be read). Other subsystems proceed.
+
+It is offered the head again with the next publish, at the next start, and when a person asks for it. The node does not try by itself in a loop. One table of the operating state, `model_applied`, has a row for each subsystem with the revision that it runs, since when, and the revision that it could not take with the reason; a row for the change that waits for its confirmation stands beside them. A kill between publish and apply is finished by the next start, because every subsystem is built from the head (design lead, 2026-12-23, AIO-733).
+
+At a start each subsystem is offered the head first. One that cannot take it goes back to the revision that it ran before, and the gap is reported again. So that revision and its sections are kept for as long as a row names it. **A subsystem that decides who may do what never goes back:** an older revision of the grants, the allow list or the level table could give back what somebody has taken away. It stays without one, grants nothing and lets releases through. A start whose revision comes from the node file refuses to start instead (AIO-1029).
 
 The node does not roll the revision back on its own. A person fixes the cause or publishes the reverse draft. This matches the earlier decisions that rolling back control is a person’s act.
 
@@ -676,7 +688,7 @@ The node keeps a single audit trail for every change of authority, configuration
 | Area | Records |
 | --- | --- |
 | Commands | As the command authority note defines: every decision on a person’s or an agent’s claim, and the life of each sequence claim |
-| Configuration | The opening and the discarding of a draft; each publish, with revision number, digests, author, publisher, the plan’s impact summary and the choices made in it; each revert by the confirm window; each operated field change |
+| Configuration | The opening and the discarding of a draft; each publish, with revision number, digests, author, publisher, the plan’s impact summary and the choices made in it; each confirmation of a reachability change and each revert, with the revision undone, the one that undid it and why (`not_confirmed`, `restarted`, `asked`); each operated field change |
 | Access | Sign-in and sign-out, failed attempts and lockouts, every change to people, agents, roles, grants and tokens, every use of the recovery code |
 | Lifecycle | Setup, bundle taken and downloaded, restore and its kind, update and its requalification result, each stop switch trip and reset |
 | Time | A clock step or a change of time source, since every other record leans on the clock |

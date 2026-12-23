@@ -17,7 +17,7 @@ The recommended design, in eight points:
 5. **Time is counted, not read.** Each instance has its own time, which starts at zero and is counted in whole periods on the monotonic clock. Neither a step of the wall clock nor an outage reaches a program as elapsed time. Missed frames are never replayed.
 6. **Outputs leave as data.** After an accepted frame the outputs go to command authority as lease renewals (active sequence), to the divergence recorder (shadow) or to the fault service (fault rule). A frame is never run twice to retry a delivery.
 7. **State is saved and trusted only when fresh.** Engine snapshots are written with a signed envelope: an active sequence’s to memory on a timer and to flash no more often than a daily write budget allows, a fault rule’s only at an orderly stop. After a restart an instance continues from its snapshot only if the gap is short, and its timers stand still over the gap. Otherwise it starts fresh and says so.
-8. **A fault stays inside its instance.** A refused frame, a numeric fault or a panic parks one instance. Only a hung scan thread takes the process down, and the supervisor restarts it.
+8. **A fault stays inside its instance.** A refused frame, a numeric fault or a panic holds, rebuilds or parks one instance. Only a scan thread that hangs, or panics in what its instances share, takes the process down, and it is started again.
 
 The engine already offers almost everything this needs. The note asks it for four small things, listed near the end, two of which are already open issues.
 
@@ -50,12 +50,16 @@ The process is started and restarted by the operating system’s service manager
 | --- | --- | --- | --- |
 | Async workers (tokio), in two runtimes | Core: 2. Services: the remaining cores, at least 2 | Core: drivers, collection, command authority, the console socket. Services: the API, alarms, histories, schedules and the other services (supervision note, "Bulkheads") | On the network, yes |
 | Scan threads | 1 by default, more by configuration | Engine instances: gate inputs, run the frame, hand off outputs | Never. No network, no disk, no waiting on another thread. The latest-value table’s lock for one point, held only to copy or swap one pointer, is the one it may take |
-| Loader | 1 | Reading and checking a program, building the engine, restoring a snapshot | Yes |
+| Loader | 1 | Reading and checking a program, its first engine, restoring a snapshot, the rebuild after a panic | Yes |
 | State writer | 1 | Writing snapshots and run records to disk | Yes |
 | Watchdog | 1 | Checks that each scan thread is still making progress and reports it to the node's supervisor | No |
 | Supervisor | 1 | Looks at every part once a second, sends the watchdog ping, and ends the process on a core fault (supervision note) | No. It takes no lock of a part |
 
 The engine handle can be moved between threads (the engine states and compile-checks that it is `Send + Sync`), so the loader builds an instance and hands it to a scan thread ready to run. Loading a large Guideline 36 controller took 2 to 3 ms on a desktop processor in the engine’s own measurements, and far longer than a frame; keeping it off the scan thread means admitting a deployment never delays a running one.
+
+The loader is a service (supervision note), so its orders outlive its thread: one that was restarted goes on with those that are left. The node's start does not wait for it. A panic while it builds for one instance is caught there and counts as a panic of that instance, so one bad program does not stop it for the others.
+
+One engine is made on the scan thread: the fresh one of a fault rule after a frame that is not continuous (“Late and missed frames”). It is made from the seed, in the frame that finds the gap, so the rule starts there and not one period later. That reads and checks nothing, since the program was checked when it was loaded (design lead, 2026-12-23, AIO-663, AIO-689). The bound is 1 ms on the build machine for the largest rule of the first set, with the drop of the old engine; and when every rule of one scan thread starts fresh after a gap of the whole network, the sum stays inside a quarter of the shortest period among them. AIO-663 measures it. If it does not hold, the loader keeps one spare engine for each instance, at about 20 KB for a median rule. The figure is looked at again at 2,000 rules (AIO-400) and before sequences share the thread (v0.10).
 
 ### Why not one thread per instance
 
@@ -100,14 +104,14 @@ The host always uses the engine’s checked execution mode, which is the engine�
 
 | State | Meaning | Frames run | Claims renewed |
 | --- | --- | --- | --- |
-| Loading | The loader is building the engine or restoring its snapshot | No | No |
-| Warming | Built, waiting for every required input to have been good at least once since the node started | No | No |
+| Loading | The loader is building the engine, the first one or the one after a panic, or restoring its snapshot. The input gate counts already | No | No |
+| Warming | Built, waiting for every required input to have been good at least once since the instance started. A substitute does not count, and a rebuild after a panic does not begin this anew | No | No |
 | Running | Frames are accepted on schedule | Yes | Yes, if active |
 | Holding | A frame is due but the input gate or the engine refused it | No | No |
 | Parked | Stopped after a fault that needs a person, after too many holds, or by a person | No | No |
 | Retired | Removed; engine dropped, interest in its points withdrawn | No | No |
 
-Holding is entered and left automatically, frame by frame. Parked is left only by a person or by a new deployment action. Each change of state is recorded with its reason and is visible through the API, so “why is this sequence not running” always has an answer. These are instance states: runtime facts, never published. The deployment mode (shadow, active, retired) is configured and changes only through a published revision (AIO-31, AIO-17). A site model change edits neither: fault rules and shadows run on, flagged, and the publisher chooses hold or run for each active sequence (owner decision on AIO-9).
+Holding is entered and left automatically, frame by frame. Parked is left only by a person or by a new deployment action; a shed instance comes back by itself (“Shedding”). A parked instance goes on answering in every frame that it is parked, with its reason, and runs nothing. For a fault rule the reasons are `panicked`; `clock_out_of_range`, when the engine's cadence has no place for the frame; and `engine_not_built`, when the engine refuses to be made from a program that was already checked, which it would do each time. The state is not stored: in v0.2, before the API has an action for a person, a start of the node is what leaves these three (AIO-663). Each change of state is recorded with its reason and is visible through the API, so “why is this sequence not running” always has an answer. These are instance states: runtime facts, never published. The deployment mode (shadow, active, retired) is configured and changes only through a published revision (AIO-31, AIO-17). A site model change edits neither: fault rules and shadows run on, flagged, and the publisher chooses hold or run for each active sequence (owner decision on AIO-9).
 
 Warming has a time limit, by default five minutes. An instance that cannot gather its inputs in that time is reported as unable to start and keeps trying; it does not run on partial data. So that a slow poll class does not use up the limit, the drivers read every bound input once at start, ahead of its poll class, active sequences’ inputs first. The sweep stays inside each network’s request budget, on MS/TP as on IP (AIO-397; performance budget, finding 4).
 
@@ -442,8 +446,8 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 | An input is stale, down, out of range or not finite, or its device reports a fault | Applies the binding’s reaction. With Hold, the frame is not run and the instance is Holding | Leases lapse after three periods; each point follows its behaviour on loss |
 | The engine refuses the frame (type, domain, time) | No state changed. Holding; retried at the next period with new inputs | Same |
 | A numeric fault inside the frame | Checked mode discards the frame and keeps the previous state. Holding; the fault names the block | Same |
-| The same refusal persists | After a set number of consecutive refusals or a set time, the instance is Parked and an alarm is raised | Same, until a person acts |
-| A panic inside a frame | Caught at the instance boundary. The engine marks itself unusable, so the host drops it, records the inputs of that frame, and rebuilds it once: a sequence from its last snapshot inside the continuation limit, a fault rule fresh. A second panic within an hour parks the instance | Same |
+| The same refusal persists | A sequence: after a set number of consecutive refusals or a set time it is Parked and an alarm is raised (AIO-465). A fault rule goes on trying and its answer says so; from v0.5.1 a person learns of it, and whether it is parked then is settled there (AIO-1099) | Same, until a person acts |
+| A panic inside a frame | Caught at the instance boundary. The engine marks itself unusable, so the host drops it, records the inputs of that frame, and rebuilds it once: a sequence from its last snapshot inside the continuation limit, a fault rule fresh. A second panic within an hour parks the instance. The hour is on the boot clock and counts from the first of the two; the count is in memory only | Same |
 | An instance loses an instant while its thread is at work, by a slow frame of its own or of a neighbour | Counted as an overrun of that scan thread, once for each lost instant; the lost frames are skipped, not queued. One log line for a run of overruns, at its end or after a minute (AIO-661). A thread that wakes late, as after a suspend, has not overrun: those frames count as skipped. Sustained overrun triggers shedding | Nothing, unless three frames in a row are lost |
 | A scan thread stops making progress | The supervisor stops reporting to the service manager and ends the process, which restarts with its claims kept (supervision note) | Leases lapse during the restart; the start-up sweep and grace period apply |
 | The output queue is full | The batch is dropped and counted. The frame is not run again | A missed renewal |
@@ -458,6 +462,8 @@ The rule behind every row: a failure stops renewals, and a stopped renewal lets 
 ### What the host records
 
 For each instance: its state and the reason for the last change, frames accepted, held and skipped, substitutions by input, frame time mean and maximum, the number of frames the engine refused and the last refusal, the age of the last snapshot. The first refusal of a series is an event with the engine’s typed error, because it is a sign of a defect, and so is the first one with another error. Every refusal is counted. A rule that is refused in every frame would otherwise write an event every few seconds without end (build lead, 2026-12-19, to be confirmed by the design lead). These are points and API fields, so the workspace, an alarm rule and an agent all read the same facts.
+
+**The boundary of a panic** is everything that works for this one instance: its input gate and trackers, making its engine, the frame, reading the outputs, dropping the engine. What the panic may have left halfway is made new, and which inputs have been good once is kept. A panic in what the instances share, such as the list of what is due or the queue to the services, ends the scan thread, which is a core fault. Were the gate outside, one odd input value of one rule would end the node again and again (design lead, 2026-12-23, AIO-663). The frame that panicked gives a record like every other, with its inputs as far as they were read; the panic's own text goes to the log only.
 
 When a frame panics or is refused for a numeric fault, the host keeps the inputs of that frame. Together with the last snapshot, or for a fault rule the inputs in history since it started, they reproduce the fault on a desk, and they are what an engine bug report needs.
 

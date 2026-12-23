@@ -76,7 +76,10 @@ lead moves the rules in when the release opens.
   continuous. The two daily rules run every slot instead, and the close of a day that did not run
   from local midnight, or lost over an hour of readings, is hidden. A restore with no slot missed
   keeps the day under the four conditions in the note. The eight counter rules never continue.
-  Admission refuses a rule without a restart class. A second panic within an hour parks.
+  Admission refuses a rule without a restart class. A second panic within an hour parks
+  (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
+  boundary, its gate included. The fresh engine after a gap is made on the scan thread from the seed, in
+  that frame; the loader does the first one and the one after a panic (AIO-663).
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a

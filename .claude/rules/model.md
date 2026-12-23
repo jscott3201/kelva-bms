@@ -41,7 +41,8 @@ wins: tell the lead so this file is corrected.
   publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
   answer is a refusal, a yes holds for one head only, and a second round asks again. Head and changes together have a
   limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). A plan
-  names the class of each row. An edit compares stored rows as text and never builds a section: 8 MB with what the call
+  names the class of each row. A draft with a reachability change holds nothing else, one is unconfirmed at a time, and a
+  start undoes one that it finds (AIO-733). An edit compares stored rows as text and never builds a section: 8 MB with what the call
   brings, two at a time; a published draft is held against its entry once for each reading (AIO-1096).
 - From v0.4 an act that only takes authority away waits for no place, neither of a publish nor of an edit; no refusal of
   prepare and no damaged part refuses it. It counts in memory first (AIO-1091).
