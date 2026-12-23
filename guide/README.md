@@ -76,7 +76,8 @@ Markdown in `src/content/docs/reference/`, which git ignores and each build empt
 own there. To change a sentence, change it in `crates/kelva-api`, where the document comes from.
 
 The build stops at anything in the document that the script does not know, and names it. Then teach the script what
-to write for it, so that no page leaves out a part of the API unnoticed. `npm test` checks the script. The document
+to write for it, so that no page leaves out a part of the API unnoticed. `npm test` checks the script: it adds, changes and
+removes each part of the document, and a page has to show the difference or the build to stop. The document
 itself is in the guide too, as `/openapi.json`.
 
 ## The examples of the API are tested

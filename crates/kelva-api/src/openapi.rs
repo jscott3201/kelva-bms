@@ -67,7 +67,23 @@ pub fn document(examples: &Examples) -> Value {
         "security": [],
         "paths": paths,
         "components": {"schemas": definitions},
+        // OpenAPI has no place for an answer to a request that no operation takes.
+        "x-errors-without-operation": errors_without_operation(),
     })
+}
+
+/// The codes that no operation gives, because the request did not reach one.
+fn errors_without_operation() -> Map<String, Value> {
+    let of_operations = OPERATIONS.iter().flat_map(|operation| operation.errors);
+    let known: Vec<_> = of_operations.chain(FOR_ANY_REQUEST).collect();
+    let others = Code::ALL.iter().filter(|code| !known.contains(code));
+    others
+        .map(|code| {
+            let says =
+                json!({"status": code.status(), "description": format!("{}.", code.title())});
+            (code.as_str().to_owned(), says)
+        })
+        .collect()
 }
 
 const fn method(method: Method) -> &'static str {

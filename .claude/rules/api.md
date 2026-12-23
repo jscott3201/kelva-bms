@@ -21,7 +21,7 @@ lead moves the rules in when the release opens.
   sequence, reset on a gap), signed webhooks.
 - One typed operation catalog generates routes, MCP tools, the rights description, the TypeScript
   client and the error code list. The gate checks the generated files are current.
-- The OpenAPI document stays at 3.1 and is written from the catalog, never by a second description of the
+- The OpenAPI document stays at 3.1 until the generators of our clients read 3.2, and is written from the catalog, never by a second description of the
   handlers. The guide's reference is made from it: when the document gains something new, teach
   `guide/scripts/reference.mjs` in the same pull request, or the guide's build stops.
 - HTTP and MCP call one application layer with the same permission checks. The API holds no

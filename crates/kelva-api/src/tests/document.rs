@@ -216,6 +216,13 @@ fn codes_are_unique_and_every_one_can_be_met() {
     let declared = declared.chain(FOR_ANY_REQUEST).chain(&elsewhere);
     let declared: BTreeSet<_> = declared.copied().collect();
     assert_eq!(declared, Code::ALL.iter().copied().collect());
+    assert_eq!(
+        plain()["x-errors-without-operation"],
+        json!({
+            "no_such_operation": {"status": 404, "description": "There is no operation at this path."},
+            "method_not_allowed": {"status": 405, "description": "The path does not take this method."},
+        })
+    );
 }
 
 /// Codes, and everything else that a program compares an answer with.

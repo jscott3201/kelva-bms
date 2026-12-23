@@ -126,17 +126,17 @@ def rust_strings(text: str) -> Iterator[tuple[int, str]]:
             yield piece.start(), literal
 
 
-def skipped_input(target: Path, folder: bool, repo: Path, lanes: Path) -> str | None:
-    """What target is, if a change there skips the Rust lane. No change here alters a path outside."""
+def skipped_input(target: Path, folder: bool, repo: Path, lanes: Path, lane: str = "rust") -> str | None:
+    """What target is, if a change there skips the lane. No change here alters a path outside."""
     if target == repo:
         return "the repository's own root, which hides what is read there: name the file or its folder"
     if not inside(target, repo):
         return None
     name = target.relative_to(repo).as_posix()
     # The lane rules name files, so a folder is asked about with a file in it.
-    if turns_lane_on("rust", f"{name}/x" if folder or os.path.isdir(target) else name, lanes):
+    if turns_lane_on(lane, f"{name}/x" if folder or os.path.isdir(target) else name, lanes):
         return None
-    return f"{name}, and a change there skips the Rust lane"
+    return f"{name}, and a change there skips the {lane.capitalize()} lane"
 
 
 def run_time_findings(repo: Path, crate: Path, source: Path, text: str, lanes: Path) -> list[str]:
@@ -218,11 +218,14 @@ def web_findings(repo: Path, lanes: Path) -> list[str]:
                 continue
             text = source.read_text(encoding="utf-8", errors="replace")
             for match in WEB_IMPORT.finditer(text):
-                target = Path(os.path.normpath(source.parent / match.group(1)))
-                if not any(inside(target, root) for root in roots) and not (
-                    inside(target, repo)
-                    and turns_lane_on("web", target.relative_to(repo).as_posix(), lanes)
-                ):
+                # Vite takes a query or a fragment after the name of the file. No lane rule knows them, and
+                # a name that no rule knows turns every lane on.
+                named = re.split(r"[?#]", match.group(1))[0]
+                target = Path(os.path.normpath(source.parent / named))
+                if any(inside(target, root) for root in roots):
+                    continue
+                outside = target != repo and not inside(target, repo)
+                if outside or skipped_input(target, named.endswith("/"), repo, lanes, "web"):
                     line = text.count("\n", 0, match.start()) + 1
                     found.append(
                         f"{source.relative_to(repo)}:{line}: imports {match.group(1)!r}, "
@@ -274,6 +277,18 @@ def self_test() -> list[str]:
             "new URL('../../crates/kelva-api/src/openapi.rs', import.meta.url);\n",
             True,
         ),
+        "guide/scripts/query.mjs": ("import text from '../../README.md?raw';\n", True),
+        "guide/scripts/query_allowed.mjs": (
+            "import text from '../../crates/kelva-api/openapi.json?raw';\n",
+            False,
+        ),
+        "guide/scripts/fragment.mjs": ("import text from '../../README.md#top';\n", True),
+        "guide/scripts/folder.mjs": ("import text from '../../docs';\n", True),
+        "guide/scripts/folder_with_slash.mjs": ("new URL('../../docs/', import.meta.url);\n", True),
+        "guide/scripts/absent_folder.mjs": ("new URL('../../changelog.d/', import.meta.url);\n", True),
+        "guide/scripts/crate.mjs": ("new URL('../../crates/a/', import.meta.url);\n", True),
+        "guide/scripts/repository.mjs": ("new URL('../../', import.meta.url);\n", True),
+        "guide/scripts/web_folder.mjs": ("new URL('../../web', import.meta.url);\n", False),
         "guide/scripts/outside.mjs": ("new URL('../../../openapi.json', import.meta.url);\n", True),
         # Strings that climb in the crates today: files whose lane is on, and texts that are no file.
         "crates/kelva-node/tests/configuration/guide.rs": (

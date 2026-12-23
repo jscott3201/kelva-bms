@@ -4,7 +4,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { satteri } from '@astrojs/markdown-satteri';
 import starlightLinksValidator from 'starlight-links-validator';
-import { apiReference } from './scripts/reference.mjs';
+import { apiReference, sidebar } from './scripts/reference.mjs';
 
 const base = process.env.GUIDE_BASE ?? '/help/';
 
@@ -61,7 +61,7 @@ export default defineConfig({
           label: 'API',
           items: [
             { autogenerate: { directory: 'api', attrs: { 'data-section': 'api' } } },
-            { label: 'Reference', collapsed: true, items: [{ autogenerate: { directory: 'reference' } }] },
+            { label: 'Reference', collapsed: true, items: sidebar() },
           ],
         },
       ],
