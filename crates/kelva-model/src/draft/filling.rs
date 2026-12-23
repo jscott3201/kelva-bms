@@ -119,9 +119,10 @@ pub enum Filled {
 pub struct NotFilled {
     /// What was in the way of the opening or of a call.
     pub why: ChangeError<DraftRefused>,
-    /// The draft, when nobody could look at what is there and discard it, or nobody knows whether that is stored. A person
-    /// looks at it first. When it is open and has no mark it is whole, because the last call was stored after all. With a
-    /// mark it can only be discarded. After an opening there can also be none. `None` when no open draft is left.
+    /// The draft that may be left, because the change that was to look at it and discard it is not stored, or nobody knows
+    /// whether it is. A person looks at it first. When it is open and has no mark it is whole: the last call was stored
+    /// after all. With a mark it can only be discarded. After an opening there can also be none. `None` when no open draft
+    /// is left.
     pub left: Option<DraftId>,
 }
 
@@ -313,8 +314,8 @@ impl fmt::Display for NotFilled {
         match self.left {
             Some(draft) => write!(
                 f,
-                ". Nobody could look at what is there, so look at the draft {draft}: when it is open and is not being filled \
-                 any more it is whole, and when it is still being filled it can only be discarded"
+                ". The draft {draft} may be left, so look at it: when it is open and is not being filled any more it is \
+                 whole, and when it is still being filled it can only be discarded"
             ),
             None => Ok(()),
         }

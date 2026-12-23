@@ -372,8 +372,8 @@ fn whoever_reads_that_a_draft_is_not_filled_is_told_which_one_is_left() {
     assert_eq!(of_nobody(None).to_string(), start);
     let draft: DraftId = id(1);
     let expected = format!(
-        "{start}. Nobody could look at what is there, so look at the draft {draft}: when it is open and is not being \
-         filled any more it is whole, and when it is still being filled it can only be discarded"
+        "{start}. The draft {draft} may be left, so look at it: when it is open and is not being filled any more it is \
+         whole, and when it is still being filled it can only be discarded"
     );
     assert_eq!(of_nobody(Some(draft)).to_string(), expected);
     let one = FilledBy::Rollback { first: 3, last: 3 };
