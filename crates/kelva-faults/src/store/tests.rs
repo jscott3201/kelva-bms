@@ -31,6 +31,7 @@ fn event(answer: Answer) -> AnswerEvent {
         run: RunRecord {
             number: 2,
             cause: RunStart::InputsBack,
+            offset: Duration::from_millis(2500),
             origin: Duration::from_secs(5),
         },
         frame: 7,
@@ -223,6 +224,7 @@ prop_compose! {
         answer in prop::sample::select(every_answer()),
         cause in prop::sample::select(RunStart::ALL),
         [session, number, frame, refused, frames, events] in prop::array::uniform6(any_count()),
+        offset in any_count().prop_map(Duration::from_millis),
         [origin, engine_time, due] in prop::array::uniform3(any_count().prop_map(Duration::from_nanos)),
         read_at in any_time(),
         (last, not_since) in (prop::option::of(any_time()), prop::option::of(any_time())),
@@ -232,7 +234,7 @@ prop_compose! {
     ) -> AnswerEvent {
         AnswerEvent {
             session: session.max(1),
-            run: RunRecord { number, cause, origin },
+            run: RunRecord { number, cause, offset, origin },
             frame,
             engine_time,
             due,

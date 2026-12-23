@@ -42,7 +42,7 @@ fn one_thread(sink: impl FrameSink + 'static) -> ScanPool {
     let table = Table::new();
     let clock = Clock::system();
     let mut pool = ScanPool::start(some(1), &table.latest, &clock, Heartbeat::default).unwrap();
-    let instance = Instance::start(table.bound(), clock.now());
+    let instance = Instance::start_due(table.bound(), clock.now());
     pool.add(equipment(1), instance, sink).unwrap();
     pool
 }
@@ -55,7 +55,7 @@ fn threads(count: usize, table: &Table) -> ScanPool {
 /// Adds an instance that starts now, and gives its frames too.
 fn add(pool: &mut ScanPool, table: &Table, number: u8) -> (InstanceHandle, FrameReceiver) {
     let (queue, frames) = frame_queue(some(16));
-    let instance = Instance::start(table.bound(), table.now());
+    let instance = Instance::start_due(table.bound(), table.now());
     let handle = pool.add(equipment(number), instance, queue).unwrap();
     (handle, frames)
 }
@@ -169,7 +169,7 @@ impl FrameSink for Holds {
 /// frame when this is back.
 fn add_held(pool: &mut ScanPool, table: &Table, number: u8, dies: bool) -> (InstanceHandle, Held) {
     let (sink, held) = holds(dies);
-    let instance = Instance::start(table.bound(), table.now());
+    let instance = Instance::start_due(table.bound(), table.now());
     let handle = pool.add(equipment(number), instance, sink).unwrap();
     held.began.recv_timeout(PATIENCE).unwrap();
     (handle, held)
@@ -302,7 +302,7 @@ fn a_thread_that_dies_closes_the_queue_of_each_of_its_instances_and_each_call_sa
     wait_until(|| pool.has_ended());
     assert_eq!(still_there.take_back().err(), Some(NotReturned));
     let (queue, frames) = frame_queue(some(1));
-    let instance = Instance::start(table.bound(), table.now());
+    let instance = Instance::start_due(table.bound(), table.now());
     let added = pool.add(equipment(1), instance, queue);
     // Nothing of the equipment runs any more, and the dead thread has the fewest frames.
     assert_eq!(added.err(), Some(ScanThreadDied));
@@ -439,7 +439,7 @@ fn two_hundred_instances_run_on_four_threads_and_each_equipment_on_one_of_them()
     let mut placed = Vec::new();
     for rule in &rules {
         for number in 0..40 {
-            let instance = Instance::start(rule.clone(), table.now());
+            let instance = Instance::start_due(rule.clone(), table.now());
             let sink = Tells(placed.len(), told.clone());
             let handle = pool.add(equipment(number), instance, sink).unwrap();
             placed.push((number, handle.thread()));
@@ -481,7 +481,7 @@ fn an_instance_that_hangs_changes_no_frame_on_the_other_threads() {
     let (told, frames) = channel();
     let mut on = Vec::new();
     for number in 1..8 {
-        let instance = Instance::start(table.bound(), table.now());
+        let instance = Instance::start_due(table.bound(), table.now());
         let sink = Tells(on.len(), told.clone());
         let handle = pool.add(equipment(number), instance, sink).unwrap();
         on.push(handle.thread());
@@ -517,7 +517,7 @@ fn an_instance_that_hangs_changes_no_frame_on_the_other_threads() {
 fn what_an_instance_lost_before_it_was_added_does_not_count_on_a_thread_at_work() {
     let table = table();
     let mut pool = threads(1, &table);
-    let lying = Instance::start(table.bound(), table.now());
+    let lying = Instance::start_due(table.bound(), table.now());
     let (_, held) = add_held(&mut pool, &table, 1, false);
     table.clock.advance(Duration::from_secs(26));
     let (queue, frames) = frame_queue(some(4));
@@ -536,7 +536,7 @@ fn a_handle_gives_back_its_own_instance_and_the_other_one_of_its_thread_runs_on(
     let table = table();
     let mut pool = threads(1, &table);
     let (_stays, frames) = add(&mut pool, &table, 1);
-    let each_second = Instance::start(table.bound_at(1), table.now());
+    let each_second = Instance::start_due(table.bound_at(1), table.now());
     let (queue, others) = frame_queue(some(4));
     let handle = pool.add(equipment(1), each_second, queue).unwrap();
     for frames in [&frames, &others] {

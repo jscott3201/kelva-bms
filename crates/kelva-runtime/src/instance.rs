@@ -7,8 +7,10 @@
 //!
 //! # Time
 //!
-//! Frames are due on a grid, one period apart, that begins when the instance starts and never moves. It
-//! is the monotonic clock's, so setting the time of day changes no frame.
+//! Frames are due on a grid, one period apart, that never moves. Where in its period it lies is the
+//! instance's [offset](crate::offset). The first frame is due at the first such instant from the start of the
+//! instance on, so up to a period after it. The grid is the monotonic clock's, so setting the time of day
+//! changes no frame.
 //!
 //! - **On time.** A frame whose inputs were copied no more than a quarter of the period after it was due
 //!   runs on its own instant, and the program cannot tell.
@@ -53,7 +55,7 @@ use std::mem;
 use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
-use kelva_base::id::PointId;
+use kelva_base::id::{EquipmentId, PointId};
 use kelva_points::table::LatestValues;
 use oce_api::{Engine, FrameSlots};
 use oce_cadence::CadenceError;
@@ -64,18 +66,20 @@ use crate::continuity::{Break, Continuity, Judged, Placed};
 use crate::frame::{
     Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Run, RunStart,
 };
+use crate::offset::Offset;
 use crate::period::Period;
 
 mod outputs;
 
-/// How long warming may take before it is reported as unable to start.
+/// How long warming may take before it is reported as unable to start. It counts from the first frame, which is
+/// the first that can find an input missing.
 const WARMING_LIMIT: Duration = Duration::from_secs(5 * 60);
 
 /// A bound rule with an engine of its own and the state it has reached.
 pub struct Instance {
     rule: BoundRule,
     /// When the first frame is due: instant 0 of the grid.
-    started: MonotonicTime,
+    first_due: MonotonicTime,
     /// The last instant of the grid that was looked at.
     last_seen: Option<u64>,
     /// For each input, whether it has passed the gate since the instance started.
@@ -100,16 +104,24 @@ struct Running {
 }
 
 impl Instance {
-    /// Starts an instance of `rule`. Its first frame is due at `now`.
+    /// Starts an instance of `rule` on `equipment`. Its first frame is due at the first instant of its
+    /// [offset](Offset::of) from `now` on, less than a period later.
     #[must_use]
-    pub fn start(rule: BoundRule, now: Moment) -> Self {
+    pub fn start(rule: BoundRule, equipment: EquipmentId, now: Moment) -> Self {
+        let offset = Offset::of(&rule.id, equipment, rule.grid.period());
+        Self::start_with(rule, offset, now)
+    }
+
+    fn start_with(rule: BoundRule, offset: Offset, now: Moment) -> Self {
         let inputs = rule.inputs.len();
+        let first_due = offset.first_instant(now.monotonic());
         Self {
             program: Running {
                 run: Run {
                     number: 1,
                     cause: RunStart::Load,
-                    origin: now.monotonic(),
+                    offset,
+                    origin: first_due,
                     began: now,
                 },
                 first: 0,
@@ -122,7 +134,7 @@ impl Instance {
                     .map_err(|_| RunStart::InputsBack),
             },
             rule,
-            started: now.monotonic(),
+            first_due,
             last_seen: None,
             was_ok: vec![false; inputs],
             values: Vec::with_capacity(inputs),
@@ -162,9 +174,9 @@ impl Instance {
         mut now: impl FnMut() -> Moment,
         latest: &LatestValues,
     ) -> Option<Frame> {
-        // `None` is a time from before the start.
-        let since_start = now().monotonic().checked_duration_since(self.started)?;
-        let instant = self.rule.grid.last_due(since_start);
+        // `None` is a time from before the first instant.
+        let since_first = now().monotonic().checked_duration_since(self.first_due)?;
+        let instant = self.rule.grid.last_due(since_first);
         if self.last_seen.is_some_and(|seen| instant <= seen) {
             return None;
         }
@@ -232,7 +244,8 @@ impl Instance {
     }
 
     fn due(&self, instant: u64) -> MonotonicTime {
-        self.started.saturating_add(self.rule.grid.instant(instant))
+        self.first_due
+            .saturating_add(self.rule.grid.instant(instant))
     }
 
     /// Copies the inputs and checks each of them. When all pass, their values are in `self.values`.
@@ -333,6 +346,7 @@ impl Instance {
                 self.program.run = Run {
                     number: self.program.run.number.saturating_add(1),
                     cause,
+                    offset: self.program.run.offset,
                     origin: self.due(instant),
                     began: read_at,
                 };
@@ -417,6 +431,13 @@ impl Running {
 
 #[cfg(test)]
 impl Instance {
+    /// Starts an instance whose first frame is due at `now`, whatever its equipment. The tests of this crate that
+    /// need frames at known instants start theirs here.
+    pub(crate) fn start_due(rule: BoundRule, now: Moment) -> Self {
+        let offset = Offset::due_at(now.monotonic(), rule.grid.period());
+        Self::start_with(rule, offset, now)
+    }
+
     /// Gives the frames of the current run, from the next one on, to `engine` in place of the instance's
     /// own. It stands in for an engine that answers otherwise than the program promises. A run that starts
     /// fresh builds its engine from the program again.

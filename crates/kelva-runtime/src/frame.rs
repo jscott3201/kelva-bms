@@ -8,6 +8,8 @@ use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 
+use crate::offset::Offset;
+
 /// The record of one frame: its answer, when it was, and what it ran on.
 ///
 /// There is one for each frame that came due and was looked at, whether the program ran or not. A
@@ -19,7 +21,7 @@ pub struct Frame {
     /// The place of the frame in its run. The first is 0.
     ///
     /// While an input is held there is no new run yet, and the frames count on in the old one. Those of
-    /// an instance that has not run yet count from its start.
+    /// an instance that has not run yet count from its first frame.
     pub number: u64,
     /// The time that the program was told, or would have been if it had run. It counts from
     /// [`Run::origin`] and says nothing about the time of day.
@@ -83,9 +85,13 @@ pub struct Run {
     pub number: u64,
     /// Why the run began.
     pub cause: RunStart,
+    /// Where in its period the instance runs. It is the same in every run of an instance, and in every instance
+    /// of the same rule on the same equipment. No time of the program has it in it.
+    pub offset: Offset,
     /// When its first frame was due. The time of the program counts from here.
     pub origin: MonotonicTime,
-    /// The reading of the clock at which it began.
+    /// The reading of the clock at which it began. The first run begins with its instance, so up to a period
+    /// before [`origin`](Self::origin). Every other one begins in its first frame.
     pub began: Moment,
 }
 
@@ -153,8 +159,8 @@ pub enum NotRunning {
     Warming {
         /// The first input that has not.
         waiting_for: HeldInput,
-        /// Whether it has taken five minutes or more, and is to be reported as unable to start. It keeps
-        /// trying.
+        /// Whether it has taken five minutes or more since the first frame, and is to be reported as unable to
+        /// start. It keeps trying.
         overdue: bool,
     },
 }

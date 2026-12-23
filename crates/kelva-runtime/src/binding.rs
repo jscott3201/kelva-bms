@@ -90,7 +90,7 @@ pub enum OutOfService {
 /// A rule with a point for each of its inputs, ready to run. It never changes.
 #[derive(Clone, Debug)]
 pub struct BoundRule {
-    /// The id of the rule, for the log.
+    /// The id of the rule, for the log and for the instance's [offset](crate::offset).
     pub(crate) id: String,
     pub(crate) program: Arc<Program>,
     /// When its frames are due.

@@ -199,7 +199,7 @@ where
     let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, heartbeat);
     let scan = scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?;
     let scan = parts.scan.insert(scan);
-    let instance = Instance::start(bound, clock.now());
+    let instance = Instance::start(bound, equipment, clock.now());
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
     added.map_err(|died| ended(Part::Scan, died.to_string()))?;

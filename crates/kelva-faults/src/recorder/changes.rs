@@ -117,6 +117,7 @@ impl Changes {
         let Run {
             number,
             cause,
+            offset,
             origin,
             ..
         } = frame.run;
@@ -147,6 +148,7 @@ impl Changes {
             run: RunRecord {
                 number,
                 cause,
+                offset: offset.as_duration(),
                 origin: since_zero(origin).unwrap_or_default(),
             },
             frame: frame.number,
