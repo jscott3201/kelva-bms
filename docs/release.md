@@ -164,6 +164,17 @@ If `development` moves before the sync merges, bring the branch up to date only 
 `development` into it (`git merge origin/development`), never by a rebase or a squash: either would
 leave `main`'s commit out of the branch.
 
+## 6. Publish the guide
+
+Once the tag is pushed, publish the user guide from `main`, so that the public copy says what the
+release does: `gh workflow run guide-pages.yml --ref main`. The site is
+<https://jscott3201.github.io/kelva/>. Open it, follow a link and try the search.
+
+From v0.2.0 on, `development` no longer publishes: its guide describes what is not released. The first
+time, the pull request that prepares the release takes `development` out of the workflow, and the
+owner lets `main` deploy to the environment `github-pages` in the repository's settings: GitHub allows
+only the default branch at first.
+
 ## Candidates
 
 Stop and ask the owner before the first `-rc`. How a candidate is prepared, and how a release's

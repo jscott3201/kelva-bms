@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The gate: the single source of the build, lint and test commands. Every one that CI runs is a part
 # of this script, so a green local run and a green CI run execute the same commands. Beside it, the
-# workflows only install the tools, publish the coverage reports, and run scripts/ci-lanes.sh,
-# scripts/check-profiles.py --digest and scripts/ci-ok.sh, which choose the lanes, name the Rust caches
-# and decide CI OK, and the ARM64 run's check of the commit it tests.
+# workflows only install the tools, publish the coverage reports and the user guide, and run
+# scripts/ci-lanes.sh, scripts/check-profiles.py --digest and scripts/ci-ok.sh, which choose the lanes,
+# name the Rust caches and decide CI OK, and the ARM64 run's check of the commit it tests.
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
@@ -33,6 +33,10 @@
 #                                   but a failing test fails it. CI runs it once a day. It needs
 #                                   cargo-llvm-cov and the toolchain's llvm-tools (docs/testing.md,
 #                                   "Coverage").
+#   bash .agents/gate.sh pages      checks the user guide and builds the copy for GitHub Pages into
+#                                   guide/dist, under the address /kelva/. The part `web` builds the
+#                                   same pages for the node, under /help/, so this one is not one of
+#                                   "every part". guide-pages.yml runs it before it publishes.
 #
 # CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
@@ -224,6 +228,14 @@ guide() (
   python3 ../scripts/check-npm-licences.py guide "$maps"
 )
 
+# The address GitHub Pages gives the guide: the repository's name.
+pages() (
+  cd guide
+  npm ci --no-audit --no-fund
+  npm run check
+  GUIDE_BASE=/kelva/ npm run build
+)
+
 case "$mode:$#" in
   all:0 | all:1) hygiene; rust_lint; rust_test; node_notice; web; guide ;;
   hygiene:1) hygiene ;;
@@ -231,9 +243,10 @@ case "$mode:$#" in
   lint:1) rust_lint ;;
   test:1) rust_test ;;
   web:1) node_notice; web; guide ;;
+  pages:1) node_notice; pages ;;
   # No "Gate OK": it measured, and checked nothing.
   coverage:*) coverage "${@:2}"; exit ;;
-  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web|coverage [<crate>...]]' >&2; exit 2 ;;
+  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web|pages|coverage [<crate>...]]' >&2; exit 2 ;;
 esac
 # The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).
 case "$mode" in

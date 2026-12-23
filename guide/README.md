@@ -2,9 +2,13 @@
 
 The user guide for the Kelva site node, built with [Astro Starlight](https://starlight.astro.build).
 One source is meant to build for two places: the node binary at `/help/`, so help works on a site
-with no internet, and GitHub Pages at `/kelva/`, published from `main` at a release. Only the base
-path differs (`GUIDE_BASE=/kelva/` for Pages). Neither is wired yet: the node does not serve the
-guide, and no workflow publishes it.
+with no internet, and GitHub Pages at `/kelva/`. Only the base path differs (`GUIDE_BASE=/kelva/` for
+Pages). The node does not serve the guide yet.
+
+The workflow [`guide-pages.yml`](../.github/workflows/guide-pages.yml) publishes the guide at
+<https://jscott3201.github.io/kelva/>. A maintainer starts it by hand. From v0.2.0 on that is a step of
+a release, from `main` ([`docs/release.md`](../docs/release.md), step 6). Until then it is published
+from `development`, because `main` still holds the guide of v0.1.
 
 ## What goes in the guide
 

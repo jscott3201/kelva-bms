@@ -1,0 +1,67 @@
+name: Publish the guide
+# Publishes the user guide on GitHub Pages, at https://jscott3201.github.io/kelva/. It is not part of
+# the gate: only a person who may start workflows starts it, by hand, and CI OK does not wait for it.
+#
+#   gh workflow run guide-pages.yml --ref main
+#
+# - The guide says what the node does now, so from v0.2.0 on it is published from main, after the
+#   release is tagged (docs/release.md, step 6). Until then main holds the guide of v0.1, and
+#   development's is the one that matches what a visitor clones: publish that with
+#   --ref development. No other branch and no tag can publish.
+# - The whole site is replaced each time. The release index is planned for the same site
+#   (docs/design/releases-and-channels.md): from then on, one deployment has to carry both.
+# - The deploy job checks nothing out and runs no code of this repository. It alone may write to Pages.
+run-name: Publish the guide from ${{ github.ref_name }} at ${{ github.sha }}
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# One at a time, in the order they were started: a run that is deploying is never cut off.
+concurrency:
+  group: guide-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      # Fails, so that nobody takes a skipped run for a published guide.
+      - name: Refuse any other branch, and any tag
+        run: |
+          case $GITHUB_REF in
+            refs/heads/main | refs/heads/development) ;;
+            *) echo "The guide is published from main or development, not from $GITHUB_REF" >&2; exit 1 ;;
+          esac
+      # The pins of checkout and setup-node are the ones in gate.yml; move them together.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: bash .agents/gate.sh pages
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: guide/dist
+          retention-days: 1
+
+  deploy:
+    needs: build
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

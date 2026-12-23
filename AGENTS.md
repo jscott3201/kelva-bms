@@ -44,7 +44,7 @@ a pull request.
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
 | `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
-| `guide/` | The user guide: Astro Starlight. Meant to be served by the node at `/help/` and published to GitHub Pages; neither is wired yet. |
+| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by hand (`guide-pages.yml`). Meant to be served by the node at `/help/` too, which is not wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |
@@ -137,11 +137,12 @@ fixed at its cause, never merged past.
 ## The gate
 
 `bash .agents/gate.sh` is the single source of the build, lint and test commands: every one that CI
-runs is a part of it. Beside it, the workflows only install the tools, publish the coverage reports and
-run the scripts that choose the lanes, name the Rust caches and decide `CI OK`, and the ARM64 run's
-check of the commit it tests. Do not restate its commands in another document: point at the script. Its
+runs is a part of it. Beside it, the workflows only install the tools, publish the coverage reports and the
+user guide, and run the scripts that choose the lanes, name the Rust caches and decide `CI OK`, and the
+ARM64 run's check of the commit it tests. Do not restate its commands in another document: point at the script. Its
 parts (`hygiene`, `rust`, `web`, and `rust` split as `lint` and `test`) can be run alone while you work.
-One more, `coverage`, measures what the tests reach; it checks nothing, and a whole run leaves it out.
+Two more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, and
+`pages` builds the user guide for GitHub Pages.
 Change a gate command in the script; the workflow only chooses which part a job runs, and `scripts/ci-lanes.sh`
 which lanes a change needs. A failing gate is fixed at its cause, never by weakening the gate.
 
