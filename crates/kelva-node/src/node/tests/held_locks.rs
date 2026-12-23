@@ -230,26 +230,26 @@ async fn a_stop_says_that_nobody_knows_the_claims_while_command_authority_holds_
     assert_the_next_start_goes_on(&building, &claim).await;
 }
 
-/// Nothing hangs: a machine that is short of memory took longer for one look than the last one may take. That is the look
-/// before the first release, or one while the releases are waited for.
+/// Nothing hangs: a machine that is short of memory took longer for a look than the last one may take. That is the look
+/// before the first release, or each one while the releases are waited for.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_stop_releases_every_claim_although_one_look_at_the_ledger_comes_late() {
+async fn a_stop_releases_every_claim_although_the_ledger_answers_late() {
     let stops = |late| async move {
         let (building, mut running) = Building::with_node().await;
         running.turn_on_the_fan().await;
+        let time = READ + SECOND / 2;
+        let is_late_since = OnceLock::new();
         let authority = running.node.parts.authority.as_mut().unwrap();
-        let looks = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&looks);
         count(&mut authority.ledger, move |number| {
-            counted.store(number, Ordering::SeqCst);
-            if number == late {
-                thread::sleep(READ + SECOND / 2);
+            if number >= late {
+                let since = is_late_since.get_or_init(Instant::now);
+                thread::sleep(time.saturating_sub(since.elapsed()));
             }
         });
         let began = Instant::now();
         let stopped = running.node.stop().await;
         assert!(stopped.is_in_order(), "{late}: {stopped:?}");
-        assert!(began.elapsed() > READ && looks.load(Ordering::SeqCst) > late);
+        assert!(began.elapsed() >= time, "{late}: no look was late");
         assert_eq!(building.slot(FAN).await, None);
     };
     tokio::join!(stops(1), stops(6));
