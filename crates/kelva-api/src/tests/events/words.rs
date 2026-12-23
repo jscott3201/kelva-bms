@@ -241,6 +241,12 @@ fn a_rule_tells_how_its_recording_goes() {
         (StoreError::OtherProgram, "wrong_file", None),
         (StoreError::NoTable, "wrong_file", None),
         (StoreError::Setting("journal_mode"), "failed", None),
+        // Why the file could not be opened again.
+        (
+            StoreError::NotOpen(Box::new(StoreError::Gone)),
+            "gone",
+            None,
+        ),
         (
             StoreError::Unreadable {
                 sequence: 5,

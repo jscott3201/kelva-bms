@@ -63,7 +63,7 @@ pub struct Claim {
     pub release_tries: u32,
     /// When it was over, in UTC.
     pub over_at: Option<SystemTime>,
-    /// Whether the ledger on the disk says the same as this. It does not while the storage fails: a claim
+    /// Whether the ledger on the disk says the same as this. It does not while the storage fails or is slow: a claim
     /// still ends then, and that is recorded as soon as the storage is back.
     pub is_recorded: bool,
 }
@@ -377,6 +377,9 @@ pub struct Refused {
     /// It is in whole seconds, and never zero: a part of a second counts as one. `None` there means that only an
     /// answer of the device is missing, and nobody knows when that comes.
     ///
+    /// A write that is refused by [`StorageFailed`](Refusal::StorageFailed) has it when the store was only busy: it is
+    /// tried again whenever it comes. Without it the disk has failed, and is left alone for a while.
+    ///
     /// It counts from the answer to the request and is not stored. So a claim that is looked up has none.
     pub try_again_in: Option<Duration>,
     /// The table of the store that is not as this node makes it, by the node's own [name](kelva_base::store::Shape)
@@ -453,6 +456,9 @@ pub enum Refusal {
     TooLate,
     /// The claim could not be stored, so it was not made. After a failure the disk is left alone for up to a
     /// minute, and every write is refused until it works again. [`Commands::storage_error`] says when it does.
+    ///
+    /// It is also the refusal when the store was busy with other changes for too long. The disk did not fail then, and
+    /// the next write is tried at once.
     ///
     /// [`Commands::storage_error`]: super::Commands::storage_error
     StorageFailed,

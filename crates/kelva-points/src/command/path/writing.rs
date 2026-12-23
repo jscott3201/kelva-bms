@@ -349,12 +349,18 @@ impl CommandPath {
 
 /// Refuses a write for which the store did not do its part.
 fn storage_failed(error: &StoreError, text: String) -> Refused {
-    let altered_table = match error {
+    let why = match error {
+        StoreError::NotOpen(why) => why,
+        error => error,
+    };
+    let altered_table = match why {
         StoreError::OtherShape(table) => Some(*table),
         _ => None,
     };
+    let is_busy = *error == StoreError::Busy;
     Refused {
         altered_table,
+        try_again_in: is_busy.then_some(Duration::from_secs(1)),
         ..refused(Refusal::StorageFailed, text)
     }
 }

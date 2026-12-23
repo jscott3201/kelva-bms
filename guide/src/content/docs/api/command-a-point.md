@@ -148,8 +148,8 @@ then what the equipment does, or the device's own default.
 
    `ending` is a success that is not over yet. Read the claim until it is `over`.
 
-3. Look at `is_recorded` too. When it is `false`, the disk of the node takes nothing at the moment, and a restart can
-   forget the release. Read the claim after the restart, and release it again if it has not ended.
+3. Look at `is_recorded` too. When it is `false`, the disk of the node takes nothing or is slow at the moment, and a
+   restart can forget the release. Read the claim after the restart, and release it again if it has not ended.
 
 When the status is 504, nobody knows how far the release got. Send it again. With 500 and `command_path_ended` the
 node releases nothing, and no claim ends, until the node starts again.

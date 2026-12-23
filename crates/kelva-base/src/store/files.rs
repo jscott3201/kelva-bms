@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use super::{StoreError, while_busy};
+use super::wait::Wait;
+use super::{BUSY_TIMEOUT, StoreError, while_busy};
 
 /// The bytes that the format of SQLite's write-ahead log gives to its header, and to that of each page in
 /// it.
@@ -78,7 +79,7 @@ impl Files {
         let count = "PRAGMA wal_checkpoint(NOOP)";
         let count = || connection.query_row(count, [], |row| Ok((row.get(0)?, row.get(1)?)));
         // SQLite does not wait here for another connection that is changing the index.
-        let pages: i64 = while_busy(|| match count()? {
+        let pages: i64 = while_busy(&Wait::of(BUSY_TIMEOUT), || match count()? {
             (false, pages) => Ok(pages),
             (true, _) => Err(StoreError::Busy),
         })?;

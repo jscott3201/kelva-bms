@@ -27,9 +27,14 @@ use crate::tests::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment,
 const SHORT: Duration = Duration::from_millis(1);
 
 fn recorder(folder: &Folder) -> Recorder {
-    let mut recorder = Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap();
-    set_up(&mut recorder, |connection| connection.busy_timeout(SHORT));
+    let mut recorder = patient(folder);
+    recorder.writer.wait_at_most(SHORT);
     recorder
+}
+
+/// One that waits as long as it does in the node when the file is locked.
+fn patient(folder: &Folder) -> Recorder {
+    Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap()
 }
 
 /// Changes a setting of the recorder's connection, which stays.
@@ -358,11 +363,7 @@ fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
 fn the_scan_thread_goes_on_while_the_storage_hangs_and_each_dropped_frame_is_counted() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
-    // Every try takes as long as it does in the node.
-    set_up(&mut recorder, |connection| {
-        connection.busy_timeout(Duration::from_secs(5))
-    });
+    let recorder = patient(&folder);
     let lock = other(&folder);
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let room = NonZeroUsize::new(2).unwrap();

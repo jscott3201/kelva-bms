@@ -53,10 +53,13 @@
 //! Every claim that is not over is taken up at the start. One that cannot be read is
 //! [listed](Commands::unreadable_claims) and left to a person, and nothing new is written to its point. A later
 //! claim takes the place of the one before in one transaction, and only in the same slot at the same place. A
-//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why.
+//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why. There is
+//! no error while the store is only slow.
 //!
-//! **An end that waits for the disk.** An end is stored before anything is sent for it, and waits a second for
-//! that at most. While the disk fails, is busy or never answers, claims end from memory and no claim is made.
+//! **An end that waits for the disk.** An end is stored before anything is sent for it. So on a healthy disk the last of
+//! many ends goes after the changes of all of them. For a slow one the ends that are due wait about a second, all of them
+//! together. While the disk fails, is busy or slow, or never answers, claims end from memory. No claim is made while it
+//! fails or never answers. While it is only busy or slow each new write is still tried, after the ends that are due.
 //!
 //! **An end that waits for a device.** Right before each call to the device, every release that waits is decided
 //! and stored, all in one change. So it waits for one call at most, however many requests wait, and a node that

@@ -474,6 +474,23 @@ async fn a_disk_that_fails_lets_nothing_be_sent_and_the_same_key_works_afterward
     assert_eq!(building.sent(), (2, 0));
 }
 
+/// The disk works, and another process writes for longer than a command waits.
+#[tokio::test(start_paused = true)]
+async fn a_command_that_finds_the_store_busy_is_told_so_and_can_be_asked_for_again_at_once() {
+    let (building, mut node) = Building::with_node().await;
+    let other = building.sqlite();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let busy = node.command(SETPOINT, "a", &to(21.0)).await;
+    check(&busy, Refusal::StorageFailed);
+    assert_eq!(busy.header("retry-after"), Some("1"));
+    let detail = "The node store was busy with other changes for too long, so nothing was sent.";
+    assert_eq!(busy.json()["detail"], detail);
+    assert_eq!(building.sent(), (0, 0));
+    other.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(node.set("a", 21.0).await["outcome"]["is"], "applied");
+    assert_eq!(building.sent(), (1, 0));
+}
+
 const SAYS_NOTHING: &str =
     "An earlier request with the same key may have sent its value all the same.";
 
