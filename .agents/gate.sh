@@ -62,6 +62,7 @@ hygiene() {
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
   python3 scripts/check-test-modules.py
+  python3 scripts/check-journal-kinds.py
   python3 scripts/check-design-index.py
 }
 

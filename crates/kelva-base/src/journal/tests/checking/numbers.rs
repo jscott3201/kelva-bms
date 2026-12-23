@@ -227,14 +227,7 @@ fn a_row_among_the_last_that_was_raised_far_does_not_make_the_check_long() {
 /// The lowest of the next numbers of all kinds is next.
 #[test]
 fn entries_of_several_kinds_are_found_by_the_index_in_their_order() {
-    let kinds = ["base.example.a", "base.example.b", "base.example.c"];
-    let entries = (1..=100).map(|number: usize| {
-        let act = |act: &mut Act<Json>| {
-            act.kind = kinds[number * number % 3];
-            act.body = json!({ "words": format!("<{number}>") });
-        };
-        altered(act).unwrap()
-    });
+    let entries = (1..=100).map(|number: usize| of_kind(number * number % 3, number));
     let folder = stored(&entries.collect::<Vec<_>>());
     for number in [100, 50] {
         let on_it = page_with(&folder, number).1;

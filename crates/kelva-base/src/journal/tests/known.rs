@@ -79,6 +79,10 @@ fn stamps_before_1970(start: Option<u64>) -> Stamps {
 #[derive(Debug)]
 struct Asked;
 
+impl Body for Asked {
+    const KIND: EntryKind = EntryKind::listed("base.example.refused");
+}
+
 impl serde::Serialize for Asked {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_map([("asked", json!(21.5)), ("note", json!("Süd"))])
@@ -89,7 +93,6 @@ fn refused() -> Entry {
     let (point, equipment, device): (PointId, EquipmentId, DeviceId) = (id(1), id(2), id(3));
     let entry = Entry::of(Act {
         stamp: stamps_before_1970(Some(7)).now(),
-        kind: "base.example.refused",
         source: None,
         operation: Some("points.command"),
         actor: Actor {

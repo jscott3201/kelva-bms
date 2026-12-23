@@ -20,7 +20,7 @@ use kelva_base::journal::{self, Mark, Name, Stamps, Who};
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::document::SectionDocument;

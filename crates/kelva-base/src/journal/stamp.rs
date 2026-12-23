@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::clock::{BootId, Clock};
+use crate::clock::{BootId, Clock, MonotonicTime};
 
 /// Stamps the acts of one start of the node.
 ///
@@ -71,6 +71,12 @@ impl Stamp {
     #[must_use]
     pub const fn at_utc_us(&self) -> i64 {
         self.at_utc_us
+    }
+
+    /// The reading of the boot clock, for an entry that says how long before it something was.
+    #[must_use]
+    pub const fn monotonic(&self) -> MonotonicTime {
+        MonotonicTime::from_origin(Duration::from_nanos(self.boot_ns.unsigned_abs()))
     }
 }
 

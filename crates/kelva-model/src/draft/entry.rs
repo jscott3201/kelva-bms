@@ -3,16 +3,14 @@
 use std::fmt;
 
 use kelva_base::id::DraftId;
-use kelva_base::journal::{self, Act, Actor, Entry, LONGEST_BODY, Outcome, Stamp, Subject};
+use kelva_base::journal::{self, Act, Actor, Body, Entry, LONGEST_BODY, Outcome, Stamp, Subject};
 use rusqlite::{OptionalExtension, Transaction};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::{Draft, DraftRefused, State, digest};
+use crate::journal::RevisionPublished;
 use crate::plan::ToPublish;
 use crate::revision::Digests;
-
-/// The kind of the entry. Its subject is the draft.
-const KIND: &str = "model.revision.published";
 
 /// Where the entry has the number of the site revision.
 const SITE_REVISION: &str = "site_revision";
@@ -31,16 +29,17 @@ pub(crate) fn publication(
     (actor, operation, stamp): (&Actor, Option<&'static str>, Stamp),
 ) -> Result<Entry, DraftRefused> {
     let classes = what.classes();
-    let classes = classes
-        .iter()
-        .map(|(class, count)| (class.code().to_owned(), count.into()));
-    let mut body = names(what.draft.revision, revision.revision(), what.changes);
-    body.insert("digest".to_owned(), revision.digest().to_string().into());
-    body.insert("classes".to_owned(), Value::Object(classes.collect()));
-    body.insert("prepared".to_owned(), json!(prepared));
+    let classes = classes.iter().map(|(class, count)| (class.code(), count));
+    let body = RevisionPublished {
+        changes: what.changes.to_string(),
+        classes: classes.collect(),
+        digest: revision.digest().to_string(),
+        draft_revision: what.draft.revision,
+        prepared,
+        site_revision: revision.revision(),
+    };
     let entry = Entry::of(Act {
         stamp,
-        kind: KIND,
         source: None,
         operation,
         actor: actor.clone(),
@@ -118,7 +117,8 @@ fn published_as(
     let sql = "\
 SELECT CASE WHEN octet_length(body) <= ?3 THEN body END FROM base_journal
 WHERE subject = ?1 AND kind = ?2 ORDER BY sequence DESC LIMIT 1";
-    let which = (draft.to_string(), KIND, LONGEST_BODY as i64);
+    let kind = RevisionPublished::KIND.name();
+    let which = (draft.to_string(), kind, LONGEST_BODY as i64);
     let body = moment.query_row(sql, which, |row| Ok(row.get::<_, String>(0).ok()));
     let body = body
         .optional()

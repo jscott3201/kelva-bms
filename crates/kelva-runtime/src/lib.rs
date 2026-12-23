@@ -12,6 +12,7 @@
 //! 6. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
 //! 7. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
 //! 8. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
+//! 9. [`journal`]: what the node writes into its journal of all this.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -28,6 +29,7 @@ pub mod continuity;
 pub mod frame;
 mod gate;
 pub mod instance;
+pub mod journal;
 pub mod loader;
 pub mod offset;
 pub mod period;

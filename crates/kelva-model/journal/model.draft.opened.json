@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Somebody opened a draft of a change of the site configuration. The entry is about the draft.",
+  "properties": {
+    "title": {
+      "description": "What it is called, in one line of whoever opened it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "model.draft.opened",
+  "type": "object"
+}

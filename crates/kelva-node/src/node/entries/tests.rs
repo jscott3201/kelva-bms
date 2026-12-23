@@ -8,11 +8,11 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::store::{Store, StoreError, Writer};
 use kelva_base::supervision::ChildState;
+use kelva_runtime::scan::Stage;
 use serde_json::{Value as Json, json};
 
 use super::*;
 use crate::node::tests::building::{Folder, Log, boot, on_each_line};
-use crate::node::untold::Untold;
 use crate::node::{journal, supervisor};
 
 /// Every part, so that the changes of a test can be told apart.
@@ -43,15 +43,37 @@ fn stalled(part: Part) -> Change {
 }
 
 /// The entry of a part that nobody asks for again when it is refused.
-fn message(part: Part) -> Message {
-    Message::of(Untold::of(stalled(part)), Vec::new()).0
+fn message(part: Part) -> Telling {
+    Telling::Part(Message::of(Untold::of(stalled(part)), Vec::new()).0)
+}
+
+/// The same for the overruns of a scan thread.
+fn overruns(journal: &Journal) -> Telling {
+    let overran = Overran {
+        run: Stage::Ended,
+        runs: 1,
+        frames: 1,
+        longest_delay: Duration::ZERO,
+        began: journal.stamps().now().monotonic(),
+    };
+    let message = Message::of(Untold::of(overran), Vec::new()).0;
+    Telling::Scan("kelva-scan-0".to_owned(), message)
 }
 
 fn waiting(journal: &Journal, part: Part) -> Waiting {
     Waiting {
         stamp: journal.stamps().now(),
-        message: message(part),
+        telling: message(part),
         no_room_before: 0,
+        failed_before: 0,
+    }
+}
+
+fn keeper(journal: Journal) -> Keeper {
+    Keeper {
+        journal,
+        missing: 0,
+        failed: Arc::default(),
     }
 }
 
@@ -86,21 +108,19 @@ impl ByHand {
     pub fn start(journal: Journal, clock: Clock) -> (Entries, Self) {
         let (queue, waiting) = sync_channel(ROOM);
         let (give_back, back) = channel();
+        let keeper = keeper(journal);
         let entries = Entries {
             hand_over: channel().0,
-            stamps: Some(journal.stamps()),
+            stamps: Some(keeper.journal.stamps()),
             queue,
             no_room: 0,
+            failed: Arc::clone(&keeper.failed),
             without_keeper: Vec::new(),
             stop: Arc::new(Stop {
                 clock,
                 called: OnceLock::new(),
             }),
             keeper: thread::spawn(move || back.recv().ok()),
-        };
-        let keeper = Keeper {
-            journal,
-            missing: 0,
         };
         let by_hand = Self {
             keeper: Some(keeper),
@@ -110,11 +130,15 @@ impl ByHand {
         (entries, by_hand)
     }
 
-    /// Tries to store the next entry. Gives the part, when the entry was made, in microseconds, and whether it is
-    /// stored. `None` when none waits.
+    /// Tries to store the next entry. Gives the part, or [`Part::Scan`] for the overruns of a scan thread, when the entry
+    /// was made, in microseconds, and whether it is stored. `None` when none waits.
     pub fn store_next(&mut self) -> Option<(Part, i64, bool)> {
         let next = self.waiting.try_recv().ok()?;
-        let (part, at) = (next.message.untold().change.part, next.stamp.at_utc_us());
+        let part = match &next.telling {
+            Telling::Part(message) => message.untold().news.part,
+            Telling::Scan(..) => Part::Scan,
+        };
+        let at = next.stamp.at_utc_us();
         Some((part, at, self.keeper.as_mut()?.store(next)))
     }
 
@@ -150,6 +174,11 @@ impl ByHand {
 /// How many entries found no room since the last one that did.
 pub fn without_room_so_far(entries: &Entries) -> u64 {
     entries.no_room
+}
+
+/// How many tries have failed.
+pub fn failed_so_far(entries: &Entries) -> u64 {
+    entries.failed.load(Ordering::Acquire)
 }
 
 /// The kind, whether it is late, and the body of each entry after that of the start.
@@ -194,10 +223,7 @@ pub fn until_stored(folder: &Folder, count: usize) {
 fn a_change_that_the_store_refused_is_counted_in_the_next_entry_and_not_tried_again() {
     let folder = Folder::new();
     let journal = journal(&folder);
-    let mut keeper = Keeper {
-        journal,
-        missing: 0,
-    };
+    let mut keeper = keeper(journal);
     let (here, away) = (folder.store(), folder.store().with_file_name("away"));
     let back = (away.clone(), here.clone());
     let log = on_each_line(move |line| {
@@ -219,6 +245,23 @@ fn a_change_that_the_store_refused_is_counted_in_the_next_entry_and_not_tried_ag
     assert_eq!(told(&folder), expected);
 }
 
+/// What is missing is said of the parts alone.
+#[test]
+fn overruns_that_the_store_refused_are_none_of_what_the_next_part_misses() {
+    let folder = Folder::new();
+    let mut keeper = keeper(journal(&folder));
+    let (here, away) = (folder.store(), folder.store().with_file_name("away"));
+    let refused = Waiting {
+        telling: overruns(&keeper.journal),
+        ..waiting(&keeper.journal, Part::Scan)
+    };
+    fs::rename(&here, &away).unwrap();
+    assert!(!keeper.store(refused));
+    fs::rename(&away, &here).unwrap();
+    assert!(keeper.store(waiting(&keeper.journal, Part::Api)));
+    assert_eq!(told(&folder), [("api".to_owned(), 0)]);
+}
+
 /// The store is back as soon as the log says that it refused the first change. Only a stop ends with a try that fails.
 #[test]
 fn the_changes_after_a_refused_one_are_stored_while_nobody_stops_the_node() {
@@ -237,10 +280,7 @@ fn the_changes_after_a_refused_one_are_stored_while_nobody_stops_the_node() {
             fs::rename(&away, &here).unwrap();
         }
     });
-    let mut keeper = Keeper {
-        journal,
-        missing: 0,
-    };
+    let mut keeper = keeper(journal);
     // On this thread, because the log of another one does not get here.
     let stop = Stop {
         clock: Clock::system(),
@@ -279,6 +319,22 @@ fn a_change_without_room_is_counted_in_the_next_entry() {
     assert_eq!(told.pop(), Some(("scan_thread".to_owned(), 0)));
     assert_eq!(told.pop(), Some(("api".to_owned(), 3)));
     assert!(told.iter().all(|(_, missing)| *missing == 0));
+}
+
+/// Nothing was tried for it. What waits then has waited for no failed try, and neither has the next one.
+#[test]
+fn an_entry_that_finds_no_room_makes_no_other_one_late() {
+    let folder = Folder::new();
+    let (mut all, mut by_hand) = ByHand::start(journal(&folder), Clock::system());
+    fill(&mut all, 0);
+    all.put(message(Part::Api));
+    assert_eq!(without_room_so_far(&all), 1);
+    while by_hand.store_next().is_some() {}
+    all.put(message(Part::Api));
+    while by_hand.store_next().is_some() {}
+    let entries = entries(&folder).into_iter();
+    let is_late: Vec<_> = entries.map(|(_, is_late, _)| is_late).collect();
+    assert_eq!(is_late, [false; ROOM + 1]);
 }
 
 /// The two causes are told apart, because only one of them passes.
@@ -329,14 +385,17 @@ fn all_that_waits_at_the_stop_is_stored_when_the_store_takes_it() {
     assert_eq!(log.with("misses"), Vec::<String>::new());
 }
 
-/// It counts from the call, and an entry that was stored in between changes nothing.
+/// It counts from the call, and an entry that was stored in between changes nothing. The overruns are none of the entries
+/// that the parts miss.
 #[test]
 fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     let folder = Folder::new();
     let log = Log::new();
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
     let mut all = Entries::start(clock.clock()).unwrap();
-    all.keep(journal(&folder));
+    let journal = journal(&folder);
+    let overruns = overruns(&journal);
+    all.keep(journal);
     all.stop.call();
     let [first, second, third, fourth, ..] = PARTS;
     all.put(message(first));
@@ -346,11 +405,14 @@ fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     until_stored(&folder, 2);
     clock.advance(Duration::from_nanos(1));
     all.put(message(third));
+    all.put(overruns);
     all.put(message(fourth));
     assert_eq!(all.stop(last()), Ok(()));
     let expected = [first, second].map(|part| (part.code().to_owned(), 0));
     assert_eq!(told(&folder), expected);
-    assert_eq!(entries(&folder).pop().unwrap().0, "node.process.stopped");
+    let kinds = entries(&folder).into_iter().map(|(kind, ..)| kind);
+    let kinds: Vec<_> = kinds.skip(expected.len()).collect();
+    assert_eq!(kinds, ["node.process.stopped"]);
     let missing = "ERROR the journal misses the last entries of the parts missing=2";
     assert_eq!(log.with("misses the last entries"), [missing]);
 }
@@ -400,7 +462,7 @@ fn a_change_with_every_field_at_its_longest_is_stored() {
     };
     let stamp = journal.stamps().now();
     assert_eq!(
-        journal.part_changed(stamp, change, u64::MAX, u64::MAX),
+        journal.write(stamp, true, PartChanged::of(change, u64::MAX, u64::MAX)),
         Ok(())
     );
     let expected = json!({

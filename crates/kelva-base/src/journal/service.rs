@@ -6,8 +6,8 @@ use rusqlite::{Error, OptionalExtension, Transaction};
 use crate::id::ServiceId;
 use crate::store::{Shape, StoreError};
 
-/// The table of the node services: an entity table with one row for each that has acted. Nothing in it is
-/// configured, so no site revision has it.
+/// The table of the node services: an entity table with one row for each. Nothing in it is configured, so no site
+/// revision has it.
 pub const SHAPE: Shape = Shape {
     name: "base_service",
     table: "\
@@ -33,17 +33,21 @@ CREATE TABLE base_service (
 pub enum NodeService {
     /// The process of the node: it starts and it stops.
     Node,
+    /// The part that stores the fault events, by the code that it has as a part. Its table is not in the journal yet, so
+    /// nobody asks for its id (AIO-621).
+    EventRecorder,
 }
 
 impl NodeService {
-    /// Every service.
-    pub const ALL: [Self; 1] = [Self::Node];
+    /// Every service. The start of the node gives each of them its id.
+    pub const ALL: [Self; 2] = [Self::Node, Self::EventRecorder];
 
     /// Its one spelling in the store.
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
             Self::Node => "node",
+            Self::EventRecorder => "event_recorder",
         }
     }
 
@@ -53,6 +57,7 @@ impl NodeService {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Node => "Node",
+            Self::EventRecorder => "Event recorder",
         }
     }
 
