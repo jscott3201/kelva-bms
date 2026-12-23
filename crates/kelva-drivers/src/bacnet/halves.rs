@@ -20,6 +20,7 @@ use super::network::Network;
 use super::scanning::discover;
 use super::settings::station_address;
 use super::values::{is_unknown_object, problem_of, reading_of};
+use super::writing::outcome_of_call;
 use crate::contract::{
     CallError, Cause, CollectionState, DeviceFacts, DeviceIdentity, DeviceText, DeviceUnit,
     DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
@@ -361,9 +362,9 @@ impl<T: TransportPort + 'static> Reader<T> {
                 objects.retain(|object| *object != board.settings.identity);
                 Ok(objects)
             }
-            Err(why) => {
-                call.end(ended, why.outcome(), Vec::new());
-                Err(why.into())
+            Err(error) => {
+                call.end(ended, outcome_of_call(&error), Vec::new());
+                Err(error)
             }
         }
     }
@@ -373,7 +374,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         &self,
         connection: &Connection<T>,
         call: &Call<'_>,
-    ) -> Result<Vec<ObjectIdentifier>, Why> {
+    ) -> Result<Vec<ObjectIdentifier>, CallError> {
         let is_object = |value| match value {
             PropertyValue::ObjectIdentifier(object) => Some(object),
             _ => None,
@@ -392,7 +393,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         };
         let count = u32::try_from(count).unwrap_or(u32::MAX);
         if count > MAX_OBJECTS {
-            return Err(Why::Unreadable);
+            return Err(CallError::Unreadable);
         }
         let mut objects = Vec::new();
         for index in 1..=count {
@@ -404,13 +405,13 @@ impl<T: TransportPort + 'static> Reader<T> {
 
     /// The list of objects or one element of it, in one request with a place of its own in the line, which it
     /// gives up after the [longest time](super::Limits::longest_call) for one call: an order may stand behind it.
-    /// The inner error is what the device said instead, or [`Why::NoAnswer`] when that time was over.
+    /// The inner error is what the device said instead, or [`CallError::TookTooLong`] when that time was over.
     async fn element(
         &self,
         connection: &Connection<T>,
         call: &Call<'_>,
         index: Option<u32>,
-    ) -> Result<Result<PropertyValue, Why>, Why> {
+    ) -> Result<Result<PropertyValue, CallError>, CallError> {
         let board = &self.0.board;
         let identity = board.settings.identity;
         let list = PropertyRef {
@@ -421,17 +422,17 @@ impl<T: TransportPort + 'static> Reader<T> {
         let longest = board.settings.limits.longest_call;
         // A device may send the whole list in many parts, each of them in time.
         let Ok(read) = timeout(longest, connection.one(call, list)).await else {
-            return Ok(Err(Why::NoAnswer));
+            return Ok(Err(CallError::TookTooLong));
         };
         match read.map_err(|(why, _)| why)?.value {
-            Ok(value) => Ok(value.decode().map_err(|_| Why::Unreadable)),
+            Ok(value) => Ok(value.decode().map_err(|_| CallError::Unreadable)),
             // The list is a property of the Device object, which only another device does not know.
             Err(PropertyError::Remote(error)) if is_unknown_object(error) => {
                 board.found_another(board.mark(), None);
-                Err(Why::WrongDevice { instance: None })
+                Err(CallError::WrongDevice)
             }
-            Err(PropertyError::Remote(error)) => Ok(Err(Why::refused(error))),
-            Err(_) => Ok(Err(Why::Unreadable)),
+            Err(PropertyError::Remote(error)) => Ok(Err(Why::refused(error).into())),
+            Err(_) => Ok(Err(CallError::Unreadable)),
         }
     }
 

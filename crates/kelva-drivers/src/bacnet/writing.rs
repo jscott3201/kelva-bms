@@ -471,7 +471,7 @@ const fn outcome_of_report(report: &Report) -> Outcome {
     }
 }
 
-const fn outcome_of_call(error: &CallError) -> Outcome {
+pub(super) const fn outcome_of_call(error: &CallError) -> Outcome {
     match error {
         CallError::NoAnswer => Outcome::NoAnswer,
         CallError::NoRoute => Outcome::NoRoute,
@@ -511,7 +511,7 @@ mod tests {
         let mut pulse = heartbeat.pulse();
         let shows = async {
             let mut passed = 0;
-            while pulse.look(second) < 10 * second {
+            while passed < 60 && pulse.look(second) < 10 * second {
                 sleep(second).await;
                 passed += 1;
             }
