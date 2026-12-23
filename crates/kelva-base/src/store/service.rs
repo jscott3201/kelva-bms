@@ -47,7 +47,14 @@ const GENERATION: &str = "SELECT generation FROM base_writer WHERE part = ?";
 /// middle of a statement. Nothing of it is stored, [`trips`](Self::trips) counts it, and the next change goes on as if
 /// nothing had been. The last step, in which the disk takes the change, is never ended, however long it lasts.
 ///
-/// A statement that waits for the disk within one of its steps cannot be ended before the disk answers.
+/// The guard ends a statement between two of its steps, and never within one. A step can wait for the disk, and it can have
+/// much to do: a `DELETE` without a condition gives back all pages of the table in one step, so does a statement that takes
+/// the table away, and one call of a function reads all of a large value. So a service deletes in pieces, each a change of
+/// its own with a condition that names its rows. It empties no table and takes none away, and it hands no large value to a
+/// function.
+///
+/// A disk that stalls within a statement takes the time of the change. The change is ended when the disk answers too late,
+/// and that is a trip like any other.
 ///
 /// # Its generation
 ///

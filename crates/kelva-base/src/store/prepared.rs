@@ -24,7 +24,11 @@ pub struct Statement {
 }
 
 impl Statement {
-    /// `sql` is one statement. Each of its parameters has a name, such as `:rule`, and one value here, and no value is for
+    /// `sql` is one statement that reads or changes rows. An `ATTACH` or a `PRAGMA` is none: what it does stays on the
+    /// connection when the change is over, also when it is not stored. A [guard](super::ServiceWriter#the-guard) says which
+    /// ones take too long in one step.
+    ///
+    /// Each of its parameters has a name, such as `:rule`, and one value here, and no value is for
     /// a parameter that it does not have. A change with another one is [not stored](super::ChangeError::NotStored).
     ///
     /// When it gives a row back, as `RETURNING sequence` does, the first column of the first one is the

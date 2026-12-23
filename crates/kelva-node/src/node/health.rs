@@ -306,11 +306,12 @@ const fn frames(status: &recorder::Status) -> &'static str {
     }
 }
 
-/// How the events are stored.
+/// How the events are stored. A recorder without a session can store none, also while none waits.
 const fn storage(status: &recorder::Status) -> &'static str {
+    let one_waits = status.events_waiting > 0 && status.last_error.is_some();
     if status.file_is_gone {
         "file is gone"
-    } else if status.events_waiting > 0 && status.last_error.is_some() {
+    } else if one_waits || status.session.is_none() {
         "fails"
     } else {
         "works"
@@ -326,7 +327,7 @@ const fn state_of_rule(status: &recorder::Status) -> (&'static str, &'static str
     (frames(status), storage(status), is_lost)
 }
 
-fn tell_rule(status: &recorder::Status) {
+pub(super) fn tell_rule(status: &recorder::Status) {
     let (frames, storage, is_lost) = state_of_rule(status);
     let recorder::Status {
         frames_dropped,

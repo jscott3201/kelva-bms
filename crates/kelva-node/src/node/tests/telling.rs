@@ -16,6 +16,9 @@ use kelva_drivers::contract::{
     NetworkHealth, NetworkState, Pending, PointSource, ReadHalf, Sample, ScanScope, Updates,
     WatchRefused,
 };
+use kelva_faults::event::Evaluated;
+use kelva_faults::recorder::{Now, Status, Unknown, WriteError};
+use kelva_faults::store::StoreError as EventsError;
 use kelva_points::command::Orphans;
 use tokio::sync::watch;
 use tokio::time::timeout;
@@ -23,7 +26,7 @@ use tokio::time::timeout;
 use super::building::{Building, DEVICE, Log, Running, SECOND};
 use crate::node::Why;
 use crate::node::health::{
-    Ledger, Pace, held_back, tell_checkpoints, tell_device, tell_ledger, tell_long_holds,
+    Ledger, Pace, held_back, tell_checkpoints, tell_device, tell_ledger, tell_long_holds, tell_rule,
 };
 
 impl Running {
@@ -179,6 +182,38 @@ fn a_ledger_that_cannot_store_has_a_line_for_each_reason_and_none_while_that_sta
         tell_ledger(before, now);
         assert_eq!(log.with(""), Vec::from_iter(line), "look {number}");
         before = Some(now);
+    }
+}
+
+/// Without a session the recorder has no writer that stores, and it knows that before there is an event.
+#[test]
+fn a_recorder_that_cannot_store_does_not_say_that_storing_works_also_when_no_event_waits() {
+    for (session, events_waiting, has_failed, level, storage) in [
+        (Some(1), 0, false, "INFO", "works"),
+        // It failed once, and nothing waits for it any more.
+        (Some(1), 0, true, "INFO", "works"),
+        (Some(1), 1, true, "ERROR", "fails"),
+        (None, 0, false, "ERROR", "fails"),
+        (None, 1, true, "ERROR", "fails"),
+    ] {
+        let log = Log::new();
+        tell_rule(&Status {
+            session,
+            now: Now::Unknown(Unknown::NoFrameYet),
+            evaluated: Evaluated::default(),
+            frames_dropped: 0,
+            frames_refused: 0,
+            events_waiting,
+            events_lost: 0,
+            last_error: has_failed.then_some(WriteError {
+                error: EventsError::Busy,
+                at: UNIX_EPOCH,
+            }),
+            file_is_gone: false,
+        });
+        let line = log.with("").pop().unwrap();
+        let says = format!("{level} fault rule frames=\"none yet\" storage=\"{storage}\"");
+        assert!(line.starts_with(&says), "{says}: {line}");
     }
 }
 

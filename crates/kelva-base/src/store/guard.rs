@@ -5,8 +5,9 @@
 //! the commit nor the next change. A statement that is over quickly is never asked, so whoever runs the statements
 //! [looks](Guard::look) before each one, and the guard looks once more after the last.
 //!
-//! It reaches a statement between two of its steps. One that waits for the disk within a step goes on until the disk
-//! answers.
+//! It reaches a statement between two of its steps, so it cannot end what is done within one. That can be a wait for the
+//! disk, and also long work: a statement that empties a table without a condition, or takes the table away, gives all of
+//! its pages back in one step, and a function reads a large value in one.
 
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicU64, Ordering};

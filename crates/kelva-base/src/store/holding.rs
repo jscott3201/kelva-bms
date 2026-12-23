@@ -41,7 +41,8 @@ pub struct LockTimes {
 /// That the changes of one crate, or writers outside of this process, held the lock for more than two seconds. It is told
 /// once until one of them is quick again.
 ///
-/// A change that the [guard](super::ServiceWriter#the-guard) has ended is none: that one is counted there.
+/// A change that the [guard](super::ServiceWriter#the-guard) has ended is none: that one is counted there. A disk that is
+/// slow to give the lock looks like a writer outside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LongHold {
     /// Who, as in [`Holder::by`].
