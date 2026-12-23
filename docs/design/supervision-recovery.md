@@ -106,31 +106,41 @@ services; the core keeps that rule. A child is declared once, when the node is w
   thread is a health point, and when the service runtime has lost every worker it is wedged: the console socket, on
   the core runtime, is then the only route for people. A stalled core thread is never abandoned; the process restarts.
 - **Fencing an abandoned writer.** An abandoned writer thread that wakes later must not commit with its old
-  connection, or one crate's tables would have two writers. Each crate's writer carries a generation number, stored
-  in the node store. The supervisor only decides on a replacement; the replacement writer raises the generation
-  itself, as its first change, before it takes any work, so a slow statement never delays the supervisor's loop or
-  its ping decision. Every change checks its generation inside its transaction and is refused with a typed error when
-  it is stale.
+  connection, or a service's tables would have two writers. So the writer of a service carries a generation number,
+  stored in the node store: one for each service part, under the part's name. The supervisor only decides on a
+  replacement; a writer raises the generation itself when it is opened, as its first change, before it takes any work,
+  also at an ordinary start, so a slow statement never delays the supervisor's loop or its ping decision. Every change
+  checks its generation inside its transaction and is refused with a typed error when it is stale. The writers of core
+  crates have none: a core part is never abandoned, and a core crate may have more than one writer (design lead,
+  2026-12-23, AIO-540).
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
-  transaction, which is its turn in the store's queue, would stall the claim ledger. Today `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
+  transaction, which is its turn in the store's queue, would stall the claim ledger. `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
   stops only a running statement. So a service writes without running its own code inside the transaction: it builds
-  a change (the rows and statements, bound and checked) before it asks, and its writer thread runs only that SQL.
+  a prepared change (the rows, the statements and the journal entries, bound and checked) before it asks, and its writer
+  thread runs only that. The change can begin with a condition, one statement that has to change a row; when it changes
+  none, nothing else is done, so a second try after “not known” stores nothing twice.
   The type the service crates get admits no closure, so the rule is held by the API's shape, not by review. The
-  closure form stays for the core crates, whose stall is a core stall in any case. The store layer times each write
-  transaction; a service transaction that holds its turn for more than 2 s is interrupted, rolls back with a typed
-  error, and counts as a fault of that service. The data patterns note's 50 ms per transaction stays the target; 2 s
-  is a guard.
+  closure form stays for the core crates.
+- **The store guard** (design lead, 2026-12-23, AIO-540). A change of a service that has held the lock for more than 2 s
+  before its commit has begun is interrupted, rolls back whole with a typed error, and counts as a fault of that service.
+  The time counts from when the change has the lock: neither the wait for the turn nor a writer outside the process is the
+  service's doing. It is looked at before each statement and once more before the commit. Then the guard is taken off. A
+  commit that has begun runs to its end, keeps its answer and is never a fault, because nobody can end it and a slow disk
+  is no defect of the service. The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
+- **A slow change of a core crate** is not interrupted and is no stall by itself, because a slow disk would then restart
+  the node again and again. Past 2 s it is said in the log, once until one is quick again, and it shows in the lock hold
+  time of the crate; a slow commit of a service is told in the same way. A core part is stalled when its heartbeat is
+  silent for its stall limit, and by nothing else. The ledger's writes run apart from command authority, which waits one
+  second for them and goes on marking, so a disk that hangs does not end the node that way (AIO-540).
 - **A core write that has to wait.** Writers take turns in one queue inside the process, and the claim ledger's lane goes first ([data-and-service-patterns.md](data-and-service-patterns.md), "One writer per crate, short transactions"), so it waits for the change under way and not for a whole bulk job. A write that would raise authority (a new claim, a higher level)
   waits at most its own short limit, 800 ms for its turn and the lock together, and then fails with a typed busy error: the write is
   not sent, and the caller sees why. The ledger starts no pause for it, because the disk did not fail. A release never waits on the store: it goes to the device from memory and is
   recorded when its turn comes, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
-  database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. Only a
-  core write that cannot finish inside the
-  store's longest wait, 5 s, while no service holds the turn counts as a core stall. The residual path, stated plainly: a
-  service statement that SQLite cannot interrupt in time still delays core writes for up to their limit; the
-  guard then faults that service, and a second trip of the guard parks it (the log writer: restarted, then wedged
-  after its third abandoned thread).
+  database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. The residual path, stated plainly: a
+  service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
+  from core writes, and a raising write is then refused as busy at its limit. The first trip of the guard restarts the
+  service after its back-off, and a second inside the window parks it.
 - **Panics.** Release builds unwind, and a gate check refuses `panic = "abort"` in any profile: with abort, every
   contained fault would become a restart of the node. A service panic is caught at its child boundary. Shared state is
   changed only in steps that cannot panic halfway, and a lock is never held across an await.
@@ -200,8 +210,9 @@ socket is the only route.
 2. **The systemd service watchdog,** `WatchdogSec=15s`. The node pings at least every 2 s. A miss means the supervisor
    itself is stuck, and systemd aborts the process.
 3. **The supervisor** pings only while every core child has shown progress inside its stall limit: each scan thread,
-   command authority's lease tick, collection, the core crates' writers, and a heartbeat task on each runtime that
-   measures how late it is scheduled. A core stall found here ends the process within about 5 s, with a crash record
+   command authority's lease tick, collection, and a heartbeat task on each runtime that
+   measures how late it is scheduled. A store write that hangs is no silence of command authority, and the store's own
+   health condition tells it. A core stall found here ends the process within about 5 s, with a crash record
    that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four
    minutes: without it the service manager would cut off the releases that still work.
 4. **A service stall never stops the ping.** It restarts or parks the service.
@@ -469,7 +480,7 @@ Until these land, v0.1's rule stands: any part that ends stops the node in order
 | --- | --- | --- |
 | AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Core |
 | AIO-539 | Two runtimes and the reserved lane | v0.2 Core |
-| AIO-540 | The store guard: service writes without closures, the 2 s interrupt, writer generations, the typed busy error for raising writes | v0.2 Core |
+| AIO-540 | The store guard: service writes without closures, the 2 s interrupt before the commit, a generation for each service writer, the typed busy error for raising writes | v0.2 Core |
 | AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.4 Serve |
 | The updater's first piece, its own issue | `kelva-updater`'s units, request channel, lock, result and `limits` act, which write the node unit's drop-in (owner, 2026-12-20); installs and rollback stay with AIO-546 in v0.12 First release | v0.4 Serve |
 | AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.4 Serve |

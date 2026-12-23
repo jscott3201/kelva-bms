@@ -37,8 +37,12 @@ lead moves the rules in when the release opens.
   journal (`jn_`) and a number; a page ends before a damaged or missing entry (AIO-617).
   The chain check goes on after a break, from a place that also has a break still open (AIO-1060).
 - A service never runs its own code inside a store transaction: it hands the writer a prepared
-  change, and its writer thread runs only SQL. A service transaction past 2 s is interrupted.
-  Every change checks its writer's generation, so an abandoned writer cannot commit.
+  change, and its writer thread runs only that. A service change that has the lock for more than 2 s before its commit
+  begins is interrupted and faults the service. A slow commit faults nobody, and a slow core change is told, never
+  interrupted: only a silent heartbeat is a core stall. Every change of a service checks its writer's generation, so an
+  abandoned writer cannot commit; core writers have none (AIO-540).
+- From v0.3 the checkpointer takes one turn, 500 ms at most, when the log still has 10,000 pages after a checkpoint. The
+  length is the page count of the last commit, never the size of the file (AIO-1095).
 - Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic
   halfway, and never hold a lock across an await.
 - A core write that would raise authority waits its turn in the store's queue, at most its own limit
