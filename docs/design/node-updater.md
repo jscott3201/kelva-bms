@@ -193,7 +193,7 @@ costs one.
 
 **Not while a change waits for its confirmation.** The node refuses the preflight, a switch and a rollback that a person
 asks for (`update_change_waits`) until the reachability change is confirmed or undone, and says how long that takes, which
-is 10 minutes at most by default. A person who is in a hurry confirms it or undoes it at once. It is not refused when
+is usually about 10 minutes. A person who is in a hurry confirms it or undoes it at once. It is not refused when
 damage of the store keeps the undo out, since the repair can come with an update. A return by itself in the health window
 is never refused for this.
 
@@ -440,7 +440,8 @@ small file stands beside the live store from before the swap until the ends are 
 
 **Ending access while an update is on its way** is published at any time, also after an accepted switch and in the health
 window, where nothing else is. The list is closed: the acts of End access and End outside access, turning standing access
-off, marking an outside party, the narrowing changes that AIO-1091 settles, and the undoing of a reachability change that
+off, marking an outside party, the narrowing changes that AIO-1091 settles, the undoing of a pairing of the site link
+without a handshake, and the undoing of a reachability change that
 nobody has confirmed ([`configuration-identity.md`](configuration-identity.md), "The confirm window"). A new build meets
 such a change only after a restore, or when damage kept the undo out. A return does not carry the undo over: the old
 store still says that the change waits, and the old build undoes it at its own start. Before the node has stopped, the updater

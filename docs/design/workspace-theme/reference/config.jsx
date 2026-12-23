@@ -185,7 +185,7 @@ export const CHANGE_CLASSES = [
   { key: 'binding', name: 'Binding basis', note: 'What a point is bound to' },
   { key: 'control', name: 'Control', note: 'Sequences, limits, defaults that write' },
   { key: 'authority', name: 'Authority', note: 'Roles, grants, agent leases' },
-  { key: 'reachability', name: 'Reachability', note: 'Sign-in provider, certificate, site link · confirm or revert' },
+  { key: 'reachability', name: 'Reachability', note: 'Settings of a sign-in provider, certificate, listener TLS · confirm or revert' },
 ];
 
 export function PlanReview({ draft, revision, classes = [], effects = [], findings = [], sequences = [], publish }) {

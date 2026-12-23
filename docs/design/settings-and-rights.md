@@ -119,7 +119,7 @@ The node works out the direction of every change from the register, never from t
 | A display setting with no direction (units of display, locale, clock format) | Label | The group's right |
 | A collection setting with no direction (poll class, report target) | Read behaviour | The group's right |
 | Toward the safer side, adding a range or a lock | Applied first and at once, like any narrowing of authority | The group's right |
-| Away from the safer side, any change in a safety group, removing a lock, widening a site range | Authority: a fresh sign-in and a written reason | Both the group's Change settings right and Administer access |
+| Away from the safer side, any change in a safety group, removing a lock, widening a site range | Authority, or Reachability where a row below says so: a fresh sign-in and a written reason | Both the group's Change settings right and Administer access |
 | The site time zone | Authority, because it moves every schedule; the plan lists each schedule, calendar and window it shifts, the update window and the backup schedule among them | Administrator |
 | Identity providers | Adding one, removing one, and its mark: Authority, at once. The settings of one that is there: Reachability, with the confirm window ([configuration-identity.md](configuration-identity.md), "The confirm window") | Administrator. On an owner-held site, a provider marked as the site's own, its group rows included, is added, changed or removed only by an owner administrator |
 | Remote address ranges | Authority, at once, so that no undo makes a remote session local again | Administrator, and on an owner-held site only an owner administrator; never from a remote session ([remote-administration.md](remote-administration.md)) |
@@ -509,6 +509,11 @@ These extend the cases of the configuration note and belong to the acceptance se
 | 256 | Agent | Start, resume or stop a roll out | Sponsor holds Promote | Refuse: agent |
 | 257 | Technician | Name a test for a finding on equipment | They claimed its fix; then another person did | Refuse; then allow |
 | 258 | Engineer | Put the earlier revision back on the units of a roll out | Stop automation is tripped; a person holds one of the units | Allow, writing nothing; the held unit is left alone and named |
+
+**Remote address ranges and the confirm window** ([remote-administration.md](remote-administration.md), [configuration-identity.md](configuration-identity.md)).
+
+| # | Principal | Request | Context | Expected |
+| --- | --- | --- | --- | --- |
 | 259 | Administrator | Add a remote address range that holds the address of their own session | Site network, fresh sign-in | Refuse: `remote_range_own_address` |
 | 260 | Administrator | Add the same range | Signed in at the console | Allow, at once; the plan names each open session that becomes remote |
 | 261 | Administrator | Change the remote address ranges | Site network, through a named proxy | Refuse: `remote_range_by_proxy` |

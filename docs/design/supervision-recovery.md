@@ -162,16 +162,18 @@ services; the core keeps that rule. A child is declared once, when the node is w
   kind for it, `node.part.changed`, by the service `node`, which is also its subject: the part's code, the state
   before and after, and the cause as a code, with no free text. The changes that belong to an ordinary start or stop
   of the whole node are in the log only, because the node's own start and stop entries say the same. An entry that the
-  store cannot take is said in the log and not kept, and nothing waits for it; the next one that is stored says
+  store cannot take is not kept, and nothing waits for it; the next one that is stored says
   how many before it were not (AIO-744). The part's state then counts as not told: a minute later one entry is tried
   with the state of that moment, and so on once a minute until one is stored. Otherwise the journal could say
-  "running" for as long as the part hangs (AIO-745).
+  "running" for as long as the part hangs. The log says it for the first refusal, and once more when the journal has
+  the state of that part again, with the number of refusals. The changes that a refused entry had held back go on to
+  the next one, so what is stored counts each change of a part once (AIO-745).
 - **A part that keeps changing** has at most one entry a minute, so that a part which falls silent and recovers for
   days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
   over, one entry is written with the state that holds then and how many were held back; where that state is the one
   the newest entry has, it is written all the same, for the count. Three changes are never held back and take the
-  count with them: ended unasked, parked, and stopped by a person. What is held back when the node stops is in the
-  log only, so that the stop does not wait for the store (design lead, 2026-12-22).
+  count with them: ended unasked, parked, and stopped by a person. What has no entry yet when the node stops gets one
+  line in the log for each part, with the count, so that the stop does not wait for the store (design lead, 2026-12-22).
 - **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
   order that hangs shows after one call's time limit and the stall limit. This comes with the exit for a stalled core
   part (AIO-758).
