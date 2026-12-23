@@ -29,7 +29,7 @@
 //! | --- | --- | --- |
 //! | API | takes nothing new, and lets the requests that run end | 12 s |
 //! | Scan thread | finishes the frame that runs | 3 s |
-//! | Recorder | stores the events of the frames that wait | 12 s |
+//! | Recorder | stores the events of the frames that wait | 15 s |
 //! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 182 s |
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
