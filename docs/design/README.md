@@ -220,7 +220,9 @@ A line that records what was decided, amended or first planned keeps the name it
 day the owner added v0.10.1 Engineer between v0.10 and v0.11, and the notes were amended with it. On
 2026-12-23 the owner took the pilot building out of the plan: v0.12 First release is tagged after the
 simulated runs that [the performance budget](performance-budget.md) names, and the notes were converted
-the same day. Read a dated line this way:
+the same day. So a line with an earlier date may now say "the first candidate of v0.12" where it said
+"the pilot" or "the first real site" for the start of the freeze (moved by the design lead), and "after
+the first release" where it said "after the pilot". Read a dated line this way:
 
 | A dated line says | The work is now in |
 | --- | --- |

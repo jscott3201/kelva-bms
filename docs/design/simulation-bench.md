@@ -8,7 +8,7 @@ project. Built so far: the clock port (`clock` in `kelva-base`) and the first si
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
 No real building is part of the release plan (owner, 2026-12-23, AIO-1137), so every release, v0.12 First release included, is proven on this
-bench. The run that v0.12 needs is in [performance-budget.md](performance-budget.md), "The run of the first release", and the program that serves a whole building for it, from recorded data too, is [building-simulator.md](building-simulator.md). No real controller and no building management system (BMS) are used: the bench is simulation and test servers only.
+bench. The run that v0.12 needs is in [performance-budget.md](performance-budget.md), "The run of the first release", and the program that serves a whole building for it, from recorded data too, is [building-simulator.md](building-simulator.md). No real controller and no building management system (BMS) are used, for v0.12 either: the bench is simulation and test servers only.
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, design lead, 2026-12-21).** The bench onboarding measurement (AIO-530) runs on the gate plant: the plant's ground truth of each point's class, owner and feeds is a bench file the node never reads, and a bench command scans, lets the proposers run and compares. It reports coverage, accuracy and review actions left per thousand points, with relations proposed against needed, for AI off; a later issue adds an AI-on run from v0.11 with points covered per labelled example. The gate plant is small and no person is timed, so the figures say nothing about site scale or review time.
 
@@ -155,8 +155,9 @@ from the start, which the fixed rule must report after its warm-up span.
   frames run and their writes go back. Nothing waits on wall time, so two runs give the same
   trace on one host.
 - Device clocks follow the bench through rusty-bacnet's `ClockReader` port.
-- The real node binary runs against bench devices over loopback UDP only in real time, for short
-  smoke runs.
+- The real node binary runs against bench devices over UDP only in real time: in short smoke runs,
+  and for days in the milestone runs of [performance-budget.md](performance-budget.md), up to the
+  30 days of v0.12.
 - rusty-bacnet's `LoopbackTransport` links two endpoints; the multi-device segment is a small hub
   on its public `TransportPort` trait, written in the bench.
 

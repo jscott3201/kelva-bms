@@ -211,7 +211,7 @@ design note; where they disagree, the note wins and the rule is corrected.
     and AIO-1128 (v0.3 Collect).
     Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. One exception begins with the first candidate of
-    `v0.12`, the first release (owner, 2026-12-23): from then the node store, the history store's
+    `v0.12`, the first release (design lead, 2026-12-23, after the owner took the pilot out of the plan): from then the node store, the history store's
     SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and
     device profiles are frozen per minor version, under one layout number, and change only at a minor
     version's first candidate; patches and later candidates convert nothing. Each layout change ships
@@ -222,7 +222,7 @@ design note; where they disagree, the note wins and the rule is corrected.
     keeps the format revision it was sealed with, a new revision appears only at a minor version's
     first candidate, and every build reads every revision the node has written with a bounded
     hostile-input reader and refuses a newer one it does not know with a typed error. Until 1.0 every
-    build carries every conversion since the first site layout. The node store reads only its own layout;
+    build carries every conversion since the layout of `v0.12`. The node store reads only its own layout;
     an older exchange file is converted when it is loaded, and a sealed file is read in its own
     revision (owner, 2026-12-19,
     2026-12-20 and 2026-12-21; `docs/design/configuration-identity.md`, question 7;

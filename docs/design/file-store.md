@@ -61,7 +61,7 @@ Left out of the first release: video, HEIC and SVG images, office documents, sea
 
 **Checking.** The daily store check hashes part of the files, so that each is read at least every 30 days. A missing or changed file raises a Medium node alarm that names the attachment, and the page says “file damaged” or “file missing” in its place, never a blank. Rows marked “not on this box” are skipped: after a restore they are expected, and one alarm each would be a flood.
 
-**Layout.** The directory layout, the bundle's file part and the floor plan images in the site directory belong to the set the one layout number names, so they are frozen from the first site's build and change only with a forward conversion ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”). A conversion moves files and never rewrites one.
+**Layout.** The directory layout, the bundle's file part and the floor plan images in the site directory belong to the set the one layout number names, so they are frozen from the first candidate of v0.12 and change only with a forward conversion ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”). A conversion moves files and never rewrites one.
 
 ## Sending a file
 

@@ -65,7 +65,7 @@ These are settled and are not reopened here.
 
 ## Platforms, packaging and file layout
 
-The node runs on Linux with systemd, on x86\_64 and arm64, and is tested on the current Debian stable and Ubuntu LTS releases, and, from v0.12, on the edge reference box with the board maker's own 64-bit system, which is built on Debian (design lead, 2026-12-22). Other distributions with systemd are best effort. Windows and macOS are development targets only; the runtime host already relies on the systemd watchdog.
+The node runs on Linux with systemd, on x86\_64 and arm64, and is tested on the current Debian stable and Ubuntu LTS releases, and, once the bench has it, on the edge reference box with the board maker's own 64-bit system, which is built on Debian (design lead, 2026-12-22). Other distributions with systemd are best effort. Windows and macOS are development targets only; the runtime host already relies on the systemd watchdog.
 
 ### What a release contains
 

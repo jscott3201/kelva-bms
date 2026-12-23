@@ -33,7 +33,7 @@ Preflight, Apply, Watch**, on the web workspace, the `kelva` tool and the consol
 - **Sigstore's trusted root stays current without a visit:** each release file carries Sigstore's TUF metadata, and
   the updater walks it offline by the TUF client rules, with version floors in place of expiry.
 - **A site far behind catches up in one switch:** until 1.0 every build carries every store conversion since the
-  first site layout, and a layout is frozen across a minor version's candidates, release and patches.
+  layout of `v0.12`, and a layout is frozen across a minor version's candidates, release and patches.
 - **Automatic updates are off by default** and go at most as far as security patch releases of the running minor
   version on the node's own channel, in the update window, on an all-same preflight.
 - **The package comes from the GitHub release only** in the first release; an apt repository may follow.
@@ -219,8 +219,8 @@ A site follows one channel (decided 2026-12-20, owner question 2):
 
 | Channel | What lands there | Who should follow it |
 | --- | --- | --- |
-| `stable`, the default | Every `vX.Y.Z` release; security fixes as patch releases | Every building |
-| `candidate` | `vX.Y.Z-rc.N`, at least 14 days before each minor release, and every stable release too | The bench, and sites that choose to try a release early |
+| `stable`, the default | Every `vX.Y.Z` release; security fixes as patch releases | Everyone who does not try candidates. Until a real building has run a release, its notes say so |
+| `candidate` | `vX.Y.Z-rc.N`, at least 14 days before each minor release (for `v0.12`, at least the 30 days of its run, [performance-budget.md](performance-budget.md)), and every stable release too | The bench, and sites that choose to try a release early |
 
 There is no nightly channel: untested builds do not belong on a box that commands equipment. Long-term support is
 decided at 1.0. Versions order by semantic versioning: a candidate sorts before its release, and candidate numbers
@@ -260,7 +260,8 @@ the newest index the node has seen, for recovery after a bad index was published
 ## Skipping versions and candidates
 
 Decided 2026-12-20 (owner question 4): until 1.0 every build carries every store conversion since the first store
-layout, that of `v0.12`, and runs them in order, so any newer build converts any older store in one switch.
+layout installed at a real site, and runs them in order, so any newer build converts any older store in one switch.
+Since 2026-12-23 that first layout is the one of the first candidate of `v0.12` (design lead, AIO-1137).
 
 Conversions are keyed by the **layout number** (the node store, the history SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and device profiles; sealed history files are never converted), not version, and a layout number is frozen from the first candidate of a minor
 version through its release and every patch of it. A change to the store's layout lands only in a new minor version,

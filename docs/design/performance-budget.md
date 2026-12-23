@@ -8,7 +8,7 @@ Design note, no code, accepted by the owner on 19 December 2026. It sets what a 
 
 ## The three hardware classes
 
-Kelva sets one budget per class, not per product, so an integrator can pick any box that meets the class floor. Each class has a floor (the smallest box we design for and support) and a reference box, which the bench measures on. The edge reference box is chosen (owner, 22 December 2026, AIO-21); the industrial PC is still a candidate, not chosen yet. The products are in Sources.
+Kelva sets one budget per class, not per product, so an integrator can pick any box that meets the class floor. Each class has a floor (the smallest box we design for and support) and a reference box, which the bench measures on. The edge reference box is chosen (owner, 22 December 2026, AIO-21); the industrial PC is still a candidate, not chosen yet: that happens when a site of its class is planned, or before 1.0 at the latest (AIO-21). Until then its rows are run on a larger x86-64 VM, and the rows that only its hardware shows have no run. The products are in Sources.
 
 |  | Edge | Industrial PC | Server |
 | --- | --- | --- | --- |
@@ -75,7 +75,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Disk for the log store, beside the row above | 1 GB | 5 GB | 20 GB | Chosen: the log store's default size limit ([logging.md](logging.md)) | v0.3 Collect (AIO-799) |
 | Disk for the file store, beside the rows above | 2 GB | 10 GB | 50 GB | Chosen: the file store's default size limit ([file-store.md](file-store.md)) | v0.7.1 Commission (AIO-979) |
 | Sealed history a year | 7 to 9 GB | 74 to 85 GB | 300 to 350 GB | Derived ([histories.md](histories.md), “Expected size”) | v0.6 Command, extrapolated from 24 h (AIO-123 measures at v0.5) |
-| Power on to node process started | 30 s | 20 s | not set | Chosen | v0.8.1 Operate on the edge reference box if the bench has one; v0.12 at the latest (AIO-200) |
+| Power on to node process started | 30 s | 20 s | not set | Chosen | On the edge reference box once the bench has it; holds no tag (AIO-200) |
 | Process start to API answering | 10 s | 5 s | 5 s | Chosen | v0.6 Command (AIO-400) |
 | Process start to every instance built | 30 s | 30 s | 60 s | Chosen | v0.6 Command (AIO-400) |
 | Process start to active sequences running (IP field networks) | 90 s | 90 s | 120 s | Chosen | v0.10 Sequences |
@@ -87,11 +87,11 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | A person’s command to device write sent, 95th percentile | 1 s | 1 s | 1 s | Chosen | v0.8.1 Operate (AIO-401) |
 | Stop switch to every automation output withheld | 1 s | 1 s | 1 s | Chosen | v0.8.1 Operate (AIO-401) |
 | Sample to alarm on the event stream, 95th percentile | 2 s | 2 s | 2 s | Chosen | v0.8.1 Operate (AIO-401) |
-| One transaction's hold of the node store's write lock, target | 50 ms | 50 ms | 50 ms | Chosen ([data-and-service-patterns.md](data-and-service-patterns.md), “One writer per crate, short transactions”) | v0.3 Collect for a publish (AIO-1035); v0.6 Command (AIO-400), which adds one publish and one rename to its load; v0.12 on the edge box |
+| One transaction's hold of the node store's write lock, target | 50 ms | 50 ms | 50 ms | Chosen ([data-and-service-patterns.md](data-and-service-patterns.md), “One writer per crate, short transactions”) | v0.3 Collect for a publish (AIO-1035); v0.6 Command (AIO-400), which adds one publish and one rename to its load; on the edge reference box once the bench has it, which holds no tag (AIO-200) |
 | Point read in the workspace, 95th percentile | 100 ms | 50 ms | 50 ms | Chosen | v0.6 Command (AIO-400) |
 | One year of one point as a chart | 2 s | 1 s | 1 s | Chosen | v0.6 Command (AIO-400), on generated history |
 | 24 hours raw of 10 series | 1 s | 0.5 s | 0.5 s | Chosen | v0.6 Command (AIO-400) |
-| No thermal throttling at enclosure air of | 50 °C | 45 °C | not set | Chosen | v0.8.1 Operate on the edge reference box if the bench has one; v0.12 at the latest (AIO-200) |
+| No thermal throttling at enclosure air of | 50 °C | 45 °C | not set | Chosen | On the edge reference box once the bench has it; holds no tag (AIO-200) |
 
 The never-above lateness of a quarter period is the engine’s frame continuity tolerance (engine PR #1256), so a frame later than that is reported as not continuous. The 5 % figure keeps the node far from that edge.
 
@@ -248,17 +248,66 @@ Each milestone tag needs a recorded bench run that meets the rows due by then, o
 | v0.8.1 Operate | Command, stop switch and alarm latency under the edge design load; ledger and audit writes inside the store budget; the orderly shutdown row (AIO-401). The first simulated year (AIO-1143). The first boundary search (AIO-399). Rows only real hardware shows begin on the edge reference box once the bench has one | Same, on an x86-64 VM of the same size too, plus the edge reference box if the bench has one | 7-day run with every row due by then met, the command, stop switch and alarm latencies as stand-in figures; the simulated year with every check of its note green; the load at which each class first breaks a budget, recorded |
 | v0.10 Sequences | The full instance load: 2,000 fault rules, 200 sequences (10 air handlers), 40 shadows. Frame lateness. Shedding under a forced overload. An update across an engine pin with requalification. Snapshot tiers, with 50 killed processes and 50 simulated power cuts (the VM stopped hard) | Same, plus the industrial PC and server loads on larger VMs | Lateness 99th percentile under 5 % and update under 15 min, both as stand-in figures; every stop ends in a correct continue or fresh start and an intact store |
 | v0.11 Agents | Agents and 10 workspace sessions on top of the full load. The generated graph’s memory (AIO-205) | Same | Lateness 99th percentile moves by under one percentage point (a stand-in figure); the edge default for the graph path decided |
-| v0.12 First release | The run of the first release (below): the packaged node for 30 days at the edge design load beside the building simulator, on Arm and on x86-64, and a simulated year. 7 days at the industrial PC and server loads (AIO-404) | An arm64 and an x86-64 cloud VM, each with 4 vCPU and 8 GB; larger VMs for the other loads | Every row that a VM can show green, the edge rows as stand-in figures; the exit criteria met; the release notes name every row that is open |
+| v0.12 First release | The run of the first release (below): the packaged node for 30 days at the edge design load beside the building simulator, on Arm and on x86-64 (AIO-218, AIO-404), and a simulated year. 7 days at the industrial PC and server loads (AIO-404) | An arm64 and an x86-64 cloud VM, each with 4 vCPU and 8 GB; larger VMs for the other loads | Every row that a VM can show green, the edge rows as stand-in figures; every scenario of the run with its expected result; the release notes name every row that is open |
 | Once the bench has the edge box; holds no tag | The rows only real hardware shows: flash wear and life estimate, startup from power on with eMMC, Arm frame timing on the edge module, heat at 50 °C, 200 real power cuts (AIO-200), and the stand-in rows again | The edge reference box | No edge row still marked stand-in; flash life estimate implies at least 10 years |
 
 A failed row is a finding, like a failed library vector: the budget is not loosened to pass. Either the node changes, or the budget changes by an owner decision with the run attached.
 
-**The run of the first release** (owner, 23 December, AIO-1137). It takes the place of a pilot building, which left this plan that day. Two parts must pass before v0.12 is tagged:
+**The run of the first release** (AIO-1137). It takes the place of a pilot building, which left this plan on 23 December. The owner decided that day what must pass before v0.12 is tagged: a simulated year, and 30 days in real time on Arm and on x86-64. The owner also decided that v0.12 may ship with the rows open that only a board shows, and that the release notes say that no real building has run the version. How the run is made and judged, below, is the design lead's.
 
-1. **A simulated year** of the whole node in one process ([building-simulator.md](building-simulator.md), “A simulated year”).
-2. **Thirty days in real time** of the packaged node, installed as the guide says, on one arm64 and one x86-64 VM. The building simulator serves its site on the same machine: modelled equipment for everything that commands, recorded and generated devices up to the edge design load. The simulator's own processor time and memory are reported apart and are not the node's. During the 30 days the scenarios of the exit criteria run (AIO-217), with the update, the restore, both stop switches, AI off, a stopped VM, lost devices and a lost network, and a person works through an operator's day in the workspace.
+**What runs, and in what order.**
 
-A failure of either part is a finding: the cause is fixed, and the 30 days start again on the machine that failed. The owner may accept a shorter repeat for a fix that touches nothing the run measures. The release notes say that no real building has run the version, and name the rows that only a board shows. These runs say nothing about the habits of real controllers, about disturbing a BMS that is already there, about a real site's network, or about how hardware ages.
+1. **The simulated year** of the whole node in one process ([building-simulator.md](building-simulator.md), “A simulated year”) passes on the commit that becomes `0.12.0-rc.1`, so before the stored formats freeze.
+2. **The 30 days** run a published candidate, installed as the guide says, on one arm64 and one x86-64 VM with 4 vCPU and 8 GB each. Both machines run the same candidate, the same site and the same calendar.
+3. A fix that changes the node makes a new candidate, and both machines start again, unless the owner accepts less for that fix. A fix to the bench alone repeats what it touched.
+4. `v0.12.0` differs from the candidate that passed in its version and changelog only.
+
+A fault of a stored layout that is found after the first candidate is corrected in the code that reads and writes it. If that cannot be done, the owner chooses: ship with the fault and correct it at the next minor version, or make an exception to the freeze, with a new layout number and a conversion in a later candidate.
+
+**The field.** The equipment goes on when a node stops, as in a building, so the simulator runs on a machine of its own, and one such machine may serve both sites from two processes. That shows whether equipment that went on holding the node's writes is found and released when the node returns. A cloud network usually carries no broadcast, so a tunnel that does joins each node to its field, set up by a script of the bench. Taking the tunnel down is the lost network. The edge design load is spread over its four field networks like this:
+
+| Network | Served by |
+| --- | --- |
+| Two BACnet/IP networks | The building simulator: 38 gate plants, which give the 190 terminal units and 38 air handlers, ten of them commanded; recorded and generated devices for the other points. It has more devices than the load's 100, which is the harder case |
+| One Haystack network | The pinned test server of [haxall-bench.md](haxall-bench.md), on the run's own private network |
+| One Modbus TCP network | The test server of the Modbus driver's own lane (AIO-317). Reads only, as the driver has in v0.12 |
+
+Everything that is commanded is modelled. A network that cannot be served when the run starts is left out by name, in the report and in the release notes.
+
+**The clock.** On a VM without a proven host time reference the node refuses every claim but a person's ([runtime-host.md](runtime-host.md), “A virtual machine must be able to tell”), and the run would then prove little. So before day 1 each machine shows its clock profile as proven, with a reference that its host provides, and the setting that lifts the refusal stays off. By the provider's page the instance generation of the edge stand-in does not offer its network card's hardware clock, and later generations do; whether `ptp_kvm` works there was not tried. AIO-406 finds out. If it does not, the arm64 machine is of the first later generation that has a clock, and the processor figures name the cores they were measured on.
+
+**The calendar.**
+
+| Days | What happens |
+| --- | --- |
+| 0 | Install, setup, scan, publish, and the programs started |
+| 1 to 14 | Nothing is disturbed. People, schedules and agents use the node, and the plants' fault scripts run. The rows for a day and for growth are read here |
+| 15 to 26 | The scenarios marked D below, one at a time, with at least 12 quiet hours after each, at times of day that the run's seed chooses |
+| 27 to 30 | Nothing is disturbed. Memory, bytes written and table sizes are compared with days 1 to 14 |
+
+**The scenarios** (AIO-217 builds them, first for the bench). This table is the list of the first release's exit scenarios from now on.
+
+| Scenario | Expected result |
+| --- | --- |
+| A person overrides a point with an end time | Written, read back, ended at its time, the slot released, and the plant's own control takes over |
+| Schedules through workdays, weekends and a holiday | Every change at its local time |
+| The plants' fault scripts | A case for each scripted fault in the expected-results file, and no other case |
+| A sequence goes through shadow, promotion and roll back | Nothing written in shadow; writes after promotion; every slot released after the roll back |
+| An agent acts inside its grant and tries to act outside it | The first is done and journaled, the second refused and journaled |
+| D: agents stop switch | Agents' claims are withheld within 1 s and released; everything else goes on |
+| D: all automation stop switch | Every automation output is withheld within 1 s and released; a person can still write; nothing starts again until a person resets it |
+| D: AI off for two days, with the first four scenarios again | The same results as with AI on |
+| D: ten devices go silent for 30 minutes | Their points go stale and then down, never good; one alarm for each device; a counted gap in the history; claims reconciled when the devices return |
+| D: a field network is down for an hour | The same for every device on it, and the other networks undisturbed |
+| D: the node process is killed | Back in the budget's startup time; each instance continues or starts fresh as its note says; no claim is left without an owner |
+| D: the VM is stopped hard and started after 10 minutes | The same, with an intact store and the lost time journaled. The equipment held the node's writes meanwhile, and each is taken up again or released |
+| D: update, roll back, update again | From the candidate to one built from the same code with the next candidate number: claims released before the switch, the store and history complete after each of the three |
+| D: a backup is restored on a clean third machine | It starts with all automation stopped and writes off, as a copy with a new site id and its networks disabled |
+| D: a person works through an operator's day | Every step has a screen, and each problem found is an issue. Best a person who did not build the workspace |
+
+**What fails the run:** a budget row that is missed; a scenario with another result; a restart of the node that no scenario explains; a claim or a written slot left on a device at the end; a gap in the history that is not counted; two machines whose scenario results differ without a reason that the report gives. The cause is fixed, never the expectation.
+
+The simulator's processor time and memory are reported apart and are not the node's. The run starts only after the owner has approved its machines. It says nothing about the habits of real controllers, about disturbing a BMS that is already there, about a real site's network, or about how hardware ages, and the release notes say so.
 
 **Boundary runs in containers and cloud VMs** (owner, 19 December). Besides the pass-or-fail runs above, the bench raises load step by step until a budget breaks, to find where each class’s limit really is. These runs need no box: locally in Docker with the container held to a class’s cores and memory, and on cloud virtual machines (Arm VMs for the edge rows, small x86 for the industrial PC, larger ones for the server class and long soaks). They prove memory and history throughput, and show the rows that the next part lists as stand-in figures for the edge class. They cannot prove flash wear, eMMC startup time, Arm timing on the edge module or heat, which need the edge box itself. The search also runs the edge design load once in 4 GB and records the result; it is not a gate.
 
@@ -294,6 +343,8 @@ Checked on 19 December 2026: the engine’s byte and time figures (`docs/benchma
 
 Not checked: any time on Arm or on the industrial PC’s processor; memory per fault rule, per terminal-unit child beyond the one measured controller, or per air handler; Oxigraph memory; SQLite write amplification on flash (since 22 December the bytes handed to files are measured, finding 2); whether the edge module’s eMMC supports a pSLC mode, and its rated write volume (none is published); the candidate industrial PC’s memory ceiling; industrial NVMe rated write volumes; any server price. The run plan is not costed against the bench account’s monthly limit: the 7-day soaks from v0.8.1 and the larger server VMs need that check before they are scheduled.
 
+On 23 December: the generations of instances whose network card offers its hardware clock to a guest, from the provider's page. Not checked: whether `ptp_kvm` works on any of them; whether the tunnel between the node and its field carries BACnet broadcast; how long the scenarios take. Nothing of the first release run was tried.
+
 On 22 December: the board's figures, from the product brief (July 2026); the kernel's page size, memory control group setting and clock chip driver, from the board maker's kernel sources; the cloud instance's figures. Not checked: any of these on a running board.
 
 ### Sources
@@ -301,6 +352,7 @@ On 22 December: the board's figures, from the product brief (July 2026); the ker
 - [Raspberry Pi Compute Module 5 product page](https://www.raspberrypi.com/products/compute-module-5/) and [product brief](https://pip-assets.raspberrypi.com/categories/944-raspberry-pi-compute-module-5/documents/RP-008181-DS-10-cm5-product-brief.pdf): the edge module; cores, memory and eMMC options with their part numbers, −20 to 85 °C, production to January 2036
 - [Raspberry Pi kernel sources](https://github.com/raspberrypi/linux/tree/rpi-6.12.y): `bcm2712_defconfig` (16 KB pages) and `bcm2712-rpi.dtsi` (`cgroup_disable=memory` on the kernel command line)
 - [AWS C6g instances](https://aws.amazon.com/ec2/instance-types/c6g/): the edge stand-in, c6g.xlarge, 4 vCPU and 8 GiB; [its cores](https://github.com/aws/aws-graviton-getting-started) are Neoverse N1
+- [AWS, hardware clock of an instance](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configure-ec2-ntp.html): the instance families that offer it, from the seventh generation on; C6g is not among them. The x86-64 machine of the first release run is chosen from the same list, with 4 vCPU and 8 GiB
 - [Tom’s Hardware CM5 review](https://www.tomshardware.com/raspberry-pi/raspberry-pi-compute-module-5-review): eMMC read 343 MB/s, write 106 MB/s, 2.65 W idle, 6.7 W under load, boot about 18 s
 - [Raspberry Pi white paper on MLC to TLC flash](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-010155-WP-2-Transitioning%20from%20MLC%20to%20TLC%20flash%20memory%20on%20Raspberry%20Pi%20Compute%20Modules.pdf) and [PCN 52, CM5 eMMC sources](https://pip-assets.raspberrypi.com/categories/1323-pcn/documents/RP-010100-PC-2-PCN%2052_%20CM5%20Alternative%20sources%20of%20eMMC.pdf): TLC 1,000 to 3,000 erase cycles, a TLC 64 GB part from 1 June 2026
 - [congatec AN50, eMMC lifetime](https://www.congatec.com/fileadmin/user_upload/Documents/Application_Notes/AN50_eMMC_Lifetime.pdf): the endurance formula, write amplification 8 to 20, the life estimate registers
