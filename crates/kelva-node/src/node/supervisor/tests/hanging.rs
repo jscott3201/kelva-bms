@@ -7,6 +7,7 @@ use kelva_base::clock::Clock;
 use kelva_bench_device::Point as Simulated;
 use kelva_faults::recorder::Now;
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
+use kelva_runtime::loader::{Loader, LoaderDied};
 use tokio::runtime::Builder;
 use tokio::select;
 use tokio::sync::watch;
@@ -226,10 +227,9 @@ async fn a_stop_gives_up_a_thread_that_hangs_and_releases_the_claims() {
     }
 }
 
-/// The loader hangs before the rule orders its engine: the driver is started between the two.
-#[tokio::test(start_paused = true)]
-async fn a_node_whose_loader_is_held_up_starts_and_the_rule_is_loading_until_it_goes_on() {
-    let building = Building::new().await;
+/// Starts every part of a node, and puts `fault` into the loader before the rule orders its engine: the driver is started
+/// between the two. The loader has taken it.
+async fn start_with_the_loader_at(building: &Building, fault: Fault) -> (Parts, Injected) {
     let supervisor = Supervisor::start(building.clock.clock()).unwrap();
     let children = Arc::clone(&supervisor.children);
     let (connect, (tell, told)) = (building.connect(), mpsc::channel());
@@ -238,9 +238,9 @@ async fn a_node_whose_loader_is_held_up_starts_and_the_rule_is_loading_until_it_
         boot: boot("first"),
         port: bind("127.0.0.1:0".parse().unwrap()).unwrap(),
         connect: move |settings, clock, heartbeat| {
-            let hangs = lock(&children).put_in(Part::Loader, Fault::Block);
-            wait_until("the loader hangs", || hangs.is_taken());
-            tell.send(hangs).unwrap();
+            let fault = lock(&children).put_in(Part::Loader, fault);
+            wait_until("the loader takes the fault", || fault.is_taken());
+            tell.send(fault).unwrap();
             connect(settings, clock, heartbeat)
         },
     };
@@ -249,17 +249,42 @@ async fn a_node_whose_loader_is_held_up_starts_and_the_rule_is_loading_until_it_
     let configuration = building.configuration();
     let started = start(&configuration, outside, &asked, &mut parts).await;
     drop(started.unwrap());
-    let hangs = told.try_recv().unwrap();
+    (parts, told.try_recv().unwrap())
+}
 
-    let rule = parts.recording.as_ref().unwrap().monitor.clone();
+/// Whether the rule says that it is loading. `None` before its first frame.
+fn is_loading(parts: &Parts) -> Option<bool> {
     let loading = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
-    let is_loading = || match rule.status().now {
+    match parts.recording.as_ref().unwrap().monitor.status().now {
         Now::Says { answer, .. } => Some(answer == loading),
         Now::Unknown(_) => None,
-    };
-    until("the rule has run", || is_loading().is_some()).await;
-    assert_eq!(is_loading(), Some(true));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_loader_is_held_up_starts_and_the_rule_is_loading_until_it_goes_on() {
+    let building = Building::new().await;
+    let (parts, hangs) = start_with_the_loader_at(&building, Fault::Block).await;
+    until("the rule has run", || is_loading(&parts).is_some()).await;
+    assert_eq!(is_loading(&parts), Some(true));
     drop(hangs);
-    until("it has its engine", || is_loading() == Some(false)).await;
+    until("it has its engine", || is_loading(&parts) == Some(false)).await;
+    assert!(parts.stop(StopCause::Asked).await.is_in_order());
+}
+
+/// The orders are the node's and not the loader's.
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_is_ordered_when_the_loader_has_died_is_made_by_the_next_one() {
+    let building = Building::new().await;
+    let (mut parts, _) = start_with_the_loader_at(&building, Fault::Panic).await;
+    let died = parts.loader.take().unwrap();
+    wait_until("the loader is gone", || died.has_ended());
+    until("the rule has run", || is_loading(&parts).is_some()).await;
+    assert_eq!(is_loading(&parts), Some(true));
+    assert_eq!(died.stop(), Err(LoaderDied));
+
+    let next = Loader::start(&parts.engines, Heartbeat::default());
+    parts.loader = Some(next.unwrap());
+    until("it has its engine", || is_loading(&parts) == Some(false)).await;
     assert!(parts.stop(StopCause::Asked).await.is_in_order());
 }

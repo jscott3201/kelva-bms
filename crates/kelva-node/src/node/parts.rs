@@ -8,7 +8,7 @@ use kelva_base::store::Store;
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Monitor, Recording};
 use kelva_points::command::{Commands, Writer};
-use kelva_runtime::loader::Loader;
+use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
 use tokio::select;
 use tokio::sync::oneshot;
@@ -42,6 +42,8 @@ pub(super) struct Parts {
     pub(super) collection: Option<Task>,
     pub(super) recording: Option<Recorded>,
     pub(super) scan: Option<ScanPool>,
+    /// The orders for engines. They outlive the loader, so that another one goes on with those that are left.
+    pub(super) engines: OrderBook,
     pub(super) loader: Option<Loader>,
     pub(super) api: Option<Api>,
     /// The part that ended without being asked, if one did.
@@ -130,6 +132,7 @@ impl Parts {
             collection: None,
             recording: None,
             scan: None,
+            engines: OrderBook::default(),
             loader: None,
             api: None,
             ended: None,
