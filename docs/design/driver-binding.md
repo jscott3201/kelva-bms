@@ -70,7 +70,7 @@ A driver never decides whether a write is allowed, never retries a write that ti
 | Driver | Library, as read | What the driver adds |
 | --- | --- | --- |
 | BACnet | `bacnet-ops` 0.16.0: Who-Is by scope, router discovery, `Device::inventory`, the watch hub, request limits, `write`, `relinquish`, `priority_array`, `preview_write` | Mapping to point ids, poll classes, the check read, health roll-up |
-| Haystack | `rusty-haystack-core` and `rusty-haystack-client` 0.10.1: reads, watches (per its review; point writes were not checked), `pointWrite`, SCRAM, HTTP Basic and mTLS | Reconnect, watch renewal and retry, which the client leaves to its caller |
+| Haystack | `rusty-haystack-core` and `rusty-haystack-client` 0.10.1: reads, watches, a `pointWrite` that sets one level, SCRAM, HTTP Basic and mTLS. Its watch calls need the changes asked for below before the driver can use them | Reconnect, watch renewal and retry, which the client leaves to its caller |
 | Modbus | The types, codec, client core and registers crates of rusty-modbus, none of which does I/O, from release 0.3.0 or a later one (AIO-862). Read and tried at `dev` 28d8ce3. Its client and pool are Tokio crates; the driver uses neither | Register maps, poll grouping, the connection through the shared base. The stack decodes, scales and groups; what is still asked of it is in “What Kelva needs from rusty-modbus” |
 
 ### Adding a driver
@@ -544,7 +544,9 @@ These were filed on 2026-12-19 after the owner’s answers. Issues in `RB`, `OCE
 | rusty-bacnet | One object that never answers, or a request too large for a device, must not stop the watch hub’s values for the other points of that request | Filed as #3188 (RB-3170); AIO-767 waits on it |
 | rusty-bacnet | Keep a host that supplies the I/O as a named user of the client core and COV upkeep | Comment on RB-2995 |
 | rusty-modbus | Everything Modbus | “What Kelva needs from rusty-modbus” below is the one list |
-| rusty-haystack | Confirm `pointWrite` and write-array reads in the client; a client that takes a host-supplied transport, with `reqwest` and `tokio-tungstenite` left out then (their certificate bundles fail the node's licence rule); an ARM Linux test run | Noted on AIO-60; the repository is not reachable from this project |
+| rusty-haystack | A client that takes a host-supplied HTTP client, with `reqwest` and `tokio-tungstenite` left out then (their certificate bundles fail the node's licence rule). The `Transport` trait of 0.10.1 is not enough: it works on whole grids, so the host would write sign-in, encoding and status handling again, and both libraries are still built in | The driver needs it (AIO-193). Sent to the stack’s design lead on 2026-12-23 |
+| rusty-haystack | Watch calls that follow Haystack 4: `watchDis`, a `lease` that is a number with a unit and `refresh` (H1 to H3 in [haxall-bench.md](haxall-bench.md)), then adding points to a watch and closing one over HTTP | The driver needs it (AIO-193). Sent on 2026-12-23 |
+| rusty-haystack | An error that says what the server refused (today every error grid gives the same text); an ordinary `hisRead` reply in bounded batches; an ARM Linux test run; before Haystack writes, a typed read of the write array with `val` and `who` | Wanted. Sent on 2026-12-23 |
 | Engine | Binder decisions for outputs | Filed: OCE-1222 |
 | Site model note | Binder request built from the site model, including how manual bindings and rebinding are stored | Filed: AIO-61 |
 | All three stacks | One Rust toolchain floor for the node: the highest of the set. rusty-modbus needs 1.100 since its 0.2.0, above the node’s 1.99.1 | The node’s toolchain moves with the intake of rusty-modbus (AIO-862) |
@@ -621,12 +623,14 @@ Verified in `bacnet-ops`: discovery scopes (local, one network, global, directed
 
 Verified in `rusty-modbus` at 28d8ce3: what the list “What Kelva needs from rusty-modbus” says of each row. It has no poll scheduler, and none is asked for.
 
-Taken from earlier notes and not read again: the Haystack client’s behaviour (its review), the engine binder’s rules (sequence deployment note), command authority’s write and release rules.
+Verified in `rusty-haystack-client` 0.10.1 on 2026-12-23, by reading and with small tests against a local stub: what the grids of its watch and `pointWrite` calls hold, that an error grid gives one fixed text, and that `his_read_stream` refuses an ordinary reply. `point_write` always sends a level, so reading the write array takes the raw `call`. Nothing was run against a Haystack server.
+
+Taken from earlier notes and not read again: the engine binder’s rules (sequence deployment note), command authority’s write and release rules.
 
 Not checked:
 
 - At f7b6df9 the watch hub’s settings showed no per-device subscription cap, client COV increment or periodic read of subscribed points. RB-3124 and RB-3125 added them; read in code at d43b24073 on 2026-12-23, not run. Which rusty-bacnet test suites run on ARM Linux was not read; its workflows do name ARM runners.
-- Whether `rusty-haystack-client` implements `pointWrite` and reads the write array.
+- How a real Haystack server answers a write, and a read of the write array.
 - Foreign device registration from `bacnet-ops` end to end; the codec and core support it.
 - How a BMS assigns and changes object identifiers in its BACnet export. The note’s caution comes from field experience and should be confirmed on a real BMS.
 - Subscription table sizes of real field controllers. The default of 16 is a guess to be replaced by measurements at the pilot site.

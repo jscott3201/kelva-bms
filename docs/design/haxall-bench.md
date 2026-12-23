@@ -15,7 +15,7 @@ Recommendation: use Haxall as the Haystack **interop target and conformance orac
 - **Findings already, from reading code only (H1 to H5).** Against Haxall, rusty-haystack’s `watch_sub` would be refused on a new watch (no `watchDis`). Its `lease` would be silently ignored (sent as a string, not a duration). It has no `refresh` poll, no typed read of the whole priority array, and its `formats()` call names a Haystack 3 op. These are the kind of defects the oracle exists to catch before a real site does.
 - **What it cannot prove.** Haxall is the open core of one vendor’s server. Other BMS Haystack servers differ in auth (HTTP Basic), status mapping, ids, nav trees and limits, so real-BMS evidence still comes from the v0.12 pilot and captured exchanges.
 
-Nothing here was built or run. Haxall was read at commit `a21237a` (2026-12-19, build 4.0.7 released 2026-10-23, 4.0.8 on `main`), and rusty-haystack at `bda6630` (0.10.1).
+Nothing here was built or run when the note was written. On 2026-12-23 the client side of H1 to H4 was run with the published 0.10.1 against a local stub, and it sends what the table says; Haxall’s side is still from reading. Haxall was read at commit `a21237a` (2026-12-19, build 4.0.7 released 2026-10-23, 4.0.8 on `main`), and rusty-haystack at `bda6630` (0.10.1).
 
 ## What Haxall is
 
@@ -143,7 +143,7 @@ The client’s op set lines up with Haxall’s, but reading both codebases side 
 | H5 | `formats()` calls the Haystack 3 op `formats` | Serves Haystack 4’s `filetypes`; `formats` is not found | An error if anything calls it | Cosmetic |
 | H6 | Watch push over WebSocket | No Haystack WebSocket; Haxall is HTTP polling only | The WebSocket path cannot be tested here. The node’s driver should use HTTP watches, which matches the driver model’s “subscribe with a lease” mode | Note |
 
-What fits without change, on reading: SCRAM SHA-256 with a handshake token and then a bearer token (the client folds parameter names to lower case, so Haxall’s `handshakeToken` is found); the `read`, `nav`, `defs`, `about` and `close` shapes; single `hisRead` and `hisWrite`; error grids returned as `ClientError::Grid`.
+What fits without change, on reading: SCRAM SHA-256 with a handshake token and then a bearer token (the client folds parameter names to lower case, so Haxall’s `handshakeToken` is found); the `read`, `nav`, `defs`, `about` and `close` shapes; single `hisRead` and `hisWrite`; error grids returned as an error, not as data. That error (`ClientError::ServerError`) holds one fixed text and nothing of what the server said, so the driver cannot tell a lapsed watch from a refused request; more is asked of the stack ([driver-binding.md](driver-binding.md)).
 
 The client leaves reconnect and resubscribe to the caller. Haxall’s in-memory watches make that testable: restart the container, and the driver in `kelva-drivers` must sign in again, open a new watch and catch up.
 

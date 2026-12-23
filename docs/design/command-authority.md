@@ -588,7 +588,7 @@ Very little is new. The drivers already expose the calls this design composes, a
 | rusty-modbus | The client does not replay a timed-out write; with retries on it repeats one refused with exception 6, unless the host forbids it. Single and multiple register and coil writes, mask write and read-write multiple are present | Nothing. The checked write of a virtual array is a read followed by a write in the node |
 | open-control-engine | A completed frame gives the outputs as name and value pairs. The engine states it has no fail-safe policy and that actuation and delivery are the host’s job | Nothing. Bounds and behaviour on loss are node configuration per point, not engine features |
 | open-control-library | Point dictionaries name point roles | Later, optional: default command limits per point role, so a new site starts with sensible bounds. Not needed for the first release |
-| rusty-haystack | Not read for this note | The write array behaviour of a remote Haystack server is confirmed in AIO-8 |
+| rusty-haystack | Read on 2026-12-23 (0.10.1): `point_write` sets one level, and a null value releases it. It sends no `who` and no `duration`. Reading the write array has no call of its own and takes the raw `call` | A typed read of the write array, before Haystack writes are built ([driver-binding.md](driver-binding.md)). How a remote server behaves is for the bench (AIO-422) |
 | open-control-ontology | `oco:Claim_Level` carried an optional BACnet-only priority | Asked 2026-12-20 (AIO-780) and accepted as open-control-ontology issue 60 for its 0.2.0: `oco:levelPriority`, the slot from 1 to 16 of a level’s claims on any priority array, device or virtual. Who keeps a point’s array and its relinquish default is open-control-ontology issue 61, after 0.2.0 |
 
 What this note asks of other platform notes:
@@ -720,7 +720,7 @@ Not checked:
 
 - The BACnet standard itself. Statements about priority levels, the Timer object and the value source properties come from the driver’s documentation and the archived notes.
 - Whether `bacnet-ops` can read the value source properties from a remote device.
-- Haystack write behaviour, and the rusty-haystack code.
+- How a real Haystack server handles writes. The client’s calls were read on 2026-12-23.
 - How existing BMS products handle override expiry today. The required end date in question 4 is proposed without that comparison.
 - How many existing field controllers offer a Timer object or can be given a heartbeat. This decides how much question 6 costs in practice.
 - Any numbers. The default lease, budget and override durations are proposals with no measurement behind them.
