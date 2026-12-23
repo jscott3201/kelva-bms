@@ -11,6 +11,7 @@ use kelva_points::text::FieldText;
 use kelva_runtime::binding::InputBinding;
 use kelva_runtime::frame::{Answer, Frame, HeldInput, HoldCause, NotEvaluated, NotRunning};
 use kelva_runtime::instance::Instance;
+use kelva_runtime::loader::OrderBook;
 use kelva_runtime::rule::FaultRule;
 
 pub const PERIOD: Duration = Duration::from_secs(5);
@@ -54,7 +55,9 @@ impl Fan {
             change(InputBinding::new(STATUS, point(STATUS))),
         ];
         let bound = rule().bind(bindings, &latest).unwrap();
-        let instance = Instance::start(bound, equipment(), clock.clock().now());
+        let book = OrderBook::default();
+        let instance = Instance::start(bound, equipment(), clock.clock().now(), &book);
+        book.work_off();
         until_the_first_frame(&clock, &instance);
         Self {
             clock,

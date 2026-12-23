@@ -53,11 +53,11 @@ fn rule() -> FaultRule {
     let mut engine = Engine::new();
     let (report, _) = engine.load_cxf(graph).unwrap();
     let prefix = format!("{}.", report.model_id.as_str());
-    let content_id = engine.content_id().unwrap();
+    let identity = ProgramIdentity::new(graph, &engine.content_id().unwrap());
     FaultRule {
         id: "CHW-0009".to_owned(),
-        identity: ProgramIdentity::new(graph, &content_id),
-        program: Arc::new(Program::of(engine, &prefix, &outputs).unwrap()),
+        program: Arc::new(Program::of(engine, identity.key, &prefix, &outputs).unwrap()),
+        identity,
         grid: Grid::new(period_of(vectors).unwrap()).unwrap(),
         settling: Duration::from_secs(3600),
         severity: Severity::Warning,
@@ -92,7 +92,7 @@ fn frames(offset_of: impl Fn(u32) -> i32) -> Vec<Frame> {
     let latest = intake.latest_values();
     let bound = rule().bind([InputBinding::new("Run_Status", id)], &latest);
     let equipment = EquipmentId::mint(UNIX_EPOCH, [1; 10]).unwrap();
-    let mut instance = Instance::start(bound.unwrap(), equipment, clock.clock().now());
+    let mut instance = Instance::start_made(bound.unwrap(), equipment, clock.clock().now());
     let first = instance.next_due();
 
     let mut frames = Vec::new();
@@ -175,7 +175,7 @@ fn the_readings_of_the_clock_from_a_late_first_one_on_would_lose_the_fault() {
     let run = |told: &dyn Fn(u32) -> f64| -> Vec<bool> {
         let rule = rule();
         let program = rule.program();
-        let (mut engine, slots) = program.fresh_engine().unwrap();
+        let Made { mut engine, slots } = program.make().unwrap();
         let frame = |number: u32| {
             let runs = oce_api::Value::Boolean(runs_at(u64::from(number) * 60));
             let accepted = engine.execute_slots(&slots, told(number), &[runs]);

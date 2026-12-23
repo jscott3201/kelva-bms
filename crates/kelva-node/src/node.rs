@@ -9,12 +9,14 @@
 //!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
 //!    and the store [counts this start](kelva_base::store::start) and has its [entry in the journal](kelva_base::journal), both
 //!    or neither. Then the table of the fault events is opened.
-//! 2. The [driver](Part::Driver). It opens its link and asks nothing.
-//! 3. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the
+//! 2. The [loader](Part::Loader), which makes the engine of the rule. No later step waits for it: a rule without its
+//!    engine says that it is loading.
+//! 3. The [driver](Part::Driver). It opens its link and asks nothing.
+//! 4. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the
 //!    driver in its hand. So nothing can be written to a device before the ledger is open.
-//! 4. The [collection](Part::Collection) of the points. From here on the driver reads.
-//! 5. The [recorder](Part::Recorder) of the fault events, and the [scan thread](Part::Scan) with the rule.
-//! 6. The [API](Part::Api). Its port is taken before the first part starts and listens only now, so nobody
+//! 5. The [collection](Part::Collection) of the points. From here on the driver reads.
+//! 6. The [recorder](Part::Recorder) of the fault events, and the [scan thread](Part::Scan) with the rule.
+//! 7. The [API](Part::Api). Its port is taken before the first part starts and listens only now, so nobody
 //!    can even connect before everything behind it is there. The log has the address that it listens on before
 //!    anybody gets an answer, because the operating system may have chosen the port.
 //!
@@ -33,6 +35,7 @@
 //! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 184 s |
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
+//! | Loader | ends the engine that it makes, if it can soon | 1 s |
 //! | Journal | stores the changes of parts that wait, and says in the [journal](kelva_base::journal) that this start has stopped, and why, if the start was counted | 12 s |
 //! | Store | waits up to 3 s for a checkpoint that runs, closes, and empties its log into the file | 5 s |
 //!
@@ -49,18 +52,18 @@
 //! # A part that hangs
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
-//! them marks, except the store. One that was silent for ten seconds counts as stalled until it marks again. The recorder
-//! and the API have thirty seconds, because the node controls the equipment without them. The log says so, and the
-//! [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and again: that one has one entry a
-//! minute. When the store does not take an entry, there is another one a minute later.
+//! them marks, except the store. One that was silent for ten seconds counts as stalled until it marks again. The
+//! recorder, the loader and the API have thirty seconds, because the node controls the equipment without them. The log
+//! says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and again: that
+//! one has one entry a minute. When the store does not take an entry, there is another one a minute later.
 //!
-//! Nothing more happens to the recorder and the API. Every other part is a core part, and the node cannot go on without
+//! Nothing more happens to these three. Every other part is a core part, and the node cannot go on without
 //! it: the process [ends at once](CoreFault).
 //!
 //! # A part that ends by itself
 //!
 //! Nothing is started again in place. When a core part ends without being asked, the process ends as for one that hangs.
-//! When the recorder or the API does, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be stopped like
+//! When one of the other three does, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be stopped like
 //! any other time. What is left of it would show old values or find no fault.
 //!
 //! # The end of the process at once
@@ -168,6 +171,8 @@ pub enum Part {
     Recorder,
     /// The thread that runs the fault rule.
     Scan,
+    /// The thread that makes the engines of the rules.
+    Loader,
     /// The API.
     Api,
     /// The entry of the [journal](kelva_base::journal) that says how the node has stopped. It is a step of the stop only.
@@ -185,6 +190,7 @@ impl Part {
             Self::Collection => "collection",
             Self::Recorder => "event recorder",
             Self::Scan => "scan thread",
+            Self::Loader => "loader",
             Self::Api => "API",
             Self::Journal => "journal",
         }
@@ -200,6 +206,7 @@ impl Part {
             Self::Collection => "collection",
             Self::Recorder => kelva_faults::store::PART,
             Self::Scan => "scan_thread",
+            Self::Loader => "loader",
             Self::Api => "api",
             Self::Journal => "journal",
         }

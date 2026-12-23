@@ -22,7 +22,9 @@ key it refuses:
 - `profile.release.build-override` does not turn them off: build scripts and procedural macros
   write code that the shipped binary is built from, so a value one of them wraps ends up there.
 - No profile at all sets `panic = "abort"`: any of them can become the build of a site, and one that
-  inherits from another passes it on. A setting that is not "unwind" is refused with it.
+  inherits from another passes it on. A setting that is not "unwind" is refused with it. What Cargo's
+  configuration, the environment or `RUSTFLAGS` say is not read here: `kelva-node` does not compile
+  when it would abort.
 
 A manifest that cannot be read is a failure.
 

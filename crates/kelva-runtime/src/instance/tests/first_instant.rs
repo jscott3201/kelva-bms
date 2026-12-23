@@ -26,7 +26,7 @@ fn offset(number: u8) -> Offset {
 
 /// Starts the made-up rule on equipment 1 as a node does.
 fn start_at_its_offset(table: &Table) -> Instance {
-    Instance::start(table.bound(), equipment(1), table.now())
+    Instance::start_made(table.bound(), equipment(1), table.now())
 }
 
 /// Lets the time pass until the next frame of `instance` is due.
@@ -107,7 +107,7 @@ fn another_revision_of_the_program_and_other_points_keep_the_place_and_other_equ
     assert_ne!(first.identity().key, next.identity().key);
 
     let now = table.now();
-    let due = |rule, number| Instance::start(bind(rule), equipment(number), now).next_due();
+    let due = |rule, number| Instance::start_made(bind(rule), equipment(number), now).next_due();
     assert_eq!(due(&first, 1), due(&next, 1));
     let other = Point {
         id: PointId::mint(UNIX_EPOCH, [2; 10]).unwrap(),
@@ -125,7 +125,7 @@ fn another_revision_of_the_program_and_other_points_keep_the_place_and_other_equ
     };
     let points = Intake::new([other], table.clock.clock(), 1).unwrap();
     let bound = first.bind([to_the_other], &points.latest_values());
-    let rebound = Instance::start(bound.unwrap(), equipment(1), now);
+    let rebound = Instance::start_made(bound.unwrap(), equipment(1), now);
     assert_eq!(rebound.next_due(), due(&first, 1));
     assert_ne!(due(&first, 1), due(&first, 2));
 }

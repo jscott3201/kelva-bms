@@ -14,9 +14,9 @@ use crate::site::{LONG, Node, PAUSE, Site};
 const ENDS_NOW: &str = "the node cannot go on without a part that failed";
 
 /// The parts in the order in which the node starts them, by which the fault finds them.
-const DRIVER: Fails = Fails(1, "driver");
-const COMMANDS: Fails = Fails(2, "command authority");
-const COLLECTION: Fails = Fails(3, "collection");
+const DRIVER: Fails = Fails(2, "driver");
+const COMMANDS: Fails = Fails(3, "command authority");
+const COLLECTION: Fails = Fails(4, "collection");
 
 /// The number of the heartbeat of a part, and the name of that part in the log.
 #[derive(Clone, Copy)]

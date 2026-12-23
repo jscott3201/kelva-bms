@@ -27,8 +27,9 @@ pub mod hanging;
 mod keeps_changing;
 mod told_later;
 
-const WITH_A_HEARTBEAT: [Part; 6] = [
+const WITH_A_HEARTBEAT: [Part; 7] = [
     Part::Scan,
+    Part::Loader,
     Part::Recorder,
     Part::Api,
     Part::Commands,
@@ -453,6 +454,9 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     only_these_are_silent(parts, &[Part::Recorder]).await;
     parts.scan.take().unwrap().stop().unwrap();
     let mut gone = vec![Part::Recorder, Part::Scan];
+    only_these_are_silent(parts, &gone).await;
+    parts.loader.take().unwrap().stop().unwrap();
+    gone.push(Part::Loader);
     only_these_are_silent(parts, &gone).await;
 
     let path = parts.authority.as_mut().unwrap().path.as_mut().unwrap();

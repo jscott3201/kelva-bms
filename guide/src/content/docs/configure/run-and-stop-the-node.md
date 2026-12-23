@@ -38,10 +38,29 @@ can take up to one period. Until then the API says `no_frame_yet` for the rule, 
 The node spreads the rules over the period, so that they do not all run in the same second. Each rule has a fixed place
 in it for each piece of equipment. That place stays the same when you start the node again.
 
-From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still.
+From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still. The
+reason is `loading` while the node builds what runs the rule. That is seldom longer than the first run. If `loading`
+does not end, look in the log for the line `a part has changed` with the `part` `loader` and `stalled`, and see
+[When a part hangs](#when-a-part-hangs).
 
 If an input of the rule has had no usable value 5 minutes after the first run, the reason becomes `unable_to_start`. The
 rule keeps trying.
+
+### When a fault rule is parked
+
+A rule with the reason `parked` finds no fault any more until you start the node again. The other rules go on. The log
+has one line, `a fault rule is parked`, with the cause in `why`. The API has it in `because`:
+
+| `because` | What happened |
+| --- | --- |
+| `panicked` | The rule failed twice within an hour. After the first time the log says `a fault rule has panicked`, and the rule goes on. |
+| `engine_not_built` | The node cannot build what runs the rule. |
+| `clock_out_of_range` | The rule cannot work with the time that the node counts in. |
+
+1. Read the log of the hour before that line. After `panicked` it has the text of both failures.
+2. Report it as a defect of the node, with those lines and the name of the rule.
+3. [Stop the node](#stop-the-node) and start it again. The rule then starts fresh, and is parked again if the cause is
+   still there.
 
 ## Stop the node
 
@@ -195,15 +214,15 @@ with an `ERROR` line.
 
 - **The driver, command authority, the collection or a scan thread:** the node cannot go on without it. After 10 seconds
   the node [ends itself](#when-the-node-ends-itself).
-- **The event recorder or the API:** the node reports it after 30 seconds and goes on. It neither stops the part nor
-  starts it again.
+- **The event recorder, the `loader` or the API:** the node reports it after 30 seconds and goes on. It neither stops
+  the part nor starts it again.
 
 If you have asked for a stop already, the stop goes on without the part that hangs.
 
 | `cause` | `after` | What happened |
 | --- | --- | --- |
 | `started` | `running` | The part is up. |
-| `silent` | `stalled` | The part has not moved for 10 seconds, or 30 seconds for the event recorder and the API. |
+| `silent` | `stalled` | The part has not moved for 10 seconds, or 30 seconds for the event recorder, the `loader` and the API. |
 | `moved_again` | `running` | The part goes on. |
 | `node_stops` | `stopping` | The node stops, and it is the turn of this part. |
 
@@ -211,7 +230,10 @@ A slow device does not make a part `stalled`. A write or a release is several ca
 15 seconds. The part shows that it goes on until the call has its answer or these 15 seconds are over. So a part that
 hangs in a call shows after about 25 seconds and not after 10.
 
-If the event recorder or the API stays `stalled`, [stop the node](#stop-the-node) and start it again.
+While the `loader` hangs, the fault rules that run go on. A rule that waits for it finds no fault and says `loading`.
+
+If the event recorder, the `loader` or the API stays `stalled`, [stop the node](#stop-the-node) and start it again. If
+the `loader` hangs again, report it as a defect of the node, with the name of the rule that says `loading`.
 
 ### When the node ends itself
 

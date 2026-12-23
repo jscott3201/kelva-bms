@@ -325,6 +325,7 @@ struct GivenUp {
     command_authority: bool,
     driver: bool,
     collection: bool,
+    loader: bool,
 }
 
 impl GivenUp {
@@ -337,6 +338,7 @@ impl GivenUp {
             command_authority: is(Part::Commands),
             driver: is(Part::Driver),
             collection: is(Part::Collection),
+            loader: is(Part::Loader),
         }
     }
 }
@@ -431,13 +433,14 @@ mod tests {
     use super::super::NotLocked;
     use super::*;
 
-    const PARTS: [Part; 8] = [
+    const PARTS: [Part; 9] = [
         Part::Store,
         Part::Driver,
         Part::Commands,
         Part::Collection,
         Part::Recorder,
         Part::Scan,
+        Part::Loader,
         Part::Api,
         Part::Journal,
     ];
@@ -504,6 +507,7 @@ mod tests {
             "collection",
             "event_recorder",
             "scan_thread",
+            "loader",
             "api",
         ];
         assert_eq!(named, expected);

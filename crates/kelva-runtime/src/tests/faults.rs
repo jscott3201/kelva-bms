@@ -1,0 +1,141 @@
+//! What a test makes go wrong with a program. No program of the library does any of it.
+
+#![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+use std::fmt;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use oce_api::{Engine, OcError};
+
+/// What a thread dies of in a test. Whoever learns of that drops it, and that panics as well.
+pub(crate) struct DiesAgain;
+
+impl Drop for DiesAgain {
+    fn drop(&mut self) {
+        panic!("a test wanted this panic, in what the first one carried");
+    }
+}
+
+/// Where an instance works with its program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// Where its engine is made, on the loader or on the scan thread. There is none yet.
+    Make,
+    /// Where the outputs of an engine that was just made are compared with the program's.
+    Compare,
+    /// In the gate, at the first input.
+    Gate,
+    /// Where the engine's cadence says where a frame lies in its run.
+    Time,
+    /// Where a tracker is made for a new engine.
+    Tracker,
+    /// In the engine, once the frame has begun.
+    Frame,
+    /// Where an engine is dropped.
+    Drop,
+}
+
+#[derive(Default)]
+pub(crate) struct Faults(Mutex<Planned>);
+
+#[derive(Default)]
+struct Planned {
+    /// One panic each, at the next time that its place is met, once the place was passed this many times.
+    panics: Vec<(Place, u32)>,
+    /// How many engines are refused from now on.
+    refusals: u32,
+    /// Whoever makes the next engine waits here until the other end is gone.
+    hangs: Option<(Sender<()>, Receiver<()>)>,
+}
+
+impl fmt::Debug for Faults {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Faults")
+    }
+}
+
+/// An engine that is being made and does not get done until this is dropped.
+pub(crate) struct Hanging {
+    began: Receiver<()>,
+    _goes_on: Sender<()>,
+}
+
+impl Hanging {
+    /// Waits until somebody hangs, and fails when nobody does in half a minute.
+    pub(crate) fn until_it_hangs(&self) {
+        self.began.recv_timeout(Duration::from_secs(30)).unwrap();
+    }
+}
+
+impl Faults {
+    fn planned(&self) -> std::sync::MutexGuard<'_, Planned> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Makes these places panic, each of them once, the next time that they are met. A place that is named twice panics
+    /// twice.
+    pub(crate) fn panic_at(&self, places: &[Place]) {
+        let panics = places.iter().map(|place| (*place, 0));
+        self.planned().panics.extend(panics);
+    }
+
+    /// Lets this place pass once, and makes it panic when it is met again.
+    pub(crate) fn panic_at_the_second(&self, place: Place) {
+        self.planned().panics.push((place, 1));
+    }
+
+    /// How many of the panics have not come yet.
+    pub(crate) fn panics_left(&self) -> usize {
+        self.planned().panics.len()
+    }
+
+    /// Makes the engine refuse to be made this many times.
+    pub(crate) fn refuse_engines(&self, times: u32) {
+        self.planned().refusals = times;
+    }
+
+    /// Makes the next one who makes an engine hang.
+    pub(crate) fn hang(&self) -> Hanging {
+        let ((begins, began), (goes_on, until)) = (channel(), channel());
+        self.planned().hangs = Some((begins, until));
+        Hanging {
+            began,
+            _goes_on: goes_on,
+        }
+    }
+
+    /// Panics or hangs when a test wants that here.
+    pub(crate) fn meet(&self, place: Place) {
+        let mut planned = self.planned();
+        let at = planned.panics.iter().position(|(it, _)| *it == place);
+        let panics = at.is_some_and(|at| {
+            let passes = &mut planned.panics[at].1;
+            let is_passed = *passes > 0;
+            *passes = passes.saturating_sub(1);
+            if !is_passed {
+                planned.panics.remove(at);
+            }
+            !is_passed
+        });
+        let hangs = (place == Place::Make).then(|| planned.hangs.take());
+        drop(planned);
+        if let Some(Some((begins, until))) = hangs {
+            begins.send(()).unwrap();
+            // It ends with an error, when the test lets go.
+            let _ = until.recv();
+        }
+        assert!(!panics, "a test wanted this panic, at {place:?}");
+    }
+
+    /// The engine's own refusal of a program that is no program, when a test wants one here.
+    pub(crate) fn refuse(&self) -> Result<(), OcError> {
+        let mut planned = self.planned();
+        if planned.refusals == 0 {
+            return Ok(());
+        }
+        planned.refusals -= 1;
+        Engine::new().load_cxf(b"").map(drop)
+    }
+}

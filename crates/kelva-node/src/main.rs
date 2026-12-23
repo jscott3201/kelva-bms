@@ -4,6 +4,9 @@
 //! [`kelva_node::node`]: the [signals](run), the [log] and the name of the machine's [boot](boot) are here, and the
 //! parts of the node and their order are there.
 
+#[cfg(not(panic = "unwind"))]
+compile_error!("this build aborts on a panic. The library beside it says why no node may do that");
+
 mod boot;
 mod log;
 mod run;

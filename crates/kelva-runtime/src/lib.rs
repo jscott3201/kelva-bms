@@ -10,7 +10,8 @@
 //! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own tracker says.
 //!    When it does not, the program starts fresh.
 //! 6. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
-//! 7. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
+//! 7. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
+//! 8. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -22,10 +23,12 @@
 //! surface before 1.0.
 
 pub mod binding;
+mod boundary;
 pub mod continuity;
 pub mod frame;
 mod gate;
 pub mod instance;
+pub mod loader;
 pub mod offset;
 pub mod period;
 pub mod rule;

@@ -42,9 +42,9 @@ pub use from_outside::FROM_OUTSIDE;
 pub enum Fault {
     /// The next mark panics, on the thread or the task of the part.
     Panic,
-    /// A task falls silent and keeps no worker: its next `while_idle` or `while_asking` waits, and does not even look at
-    /// what it is for. A mark of a task that is in neither of the two leaves the fault for them. A thread has nothing to
-    /// wait in, so there it is the same as [`Block`](Self::Block).
+    /// A task falls silent and keeps no worker: its next `while_idle`, `while_asking` or `while_calling` waits, and does
+    /// not even look at what it is for. A mark of a task that is in none of the three leaves the fault for them. A thread
+    /// has nothing to wait in, so there it is the same as [`Block`](Self::Block).
     Stall,
     /// The next mark blocks its thread. Under a task this keeps a worker of the runtime. Until the test lets go it can be
     /// that nobody drives the timers of that runtime, however many workers it has, so the test waits outside of it.

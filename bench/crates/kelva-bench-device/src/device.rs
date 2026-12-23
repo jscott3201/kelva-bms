@@ -384,8 +384,16 @@ impl SimulatedDevice {
             .send_modify(|answers| answers.segments = Some(Segments { count, pause }));
     }
 
+    /// Makes the device divide its answer to a ReadProperty of the whole list of its objects in the same way, and
+    /// no other answer.
+    pub fn send_whole_list_in_segments(&self, count: u8, pause: Duration) {
+        let count = count.max(1);
+        self.answers
+            .send_modify(|answers| answers.list_segments = Some(Segments { count, pause }));
+    }
+
     /// Ends everything that changes the device's answers, from [`Self::answer_with`] to
-    /// [`Self::answer_in_segments`].
+    /// [`Self::send_whole_list_in_segments`].
     pub fn answer_truly(&self) {
         self.answers.send_replace(Answers::default());
     }

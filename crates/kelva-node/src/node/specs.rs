@@ -1,7 +1,7 @@
 //! How each part of the node is supervised, and why it has the time that it has to stop.
 //!
-//! The recorder and the API are services, and all others are core. A service is not started again in place yet, so the
-//! node stops when one ends. That comes with AIO-756.
+//! The recorder, the loader and the API are services, and all others are core. A service is not started again in place yet,
+//! so the node stops when one ends. That comes with AIO-756.
 
 use std::time::Duration;
 
@@ -58,6 +58,11 @@ pub(super) const RECORDER: ChildSpec = service(15);
 /// It finishes one frame, which takes microseconds.
 pub(super) const SCAN: ChildSpec = core(3);
 
+/// At its turn no rule runs any more, so nobody needs the engine that it is at, and it holds nothing on the equipment or in
+/// the store. One that has no order ends at once, and one engine takes milliseconds. So a stop does not wait for a program
+/// that hangs it.
+pub(super) const LOADER: ChildSpec = service(1);
+
 /// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
 pub(super) const API: ChildSpec = service(12);
 
@@ -66,6 +71,7 @@ const fn of(part: Part) -> Option<ChildSpec> {
     Some(match part {
         Part::Api => API,
         Part::Scan => SCAN,
+        Part::Loader => LOADER,
         Part::Recorder => RECORDER,
         Part::Commands => COMMANDS,
         Part::Driver => DRIVER,
@@ -86,13 +92,14 @@ pub(super) fn stop_limit(part: Part) -> Duration {
 }
 
 /// The steps of a stop, in their order. A part that is missing here is one that the limit of the whole stop does not count.
-pub(super) const STEPS: [Part; 8] = [
+pub(super) const STEPS: [Part; 9] = [
     Part::Api,
     Part::Scan,
     Part::Recorder,
     Part::Commands,
     Part::Driver,
     Part::Collection,
+    Part::Loader,
     Part::Journal,
     Part::Store,
 ];
@@ -127,10 +134,10 @@ mod tests {
 
     /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.
     #[test]
-    fn the_recorder_and_the_api_are_services_and_nothing_else_is() {
+    fn the_recorder_the_loader_and_the_api_are_services_and_nothing_else_is() {
         for part in STEPS.into_iter().filter(|part| of(*part).is_some()) {
             let spec = of(part).unwrap();
-            let is_a_service = [Part::Recorder, Part::Api].contains(&part);
+            let is_a_service = [Part::Recorder, Part::Loader, Part::Api].contains(&part);
             let (class, restart_rule, seconds) = if is_a_service {
                 (Class::Service, RestartRule::Always, 30)
             } else {
@@ -164,6 +171,7 @@ mod tests {
             (Part::Commands, 184),
             (Part::Driver, 5),
             (Part::Collection, 2),
+            (Part::Loader, 1),
             (Part::Journal, 12),
             (Part::Store, 5),
         ];

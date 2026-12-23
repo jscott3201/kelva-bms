@@ -23,14 +23,21 @@ impl Parts {
             collection,
             recording,
             scan,
+            loader,
             api,
             ..
         } = self;
         let path = authority.as_mut().and_then(|it| it.path.as_mut());
-        // This one takes no lock.
+        // These two take no lock.
         let scan_ended = || scan.as_ref().is_some_and(|scan| scan.has_ended());
+        let loader_ended = || loader.as_ref().is_some_and(|loader| loader.has_ended());
         let the_scan = async {
             while !scan_ended() {
+                sleep(LOOK).await;
+            }
+        };
+        let the_loader = async {
+            while !loader_ended() {
                 sleep(LOOK).await;
             }
         };
@@ -63,6 +70,7 @@ impl Parts {
                 Err(_) => (Part::Collection, ended),
             },
             () = the_scan => (Part::Scan, Ok(())),
+            () = the_loader => (Part::Loader, Ok(())),
             part = the_recorder => (part, Ok(())),
         };
         Ended {

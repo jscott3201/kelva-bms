@@ -27,6 +27,7 @@ pub(crate) use self::row::{
 ///   since 1970, as in history. The offset of an instance is a whole number of milliseconds.
 /// - `reason` is there exactly when the answer is `not_evaluated`, so that no row can say neither. Its words
 ///   are those of the fault detection note's closed list, and the columns up to `engine_message` say more.
+///   Of the words of `not_running` the last four are why the rule is parked.
 /// - `inputs` and `outputs` are JSON. They go into the body of a journal entry later (AIO-79).
 const TABLE: &str = "\
 CREATE TABLE faults_event (
@@ -39,7 +40,8 @@ CREATE TABLE faults_event (
     engine_version TEXT NOT NULL,
     answer TEXT NOT NULL CHECK (answer IN ('fault', 'clear', 'not_evaluated')),
     reason TEXT CHECK (reason IN ('not_running', 'input_held', 'engine_refused', 'restarted')),
-    not_running TEXT,
+    not_running TEXT CHECK (not_running IN ('loading', 'warming', 'unable_to_start', \
+'clock_out_of_range', 'panicked', 'engine_not_built', 'engine_build_stalled')),
     held_input TEXT,
     held_cause TEXT,
     engine_message TEXT,

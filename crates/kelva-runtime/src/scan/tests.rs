@@ -4,7 +4,10 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod loading;
+
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::panic_any;
 use std::sync::mpsc::{Sender, TrySendError, channel};
 use std::time::{Instant, UNIX_EPOCH};
 
@@ -13,6 +16,7 @@ use kelva_base::supervision::Pulse;
 use super::*;
 use crate::frame::{Answer, Frame, NotEvaluated};
 use crate::sink::{FrameQueue, FrameReceiver, frame_queue};
+use crate::tests::faults::DiesAgain;
 use crate::tests::made_up_rule::Table;
 
 /// Long enough for a thread that does its work, however busy the machine is.
@@ -161,7 +165,9 @@ impl FrameSink for Holds {
     fn deliver(&mut self, _: Frame) {
         let _ = self.began.send(());
         let _ = self.until.recv();
-        assert!(!self.dies, "this test lets the scan thread die");
+        if self.dies {
+            panic_any(DiesAgain);
+        }
     }
 }
 
@@ -233,7 +239,7 @@ fn two_instances_of_a_period_on_one_thread_run_at_instants_of_their_own() {
     let now = table.now();
     let mut added = [1, 2].map(|number| {
         let (queue, frames) = frame_queue(some(16));
-        let instance = Instance::start(table.bound(), equipment(number), now);
+        let instance = Instance::start_made(table.bound(), equipment(number), now);
         let due = instance.next_due();
         let handle = pool.add(equipment(number), instance, queue).unwrap();
         (due, frames, handle)

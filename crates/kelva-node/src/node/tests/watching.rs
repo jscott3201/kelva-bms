@@ -10,6 +10,7 @@ use kelva_faults::recorder::Recorder;
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
+use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::{FrameSink, frame_queue};
 use serde_json::json;
@@ -61,6 +62,12 @@ pub fn end(part: Part, building: &Building, parts: &mut Parts) {
         Part::Driver => end_the_driver(building, parts),
         Part::Scan => end_the_scan_thread(building, parts),
         Part::Recorder => end_the_recorder(building, parts),
+        Part::Loader => {
+            // One ends when another begins on the same orders.
+            let book = OrderBook::default();
+            parts.loader = Some(Loader::start(&book, Heartbeat::default()).unwrap());
+            book.work_off();
+        }
         Part::Journal | Part::Store => panic!("the {part} is there until the node stops"),
     }
 }
@@ -69,6 +76,7 @@ pub fn end(part: Part, building: &Building, parts: &mut Parts) {
 pub fn is_gone(part: Part, parts: &Parts) -> bool {
     match part {
         Part::Scan => parts.scan.as_ref().unwrap().has_ended(),
+        Part::Loader => parts.loader.as_ref().unwrap().has_ended(),
         Part::Recorder => (parts.recording.as_ref().unwrap().has_ended)(),
         _ => true,
     }
@@ -121,7 +129,7 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     let steps = stopped.steps.iter();
     let died: Vec<_> = steps.filter(|(_, end)| *end != StepEnd::InOrder).collect();
     assert_eq!(died, [&(part, StepEnd::Died(cause.clone()))]);
-    assert_eq!(stopped.steps.len(), 8);
+    assert_eq!(stopped.steps.len(), 9);
     // The journal has the part, and not what it says of its end.
     let last = last(&building);
     assert_eq!(
@@ -146,8 +154,8 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
 
 /// They are services, and nothing starts one again yet.
 #[tokio::test(start_paused = true)]
-async fn a_node_that_loses_its_recorder_or_its_api_stops_and_releases_its_claims() {
-    for part in [Part::Api, Part::Recorder] {
+async fn a_node_that_loses_a_service_stops_and_releases_its_claims() {
+    for part in [Part::Api, Part::Recorder, Part::Loader] {
         for way in WAYS {
             let (building, stopped) = lose(part, way).await;
             assert_eq!(left(&stopped), [], "{part}");
@@ -200,7 +208,7 @@ fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
         .bind(configuration.inputs().iter().cloned(), &latest)
         .unwrap();
     let equipment = configuration.equipment();
-    let instance = Instance::start(bound, equipment, clock.now());
+    let instance = Instance::start(bound, equipment, clock.now(), &OrderBook::default());
     let mut dying =
         ScanPool::start(NonZeroUsize::MIN, &latest, &clock, Heartbeat::default).unwrap();
     dying.add(equipment, instance, Broken).unwrap();
