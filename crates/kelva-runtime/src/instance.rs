@@ -71,8 +71,8 @@ use crate::period::Period;
 
 mod outputs;
 
-/// How long warming may take before it is reported as unable to start. It counts from the first frame, which is
-/// the first that can find an input missing.
+/// How long warming may take before it is reported as unable to start. It counts from the first
+/// instant: nothing looks for the inputs before it.
 const WARMING_LIMIT: Duration = Duration::from_secs(5 * 60);
 
 /// A bound rule with an engine of its own and the state it has reached.

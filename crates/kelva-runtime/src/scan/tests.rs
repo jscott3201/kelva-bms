@@ -225,6 +225,38 @@ fn a_thread_without_a_frame_to_run_shows_each_second_that_it_goes_on() {
     assert_eq!(pool.stop(), Ok(()));
 }
 
+/// As a node starts them: at one moment, one rule on two pieces of equipment.
+#[test]
+fn two_instances_of_a_period_on_one_thread_run_at_instants_of_their_own() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let now = table.now();
+    let mut added = [1, 2].map(|number| {
+        let (queue, frames) = frame_queue(some(16));
+        let instance = Instance::start(table.bound(), equipment(number), now);
+        let due = instance.next_due();
+        let handle = pool.add(equipment(number), instance, queue).unwrap();
+        (due, frames, handle)
+    });
+    added.sort_by_key(|(due, ..)| *due);
+    let [(first_due, first, _), (second_due, second, _)] = &added;
+    assert!(now.monotonic() < *first_due && first_due < second_due);
+    for number in 0..3 {
+        for (due, runs, waits) in [(first_due, first, second), (second_due, second, first)] {
+            let due = due.saturating_add(PERIOD * number);
+            assert_eq!(runs.try_recv(), Err(TryRecvError::Empty));
+            let wait = due.checked_duration_since(table.now().monotonic());
+            table.clock.advance(wait.unwrap());
+            table.take(HIGH, None);
+            let frame = runs.recv_timeout(PATIENCE).unwrap();
+            assert_eq!((frame.due, frame.number), (due, u64::from(number)));
+            answer(&pool, &[0]);
+            assert_eq!(waits.try_recv(), Err(TryRecvError::Empty));
+        }
+    }
+    assert_eq!(pool.stop(), Ok(()));
+}
+
 #[test]
 fn a_thread_that_hangs_in_a_frame_shows_while_the_other_one_works() {
     let table = table();

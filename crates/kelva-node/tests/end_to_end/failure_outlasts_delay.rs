@@ -59,7 +59,8 @@ fn the_fan_fails_to_prove_for_longer_than_the_rules_delay() {
 
 /// With the rule's frames a whole number of periods from the scenario's start, as the bench's own test reads the
 /// device, no step of the scenario falls on a frame: each frame sees the device before a step or after it, never
-/// the step itself.
+/// the step itself. A node runs the rule at the offset of its instance, so whoever plays the scenario to a node starts it
+/// at one of those instants.
 #[test]
 fn no_step_of_the_scenario_falls_on_a_frame_of_the_rule() {
     let rule = rule();

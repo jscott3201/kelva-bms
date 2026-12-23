@@ -141,7 +141,7 @@ impl ScanPool {
     }
 
     /// Hands `instance`, which belongs to `equipment`, to one of the threads. That one runs its frames from
-    /// now on and gives each record to `sink`.
+    /// now on, the first at the [first instant](crate::offset) of the instance, and gives each record to `sink`.
     ///
     /// It gives the instance's handle. Without it nobody can take the instance back, and it runs until the
     /// pool stops.

@@ -55,6 +55,8 @@ async fn an_hour_in_which_nothing_changes_has_one_line_for_each_part() {
     // a line when they do and one when they come, and none in between.
     let mut told = log.with(" fault rule ");
     let lines = told.len();
+    // That the first frame waits for its instant is nothing to look into.
+    assert!(told[0].starts_with("INFO"), "{told:?}");
     told.dedup();
     assert_eq!(told.len(), lines, "{told:?}");
     node.end().await;

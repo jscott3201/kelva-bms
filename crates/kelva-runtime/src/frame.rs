@@ -21,7 +21,7 @@ pub struct Frame {
     /// The place of the frame in its run. The first is 0.
     ///
     /// While an input is held there is no new run yet, and the frames count on in the old one. Those of
-    /// an instance that has not run yet count from its first frame.
+    /// an instance that has not run yet count from its first instant.
     pub number: u64,
     /// The time that the program was told, or would have been if it had run. It counts from
     /// [`Run::origin`] and says nothing about the time of day.
@@ -159,8 +159,8 @@ pub enum NotRunning {
     Warming {
         /// The first input that has not.
         waiting_for: HeldInput,
-        /// Whether it has taken five minutes or more since the first frame, and is to be reported as unable to
-        /// start. It keeps trying.
+        /// Whether it has taken five minutes or more since the first instant, and is to be reported as unable
+        /// to start. It keeps trying.
         overdue: bool,
     },
 }

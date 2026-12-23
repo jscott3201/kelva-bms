@@ -1,5 +1,7 @@
 //! The whole story of one fan, told by the node in this process on a simulated clock.
 
+use std::time::Duration;
+
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::{ACTIVE, Instead, Point};
@@ -142,6 +144,34 @@ async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_w
         // It no longer does.
         "14:31:55 2.4 inputs_back: not_evaluated restarted; missing before: nothing",
         "14:32:10 2.4 inputs_back: clear; missing before: nothing",
+    ];
+    assert_eq!(timeline(&page), story, "{page:#}");
+}
+
+/// The first frame waits for the instant of the rule's instance, less than a period after the start. A node that is
+/// stopped before it leaves no event, and the next one has the same instant. The device has answered by then, so the
+/// first run begins there.
+#[tokio::test(start_paused = true)]
+async fn nodes_that_start_between_two_instants_of_the_rule_run_it_from_the_same_next_one_on() {
+    let mut building = Building::new().await;
+    building.clock.advance(Duration::from_millis(2_300));
+    let wait = building.start_between_frames("first").await;
+    assert_eq!(wait, Duration::from_millis(2_700));
+    let stopped = building.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:#?}");
+    drop(stopped);
+
+    building.clock.advance(Duration::from_secs(1));
+    let wait = building.start_between_frames("first").await;
+    assert_eq!(wait, Duration::from_millis(1_700));
+    building.until_the_first_frame().await;
+    let cleared = building.until_it_says("clear", is_clear).await;
+    let page = building.until_the_last_event_is(cleared, "clear").await;
+    let stopped = building.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:#?}");
+    let story = [
+        "14:30:05 1.1 load: not_evaluated restarted; missing before: not_known",
+        "14:30:20 1.1 load: clear; missing before: nothing",
     ];
     assert_eq!(timeline(&page), story, "{page:#}");
 }
