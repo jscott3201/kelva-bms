@@ -1,8 +1,8 @@
 //! A driver and a simulated device on one in-memory link, and time that moves for both clocks.
 
 use std::future::pending;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_encoding::apdu::{Apdu, UnconfirmedRequest, decode_apdu, encode_apdu};
@@ -180,6 +180,8 @@ pub struct Bench {
     pub defect: Arc<AtomicBool>,
     /// Set once the driver has closed its port and waited for it.
     pub closed: Arc<AtomicBool>,
+    /// How long the port takes to open.
+    pub opening: Arc<Mutex<Duration>>,
     /// While it is set, no broadcast gets out and none fails.
     pub stuck: Arc<AtomicBool>,
     /// While it is set, a request that writes is lost on the way to the device.
@@ -200,11 +202,12 @@ impl Bench {
         let pulse = heartbeat.pulse();
         let defect = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
+        let opening = Arc::default();
         let stuck = Arc::new(AtomicBool::new(false));
         let loses_writes = Arc::new(AtomicBool::new(false));
         let rounds_writes = Arc::new(AtomicBool::new(false));
         let (port, trap, end) = (link.clone(), Arc::clone(&defect), Arc::clone(&closed));
-        let is_stuck = Arc::clone(&stuck);
+        let (opens, is_stuck) = (Arc::clone(&opening), Arc::clone(&stuck));
         let loses = Arc::clone(&loses_writes);
         let rounds = Arc::clone(&rounds_writes);
         let Driver {
@@ -217,6 +220,7 @@ impl Bench {
                 port: port.node_port(),
                 trap: Arc::clone(&trap),
                 closed: Arc::clone(&end),
+                opening: Arc::clone(&opens),
                 stuck: Arc::clone(&is_stuck),
                 loses_writes: Arc::clone(&loses),
                 rounds_writes: Arc::clone(&rounds),
@@ -233,6 +237,7 @@ impl Bench {
             pulse,
             defect,
             closed,
+            opening,
             stuck,
             loses_writes,
             rounds_writes,
@@ -365,6 +370,7 @@ pub struct Trapped {
     port: NodePort,
     trap: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
+    opening: Arc<Mutex<Duration>>,
     stuck: Arc<AtomicBool>,
     loses_writes: Arc<AtomicBool>,
     rounds_writes: Arc<AtomicBool>,
@@ -381,6 +387,8 @@ impl Trapped {
 
 impl TransportPort for Trapped {
     async fn start(&mut self) -> Result<mpsc::Receiver<ReceivedNpdu>, Error> {
+        let takes = *self.opening.lock().unwrap();
+        sleep(takes).await;
         self.port.start().await
     }
 

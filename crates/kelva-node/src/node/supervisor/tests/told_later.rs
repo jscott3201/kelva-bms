@@ -271,11 +271,10 @@ async fn a_node_that_stops_without_its_store_says_how_many_changes_of_a_part_hav
     let (building, node) = Building::with_node().await;
     let mut node = node.node;
     building.take_store_away();
-    node.parts.collection.as_ref().unwrap().cut_off();
+    node.parts.api.as_ref().unwrap().task.cut_off();
     assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
     let _ = node.stop().await;
-    let told =
-        "INFO the last changes of a part have no entry in the journal part=collection count=1";
+    let told = "INFO the last changes of a part have no entry in the journal part=API count=1";
     assert_eq!(log.with("have no entry"), [told]);
 }
 
@@ -288,7 +287,7 @@ async fn a_change_that_the_store_takes_while_the_journal_is_stopped_is_not_among
     let folder = Folder::new();
     let store = Store::open(&folder.store()).unwrap();
     let clock = SimulatedClock::starting_at(std::time::UNIX_EPOCH).clock();
-    let supervisor = Supervisor::start(clock.clone()).unwrap();
+    let supervisor = alone(clock.clone());
     supervisor.keep(Journal::start(&store, clock, boot("first")).unwrap().1);
     let _heartbeat = supervisor.watch(Part::Collection, specs::COLLECTION);
     supervisor.runs(Part::Collection);

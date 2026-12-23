@@ -25,7 +25,7 @@ use kelva_bench_device::{DeviceOptions, InMemoryLink, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_faults::recorder::{Now, Unknown};
 use kelva_node::configuration::{Configuration, check};
-use kelva_node::node::{Health, Node, Outside, Stopped, bind};
+use kelva_node::node::{Exit, Health, Node, Outside, Stopped, bind};
 use kelva_runtime::frame::Answer;
 use kelva_runtime::offset::Offset;
 use kelva_runtime::rule::FaultRule;
@@ -181,6 +181,7 @@ impl Building {
             boot: BootId::new(boot).unwrap(),
             port,
             connect,
+            exit: Exit::new(|fault| panic!("the node cannot go on: {fault:?}")),
         };
         let (ask, asked) = watch::channel(false);
         let configuration = configuration(&self.folder.0.join("node.db"), api);

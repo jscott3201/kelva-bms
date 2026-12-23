@@ -1,0 +1,313 @@
+//! A node whose runtime has workers that are blocked.
+//!
+//! The device, whoever asks the API and the clock have a runtime of their own, and the test itself is in none.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::ThreadId;
+
+use tokio::runtime::{Builder, Runtime};
+use tokio::select;
+use tokio::sync::oneshot;
+use tokio::time::{sleep, timeout};
+
+use super::hanging::wait_until;
+use super::*;
+use crate::node::tests::building::{ON, Running, fan};
+use crate::node::tests::failing::{CORE, assert_the_next_start_goes_on};
+
+const FAN: Simulated = Simulated::SupplyFanCommand;
+
+/// A node with so many workers, and what is around it.
+struct Site {
+    outside: Runtime,
+    building: Building,
+    inside: Runtime,
+    workers: usize,
+}
+
+impl Site {
+    fn new(workers: usize) -> (Self, Running) {
+        let runtime = |workers| {
+            let mut runtime = Builder::new_multi_thread();
+            let runtime = runtime.worker_threads(workers).enable_all();
+            runtime.build().unwrap()
+        };
+        let (outside, inside) = (runtime(2), runtime(workers));
+        let building = outside.block_on(Building::new());
+        let running = inside.block_on(building.start("first"));
+        let site = Self {
+            outside,
+            building,
+            inside,
+            workers,
+        };
+        (site, running)
+    }
+
+    /// Blocks each worker of which `is_blocked` says so, until what this gives is dropped. It is asked once for each.
+    fn block_where(
+        &self,
+        is_blocked: impl Fn(ThreadId) -> bool + Send + Sync + 'static,
+    ) -> Vec<Sender<()>> {
+        let workers = self.workers;
+        let shared = Arc::new((AtomicUsize::new(0), is_blocked));
+        let hold = |_| {
+            let (lets_go, held) = channel::<()>();
+            let shared = Arc::clone(&shared);
+            self.inside.spawn(async move {
+                let (arrived, is_blocked) = &*shared;
+                arrived.fetch_add(1, Ordering::SeqCst);
+                // So that no worker gets two of them.
+                while arrived.load(Ordering::SeqCst) < workers {
+                    thread::sleep(SECOND / 10_000);
+                }
+                if is_blocked(thread::current().id()) {
+                    let _ = held.recv();
+                }
+            });
+            lets_go
+        };
+        let holds = (0..workers).map(hold).collect();
+        wait_until("every worker has one of them", || {
+            self.inside.spawn(async {});
+            shared.0.load(Ordering::SeqCst) == workers
+        });
+        holds
+    }
+
+    fn block_all(&self) -> Vec<Sender<()>> {
+        self.block_where(|_| true)
+    }
+
+    fn threads(&self) -> Vec<ThreadId> {
+        let (tell, told) = channel();
+        let _none = self.block_where(move |worker| {
+            tell.send(worker).unwrap();
+            false
+        });
+        told.iter().take(self.workers).collect()
+    }
+
+    /// Blocks this worker right after a timer has woken it, until what this gives is dropped. It drives the timers of its
+    /// runtime then, and the others are asleep and do not know that nobody does any more.
+    fn block(&self, worker: ThreadId) -> Sender<()> {
+        for _ in 0..100 {
+            // It alone can take the timers over.
+            let others = self.block_where(move |this| this != worker);
+            let (lets_go, held) = channel::<()>();
+            let (tell, told) = channel();
+            self.inside.spawn(async move {
+                sleep(SECOND / 20).await;
+                let is_this_one = thread::current().id() == worker;
+                tell.send(is_this_one).unwrap();
+                if is_this_one {
+                    let _ = held.recv();
+                }
+            });
+            thread::sleep(SECOND / 50);
+            drop(others);
+            if told.recv().unwrap() {
+                return lets_go;
+            }
+        }
+        panic!("no timer wakes this worker");
+    }
+}
+
+/// The worker is blocked for longer than a core part may be silent. Meanwhile one claim is renewed, and the other one
+/// runs out.
+fn lose_a_worker(workers: usize, which: usize) {
+    const LEASE: Duration = Duration::from_secs(11);
+    const LATE: Duration = Duration::from_secs(5);
+    let (site, mut running) = Site::new(workers);
+    let (building, outside) = (&site.building, &site.outside);
+    let worker = site.threads()[which];
+    outside.block_on(running.set(20.0));
+    let ends = json!({"after_ms": 11_000});
+    let is_on = json!({"kind": "boolean", "boolean": true});
+    let command = running.api.command_that_ends(fan(), is_on, ends);
+    let (status, claim) = outside.block_on(command);
+    assert_eq!(status, 200, "{claim}");
+    let began = Instant::now();
+
+    let blocked = site.block(worker);
+    let (tell, told) = oneshot::channel::<()>();
+    let api = running.api;
+    let node = &mut running.node;
+    thread::scope(|scope| {
+        let runs = scope.spawn(|| {
+            site.inside.block_on(async {
+                select! {
+                    why = node.until_it_is_to_stop() => panic!("{why:?}, and only one worker is blocked"),
+                    _ = told => {}
+                }
+            });
+        });
+        for degrees in [21.0, 22.0] {
+            let unit = json!({"code": "DEG_C", "scale": "absolute"});
+            let value = json!({"kind": "number", "number": degrees, "unit": unit});
+            let renewal = api.command(crate::node::tests::building::setpoint(), value);
+            // A runtime whose timers stand still may never answer.
+            let renewal = async { timeout(30 * SECOND, renewal).await.unwrap() };
+            let (status, claim) = outside.block_on(renewal);
+            assert_eq!(status, 200, "{claim}");
+            assert_eq!(outside.block_on(building.slot(FAN)), Some(ON));
+            thread::sleep(3 * SECOND);
+        }
+        wait_until("the claim that ran out is released", || {
+            outside.block_on(building.slot(FAN)).is_none()
+        });
+        let took = began.elapsed();
+        assert!(LEASE <= took + SECOND && took < LEASE + LATE, "{took:?}");
+        // The timers went on, and so did every mark.
+        assert!(!building.exits.has_one());
+        drop(tell);
+        runs.join().unwrap();
+    });
+    drop(blocked);
+    let stopped = site.inside.block_on(running.node.stop());
+    assert!(stopped.is_in_order(), "{:?}", stopped.steps);
+}
+
+/// Without a wake-up from outside every timer of the runtime would stand still, and the process would end for it.
+#[test]
+fn a_claim_is_renewed_and_another_one_is_released_in_time_whichever_worker_is_blocked() {
+    thread::scope(|scope| {
+        for (workers, which) in [(2, 0), (2, 1), (4, 0), (4, 1), (4, 2), (4, 3)] {
+            scope.spawn(move || lose_a_worker(workers, which));
+        }
+    });
+}
+
+/// Nobody is left who could do anything for the node but the thread of the supervisor.
+#[test]
+fn a_node_whose_every_worker_is_blocked_ends_the_process_and_the_next_start_has_its_claims() {
+    let (site, running) = Site::new(2);
+    let (building, claim) = (
+        &site.building,
+        site.outside.block_on(running.turn_on_the_fan()),
+    );
+    let looker = running.node.parts.supervisor.looker();
+    let blocked = site.block_all();
+    let mut looks = 0;
+    while looker.look_after(SECOND, &building.clock, &building.exits) {
+        looks += 1;
+        assert!(looks <= 15, "the process goes on");
+    }
+    let exits = building.exits.take();
+    let [CoreFault::Silent(part)] = *exits else {
+        panic!("{exits:?}");
+    };
+    assert!(CORE.contains(&part), "{part}");
+    drop(blocked);
+    site.inside.block_on(async {
+        running.crash().await;
+        assert_the_next_start_goes_on(building, &claim).await;
+    });
+}
+
+/// The last fault of the kit. Each part has a node of its own.
+#[test]
+fn a_core_part_that_blocks_its_thread_ends_the_process_and_the_next_start_has_its_claims() {
+    thread::scope(|scope| {
+        for part in CORE {
+            scope.spawn(move || {
+                let (site, running) = Site::new(2);
+                let (building, claim) = (
+                    &site.building,
+                    site.outside.block_on(running.turn_on_the_fan()),
+                );
+                let supervisor = &running.node.parts.supervisor;
+                supervisor.judge_only(&[part]);
+                let looker = supervisor.looker();
+                let blocks = supervisor.put_in(part, Fault::Block);
+                wait_until("the part blocks its thread", || blocks.is_taken());
+                let mut looks = 0;
+                while looker.look_after(SECOND, &building.clock, &building.exits) {
+                    looks += 1;
+                    assert!(looks <= 15, "the process goes on without the {part}");
+                }
+                assert_eq!(building.exits.take(), [CoreFault::Silent(part)]);
+                drop(blocks);
+                site.inside.block_on(async {
+                    running.crash().await;
+                    assert_the_next_start_goes_on(building, &claim).await;
+                });
+            });
+        }
+    });
+}
+
+/// No timer goes on, so no step is given up. The clock of the supervisor does go on.
+#[test]
+fn a_stop_that_never_ends_is_ended_at_its_limit_and_the_claims_are_kept() {
+    let (site, running) = Site::new(2);
+    let building = &site.building;
+    site.outside.block_on(running.turn_on_the_fan());
+    let Running { mut node, ask, .. } = running;
+    let looker = node.parts.supervisor.looker();
+    let blocked = site.block_all();
+    thread::scope(|scope| {
+        let stops = scope.spawn(|| {
+            site.inside.block_on(async {
+                assert_eq!(node.until_it_is_to_stop().await, Why::Asked);
+                node.stop().await
+            })
+        });
+        ask.send_replace(true);
+        wait_until("the stop has begun", || {
+            lock(&looker.children).stopping == Some(Part::Api)
+        });
+        let whole = specs::whole_stop().as_secs();
+        let mut looks = 0;
+        while looker.look_after(SECOND, &building.clock, &building.exits) {
+            looks += 1;
+            assert!(looks <= whole, "nobody ends the stop");
+        }
+        // The one thing that is real time here is the second between two looks of its own.
+        assert!(looks + 10 >= whole, "{looks}");
+        let expected = CoreFault::StopTooLong(Some(Part::Api));
+        assert_eq!(building.exits.take(), [expected]);
+        assert_eq!(building.ledger(), ["applied - - -"]);
+        assert_eq!(site.outside.block_on(building.slot(FAN)), Some(ON));
+
+        // A stop that comes to its end after all does not end the process a second time.
+        drop(blocked);
+        let stopped = stops.join().unwrap();
+        assert!(!stopped.supervisor.as_ref().unwrap().has_stopped());
+    });
+}
+
+/// The runtime goes before the supervisor at the end of a process. Whoever sends a task into it then gets no panic, and
+/// the task does not run.
+#[test]
+fn a_wake_up_runs_while_a_worker_is_free_and_is_dropped_by_a_runtime_that_is_gone() {
+    let runtime = Runtime::new().unwrap();
+    let mut wake = Wake::of(runtime.handle().clone());
+    assert!(wake.has_run(), "none was sent");
+    wake.send();
+    wait_until("it has run", || wake.has_run());
+
+    let one = Builder::new_multi_thread()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    let mut held_up = Wake::of(one.handle().clone());
+    let (lets_go, held) = channel::<()>();
+    let (tell, told) = channel();
+    one.spawn(async move {
+        tell.send(()).unwrap();
+        let _ = held.recv();
+    });
+    told.recv().unwrap();
+    for _ in 0..2 {
+        held_up.send();
+    }
+    assert!(!held_up.has_run());
+    drop(lets_go);
+    wait_until("both have run", || held_up.has_run());
+
+    runtime.shutdown_background();
+    wake.send();
+    assert!(!wake.has_run());
+}

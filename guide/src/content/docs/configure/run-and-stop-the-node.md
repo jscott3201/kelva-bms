@@ -85,7 +85,7 @@ not cut it short.
 | --- | --- | --- |
 | `0` | The node holds nothing on the equipment. | Nothing. If `unrecorded` is not `0`, see below. |
 | A number | So many values may still be on the equipment. | Start the node again when the device answers. It releases them then, or at its next stop at the latest. |
-| `"not known"` | The node ended before it read its store. | Start the node again, and stop it when the line `the node runs` is there. |
+| `"not known"` | The node ended before it read its store, or it could not read its ledger at the end. | Start the node again, and stop it when the line `the node runs` is there. |
 
 No start releases a value on a device that is
 [no longer on loopback](/configure/write-the-configuration-file/#device).
@@ -108,6 +108,9 @@ releases it, so release it on the device yourself. It still counts at every stop
 | The disk does not take the records | 3 minutes. |
 | The longest stop, also during the start | About 4 minutes. |
 
+A stop that takes longer than that hangs. The node then ends itself with exit code 3, and the values that are left stay
+on the equipment.
+
 If a service manager runs the node, let it wait at least 5 minutes (300 seconds) for the stop. Many wait for a shorter
 time by default and then kill the node. Its values then stay on the equipment.
 
@@ -118,6 +121,7 @@ time by default and then kill the node. Its values then stay on the equipment.
 | 0 | You stopped the node, every part ended in order, nothing is left on the equipment, and the store knows that. |
 | 1 | Every other end: the node did not start, a part of it failed, or a value is left. The last lines of the log say which. |
 | 2 | There was no file to read, or the command was wrong. |
+| 3 | The node could not go on and ended itself at once. Its values are still on the equipment. [Start it again](#when-the-node-ends-itself). |
 
 ## After a loss of power
 
@@ -136,11 +140,13 @@ The node store has a journal: a record of what happened, in the order in which i
 changes an entry. No page or API shows the journal yet.
 
 - **Each start** has the versions of the node and of its engine. It also says whether the run before it stopped, ended
-  without notice, or that this is not known. Without notice means a loss of power, a kill, a second signal, a disk that
-  did not take the last record, or a start that the node gave up because it could not find out whether the disk had it.
+  without notice, or that this is not known. Without notice means a loss of power, a kill, a second signal, an
+  end with exit code 3, a disk that did not take the last record, or a start that the node gave up because it could not
+  find out whether the disk had it.
 - **Each stop** has its cause, each part that did not stop in time, and how many values may still be on the equipment.
 - **A part of the node that hangs** has an entry when the node notices it, and one when the part goes on. A part that
-  ends without being asked has one too. Each entry says how many entries before it the disk did not take.
+  ends without being asked has one too. Each entry says how many entries before it the disk did not take. When the node
+  [ends itself](#when-the-node-ends-itself) for a part, there may be no time for that entry. The log names the part.
 
 A part that keeps changing has at most one entry a minute. It has the state that holds then, and how many changes were
 held back. Only an end without being asked has its entry at once. If the disk does not take an entry, the node writes
@@ -180,8 +186,12 @@ part of the node itself.
 | `a program outside of the node held the store for long` | The node waited `held_s` seconds until it could write to the store. Most often another program has the store open, such as a tool for databases. Close it. If there is no such program, the disk was slow to answer: look for errors of the disk in the log of the operating system, and for other programs that write much to the same disk. |
 | `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node runs, and stores the fault events later. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-hangs) says why. |
-| `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. `before` is the state that the part had. |
-| `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node stops in order and ends with 1. |
+| `a part ended without being asked` | A part of the node failed. `cause` says why, and `before` is the state that the part had. Without the event recorder, the `loader` or the API the node stops in order and ends with 1. Without any other part it [ends itself](#when-the-node-ends-itself). |
+| `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
+| `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. |
+| `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
+| `the task that runs the node failed` | What starts and stops the parts has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
+| `the ledger of the claims cannot be read` | Command authority hung during the stop. Nobody knows how many values are left, and `claims_left` is `"not known"`. |
 | `a look at the parts came late` | The machine slept, or it was too busy for the node. The look came `late_ms` milliseconds late. No part counts as hanging for that. |
 | `the journal misses a change of a part` | The disk did not take the [record](#what-the-store-keeps-of-each-start-and-stop) that a part hangs, goes on or has ended. The node tries again each minute, with the state that the part has then. There is no further line until the disk takes one. |
 | `the journal has the state of a part again` | The disk took a record of this part after it had refused `refused` of them. `after` is the state that the record has, and `held_back` counts the changes that waited for it. The end of a part never counts. |
@@ -200,13 +210,20 @@ line says how many are lost.
 
 ### When a part hangs
 
-Each part of the node but the store shows all the time that it goes on. After 10 seconds without that, or 30 for the
-`loader`, the node reports it with an `ERROR` line. It neither stops the part nor starts it again.
+Each part of the node but the store shows all the time that it goes on. When a part no longer does, the node reports it
+with an `ERROR` line.
+
+- **The driver, command authority, the collection or a scan thread:** the node cannot go on without it. After 10 seconds
+  the node [ends itself](#when-the-node-ends-itself).
+- **The event recorder, the `loader` or the API:** the node reports it after 30 seconds and goes on. It neither stops
+  the part nor starts it again.
+
+If you have asked for a stop already, the stop goes on without the part that hangs.
 
 | `cause` | `after` | What happened |
 | --- | --- | --- |
 | `started` | `running` | The part is up. |
-| `silent` | `stalled` | The part has not moved for 10 seconds, or the `loader` for 30. |
+| `silent` | `stalled` | The part has not moved for 10 seconds, or 30 seconds for the event recorder, the `loader` and the API. |
 | `moved_again` | `running` | The part goes on. |
 | `node_stops` | `stopping` | The node stops, and it is the turn of this part. |
 
@@ -216,12 +233,43 @@ hangs in a call shows after about 25 seconds and not after 10.
 
 While the `loader` hangs, the fault rules that run go on. A rule that waits for it finds no fault and says `loading`.
 
-If a part stays `stalled`:
+If the event recorder, the `loader` or the API stays `stalled`, [stop the node](#stop-the-node) and start it again. If
+the `loader` hangs again, report it as a defect of the node, with the name of the rule that says `loading`.
 
-1. [Stop the node](#stop-the-node). While the driver or command authority hangs, a value may stay on the equipment.
-2. Look at `claims_left`, as after every stop.
-3. Start the node again. If the `loader` hangs again, report it as a defect of the node, with the name of the rule that
-   says `loading`.
+### When the node ends itself
+
+The node ends itself with exit code 3 when it cannot go on. It releases nothing then, because the part that failed may be
+the one that releases. **Every value that the node still holds stays on the equipment**, also after its time is over,
+until the node runs again.
+
+1. Start the node again as soon as you can, also when you wanted it stopped. A service manager can do that for you: let it
+   start the node after exit code 3.
+2. The node finds its values in the store and [looks at the device first](#after-a-loss-of-power).
+3. If you wanted the node stopped, wait for the line `the node runs` and [stop it again](#stop-the-node). That releases
+   the values.
+4. Keep the last lines of the log. One of them says why the node ended:
+
+   | Line | What failed |
+   | --- | --- |
+   | `the node cannot go on without a part that failed` | The part that `part` names. |
+   | `the stop does not come to its end` | A stop. `part` is the part that was being stopped. |
+   | `nobody watches the parts of the node any more` | What looks for parts that hang. |
+   | `the task that runs the node failed` | What starts and stops the parts. The line `a panic` before it has the cause. |
+
+If the node ends with 3 again and again, it cannot take care of its values:
+
+1. Turn off what starts the node again.
+2. In the log of the last start, look for the points that may still hold a value of the node. Each of these lines names
+   one as `point`:
+
+   - `the ledger has a claim from before this start`: a value from an earlier start.
+   - `a write is accepted`: a value that this start wrote, or was about to write.
+
+   If the log of that start has neither line, it may have ended before it read its ledger. Look in the log of the start
+   before it then.
+3. Release each of these values on the device yourself. Leave out a write that has the line `a write has ended` with the
+   same `claim`.
+4. Report it as a defect of the node, with the last lines of the log.
 
 ### Follow a write
 

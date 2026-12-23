@@ -7,9 +7,10 @@
 //! [how the run before ended](RunBefore).
 //!
 //! `node.process.stopped` is the last thing that the node writes. It is there whenever the node came to its own end,
-//! also when a start failed after it was counted. So a start that has none was killed, lost its power, had a store that
-//! did not take it, or never learned that it was counted: the store took the start and could not say so in time. A part
-//! that was given up may write until the process ends, and then its entry comes after this one.
+//! also when a start failed after it was counted. So a start that has none was killed, lost its power, ended its process
+//! because it [could not go on](super::CoreFault), had a store that did not take it, or never learned that it was counted:
+//! the store took the start and could not say so in time. A part that was given up may write until the process ends, and
+//! then its entry comes after this one.
 //!
 //! `node.part.changed` is a change of the [state](kelva_base::supervision::ChildState) of a part that belongs to no
 //! ordinary start or stop. It is [stored](super::entries) a moment after the change, so it says that it is late and has
@@ -42,10 +43,6 @@ use super::{ClaimsLeft, Part, StartFailed, StepEnd};
 const STARTED: &str = "node.process.started";
 const PART_CHANGED: &str = "node.part.changed";
 const STOPPED: &str = "node.process.stopped";
-
-/// What the entry of a stop calls the supervisor. It is none of the [parts](Part): it has no state and no step of the
-/// stop, so no other entry has this word.
-const SUPERVISOR: &str = "supervisor";
 
 /// What a start that was counted needs for its later entries.
 pub(super) struct Journal {
@@ -264,12 +261,11 @@ pub(super) struct Stopped {
 }
 
 impl Stopped {
-    /// What there is to say after these `steps`. `claims` is `None` when the ledger was not opened.
+    /// What there is to say after these `steps`. `claims` is `None` when nobody knows how they stand.
     pub(super) fn of(cause: Cause, steps: &[(Part, StepEnd)], claims: Option<&ClaimsLeft>) -> Self {
         let (cause, part) = match cause {
             Cause::Asked => ("asked", None),
             Cause::PartEnded(part) => ("part_ended", Some(part.code())),
-            Cause::SupervisorEnded => ("part_ended", Some(SUPERVISOR)),
             Cause::StartFailed(part) => ("start_failed", Some(part.code())),
         };
         Self {
@@ -289,8 +285,6 @@ pub(super) enum Cause {
     Asked,
     /// This part ended without being asked.
     PartEnded(Part),
-    /// What watches the parts ended without being asked.
-    SupervisorEnded,
     /// It did not start, because of this part.
     StartFailed(Part),
 }
@@ -467,7 +461,6 @@ mod tests {
             for cause in [
                 Cause::Asked,
                 Cause::PartEnded(part),
-                Cause::SupervisorEnded,
                 Cause::StartFailed(part),
             ] {
                 let mut stopped = Stopped::of(cause, &[], None);
@@ -483,17 +476,6 @@ mod tests {
             run_before: RunBefore::Stopped { entry: u64::MAX },
         };
         entry(STARTED, stamps().now(), id(), started).unwrap();
-    }
-
-    /// The entry of a stop alone can say that it was the supervisor.
-    #[test]
-    fn what_watches_the_parts_has_a_word_that_no_part_has() {
-        let stopped = Stopped::of(Cause::SupervisorEnded, &[], None);
-        assert_eq!(
-            (stopped.cause, stopped.part),
-            ("part_ended", Some("supervisor"))
-        );
-        assert!(PARTS.iter().all(|part| part.code() != SUPERVISOR));
     }
 
     /// The store and the entry itself come after it, so it says nothing of those.
