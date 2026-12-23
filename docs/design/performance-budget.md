@@ -126,7 +126,7 @@ The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux
 | Peak extras: two edits of a draft, and one act that only takes authority away | 24 MB | 8 MB each ([configuration-identity.md](configuration-identity.md), “The steps”). To be measured by AIO-1096 |
 | Total of the peak extras | 691 MB, budget 0.75 GB |  |
 
-The parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”) is in neither sum, because it is a process of its own: up to 512 MB by default, one at a time and for at most 60 s, beside the node on the same box.
+The parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”) is in neither sum, because it is a process of its own: up to 512 MB by default and for at most 60 s, one at a time, and for a short while two when a service runtime was given up, beside the node on the same box.
 
 **Not in the sums: a service runtime that was given up.** Its tasks are not dropped, so it keeps its memory until its threads end: at most the API's 128 MB and what the other services on it held. Three may hang at one time, and no new one is built after the third, so that is up to three times the API's row, 256 MB above the table. `MemoryMax` is not raised for it. When it kills the node, that end is not counted toward the restricted start ([supervision-recovery.md](supervision-recovery.md), “Restarting the process”; design lead, 2026-12-23, AIO-756).
 

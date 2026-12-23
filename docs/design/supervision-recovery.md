@@ -588,7 +588,8 @@ stops there and this section is settled anew. What it has to show:
   names the way out: a line in the node settings file, `parser.without_unit = true`, which only a person at the box can
   write and which is off by default. The node then starts the child directly, with the first layer alone, and its status
   and node page say so for as long as it holds. Before v0.12 no package installs the unit, so a preview node needs that
-  line to import a file. The gate's tests start the child the same way.
+  line to import a file. The line only says what to do where there is no unit. Where the unit is there, the node uses it,
+  and the status says that the line is no longer needed. The gate's tests start the child the same way.
 - **On a system that is not Linux** there is no system call filter and no Landlock, so the child is only a process of its
   own with its limits. The same line allows it, and the status says that the child is not locked. Such a node is for
   development and is not supported at a site.
