@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 160" width="140" height="160" role="img">
+  <title>Plate energy exchanger</title>
+  <desc>A cross flow plate core standing on its edge. One air stream rises through it and the other falls, and thin plates part them.</desc>
+  <g data-piece="plate_exchanger">
+    <path class="tone-bare part-line" d="M70 20L130 80L70 140L10 80Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="tone-light part-line" d="M16 80L70 134L124 80L70 26Z" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="part-line" d="M19.6 76.4L73.6 130.4M23.5 72.5L77.5 126.5M27.4 68.6L81.4 122.6M31.3 64.7L85.3 118.7M35.2 60.8L89.2 114.8M39.1 56.9L93.1 110.9M43 53L97 107M46.9 49.1L100.9 103.1M50.8 45.2L104.8 99.2M54.7 41.3L108.7 95.3M58.6 37.4L112.6 91.4M62.5 33.5L116.5 87.5M66.4 29.6L120.4 83.6" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M19.6 83.6L73.6 29.6M23.5 87.5L77.5 33.5M27.4 91.4L81.4 37.4M31.3 95.3L85.3 41.3M35.2 99.2L89.2 45.2M39.1 103.1L93.1 49.1M43 107L97 53M46.9 110.9L100.9 56.9M50.8 114.8L104.8 60.8M54.7 118.7L108.7 64.7M58.6 122.6L112.6 68.6M62.5 126.5L116.5 72.5M66.4 130.4L120.4 76.4" stroke-dasharray="2.4 2.2" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-bare part-line" d="M41.35 105.35L44.65 108.65L98.65 54.65L95.35 51.35Z" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-bare part-line" d="M41.35 54.65L95.35 108.65L98.65 105.35L44.65 51.35Z" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-painted part-line" d="M130 80L121.6 71.6L113.2 80L121.6 88.4Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-motor part-line" cx="121.6" cy="80" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="tone-painted part-line" d="M70 140L61.6 131.6L70 123.2L78.4 131.6Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-motor part-line" cx="70" cy="131.6" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="tone-painted part-line" d="M10 80L18.4 88.4L26.8 80L18.4 71.6Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-motor part-line" cx="18.4" cy="80" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="tone-painted part-line" d="M70 20L78.4 28.4L70 36.8L61.6 28.4Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-motor part-line" cx="70" cy="28.4" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+  </g>
+</svg>

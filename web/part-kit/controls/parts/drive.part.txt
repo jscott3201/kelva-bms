@@ -1,0 +1,39 @@
+partdown 2
+part "Variable speed drive" {
+  // The cabinet that sets a motor's speed. Its back lies on y = 0 and it faces -Y.
+  material "ABS"
+  color "#566879"
+  bought
+  // Cooling fins behind, on a back plate with four ears for its screws.
+  sketch sink_plan on xy(-226) { fins = repeat(rect(5, 62), at: row(from: [-94, -31], to: [94, -31], count: 13)) + rect(206, 12, center: [0, -60]) }
+  heat_sink = extrude(sink_plan, 452)
+  sketch ear_plan on xz { ears = repeat(rect(34, 40, corner: 6) - circle(d: 12, center: [0, 4]), at: [[-84, 244], [84, 244]]) + repeat(rect(34, 40, corner: 6), at: [[-84, -244], [84, -244]]) }
+  ears = extrude(ear_plan, 6)
+  sketch case_plan on xz(58) { case = rect(230, 470, corner: 10) }
+  case = extrude(case_plan, 146)
+  soft = chamfer(edges(case.end, case.sides), 8)
+  // The upper cover, and the lower one that hides the terminals.
+  sketch door_plan on xz(202) { door = rect(208, 288, center: [0, 74], corner: 8) }
+  door = extrude(door_plan, 9)
+  sketch lower_plan on xz(202) { lower = rect(208, 136, center: [0, -150], corner: 8) }
+  lower = extrude(lower_plan, 6)
+  // Keypad with a blank screen, six keys and a row of lamps, all of them dark.
+  sketch pad_plan on xz(208) { pad = rect(116, 172, center: [0, 112], corner: 10) }
+  pad = extrude(pad_plan, 14)
+  sketch screen_plan on pad.end { screen = rect(90, 60, center: [0, 154], corner: 4) }
+  screen = cut(screen_plan, depth: 4)
+  sketch key_plan on xz(220) { keys = repeat(rect(20, 16, corner: 4), at: grid(center: [0, 76], count: [3, 2], step: [30, 26])) }
+  keys = extrude(key_plan, 6)
+  sketch lamp_plan on xz(220) { lamps = repeat(ngon(6, across: 7), at: [[-30, 110], [0, 110], [30, 110]]) }
+  lamps = extrude(lamp_plan, 4)
+  // The cover of the power switch, without a handle: a handle that never turns would seem to show on or off.
+  sketch switch_plan on xz(209) { cover = circle(d: 40, center: [66, -44]) }
+  switch_cover = extrude(switch_plan, 10)
+  sketch vent_plan on lower.end { vents = repeat(slot(from: [-80, 0], to: [80, 0], width: 8), at: row(from: [0, -104], to: [0, -194], count: 6)) }
+  vents = cut(vent_plan, depth: 9)
+  // The conduit plate, with its glands.
+  sketch plate_plan on xy(-240) { plate = rect(210, 128, center: [0, -130], corner: 6) }
+  plate = extrude(plate_plan, 10)
+  sketch gland_plan on xy(-266) { glands = repeat(ngon(8, across: 36), at: [[-64, -130], [0, -130], [64, -130]]) }
+  glands = extrude(gland_plan, 32)
+}

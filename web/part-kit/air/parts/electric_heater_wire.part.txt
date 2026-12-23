@@ -1,0 +1,18 @@
+partdown 2
+part "Electric heater wire" {
+  // One row of coiled heating wire across the air, which flows along X. The heater places it six times.
+  material "304 stainless"
+  color "#b9c3ca"
+  param wide: length = 860 in 300..1500 "Width of the frame"
+  param turns: count = 26 in 10..60 "Turns drawn"
+  // rough: a flat zigzag stands for the coiled wire.
+  let reach = wide - 40
+  let wave = plot(i, from: 0, to: 2 * turns, count: 2 * turns + 1, at: [-reach / 2 + i * reach / (2 * turns), -24 + 48 * abs(sin(i * 90 deg))])
+  sketch wire_plan on yz(-3) { wire = stroke(wave, width: 6) }
+  wire = extrude(wire_plan, 6)
+  // The insulators where the wire crosses a bar, and those in the sides of the casing.
+  sketch bead_plan on yz(-15) { beads = repeat(ngon(8, across: 62), at: [[-wide / 6, 0], [wide / 6, 0]]) }
+  beads = extrude(bead_plan, 30)
+  sketch end_plan on yz(-12) { ends = repeat(rect(26, 40, corner: 5), at: [[-reach / 2 + 2, 0], [reach / 2 - 2, 0]]) }
+  ends = extrude(end_plan, 24)
+}
