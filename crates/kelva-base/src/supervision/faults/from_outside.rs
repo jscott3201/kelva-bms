@@ -80,10 +80,12 @@ impl FromOutside {
         let Some(wanted) = self.0.filter(|wanted| wanted.is_due()) else {
             return false;
         };
-        while wanted.fault == Fault::Block {
+        if wanted.fault == Fault::Panic {
+            return true;
+        }
+        loop {
             thread::park();
         }
-        true
     }
 }
 
