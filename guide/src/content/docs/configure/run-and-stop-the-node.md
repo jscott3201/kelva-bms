@@ -30,6 +30,19 @@ left a value on the device the last time, it may [release that value now](#after
 
 The device need not be there when the node starts. The node asks for it again until it answers.
 
+### When a fault rule first runs
+
+A fault rule runs once in each of its periods, such as every 5 seconds or every 5 minutes. After a start its first run
+can take up to one period. Until then the API says `no_frame_yet` for the rule, and nothing is wrong.
+
+The node spreads the rules over the period, so that they do not all run in the same second. Each rule has a fixed place
+in it for each piece of equipment. That place stays the same when you start the node again.
+
+From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still.
+
+If an input of the rule has had no usable value 5 minutes after the first run, the reason becomes `unable_to_start`. The
+rule keeps trying.
+
 ## Stop the node
 
 **What this changes in the building:** the node releases every value that it holds. The equipment then follows the next
@@ -136,7 +149,7 @@ part of the node itself.
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is its number, `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
-| `fault rule` | Whether the rule runs and its events are stored. `storage="file is gone"` means that the store was moved or deleted. |
+| `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="file is gone"` means that the store was moved or deleted. |
 | `a scan thread fell behind` | The thread that runs the fault rules was so busy that a rule lost frames: the next one was due before the last had its turn. They are not made up for. `thread` is the name of the thread, `frames` counts the lost frames, and `longest_delay_s` is the longest time in seconds that a rule had to wait. `run="ended"` means that the thread has caught up. `run="goes_on"` means that it has been behind for a minute, and there is no second line when it catches up. `run="stopped"` means that the node stopped before it had. If the line comes again and again, the machine is too busy. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` says that another connection keeps the store busy, the disk is well: the node tries each new command. Another program may be writing to the store, or the node itself has a long change under way. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |

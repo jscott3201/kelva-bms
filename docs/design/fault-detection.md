@@ -157,7 +157,7 @@ A fault rule written on site, by a person or drafted by an agent, enters the nod
 
 1. **Source.** Written in the engine’s authoring text form; the node emits CXF with the pinned engine and keys it by the program key.
 2. **Shape.** The same outputs as a library rule: the fault output and optionally a window-valid output. It never writes equipment. It declares its inputs and a tick from the periods the host accepts for fault rules.
-3. **Evidence.** Its own vectors, at least one case that must raise the fault and one that must stay clear (decided 2026-12-19). The node replays them at admission and after every engine change. Its evidence level is “site”, shown wherever the rule appears.
+3. **Evidence.** Its own vectors, at least one case that must raise the fault and one that must stay clear (decided 2026-12-19). The node replays them at admission and after every engine change. A test kept from a replay with a forced input is not one of them ([engineering-workflows.md](engineering-workflows.md), “Keeping a replay as a test”). Its evidence level is “site”, shown wherever the rule appears.
 4. **Gate and trial.** Unchanged: a gate or a named waiver, a history replay, the silent run, and a named person makes it live.
 5. **Agents.** An agent at autonomy 4 may draft a rule and its vectors and propose it; only a person makes it live.
 6. **Cases.** The same lifecycle and re-test. The author sets severity 2 to 4; severity 1 needs a person’s named approval.

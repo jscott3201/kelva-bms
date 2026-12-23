@@ -18,7 +18,7 @@ use crate::site::{LONG, PAUSE, Site, id};
 const SCHEDULE: u8 = 16;
 
 /// How long the fault may take to show on the stream: the warm-up twice over, for a frame that comes late on a busy
-/// machine and makes the program begin again. It takes 20 seconds when every frame is on time.
+/// machine and makes the program begin again. It takes 20 to 25 seconds when every frame is on time.
 const FAULT_WITHIN: Duration = Duration::from_secs(60);
 
 /// The stream of the API, as a client follows it.
@@ -112,8 +112,8 @@ fn ledger(site: &Site, claim: &str) -> String {
 /// values of the device, finds the fault after its warm-up and says so on the stream, writes the fan for a person and
 /// lets it go, and ends in order with nothing of its own left on the device.
 ///
-/// The write goes on during the warm-up, so that the whole takes about 20 seconds: the rule runs each five seconds,
-/// and both its program and the fan's proof take 15 seconds.
+/// The write goes on during the warm-up, so that the whole takes 20 to 25 seconds: the rule runs each five seconds, its
+/// first frame comes within the first five, and both its program and the fan's proof take 15 seconds.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_slice_works_from_the_device_to_the_api_and_back() {
     let site = Site::new().await;

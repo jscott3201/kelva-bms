@@ -1,5 +1,7 @@
 //! The whole story of one fan, told by the node in this process on a simulated clock.
 
+use std::time::Duration;
+
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::{ACTIVE, Instead, Point};
@@ -144,4 +146,37 @@ async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_w
         "14:32:10 2.4 inputs_back: clear; missing before: nothing",
     ];
     assert_eq!(timeline(&page), story, "{page:#}");
+}
+
+/// A node that starts between two instants of the rule and is stopped before the next leaves no event. Another one runs
+/// the rule at that instant, 14:30:05. The device has answered by then, so the first run begins there.
+///
+/// The building works the instant out itself and holds the clock at it, so the story alone does not show where the node
+/// has it. The offset that the node stores does.
+#[tokio::test(start_paused = true)]
+async fn a_node_stopped_before_its_rule_has_run_leaves_no_event_and_the_next_one_begins_with_a_run()
+{
+    let mut building = Building::new().await;
+    building.clock.advance(Duration::from_millis(2_300));
+    // This wait and the one below are the building's own, and only set the scene.
+    let wait = building.start_between_frames("first").await;
+    assert_eq!(wait, Duration::from_millis(2_700));
+    let stopped = building.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:#?}");
+    drop(stopped);
+
+    building.clock.advance(Duration::from_secs(1));
+    let wait = building.start_between_frames("first").await;
+    assert_eq!(wait, Duration::from_millis(1_700));
+    building.until_the_first_frame().await;
+    let cleared = building.until_it_says("clear", is_clear).await;
+    let page = building.until_the_last_event_is(cleared, "clear").await;
+    let stopped = building.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:#?}");
+    let story = [
+        "14:30:05 1.1 load: not_evaluated restarted; missing before: not_known",
+        "14:30:20 1.1 load: clear; missing before: nothing",
+    ];
+    assert_eq!(timeline(&page), story, "{page:#}");
+    assert!(building.has_stored_the_offset());
 }
