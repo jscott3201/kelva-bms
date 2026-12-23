@@ -61,7 +61,8 @@ pub(crate) struct FaultEvent {
     last_evaluated_at: Option<Utc>,
     /// Since when it has not. Null when that is not known, which does not say that it gives answers.
     not_evaluated_since: Option<Utc>,
-    /// Every input as the rule saw it.
+    /// The inputs as the rule saw them. After a panic of the rule only those that it had read by then, and none
+    /// when it was parked already.
     inputs: Vec<InputAnswer>,
     /// Every output of the rule. Empty when its program did not run.
     outputs: Vec<OutputAnswer>,
@@ -101,7 +102,8 @@ pub(crate) enum RuleSays {
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub(crate) enum NotEvaluatedReason {
-    /// The engine is being built, for the first time or after a panic.
+    /// The engine is being built, for the first time or after a panic. If that never ends, the rule goes on
+    /// saying this.
     Loading,
     /// An input has not had a usable value since the rule started.
     Warming { waiting_for: HeldAnswer },
@@ -132,7 +134,8 @@ pub(crate) enum ParkedAnswer {
     Panicked,
     /// The engine cannot be built from the program.
     EngineNotBuilt,
-    /// Building an engine of the program had not ended when what builds them did.
+    /// Building an engine of the program hung, and the node builds none of it any more. This version never says
+    /// so: the rule stays `loading`.
     EngineBuildStalled,
 }
 

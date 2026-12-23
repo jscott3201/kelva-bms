@@ -9,8 +9,8 @@
 //!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
 //!    and the store [counts this start](kelva_base::store::start) and has its [entry in the journal](kelva_base::journal), both
 //!    or neither. Then the table of the fault events is opened.
-//! 2. The [loader](Part::Loader), which makes the engine of the rule. No later step waits for it: a rule without its engine
-//!    says that it is loading.
+//! 2. The [loader](Part::Loader), which makes the engine of the rule. No later step waits for it: a rule without its
+//!    engine says that it is loading.
 //! 3. The [driver](Part::Driver). It opens its link and asks nothing.
 //! 4. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the
 //!    driver in its hand. So nothing can be written to a device before the ledger is open.
@@ -52,10 +52,10 @@
 //! # A part that hangs
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
-//! them marks, except the store. One that was silent for ten seconds, and the loader for thirty, counts as stalled until it marks again. The log
-//! says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and again: that one
-//! has one entry a minute. When the store does not take an entry, there is another one a minute later. Nothing is stopped
-//! or started for that yet.
+//! them marks, except the store. One that was silent for ten seconds, and the loader for thirty, counts as stalled until
+//! it marks again. The log says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on
+//! again and again: that one has one entry a minute. When the store does not take an entry, there is another one a minute
+//! later. Nothing is stopped or started for that yet.
 //!
 //! When the supervisor itself ends, nobody would see that, so the node has to be stopped then as when a part ends.
 //!

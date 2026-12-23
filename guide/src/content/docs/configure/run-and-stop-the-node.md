@@ -39,7 +39,9 @@ The node spreads the rules over the period, so that they do not all run in the s
 in it for each piece of equipment. That place stays the same when you start the node again.
 
 From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still. The
-reason is `loading` while the node builds what runs the rule. That is seldom longer than the first run.
+reason is `loading` while the node builds what runs the rule. That is seldom longer than the first run. If `loading`
+does not end, look in the log for the line `a part has changed` with the `part` `loader` and `stalled`, and see
+[When a part hangs](#when-a-part-hangs).
 
 If an input of the rule has had no usable value 5 minutes after the first run, the reason becomes `unable_to_start`. The
 rule keeps trying.
@@ -53,7 +55,6 @@ has one line, `a fault rule is parked`, with the cause in `why`. The API has it 
 | --- | --- |
 | `panicked` | The rule failed twice within an hour. After the first time the log says `a fault rule has panicked`, and the rule goes on. |
 | `engine_not_built` | The node cannot build what runs the rule. |
-| `engine_build_stalled` | Building it did not end. |
 | `clock_out_of_range` | The rule cannot work with the time that the node counts in. |
 
 1. Read the log of the hour before that line. After `panicked` it has the text of both failures.
@@ -209,11 +210,14 @@ Each part of the node but the store shows all the time that it goes on. After 10
 A slow device does not make a part `stalled`. The node waits for as long as a write or a release may take with a device
 that is slow at each step, which is 106 seconds. So one that hangs shows after 116 seconds and not after 10.
 
+While the `loader` hangs, the fault rules that run go on. A rule that waits for it finds no fault and says `loading`.
+
 If a part stays `stalled`:
 
 1. [Stop the node](#stop-the-node). While the driver or command authority hangs, a value may stay on the equipment.
 2. Look at `claims_left`, as after every stop.
-3. Start the node again.
+3. Start the node again. If the `loader` hangs again, report it as a defect of the node, with the name of the rule that
+   says `loading`.
 
 ### Follow a write
 
