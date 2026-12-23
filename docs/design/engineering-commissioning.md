@@ -4,7 +4,9 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all six decisions answered (a seventh was added and answered on 2026-12-21); build issues AIO-247 to AIO-262 are cut. Design only; nothing here is built or tested. Linear issue AIO-176.
 
-**Amended by [graph-views.md](graph-views.md) (AIO-258, owner, 2026-12-21).** The sequence editor is the edit mode of one shared graph component. Its read-only half, with live mode for fault rules and programs and a fault case "Why" tab, ships at v0.7 Diagnose; the editor stays at v0.10. The layout record also holds named frames, notes and a view-only fold. Replay with sandbox forcing and "Open as blocks" for form-generated programs join the v0.10 editor.
+**Amended by [graph-views.md](graph-views.md) (AIO-258, owner, 2026-12-21).** The sequence editor is the edit mode of one shared graph component. Its read-only half, with live mode for fault rules and programs and a fault case "Why" tab, ships at v0.7 Diagnose; the editor came later, at v0.10 as decided then and at v0.10.1 Engineer since 2026-12-22. The layout record also holds named frames, notes and a view-only fold. Replay with sandbox forcing and "Open as blocks" for form-generated programs join the editor.
+
+**Amended by [engineering-workflows.md](engineering-workflows.md) (AIO-1067, 2026-12-22).** Decided by the owner: commissioning findings get their own list on the job from v0.7.1. A retest closes one wherever a test exists for it, and only where none exists does a second person record what they checked and how. The drawn editor moves from v0.10 to v0.10.1 Engineer. Design-lead calls: the trend review, counted test attempts, tests put off to a season, the sampling plan, and that an unanswered check on a drawing holds back promotion of a site program.
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** The local witness must be local by the same definition: console or site network, never a remote road. Device actions may be used remotely by whoever holds the right; a local witness per action is a site setting, off by default.
 
@@ -65,12 +67,14 @@ Only what the node cannot compute. Everything else is read from the records othe
 
 | Record | Holds | Written by |
 | --- | --- | --- |
-| Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment) | A person with Commissioning records |
+| Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment; from v0.10.1 also the share of like units to test and tests put off to a date, [engineering-workflows.md](engineering-workflows.md), “Trend review and retests”) | A person with Commissioning records |
 | Waiver | One stage of one piece of equipment, or one point of its Check out stage, that will not be met, with the reason, the person and a review date | A person with Commissioning records |
 | Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | A person with Commissioning records |
+| Finding | A thing found wrong, its subject, who has to act and its states (`fd_`, AIO-1070, [engineering-workflows.md](engineering-workflows.md), “Commissioning findings”) | A person with Commissioning findings; accepting one as it is or putting it off needs Commissioning records; an agent may only open one or add a note |
+| Trend review | A unit reviewed on its standard charts, with the window and the share of missing data (v0.10.1, AIO-1082) | A person with Commissioning records |
 | Package | The handover archive, its digest and the owner’s acceptance | Node builds; the owner accepts, with Accept handover |
 
-All four live in the node store and are configuration of the site in a new commissioning section of the site revision stream (AIO-17), except the package acceptance, which is an audited act.
+All of these live in the node store. The job, waivers and sign-offs are configuration of the site in a new commissioning section of the site revision stream (AIO-17); the package acceptance is an audited act, a finding is a ledger record and a trend review an entry in a log, so none of the three moves a site revision. A sign-off is refused until each finding that stops it is verified, accepted as it is or put off, with the findings named.
 
 ### Seven stages
 
@@ -81,7 +85,7 @@ The stages overlap in time: a VAV box can be in checkout while its air handler i
 3. **Prepare commands.** Points added to the allow list with limits and behaviour on loss; a device fallback or safe-to-hold flag for each direct output; the priority slot survey; the level table confirmed (AIO-15, AIO-19). Done when the table is confirmed and every point the job will command is on the allow list.
 4. **Check out.** A test write per allow-listed point, with the physical effect where AIO-185 requires it, and a sensor check per sensor (this note). Done when every allow-listed point in scope has a current checkout record and every sensor on the checkout list has a current check that passed.
 5. **Programs.** Fault rules bound, replayed, trialled and made live (AIO-16); sequences bound, run in shadow, reviewed and promoted (AIO-31). Done per deployment.
-6. **Test.** Functional tests from the job’s plan (this note). Done when each planned test has a passing run or a waiver.
+6. **Test.** Functional tests from the job’s plan (this note). Done when each planned test has a passing run or a waiver. From v0.10.1 the run must still be current, a test put off to a date counts and is named, and a unit the sample left out has no planned test ([engineering-workflows.md](engineering-workflows.md), “Trend review and retests”).
 7. **Hand over.** Package built, owner accepts, the configuration handover checklist done (AIO-17). Done when a person with Accept handover accepts.
 
 ### The readiness board
@@ -94,11 +98,11 @@ The board is the job’s main screen: one row per piece of equipment, one column
 | VAV-2-14 | Done | Done | Done | Done | 3 rules in trial | Waived: no reheat valve | Not started |
 | VAV-2-15 | Done | 2 proposals open | Blocked: not published | Not started | Not started | Not started | Not started |
 
-A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. A blocked cell links to the record that blocks it.
+A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. From v0.10.1 the Test cell may also read “not in the sample”, and a done cell counts the tests put off. A Hand over cell of a piece that is signed off says how many findings were opened since. A blocked cell links to the record that blocks it.
 
 The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is the Engineering workspace's landing page from v0.7.1 Commission. Before it lands, from v0.5.1 Faults, Engineering lands on Drivers ([operator-workspace.md](operator-workspace.md), "The shell").
 
-Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”.
+Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”. Open findings are items on it, those that stop a sign-off first.
 
 ### Equipment in commissioning
 
@@ -312,6 +316,8 @@ There are no branches, loops, variables or arithmetic. A test that needs them is
 4. The first failed expect, any abort condition, the stop-all-automation switch or the person’s stop ends the run: every claim it holds is released at once, paced like any release, and the run is recorded as failed or stopped.
 5. At the end the run releases its claims and stores the result: each step’s verdict, the claims it made, the receipts, and the history window it judged.
 
+From v0.10.1 each run is a counted attempt that stays, a pass reads “needs a retest” once the program, the binding or a unit value it ran on has changed, and a test may be put off to a date ([engineering-workflows.md](engineering-workflows.md), “Trend review and retests”; AIO-1083).
+
 People are exempt from the test write rule, so a script may write a point with no checkout record. The runner warns before the start when it would, and the run record says so.
 
 The conform step needs no engine change. The verifier reads trend sources as CSV bytes; the node writes the window from history (AIO-55) into that form in memory and passes it in.
@@ -405,7 +411,7 @@ Three screens, all on the site model note’s design:
 
 ### The site sequence editor
 
-Decided (owner, 2026-12-19, question 4, not as recommended): the first release has a drawn block editor, where a person places blocks on a canvas and wires them. It ships in v0.10 Sequences, with the text form beside it as a second view of the same draft.
+Decided (owner, 2026-12-19, question 4, not as recommended): the first release has a drawn block editor, where a person places blocks on a canvas and wires them. It ships in v0.10.1 Engineer (owner, 2026-12-22; first planned for v0.10), with the text form beside it as a second view of the same draft.
 
 - **Canvas.** A drawing surface built on React Flow (`@xyflow/react`, MIT; 13.1.0, released 2026-12-10, works with React 18 and 19, so it fits the workspace’s React 19 and Vite stack). Blocks are nodes with one handle per input and output connector, and connections are edges. A palette lists the blocks the engine can author, taken from the class list in the JSON Schema oce-author publishes for its sequence wire form, searchable by CDL name and by what a block does. Selecting a block opens its parameters in the side panel, with types, units and bounds from the same schema. A connection between connectors of different types (Real, Integer, Boolean) is refused as it is drawn, so nobody draws an edge the validator would reject later. The same component, read-only and with live values, is the live logic view of AIO-31 and the graph on a phone.
 - **Text.** The oce-author text form in a code editor tab beside the canvas. A person may edit either view; both show the same draft. The validator’s findings, with their stable codes, show at their line in the text and on their block in the canvas. Saving formats to the canonical text.
@@ -436,7 +442,13 @@ The promotion screen shows the decided gate (an evidence level the site accepts,
 - every direct output has a device fallback or a safe-to-hold flag (AIO-15);
 - the level table is confirmed for the site and the slot survey found no other writer in the deployment’s slot (AIO-15, AIO-19);
 - beside a BMS, the equipment’s automation owner is the node (AIO-19);
-- the equipment is not marked in commissioning, or the person promoting confirms they mean to promote during commissioning.
+- the equipment is not marked in commissioning, or the person promoting confirms they mean to promote during commissioning;
+- every unit value the program reads is there, and confirmed or accepted by name by the person promoting ([engineering-workflows.md](engineering-workflows.md), “Values for each unit”);
+- from v0.10.1, for a site program, every check on the drawing that needs an answer has one, and every test kept from a replay passes or is retired ([engineering-workflows.md](engineering-workflows.md), “Checks on a drawing” and “Keeping a replay as a test”).
+
+The last two lines guard the way to a new revision. They refuse no warm rollback inside the soak period.
+
+From v0.10.1 the screen also shows a saved comparison with the revision that runs now, where there is one. It is information, not a condition.
 
 The Promote action stays disabled, with each unmet line named, until all hold. The node enforces the same checks when the action arrives through the API, so a client that skips the screen is refused with the same reasons. Promotion remains a named person’s act with the Promote right.
 
@@ -454,8 +466,8 @@ Handover ends the job. The node builds one package from its records, the owner r
 | Command setup | The level table as confirmed, the slot survey result, automation owners beside a BMS | AIO-15, AIO-19 |
 | Deployments | Program revisions (content id, evidence level), binding revisions (hand bindings named), promotions, divergence reports, conformance receipts | AIO-31 |
 | Fault rules | Coverage report, trial reports, live dates, gates and waivers | AIO-16 |
-| Functional tests | Every run with its steps, verdicts and receipts | This note |
-| Open items | Waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
+| Functional tests | Every attempt with its steps, verdicts and receipts; tests put off, with their dates; the units a sample left out, by name; the trend reviews | This note |
+| Open items | Findings, with how each closed and those put off; waivers with review dates, failed checks, open cases, deferred work items | This note, AIO-16 |
 | Access | The configuration handover checklist: the site is owner-held, an owner administrator with a local account that has no link to a provider, accounts, providers and group rows an outside party made in the owner's name confirmed, each company set before the site was owner-held confirmed, recovery sheet confirmed, outside-party grants with their end dates | AIO-17, AIO-984 |
 
 The package always carries the photos of its records and the balancing contractor's report. It lists the documents on the equipment in scope by digest, and carries them too when the person building it asks for that ([file-store.md](file-store.md)). It never holds secrets, the recovery key, controller files or history beyond the test windows; full history leaves through the history export (AIO-55). It is signed with the node signing pair, Ed25519 and ML-DSA-65, made at first boot, and passes only when both signatures verify ([certificates-and-keys.md](certificates-and-keys.md), “What the node signing pair signs”). Its public keys are on the recovery sheet and in the node’s self-description, so the kelva tool and the owner can check the package away from the node. Its digest is also recorded in the audit trail.
@@ -478,7 +490,7 @@ Acceptance blocks nothing and unlocks nothing in control. Beside an existing BMS
 
 ### Balancing
 
-Decided (owner, 2026-12-19, question 6): no balancing workflow in the first release. Test and balance contractors use their own instruments and tools. The node accepts their report as a document attached to the job ([file-store.md](file-store.md)), which the package always carries, with its digest, and the design airflows they set land in the site model as per-unit values through a draft.
+Decided (owner, 2026-12-19, question 6): no balancing workflow in the first release. Test and balance contractors use their own instruments and tools. The node accepts their report as a document attached to the job ([file-store.md](file-store.md)), which the package always carries, with its digest, and the design airflows they set land in the site model as per-unit values through a draft ([engineering-workflows.md](engineering-workflows.md), “Values for each unit”).
 
 ## The kelva command line tool
 
@@ -536,9 +548,10 @@ The release plan needs fault rules live in v0.5.1, so the model and binding scre
 | v0.5.1 Faults | Classification review by equipment and naming rules as checked text ([device-onboarding.md](device-onboarding.md)); drafts, plan and publish | Proposers for device profiles and naming rules; the publish plan in the API |
 | v0.7.1 Commission | Template apply with its exception list and bulk accept; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site plan` and `apply` |
 | v0.6 Command | Allow list editor; slot survey and level table confirmation (AIO-253) | The slot survey (AIO-144) and the level table |
-| v0.7.1 Commission | Point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); sensor checks with a tolerance per class (AIO-929); batch checkout pacing |
+| v0.7.1 Commission | Findings on the job, raised from where a person stands (AIO-1070, AIO-1084); point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); sensor checks with a tolerance per class (AIO-929); batch checkout pacing |
 | v0.7 Diagnose | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
-| v0.10 Sequences | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Canvas edit operations on the engine model and the layout record; functional test runner; promotion preconditions in the API |
+| v0.10 Sequences | Output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Functional test runner; promotion preconditions in the API |
+| v0.10.1 Engineer | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; the screens of [engineering-workflows.md](engineering-workflows.md): values sheet, written sequence, where a program runs with its roll out, palette and patterns, logic sheet, trend review | Canvas edit operations on the engine model and the layout record; the checks, comparison, roll out and test attempts |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
 | v0.12 First release | Handover report and acceptance; the `kelva` tool complete | Package builder, with the handover report in the one HTML form; `kelva preflight` |
 | v0.15 Integrate | An integrator’s own templates, copied, changed and checked; file packs that carry them, naming rules and device profiles to another site, with fault rule choices (AIO-260, AIO-951) | Pack export and import, each kind with its own check |
@@ -570,7 +583,7 @@ The job, readiness, checkout judgement, the test runner and the package builder 
 | Functional test results as a promotion gate | AIO-31 keeps conformance evidence out of the gate. A sign-off can require a run; the promotion gate stays as decided |
 | Checkout records that expire after a time | Nothing physical ages on a calendar. Device replacement and point changes invalidate a record; time would only make work |
 | A remote test write with nobody on site watching | The physical effect needs a person at the equipment (owner decision 1: remote writes need a local witness) |
-| A text-only sequence editor, with a read-only graph, in the first release | Owner decision 4: integrators expect to draw logic; the drawn block editor ships in v0.10 |
+| A text-only sequence editor, with a read-only graph, in the first release | Owner decision 4: integrators expect to draw logic; the drawn block editor ships in v0.10.1 |
 | PDF generation on the node | Reports in PDF are FS-16, Next. A printable HTML file covers the handover (owner decision 5) |
 | A balancing workflow | Contractors’ own tools do it better; the node keeps their report (owner decision 6) |
 | A `kelva` tool that reads the node store directly | Breaks the one-API rule, and a CLI that bypasses rights is a back door |
@@ -628,11 +641,13 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | Bulk edit by filter, and the CSV round trip through drafts | Site model | v0.7.1 Commission |
 | Functional test script format, check and runner | Runtime and sequences | v0.10 Sequences |
 | Promotion preconditions computed and enforced in the API | Runtime and sequences | v0.10 Sequences |
-| Workspace: drawn sequence editor (React Flow canvas, text view, edit operations, layout record), vectors and diff | Web workspace | v0.10 Sequences |
+| Workspace: drawn sequence editor (React Flow canvas, text view, edit operations, layout record), vectors and diff | Web workspace | v0.10.1 Engineer |
 | Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.10 Sequences |
 | Integrator templates, naming rules and profiles as file packs | Site model | v0.15 Integrate |
 | Handover package, printable report and owner acceptance | Node platform | v0.12 First release |
 | The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.7 Diagnose for site commands (AIO-262), `plan` and `apply` at v0.7.1 (AIO-468); complete by v0.12 |
+
+The issues of [engineering-workflows.md](engineering-workflows.md) are listed there.
 
 The agent side needs no issue of its own: the proposals ride on AIO-158 and the agent operations already cut in API and agents.
 

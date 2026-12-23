@@ -99,12 +99,15 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Savings study | [energy-baselines.md](energy-baselines.md) (AIO-1002) | API, report, journal | Mint `es_`; its baseline revisions are `es_…/b/n`, its month results `es_…/m/<month>/n` and its adjustments `es_…/a/n` |
 | Import of a utility file or bills | [energy-baselines.md](energy-baselines.md) (AIO-1003) | Study, API, journal | Mint `im_` |
 | Fault episode | AIO-16 | Only through its case | `fc_…/n` |
-| Waiver, sign-off | AIO-176 | Only through its commissioning job | `cj_…/n` |
+| Waiver, sign-off, trend review | AIO-176, AIO-1082 | Only through its commissioning job | `cj_…/n` |
+| Commissioning finding | [engineering-workflows.md](engineering-workflows.md) (AIO-1070) | Job, worklist, work items, package, API, journal | Mint `fd_` |
+| Pattern | [engineering-workflows.md](engineering-workflows.md) (AIO-1076) | Palette, layout record, site directory | Mint `pn_` |
+| Roll out | [engineering-workflows.md](engineering-workflows.md) (AIO-1072) | Deployment records, API, journal | Mint `ru_` |
 | Contact method | Notifications | Only through its person; the journal names it this way | `us_…/n` |
 | Company | Alarm handling, “Companies” (AIO-984) | People, destinations, work items, site summary | Mint `co_` |
 | Bundle, report, factor set, traffic capture | AIO-17, AIO-225, AIO-334, toolbox | By digest; a closed month’s site summary is also found by its month (AIO-946) | SHA-256 |
 
-Check before minting: `ao`, `cj`, `jb`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp`, `at`, `vw`, `te`, `ah`, `oq`, `co`, `cc`, `es` and `im` collide with no registered prefix today.
+Check before minting: `ao`, `cj`, `jb`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp`, `at`, `vw`, `te`, `ah`, `oq`, `co`, `cc`, `es`, `im`, `fd`, `pn` and `ru` collide with no registered prefix today.
 
 **Two wording fixes.** The sequence deployment note calls the program and deployment ids “node-local”; they are the registered `pg_` and `dp_`. The journal's table is `base_journal`, as the store conventions below ask; the alarms note called it `event` until 2026-12-22. The first goes to the docs sweep, not a decision.
 
@@ -403,6 +406,7 @@ The tables are the truth and the ontology is how the node describes them to othe
 | `point_haystack` | Haystack reference | `oco:` references (#48) | Open issue |
 | `point_modbus` | None yet | Waits for a host that reads Modbus | Modbus reads are in v0.11.1 (owner, 2026-12-21): ask with the driver crate, AIO-863 |
 | Meter role, registers, multiplier, grid region | Meter facts | #52 | Open issue |
+| Unit value (AIO-1069) | None yet | Waits for the values that the first routines need | Stays out of the graph until a term exists |
 | `derivation`, `pairing`, `population` | Derivation functions name the function; the rest are host facts with no term | `oco:` core (16 functions) | Released; stays out of the graph |
 | Schedule `sc_` and what it governs | Schedule class and governing relation | Operations part 1 (#36) | Open issue |
 | Fault case `fc_` | Fault case, six states, verified | Operations part 1 (#43) | Open issue |

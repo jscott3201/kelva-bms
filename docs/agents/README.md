@@ -71,11 +71,12 @@ crates.
 | v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
 | v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 9, web 7, field 3, API 1 |
 | v0.7 Diagnose | `kelva-field` | `kelva-web` | `kelva-platform`, then `kelva-command`, `kelva-control` | field 9, web 7, platform 4, command 1, control 1, API 1 |
-| v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | model 9, platform 9, web 7, services 4, command 3, field 3, API 1 |
+| v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | platform 10, model 9, web 8, services 4, field 4, command 3, API 2 |
 | v0.8 Schedules | `kelva-services` | `kelva-web` | `kelva-command`, then `kelva-field` | services 11, web 3, command 2, field 2, platform 1, API 1 |
 | v0.8.1 Operate | `kelva-web` | `kelva-services` | `kelva-platform`, then `kelva-model` | web 14, services 9, platform 4, model 3, API 2 |
 | v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 18, web 9, platform 4, API 3, model 1, command 1 |
-| v0.10 Sequences | `kelva-control` | `kelva-web` | `kelva-services`, then `kelva-model` | control 13, web 10, services 7, model 5, platform 4, command 4, API 1, field 1 |
+| v0.10 Sequences | `kelva-control` | `kelva-services` | `kelva-web`, then `kelva-model` | control 14, web 7, services 7, model 6, platform 5, command 4, API 1, field 1 |
+| v0.10.1 Engineer | `kelva-web` | `kelva-control` | `kelva-web` on another page, then `kelva-platform` | web 11, control 7, platform 1 |
 | v0.11 Agents | `kelva-api` | `kelva-command`, then `kelva-services` | `kelva-platform`, then `kelva-model` | API 13, platform 3, command 3, model 2, web 2, services 1 |
 | v0.11.1 Energy | `kelva-services` | `kelva-field` | `kelva-web`, then `kelva-api` | services 7, field 4, web 4, API 2, model 1 |
 | v0.11.2 Harden | `kelva-platform` | `kelva-platform` on another crate | `kelva-web` | platform 13, web 1 |

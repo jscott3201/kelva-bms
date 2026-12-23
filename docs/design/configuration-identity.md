@@ -152,8 +152,9 @@ Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the
 | `model` | Buildings, spaces, equipment, groups, point meanings, relations, device places, site tags, and the naming rules and equipment templates in use ([device-onboarding.md](device-onboarding.md)) | AIO-9 |
 | `drivers` | Networks, devices, points and their addresses, poll classes, device profiles, enable flags | AIO-8 |
 | `command` | The allow list, limits, behaviour on loss, the level table, qualification records | AIO-15 |
-| `control` | Program revisions admitted, binding revisions, deployments and their mode | AIO-31, AIO-7 |
+| `control` | Program revisions admitted, binding revisions, deployments and their mode; from v0.10.1 the patterns of blocks ([engineering-workflows.md](engineering-workflows.md)) | AIO-31, AIO-7 |
 | `services` | Configured: alarm classes and the fault rule gate. Operated, kept here but never moving a revision: alarm rules and routes, recording policy, schedule and calendar content, snoozes and exclusions. Fault rule tuning belongs to the control section, through its deployment | AIO-10, AIO-55, AIO-16, AIO-56 |
+| `commissioning` | Commissioning jobs with their scope and test plan, waivers, sign-offs and test scripts. A change also needs Commissioning records, which no agent holds | [engineering-commissioning.md](engineering-commissioning.md) |
 | `access` | People and their identity links, agents, applications, site-defined roles, grants, policies, sign-in settings | This note |
 | `settings` | Every setting from the settings register at site and narrower scopes, among them the site-wide ones: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency ([units-locale-time.md](units-locale-time.md)); personal preferences, site ranges and locks. Site settings only: box settings are box state in the store, outside site revisions | [settings-and-rights.md](settings-and-rights.md) |
 
@@ -209,7 +210,7 @@ The alternative is a stream per section. It keeps each note’s history separate
 | Round trip | Export then apply changes nothing. The gate tests this on every schema |
 | Schema-checked | Each file kind has a published JSON Schema generated from the node’s own types, so an editor can check a file before the node sees it |
 | Ids inside | A file’s name is a readable slug with a short id suffix, such as `ahu-3.eq_01jx2k.json`. The name carries no meaning; the id is read from the content |
-| Grouped for review | One file per equipment with its point meanings, one per device with its points, one per deployment, one each for the level table, roles and grants |
+| Grouped for review | One file per equipment with its point meanings, one per device with its points, one per deployment, one per pattern of blocks ([engineering-workflows.md](engineering-workflows.md), “Palette and patterns”), one each for the level table, roles and grants |
 | No secrets | A secret appears only as its `se_` id. The directory is safe to push to a shared repository |
 | Self-describing | A manifest names the format, the node version, the pin set, the base revision and every section digest |
 
@@ -284,9 +285,9 @@ The publish step works out the class of each change from the rows it touches, no
 
 | Class | Examples | Takes effect | Extra bar |
 | --- | --- | --- | --- |
-| Label | Name, description, site tag, floor plan position | At once. Draft and publish are one action | None |
+| Label | Name, description, site tag, floor plan position; a pattern of blocks; a commissioning job, its test plan, a waiver, a sign-off, a test script | At once. Draft and publish are one action | None; a row of the `commissioning` section needs Commissioning records |
 | Additive | A new network, device or point; enabling a point. Any grant, role or allow list entry is Authority, never Additive | Live. The network task picks it up on its next cycle | None |
-| Read behaviour | Poll class, unit conversion, range, stale-after | At the network task’s next cycle. The point’s history marks a configuration epoch | The plan names every binding that reads the point |
+| Read behaviour | Poll class, unit conversion, range, stale-after; a unit value, whether or not a program reads it ([engineering-workflows.md](engineering-workflows.md)) | At the network task’s next cycle. The point’s history marks a configuration epoch. A unit value: at a frame boundary | The plan names every binding that reads the point or the value. An assumed value for an active deployment needs Promote on the unit |
 | Binding basis | A point’s class or owner, a relation, a population | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |
 | Control | A new binding or program revision, a deployment’s mode | Through shadow and promotion (AIO-31). Never by editing a running instance | The promotion gate |
 | Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings, company records and whose company is whose | At once | Administrator right and a fresh sign-in |
@@ -602,7 +603,7 @@ The rights register's “Held by role” column is the authority; this table sum
 | Analyst | Commissioning and analytics provider, energy manager | Viewer, plus Read tenant records, Run replay, Case triage, Work items, Fault work, Energy work and Change settings for the Energy group. No right that commands equipment, and no commissioning right: a provider who runs tests on site gets Technician or Engineer for the visit |
 | Owner | The building's owner or their asset manager | Viewer, plus Read audit, Read tenant records, End outside access, Export site configuration and Accept handover. No engineering or command right |
 | Operator | Facility operator | Read; Write to the Operator level with an end date; Invoke operator actions; trip either stop switch; acknowledge and ownership, shelve and maintenance, out of service, tune alarm limits; Case triage; Work items; Shed demand and opting out of it; Share a view; schedule View and one-off changes |
-| Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, and Read logs. Usually granted for a visit |
+| Technician | Service technician | Operator, plus Diagnose, Capture, test writes and commissioning actions, Commissioning findings, and Read logs. Usually granted for a visit |
 | Engineer | Integrator, controls engineer | Technician, plus Edit drafts, Accept, Publish, Promote, binding and deployment work, Fault work, Energy work, Commissioning records, Run replay, Edit floor plans, Engineer alarms, Set configured value, Overwrite another writer, the other schedule rights, Mark history invalid, Engineering write, Open routing session, and Change settings for the groups the settings note gives the Engineer |
 | Administrator | The owner’s responsible person, the lead integrator during a project | Engineer, plus Administer access, End access, Accept handover, Administer node, Change settings for every group, Back up, Restore and update, Manage secrets, Manage certificates, Read audit, Read tenant records, Tenant work. Not Shelve Critical, Emergency or Until released, which are granted to a person by name |
 | Auditor | Compliance reviewer | Read, Read audit and Read tenant records. Nothing else |

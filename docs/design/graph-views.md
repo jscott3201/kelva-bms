@@ -6,6 +6,12 @@ only; nothing here is built. Build issues AIO-877 to AIO-885; AIO-258 is now the
 Facts were checked at the pins this repository builds against: engine 2fc24871 (`ENGINE_PIN`) and
 library 37b6f1f4, with `@xyflow/react` 13.1.0. They still hold at engine 6fbb6616, the 0.13.0 release.
 
+**Amended by [`engineering-workflows.md`](engineering-workflows.md) (AIO-1067, owner, 2026-12-22).** The
+editor, the text view and diff, replay, and forms as blocks move from v0.10 to a release of their own,
+v0.10.1 Engineer. The work around the canvas is settled there: the written sequence beside the blocks,
+checks on a drawing, two revisions compared, a stretch of replay kept as a test, patterns, and the
+printed sheet.
+
 ## Summary
 
 The workspace has one graph component, `GraphCanvas`, built on React Flow (`@xyflow/react`, MIT)
@@ -80,15 +86,16 @@ These match the workspace's page templates, so a canvas reads like the rest of t
 | Live logic, and the fault case "Why" tab | Live | The deployment's topology and the engine's `watch`; for a case, the snapshot recorded on it | The "why" panel's Logic tab (fault rules from v0.7 Diagnose, sequences from v0.10), the case page | AIO-878, AIO-879, v0.7 Diagnose |
 | Networks map | Read-only | Driver evidence | Engineering › Drivers, network page | AIO-311, v0.7 Diagnose |
 | Point lineage: who reads, who writes | Read-only | Bindings, consumers, claim ledger, priority array | The "why" panel's Lineage tab | AIO-880, v0.8.1 Operate |
-| Sequence editor | Edit | Program draft and layout record | Engineering › Sequences | AIO-881, v0.10 Sequences |
-| Text view, findings, vectors and diff | Edit, Diff | Program revisions | Engineering › Sequences | AIO-882, v0.10 Sequences |
-| Replay, sandbox forcing, shadow values on wires | Replay | History through `oce-replay` | Engineering › Sequences, the case page | AIO-883, v0.10 Sequences |
-| Forms as blocks | Live | Programs the share-a-value and event action forms generate | The form's result page | AIO-884, v0.10 Sequences |
+| Sequence editor | Edit | Program draft and layout record | Engineering › Sequences | AIO-881, v0.10.1 Engineer |
+| Text view, findings, vectors and diff | Edit, Diff | Program revisions | Engineering › Sequences | AIO-882, v0.10.1 Engineer |
+| Replay, sandbox forcing, shadow values on wires | Replay | History through `oce-replay` | Engineering › Sequences, the case page | AIO-883, v0.10.1 Engineer |
+| Forms as blocks | Live | Programs the share-a-value and event action forms generate | The form's result page | AIO-884, v0.10.1 Engineer |
 | Equipment relations, alarm routes, site automation map | Read-only | Site model, alarm routes, writers by equipment | Model, Administration | AIO-885, after the first release |
 
-The read-only half ships first, at v0.7 Diagnose, and the editor follows at v0.10 (owner, 2026-12-21,
-question 1). Fault rules are live from v0.5.1 Faults and the networks map needs the component at v0.7 Diagnose
-anyway, so the canvas is proven on real graphs before anyone edits on it.
+The read-only half ships first, at v0.7 Diagnose, and the editor follows (owner, 2026-12-21, question 1),
+at v0.10.1 Engineer (owner, 2026-12-22; first planned for v0.10). Fault rules are live from v0.5.1
+Faults and the networks map needs the component at v0.7 Diagnose anyway, so the canvas is proven on real
+graphs before anyone edits on it.
 
 ### Live mode
 
@@ -165,7 +172,7 @@ any other block. Every other wire stays quiet.
 One frame shows which conditions held when the case opened, not how the rule got there. Most
 library rules hold a condition for a delay or count it before they answer, and the frame shows only
 that the delay ran out. For that, the case keeps its input samples from before the onset, and replay
-(v0.10) adds a scrub bar over the case window.
+(v0.10.1) adds a scrub bar over the case window.
 
 ### Point lineage
 
@@ -234,7 +241,10 @@ A replay run is sealed off from the running site:
 - **The same input gate.** Every frame, a forced one too, passes the shared input gate byte for
   byte, so a forced input is a sample of quality ok marked forced in the run's trace.
 - **Never evidence.** A canvas run's trace lives in memory for the caller that asked for it and is then
-  dropped: no record, no journal entry but the start and the end of the job. Site evidence
+  dropped: no record, no journal entry but the start and the end of the job. A person may keep two things
+  made from a run, never the trace itself: a test, and from an unforced run the figures of a comparison
+  (`engineering-workflows.md`, “Keeping a replay as a test” and “Comparing behaviour”). Neither is evidence.
+  Site evidence
   comes only from the unforced replay of `sequence-deployment.md` (“Evidence levels”), so a forced run can
   never reach the promotion policy or a rule's trial (AIO-906).
 - **One at a time, and never in a queue.** A canvas run is a job (`agent-tools.md`, “Long work is a
@@ -254,6 +264,8 @@ A replay run is sealed off from the running site:
 - **Paused only by the node.** Under overload a run being computed is paused and new ones are refused
   (`supervision-recovery.md`). A paused run keeps its slot and its job says so; its deadline goes on,
   and a run that reaches it ends as failed with `deadline`. There is no pause for a person.
+- **A comparison is one run.** Two revisions over the same frames take the one slot, share the trace limit
+  and count each frame once for each revision (`engineering-workflows.md`, “Comparing behaviour”).
 - **A restart ends it.** The run and its trace are gone, nothing resumes it, and the next start closes
   its job as failed with `node_restarted`.
 
