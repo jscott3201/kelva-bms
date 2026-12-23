@@ -38,7 +38,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
-from rust_text import blanked
+from rust_text import blanked, sources_of
 
 ROOT = Path(__file__).resolve().parent.parent
 # The beginning of an attribute, a module, or the end of whatever an attribute stands on.
@@ -168,15 +168,6 @@ def refused(sources: dict[str, str]) -> tuple[list[str], list[str]]:
             if not is_for_tests(file) and (file == name or file not in in_a_build):
                 misplaced.append(f"{name}:{line}: only tests use {file}")
     return misplaced, not_found
-
-
-def sources_of(root: Path, environment: dict[str, str] | None = None) -> dict[str, str]:
-    """The Rust files of the repository at `root`, by name."""
-    listing = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.rs"]
-    run = subprocess.run(listing, cwd=root, env=environment, check=True, stdout=subprocess.PIPE)
-    names = [os.fsdecode(name) for name in sorted(run.stdout.split(b"\0")) if name]
-    # A file that was deleted and not staged is still listed.
-    return {name: (root / name).read_text(encoding="utf-8") for name in names if (root / name).is_file()}
 
 
 LIB, RULE, MAIN = "src/lib.rs", "src/rule.rs", "tests/it/main.rs"

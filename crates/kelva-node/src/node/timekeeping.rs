@@ -143,13 +143,18 @@ impl Watch {
         let mut has_told_why = false;
         let kernel_says = ask(&mut kernel, &mut has_told_why);
         let (found, last) = look(&mut judge, &mut chip, &clock, kernel_says, LONGEST_READ);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the one place that decides for the node"
+        )]
+        let trust = ClockDecider::new(found.now.state);
         Self {
             clock,
             kernel,
             has_told_why,
             chip,
             judge,
-            trust: ClockDecider::new(found.now.state),
+            trust,
             last,
             first: Some(found),
             steps: Pace::default(),

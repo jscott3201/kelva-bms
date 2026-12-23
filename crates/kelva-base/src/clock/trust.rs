@@ -321,6 +321,10 @@ pub struct SimulatedTrust(Arc<ClockDecider>);
 impl SimulatedTrust {
     /// A clock in this state, until the test [sets](Self::set) another one.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test says itself whether its clock is trusted"
+    )]
     pub fn new(state: ClockState) -> Self {
         Self(Arc::new(ClockDecider::new(state)))
     }
