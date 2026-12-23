@@ -39,6 +39,9 @@ fn a_row_that_was_changed_since_is_left_as_it_is_and_named_with_its_last_change(
     let draft = draft.unwrap().id;
     let goes_back = json!([["point", pt(4), named("Fan")], ["role", "operator", null]]);
     assert_eq!(node.drafted(draft), goes_back);
+    // They were held against the head, and not against the revision that is rolled back.
+    let changes = node.site.first_page(draft).changes.into_iter();
+    assert!(changes.map(|it| it.read_in).eq([Some(6); 2]));
     node.publishes_draft(draft).unwrap();
     let points = [
         (1, "Fan 5"),

@@ -32,8 +32,8 @@
 //! the same limit. So there is no rollback over a section of which two versions are past it, and none that brings back so
 //! much that nobody could plan it.
 //!
-//! The most that a process took for one, measured like the largest plans, were 220 MB: for one row of a section of which
-//! two versions just fit. Bringing 60,000 heavy rows back took 155 MB, and leaving out as many rows as fit 170 MB.
+//! The most that a process took for one, measured like the largest plans, were 222 MB: for one row of a section of which
+//! two versions just fit. Bringing 60,000 heavy rows back took 157 MB, and leaving out as many rows as fit 167 MB.
 
 mod since;
 

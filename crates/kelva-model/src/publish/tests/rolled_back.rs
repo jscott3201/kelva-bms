@@ -416,5 +416,6 @@ fn a_rollback_keeps_the_place_until_its_draft_is_whole() {
         locker.execute_batch("COMMIT").unwrap();
         (is_taken, back.join().unwrap())
     });
-    assert!(is_taken && back.is_ok() && !publisher.place.is_taken());
+    assert!(is_taken, "the place was free before the draft was whole");
+    assert!(back.is_ok() && !publisher.place.is_taken());
 }
