@@ -15,7 +15,7 @@
 use kelva_runtime::scan::Overran;
 use tokio::sync::watch;
 
-use super::supervisor::{Cause, Change};
+use super::supervisor::Change;
 
 /// What entries tell of, one after the other: the changes of one part, or the overruns of one scan thread.
 pub(super) trait News: Copy {
@@ -53,11 +53,10 @@ pub(super) struct Untold<N> {
 }
 
 impl Untold<Change> {
-    /// How many of them have waited. An entry says so. An end is never one of them, also when it has: its states would
-    /// not tell that from a change before it that has.
+    /// How many of them have waited. An entry says so. One that has its entry [at once](Change::is_at_once) is never one
+    /// of them, also when it has: its states would not tell that from a change before it that has.
     pub(super) fn held_back(&self) -> u64 {
-        let is_an_end = self.news.cause == Cause::EndedUnasked;
-        self.count - u64::from(self.is_new || is_an_end)
+        self.count - u64::from(self.is_new || self.news.is_at_once())
     }
 }
 

@@ -24,6 +24,8 @@ mod gone;
 pub mod hanging;
 mod keeps_changing;
 mod overruns;
+mod replacing;
+mod restarting;
 mod told_later;
 
 const WITH_A_HEARTBEAT: [Part; 7] = [
@@ -410,7 +412,7 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     parts.scan.take().unwrap().stop().unwrap();
     let mut gone = vec![Part::Recorder, Part::Scan];
     only_these_are_silent(parts, &gone).await;
-    parts.loader.take().unwrap().stop().unwrap();
+    parts.supervisor.take(Part::Loader).unwrap().await.unwrap();
     gone.push(Part::Loader);
     only_these_are_silent(parts, &gone).await;
 

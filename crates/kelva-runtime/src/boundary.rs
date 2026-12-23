@@ -17,11 +17,11 @@
 //! anything.
 
 use std::any::Any;
-use std::mem::forget;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
+use kelva_base::supervision;
 
 /// Within how long of a first panic a second one parks the instance.
 const PANICS_COUNT_FOR: Duration = Duration::from_secs(60 * 60);
@@ -35,13 +35,9 @@ pub(crate) fn contain<T>(work: impl FnOnce() -> T) -> Result<T, Caught> {
     catch_unwind(AssertUnwindSafe(work)).map_err(let_go)
 }
 
-/// Drops what a caught panic carried, also that of a thread that died of one.
-///
-/// When that panics, what the second panic carries is never dropped: it may panic too, and so on without an end.
+/// Drops what a caught panic carried, also that of a thread that died of one, as [`supervision::let_go`] does.
 pub(crate) fn let_go(carried: Box<dyn Any + Send>) -> Caught {
-    if let Err(another) = catch_unwind(AssertUnwindSafe(|| drop(carried))) {
-        forget(another);
-    }
+    supervision::let_go(carried);
     Caught
 }
 
