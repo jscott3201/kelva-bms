@@ -41,15 +41,41 @@ struct State {
     has_ended: bool,
 }
 
+impl State {
+    /// Takes over how `recorder` stands. The last frame and whether the recording has ended are not among it.
+    fn is_that_of(&mut self, recorder: &Recorder) {
+        self.session = recorder.changes.session();
+        self.evaluated = recorder.changes.evaluated();
+        self.frames_refused = recorder.changes.all_refused();
+        self.events_waiting = recorder.waiting.len();
+        self.events_lost = recorder.given_up;
+        self.file_is_gone = recorder.file_is_gone;
+    }
+}
+
 /// What the last frame said.
 #[derive(Clone, Debug)]
-struct Last {
+pub(super) struct Last {
     answer: Answer,
     out_of_service_input: bool,
     read_at: Moment,
 }
 
+impl Last {
+    pub(super) fn of(frame: &Frame) -> Self {
+        Self {
+            answer: frame.answer.clone(),
+            out_of_service_input: frame.out_of_service_input,
+            read_at: frame.read_at,
+        }
+    }
+}
+
 /// How a rule and its recording stand at one moment.
+///
+/// The answer of a frame and what follows from it come together. When [`now`](Self::now) has the time of a frame,
+/// [`evaluated`](Self::evaluated), [`frames_refused`](Self::frames_refused), [`events_waiting`](Self::events_waiting) and
+/// [`events_lost`](Self::events_lost) are those after that frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
     /// Which start of the recorder this is. An event of another session says nothing about now. `None` until the recorder
@@ -194,23 +220,17 @@ impl Live {
         Monitor(Arc::clone(&self.0))
     }
 
-    /// Notes what the frame says. The rest follows with [`show`](Self::show).
-    pub(super) fn saw(&self, frame: &Frame) {
-        self.0.lock().last = Some(Last {
-            answer: frame.answer.clone(),
-            out_of_service_input: frame.out_of_service_input,
-            read_at: frame.read_at,
-        });
+    /// Tells of a frame that `recorder` has taken in: what it says and what follows from it, at the same moment.
+    pub(super) fn took(&self, last: Last, recorder: &Recorder) {
+        let mut state = self.0.lock();
+        state.last = Some(last);
+        state.is_that_of(recorder);
     }
 
+    /// Tells how `recorder` stands after a look at the queue or a try to store, and whether no frame comes any more.
     pub(super) fn show(&self, recorder: &Recorder, is_closed: bool) {
         let mut state = self.0.lock();
-        state.session = recorder.changes.session();
-        state.evaluated = recorder.changes.evaluated();
-        state.frames_refused = recorder.changes.all_refused();
-        state.events_waiting = recorder.waiting.len();
-        state.events_lost = recorder.given_up;
-        state.file_is_gone = recorder.file_is_gone;
+        state.is_that_of(recorder);
         state.has_ended = is_closed;
     }
 
