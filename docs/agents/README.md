@@ -173,17 +173,18 @@ Two roles lead the work. They meet in Linear and in pull requests, and the owner
   somebody builds it, splits issues, and decides what is ready by giving it the label `Shaped`. An
   issue makes one promise and states its expected size: about 1,000 to 3,000 lines with tests. One
   planned past 3,000 lines becomes a parent whose children are the pieces, and only children are
-  made Ready (owner, 2026-12-20, release re-cut). A correction may be smaller.
+  made Ready (owner, 2026-12-20, release re-cut). A correction may be smaller. It passes upstream asks
+  to the other projects and brings the answers back.
 - **The build lead** (the Claude Code session in the main checkout) always orchestrates and does not
   build issues itself. It picks the next Ready issue for a free slot and reads its comments. A
   decision that only a comment holds goes into the issue text or the note first: a decision of the
   owner word for word, anything else by a question to the design lead. Then it writes the brief (the
   issue text, its blockers and the design note to read), starts and continues the specialists, has
-  each branch reviewed, merges, and prepares upstream asks. It writes no product code. The `.claude/`
-  kits and the documents other than design notes and path rules it may change directly, through the
-  same gate, review and pull request. It brings decisions to the owner one at a time, each with a
-  recommendation. A change that grows well past the size its issue states is its cue to stop and ask
-  for a split.
+  each branch reviewed, merges, and hands upstream asks to the design lead. It writes no product code.
+  The `.claude/` kits and the documents other than design notes and path rules it may change directly,
+  through the same gate, review and pull request. It brings decisions to the owner one at a time, each
+  with a recommendation. A change that grows well past the size its issue states is its cue to stop and
+  ask for a split.
 
 | What | Design lead | Build lead |
 | --- | --- | --- |
@@ -265,9 +266,10 @@ green `CI OK`, and refuse a direct push, a force push and a deletion, from every
 
 Engine, library and ontology have their own lead sessions and guides; a build running there
 counts toward the three slots, and a Kelva specialist does not edit those repositories. What Kelva
-needs from them, or from the protocol stacks, goes through `kelva-upstream-ask`. The owner also owns the
-protocol stacks, and Kelva work may change them, but only under an issue in that repository and by
-that repository's own process.
+needs from them, or from the protocol stacks, goes through `kelva-upstream-ask`: the design lead passes
+it to that project and brings the answer back (owner, 2026-12-22). The owner also owns the protocol
+stacks, and Kelva work may change them, but only under an issue in that repository and by that
+repository's own process.
 
 ## Not set up yet
 
