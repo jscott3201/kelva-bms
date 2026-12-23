@@ -104,6 +104,7 @@ fn is_refused(outcome: &Outcome) -> bool {
 }
 
 /// It wrote nothing, and is in the ledger without its key.
+#[track_caller]
 fn assert_refused(site: &Site, answer: &Answer) {
     assert!(is_refused(&answer.outcome), "{answer:?}");
     assert_eq!(answer.sent, Sent::No);
