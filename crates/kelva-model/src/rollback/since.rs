@@ -1,11 +1,9 @@
 //! Which site revision has changed a row last that a rollback leaves out.
 
-use std::collections::BTreeMap;
-
 use rusqlite::Transaction;
 
 use super::{LeftOut, NotReversed, Room, text_of};
-use crate::draft::made_in;
+use crate::draft::{RowTexts, made_in};
 use crate::load::beside_the_fields;
 use crate::revision::{Digests, Part, Unreadable, read_record};
 use crate::rows::{self, RowId};
@@ -110,8 +108,8 @@ fn read_in<'a>(
     of: &Digests,
     sections: &[Section],
     rows: impl Iterator<Item = &'a Missed> + Clone,
-) -> Result<BTreeMap<(&'a str, &'a str), Option<String>>, NotReversed> {
-    let mut found = BTreeMap::new();
+) -> Result<RowTexts<'a>, NotReversed> {
+    let mut found = RowTexts::new();
     for section in sections {
         let mut wanted = rows.clone().filter(|it| it.section == *section).peekable();
         if wanted.peek().is_none() {

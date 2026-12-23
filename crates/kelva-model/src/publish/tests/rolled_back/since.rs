@@ -1,7 +1,10 @@
 //! What somebody has changed since stays as it is, and is named with the revision that changed it last.
 
+use super::refused::not_reversed;
 use super::*;
+use crate::revision::Part;
 use crate::revision::tests::by_hand;
+use crate::section::Section;
 
 /// The first revision has five points. The second one is what is rolled back: it changes the first four, takes the fifth
 /// away and brings a sixth and a role.
@@ -149,4 +152,31 @@ fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
         ];
         assert_eq!(left_out, expected, "{alters}");
     }
+}
+
+/// Somebody has altered the draft and its entry alike, so nothing tells. What the head has does.
+#[test]
+fn a_last_change_that_nobody_can_name_refuses_the_rollback() {
+    let mut revisions = changed();
+    revisions.push(json!([point(1, "Fan 3")]));
+    let mut node = Node::after(&revisions);
+    let digest = |node: &mut Node| {
+        let writer = &mut node.site.writer;
+        writer.read(|moment| draft::digest(moment, id(3))).unwrap()
+    };
+    let was = digest(&mut node);
+    let alters = |set: &str| by_hand(&node.site.folder, set);
+    alters(
+        r#"UPDATE model_draft_change SET after = '{"name":"Fan 7"}' WHERE after LIKE '%Fan 3%'"#,
+    );
+    let is = digest(&mut node);
+    let alters = |set: &str| by_hand(&node.site.folder, set);
+    alters(&format!(
+        "UPDATE base_journal SET body = replace(body, '{was}', '{is}')"
+    ));
+    let before = node.site.everything();
+    let part = Part::Section(Section::Drivers);
+    let altered = Unreadable::Altered { revision: 3, part };
+    assert_eq!(node.rolls_back(2, 2), Err(not_reversed(altered)));
+    assert_eq!(node.site.everything(), before);
 }

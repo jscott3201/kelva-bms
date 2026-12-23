@@ -709,8 +709,11 @@ pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused
     table::find(moment, id)?.ok_or(DraftRefused::NoSuchDraft(id))
 }
 
-/// What the site revision with this number has made of each of these rows, for those of which a change of its draft counts,
-/// as canonical text. A row is named by its record and its key.
+/// Rows as canonical text, by the name of their record and their key. `None` is for one that is not there.
+pub(crate) type RowTexts<'a> = BTreeMap<(&'a str, &'a str), Option<String>>;
+
+/// What the site revision with this number has made of each of these rows, for those of which a change of its draft counts.
+/// A row is named by its record and its key.
 ///
 /// `None` when nobody can say so without the sections: the draft is gone, or it is not as it was
 /// [published](altered_since).
@@ -718,7 +721,7 @@ pub(crate) fn made_in<'a>(
     moment: &Transaction<'_>,
     site_revision: u64,
     rows: impl Iterator<Item = (&'a str, &'a str)>,
-) -> Result<Option<BTreeMap<(&'a str, &'a str), Option<String>>>, DraftRefused> {
+) -> Result<Option<RowTexts<'a>>, DraftRefused> {
     let Some(id) = table::of_site_revision(moment, site_revision)? else {
         return Ok(None);
     };

@@ -1,5 +1,9 @@
 //! That a rollback takes back what it says it does and nothing else, and never without a word.
 
+mod claim;
+mod large;
+mod random;
+mod refused;
 mod since;
 
 use std::thread;
@@ -37,15 +41,6 @@ impl Node {
             node.publishes(changes);
         }
         node
-    }
-
-    /// The same one, with a publisher that is held to these rules.
-    fn with_rules(self, rules: Rules) -> Self {
-        let publisher = Publisher {
-            rules,
-            ..self.publisher
-        };
-        Self { publisher, ..self }
     }
 
     fn next(&mut self) -> DraftId {
