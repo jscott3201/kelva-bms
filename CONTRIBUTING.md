@@ -72,7 +72,7 @@ tests are laid out and kept fast.
    do not count. The gate refuses a longer file.
 5. For a change that a user or a caller can see, add a changelog fragment, one short file in
    [`changelog.d/`](changelog.d/README.md) that says what changed, and update its page in the
-   [guide](guide/README.md).
+   [guide](guide/README.md). Correct any sentence of the [README](README.md) that your change makes untrue.
 6. Run the gate on your last commit, and paste the end of its output into the pull request.
 
 A maintainer reviews it and merges it once the check named `CI OK` is green. The checks wait until a

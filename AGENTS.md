@@ -126,8 +126,8 @@ use, configuration, development and the API; design rationale stays in Linear an
 **README.** `README.md` is the front page of a public repository, for people who run, integrate or choose
 a building automation system: what Kelva is for, what runs today, what comes next, and the way into the
 guide. How it works inside belongs in `docs/design/`, and how to work on it in `CONTRIBUTING.md`. The lead
-reads it again after every fifth merge at the latest and brings it up to date (owner, 2026-12-23). A change
-that makes a sentence there untrue corrects that sentence in the same pull request.
+reads the whole page again after every fifth merge at the latest and brings it up to date (owner,
+2026-12-23). A change that makes a sentence there untrue corrects that sentence in the same pull request.
 
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK` is

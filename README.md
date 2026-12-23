@@ -7,9 +7,10 @@
 
 **Open building automation that works with the controllers you already have.**
 
-Kelva BMS, Kelva for short, is one program that runs in your building and supervises the controllers
-already on its equipment. It is being built to show every reading, find faults, run control sequences,
-and keep the alarms, history and schedules of the site. The controllers keep running their own loops.
+Kelva BMS, Kelva for short, is one program that runs on a Linux computer in your building and supervises
+the controllers already on its equipment. It is being built to read their points (a point is one reading
+or one setting), find faults, run control sequences, and keep the alarms, history and schedules of the
+site. The controllers keep running their own loops.
 
 **[Read the user guide](https://jscott3201.github.io/kelva-bms/)** ·
 [What it is for](#what-it-is-for) · [How it fits](#how-it-fits-in-a-building) ·
@@ -17,10 +18,11 @@ and keep the alarms, history and schedules of the site. The controllers keep run
 [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!IMPORTANT]
-> **Kelva is not ready for a building.** There is no release yet. Today it reads one BACnet/IP device,
-> runs one fault rule and takes commands from programs on its own machine, without sign-in. The rest of
-> this page describes what is being built, with the version each part is planned for. The first release is
-> planned as v0.12. Nothing is stable before 1.0.
+> **Kelva is not ready for a building.** There is no release to install yet, and it has been tried against
+> simulated equipment only. Today it reads one BACnet/IP device and runs one fault rule. It takes commands
+> from programs on its own machine, without sign-in, and writes only to a device on that same machine, such
+> as the simulator. The rest of this page describes what is being built, with the version each part is
+> planned for. The first release is planned as v0.12. Nothing is stable before 1.0.
 
 ## What it is for
 
@@ -29,7 +31,7 @@ and keep the alarms, history and schedules of the site. The controllers keep run
 | **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.5, fault cases v0.5.1 |
 | **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.3 over BACnet, v0.12 over Haystack |
 | **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.5.1 |
-| **Write control sequences** | Run a new sequence in shadow beside the control you have, compare the two, then promote it or roll it back | v0.10 |
+| **Write control sequences** | Run a new sequence in shadow beside the control you have (it works out what it would write, and writes nothing), compare the two, then promote it or roll it back | v0.10 |
 | **Write software for buildings** | Offer one HTTP and JSON API with an event stream, which Kelva's own web workspace uses too | v0.1, then every version |
 | **Work with AI agents** | Give an agent its own account, limits and audit trail on that same API, off until you turn it on | v0.11 |
 | **Account for energy** | Keep 15-minute meter readings, and report the emissions of the fuel burned and the energy bought, from public factors | v0.11.1 |
@@ -58,25 +60,32 @@ takes the same path.
 
 ![Four steps: ask, check, record, write. A command that fails a check is refused with the rule that refused it. The command is recorded before anything is sent. The node reads the priority first, writes, and reads back. The result is applied, shadowed, refused or failed.](docs/images/how-a-write-reaches-equipment.svg)
 
-- **You choose what may be commanded.** A point is off limits until you put it on the site's list, and a
-  person tests it on site before a schedule, a sequence or an agent may command it.
-- **Other systems keep their say.** Automation and agents never overwrite a value that another system
-  holds on a BACnet point. Only a person with a specific right can, and that is recorded.
-- **You can stop it.** One switch stops all automation, and another stops only the agents.
+- **You choose what may be commanded.** A point is off limits until you put it on the site's allow list, and
+  a person tests it on site before a schedule, a sequence or an agent may command it.
+- **It respects what others wrote.** A BACnet point takes commands at sixteen priorities, and the
+  strongest one in use wins. Automation and agents never overwrite a value that another system holds at one
+  of them. Only a person with a specific right can, and that is recorded. Kelva can write at a stronger
+  priority than your BMS does, so its automation commands only equipment that you have handed to it.
+- **You can stop it.** One switch stops all of Kelva's automation, and your controllers go on with their own
+  logic. Another stops only the agents.
 
-**One limit to know.** BACnet keeps a written value until something releases it. If the machine that runs
-Kelva loses power or crashes, the values it wrote stay on the controllers until it is back. It then
-releases every write whose time has run out. So Kelva is designed to write settings and modes wherever a
-controller offers them, and drives a valve or a damper by itself only where the controller can let go on
-its own, or where you marked the point as safe to hold.
+This is the design. Today there is no sign-in and no such switch: the one for automation is planned for
+v0.6, and the one for agents for v0.11.
+
+**One limit to know.** BACnet keeps a written value until something releases it. If Kelva stops without
+letting go, because it crashed or its machine lost power, or if it loses its link to a controller, the
+values it wrote stay there until it is back. It then releases every write whose time has run out. So Kelva
+is designed to write settings and modes wherever a controller offers them. Automation and agents may drive a
+valve or a damper directly only where the controller can let go on its own, or where you marked the point as
+safe to hold. A person may command any point on the allow list, and that value can stay too.
 
 The design note on [command authority](docs/design/command-authority.md) has the rules in full.
 
 ## Try what runs today
 
 You can run Kelva on your own computer against a simulated fan controller: see a value, cause a fault,
-send a command and release it. Nothing in this touches a building. You need
-[rustup](https://rustup.rs), which installs the right version of Rust.
+send a command and release it. Nothing in this touches a building. You need a Linux or macOS computer with
+git, curl, a C compiler and [rustup](https://rustup.rs), which installs the right version of Rust.
 
 ```bash
 git clone https://github.com/jscott3201/kelva-bms.git
@@ -101,8 +110,8 @@ The guide takes it from there, step by step:
 | Version | What it adds |
 | --- | --- |
 | v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
-| v0.2 Core | The base for everything after it: records that survive a power cut, every change to the site's setup kept and able to be rolled back, a clock that is checked before it is trusted, and parts that come back by themselves after a fault |
-| v0.3 Collect | BACnet discovery, the site model, points and history recording: the node gathers and keeps the building's data |
+| v0.2 Core | The base for everything after it: records that survive a power cut, every change to the site's setup kept as a numbered revision, with a rollback that names what it leaves alone, a clock that is checked before it is trusted, and parts that are started again after a fault, or set aside when they keep failing |
+| v0.3 Collect | BACnet discovery, a model of the site, points and history recording: Kelva gathers and keeps the building's data |
 | v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
 | v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
 | v0.5.1 Faults | Fault rules and fault cases, a one-command demo, and a preview for developers |
@@ -116,13 +125,13 @@ The guide takes it from there, step by step:
 | v0.10.1 Engineer | The drawn sequence editor with replay, and the tools around it: compare two versions, test, and roll out unit by unit |
 | v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
-| v0.11.2 Harden | Certificates, passkeys, secrets sealed to the box's TPM and the audit export |
-| v0.12 First release | Project Haystack reads, and backup and updates |
+| v0.11.2 Harden | Certificates, passkeys, secrets sealed to the computer's security chip, and the audit export |
+| v0.12 First release | Project Haystack reads, backup and updates |
 | v0.13 Savings | Energy savings measured against a weather baseline |
 | v0.14 Tenants | Occupant requests, after-hours use and tenant records |
-| v0.15 Integrate | Company sign-in, BACnet/SC, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
+| v0.15 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
-Every version is tried on a [simulated building](docs/design/simulation-bench.md), not in a real one.
+Each version is to be proven against [simulated equipment](docs/design/simulation-bench.md), not in a real building.
 
 ## Built on open projects
 
