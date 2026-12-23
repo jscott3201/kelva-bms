@@ -10,7 +10,7 @@ today.
 ## Report a vulnerability
 
 Open a private report with
-[**Report a vulnerability**](https://github.com/jscott3201/kelva/security/advisories/new) on the
+[**Report a vulnerability**](https://github.com/jscott3201/kelva-bms/security/advisories/new) on the
 repository's Security tab. Only you and the maintainers can see it. Do not open a public issue or
 pull request for it.
 

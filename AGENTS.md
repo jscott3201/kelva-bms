@@ -1,8 +1,11 @@
 # Kelva site node: agent guide
 
-**Kelva** is an open building automation platform for energy, HVAC and smart buildings. This
-repository is the **site node**: one Rust binary, plus a React web workspace, that supervises a
-building's existing field controllers. It is not a replacement for those controllers.
+**Kelva** is an open building automation platform for energy, HVAC and smart buildings. In public it
+is **Kelva BMS**, and the repository and any package on a public registry are named `kelva-bms`, because
+a web framework owns the plain name on crates.io and as an npm scope (owner, 2026-12-23). The crates
+here, the `kelva` tool, the Debian packages and the paths on a node keep the short name. This repository is the **site node**: one Rust
+binary, plus a React web workspace, that supervises a building's existing field controllers. It is
+not a replacement for those controllers.
 
 The node commands physical equipment. **A wrong result is a physical hazard**, so thin test
 coverage blocks a merge. The repository is greenfield and pre-1.0: design for best fit, not for
@@ -44,7 +47,7 @@ a pull request.
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
 | `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
-| `guide/` | The user guide: Astro Starlight. Meant to be served by the node at `/help/` and published to GitHub Pages; neither is wired yet. |
+| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by hand (`guide-pages.yml`). Meant to be served by the node at `/help/` too, which is not wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |
@@ -137,11 +140,12 @@ fixed at its cause, never merged past.
 ## The gate
 
 `bash .agents/gate.sh` is the single source of the build, lint and test commands: every one that CI
-runs is a part of it. Beside it, the workflows only install the tools, publish the coverage reports and
-run the scripts that choose the lanes, name the Rust caches and decide `CI OK`, and the ARM64 run's
-check of the commit it tests. Do not restate its commands in another document: point at the script. Its
+runs is a part of it. Beside it, the workflows only install the tools, publish the coverage reports and the
+user guide, and run the scripts that choose the lanes, name the Rust caches, decide `CI OK` and say whether
+a commit's guide may be published, and the ARM64 run's check of the commit it tests. Do not restate its commands in another document: point at the script. Its
 parts (`hygiene`, `rust`, `web`, and `rust` split as `lint` and `test`) can be run alone while you work.
-One more, `coverage`, measures what the tests reach; it checks nothing, and a whole run leaves it out.
+Two more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, and
+`pages` builds the user guide for GitHub Pages.
 Change a gate command in the script; the workflow only chooses which part a job runs, and `scripts/ci-lanes.sh`
 which lanes a change needs. A failing gate is fixed at its cause, never by weakening the gate.
 
@@ -218,8 +222,8 @@ design note; where they disagree, the note wins and the rule is corrected.
     widen `deny.toml` without an issue.
 13. Do not name another company's product, hardware or tool where a general term is true. Write
     "building management system (BMS)", with "BACnet or Haystack compatible" where that matters, then
-    "the BMS". Do not turn a fact about one product into a fact about every BMS: say "the studied
-    BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.
+    "the BMS", which always means the one a site already has, never Kelva. Do not turn a fact about
+    one product into a fact about every BMS: say "the studied BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.
     A device profile for one maker's model names both: no general term states that, so this rule
     allows those names there, and only as the name of the device (owner, 2026-12-22, AIO-1107). A
     profile is never presented as made or approved by the maker.

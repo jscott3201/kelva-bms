@@ -8,7 +8,7 @@ needs tests that cover what can go wrong, and the review looks there first.
 
 ## Report a problem or an idea
 
-- **A bug or an idea:** open an [issue](https://github.com/jscott3201/kelva/issues/new/choose). For an
+- **A bug or an idea:** open an [issue](https://github.com/jscott3201/kelva-bms/issues/new/choose). For an
   idea, start with what you are trying to do in your building or your software.
 - **A security vulnerability:** never in a public issue. Follow the
   [security policy](SECURITY.md).

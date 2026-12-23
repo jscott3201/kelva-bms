@@ -243,7 +243,7 @@ fn a_change_that_is_not_valid_on_the_new_head_is_refused_though_no_row_is_shared
             codes(&findings),
             [format!("grant \"{}\", role leads_nowhere", gt(1))]
         );
-        assert_eq!(findings.first()[0].is_drafted, is_drafted);
+        assert_eq!(are_drafted(&findings), [is_drafted]);
     }
 }
 
