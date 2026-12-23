@@ -142,7 +142,8 @@ where
     };
     let path_clock = clock.clone();
     let heartbeat = supervisor.watch(Part::Commands, specs::COMMANDS);
-    let path = move || CommandPath::open(settings, write, &store, path_clock, heartbeat);
+    let claims = store.clone();
+    let path = move || CommandPath::open(settings, write, &claims, path_clock, heartbeat);
     let path = on_disk(Part::Commands, path).await?;
     let (path, commands) = path.map_err(StartFailed::Commands)?;
     let by = claims::writer().map_err(|error| ended(Part::Commands, error.to_string()))?;
@@ -211,6 +212,7 @@ where
         collector,
         monitor: monitor.clone(),
         commands: commands.clone(),
+        store,
     };
     let events = on_disk(Part::Api, move || EventReader::open(&file)).await?;
     let state = State {

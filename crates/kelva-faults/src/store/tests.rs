@@ -528,6 +528,7 @@ fn an_error_says_what_is_wrong_in_words() {
         StoreError::OtherShape("faults_event"),
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
+        StoreError::NotOpen(Box::new(StoreError::NoTable)),
         StoreError::Unreadable {
             sequence: 7,
             column: "answer",
@@ -536,4 +537,13 @@ fn an_error_says_what_is_wrong_in_words() {
     ];
     let words: std::collections::BTreeSet<_> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(words.len(), errors.len());
+    // The reason of the node's store is the reason here.
+    let not_open = store::StoreError::NotOpen(Box::new(store::StoreError::Gone));
+    let not_open = StoreError::from(not_open);
+    assert_eq!(not_open, StoreError::NotOpen(Box::new(StoreError::Gone)));
+    assert!(
+        not_open
+            .to_string()
+            .ends_with(&StoreError::Gone.to_string())
+    );
 }
