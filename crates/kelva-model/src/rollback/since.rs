@@ -51,7 +51,8 @@ type Found = (RowDigest, u64);
 ///
 /// When that draft is not as it was published any more, the section itself is read. It has a digest of its own, and only
 /// takes longer. Somebody can also have altered a draft and its entry alike, so that they go together. When a row does not
-/// end as the head has it because of that, all of it is worked out once more, from the sections alone.
+/// end as the head has it because of that, all of it is worked out once more, from the sections alone. When each one still
+/// ends so, nobody notices, and a wrong revision can be named.
 pub(super) fn changed_last(
     moment: &Transaction<'_>,
     room: &Room,

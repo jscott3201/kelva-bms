@@ -136,6 +136,10 @@ fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
         format!(
             "UPDATE model_draft_change SET key = CAST(x'ff' AS TEXT) WHERE draft = {of_the_third}"
         ),
+        // With this one every row ends as the head has it.
+        format!(
+            "UPDATE model_draft_change SET after = '{{\"rights\":[\"write\"]}}' WHERE record = 'role' AND draft = {of_the_third}"
+        ),
         format!("DELETE FROM base_journal WHERE subject = {of_the_third}"),
         "UPDATE model_draft SET title = 'a' || char(10) || 'b' WHERE site_revision = 3".to_owned(),
         "UPDATE model_draft SET id = 'dr_none' WHERE site_revision = 3".to_owned(),
@@ -176,10 +180,12 @@ fn a_draft_that_is_altered_together_with_its_entry_does_not_hide_the_last_change
         writer.read(|moment| draft::digest(moment, id(3))).unwrap()
     };
     let was = digest(&mut node);
+    // As if it had left the row as it was, which is wrong only at the end.
+    let set = "before = NULL, after = '{\"name\":\"Blower\"}'";
     let alters = |set: &str| by_hand(&node.site.folder, set);
-    alters(
-        r#"UPDATE model_draft_change SET after = '{"name":"Fan 7"}' WHERE after LIKE '%Fan 3%'"#,
-    );
+    alters(&format!(
+        "UPDATE model_draft_change SET {set} WHERE after LIKE '%Fan 3%'"
+    ));
     let is = digest(&mut node);
     let alters = |set: &str| by_hand(&node.site.folder, set);
     alters(&format!(
