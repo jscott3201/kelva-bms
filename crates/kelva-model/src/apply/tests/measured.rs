@@ -1,5 +1,14 @@
-//! How much memory a plan and a publish take beside a subsystem that hangs with a head, and how long the rows of all
-//! subsystems keep everybody else from writing. It measures; `plan/tests/size.rs` says how the memory is read.
+//! How much memory a plan and a publish take beside subsystems that hang, each with a head of its own, and how long the
+//! rows of all subsystems keep everybody else from writing. It measures; `plan/tests/size.rs` says how the memory is read.
+//!
+//! The most of eight runs in MB, on Linux and on macOS, in the release build:
+//!
+//! | | Nobody hangs | One | Three |
+//! | --- | --- | --- | --- |
+//! | 27,000 points, 12.6 MB of text in a head | 127, 148 | 143, 163 | 174, 180 |
+//! | The heaviest draft that is known, 9.4 MB | 190, 238 | 200, 246 | 203, 250 |
+//!
+//! The rows of 64 subsystems, each with the longest reason, are written in less than 1 ms.
 
 use super::*;
 use crate::draft::DraftRef;
