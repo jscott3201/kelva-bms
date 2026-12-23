@@ -28,6 +28,7 @@ mod failure_outlasts_delay;
 #[path = "../node_user/mod.rs"]
 mod node_user;
 mod overrunning;
+mod parked_loader;
 mod recording;
 mod refusing;
 mod running;
