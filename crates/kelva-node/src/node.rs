@@ -308,7 +308,8 @@ impl Node {
         }
     }
 
-    /// Waits until the node is to stop: somebody asks for it, or the recorder or the API ends without being asked.
+    /// Waits until the node is to stop: somebody asks for it, or the recorder, the loader or the API ends without being
+    /// asked.
     /// [Stop](Self::stop) it then in either case. It does not come back when the node cannot go on, because the process
     /// [ends](CoreFault) then.
     ///
