@@ -1,22 +1,41 @@
-//! Whether the chain holds, from its first entry to its last.
+//! Whether the chain holds, and where it is broken.
 //!
 //! No operation of the API and no command calls this yet, and the node does not do so by itself.
 //!
-//! # One view for each entry
+//! # One view for each number
 //!
 //! An entry and its side rows are read in one read transaction, so an entry that is appended meanwhile is there as a
-//! whole or not at all. It ends before the next entry is read. While a transaction goes on the write-ahead log cannot
-//! be emptied, and one for a whole journal would let it grow by all that the node writes during the check. Nothing is
-//! lost by it: an entry that was stored never changes.
+//! whole or not at all. Where there is no entry, the same transaction says whether the journal ends there. It ends before
+//! the next number is looked at. While a transaction goes on the write-ahead log cannot be emptied, and one for a whole
+//! journal would let it grow by all that the node writes during the check. Nothing is lost by it: an entry that was
+//! stored never changes.
+//!
+//! # A disk that fails
+//!
+//! An error of the disk ends the transaction in SQLite, and what is asked after it is of another moment. So every error
+//! but that of a damaged page ends the call at once, and nothing counts that was found at the number where it came.
+//!
+//! # In pieces
+//!
+//! What a check does at a number depends on the [`ChainPlace`] and on the store alone. So it finds the same breaks however
+//! often it ends and is called again.
+
+mod place;
 
 use std::fmt;
+use std::time::Duration;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, Statement};
+use rusqlite::{Connection, ErrorCode, Row, Statement};
 
+pub use self::place::{Before, ChainPlace, NotAPlace, OpenBreak};
 use super::bytes::{self, COVERED, Value};
 use super::entry::{LONGEST_BODY, LONGEST_SUBJECT, MOST_OTHERS, Subject};
+use super::numbers::{
+    After, HIGHEST, NEXT_ENTRY, after, first_from, lowest_too_high, unless_damaged,
+};
 use super::{SHAPE, SUBJECT_SHAPE};
+use crate::clock::Clock;
 use crate::digest::Digest;
 use crate::store::StoreError;
 
@@ -56,13 +75,15 @@ pub(super) const COLUMNS: [(&str, Holds); COVERED] = [
     ("body", Holds::Text),
 ];
 
-/// The lowest number of an entry from this one on, by the primary key.
-pub(super) const NEXT_ENTRY: &str =
-    "SELECT sequence FROM base_journal WHERE sequence >= ? ORDER BY sequence LIMIT 1";
-
-/// The same of the side rows.
+/// The lowest number of a side row from this one on.
 const NEXT_OTHER: &str =
     "SELECT sequence FROM base_journal_subject WHERE sequence >= ? ORDER BY sequence LIMIT 1";
+
+/// The most breaks that one [check](check_chain) gives.
+pub const MOST_BREAKS: usize = 100;
+
+/// How many numbers of one break are tried where nothing says which entry is next.
+const MOST_TRIES: u32 = 1_000_000;
 
 /// An entry by its number and its hash. The one of the last entry stands for the whole journal up to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,14 +95,80 @@ pub struct Head {
 }
 
 /// What a [check](check_chain) has found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[must_use]
 pub struct Checked {
-    /// The last entry up to which the chain holds. `None` when there is none.
+    /// Every break that ended in this call, in the order of their numbers.
+    pub breaks: Vec<Break>,
+    /// Where the next call goes on. It says whether a break is [open](Before::OpenBreak) there.
+    pub place: ChainPlace,
+    /// Why the call ended there.
+    pub stopped: Stopped,
+    /// The newest entry that this call has looked at and that has the hash of what it says. `None` when it came to none.
+    ///
+    /// The chain holds from the last break before it up to it, or from the place where the call began. Of what is before
+    /// that break it says nothing.
     pub reached: Option<Head>,
-    /// Where the chain breaks first. `None` when it holds to its end, and then [`reached`](Self::reached) is the
-    /// newest entry.
-    pub broken: Option<Broken>,
+}
+
+/// Why a [check](check_chain) ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// The journal has no later entry. Or nothing says whether it has one, and then the last of its numbers that were tried
+    /// belong to a break without a last number.
+    End,
+    /// The time is up.
+    Time,
+    /// There are [`MOST_BREAKS`]. The last two of a journal are found together at its end. Where there is room for one of
+    /// them, both are left to the next call.
+    Breaks,
+    /// The store did not let the check go on. The breaks and the place are of before that.
+    Store(StoreError),
+}
+
+/// Some numbers in a row at which the chain is broken, all in the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Break {
+    /// Its first number. The first entry has 1, so one below that is of a row that no node has written.
+    pub first: i64,
+    /// Its last number. `None` when it is not known how far it goes: for rows whose number no entry can have, for side
+    /// rows without an entry, and where nothing said which entry is next.
+    pub last: Option<i64>,
+    /// What is wrong.
+    pub how: Damage,
+    /// What tells it from another break at the same numbers. An entry that is altered a second time has other hashes. One
+    /// that is missing or cannot be read has none, and neither have side rows, so there every other break looks the same.
+    pub hashes: Option<Hashes>,
+}
+
+/// The hashes at a [`Break`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hashes {
+    /// That of the entry, worked out from what it says now. When only the hash that is stored with it was altered, it is
+    /// the one that the entry had before.
+    pub entry: Digest,
+    /// That of the entry before it, where the two do not follow one another: [`Damage::NotNext`].
+    pub before: Option<Digest>,
+}
+
+impl Break {
+    const fn at(number: i64, how: Damage, hashes: Hashes) -> Self {
+        Self {
+            first: number,
+            last: Some(number),
+            how,
+            hashes: Some(hashes),
+        }
+    }
+
+    const fn without_last(first: i64, how: Damage) -> Self {
+        Self {
+            first,
+            last: None,
+            how,
+            hashes: None,
+        }
+    }
 }
 
 /// A number at which something is wrong.
@@ -99,7 +186,8 @@ pub enum Damage {
     /// There is no entry with this number, and there is one with a higher number.
     Missing,
     /// There is an entry, and it cannot be read: a value is of another type than its column, is no text, is empty, or
-    /// is longer than any of an entry. Or the file is damaged there, or the number is below 1.
+    /// is longer than any of an entry. Or the file is damaged there. Or no entry can have the number, which is below 1 or,
+    /// for a [check](check_chain), above 2^52.
     Unreadable,
     /// The hash of the entry is not that of its columns and its side rows. One of them was altered, or the hash was.
     Altered,
@@ -131,11 +219,38 @@ impl fmt::Display for Broken {
     }
 }
 
-/// Looks at every entry of the journal, from the number 1 on, and stops at the first where the chain is broken.
+/// Looks at the chain from the place `from` on until `limit` has passed on `clock`, and names every break that it meets.
+///
+/// Begin at the [beginning](ChainPlace::BEGINNING). After any [end](Stopped) but that of the journal go on at the
+/// [place](Checked::place) that this gives. At the [end of the journal](Stopped::End) begin anew, or go on there to look
+/// at what is appended later. The time is looked at after each number, and a call looks at one at least.
 ///
 /// `reader` has the tables of [`SHAPE`] and [`SUBJECT_SHAPE`], such as one from
-/// [`open_to_read`](crate::store::open_to_read), and no transaction going on. Others may append meanwhile: the check
-/// goes on until there is no next entry. It keeps one entry in memory, and takes as long as the journal is.
+/// [`open_to_read`](crate::store::open_to_read), and no transaction going on. Others may append meanwhile. The check keeps
+/// one entry in memory and at most [`MOST_BREAKS`] breaks.
+///
+/// # After a break
+///
+/// The next entry that can be read begins a new stretch of the chain. It has to have the hash of what it says, and what it
+/// names as the hash of the entry before it is held against nothing, because the break before it is named already. So one
+/// altered entry is one break, and a later one is another.
+///
+/// Numbers next to each other that are all missing, or that all cannot be read, are one break. It is given by the call
+/// that comes to its end, and until then the place has it. After such a number the check looks at the lowest higher one
+/// that the table or its index of the kinds has, and all numbers between the two belong to the same break. Where neither
+/// can say one, it tries one number after the other. After a million of these in one break the break has no last number, and
+/// the check ends as at the end of the journal.
+///
+/// # What no entry has
+///
+/// - Rows with a number below 1 are one break with the lowest of them. A check that begins at the beginning looks for
+///   them. When its first number gives an error of the store, the next call gives this break once more.
+/// - Rows with a number above 2^52, which only damage makes, are one break with the lowest of them. Until AIO-1057 the
+///   entries that are appended after such a row have such numbers too, and are not looked at.
+/// - Side rows without an entry are one break, at the first number after the end.
+///
+/// Whoever comes to the end of the journal looks for the last two, each time anew. No other break goes past the end, which
+/// is the highest number up to 2^52 in the last rows of the table and in its index of the kinds.
 ///
 /// # What a check cannot show
 ///
@@ -145,105 +260,309 @@ impl fmt::Display for Broken {
 /// [reached](Checked::reached), to be compared with such a head. When the head from outside is an older one, the
 /// entry with its number has to have its hash.
 ///
-/// An entry that somebody alters after the check has passed it is found by the next check.
+/// An entry that somebody alters after the check has passed it is found by the next check from the beginning.
 ///
 /// The check reads each entry by its number. Whether the indexes fit the tables, whether every row is in its place, and
 /// whether the number of each side row is one at all is a question for SQLite's own `PRAGMA integrity_check`.
-///
-/// # Errors
-///
-/// [`StoreError`] when the store does not let the check go on, so that nobody knows whether the chain holds. A broken
-/// chain is no error: [`Checked::broken`] has it.
-pub fn check_chain(reader: &Connection) -> Result<Checked, StoreError> {
-    let mut reached = None;
-    let broken = match first_broken(reader, &mut reached) {
-        Ok(None) => None,
-        Ok(Some(broken)) => Some(confirmed(reader, broken)?),
-        Err(error) => {
-            let next = reached.map_or(1, |head| head.sequence.cast_signed().saturating_add(1));
-            Some(error.at(reader, next)?)
-        }
-    };
-    Ok(Checked { reached, broken })
-}
-
-/// An error is about the entry after the one that is `reached`.
-fn first_broken(
+pub fn check_chain(
     reader: &Connection,
-    reached: &mut Option<Head>,
-) -> Result<Option<Broken>, NotRead> {
-    let mut entries = Entries::of(reader)?;
-    let mut previous = [0; 32];
-    let view = reader.unchecked_transaction()?;
-    if let Some(broken) = below_the_first(&view)? {
-        return Ok(Some(broken));
-    }
-    drop(view);
-    for sequence in 1..=i64::MAX {
-        let view = reader.unchecked_transaction()?;
-        let read = entries.read(sequence, |entry| {
-            let [_, previous_hash, ..] = &entry.columns;
-            (*previous_hash == (&previous).into(), entry.hash)
-        });
-        let Some((is_next, hash)) = read? else {
-            return after_the_last(&view, sequence);
-        };
-        if !is_next {
-            let how = Damage::NotNext;
-            return Ok(Some(Broken { sequence, how }));
-        }
-        previous = *hash.as_bytes();
-        let sequence = sequence.unsigned_abs();
-        *reached = Some(Head { sequence, hash });
-    }
-    Ok(None)
+    from: ChainPlace,
+    limit: Duration,
+    clock: &Clock,
+) -> Checked {
+    let until = clock.now().monotonic().saturating_add(limit);
+    let is_over = || clock.now().monotonic() >= until;
+    walk(reader, from, MOST_TRIES, is_over)
 }
 
-/// What is there with a number that no entry has.
-fn below_the_first(view: &Connection) -> Result<Option<Broken>, NotRead> {
+/// The same with another bound for the numbers that are tried, and until `is_over` says so, which is asked after each
+/// number.
+pub(super) fn walk(
+    reader: &Connection,
+    from: ChainPlace,
+    most_tries: u32,
+    is_over: impl FnMut() -> bool,
+) -> Checked {
+    let mut walk = Walk {
+        most_tries,
+        breaks: Vec::new(),
+        place: from,
+        reached: None,
+    };
+    let stopped = walk.go_on(reader, is_over);
+    Checked {
+        breaks: walk.breaks,
+        place: walk.place,
+        stopped: stopped.unwrap_or_else(Stopped::Store),
+        reached: walk.reached,
+    }
+}
+
+struct Walk {
+    most_tries: u32,
+    breaks: Vec<Break>,
+    place: ChainPlace,
+    reached: Option<Head>,
+}
+
+/// What comes of looking at one number.
+struct Step {
+    /// None, or one. At the end of the journal there can be two.
+    breaks: Vec<Break>,
+    /// Where to go on.
+    place: ChainPlace,
+    /// The entry with the number, once it is known that its hash is right.
+    entry: Option<Head>,
+    /// Whether the journal ends here.
+    is_end: bool,
+}
+
+impl Step {
+    fn to(next: i64, before: Before) -> Self {
+        Self {
+            breaks: Vec::new(),
+            place: ChainPlace { next, before },
+            entry: None,
+            is_end: false,
+        }
+    }
+
+    /// The break is over, and the number `next` was not looked at yet.
+    fn past(found: Break, next: i64) -> Self {
+        let mut step = Self::to(next, Before::Break);
+        step.breaks.push(found);
+        step
+    }
+}
+
+impl Walk {
+    fn go_on(
+        &mut self,
+        reader: &Connection,
+        mut is_over: impl FnMut() -> bool,
+    ) -> Result<Stopped, StoreError> {
+        let store = |error| why(reader, error);
+        let mut entries = Entries::of(reader).map_err(store)?;
+        if self.place == ChainPlace::BEGINNING {
+            let view = reader.unchecked_transaction().map_err(store)?;
+            if let Some(below) = below_the_first(&view, &mut entries)? {
+                check_shapes(&view)?;
+                self.breaks.push(below);
+            }
+        }
+        loop {
+            let view = reader.unchecked_transaction().map_err(store)?;
+            let step = self.look(&view, &mut entries)?;
+            let is_open = |place: ChainPlace| matches!(place.before, Before::OpenBreak(_));
+            if !step.breaks.is_empty() || is_open(step.place) && !is_open(self.place) {
+                check_shapes(&view)?;
+            }
+            if self.breaks.len() + step.breaks.len() > MOST_BREAKS {
+                return Ok(Stopped::Breaks);
+            }
+            self.breaks.extend(step.breaks);
+            self.place = step.place;
+            self.reached = step.entry.or(self.reached);
+            if step.is_end {
+                return Ok(Stopped::End);
+            }
+            if self.breaks.len() == MOST_BREAKS {
+                return Ok(Stopped::Breaks);
+            }
+            if is_over() {
+                return Ok(Stopped::Time);
+            }
+        }
+    }
+
+    /// Looks at the number of the place.
+    fn look(&self, view: &Connection, entries: &mut Entries<'_>) -> Result<Step, StoreError> {
+        let ChainPlace { next, before } = self.place;
+        let found = found_at(view, entries, self.place)?;
+        if let Before::OpenBreak(OpenBreak { first, how, .. }) = before
+            && !matches!(found, Found::Gone { how: same, .. } if same == how)
+        {
+            // It ends before this number, which is looked at once more after that. So the breaks come one by one.
+            let last = Some(next - 1);
+            let hashes = None;
+            let ended = Break {
+                first,
+                last,
+                how,
+                hashes,
+            };
+            return Ok(Step::past(ended, next));
+        }
+        match found {
+            Found::Entry { hash, not_after } => {
+                let mut step = match not_after {
+                    None => Step::to(next + 1, Before::Entry(hash)),
+                    before => {
+                        let hashes = Hashes {
+                            entry: hash,
+                            before,
+                        };
+                        Step::past(Break::at(next, Damage::NotNext, hashes), next + 1)
+                    }
+                };
+                let sequence = next.unsigned_abs();
+                step.entry = Some(Head { sequence, hash });
+                Ok(step)
+            }
+            Found::Altered(entry) => {
+                let hashes = Hashes {
+                    entry,
+                    before: None,
+                };
+                let altered = Break::at(next, Damage::Altered, hashes);
+                Ok(Step::past(altered, next + 1))
+            }
+            Found::Gone { how, go_on, tried } => {
+                let (first, before) = match before {
+                    Before::OpenBreak(open) => (open.first, open.tried),
+                    Before::Entry(_) | Before::Break => (next, 0),
+                };
+                let tried = tried.saturating_add(before);
+                if tried < self.most_tries {
+                    let open = OpenBreak { first, how, tried };
+                    return Ok(Step::to(go_on, Before::OpenBreak(open)));
+                }
+                let mut step = Step::past(Break::without_last(first, how), go_on);
+                step.breaks.extend(too_high(view)?);
+                step.is_end = true;
+                Ok(step)
+            }
+            Found::End => {
+                let too_high = too_high(view)?;
+                let mut step = Step::to(next, before);
+                step.breaks.extend(left_over(view, self.place, too_high)?);
+                step.breaks.extend(too_high);
+                step.is_end = true;
+                Ok(step)
+            }
+        }
+    }
+}
+
+/// What there is at one number.
+enum Found {
+    /// An entry with this hash, which is right. When it does not follow the one before it, that one has the other hash.
+    Entry {
+        hash: Digest,
+        not_after: Option<Digest>,
+    },
+    /// An entry that says something with this hash, which is not the one that it has.
+    Altered(Digest),
+    /// None that can be read. The number to look at next is `go_on`, and `tried` of them were counted up to there because
+    /// nothing said which entry is next.
+    Gone { how: Damage, go_on: i64, tried: u32 },
+    /// The journal ends before it.
+    End,
+}
+
+fn found_at(
+    view: &Connection,
+    entries: &mut Entries<'_>,
+    place: ChainPlace,
+) -> Result<Found, StoreError> {
+    let ChainPlace { next, before } = place;
+    if next > HIGHEST {
+        return Ok(Found::End);
+    }
+    let read = entries.look(next, |entry, is_right| {
+        let hash = entry.hash;
+        if !is_right {
+            return Found::Altered(hash);
+        }
+        let [_, previous, ..] = &entry.columns;
+        let not_after = match before {
+            Before::Entry(before) if *previous != before.as_bytes().into() => Some(before),
+            Before::Entry(_) | Before::Break | Before::OpenBreak(_) => None,
+        };
+        Found::Entry { hash, not_after }
+    });
+    let how = match read {
+        Ok(Some(found)) => return Ok(found),
+        Ok(None) => Damage::Missing,
+        Err(NotRead::Damaged(how)) => how,
+        Err(NotRead::Store(error)) => return Err(why(view, error)),
+    };
+    let (go_on, tried) = match after(view, next).map_err(|error| why(view, error))? {
+        After::End => return Ok(Found::End),
+        After::Next(go_on) => (go_on, 0),
+        After::NotKnown(go_on) => (go_on, u32::try_from(go_on - next).unwrap_or(u32::MAX)),
+    };
+    Ok(Found::Gone { how, go_on, tried })
+}
+
+/// The rows with a number that no entry has, because the first one has 1.
+fn below_the_first(
+    view: &Connection,
+    entries: &mut Entries<'_>,
+) -> Result<Option<Break>, StoreError> {
     let rows = [
         (NEXT_ENTRY, Damage::Unreadable),
         (NEXT_OTHER, Damage::WithoutEntry),
     ];
-    let mut lowest: Option<Broken> = None;
+    let (mut lowest, mut is_damaged) = (None, false);
     for (question, how) in rows {
-        if let Some(sequence) = first_from(view, question, i64::MIN)?
-            && sequence < lowest.map_or(1, |broken| broken.sequence)
-        {
-            lowest = Some(Broken { sequence, how });
+        let found = unless_damaged(first_from(view, question, i64::MIN));
+        match found.map_err(|error| why(view, error))? {
+            Some(Some(first)) if first < lowest.map_or(1, |it: Break| it.first) => {
+                lowest = Some(Break::without_last(first, how));
+            }
+            Some(_) => (),
+            None => is_damaged = true,
+        }
+    }
+    if lowest.is_none() && is_damaged {
+        // The page with the lowest numbers cannot be read. It is named with the number 1, unless that is on another one.
+        match entries.read(1, |_| ()) {
+            Err(NotRead::Damaged(Damage::Unreadable)) => (),
+            Err(NotRead::Store(error)) => return Err(why(view, error)),
+            Ok(_) | Err(NotRead::Damaged(_)) => {
+                lowest = Some(Break::without_last(0, Damage::Unreadable));
+            }
         }
     }
     Ok(lowest)
 }
 
-/// What is there although there is no entry with the number `next`.
+/// The rows with a number above those that an entry can have.
+fn too_high(view: &Connection) -> Result<Option<Break>, StoreError> {
+    let lowest = lowest_too_high(view).map_err(|error| why(view, error))?;
+    Ok(lowest.map(|first| Break::without_last(first, Damage::Unreadable)))
+}
+
+/// The side rows that are there although the journal ends before `end`. The number is the first that is not there,
+/// whichever they are of.
 ///
-/// Side rows between two entries need no look of their own: the number of theirs that is missing is found first.
-fn after_the_last(view: &Connection, next: i64) -> Result<Option<Broken>, NotRead> {
-    if first_from(view, NEXT_ENTRY, next)?.is_some() {
-        let (sequence, how) = (next, Damage::Missing);
-        return Ok(Some(Broken { sequence, how }));
-    }
-    let left = first_from(view, NEXT_OTHER, next)?;
-    let (sequence, how) = (next, Damage::WithoutEntry);
-    Ok(left.map(|_| Broken { sequence, how }))
-}
-
-pub(super) fn first_from(
+/// Side rows between two entries need no look of their own: the number of theirs that is missing is found first. Those
+/// from the rows that are `too_high` on belong to them.
+fn left_over(
     view: &Connection,
-    question: &str,
-    from: i64,
-) -> rusqlite::Result<Option<i64>> {
-    let found = view.query_row(question, [from], |row| row.get(0));
-    found.optional()
+    end: ChainPlace,
+    too_high: Option<Break>,
+) -> Result<Option<Break>, StoreError> {
+    let found = unless_damaged(first_from(view, NEXT_OTHER, end.next));
+    let how = match found.map_err(|error| why(view, error))? {
+        Some(Some(other)) if too_high.is_none_or(|it| other < it.first) => Damage::WithoutEntry,
+        Some(_) => return Ok(None),
+        // To read the side rows of the last entry SQLite goes one row further. So this is named with that entry, unless
+        // there is none, or it was read before the page was damaged.
+        None if matches!(end.before, Before::Entry(_)) => Damage::Unreadable,
+        None => return Ok(None),
+    };
+    Ok(Some(Break::without_last(end.next, how)))
 }
 
-/// `broken`, unless one of the tables has another shape than here. That is why then, and no entry is damaged.
-fn confirmed(reader: &Connection, broken: Broken) -> Result<Broken, StoreError> {
+/// Asked before something is said to be damaged. When one of the tables has another shape than here, that is why, and no
+/// entry is damaged.
+fn check_shapes(reader: &Connection) -> Result<(), StoreError> {
     let mut shapes = [SHAPE, SUBJECT_SHAPE].into_iter();
     match shapes.find(|shape| shape.is_altered(reader)) {
         Some(shape) => Err(StoreError::OtherShape(shape.name)),
-        None => Ok(broken),
+        None => Ok(()),
     }
 }
 
@@ -267,7 +586,7 @@ impl NotRead {
     /// What is wrong with the entry `sequence`, which was the one to be read.
     pub(super) fn at(self, reader: &Connection, sequence: i64) -> Result<Broken, StoreError> {
         match self {
-            Self::Damaged(how) => confirmed(reader, Broken { sequence, how }),
+            Self::Damaged(how) => check_shapes(reader).map(|()| Broken { sequence, how }),
             Self::Store(error) => Err(why(reader, error)),
         }
     }
@@ -294,7 +613,7 @@ pub(super) fn is_of_a_page(error: &rusqlite::Error) -> bool {
     error.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt)
 }
 
-/// An entry as the store has it. Its hash was worked out from the rest, and is the one that the store has.
+/// An entry as the store has it. Its hash was worked out from the rest.
 pub(super) struct Stored<'a> {
     /// The values of [`COLUMNS`].
     pub(super) columns: [Value<'a>; COVERED],
@@ -333,6 +652,21 @@ impl<'a> Entries<'a> {
         sequence: i64,
         take: impl FnOnce(&Stored<'_>) -> T,
     ) -> Result<Option<T>, NotRead> {
+        let read = self.look(sequence, |entry, is_right| is_right.then(|| take(entry)))?;
+        match read {
+            Some(None) => Err(Damage::Altered.into()),
+            Some(taken) => Ok(taken),
+            None => Ok(None),
+        }
+    }
+
+    /// The same for an entry with any hash. `take` hears whether it is the right one, and [`Stored::hash`] is the right one
+    /// all the same.
+    fn look<T>(
+        &mut self,
+        sequence: i64,
+        take: impl FnOnce(&Stored<'_>, bool) -> T,
+    ) -> Result<Option<T>, NotRead> {
         let mut rows = self.entry.query([sequence])?;
         let Some(row) = rows.next()? else {
             return Ok(None);
@@ -344,16 +678,14 @@ impl<'a> Entries<'a> {
         let others = others_of(&mut self.others, sequence)?;
         let bytes = bytes::of(&columns, &others);
         let hash = Digest::of(&bytes);
-        if row.get_ref(COVERED)? != ValueRef::Blob(hash.as_bytes()) {
-            return Err(Damage::Altered.into());
-        }
+        let is_right = row.get_ref(COVERED)? == ValueRef::Blob(hash.as_bytes());
         let entry = Stored {
             columns,
             others,
             hash,
             size: bytes.len(),
         };
-        Ok(Some(take(&entry)))
+        Ok(Some(take(&entry, is_right)))
     }
 }
 
