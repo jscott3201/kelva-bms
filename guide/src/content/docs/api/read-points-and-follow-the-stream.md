@@ -106,8 +106,8 @@ then says `not_evaluated` with the reason `restarted` until it has run for long 
 | `panicked` | The rule failed inside the node, and the node built it again. |
 | `not_continuous` | Something else was missed. |
 
-After `input_gap` and `clock_step` the rule first waits for a new reading. Until then it says that the
-input is held with the cause `stale`, also when the point itself is still `ok`.
+After a lost subscription or a jump of the clock the rule first waits for a new reading. Until then it says
+`input_held` with the cause `stale`, also when the point itself is still `ok`.
 
 An event says what a rule said then. For what it says now, read `rules` in the same answer. There `now`
 can be `unknown`, for example after a restart or when the rule no longer runs.
