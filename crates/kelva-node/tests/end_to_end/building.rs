@@ -6,8 +6,9 @@
 //! rule would start fresh at random.
 //!
 //! So the clock is held at each instant at which a frame is due, which this works out from the offset of the rule's
-//! instance as the node does, and nothing else in this process moves until the frame has been run: the frame reads the values as they stood at its instant, on time, every time. A frame costs up
-//! to a second of real time, because the scan thread looks at the clock once a second when it is not due.
+//! instance as the node does, and nothing else in this process moves until the frame has been run: the frame reads the
+//! values as they stood at its instant, on time, every time. A frame costs up to a second of real time, because the
+//! scan thread looks at the clock once a second when it is not due.
 
 use std::fs;
 use std::io;
@@ -28,6 +29,7 @@ use kelva_node::node::{Health, Node, Outside, Stopped, bind};
 use kelva_runtime::frame::Answer;
 use kelva_runtime::offset::Offset;
 use kelva_runtime::rule::FaultRule;
+use rusqlite::Connection;
 use serde_json::Value as Json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -294,6 +296,17 @@ impl Building {
             sleep(STEP).await;
         }
         panic!("the last event is not the {says} of {at} after two minutes: {page:#}");
+    }
+
+    /// Whether every event in the store is of an instance that has the offset by which this holds the clock.
+    pub fn has_stored_the_offset(&self) -> bool {
+        let store = Connection::open(self.folder.0.join("node.db")).unwrap();
+        let mut offsets = store
+            .prepare("SELECT DISTINCT run_offset_ms FROM faults_event")
+            .unwrap();
+        let offsets = offsets.query_map([], |row| row.get(0)).unwrap();
+        let offsets: Vec<i64> = offsets.collect::<Result<_, _>>().unwrap();
+        offsets == [i64::try_from(offset().as_duration().as_millis()).unwrap()]
     }
 
     /// Asks the API of the node that runs.

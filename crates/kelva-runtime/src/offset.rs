@@ -37,7 +37,7 @@ impl Offset {
     /// that runs, so how it is worked out does not change.
     #[must_use]
     pub fn of(rule: &str, equipment: EquipmentId, period: Period) -> Self {
-        // No id has a line break, so no other pair gives the same text.
+        // The id of the equipment comes last and has no line break, so no other pair gives the same text.
         let digest = Digest::of(format!("{rule}\n{equipment}").as_bytes());
         let [a, b, c, d, e, f, g, h, ..] = *digest.as_bytes();
         let number = u64::from_be_bytes([a, b, c, d, e, f, g, h]);

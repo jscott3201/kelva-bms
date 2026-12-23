@@ -73,7 +73,7 @@ fn a_thousand_instances_are_spread_over_each_period_and_a_poor_hash_would_not_sp
 /// every site would change their places with this build.
 #[test]
 fn an_offset_is_the_same_in_every_start_and_every_build() {
-    let equipment: EquipmentId = "eq_0000000000040g2081040g2081".parse().unwrap();
+    let equipment = EquipmentId::mint(UNIX_EPOCH, [1; 10]).unwrap();
     for (seconds, millis) in [(5, 1_813), (300, 136_813)] {
         let offset = Offset::of("AHU-0039", equipment, period(seconds));
         assert_eq!(offset.as_duration(), MS * millis);

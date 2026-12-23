@@ -326,6 +326,7 @@ fn a_row_that_says_two_things_or_nothing_is_an_error_and_never_an_answer() {
         ("held_input = NULL", "held_cause"),
         ("run_cause = 'other'", "run_cause"),
         ("run_number = -1", "run_number"),
+        ("run_offset_ms = -1", "run_offset_ms"),
         ("frames_lost = -1", "frames_lost"),
         ("events_lost = -1", "events_lost"),
         ("frames_refused = -1", "frames_refused"),

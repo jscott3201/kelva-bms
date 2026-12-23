@@ -2,9 +2,16 @@
 
 use std::time::UNIX_EPOCH;
 
+use kelva_points::point::{Accepts, Point};
+use kelva_points::table::Intake;
+use kelva_points::text::FieldText;
+
 use super::*;
+use crate::binding::InputBinding;
 use crate::rule::FaultRule;
-use crate::tests::made_up_rule::{CARD, DESCRIPTIONS, VECTORS, binding, graph, load, rule};
+use crate::tests::made_up_rule::{
+    CARD, DESCRIPTIONS, TEMPERATURE, VECTORS, binding, graph, load, rule,
+};
 
 const NANO: Duration = Duration::from_nanos(1);
 
@@ -102,10 +109,23 @@ fn another_revision_of_the_program_and_other_points_keep_the_place_and_other_equ
     let now = table.now();
     let due = |rule, number| Instance::start(bind(rule), equipment(number), now).next_due();
     assert_eq!(due(&first, 1), due(&next, 1));
-    let mut narrow = binding();
-    narrow.max_age = Some(Duration::from_secs(9));
-    let bound = first.bind([narrow], &table.latest).unwrap();
-    let rebound = Instance::start(bound, equipment(1), now);
+    let other = Point {
+        id: PointId::mint(UNIX_EPOCH, [2; 10]).unwrap(),
+        name: FieldText::new("Return air temperature"),
+        accepts: Accepts::Number {
+            unit: Some(TEMPERATURE),
+            range: None,
+        },
+        stale_after: PERIOD * 3,
+        enabled: true,
+    };
+    let to_the_other = InputBinding {
+        point: other.id,
+        ..binding()
+    };
+    let points = Intake::new([other], table.clock.clock(), 1).unwrap();
+    let bound = first.bind([to_the_other], &points.latest_values());
+    let rebound = Instance::start(bound.unwrap(), equipment(1), now);
     assert_eq!(rebound.next_due(), due(&first, 1));
     assert_ne!(due(&first, 1), due(&first, 2));
 }

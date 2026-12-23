@@ -30,9 +30,10 @@ const FAULT_AT: Duration = Duration::from_secs(7740);
 const FRAMES: u32 = 140;
 
 /// How early or late tick `number` comes, in milliseconds: from a quarter of a second early to a quarter late in steps
-/// of 50 ms, in no order.
+/// of 50 ms, in no order. The first is a quarter late. A host runs no frame early, so only beside a late first reading
+/// do its later ones look early, and those are what moves a count.
 fn jitter(number: u32) -> i32 {
-    i32::try_from(number * 7 % 11).unwrap() * 50 - 250
+    i32::try_from((number + 3) * 7 % 11).unwrap() * 50 - 250
 }
 
 fn ms(millis: i32) -> Duration {
@@ -151,6 +152,7 @@ fn a_count_that_only_just_reaches_its_limit_is_the_same_on_ticks_a_quarter_secon
     let about_the_tick = frames(jitter);
     let latest = about_the_tick.iter().map(Frame::late_by).max();
     assert_eq!(latest, Some(ms(250)));
+    assert_eq!(about_the_tick[0].late_by(), ms(250));
     assert_eq!(said(about_the_tick), said(on_the_tick));
 }
 
@@ -165,10 +167,10 @@ fn a_first_frame_ten_seconds_late_leaves_the_ones_after_it_on_their_ticks() {
     assert_eq!(said(first_late), said(on_the_tick));
 }
 
-/// Why the program is told the planned time: with the clock's own readings it finds another count. So the tests above
-/// would notice a host that gave it those.
+/// Why the program is told the planned time. This host counts its zero from its first reading, which is late, and tells
+/// the program the readings after it. So a frame that is less late than the first one comes before its sample.
 #[test]
-fn the_readings_of_the_clock_in_place_of_the_planned_times_would_change_the_count() {
+fn the_readings_of_the_clock_from_a_late_first_one_on_would_change_the_count() {
     let run = |told: &dyn Fn(u32) -> f64| -> Vec<bool> {
         let rule = rule();
         let program = rule.program();
@@ -183,7 +185,7 @@ fn the_readings_of_the_clock_in_place_of_the_planned_times_would_change_the_coun
     };
     let planned = run(&|number| f64::from(number) * 60.0);
     assert_eq!(planned.iter().filter(|&&fault| fault).count(), 1);
-    let read =
-        run(&|number| (f64::from(number) * 60.0 + f64::from(jitter(number)) / 1000.0).max(0.0));
+    let late_by = |number| f64::from(jitter(number).max(0)) / 1000.0;
+    let read = run(&|number| f64::from(number) * 60.0 + late_by(number) - late_by(0));
     assert_ne!(read, planned);
 }

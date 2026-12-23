@@ -38,9 +38,10 @@ can take up to one period. Until then the API says `no_frame_yet` for the rule, 
 The node spreads the rules over the period, so that they do not all run in the same second. Each rule has a fixed place
 in it for each piece of equipment. That place stays the same when you start the node again.
 
-From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still. If an
-input of the rule has had no usable value 5 minutes after the first run, the reason becomes `unable_to_start`. The rule
-keeps trying.
+From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still.
+
+If an input of the rule has had no usable value 5 minutes after the first run, the reason becomes `unable_to_start`. The
+rule keeps trying.
 
 ## Stop the node
 
