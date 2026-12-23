@@ -62,8 +62,6 @@ fn a_name_counts_only_when_the_data_in_use_has_it_spelled_so() {
     // Only the copy that is not in use has it.
     let missing = choose(&newest, &older.zones()).unwrap_err();
     assert_eq!(missing.reason(), Reason::SystemIsOlder);
-    let said = missing.to_string();
-    assert!(said.contains(jiff_tzdb::VERSION) && said.contains("Kelva/Newest"));
 }
 
 #[test]

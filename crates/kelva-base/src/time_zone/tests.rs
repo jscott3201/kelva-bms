@@ -8,6 +8,7 @@ mod conversion;
 mod environment;
 mod hostile_files;
 mod names;
+mod words;
 
 use std::fs;
 use std::path::PathBuf;
@@ -78,6 +79,37 @@ impl Drop for MadeUpCopy {
 
 fn bundled_file(zone: &str) -> &'static [u8] {
     jiff_tzdb::get(zone).unwrap().1
+}
+
+/// A zone file that is made by hand, for clocks that show either UTC or two hours more. They begin with UTC. `changes`
+/// has the instants from which a new line holds, in seconds, and whether the two hours are added then, which is 1 or 0.
+/// After the last one they are added by the rule at the end, but for the first hour of 10 April. The block for readers of
+/// the first version of the format says the same as the other one, as it does on Debian.
+fn made_by_hand(changes: &[(i64, u8)], leap_seconds: &[i64]) -> Vec<u8> {
+    let block = |unused: usize| {
+        let mut bytes = b"TZif2".to_vec();
+        bytes.resize(20, 0);
+        for count in [2, 2, leap_seconds.len(), changes.len(), 2, 8] {
+            bytes.extend(u32::try_from(count).unwrap().to_be_bytes());
+        }
+        for (at, _) in changes {
+            bytes.extend(&at.to_be_bytes()[unused..]);
+        }
+        bytes.extend(changes.iter().map(|(_, added)| added));
+        for (offset, added, name_at) in [(0_i32, 0, 0), (2 * HOUR, 1, 4)] {
+            bytes.extend(offset.to_be_bytes().into_iter().chain([added, name_at]));
+        }
+        bytes.extend(b"AAA\0BBB\0");
+        for (at, total) in leap_seconds.iter().zip(1_i32..) {
+            bytes.extend(&at.to_be_bytes()[unused..]);
+            bytes.extend(total.to_be_bytes());
+        }
+        // The marks for standard time and for UTC.
+        bytes.extend([0; 4]);
+        bytes
+    };
+    let rule = b"\nAAA0BBB-2,J100/1,J100/2\n".to_vec();
+    [block(4), block(0), rule].concat()
 }
 
 fn name(raw: &str) -> ZoneName {

@@ -81,7 +81,7 @@ impl TimeZone {
     ///
     /// # Errors
     ///
-    /// [`OutOfRange`] when `instant` is not in the years -9999 to 9999.
+    /// [`OutOfRange`] when `instant` is not in the range that it names.
     pub fn local_time(&self, instant: SystemTime) -> Result<LocalTime, OutOfRange> {
         let instant = Timestamp::try_from(instant).map_err(|_| OutOfRange)?;
         let offset = self.rules.to_offset(instant);
@@ -95,22 +95,32 @@ impl TimeZone {
     ///
     /// # Errors
     ///
-    /// [`OutOfRange`] when an instant of the answer is not in the years -9999 to 9999.
+    /// [`OutOfRange`] when the answer needs an instant that is not in the range that it names.
     pub fn instants(&self, local: LocalDateTime) -> Result<Instants, OutOfRange> {
+        // The offsets that `jiff` gives are candidates, and one counts only when the clocks have it at its instant.
+        // `jiff` asks the rule for the time after the last recorded change about instants before that change too, and of
+        // two changes that are closer together than they move the clocks it looks at one alone.
+        let [larger, smaller] = match self.rules.to_ambiguous_timestamp(local.0).offset() {
+            AmbiguousOffset::Unambiguous { offset } => [offset, offset],
+            AmbiguousOffset::Fold { before, after } => [before, after],
+            AmbiguousOffset::Gap { before, after } => [after, before],
+        };
         let read_with = |offset: Offset| offset.to_timestamp(local.0).map_err(|_| OutOfRange);
-        match self.rules.to_ambiguous_timestamp(local.0).offset() {
-            AmbiguousOffset::Unambiguous { offset } => {
-                Ok(Instants::One(system_time(read_with(offset)?)?))
-            }
-            AmbiguousOffset::Fold { before, after } => Ok(Instants::Twice {
-                first: system_time(read_with(before)?)?,
-                second: system_time(read_with(after)?)?,
+        let [earlier, later] = [read_with(larger)?, read_with(smaller)?];
+        let counts = |instant, offset| self.rules.to_offset(instant) == offset;
+        match (counts(earlier, larger), counts(later, smaller)) {
+            (true, true) if earlier != later => Ok(Instants::Twice {
+                first: system_time(earlier)?,
+                second: system_time(later)?,
             }),
-            AmbiguousOffset::Gap { after, .. } => {
-                // With the offset that holds from the change on, the skipped time is an instant before the change, by
-                // less than the clocks were put forward.
-                let before_change = read_with(after)?;
-                let change = self.rules.following(before_change).next();
+            (true, _) => Ok(Instants::One(system_time(earlier)?)),
+            (false, true) => Ok(Instants::One(system_time(later)?)),
+            (false, false) => {
+                // The larger offset is the one from the change on, so `earlier` is an instant before the change. There
+                // can be another change between the two, which does not bring the clocks past the time.
+                let mut changes = self.rules.following(earlier);
+                let change = changes
+                    .find(|change| change.offset().to_datetime(change.timestamp()) > local.0);
                 let first_after = system_time(change.ok_or(OutOfRange)?.timestamp())?;
                 let last_before = first_after.checked_sub(Duration::from_nanos(1));
                 Ok(Instants::Skipped {

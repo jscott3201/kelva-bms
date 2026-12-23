@@ -8,7 +8,7 @@ use std::process::Command;
 
 use proptest::prelude::*;
 
-use super::super::system::LONGEST_FILE;
+use super::super::system::{BEGINNING, LONGEST_FILE, has_entry, rules_in};
 use super::*;
 
 /// Puts at `path` what is no file, one thing after the other, and calls `check` with each.
@@ -106,16 +106,43 @@ fn a_header_that_promises_more_than_there_is_does_not_parse() {
     }
 }
 
-/// Today's files begin with a block in the first version of the format, which says UTC and is there to be passed over.
+/// `jiff` takes each of these files, so that nobody would see what is wrong.
 #[test]
-fn a_zone_file_of_the_first_version_is_not_taken_for_utc() {
+fn a_zone_file_that_would_give_wrong_times_is_not_used() {
+    let chicago = bundled_file(CHICAGO);
+    // Today's files begin with a block in the first version of the format, which says UTC and is there to be passed over.
+    let mut of_the_first_version = chicago.to_vec();
+    of_the_first_version[4] = 0;
+    let without_its_end = chicago.strip_suffix(b"\n").unwrap();
+    let rule_at = without_its_end.iter().rposition(|byte| *byte == b'\n');
+    let without_a_rule = [&chicago[..rule_at.unwrap()], b"\n\n"].concat();
     let copy = MadeUpCopy::of(LATER, &[]);
-    let mut bytes = bundled_file(CHICAGO).to_vec();
-    bytes[4] = 0;
-    let utc = Rules::tzif(CHICAGO, &bytes).unwrap();
-    assert_eq!(utc.to_offset(Timestamp::UNIX_EPOCH), Offset::UTC);
-    copy.put(CHICAGO, bytes);
-    assert_eq!(reason_for(&copy), Reason::FileDoesNotParse);
+    for (file, offset, what) in [
+        (of_the_first_version, 0, "of the first version"),
+        // Summer time since the last change that is recorded, in 2007.
+        (without_a_rule, -5 * HOUR, "without a rule"),
+        // Every change of the clocks is late by them.
+        (
+            made_by_hand(&[], &[78_796_800]),
+            2 * HOUR,
+            "with leap seconds",
+        ),
+    ] {
+        let january = "2026-01-15T12:00:00Z".parse().unwrap();
+        let rules = Rules::tzif(CHICAGO, &file).unwrap();
+        assert_eq!(rules.to_offset(january).seconds(), offset, "{what}");
+        copy.put(CHICAGO, file);
+        assert_eq!(reason_for(&copy), Reason::FileDoesNotParse, "{what}");
+    }
+}
+
+#[test]
+fn a_zone_file_that_gives_right_times_is_used() {
+    let is_used = |file: &[u8]| rules_in(&name(CHICAGO), file).is_some();
+    for raw in jiff_tzdb::available() {
+        assert!(is_used(bundled_file(raw)), "{raw}");
+    }
+    assert!(is_used(&made_by_hand(&[(0, 1)], &[])));
 }
 
 #[test]
@@ -148,6 +175,31 @@ fn ask(zone: &TimeZone) {
         zone.local_time(system_time(instant).unwrap()).unwrap();
         let _ = zone.instants(LocalDateTime(Offset::UTC.to_datetime(instant)));
     }
+}
+
+#[test]
+fn of_a_file_that_says_the_release_only_the_beginning_is_read() {
+    let copy = MadeUpCopy::empty();
+    let bound = usize::try_from(BEGINNING).unwrap();
+    for file in ["tzdata.zi", "+VERSION"] {
+        for length in [bound - 1, bound, bound + 1] {
+            copy.put(file, vec![b'#'; length]);
+            let read = copy.zones().beginning(file).unwrap();
+            assert_eq!(read.len(), length.min(bound), "{file}");
+        }
+    }
+}
+
+#[test]
+fn in_a_folder_no_more_names_are_looked_at_than_the_bound() {
+    let copy = MadeUpCopy::empty();
+    let names = ["Chicago", "Denver", "Phoenix"];
+    for name in names {
+        copy.put(name, "");
+    }
+    let is_found = |name: &&str, most| has_entry(&copy.0, name, most).unwrap();
+    let found = |most| names.iter().filter(|name| is_found(name, most)).count();
+    assert_eq!([0, 1, 2, 3, 4].map(found), [0, 1, 2, 3, 3]);
 }
 
 proptest! {

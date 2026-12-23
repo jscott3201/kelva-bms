@@ -1,6 +1,6 @@
 //! Which of the two copies answers, and that it answers for every zone.
 
-use super::super::data::settled;
+use super::super::data::{choose_by, settled};
 use super::*;
 
 #[test]
@@ -113,6 +113,33 @@ fn an_update_that_runs_meanwhile_makes_both_be_read_once_more() {
         let found = settled(|| *releases.next().unwrap(), || Ok(files.next().unwrap()));
         assert_eq!(found, expected);
     }
+}
+
+/// What is read each time: the release, and the rules by the zone of the bundled copy that they are of.
+#[test]
+fn an_update_that_runs_meanwhile_never_gives_rules_by_the_name_of_another_release() {
+    let system = SystemZones::at("/no/such/folder");
+    let release = |said: &str| Ok(Release::at_start_of(said.as_bytes()).unwrap());
+    let mut releases = ["9999a", "9999b", "9999b", "9999b"]
+        .map(release)
+        .into_iter();
+    let mut files = [PARIS, "Asia/Tokyo"].map(bundled).into_iter();
+    let zone = choose_by(
+        &name(CHICAGO),
+        &system,
+        || releases.next().unwrap(),
+        || Ok(files.next().unwrap().rules),
+    )
+    .unwrap();
+    assert_eq!(zone.data().release().as_str(), "9999b");
+    assert_eq!(winter_offset(&zone), TOKYO);
+
+    // The same for another zone, when the one in use is 9999b.
+    let mut releases = ["9999b", "9999c", "9999c"].map(release).into_iter();
+    let found = zone
+        .data()
+        .rules_by(|| releases.next().unwrap(), || Ok(bundled(PARIS).rules));
+    assert_eq!(found.unwrap_err(), Reason::Unreadable);
 }
 
 #[test]

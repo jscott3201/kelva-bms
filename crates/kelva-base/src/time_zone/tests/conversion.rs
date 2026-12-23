@@ -1,5 +1,6 @@
 //! From UTC to local time and back, on the days the clocks change and on every other.
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use jiff::SignedDuration;
@@ -126,27 +127,138 @@ fn samoa_skipped_a_whole_day() {
     }
 }
 
+/// Asks when the clocks show `local`, and checks the answer against what they show at its instants.
+fn checked_instants(zone: &TimeZone, local: LocalDateTime) -> Instants {
+    let found = zone.instants(local).unwrap();
+    let shown = |instant| zone.local_time(instant).unwrap().date_time;
+    let is_right = match found {
+        Instants::One(only) => shown(only) == local,
+        Instants::Twice { first, second } => {
+            first < second && [first, second].map(shown) == [local; 2]
+        }
+        Instants::Skipped {
+            last_before,
+            first_after,
+        } => {
+            found == skipped(first_after)
+                && shown(last_before) < local
+                && local < shown(first_after)
+        }
+    };
+    assert!(is_right, "{}: {local} gives {found:?}", zone.name());
+    found
+}
+
+/// Asks for the local time at `instant`, and checks that `instant` is one of those at which the clocks show it.
+fn assert_comes_back(zone: &TimeZone, instant: SystemTime) {
+    let shown = zone.local_time(instant).unwrap().date_time;
+    let found = checked_instants(zone, shown);
+    let is_back = match found {
+        Instants::One(only) => only == instant,
+        Instants::Twice { first, second } => first == instant || second == instant,
+        Instants::Skipped { .. } => false,
+    };
+    let name = zone.name();
+    assert!(is_back, "{name}: {instant:?} shows {shown}: {found:?}");
+}
+
+/// In October 2023 Greenland was to put its clocks back and at the same moment took a new standard offset, so that they
+/// just went on.
 #[test]
-fn every_change_of_the_clocks_is_found_from_both_sides() {
-    let end = "2100-01-01T00:00:00Z".parse().unwrap();
-    for zone in &*ZONES {
-        let changes = zone.rules.following(Timestamp::UNIX_EPOCH);
-        for change in changes.take_while(|change| change.timestamp() < end) {
+fn the_hour_that_nuuk_would_have_repeated_was_shown_once() {
+    for zone in ["America/Nuuk", "America/Godthab"].map(bundled) {
+        for (shown, instant) in [
+            ("2023-10-28T22:59:59", "2023-10-29T00:59:59Z"),
+            ("2023-10-28T23:00:00", "2023-10-29T01:00:00Z"),
+            ("2023-10-28T23:30:00", "2023-10-29T01:30:00Z"),
+            ("2023-10-28T23:59:59", "2023-10-29T01:59:59Z"),
+            ("2023-10-29T00:00:00", "2023-10-29T02:00:00Z"),
+        ] {
+            let found = zone.instants(local(shown));
+            assert_eq!(found, Ok(Instants::One(utc(instant))), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn around_every_change_of_the_clocks_the_answer_is_what_they_show() {
+    // The last change that a file has is in 2087, in Morocco.
+    let until = "2090-01-01T00:00:00Z".parse().unwrap();
+    let nanosecond = SignedDuration::from_nanos(1);
+    // Many names share a file.
+    let mut files = HashSet::new();
+    let is_new = |zone: &&TimeZone| files.insert(bundled_file(zone.name().as_str()));
+    for zone in ZONES.iter().filter(is_new) {
+        let changes = zone.rules.following(Timestamp::MIN);
+        for change in changes.take_while(|change| change.timestamp() < until) {
             let (at, after) = (change.timestamp(), change.offset());
-            let before = zone.rules.to_offset(at - SignedDuration::from_nanos(1));
-            // One second before the end of what is skipped or repeated.
-            let end = before.max(after).to_datetime(at);
-            let shown = LocalDateTime(end - SignedDuration::from_secs(1));
-            let change = system_time(at).unwrap();
-            let found = zone.instants(shown).unwrap();
-            let is_found = match found {
-                Instants::Skipped { .. } => before < after && found == skipped(change),
-                Instants::Twice { first, second } => {
-                    before > after && first == change - Duration::from_secs(1) && second > change
+            let before = zone.rules.to_offset(at - nanosecond);
+            // What is skipped or repeated. Where the clocks just go on, the hour that begins then.
+            let start = before.min(after).to_datetime(at);
+            let moved = (after.seconds() - before.seconds()).unsigned_abs();
+            let length = SignedDuration::from_secs(if moved == 0 { 3600 } else { moved.into() });
+            let (half, end) = (length / 2, start + length);
+            for around in [start, end] {
+                for place in [-half, -nanosecond, SignedDuration::ZERO, nanosecond, half] {
+                    let shown = around + place;
+                    checked_instants(zone, LocalDateTime(shown));
+                    for offset in [before, after] {
+                        let instant = offset.to_timestamp(shown).unwrap();
+                        assert_comes_back(zone, system_time(instant).unwrap());
+                    }
                 }
-                Instants::One(instant) => before == after && instant < change,
-            };
-            assert!(is_found, "{}: {shown} gives {found:?} at {at}", zone.name());
+            }
+        }
+    }
+}
+
+/// The clocks are put back from 02:00 to 00:00, and one hour later forward from 01:00 to 03:00. No zone of the bundled
+/// copy has two changes as close together as this, but a file can have them.
+#[test]
+fn of_two_changes_closer_together_than_they_move_the_clocks_both_count() {
+    let [new_year, back, forward] = [
+        "2026-01-01T00:00:00Z",
+        "2026-04-10T00:00:00Z",
+        "2026-04-10T01:00:00Z",
+    ];
+    let half_past_one = local("2026-04-10T01:30:00");
+    let once_before = Instants::One(utc("2026-04-09T23:30:00Z"));
+    for (changes, expected, what) in [
+        (
+            &[(new_year, 1), (back, 0), (forward, 1)][..],
+            once_before,
+            "both are recorded",
+        ),
+        (
+            &[(new_year, 1), (back, 0)],
+            once_before,
+            "the second one comes from the rule",
+        ),
+        (
+            &[(back, 0)],
+            skipped(utc(forward)),
+            "at the first one the clocks just went on",
+        ),
+        (
+            &[(new_year, 1), (forward, 1)],
+            once_before,
+            "at the second one the clocks just went on",
+        ),
+    ] {
+        let seconds = |text: &str| text.parse::<Timestamp>().unwrap().as_second();
+        let changes = changes.iter().map(|(at, added)| (seconds(at), *added));
+        let changes = changes.collect::<Vec<_>>();
+        let file = made_by_hand(&changes, &[]);
+        let zone = TimeZone {
+            rules: Rules::tzif("by hand", &file).unwrap(),
+            ..bundled("Etc/UTC")
+        };
+        assert_eq!(zone.instants(half_past_one), Ok(expected), "{what}");
+        for minutes in (-360..360).step_by(5) {
+            let place = SignedDuration::from_mins(minutes);
+            checked_instants(&zone, LocalDateTime(half_past_one.0 + place));
+            let instant = back.parse::<Timestamp>().unwrap() + place;
+            assert_comes_back(&zone, system_time(instant).unwrap());
         }
     }
 }
@@ -178,26 +290,22 @@ proptest! {
     ) {
         let instant = SystemTime::UNIX_EPOCH + Duration::new(seconds, nanoseconds);
         for zone in &*ZONES {
-            let shown = zone.local_time(instant).unwrap();
-            let is_back = match zone.instants(shown.date_time).unwrap() {
-                Instants::One(only) => only == instant,
-                Instants::Twice { first, second } => first == instant || second == instant,
-                Instants::Skipped { .. } => false,
-            };
-            prop_assert!(is_back, "{} at {shown:?}", zone.name());
+            assert_comes_back(zone, instant);
         }
     }
 }
 
 #[test]
-fn outside_of_its_years_the_answer_is_an_error() {
+fn outside_of_its_range_the_answer_is_an_error() {
     let zone = bundled(CHICAGO);
-    let [first, last] = [Timestamp::MIN, Timestamp::MAX].map(|end| system_time(end).unwrap());
+    let ends = ["-009999-01-02T01:59:59Z", "9999-12-30T22:00:00.999999999Z"];
+    let [first, last] = ends.map(utc);
     for end in [first, last] {
         let shown = zone.local_time(end).unwrap().date_time;
         assert_eq!(zone.instants(shown), Ok(Instants::One(end)));
     }
-    for beyond in [first - ONE_HOUR, last + ONE_HOUR] {
+    let nanosecond = Duration::from_nanos(1);
+    for beyond in [first - nanosecond, last + nanosecond] {
         assert_eq!(zone.local_time(beyond), Err(OutOfRange));
     }
     // A clock that nobody has set.

@@ -19,8 +19,12 @@ pub(super) const LONGEST_FILE: u64 = 64 * 1024;
 /// Where a zone file says the version of its format. It is zero for the first one, and a digit for a later one.
 const VERSION_AT: usize = 4;
 
+/// The length of the header of a block in a zone file, in bytes, and where the six counts in it begin.
+const HEADER: usize = 44;
+const COUNTS_AT: usize = 20;
+
 /// How much is read of a file that says the release, in bytes. It says so at its beginning.
-const BEGINNING: u64 = 64;
+pub(super) const BEGINNING: u64 = 64;
 
 /// The files that can say the release, and what stands before it. Linux has the first one, macOS has both.
 const SAY_THE_RELEASE: [(&str, &[u8]); 2] = [("tzdata.zi", b"# version "), ("+VERSION", b"")];
@@ -59,7 +63,7 @@ impl SystemZones {
         }
         let mut reason = Reason::NoReleaseDeclared;
         for (file, before) in SAY_THE_RELEASE {
-            match read(&self.folder.join(file), BEGINNING) {
+            match self.beginning(file) {
                 Ok(said) => {
                     let release = said.strip_prefix(before).and_then(Release::at_start_of);
                     if let Some(release) = release {
@@ -73,6 +77,11 @@ impl SystemZones {
         Err(reason)
     }
 
+    /// The beginning of `file`, which can say the release.
+    pub(super) fn beginning(&self, file: &str) -> io::Result<Vec<u8>> {
+        read(&self.folder.join(file), BEGINNING)
+    }
+
     /// The rules in the file of the zone `name`, or why there are none.
     pub(super) fn rules(&self, name: &ZoneName) -> Result<Rules, Reason> {
         let bytes = match self.zone_file(name) {
@@ -84,29 +93,66 @@ impl SystemZones {
         if bytes.len() as u64 > LONGEST_FILE {
             return Err(Reason::FileTooLarge);
         }
-        // A file of the first version of the format has no rules for the time after its last change, and `jiff` takes
-        // it. No release that is later than the bundled one comes in that version.
-        if bytes.get(VERSION_AT) == Some(&0) {
-            return Err(Reason::FileDoesNotParse);
-        }
-        Rules::tzif(name.as_str(), &bytes).map_err(|_| Reason::FileDoesNotParse)
+        rules_in(name, &bytes).ok_or(Reason::FileDoesNotParse)
     }
 
     /// The zone's file, up to one byte more than it may have, or `None` when none is spelled so. The file system of a
     /// Mac opens `america/chicago` too, so this looks for the name in the folders.
     pub(super) fn zone_file(&self, name: &ZoneName) -> io::Result<Option<Vec<u8>>> {
         let mut path = self.folder.clone();
-        'parts: for part in name.as_str().split('/') {
-            for entry in fs::read_dir(&path)?.take(MOST_ENTRIES) {
-                if entry?.file_name() == part {
-                    path.push(part);
-                    continue 'parts;
-                }
+        for part in name.as_str().split('/') {
+            if !has_entry(&path, part, MOST_ENTRIES)? {
+                return Ok(None);
             }
-            return Ok(None);
+            path.push(part);
         }
         read(&path, LONGEST_FILE + 1).map(Some)
     }
+}
+
+/// Whether one of the first `most` names in `folder` is spelled `name`.
+pub(super) fn has_entry(folder: &Path, name: &str, most: usize) -> io::Result<bool> {
+    for entry in fs::read_dir(folder)?.take(most) {
+        if entry?.file_name() == name {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The rules in the zone file `bytes`, when the clocks can go by them.
+///
+/// `jiff` takes three kinds of file that would give wrong times and no error. One of the first version of the format
+/// has no rule for the time after its last change; no release that is later than the bundled one comes in that version.
+/// One of a later version can leave the rule out. And one that counts leap seconds has every change of the clocks later
+/// by those that were before it.
+pub(super) fn rules_in(name: &ZoneName, bytes: &[u8]) -> Option<Rules> {
+    if bytes.get(VERSION_AT) == Some(&0) {
+        return None;
+    }
+    let rules = Rules::tzif(name.as_str(), bytes).ok()?;
+    // The first block is there for a reader of the first version of the format, and is passed over.
+    let (_, behind) = block(bytes, 4)?;
+    let (leap_seconds, rule) = block(behind, 8)?;
+    let has_rule = rule.strip_prefix(b"\n")?.first() != Some(&b'\n');
+    (leap_seconds == 0 && has_rule).then_some(rules)
+}
+
+/// How many leap seconds the block of a zone file counts that `bytes` begins with, and what stands behind this block.
+/// An instant has `time` bytes in it.
+fn block(bytes: &[u8], time: usize) -> Option<(usize, &[u8])> {
+    let (header, behind) = bytes.split_at_checked(HEADER)?;
+    let (counts, _) = header.get(COUNTS_AT..)?.as_chunks();
+    // Of the marks for UTC and for standard time, the leap seconds, the changes, the offsets and the letters.
+    let sizes = [1, 1, time.checked_add(4)?, time.checked_add(1)?, 6, 1];
+    let mut numbers = [0; 6];
+    let mut length = 0_usize;
+    for ((number, count), size) in numbers.iter_mut().zip(counts).zip(sizes) {
+        *number = usize::try_from(u32::from_be_bytes(*count)).ok()?;
+        length = length.checked_add(number.checked_mul(size)?)?;
+    }
+    let [_, _, leap_seconds, ..] = numbers;
+    Some((leap_seconds, behind.get(length..)?))
 }
 
 /// At most `limit` bytes from the beginning of the regular file at `path`. A link is followed.

@@ -101,13 +101,14 @@ impl fmt::Display for NoSuchDateTime {
 
 impl Error for NoSuchDateTime {}
 
-/// An instant outside of the years that local time is worked out for.
+/// An instant outside of the range that local time is worked out for, which goes from -9999-01-02T01:59:59Z to the end of
+/// the second 9999-12-30T22:00:00Z. In it every zone shows a date in the years -9999 to 9999.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutOfRange;
 
 impl fmt::Display for OutOfRange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("local time is worked out only in the years -9999 to 9999")
+        f.write_str("local time is worked out only from 2 January -9999 to 30 December 9999")
     }
 }
 

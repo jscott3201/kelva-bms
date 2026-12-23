@@ -84,7 +84,8 @@ pub enum Reason {
     FileMissing,
     /// The operating system's copy is newer, and its file for the zone is longer than any such file.
     FileTooLarge,
-    /// The operating system's copy is newer, and its file for the zone is no zone file.
+    /// The operating system's copy is newer, and its file for the zone is no zone file, or one that would give wrong
+    /// times: it has no rule for the time after its last change, or it counts leap seconds.
     FileDoesNotParse,
     /// The operating system does not give the zone's file or its release, something else stands in the place of one of
     /// them, or the release was another one each time that it was read.
@@ -151,19 +152,26 @@ impl ZoneData {
     pub fn zone(&self, name: &ZoneName) -> Result<TimeZone, NoSuchZone> {
         let rules = match &self.system {
             None => bundled_rules(name).ok_or(self.reason),
-            Some(system) => {
-                let same_release = || match system.release()? {
-                    release if release == self.release => Ok(()),
-                    _ => Err(Reason::Unreadable),
-                };
-                settled(same_release, || system.rules(name)).map(|((), rules)| rules)
-            }
+            Some(system) => self.rules_by(|| system.release(), || system.rules(name)),
         };
         let (name, data) = (name.clone(), self.clone());
         match rules {
             Ok(rules) => Ok(TimeZone { name, data, rules }),
             Err(reason) => Err(NoSuchZone { name, data, reason }),
         }
+    }
+
+    /// The rules that `rules` reads, when `release` says around it that they are of the release in use.
+    pub(super) fn rules_by(
+        &self,
+        mut release: impl FnMut() -> Result<Release, Reason>,
+        rules: impl FnMut() -> Result<Rules, Reason>,
+    ) -> Result<Rules, Reason> {
+        let same_release = || match release()? {
+            release if release == self.release => Ok(()),
+            _ => Err(Reason::Unreadable),
+        };
+        settled(same_release, rules).map(|((), rules)| rules)
     }
 }
 
@@ -179,16 +187,26 @@ impl ZoneData {
 ///
 /// [`NoSuchZone`] when the copy that is chosen does not have the zone, spelled so. An older copy may have it.
 pub fn choose(name: &ZoneName, system: &SystemZones) -> Result<TimeZone, NoSuchZone> {
+    choose_by(name, system, || system.release(), || system.rules(name))
+}
+
+/// [`choose`], with what reads the release of the operating system's copy, and its rules of the zone.
+pub(super) fn choose_by(
+    name: &ZoneName,
+    system: &SystemZones,
+    mut release: impl FnMut() -> Result<Release, Reason>,
+    rules: impl FnMut() -> Result<Rules, Reason>,
+) -> Result<TimeZone, NoSuchZone> {
     let bundled = Release::bundled();
     let later_release = || {
-        let release = system.release()?;
+        let release = release()?;
         match release.cmp(&bundled) {
             Ordering::Greater => Ok(release),
             Ordering::Equal => Err(Reason::SameRelease),
             Ordering::Less => Err(Reason::SystemIsOlder),
         }
     };
-    match settled(later_release, || system.rules(name)) {
+    match settled(later_release, rules) {
         Ok((release, rules)) => Ok(TimeZone {
             name: name.clone(),
             data: ZoneData {
@@ -280,16 +298,28 @@ impl NoSuchZone {
 
 impl fmt::Display for NoSuchZone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let copy = match self.data.source() {
-            Source::System => "of the operating system",
-            Source::Bundled => "bundled with the node",
+        let Self { name, data, reason } = self;
+        let spelling = "a name is spelled exactly as there, capitals too";
+        let (copy, why) = match (data.source(), reason) {
+            // The reason is then why this copy is in use, and the name is all that can be wrong.
+            (Source::Bundled, _) => ("bundled with the node", spelling),
+            (Source::System, reason) => {
+                let why = match reason {
+                    Reason::FileMissing => spelling,
+                    Reason::FileTooLarge => "its file is longer than any zone file",
+                    Reason::FileDoesNotParse => "its file is no zone file that gives right times",
+                    // Any other one is about the whole copy, which is no longer the one that was chosen.
+                    _ => {
+                        "its file cannot be read, or the zone data was changed after the node started"
+                    }
+                };
+                ("of the operating system", why)
+            }
         };
-        let Self { name, data, .. } = self;
+        let release = &data.release;
         write!(
             f,
-            "the zone data in use, release {} {copy}, gives no time zone {name}: a name is spelled exactly as there, \
-             capitals too",
-            data.release
+            "the zone data in use, release {release} {copy}, gives no time zone {name}: {why}"
         )
     }
 }
