@@ -85,7 +85,7 @@ impl Injected {
     /// Whether the part has come to the fault.
     #[must_use]
     pub fn is_taken(&self) -> bool {
-        self.is_taken.load(Ordering::Relaxed)
+        self.is_taken.load(Ordering::Acquire)
     }
 }
 
@@ -136,7 +136,7 @@ impl Faults {
     fn take(&self, can_have: impl FnOnce(Fault) -> bool) -> Option<Held> {
         let mut held = lock(self).take_if(|held| can_have(held.fault))?;
         let is_let_go = held.stalled.try_recv() == Err(oneshot::error::TryRecvError::Closed);
-        held.is_taken.store(!is_let_go, Ordering::Relaxed);
+        held.is_taken.store(!is_let_go, Ordering::Release);
         (!is_let_go).then_some(held)
     }
 }
