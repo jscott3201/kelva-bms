@@ -1,7 +1,7 @@
 # Kelva design note: driver plugins (AIO-8)
 
 Design note written on 2026-12-23 from a design pass on plugins for drivers, routines and the other services. Status:
-the owner answered its six questions on 2026-12-23, each as recommended. Design only: no loader is built, and none has
+the owner answered its seven questions on 2026-12-23, each as recommended. Design only: no loader is built, and none has
 a date. It replaces the section "Driver plugins: a design pass" of [`driver-binding.md`](driver-binding.md), which put
 the plugin inside the node binary. The base that the built-in drivers share, which is built first, is in
 [`driver-model.md`](driver-model.md), "The shared driver base".
@@ -39,7 +39,7 @@ project will never write.
 
 | Kind | Form | Where it runs | When |
 | --- | --- | --- | --- |
-| Device profiles and register maps | Data file | Read by a driver | v0.11.1 as one file, v0.15 in a pack |
+| Device profiles and register maps | Data file | Read by a driver | A public folder from v0.5.1, v0.11.1 as one file between sites, v0.15 in a pack |
 | Sequences, fault rules, equipment templates, naming rules | Data file | Read by the node, promoted or accepted by a person | As each service lands; packs at v0.15 |
 | Exporters, notifiers, tenant and maintenance apps | API client | Outside the node | From the developer preview, v0.5.1 |
 | Data from an odd system, read only | API client that pushes points to an API-fed network | Outside the node | v0.10 |
@@ -62,6 +62,10 @@ The owner wants joining in to be easy, code to come back to the project, and a m
   and depends on `kelva-drivers`. The node's list of drivers names it in one line. Its addresses go into the table that
   plugins would use ("Points, limits and failure"), so a contributed driver needs no change to the store. The template
   driver (AIO-957) shows it.
+- **A device profile needs no code at all.** From the developer preview, v0.5.1, the repository has a public folder of
+  profiles that anyone can add to (owner, 2026-12-23, AIO-1107): BACnet first, Modbus register maps from v0.11.1. The
+  gate reads each one with the node's own reader, and each says what it was tried on. The node never fetches one, and a
+  person accepts what a profile proposes, as always.
 - **Whoever changes the contract carries the merged drivers along,** in the same pull request, because the gate builds
   them and runs the kit on them. A driver kept outside is its author's to move. The contract does change: the shared
   base and the step function arrive at v0.11.1, after the preview opens at v0.5.1, and the guide says so.
@@ -283,6 +287,7 @@ into the repository and programs outside the node stay.
 | 4 | May a site's Administrator accept a private publisher's key without a review by this project? | Decided 2026-12-23: yes, read only at first |
 | 5 | Can a device profile be shared as one file at v0.11.1? | Decided 2026-12-23: yes ([`driver-binding.md`](driver-binding.md), "Device profiles") |
 | 6 | Must one of the three organisations need to keep its driver private? | Decided 2026-12-23: yes. Three that would publish are served by joining the repository. The owner also asks for an easy way in for developers that brings code upstream, and is open to changes of this design for it |
+| 7 | Is there a public folder of device profiles in the repository? | Decided 2026-12-23: yes, with the developer preview at v0.5.1 |
 
 ## Open until the loader is designed
 

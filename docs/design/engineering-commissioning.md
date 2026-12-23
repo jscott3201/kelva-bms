@@ -366,7 +366,7 @@ The first templates are generated from the library’s point dictionaries and ar
 - **Copy and change.** Copying a generated template records what it was derived from, so a later library change can be compared with it.
 - **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends. A failed check names the line.
 - **Applied as proposals.** Applying a template to devices or groups of points proposes classes, owners and relations; it accepts nothing. Re-applying a changed template proposes only the difference; equipment already made from it does not change by itself.
-- **Carried between sites.** From v0.15 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). A single device profile already travels as one file from v0.11.1 (owner, 2026-12-23, AIO-864), and a pack carries that same file. There is no registry or market for them at v0.15; one may come later. A pack can also carry fault rule choices, below.
+- **Carried between sites.** From v0.15 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). A single device profile already travels as one file from v0.11.1 (owner, 2026-12-23, AIO-864), and a pack carries that same file. Profiles also have a public folder in the repository from v0.5.1 (owner, 2026-12-23, AIO-1107). Apart from that there is no registry or market at v0.15; one may come later. A pack can also carry fault rule choices, below.
 
 #### Fault rule choices in a pack
 
