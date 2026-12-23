@@ -192,7 +192,7 @@ The TLS layer holds at most 32 KiB to send for a connection, set by the node, si
 **A change is answered,** and these rules keep it so:
 
 - **It runs on a task of its own.** A connection that breaks loses the answer and never stops the change. The same `Idempotency-Key`, or the list of claims, tells afterwards what became of it.
-- **A place belongs to the work and not to the connection.** It is free when the task has ended, also when the connection broke or `outcome_unknown` was sent. That holds for reads on a blocking thread too. So nobody can pile up work by dropping connections.
+- **A place belongs to the work and not to the connection.** It is free when the task has ended, also when the connection broke or `outcome_unknown` was sent. That holds for reads on a blocking thread too. So nobody can pile up work by dropping connections. The one exception is a runtime that was given up: its places count no more (supervision note).
 - **A read that is ended stops.** That holds for one that gives way, one whose connection breaks and one that reaches 60 s. It looks for this between two pieces of its work: in SQLite through the progress handler, in a sealed file after each row group, in a log search after each block, in the graph through the evaluator's cancellation. A piece takes at most 100 ms on the reference box, a target for the bench. Its thread, its place and its room are free when it has stopped and not before, and a newcomer waits for that. A read that hangs on the disk cannot stop and keeps all three.
 - **Its connection stays.** No rule here takes or closes a connection with a change or a release under way until the answer has been taken, or 30 s after it was ready. Where a rule would close one, the connection takes no new request, everything else on it ends, and it closes after that answer.
 - **It is refused before it is carried out, or not at all.** Its answer has its room by then. One that turns out larger than its entry says is sent all the same, counted, and logged as a fault of the node.
@@ -257,7 +257,7 @@ Text that always fits in 64 KiB, such as a certificate chain, stays a field of a
 | `too_many_transfers` | 429 | The caller's two uploads or two downloads |
 | `too_many_streams` | 503 | The caller's or the node's streams |
 | `too_many_connections` | 503 | No place for the connection |
-| `node_busy` | 503 | A total of the node is full, the overload limit of the supervision note is passed, a plan or publish found no place in time, or the head moved twice while a publish was at work |
+| `node_busy` | 503 | A total of the node is full, the overload limit of the supervision note is passed, a plan or publish found no place in time, the head moved twice while a publish was at work, or a request of the same operation keeps a worker (AIO-543) |
 | `part_down` | 503 | The service behind this route is parked, stopped or waits to be started again. The answer names it |
 | `length_required` | 411 | A body without a stated length |
 | `outcome_unknown` | 504 | A change is still at work after 60 s. It goes on |

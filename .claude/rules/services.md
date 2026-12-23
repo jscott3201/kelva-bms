@@ -81,8 +81,8 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 - The model follows the BACnet Schedule object; calendars are dates only.
 - A node schedule writes through command authority at the Schedule level, on change only. Field
   schedule drift is reported, never fought.
-- When a schedule cannot be evaluated (evaluator failed, clock untrusted), hold up to 60 minutes,
-  then release.
+- When a schedule cannot be evaluated (evaluator failed, clock untrusted), command authority holds its claims up
+  to 60 minutes, then releases. The evaluator has a thread of its own.
 - Delivery follows command authority's priority arrays, device or virtual: release, outside values,
   pacing and no-relinquish-default rules come from there. A slot a field schedule writes is never
   written by the node, and a node schedule on its points is a second schedule.

@@ -56,7 +56,10 @@ lead moves the rules in when the release opens.
   store guard inside the window, it is parked and the core runs on. The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
   A service runtime silent for 30 s is given up and built anew, three hanging at most; the process goes on. A frozen
-  service never stops automation: such ends do not count toward the restricted start (owner). What waits for a service
+  service never stops automation: such ends do not count toward the restricted start (owner);
+  a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log
+  writer, schedule evaluator) is not touched. Each start of the API or of a service that commands gets its own handle to command
+  authority, closed when it is given up: a write, a renewal or a publish through it is refused, a release passes. What waits for a service
   outlives its thread (AIO-756). A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
@@ -73,7 +76,7 @@ lead moves the rules in when the release opens.
   while every core child shows progress, or a stop is inside its four minutes.
 - The node heartbeat object advances only when the watchdog ping goes out.
 - The API and the log writer are never parked or stopped by a person (`part_not_stoppable`). The log writer: after three abandoned
-  threads it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
+  threads that hang at one time it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
 
 ## Later releases, in their notes
 

@@ -126,6 +126,8 @@ The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux
 | Peak extras: two edits of a draft, and one act that only takes authority away | 24 MB | 8 MB each ([configuration-identity.md](configuration-identity.md), “The steps”). To be measured by AIO-1096 |
 | Total of the peak extras | 691 MB, budget 0.75 GB |  |
 
+**Not in the sums: a service runtime that was given up.** Its tasks are not dropped, so it keeps its memory until its threads end: at most the API's 128 MB and what the other services on it held. Three may hang at one time, and no new one is built after the third, so that is up to three times the API's row, 256 MB above the table. `MemoryMax` is not raised for it. When it kills the node, that end is not counted toward the restricted start ([supervision-recovery.md](supervision-recovery.md), “Restarting the process”; design lead, 2026-12-23, AIO-756).
+
 **What a plan may load** (design lead, 2026-12-22, AIO-725). The length of the text is no bound for memory, and neither is a number of values: an object with one member takes about 650 bytes and a number in a list 32 to 64, because a list grows by doubling. So the limit is on what the values take in memory, worked out in one pass over the stored text before anything is built from it. It is 210 MB for the head and the changes together, which leaves room inside the 250 MB for the rest of the work:
 
 - A head has a limit of its own, lower than the whole by at least what one full call of changes needs. So a site at its limit can still be changed, and made smaller. A publish that would make a head past it is refused, never the next plan.

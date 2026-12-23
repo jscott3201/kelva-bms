@@ -25,7 +25,8 @@ The node stays one process and one binary (owner decision). Inside it:
    service cannot delay a lease timer, a field reply or a release.
 5. **A watchdog chain that only the core can trip:** the board's hardware watchdog, the systemd service watchdog, and
    the supervisor, which feeds systemd only while every core child shows progress.
-6. **A restart loop ends in a restricted start, never in a dead node** (owner, 2026-12-20, question 2).
+6. **A restart loop ends in a restricted start, never in a dead node** (owner, 2026-12-20, question 2), but for ends that
+   a frozen service caused (owner, 2026-12-22).
 7. **Parts are health points, node alarms and API operations,** also reachable over the console socket when the HTTP
    API is wedged.
 
@@ -53,7 +54,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | --- | --- | --- | --- |
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network, with every task and listener it owns (the SNMP notification listener among them); one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds after a panic, and a second one within an hour parks it (AIO-663) | Network: down, points down, alarm. Instance: parked |
-| Service | The HTTP API and the workspace, which are never parked (“The API is never parked” below); the log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it. The API goes on trying. The whole runtime frozen: given up and built anew |
+| Service | The HTTP API and the workspace, which are never parked (“The API is never parked” below); the log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads that hang at one time it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it. The API goes on trying. The whole runtime frozen: given up and built anew |
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
@@ -65,8 +66,11 @@ with every live condition unknown (AIO-10). While alarms is down or parked, the 
 the console screen and a health point the core serves through the API; the workspace shows a banner. It does not post
 an alarm through the service that is down.
 
-**The lease rule.** Schedules and demand response command through leased claims in command authority. When such a
-service dies, its claims end at their lease and the point follows its behaviour on loss. The request service's claims
+**The lease rule.** Schedules and demand response command through leased claims in command authority. When demand
+response dies, its claims end at their lease and the point follows its behaviour on loss. A schedule holds its values
+longer: command authority keeps its claims for the schedule's own limit, 60 minutes by default, and then lets them go
+(owner, 2026-12-19; [schedules-calendars.md](schedules-calendars.md), “Failure”). The schedule evaluator has a thread of
+its own, like the recorder, so a freeze of the API does not reach it (design lead, 2026-12-23, AIO-756). The request service's claims
 are not renewed: each has the end of the latest request behind it as its deadline, and the core releases it then
 whether or not the service runs ([after-hours-requests.md](after-hours-requests.md)). So: no service holds a claim
 without an end, and only a person's claim and an occupant request's outlive a restart of the node unaided.
@@ -103,15 +107,20 @@ services; the core keeps that rule. A child is declared once, when the node is w
   reported as such.
 - **Stopping a stalled child.** A task is cancelled, then aborted at its stop limit. An abort acts only at an await,
   so a task that never yields keeps its worker. The API and the log writer, which are never parked, are replaced all the
-  same. Another service is not started again before its old task has ended, and is parked when that takes longer than
-  the window of its restart limit. A thread cannot be killed either: the supervisor abandons it and has a new one started
+  same. On a runtime that goes on, another service is not started again before its old task has ended, and is parked when that
+  takes longer than the window of its restart limit. A thread cannot be killed either: the supervisor abandons it and has a new one started
   with a fresh store connection. A second one that hangs at the same time parks the service, but for these two, which
   may have three. After its third the log writer is wedged; the API goes on without a writer until one of them ends, and
   refuses only what has to be stored through it. A stalled core thread is never abandoned; the process restarts.
 - **What counts as lost.** A worker counts for as long as its task has not ended, and a thread for as long as it hangs:
   a call that blocks for 40 s and returns has lost nothing. Each is a health point. A request that keeps a worker past
   its deadline is told in the log with its operation. The API is not replaced for it, because that would not free the
-  worker. From v0.4 that operation is refused as `node_busy` until the worker is free, but never a release or a stop switch (AIO-543).
+  worker.
+- **A repeated request that blocks** (AIO-543, v0.4). An operation whose request has kept its worker for 5 s without a
+  pause is refused as `node_busy` until that worker is free. When a runtime is given up, the operations that hold its workers stay
+  refused on the new one until those workers end. Never a release or a stop switch. The deadline of a request, 60 s, would
+  come too late: a page that asks every 5 s could take every worker, on one runtime after the other. Until v0.4 the node
+  listens on the box only.
 - **The wake-up** (design lead, 2026-12-23, AIO-758). One blocked worker can stop every timer of a runtime, when it is
   the one that drives them. So the supervisor's thread sends an empty task into each runtime at every look. The timers
   then go on for as long as one worker is free (measured by the build lead with the pinned Tokio, on 2 and on 4 workers).
@@ -119,13 +128,20 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **A frozen service runtime** is given up and a new one is built (design lead, 2026-12-23, AIO-539, for the owner's
   decision of 2026-12-22). It is frozen when no wake-up has run on it for 30 s: every worker of it is gone. The silence is
   counted in looks, one second each at most, and any wake-up that runs ends it, so being late is not being frozen. The
-  admission limits keep a flood below that. The services start on the new one as at a start, and that counts against no
-  restart limit. What was admitted on the old one counts against no limit of the new one, and its connections are not
-  served any more. The process, the claims, the sequences and the field reads go on, with a High node alarm. Three may
-  hang at one time. After that no new one is built until the threads of one have ended; from v0.6 the node restarts
-  itself once in 24 hours for it (“Restarting the process”). While the services are down, the claim of a service, such as
-  a schedule, ends at its lease and the point follows its behaviour on loss. The core runtime is never replaced: its
-  silence is a core fault. Until AIO-539 there is one runtime, so one with every worker blocked is a core fault too.
+  admission limits keep a flood below that. The process, the claims, the sequences and the field reads go on, with a High
+  node alarm.
+- **What starts on the new runtime.** The services that ran on the old one start on the new one, as at a start, although
+  their old tasks have not ended; the rule above is for one task on a runtime that goes on. That counts against no
+  restart limit. One that a person parked or stopped, or that the supervisor parked, stays so. A service with a thread of
+  its own, such as the recorder, the log writer or the schedule evaluator, is not touched. This is safe because what was
+  given up can neither store (“Fencing an abandoned writer”) nor command (“Fencing a given-up commander”). What was
+  admitted on the old one counts against no limit of the new one, and its connections are not served any more.
+- **How often.** Three may hang at one time. After the third no new one is built until the threads of one have ended; from
+  v0.6 the node restarts itself once in 24 hours for it (“Restarting the process”), because the browser, the alarms and
+  demand response would otherwise stay down until a person comes. While the services are down, their claims end by the
+  lease rule above. Once a stop is asked for, no runtime is built, and the node does not restart itself for one. The
+  start of the node waits for no service. The core runtime is never replaced: its silence is a core fault. Until AIO-539
+  there is one runtime, so one with every worker blocked is a core fault too.
 - **No frozen service holds up the core.** What the core and a service share is locked only inside the crate that owns
   it, for a copy in or out, never across an await and never while code of a service runs. So what was given up holds no
   lock that the core or a new service needs. A lock that hangs all the same is a core fault.
@@ -150,7 +166,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   event meanwhile, and how many wait. What still waits when the node stops is counted in its last line.
 - **The supervisor only decides on a restart.** Opening the store and starting the thread is the work of a helper that
   it does not wait for, one at a time for each part. While its start hangs on the store, no second one is begun, the
-  next try waits for it, and it counts neither as a failure nor as an abandoned thread. A service that is backing off when
+  next try waits for it, and it counts neither as a failure nor as an abandoned thread. A start that
+  hangs on anything but the store for its stall limit has failed, and its thread counts as one that hangs. A service that is backing off when
   the node stops is not started again.
 - **Fencing an abandoned writer.** An abandoned writer thread that wakes later must not commit with its old
   connection, or a service's tables would have two writers. So the writer of a service carries a generation number,
@@ -165,6 +182,16 @@ services; the core keeps that rule. A child is declared once, when the node is w
   parts have none: a core part is never abandoned, and the core parts of a crate may have more than one writer. What
   counts is the class of the part and not its crate: the state writer is a service in the runtime, a core crate, and its
   writer is a service's (design lead, 2026-12-23, AIO-540).
+- **Fencing a given-up commander** (design lead, 2026-12-23, AIO-756). Each start of the API, or of a service that
+  commands, gets a handle of its own to command authority. The node closes it when that part or its runtime is given up,
+  and in every case before the next start of the part. Command authority looks at it when it takes the order: a write or a
+  renewal through a closed handle is refused and nothing is sent. A release still passes, and so does the trip of a stop switch. A generation in the store
+  does not cover this, because an abort acts only where a task waits: a request that hung for twenty minutes would send its
+  write when it comes free (the build lead tried it: the order went out in 12 of 12 runs after an abort, and in 12 of 12
+  after the runtime was given up). The claims belong to the schedule or the caller and not to the handle, so the
+  replacement goes on with them. A publish of the site configuration goes through the same handle and is refused in the
+  same way. The check of the base revision alone is not enough: with no other publish in between, a change that everybody
+  had given up would take effect hours later. An order or a publish that was taken before the handle was closed runs to its end.
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
   transaction, which is its turn in the store's queue, would stall the claim ledger. `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
@@ -261,8 +288,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | --- | --- | --- |
 | The supervisor's own thread | The look at the parts, the exit for a core fault, the watchdog ping | It goes on when every worker of both runtimes is stuck |
 | Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket | Nothing a person or a service does can delay a lease timer, a field reply or a release |
-| Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, schedules, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
+| Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
 | Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
+| The schedule evaluator's own thread | What the schedules command | A frozen service runtime does not stop a schedule |
 | The writer threads: one for each service part that writes, one or more for the core parts of a crate | Store writes | A service's writer has a heartbeat. A core part's has none: the store's health condition tells when it hangs (“The watchdog chain”) |
 | The service runtime's blocking pool, capped | Store reads for the API, file work | It cannot take every thread |
 
@@ -325,7 +353,7 @@ itself:
 | What ends the process | Claims |
 | --- | --- |
 | A planned restart (`node.restart`, its own exit code) | Kept and checked at the next start (command authority) |
-| A core fault, ending the process from inside, and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
+| A core fault, ending the process from inside; the node's own restart for frozen services, with the same exit code; and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
 | A stop for an update (console request) | Kept and checked at the next start (updater note) |
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
 | A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
@@ -349,12 +377,12 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
 
 - `time` (UTC, RFC 3339; a reader trusts it only as the units, locale and time note says), `boot` (kernel boot id),
   `uptime` (the boot clock at the event, in seconds), `build` (version), `event`, `clean` (on an end) and `cause`
-  (short text, at most 200 bytes). An end of the process while a service runtime is frozen, or hangs after it was given
-  up, also has `frozen_services`, true. For a restore or a rollback the node's own `end` also has `claims_left`, how many
+  (short text, at most 200 bytes). An end that a frozen service caused
+  (below) also has `frozen_services`, true. For a restore or a rollback the node's own `end` also has `claims_left`, how many
   claims are left, and `claims_not_tried`, how many of them it never tried to release.
 - Events: `start`; `opened` (the store opened, with the store's start counter of AIO-457, which links this log to the
   journal); `intent` (a record of who asked for a planned restart or a console stop, and why; it decides nothing about
-  claims); `end`; `cleared` (a person cleared the stop
+  claims); `services_frozen` (the node has given up a service runtime); `end`; `cleared` (a person cleared the stop
   that a restricted start tripped).
 - The node writes `start` before it opens the store. One `end` line closes each start. When the node ends the process
   itself (a core fault, a planned restart, a console stop) it writes `end` with its cause just before it exits. The
@@ -380,11 +408,22 @@ Reading the log, a start that follows a `start` with no `end`:
 | Same boot id, no end | Unclean |
 | A new boot id, no end (a power cut, a brownout, a hardware watchdog reset) | Ended with the host: not counted toward a restricted start. Where the watchdog driver reports that it reset the board, the node raises the lifecycle note's watchdog alarm |
 
-**An end that a frozen service caused is not counted** toward the restricted start (owner, 2026-12-22). There are two: a
-core fault while a service runtime is frozen or hangs after it was given up, and the node's own restart when three hang at
-one time. That restart keeps the claims and comes once in 24 hours, read from this log; within them the services stay
-down until a person restarts the node, and the core goes on. Inside the health window of an update such an end counts for
-the updater like any other: a return to the previous build stops no automation. This comes with the start log
+**An end that a frozen service caused is not counted** toward the restricted start (owner, 2026-12-22). There are two such
+ends:
+
+1. The node's own restart when three runtimes hang at one time.
+2. The end by a core part that fell *silent* while the service runtime had been silent for longer, or while one that was
+   given up still hangs. It does not need the 30 s.
+
+A core part that panicked or ended unasked always counts, whatever the services do. The node writes an event
+`services_frozen` when it gives a runtime up. After it, an end in the same run that the service manager reports as
+`oom-kill` is not counted either, because what was given up keeps its memory (performance budget, “Edge memory, line by line”).
+
+The node's own restart keeps the claims and ends with the exit code of a core fault. It is told by its fixed cause
+`services_frozen`. It comes once in 24 hours, read from this log. The 24 hours run on the boot clock within one boot;
+across a reboot only the runs' own lengths count, as for the restricted start. Within them the services stay down until a
+person restarts the node, and the core goes on. Inside the health window of an update an end that a frozen service caused
+counts for the updater like any other: a return to the previous build stops no automation. This comes with the start log
 (AIO-541); before it nothing counts ends.
 
 Restart counting reads this file and never opens the store, so the update helper `kelva-updater` (its own unit,
@@ -392,7 +431,7 @@ started by a path unit on `/var/lib/kelva/updates/request`; it owns the build sw
 restore swap, as the updater note defines; owner, 2026-12-20) reads the same counts. An unclean end
 inside a post-update health window belongs to that window: `kelva-updater` returns to the previous build and the end is
 not counted below; the count runs on a committed build and starts afresh after a return; an unclean end inside the 15-minute
-window after a return counts, as the updater note says.
+window after a return counts, but for one that a frozen service caused, as the updater note says.
 
 **Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
 in 30 minutes, counted since the last `cleared` line and without those of a frozen service, it starts restricted. The 30 minutes run on the boot clock
@@ -472,6 +511,7 @@ or stopped by a person.
 | Starting | Reports ready | Running |
 | Starting | Fails or panics while starting | Backing off; it counts as a restart |
 | Running | Panics, ends unasked, goes silent past its stall limit, or trips the store guard by its own doing | Stalled, then stopping, then backing off |
+| Any but parked or stopped | Its runtime was given up | Backing off, with the cause `runtime_frozen`, until the new runtime is built, and it counts as no restart. After the third that hangs it stays there |
 | Stalled | Marks progress again before it is being stopped | Running |
 | Backing off | Its wait ends | Starting |
 | Backing off | The restart limit is reached, or it was the second trip of the store guard by its own doing inside the window of the restart limit (never the API or the log writer) | Parked by the supervisor, with a High node alarm |
@@ -593,9 +633,10 @@ signal releases automation while a planned restart and a console stop keep every
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
 on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API
-answers again on a new runtime; with three hanging the core still goes on; ten failures of the API in ten minutes and it
-comes back; a fault event that waited for a hung commit is stored once; an end with frozen services never leads to a
-restricted start.
+answers again on a new runtime; with three hanging the core still goes on; a request or a schedule that was given up and
+wakes later sends no write and publishes nothing; ten failures of the API in ten minutes and it
+comes back; a fault event that waited for a hung commit is stored once; an end that a frozen service caused never leads
+to a restricted start, and a panic of a core part beside a hanging runtime does.
 
 ## Owner questions
 
