@@ -1,11 +1,13 @@
 //! That a check finds whatever was altered, removed or added, and names the numbers of it and no other.
 
 mod disk;
+mod index;
 mod numbers;
 mod parts;
 mod past;
 mod place;
 mod several;
+mod sides;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -96,6 +98,39 @@ fn with_rows_below_the_first() -> Folder {
     );
     drop(tamper(&folder, &copy));
     folder
+}
+
+const MISSING: Damage = Damage::Missing;
+const UNREADABLE: Damage = Damage::Unreadable;
+
+/// The breaks, and at how many numbers one call has looked for them. Calls of one number or of seven find the same.
+fn found_in_steps(reader: &Connection, most_tries: u32) -> (Vec<Named>, usize) {
+    let mut steps = 0;
+    let count = || {
+        steps += 1;
+        false
+    };
+    let (breaks, _) = in_calls(reader, most_tries, count);
+    for size in [1, 7] {
+        let mut looked_at = 0;
+        let (in_parts, _) = in_calls(reader, most_tries, || {
+            looked_at += 1;
+            looked_at % size == 0
+        });
+        assert_eq!(in_parts, breaks);
+    }
+    (named(&breaks), steps)
+}
+
+fn move_last_to(folder: &Folder, number: i64) {
+    let moves = format!("UPDATE base_journal SET sequence = {number} WHERE sequence = 100");
+    drop(tamper(folder, &moves));
+}
+
+/// Whether one of the breaks has this number. One that begins below 1 is of nothing else.
+fn has(breaks: &[Named], number: i64) -> bool {
+    let mut breaks = breaks.iter().filter(|(first, ..)| *first > 0);
+    breaks.any(|(first, last, _)| *first <= number && last.is_none_or(|last| number <= last))
 }
 
 /// The number of the newest entry that a check has reached.
@@ -427,9 +462,13 @@ fn a_damaged_page_of_the_file_names_the_entries_on_it() {
 #[test]
 fn a_table_of_another_shape_is_named_and_no_entry_is() {
     let another_hash = "RENAME COLUMN hash TO old; ALTER TABLE base_journal ADD COLUMN hash TEXT";
+    // With this one no entry can be read.
+    let another_boot = "RENAME COLUMN boot TO old; \
+                        ALTER TABLE base_journal ADD COLUMN boot BLOB DEFAULT x'07'";
     for (table, does) in [
         ("base_journal", "RENAME COLUMN body TO words"),
         ("base_journal", another_hash),
+        ("base_journal", another_boot),
         ("base_journal_subject", "RENAME COLUMN subject TO id"),
     ] {
         let folder = five();
@@ -437,10 +476,13 @@ fn a_table_of_another_shape_is_named_and_no_entry_is() {
         let reader = read(&folder);
         drop(tamper(&folder, &format!("ALTER TABLE {table} {does}")));
         let expected = StoreError::OtherShape(table);
-        let checked = check_by(&reader);
-        assert_eq!(checked.stopped, Stopped::Store(expected.clone()), "{does}");
-        assert_eq!(checked.breaks, [], "{does}");
-        assert_eq!(checked.place, ChainPlace::BEGINNING, "{does}");
+        // Also when the time is up while a break is open.
+        for is_over in [false, true] {
+            let checked = walk(&reader, ChainPlace::BEGINNING, 9, || is_over);
+            assert_eq!(checked.stopped, Stopped::Store(expected.clone()), "{does}");
+            assert_eq!(checked.breaks, [], "{does}");
+            assert_eq!(checked.place, ChainPlace::BEGINNING, "{does}");
+        }
         let exported = export(&reader, &Filter::default(), Format::Csv, &mut Vec::new());
         assert!(
             matches!(exported, Err(NotExported::Store(error)) if error == expected),

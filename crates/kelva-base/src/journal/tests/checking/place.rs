@@ -25,48 +25,29 @@ fn a_place_that_was_taken_apart_is_put_together_again() {
 #[test]
 fn what_no_check_gives_is_no_place() {
     let highest = 1 << 52;
-    let open = |first, how, tried| OpenBreak { first, how, tried };
+    let open = |first, how, tried| Before::OpenBreak(OpenBreak { first, how, tried });
     let missing = |first, tried| open(first, Damage::Missing, tried);
-    for next in [i64::MIN, -1, 0, highest + 2, i64::MAX] {
-        let refused = ChainPlace::new(next, Before::Break);
-        assert_eq!(refused, Err(NotAPlace::Number(next)));
-    }
+    let no_numbers = [i64::MIN, -1, 0, highest + 2, i64::MAX];
+    let no_numbers = no_numbers.map(|next| (next, Before::Break));
     let of_another = Before::Entry(Digest::of(b"one"));
-    for before in [Before::Break, of_another, Before::OpenBreak(missing(1, 0))] {
-        assert_eq!(ChainPlace::new(1, before), Err(NotAPlace::Beginning));
-    }
-    // It begins at the next number or after it, or at no entry, or has tried more than there are.
-    for open in [
+    let no_beginnings = [Before::Break, of_another, missing(1, 0)].map(|before| (1, before));
+    // It begins at the next number or after it, or at no entry, or has tried more than there are, or is of one entry.
+    let not_open = [
         missing(5, 0),
         missing(6, 0),
         missing(0, 0),
         missing(-3, 0),
         missing(3, 3),
-    ] {
-        let refused = ChainPlace::new(5, Before::OpenBreak(open));
-        assert_eq!(refused, Err(NotAPlace::OpenBreak(open)));
+        open(3, Damage::Altered, 0),
+        open(3, Damage::NotNext, 0),
+        open(3, Damage::WithoutEntry, 0),
+    ];
+    let not_open = not_open.map(|before| (5, before));
+    for (next, before) in [&no_numbers[..], &no_beginnings, &not_open].concat() {
+        let refused = ChainPlace::new(next, before).unwrap_err();
+        assert_eq!(refused, NotAPlace { next, before });
     }
-    for how in [Damage::Altered, Damage::NotNext, Damage::WithoutEntry] {
-        let refused = ChainPlace::new(5, Before::OpenBreak(open(3, how, 0)));
-        assert_eq!(refused, Err(NotAPlace::Damage(how)));
-    }
-}
-
-#[test]
-fn a_refused_place_says_why() {
-    let (first, how, tried) = (3, Damage::Missing, 9);
-    for (why, says) in [
-        (NotAPlace::Number(0), "no entry can have the number 0"),
-        (NotAPlace::Beginning, "nothing comes before the first entry"),
-        (
-            NotAPlace::Damage(Damage::Altered),
-            "a break of the kind Altered does not stay open",
-        ),
-        (
-            NotAPlace::OpenBreak(OpenBreak { first, how, tried }),
-            "the place is not inside a break from 3 on of which 9 numbers were tried",
-        ),
-    ] {
-        assert_eq!(why.to_string(), says);
-    }
+    let refused = ChainPlace::new(0, Before::Break).unwrap_err();
+    let says = "no check stops at the entry 0 with Break before it";
+    assert_eq!(refused.to_string(), says);
 }

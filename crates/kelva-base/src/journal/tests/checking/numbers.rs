@@ -2,31 +2,6 @@
 
 use super::*;
 
-/// The breaks, and at how many numbers one call has looked for them. Calls of seven numbers each find the same.
-fn found_in_steps(reader: &Connection, most_tries: u32) -> (Vec<Named>, usize) {
-    let mut steps = 0;
-    let count = || {
-        steps += 1;
-        false
-    };
-    let (breaks, _) = in_calls(reader, most_tries, count);
-    let mut calls = 0;
-    let (in_parts, _) = in_calls(reader, most_tries, || {
-        calls += 1;
-        calls % 7 == 0
-    });
-    assert_eq!(in_parts, breaks);
-    (named(&breaks), steps)
-}
-
-fn move_last_to(folder: &Folder, number: i64) {
-    let moves = format!("UPDATE base_journal SET sequence = {number} WHERE sequence = 100");
-    drop(tamper(folder, &moves));
-}
-
-const MISSING: Damage = Damage::Missing;
-const UNREADABLE: Damage = Damage::Unreadable;
-
 /// The row is named with its new number and the entry that it was with its old one, on every day in the same way.
 #[test]
 fn a_row_with_a_number_that_no_entry_can_have_is_one_break_and_its_old_number_is_another() {
@@ -132,17 +107,11 @@ fn a_last_number_that_was_raised_far_does_not_make_the_check_long() {
     }
 }
 
-fn damage_the_table(folder: &Folder) {
-    let root = "SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = 'base_journal'";
-    let root: usize = ask(folder, root)[0].parse().unwrap();
-    damage_page(folder, root - 1);
-}
-
 /// Nobody knows where the journal ends then. The bound is on the numbers of the break, in however many calls.
 #[test]
 fn a_check_that_nothing_leads_on_ends_after_so_many_tries() {
     let folder = a_hundred();
-    damage_the_table(&folder);
+    damage_page(&folder, root_of(&folder, "base_journal"));
     // The index still has every number.
     let (found, _) = found_in_steps(&read(&folder), 1);
     assert_eq!(found, [(1, Some(100), UNREADABLE)]);
@@ -221,7 +190,8 @@ fn a_row_alone_at_the_end_does_not_end_the_check() {
 #[test]
 fn a_row_among_the_last_that_was_raised_far_does_not_make_the_check_long() {
     let far: i64 = 1 << 51;
-    let raised = far + (1 << 45);
+    // No entry can have the second one.
+    let (raised, too_high) = (far + (1 << 45), 1 << 53);
     // As a row has its number in the file: seven bits in a byte, and the first bit says that another byte follows.
     let bytes_of = |number: i64| -> Vec<u8> {
         let bits = |at: u32| (number >> (7 * at)).to_le_bytes()[0] & 0x7F;
@@ -232,18 +202,25 @@ fn a_row_among_the_last_that_was_raised_far_does_not_make_the_check_long() {
     let moves = format!("UPDATE base_journal SET sequence = {far} WHERE sequence = 4");
     drop(tamper(&whole, &moves));
     append_some(&whole, 8);
-    for row in 1..=8 {
+    for (row, is_raised_to) in (1..=8).flat_map(|row| [(row, raised), (row, too_high)]) {
         let folder = whole.as_after_a_kill();
         let mut file = fs::read(folder.file()).unwrap();
         let number = bytes_of(far + row);
         let at = file.windows(8).position(|it| it == number).unwrap();
-        file[at..][..8].copy_from_slice(&bytes_of(raised));
+        file[at..][..8].copy_from_slice(&bytes_of(is_raised_to));
         fs::write(folder.file(), file).unwrap();
         let (found, steps) = found_in_steps(&read(&folder), 1000);
         assert!(steps < 100, "{steps}");
-        let (_, last, _) = found[found.len() - 1];
-        assert_eq!(last, Some(raised), "{row}");
-        assert!(has(&found, far + row), "{row}");
+        let last = found[found.len() - 1];
+        if is_raised_to == raised {
+            assert_eq!(last.1, Some(raised), "{row}");
+        } else {
+            assert_eq!(last, (too_high, None, UNREADABLE), "{row}");
+        }
+        assert!(
+            row == 8 && last.0 == too_high || has(&found, far + row),
+            "{row}"
+        );
     }
 }
 
@@ -266,53 +243,6 @@ fn entries_of_several_kinds_are_found_by_the_index_in_their_order() {
         assert_eq!(found[0], (expected.0, expected.1, UNREADABLE));
         assert_eq!(found.len(), if number == 100 { 1 } else { 2 });
     }
-}
-
-/// Damages the record of the index with this number. It has the number that it is sorted by, and then that of the row,
-/// which is 3 after this.
-fn damage_the_record_of(folder: &Folder, kind: &str, number: u8) {
-    let mut file = fs::read(folder.file()).unwrap();
-    let record = [kind.as_bytes(), &[number, number]].concat();
-    let at = file.windows(record.len()).position(|it| it == record);
-    file[at.unwrap() + record.len() - 1] = 3;
-    fs::write(folder.file(), file).unwrap();
-}
-
-#[test]
-fn a_number_from_the_index_that_was_not_asked_for_leads_nowhere() {
-    let folder = a_hundred();
-    drop(tamper(&folder, &format!("{GARBLE} = 50")));
-    damage_the_record_of(&folder, "base.example.seen", 51);
-    let (found, steps) = found_in_steps(&read(&folder), 1);
-    assert_eq!(found, one(50, UNREADABLE));
-    assert!(steps < 110, "{steps}");
-}
-
-/// The other kind has its next entry far behind the page, and between the two are entries that can be read.
-#[test]
-fn an_index_with_a_wrong_number_for_one_kind_is_not_believed_for_another() {
-    let kinds = ["base.example.first", "base.example.later"];
-    let entries = (1..=100).map(|number: usize| {
-        let act = |act: &mut Act<Json>| {
-            act.kind = kinds[usize::from(number > 30)];
-            act.body = json!({ "words": format!("<{number}>") });
-        };
-        altered(act).unwrap()
-    });
-    let folder = stored(&entries.collect::<Vec<_>>());
-    let last = page_with(&folder, 1).1.last().copied();
-    assert!(last < Some(30));
-    damage_page_of(&folder, 1);
-    damage_the_record_of(&folder, kinds[0], 5);
-    let (found, steps) = found_in_steps(&read(&folder), 9);
-    assert_eq!(found, [(1, last, UNREADABLE)]);
-    assert!(steps < 110, "{steps}");
-}
-
-/// Whether one of the breaks has this number. One that begins below 1 is of nothing else.
-fn has(breaks: &[Named], number: i64) -> bool {
-    let mut breaks = breaks.iter().filter(|(first, ..)| *first > 0);
-    breaks.any(|(first, last, _)| *first <= number && last.is_none_or(|last| number <= last))
 }
 
 /// Holds a check of `folder` against what SQLite finds by its number: each of these entries is named by no break, and
@@ -391,6 +321,24 @@ fn rows_out_of_their_places_lead_past_no_entry_when_the_index_cannot_be_read_eit
     }
 }
 
+/// The row before the last 64 has a low number. So the way back from these leads past the entries between them and the hole,
+/// and a table whose rows are out of order at the hole does not say where those are.
+#[test]
+fn the_last_rows_lead_past_no_entry_of_a_table_that_is_out_of_order() {
+    let entries: Vec<Entry> = (1..=150).map(|it| entry(&format!("<{it}>"))).collect();
+    let folder = stored(&entries);
+    drop(tamper(
+        &folder,
+        &format!("{REMOVE} BETWEEN 5 AND 80; VACUUM"),
+    ));
+    let (page, on_it) = page_with(&folder, 90);
+    assert_eq!((on_it[2], on_it[9]), (3, 86));
+    renumber(&folder, page, 3, 100);
+    renumber(&folder, page, 10, 3);
+    damage_the_index_by_kind(&folder);
+    check_names_what_cannot_be_found(&folder, 100, "two rows");
+}
+
 /// The numbers from 1 on are on other pages, so nothing else names the page.
 #[test]
 fn a_damaged_page_with_nothing_but_what_no_entry_has_is_named() {
@@ -409,10 +357,7 @@ fn a_damaged_page_with_nothing_but_what_no_entry_has_is_named() {
 
     // The side rows of a journal without an entry.
     let folder = stored(&[]);
-    let root =
-        "SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = 'base_journal_subject'";
-    let root: usize = ask(&folder, root)[0].parse().unwrap();
-    damage_page(&folder, root - 1);
+    damage_page(&folder, root_of(&folder, "base_journal_subject"));
     let found = named(&check(&folder).breaks);
     assert_eq!(found, [(0, None, UNREADABLE), (1, None, UNREADABLE)]);
 }

@@ -90,3 +90,20 @@ fn a_number_is_no_break_for_as_long_as_the_disk_does_not_say_what_comes_after_it
     let expected = [(30, Some(31), Damage::Missing)];
     assert_eq!(named(&rest.breaks), expected);
 }
+
+/// The pages with the lowest and with the highest numbers of the side rows are read when no entry is.
+#[test]
+fn an_error_of_the_disk_at_either_end_of_the_side_rows_is_no_end_of_the_check() {
+    let folder = stored(&vec![full(); 100]);
+    let end = check(&folder).place;
+    for (number, place) in [(1, ChainPlace::BEGINNING), (100, end)] {
+        let folder = folder.as_after_a_kill();
+        let write = "UPDATE base_journal_subject SET subject_kind = 'room' WHERE sequence =";
+        let write = format!("{write} {number}");
+        let (reader, _writer, _store) = with_a_bad_page_after(&folder, &write, read);
+        let checked = walk(&reader, place, 1, || false);
+        assert!(is_of_the_disk(&checked), "{checked:?}");
+        assert_eq!((&*checked.breaks, checked.place), (&[][..], place));
+        assert_eq!(checked.reached, None);
+    }
+}

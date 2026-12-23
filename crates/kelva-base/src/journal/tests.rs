@@ -290,12 +290,15 @@ fn damage_page(folder: &Folder, page: usize) {
     fs::write(folder.file(), file).unwrap();
 }
 
+/// The page of the file from which all the others of a table or an index are found.
+fn root_of(folder: &Folder, name: &str) -> usize {
+    let root = format!("SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = '{name}'");
+    ask(folder, &root)[0].parse::<usize>().unwrap() - 1
+}
+
 /// Damages the page of the index by the kinds from which all the others are found.
 fn damage_the_index_by_kind(folder: &Folder) {
-    let root =
-        "SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = 'base_journal_by_kind'";
-    let root: usize = ask(folder, root)[0].parse().unwrap();
-    damage_page(folder, root - 1);
+    damage_page(folder, root_of(folder, "base_journal_by_kind"));
 }
 
 /// So many entries on one page. Each says its number as `<number>`.
@@ -337,17 +340,26 @@ fn with_a_wide_hole() -> (Folder, usize, Vec<i64>) {
     (folder, page, on_it)
 }
 
-/// What `opens` opens to read, of which the disk gives an error for the page with the entry that says `<number>` and for
-/// no other: the log has only this page, and is cut short under a reader that is open. SQLite does not say that the file
-/// is damaged. The writer has the page in its memory. Whoever opens the store later finds the page as it was before.
+/// What `opens` opens to read, of which the disk gives an error for the page with the entry `number` and for no other.
 fn with_a_bad_page<R>(
     folder: &Folder,
     number: i64,
     opens: impl FnOnce(&Folder) -> R,
 ) -> (R, Writer, Store) {
-    let (store, mut writer) = open(folder);
     let write = "UPDATE base_journal SET at_utc_us = at_utc_us + 1 WHERE sequence =";
-    does_with(&mut writer, &format!("{write} {number}"));
+    with_a_bad_page_after(folder, &format!("{write} {number}"), opens)
+}
+
+/// The same for the one page that `write` alters. The log has only this page, and is cut short under a reader that is open.
+/// SQLite does not say that the file is damaged. The writer has the page in its memory. Whoever opens the store later finds
+/// the page as it was before.
+fn with_a_bad_page_after<R>(
+    folder: &Folder,
+    write: &str,
+    opens: impl FnOnce(&Folder) -> R,
+) -> (R, Writer, Store) {
+    let (store, mut writer) = open(folder);
+    does_with(&mut writer, write);
     let reader = opens(folder);
     let log = OpenOptions::new().write(true).open(folder.log()).unwrap();
     log.set_len(log.metadata().unwrap().len() - 1).unwrap();

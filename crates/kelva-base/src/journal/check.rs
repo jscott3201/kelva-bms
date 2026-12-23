@@ -32,7 +32,7 @@ pub use self::place::{Before, ChainPlace, NotAPlace, OpenBreak};
 use super::bytes::{self, COVERED, Value};
 use super::entry::{LONGEST_BODY, LONGEST_SUBJECT, MOST_OTHERS, Subject};
 use super::numbers::{
-    After, HIGHEST, NEXT_ENTRY, after, first_from, lowest_too_high, unless_damaged,
+    After, ENTRY, HIGHEST, NEXT_ENTRY, after, first_from, lowest_too_high, unless_damaged,
 };
 use super::{SHAPE, SUBJECT_SHAPE};
 use crate::clock::Clock;
@@ -131,8 +131,13 @@ pub enum Stopped {
 pub struct Break {
     /// Its first number. The first entry has 1, so one below that is of a row that no node has written.
     pub first: i64,
-    /// Its last number. `None` when it is not known how far it goes: for rows whose number no entry can have, for side
-    /// rows without an entry, and where nothing said which entry is next.
+    /// Its last number. `None` when it is not known how far it goes: for rows whose number no entry can have, for what is
+    /// found at the first number after the end, and where nothing said which entry is next.
+    ///
+    /// Of a page at the end that cannot be read it is the highest number that the index of the kinds has, and too low a one
+    /// when that has lost some. Of a break that reaches the end of the journal the next check can give a higher one, because
+    /// entries were appended since. So whoever compares two checks goes by the first number, by what is wrong and by the
+    /// hashes.
     pub last: Option<i64>,
     /// What is wrong.
     pub how: Damage,
@@ -225,6 +230,10 @@ impl fmt::Display for Broken {
 /// [place](Checked::place) that this gives. At the [end of the journal](Stopped::End) begin anew, or go on there to look
 /// at what is appended later. The time is looked at after each number, and a call looks at one at least.
 ///
+/// A place past the end of the journal gives [`Stopped::End`] and no break. So whoever goes on from the end does not hear
+/// that the newest entries were cut off since, and what is appended in their place is not looked at up to that number.
+/// Only a check from the beginning looks at it.
+///
 /// `reader` has the tables of [`SHAPE`] and [`SUBJECT_SHAPE`], such as one from
 /// [`open_to_read`](crate::store::open_to_read), and no transaction going on. Others may append meanwhile. The check keeps
 /// one entry in memory and at most [`MOST_BREAKS`] breaks.
@@ -238,8 +247,8 @@ impl fmt::Display for Broken {
 /// Numbers next to each other that are all missing, or that all cannot be read, are one break. It is given by the call
 /// that comes to its end, and until then the place has it. After such a number the check looks at the lowest higher one
 /// that the table or its index of the kinds has, and all numbers between the two belong to the same break. Where neither
-/// can say one, it tries one number after the other. After a million of these in one break the break has no last number, and
-/// the check ends as at the end of the journal.
+/// can say one, or the table has an entry between the two, it tries one number after the other. After a million of these in
+/// one break the break has no last number, and the check ends as at the end of the journal.
 ///
 /// # What no entry has
 ///
@@ -247,10 +256,13 @@ impl fmt::Display for Broken {
 ///   them. When its first number gives an error of the store, the next call gives this break once more.
 /// - Rows with a number above 2^52, which only damage makes, are one break with the lowest of them. Until AIO-1057 the
 ///   entries that are appended after such a row have such numbers too, and are not looked at.
-/// - Side rows without an entry are one break, at the first number after the end.
+/// - Side rows without an entry are one break, at the first number after the end. So is a page there that cannot be read,
+///   when nothing says which entries were on it.
+/// - A side row whose number is none any more is one of the rows below 1, as 0, when it is the first of its table. When it
+///   is the last it is one of those above 2^52, as 2^52 + 1, because SQLite sorts it after every number.
 ///
-/// Whoever comes to the end of the journal looks for the last two, each time anew. No other break goes past the end, which
-/// is the highest number up to 2^52 in the last rows of the table and in its index of the kinds.
+/// Whoever comes to the end of the journal looks for what is after it, each time anew. No other break goes past the end,
+/// which is the highest number up to 2^52 in the last rows of the table and in its index of the kinds.
 ///
 /// # What a check cannot show
 ///
@@ -262,8 +274,9 @@ impl fmt::Display for Broken {
 ///
 /// An entry that somebody alters after the check has passed it is found by the next check from the beginning.
 ///
-/// The check reads each entry by its number. Whether the indexes fit the tables, whether every row is in its place, and
-/// whether the number of each side row is one at all is a question for SQLite's own `PRAGMA integrity_check`.
+/// The check reads each entry by its number. Whether the indexes fit the tables and whether every row is in its place is a
+/// question for SQLite's own `PRAGMA integrity_check`. An index of the kinds that cannot be read is not named, and then the
+/// table alone says where the journal ends.
 pub fn check_chain(
     reader: &Connection,
     from: ChainPlace,
@@ -428,15 +441,14 @@ impl Walk {
                     return Ok(Step::to(go_on, Before::OpenBreak(open)));
                 }
                 let mut step = Step::past(Break::without_last(first, how), go_on);
-                step.breaks.extend(too_high(view)?);
+                step.breaks
+                    .extend(too_high(view, &next_other(view, go_on)?)?);
                 step.is_end = true;
                 Ok(step)
             }
-            Found::End => {
-                let too_high = too_high(view)?;
+            Found::End { is_damaged } => {
                 let mut step = Step::to(next, before);
-                step.breaks.extend(left_over(view, self.place, too_high)?);
-                step.breaks.extend(too_high);
+                step.breaks = at_the_end(view, self.place, is_damaged)?;
                 step.is_end = true;
                 Ok(step)
             }
@@ -456,8 +468,8 @@ enum Found {
     /// None that can be read. The number to look at next is `go_on`, and `tried` of them were counted up to there because
     /// nothing said which entry is next.
     Gone { how: Damage, go_on: i64, tried: u32 },
-    /// The journal ends before it.
-    End,
+    /// The journal ends before it, or `is_damaged`: the table cannot be read from there on, and no break says so yet.
+    End { is_damaged: bool },
 }
 
 fn found_at(
@@ -467,7 +479,7 @@ fn found_at(
 ) -> Result<Found, StoreError> {
     let ChainPlace { next, before } = place;
     if next > HIGHEST {
-        return Ok(Found::End);
+        return Ok(Found::End { is_damaged: false });
     }
     let read = entries.look(next, |entry, is_right| {
         let hash = entry.hash;
@@ -487,12 +499,43 @@ fn found_at(
         Err(NotRead::Damaged(how)) => how,
         Err(NotRead::Store(error)) => return Err(why(view, error)),
     };
-    let (go_on, tried) = match after(view, next).map_err(|error| why(view, error))? {
-        After::End => return Ok(Found::End),
+    let store = |error| why(view, error);
+    let (go_on, tried) = match after(view, next).map_err(store)? {
+        After::End => return Ok(Found::End { is_damaged: false }),
+        After::EndOfTheIndex => {
+            // The page that cannot be read is named already when the entry before it was on it, unless that one was read
+            // before the page was damaged.
+            let entry_before = unless_damaged(first_from(view, ENTRY, next - 1));
+            let is_named =
+                entry_before.map_err(store)?.is_none() && !matches!(before, Before::Entry(_));
+            return Ok(Found::End {
+                is_damaged: !is_named,
+            });
+        }
         After::Next(go_on) => (go_on, 0),
         After::NotKnown(go_on) => (go_on, u32::try_from(go_on - next).unwrap_or(u32::MAX)),
     };
     Ok(Found::Gone { how, go_on, tried })
+}
+
+/// What the lowest side row from a number on says of its own.
+enum Other {
+    Of(i64),
+    /// It is no number: the byte that says so is damaged. SQLite sorts it after every number.
+    NoNumber,
+    /// The page with it is damaged.
+    Unreadable,
+    None,
+}
+
+fn next_other(view: &Connection, from: i64) -> Result<Other, StoreError> {
+    match first_from(view, NEXT_OTHER, from) {
+        Ok(Some(number)) => Ok(Other::Of(number)),
+        Ok(None) => Ok(Other::None),
+        Err(rusqlite::Error::InvalidColumnType(..)) => Ok(Other::NoNumber),
+        Err(error) if is_of_a_page(&error) => Ok(Other::Unreadable),
+        Err(error) => Err(why(view, error)),
+    }
 }
 
 /// The rows with a number that no entry has, because the first one has 1.
@@ -500,60 +543,64 @@ fn below_the_first(
     view: &Connection,
     entries: &mut Entries<'_>,
 ) -> Result<Option<Break>, StoreError> {
-    let rows = [
-        (NEXT_ENTRY, Damage::Unreadable),
-        (NEXT_OTHER, Damage::WithoutEntry),
-    ];
-    let (mut lowest, mut is_damaged) = (None, false);
-    for (question, how) in rows {
-        let found = unless_damaged(first_from(view, question, i64::MIN));
-        match found.map_err(|error| why(view, error))? {
-            Some(Some(first)) if first < lowest.map_or(1, |it: Break| it.first) => {
-                lowest = Some(Break::without_last(first, how));
-            }
-            Some(_) => (),
-            None => is_damaged = true,
-        }
+    let entry = unless_damaged(first_from(view, NEXT_ENTRY, i64::MIN));
+    let entry = entry.map_err(|error| why(view, error))?;
+    let other = next_other(view, i64::MIN)?;
+    let lowest = entry.flatten().filter(|first| *first < 1);
+    if let Other::Of(first) = other
+        && first < lowest.unwrap_or(1)
+    {
+        return Ok(Some(Break::without_last(first, Damage::WithoutEntry)));
     }
-    if lowest.is_none() && is_damaged {
+    if let Some(first) = lowest {
+        return Ok(Some(Break::without_last(first, Damage::Unreadable)));
+    }
+    let is_named = match other {
+        Other::NoNumber => false,
         // The page with the lowest numbers cannot be read. It is named with the number 1, unless that is on another one.
-        match entries.read(1, |_| ()) {
-            Err(NotRead::Damaged(Damage::Unreadable)) => (),
-            Err(NotRead::Store(error)) => return Err(why(view, error)),
-            Ok(_) | Err(NotRead::Damaged(_)) => {
-                lowest = Some(Break::without_last(0, Damage::Unreadable));
+        _ if entry.is_none() || matches!(other, Other::Unreadable) => {
+            match entries.read(1, |_| ()) {
+                Err(NotRead::Store(error)) => return Err(why(view, error)),
+                read => matches!(read, Err(NotRead::Damaged(Damage::Unreadable))),
             }
         }
-    }
-    Ok(lowest)
+        _ => true,
+    };
+    Ok((!is_named).then(|| Break::without_last(0, Damage::Unreadable)))
 }
 
-/// The rows with a number above those that an entry can have.
-fn too_high(view: &Connection) -> Result<Option<Break>, StoreError> {
+/// The rows with a number above those that an entry can have. A side row whose number is none, the `other` from the end of
+/// the journal on, comes after all of these and is one of them.
+fn too_high(view: &Connection, other: &Other) -> Result<Option<Break>, StoreError> {
     let lowest = lowest_too_high(view).map_err(|error| why(view, error))?;
+    let lowest = lowest.or(matches!(other, Other::NoNumber).then_some(HIGHEST + 1));
     Ok(lowest.map(|first| Break::without_last(first, Damage::Unreadable)))
 }
 
-/// The side rows that are there although the journal ends before `end`. The number is the first that is not there,
-/// whichever they are of.
+/// What there is although the journal ends before `end`: one break at the first number that is not there, whichever number
+/// it is of, and the rows that are [`too_high`]. `is_damaged` is of [`Found::End`].
 ///
-/// Side rows between two entries need no look of their own: the number of theirs that is missing is found first. Those
-/// from the rows that are `too_high` on belong to them.
-fn left_over(
+/// Side rows between two entries need no look of their own: the number of theirs that is missing is found first.
+fn at_the_end(
     view: &Connection,
     end: ChainPlace,
-    too_high: Option<Break>,
-) -> Result<Option<Break>, StoreError> {
-    let found = unless_damaged(first_from(view, NEXT_OTHER, end.next));
-    let how = match found.map_err(|error| why(view, error))? {
-        Some(Some(other)) if too_high.is_none_or(|it| other < it.first) => Damage::WithoutEntry,
-        Some(_) => return Ok(None),
+    is_damaged: bool,
+) -> Result<Vec<Break>, StoreError> {
+    let other = next_other(view, end.next)?;
+    let too_high = too_high(view, &other)?;
+    let how = match other {
+        _ if is_damaged => Some(Damage::Unreadable),
+        // Those from the rows that are too high on belong to them.
+        Other::Of(other) if too_high.is_none_or(|it| other < it.first) => {
+            Some(Damage::WithoutEntry)
+        }
         // To read the side rows of the last entry SQLite goes one row further. So this is named with that entry, unless
         // there is none, or it was read before the page was damaged.
-        None if matches!(end.before, Before::Entry(_)) => Damage::Unreadable,
-        None => return Ok(None),
+        Other::Unreadable if matches!(end.before, Before::Entry(_)) => Some(Damage::Unreadable),
+        _ => None,
     };
-    Ok(Some(Break::without_last(end.next, how)))
+    let first = how.map(|how| Break::without_last(end.next, how));
+    Ok(first.into_iter().chain(too_high).collect())
 }
 
 /// Asked before something is said to be damaged. When one of the tables has another shape than here, that is why, and no

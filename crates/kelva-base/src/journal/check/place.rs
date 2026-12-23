@@ -51,24 +51,22 @@ impl ChainPlace {
     ///
     /// # Errors
     ///
-    /// [`NotAPlace`], for what no check gives.
+    /// [`NotAPlace`], for what no check gives: a number that no entry can have and that does not come after the last one
+    /// either, something else than the [beginning](Self::BEGINNING) at the number 1, and an open break that does not begin
+    /// before the place, that has tried more numbers than are between the two, or whose damage is of one entry only.
     pub fn new(next: i64, before: Before) -> Result<Self, NotAPlace> {
         let place = Self { next, before };
-        if !(1..=HIGHEST + 1).contains(&next) {
-            return Err(NotAPlace::Number(next));
-        }
-        if next == 1 && place != Self::BEGINNING {
-            return Err(NotAPlace::Beginning);
-        }
-        if let Before::OpenBreak(open) = before {
-            if !matches!(open.how, Damage::Missing | Damage::Unreadable) {
-                return Err(NotAPlace::Damage(open.how));
+        let is_one = match before {
+            _ if next == 1 => place == Self::BEGINNING,
+            _ if !(1..=HIGHEST + 1).contains(&next) => false,
+            Before::Entry(_) | Before::Break => true,
+            Before::OpenBreak(OpenBreak { first, how, tried }) => {
+                matches!(how, Damage::Missing | Damage::Unreadable)
+                    && (1..next).contains(&first)
+                    && i64::from(tried) <= next - first
             }
-            if open.first < 1 || open.first >= next || i64::from(open.tried) > next - open.first {
-                return Err(NotAPlace::OpenBreak(open));
-            }
-        }
-        Ok(place)
+        };
+        is_one.then_some(place).ok_or(NotAPlace { next, before })
     }
 
     /// The number of the entry that is looked at next. At the end of the journal it is that of the entry that will be
@@ -85,30 +83,22 @@ impl ChainPlace {
     }
 }
 
-/// Why something is no [`ChainPlace`].
+/// No check stops at `next` with this before it, so the two are no [`ChainPlace`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotAPlace {
-    /// No entry can have this number, and it does not come after the last one either.
-    Number(i64),
-    /// Nothing comes before the first entry but the 32 zero bytes of the [beginning](ChainPlace::BEGINNING).
-    Beginning,
-    /// This damage is of one entry, so no break of it stays open.
-    Damage(Damage),
-    /// The open break does not begin at an entry before the place, or has tried more numbers than are between the two.
-    OpenBreak(OpenBreak),
+pub struct NotAPlace {
+    /// The number that was given.
+    pub next: i64,
+    /// What was given for before it.
+    pub before: Before,
 }
 
 impl fmt::Display for NotAPlace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Number(number) => write!(f, "no entry can have the number {number}"),
-            Self::Beginning => f.write_str("nothing comes before the first entry"),
-            Self::Damage(how) => write!(f, "a break of the kind {how:?} does not stay open"),
-            Self::OpenBreak(OpenBreak { first, tried, .. }) => write!(
-                f,
-                "the place is not inside a break from {first} on of which {tried} numbers were tried"
-            ),
-        }
+        let Self { next, before } = self;
+        write!(
+            f,
+            "no check stops at the entry {next} with {before:?} before it"
+        )
     }
 }
 

@@ -108,12 +108,11 @@ fn an_inner_page_that_is_damaged_is_one_break_and_what_is_after_it_is_found() {
     let entries: Vec<Entry> = (0..6000).map(|_| entry(&words)).collect();
     let folder = stored(&entries);
     drop(tamper(&folder, &format!("{ALTER} = 5990")));
-    let root = "SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = 'base_journal'";
-    let root: usize = ask(&folder, root)[0].parse().unwrap();
+    let root = root_of(&folder, "base_journal");
     let file = fs::read(folder.file()).unwrap();
     // The root has the number of the page to its second child after the first cell: the head has 12 bytes, and then come
     // the places of the cells, of which each begins with the number of a page.
-    let root = &file[(root - 1) * PAGE..][..PAGE];
+    let root = &file[root * PAGE..][..PAGE];
     let number = |at: usize| usize::from(root[at]) * 256 + usize::from(root[at + 1]);
     assert_eq!(root[0], 5, "it is no inner page");
     let cell = number(14);

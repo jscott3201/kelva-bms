@@ -22,7 +22,7 @@ pub(super) const NEXT_ENTRY: &str =
     "SELECT sequence FROM base_journal WHERE sequence >= ? ORDER BY sequence LIMIT 1";
 
 /// This number, when an entry has it.
-const ENTRY: &str = "SELECT sequence FROM base_journal WHERE sequence = ?";
+pub(super) const ENTRY: &str = "SELECT sequence FROM base_journal WHERE sequence = ?";
 
 /// The nearest entry before a number.
 const ENTRY_BEFORE: &str =
@@ -83,6 +83,8 @@ pub(super) fn first_from(
 }
 
 /// What was found. `None` when a page of the file is damaged on which the answer should be, and any other error stays one.
+/// What is asked for here is always the number of a row, also out of an index. SQLite itself says of one that is no number
+/// that its page is damaged.
 pub(super) fn unless_damaged<T>(found: rusqlite::Result<T>) -> rusqlite::Result<Option<T>> {
     match found {
         Ok(found) => Ok(Some(found)),
@@ -196,7 +198,9 @@ pub(super) struct End {
     /// The highest number from 1 to [`HIGHEST`] that the last rows of the table or its index of the kinds have, and 0 when
     /// they have none. Where one of the two cannot be read to its end, what was read of it counts.
     pub(super) highest: i64,
-    /// Whether one of the two says that there is none above it. Otherwise there can be a higher one.
+    /// Whether the table says that there is none above it.
+    is_known_by_the_table: bool,
+    /// Whether one of the two says so. Otherwise there can be a higher one.
     pub(super) is_known: bool,
     /// The numbers of the last rows, as they lie in the table.
     last_rows: Vec<i64>,
@@ -236,6 +240,7 @@ pub(super) fn end(moment: &Connection) -> rusqlite::Result<End> {
     let highest = counting.into_iter().chain(by_kind.number).max();
     Ok(End {
         highest: highest.map_or(0, |highest| highest.max(0)),
+        is_known_by_the_table,
         is_known: is_known_by_the_table || by_kind.is_sure,
         last_rows,
     })
@@ -286,10 +291,14 @@ fn next_by_kind(moment: &Connection, number: i64) -> rusqlite::Result<ByKind> {
 pub(super) enum After {
     /// The number itself is past the end of the journal.
     End,
-    /// At the lowest higher number that the table or its index of the kinds has. After the last entry it is the number
-    /// that comes next.
+    /// The same by the index of the kinds alone. The table cannot be read there, so it can have entries from this number on
+    /// that the index has lost.
+    EndOfTheIndex,
+    /// At the lowest higher number that the table or its index of the kinds has, where the table has no entry between the
+    /// two. After the last entry it is the number that comes next.
     Next(i64),
-    /// At this one, because neither can say a higher one that an entry has. The table has none of those before it.
+    /// At this one, because neither can say a higher one, or because the table has an entry before the one that the index
+    /// says. The table has none of those that are left out.
     NotKnown(i64),
 }
 
@@ -301,27 +310,46 @@ pub(super) fn after(moment: &Connection, number: i64) -> rusqlite::Result<After>
         return Ok(After::Next(number + 1));
     }
     let end = end(moment)?;
-    if end.is_known && number > end.highest {
-        return Ok(After::End);
+    let mut up_to = if end.is_known { end.highest } else { HIGHEST };
+    if number > up_to {
+        if end.is_known_by_the_table {
+            return Ok(After::End);
+        }
+        // An index that has lost records can be read to its end like a whole one.
+        match unless_damaged(first_from(moment, NEXT_ENTRY, number))? {
+            Some(next) if next.is_none_or(|next| next > HIGHEST) => return Ok(After::End),
+            Some(_) => up_to = HIGHEST,
+            None => return Ok(After::EndOfTheIndex),
+        }
     }
-    let up_to = if end.is_known { end.highest } else { HIGHEST };
     let (last, behind) = behind(moment, number, up_to);
     let (in_the_table, is_known_by_the_table) = match behind {
         Behind::Entry(next) => (Some(next), true),
         Behind::Nothing => (None, true),
         Behind::OutOfOrder => (None, false),
-        Behind::Failed(error) if is_of_a_page(&error) => (None, false),
-        Behind::Failed(error) => return Err(error),
+        Behind::Failed(error) => {
+            unless_damaged::<()>(Err(error))?;
+            (None, false)
+        }
     };
     // Where both are damaged, what one of them still says can be behind entries that can be read. So it is not taken.
     if is_known_by_the_table || by_kind.is_sure {
         let last_rows = end.last_rows.into_iter().filter(|it| *it > number);
         let all = last_rows.chain(in_the_table).chain(by_kind.number);
-        if let Some(next) = all.filter(|it| *it <= HIGHEST).min() {
-            return Ok(After::Next(next));
-        }
-        if end.is_known && number == end.highest {
-            return Ok(After::Next(number + 1));
+        match all.filter(|it| *it <= HIGHEST).min() {
+            Some(next) if in_the_table.is_some() || next == number + 1 => {
+                return Ok(After::Next(next));
+            }
+            // An index that was read to its end can still say a wrong number, or have lost the right one. So the table is
+            // asked for the way back. Where that cannot be read either, nothing speaks against the number.
+            Some(next) => {
+                let before = unless_damaged(first_from(moment, ENTRY_BEFORE, next))?;
+                if before.flatten().is_none_or(|before| before <= number) {
+                    return Ok(After::Next(next));
+                }
+            }
+            None if end.is_known && number == end.highest => return Ok(After::Next(number + 1)),
+            None => (),
         }
     }
     Ok(After::NotKnown(last + 1))
