@@ -72,7 +72,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use tracing::info;
 
 use self::changes::{Change, Changes};
-use self::monitor::Live;
+use self::monitor::{Last, Live};
 pub use self::monitor::{Monitor, Now, Status, Unknown, WriteError};
 use crate::event::{AnswerEvent, Evaluated, Subject};
 use crate::store::{self, StoreError};
@@ -417,7 +417,7 @@ impl Worker {
         let is_stopping = self.stopped.try_recv() == Err(TryRecvError::Disconnected);
         let queue = self.empty_the_queue();
         let is_closed = queue == Queue::Closed;
-        // Before the disk, which can take its time.
+        // Each frame is told already. That no more come is told before the disk, which can take its time.
         self.live.show(&self.recorder, is_closed);
         // The store may be free by now although the writer still leaves it alone. Without an event to store, a stop has no
         // reason to wait for it.
@@ -468,11 +468,13 @@ impl Worker {
         Queue::HasMore
     }
 
+    /// Takes in a frame. It is told only after that, together with what follows from it, and it waits for no disk.
     fn take(&mut self, frame: Frame) {
-        self.live.saw(&frame);
+        let last = Last::of(&frame);
         if let Some(change) = self.recorder.changes.take(frame) {
             self.recorder.keep(change);
         }
+        self.live.took(last, &self.recorder);
     }
 }
 

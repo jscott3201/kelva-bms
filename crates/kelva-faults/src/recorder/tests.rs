@@ -10,9 +10,10 @@ mod file;
 mod gaps;
 mod generation;
 mod log;
+mod told;
 
 use std::num::NonZeroUsize;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use kelva_base::store::BUSY_TIMEOUT;
 use kelva_base::supervision::ChildSpec;
@@ -601,7 +602,8 @@ fn a_thread_that_dies_leaves_no_answer_behind() {
     let mut fan = Fan::new();
     let recorder = recorder(&folder);
     let live = Live::new(&recorder.changes, Default::default(), fan.clock());
-    live.saw(&fan.until_clear().pop().unwrap());
+    let clear = fan.until_clear().pop().unwrap();
+    live.took(Last::of(&clear), &recorder);
     let monitor = live.monitor();
     assert!(matches!(monitor.status().now, Now::Says { .. }));
     let (stop, _stopped) = channel();
