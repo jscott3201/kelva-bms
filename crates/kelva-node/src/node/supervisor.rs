@@ -44,7 +44,7 @@
 //! # When it ends itself
 //!
 //! Nobody would see a part that hangs. So its end counts like that of a core part, and the task of the node ends the
-//! process then.
+//! process then. Whoever waits for the supervisor to end the process sees that end too, and ends it in its place.
 
 mod ending;
 mod pace;
@@ -195,6 +195,21 @@ impl Supervisor {
     pub(super) fn is_gone(&self) -> Infallible {
         CoreFault::Unwatched.tell(None);
         self.exit.take(CoreFault::Unwatched)
+    }
+
+    /// Waits for the thread of the supervisor to end the process. It has seen why, or is about to. When it ends itself
+    /// before it has done that, this ends the process in its place.
+    pub(super) async fn ends_the_process(&self) -> Infallible {
+        self.end().await;
+        self.is_gone()
+    }
+
+    /// The same for a thread that runs no task.
+    pub(super) fn ends_the_process_without_a_runtime(&self) -> Infallible {
+        while self.looks.has_changed().is_ok() {
+            thread::sleep(LOOK / 10);
+        }
+        self.is_gone()
     }
 
     /// Every part is up. A stop does not wait for a step of the start any more.

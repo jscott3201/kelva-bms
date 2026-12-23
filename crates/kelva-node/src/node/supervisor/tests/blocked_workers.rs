@@ -273,7 +273,8 @@ fn a_stop_that_never_ends_is_ended_at_its_limit_and_the_claims_are_kept() {
 
         // A stop that comes to its end after all does not end the process a second time.
         drop(blocked);
-        assert!(!stops.join().unwrap().process_ends());
+        let stopped = stops.join().unwrap();
+        assert!(!stopped.supervisor.as_ref().unwrap().has_stopped());
     });
 }
 

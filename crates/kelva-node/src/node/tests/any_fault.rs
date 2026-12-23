@@ -74,7 +74,8 @@ async fn live(
     let stops = async {
         let why = node.until_it_is_to_stop().await;
         let stopped = node.stop().await;
-        assert!(stopped.process_ends(), "it ends a second time");
+        let supervisor = stopped.supervisor.as_ref().unwrap();
+        assert!(supervisor.has_stopped(), "it ends a second time");
         End::Stopped {
             is_well: why == Why::Asked && stopped.is_in_order(),
         }

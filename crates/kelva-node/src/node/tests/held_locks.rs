@@ -1,10 +1,11 @@
 //! A part that hangs with its lock in its hand. Whoever asks how it is doing waits for that lock, and it never comes free.
 //!
 //! The part blocks its thread, and what the node asks it by waits for a lock that the test holds. The time is real,
-//! because a paused clock stands still while a thread waits.
+//! because a paused clock stands still while a thread waits. One test moves such a clock by hand.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -13,20 +14,21 @@ use kelva_bench_device::Point as Simulated;
 use serde_json::json;
 use tokio::runtime::Handle;
 use tokio::select;
-use tokio::time::{sleep, timeout};
+use tokio::time::{self, advance, sleep, timeout};
 
-use super::building::{Building, Log, ON, Running, SECOND, left};
+use super::building::{Building, Log, ON, Running, SECOND, left, on_each_line};
 use super::failing::assert_the_next_start_goes_on;
 use super::recording::{counts, last};
 use super::remaining::MORE_THAN_TWO_LINES;
 use crate::node::aside::{READ, aside};
+use crate::node::claims::PATIENCE;
 use crate::node::supervisor::tests::hanging::wait_until;
 use crate::node::{ClaimsNotKnown, CoreFault, Part, StepEnd, Stopped, Why};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
 /// Longer than any test here takes. A node that waits for the lock itself would hang the test for good.
-const TOO_LONG: Duration = Duration::from_secs(45);
+const TOO_LONG: Duration = Duration::from_secs(60);
 
 /// Somebody who holds a lock.
 struct Holder {
@@ -62,6 +64,15 @@ fn behind<T: 'static, Held: Send + 'static>(lock: &Arc<Mutex<Held>>, asks: &mut 
     let (lock, asked) = (Arc::clone(lock), Arc::clone(asks));
     *asks = Arc::new(move || {
         drop(lock.lock().unwrap());
+        asked()
+    });
+}
+
+/// Calls `held_up` with the number of each question first, counted from 1 on, on the thread that asks it.
+fn count<T: 'static>(asks: &mut Asks<T>, held_up: impl Fn(usize) + Send + Sync + 'static) {
+    let (asked, before) = (Arc::clone(asks), AtomicUsize::new(0));
+    *asks = Arc::new(move || {
+        held_up(1 + before.fetch_add(1, Ordering::SeqCst));
         asked()
     });
 }
@@ -203,11 +214,11 @@ async fn a_stop_does_not_wait_for_a_silent_device_while_the_driver_holds_its_loc
     assert!(next.node.stop().await.is_in_order());
 }
 
-/// That nothing is known of is not the same as that there is nothing.
+/// That nothing is known of is not the same as that there is nothing. The first look at the ledger has twenty seconds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_says_that_nobody_knows_the_claims_while_command_authority_holds_its_lock() {
     let log = Log::new();
-    let (building, stopped, claim) = stop_past(Part::Commands, 15 * SECOND).await;
+    let (building, stopped, claim) = stop_past(Part::Commands, 40 * SECOND).await;
     assert_eq!(given_up(&stopped), [Part::Commands]);
     assert_eq!(stopped.claims, Err(ClaimsNotKnown::NotRead));
     let told = "ERROR the ledger of the claims cannot be read, so nobody knows how many are left; the next start goes \
@@ -217,6 +228,80 @@ async fn a_stop_says_that_nobody_knows_the_claims_while_command_authority_holds_
     assert_eq!(counts(&building), [json!("not_known"), json!("not_known")]);
     assert_eq!(last(&building)["given_up"]["command_authority"], true);
     assert_the_next_start_goes_on(&building, &claim).await;
+}
+
+/// Nothing hangs: a machine that is short of memory took longer for one look than the last one may take. That is the look
+/// before the first release, or one while the releases are waited for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_releases_every_claim_although_one_look_at_the_ledger_comes_late() {
+    let stops = |late| async move {
+        let (building, mut running) = Building::with_node().await;
+        running.turn_on_the_fan().await;
+        let authority = running.node.parts.authority.as_mut().unwrap();
+        let looks = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&looks);
+        count(&mut authority.ledger, move |number| {
+            counted.store(number, Ordering::SeqCst);
+            if number == late {
+                thread::sleep(READ + SECOND / 2);
+            }
+        });
+        let began = Instant::now();
+        let stopped = running.node.stop().await;
+        assert!(stopped.is_in_order(), "{late}: {stopped:?}");
+        assert!(began.elapsed() > READ && looks.load(Ordering::SeqCst) > late);
+        assert_eq!(building.slot(FAN).await, None);
+    };
+    tokio::join!(stops(1), stops(6));
+}
+
+/// The lock is held from the look on that waits for the ends of the claims. What command authority has begun by then goes on,
+/// and the stop waits for as long as a device has to let go of a claim, and no longer. The clock stands still while a thread
+/// waits, so this moves it.
+#[tokio::test(start_paused = true)]
+async fn a_stop_gives_a_ledger_that_hangs_in_the_middle_of_the_releases_twenty_seconds() {
+    let (building, mut running) = Building::with_node().await;
+    running.turn_on_the_fan().await;
+    let (lets_go, held) = channel::<()>();
+    let (held, hangs_since) = (Mutex::new(held), Arc::new(OnceLock::new()));
+    let since = Arc::clone(&hangs_since);
+    let authority = running.node.parts.authority.as_mut().unwrap();
+    count(&mut authority.ledger, move |number| {
+        if number >= 6 {
+            since.get_or_init(time::Instant::now);
+            let _ = held.lock().unwrap().recv();
+        }
+    });
+    let given_up = Arc::new(OnceLock::new());
+    let at = Arc::clone(&given_up);
+    let _lines = on_each_line(move |line| {
+        if line.contains("stopped part=command authority") {
+            at.get_or_init(time::Instant::now);
+        }
+    });
+    let passes = async {
+        loop {
+            // The looks that do not hang take real time.
+            thread::sleep(SECOND / 1000);
+            advance(SECOND / 20).await;
+        }
+    };
+    let stopped = select! {
+        stopped = running.node.stop() => stopped,
+        () = passes => unreachable!(),
+    };
+    drop(lets_go);
+    let waited = *given_up.get().unwrap() - *hangs_since.get().unwrap();
+    assert!(
+        waited >= PATIENCE && waited < PATIENCE + 10 * SECOND,
+        "{waited:?}"
+    );
+    assert_eq!(stopped.claims, Err(ClaimsNotKnown::NotRead));
+    assert_eq!(building.slot(FAN).await, None);
+    drop(stopped);
+    let next = building.start("second").await;
+    assert!(next.node.stop().await.is_in_order());
+    assert!(building.ledger()[0].starts_with("over released kelva-node"));
 }
 
 /// A stop gives up at its first look at a ledger that hangs, so the tests above do not get to the later ones. These are
@@ -244,10 +329,10 @@ async fn a_read_of_a_part_is_given_up_after_two_seconds_and_holds_up_no_other_on
     let holder = Holder::of(&lock);
     let reads = Arc::clone(&lock);
     let began = Instant::now();
-    let hangs = aside(move || *reads.lock().unwrap());
+    let hangs = aside(READ, move || *reads.lock().unwrap());
     let others = async {
         for number in 0..100 {
-            assert_eq!(aside(move || number).await, Some(number));
+            assert_eq!(aside(READ, move || number).await, Some(number));
         }
         began.elapsed()
     };
@@ -255,6 +340,6 @@ async fn a_read_of_a_part_is_given_up_after_two_seconds_and_holds_up_no_other_on
     assert_eq!(read, None);
     assert!(began.elapsed() >= READ && others < READ, "{others:?}");
     holder.let_go();
-    assert_eq!(aside(move || *lock.lock().unwrap()).await, Some(7));
-    assert_eq!(aside(|| panic!("a bug")).await, None::<()>);
+    assert_eq!(aside(READ, move || *lock.lock().unwrap()).await, Some(7));
+    assert_eq!(aside(READ, || panic!("a bug")).await, None::<()>);
 }

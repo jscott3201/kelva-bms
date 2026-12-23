@@ -86,7 +86,12 @@ impl Parts {
         let is_core = self.supervisor.ended_unasked(&ended);
         self.ended = Some(ended);
         if is_core {
-            let _ = asked.wait_for(|asked| *asked).await;
+            select! {
+                // A stop goes before the end of the process.
+                biased;
+                _ = asked.wait_for(|asked| *asked) => {}
+                never = self.supervisor.ends_the_process() => match never {},
+            }
         }
     }
 }

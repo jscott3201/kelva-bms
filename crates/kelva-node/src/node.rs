@@ -296,15 +296,7 @@ impl Node {
                     cause: Cause::Asked,
                 })
             }
-            Err(why) => {
-                if let StartFailed::Ended(ended) = &why {
-                    parts.lost(ended.clone(), &mut asked).await;
-                }
-                Err(NotStarted {
-                    stopped: Box::new(parts.stop(Cause::from(&why)).await),
-                    why,
-                })
-            }
+            Err(why) => Err(give_up(why, parts, &mut asked).await),
         }
     }
 
@@ -352,6 +344,22 @@ impl Node {
         // It holds the store, which closes only when nothing does any more.
         drop(health);
         parts.stop(cause).await
+    }
+}
+
+/// Stops the parts that a start which failed has started, unless it failed because a core part has ended. The process
+/// [ends](CoreFault) then, and this does not come back.
+async fn give_up(
+    why: StartFailed,
+    mut parts: Parts,
+    asked: &mut watch::Receiver<bool>,
+) -> NotStarted {
+    if let StartFailed::Ended(ended) = &why {
+        parts.lost(ended.clone(), asked).await;
+    }
+    NotStarted {
+        stopped: Box::new(parts.stop(Cause::from(&why)).await),
+        why,
     }
 }
 
@@ -486,11 +494,14 @@ impl Stopped {
     /// Says that the process ends now, so that nobody ends it because the stop takes too long. Call it when nothing of the
     /// node can run any more, and then end the process.
     ///
-    /// Gives false when that has begun already. The process is about to end then, and this thread has nothing left to do.
-    #[must_use]
-    pub fn process_ends(&self) -> bool {
-        let supervisor = self.supervisor.as_ref();
-        supervisor.is_none_or(Supervisor::has_stopped)
+    /// It does not come back when the process is ending already, because the stop [took too long](CoreFault::StopTooLong).
+    /// So there is one end, with one last line and one exit code.
+    pub fn process_ends(&self) {
+        if let Some(supervisor) = &self.supervisor
+            && !supervisor.has_stopped()
+        {
+            supervisor.ends_the_process_without_a_runtime();
+        }
     }
 
     /// Whether every part ended as it was asked to, no claim of the node is left on the equipment, and the store

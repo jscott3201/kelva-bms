@@ -1,10 +1,12 @@
 //! When the supervisor ends the process, on a clock that each test moves by hand.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Barrier;
 
 use kelva_base::supervision::RestartRule;
 
 use super::*;
+use crate::node::Stopped;
 use crate::node::start::LONGEST_STEP;
 
 /// One without a thread, so that the test makes each look.
@@ -130,6 +132,38 @@ fn a_stop_that_ends_at_the_look_that_would_end_it_ends_the_process_once() {
         let expected = (!has_stopped).then_some(CoreFault::StopTooLong(None));
         assert_eq!(fault, expected);
     }
+}
+
+/// The supervisor waits for the log then, for a second at most. When it fails there, whoever waits for it ends the process.
+#[test]
+fn a_stop_that_ends_while_the_supervisor_ends_the_process_does_not_go_on_to_an_end_of_its_own() {
+    let exits = Exits::default();
+    let after = |is_ending, looks| Stopped {
+        supervisor: Some(Supervisor {
+            looks,
+            ..by_hand(
+                Children {
+                    is_ending,
+                    ..Children::default()
+                },
+                &exits,
+            )
+        }),
+        ..Stopped::default()
+    };
+    let (_is_there, looks) = watch::channel(());
+    after(false, looks).process_ends();
+
+    let (is_there, looks) = watch::channel(());
+    let stopped = after(true, looks);
+    thread::scope(|scope| {
+        let ends = scope.spawn(|| catch_unwind(AssertUnwindSafe(|| stopped.process_ends())));
+        thread::sleep(SECOND / 2);
+        assert!(!ends.is_finished() && !exits.has_one());
+        drop(is_there);
+        assert!(ends.join().unwrap().is_err());
+    });
+    assert_eq!(exits.take(), [CoreFault::Unwatched]);
 }
 
 /// Nobody asked for it.

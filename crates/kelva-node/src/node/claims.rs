@@ -11,8 +11,10 @@
 //! [`ClaimsLeft`] says what is left then. What is not over is in the ledger as a claim that is ending, and the next
 //! start goes on with it.
 //!
-//! The command path can hang with the lock of the ledger in its hand. So each look at that can be given up (`aside.rs`),
-//! and the releases end with the first one that was. Then nobody knows [how many claims are left](ClaimsNotKnown).
+//! The command path can hang with the lock of the ledger in its hand. So each look at that can be given up (`aside.rs`).
+//! While claims are released a look has as long as the device has to let go of a claim, because one that is only late must
+//! not end the releases. They end with the first one that is given up. The last look, at what is left, has two seconds. When
+//! that one is given up too, nobody knows [how many claims are left](ClaimsNotKnown).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +29,7 @@ use tokio::select;
 use tokio::time::{Instant, sleep};
 use tracing::{error, info, warn};
 
-use super::aside::aside;
+use super::aside::{READ, aside};
 
 /// Who releases the claims, as the ledger keeps it. It knows no other writer than a person with a name yet.
 const NAME: &str = "kelva-node";
@@ -43,8 +45,8 @@ const ASK_AGAIN: Duration = Duration::from_secs(1);
 const LOOK: Duration = Duration::from_millis(50);
 
 /// How long no claim may end before the releases are given up. A device that lets go of nothing for so long is there
-/// and does not do it. A silent one is lost before.
-const PATIENCE: Duration = Duration::from_secs(20);
+/// and does not do it. A silent one is lost before. A look at the ledger may take as long.
+pub(super) const PATIENCE: Duration = Duration::from_secs(20);
 
 /// What the node still knows of its claims when it has stopped. A stop that leaves nothing gives none of either.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -86,16 +88,20 @@ pub(super) fn ledger_of(commands: &Commands) -> Ledger {
     })
 }
 
-/// Looks at the ledger. `None` when it cannot be read.
+/// Looks at the ledger for the releases. `None` when it cannot be read for [`PATIENCE`].
 async fn look(ledger: &Ledger) -> Option<Seen> {
+    look_within(PATIENCE, ledger).await
+}
+
+async fn look_within(limit: Duration, ledger: &Ledger) -> Option<Seen> {
     let ledger = Arc::clone(ledger);
-    aside(move || ledger()).await
+    aside(limit, move || ledger()).await
 }
 
 impl ClaimsLeft {
     /// Looks at the ledger, and says what is left. Nothing may change it any more.
     pub(super) async fn of(ledger: &Ledger) -> Result<Self, ClaimsNotKnown> {
-        let Some(seen) = look(ledger).await else {
+        let Some(seen) = look_within(READ, ledger).await else {
             error!(
                 "the ledger of the claims cannot be read, so nobody knows how many are left; the next start goes on with them"
             );
@@ -224,7 +230,7 @@ pub(super) fn writer() -> Result<Writer, NotAName> {
 /// the command path for a write any more.
 ///
 /// The releases are over when no claim is open any more, when the device cannot be reached, or when none has ended
-/// for [`PATIENCE`]. They are given up with `None` when the ledger cannot be read.
+/// for [`PATIENCE`]. They are given up with `None` when the ledger cannot be read for as long.
 ///
 /// Give it a limit, and drop it when the command path ends: without that it would wait for ever.
 pub(super) async fn release_all(
@@ -343,7 +349,7 @@ async fn until_none_ends(ledger: &Ledger) -> Option<()> {
 /// replaced gets none. Neither does one whose driver hangs and does not say how it is.
 async fn may_answer(driver: &Arc<dyn ReadHalf>) -> bool {
     let driver = Arc::clone(driver);
-    let Some(health) = aside(move || driver.health()).await else {
+    let Some(health) = aside(READ, move || driver.health()).await else {
         return false;
     };
     let may_answer = |state| matches!(state, DeviceState::NotAsked | DeviceState::Online);

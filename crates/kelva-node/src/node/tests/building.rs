@@ -1,12 +1,16 @@
 //! A building with one device, and a node that can run in it.
 
+use std::fmt::Debug;
 use std::fs;
+use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
-use std::panic::resume_unwind;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Poll;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +24,7 @@ use kelva_drivers::contract::Driver;
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::select;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::sleep;
@@ -84,17 +89,38 @@ pub async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
     panic!("not within half a minute: {what}");
 }
 
+/// Runs the task of a node until it takes the exit of the process itself, which cuts it off there.
+pub async fn until_it_ends_the_process<T: Debug>(node: impl Future<Output = T>) {
+    let mut node = pin!(node);
+    let runs = poll_fn(|context| {
+        let runs = AssertUnwindSafe(|| node.as_mut().poll(context));
+        match catch_unwind(runs) {
+            Ok(came) => came.map(Some),
+            Err(_) => Poll::Ready(None),
+        }
+    });
+    select! {
+        biased;
+        came = runs => assert!(came.is_none(), "{came:?}, and the process goes on"),
+        () = until("the node ends the process", || false) => {}
+    }
+}
+
 /// What the nodes of a test have in the place of the end of their process. Nothing of a process goes on after that, and
 /// here only the one that ended it does not.
 #[derive(Clone, Default)]
-pub struct Exits(Arc<Mutex<Vec<CoreFault>>>);
+pub struct Exits {
+    taken: Arc<Mutex<Vec<CoreFault>>>,
+    supervisor_fails: Arc<AtomicBool>,
+}
 
 impl Exits {
     pub fn door(&self) -> Exit {
         let exits = self.clone();
         Exit::new(move |fault| {
             exits.lock().push(fault);
-            if thread::current().name() == Some("kelva-watch") {
+            let is_supervisor = thread::current().name() == Some("kelva-watch");
+            if is_supervisor && !exits.supervisor_fails.load(Ordering::SeqCst) {
                 loop {
                     thread::park();
                 }
@@ -103,8 +129,14 @@ impl Exits {
         })
     }
 
+    /// Lets the thread of a supervisor fail at the exit from now on. It has said why the process ends then, and does not
+    /// end it.
+    pub fn fail_in_the_supervisor(&self) {
+        self.supervisor_fails.store(true, Ordering::SeqCst);
+    }
+
     fn lock(&self) -> MutexGuard<'_, Vec<CoreFault>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.taken.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether a node has ended its process.

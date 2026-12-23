@@ -2,10 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
-use std::future::poll_fn;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;
-use std::task::Poll;
 use std::time::Instant;
 
 use kelva_base::clock::SimulatedClock;
@@ -23,6 +20,7 @@ use crate::node::tests::recording::{changes, runs_before};
 
 mod blocked_workers;
 mod ending;
+mod gone;
 pub mod hanging;
 mod keeps_changing;
 mod told_later;
@@ -339,50 +337,6 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
 fn end_of_the_supervisor(parts: &mut Parts) -> impl Future<Output = ()> + use<> {
     parts.supervisor.now = channel().0;
     parts.supervisor.end()
-}
-
-/// Nobody would see a part that hangs, so this counts as a part that the node cannot go on without.
-#[tokio::test(start_paused = true)]
-async fn a_node_whose_supervisor_is_gone_ends_the_process_and_keeps_its_claims() {
-    let log = Log::new();
-    let (building, mut node) = Building::with_node().await;
-    node.turn_on_the_fan().await;
-    end_of_the_supervisor(&mut node.node.parts).await;
-    // The task of the node takes this exit, and it is cut off there.
-    {
-        let mut runs = std::pin::pin!(node.node.until_it_is_to_stop());
-        let ended = poll_fn(|context| {
-            let runs = AssertUnwindSafe(|| runs.as_mut().poll(context));
-            match catch_unwind(runs) {
-                Ok(why) => why.map(Some),
-                Err(_) => Poll::Ready(None),
-            }
-        });
-        assert_eq!(ended.await, None);
-    }
-    assert_eq!(building.exits.take(), [CoreFault::Unwatched]);
-    let told = "ERROR nobody watches the parts of the node any more, so it ends now and keeps its claims; start it again";
-    assert_eq!(log.with("nobody watches"), [told]);
-    assert_eq!(building.ledger(), ["applied - - -"]);
-    node.crash().await;
-
-    let next = building.start("second").await;
-    building.until_slot(Simulated::SupplyFanCommand, None).await;
-    assert!(next.node.stop().await.is_in_order());
-    let before = runs_before(&building);
-    assert_eq!(before[1], json!({"ended": "without_notice"}));
-}
-
-/// The stop needs nobody who watches.
-#[tokio::test(start_paused = true)]
-async fn a_stop_that_was_asked_for_goes_before_the_end_of_the_supervisor() {
-    let (building, mut node) = Building::with_node().await;
-    node.turn_on_the_fan().await;
-    end_of_the_supervisor(&mut node.node.parts).await;
-    node.ask.send_replace(true);
-    assert_eq!(node.node.until_it_is_to_stop().await, Why::Asked);
-    assert!(node.node.stop().await.is_in_order());
-    assert_eq!(building.slot(Simulated::SupplyFanCommand).await, None);
 }
 
 /// Each look finds its limit over, as if it hung. It is a service, so the node runs on.

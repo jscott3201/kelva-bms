@@ -1,7 +1,6 @@
 //! The parts that run, and how they are stopped.
 
 use std::fmt;
-use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -149,7 +148,7 @@ impl Parts {
     pub(super) async fn stop(self, cause: Cause) -> Stopped {
         if !self.supervisor.begins_to_stop() {
             // The process ends within a second, and keeps the claims as they are.
-            return pending().await;
+            match self.supervisor.ends_the_process().await {}
         }
         let mut stopping = Stopping {
             supervisor: self.supervisor,
@@ -180,7 +179,8 @@ impl Parts {
         if let Some(RunningDriver { read, task }) = self.driver {
             let stop = async {
                 // Its task does not tell that when it is stopped. A driver that hangs and does not say it runs.
-                let had_ended = aside(move || read.health().state == NetworkState::Stopped).await;
+                let had_ended =
+                    aside(READ, move || read.health().state == NetworkState::Stopped).await;
                 task.stop().await;
                 if had_ended == Some(true) {
                     Err(ENDED.to_owned())
@@ -367,7 +367,7 @@ pub(super) fn cause_of(error: JoinError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::future::ready;
+    use std::future::{pending, ready};
     use std::pin::pin;
     use std::sync::mpsc;
 

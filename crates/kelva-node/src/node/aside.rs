@@ -15,13 +15,15 @@ use std::time::Duration;
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
-/// How long a stop waits for one read. What is read is in memory, so it is there within microseconds. Time that is
-/// lost here is lost for the releases.
+/// How long a stop waits for a read that nothing depends on but what it says. What is read is in memory, so it is there
+/// within microseconds, unless the machine is short of memory. The looks at the ledger by which the claims are released have
+/// more time (`claims.rs`).
 pub(super) const READ: Duration = Duration::from_secs(2);
 
-/// What `read` gives. `None` when that took longer than [`READ`], or when it panicked.
+/// What `read` gives. `None` when that took longer than `limit`, or when it panicked.
 pub(super) async fn aside<T: Send + 'static>(
+    limit: Duration,
     read: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    timeout(READ, spawn_blocking(read)).await.ok()?.ok()
+    timeout(limit, spawn_blocking(read)).await.ok()?.ok()
 }

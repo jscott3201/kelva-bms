@@ -4,6 +4,10 @@
 //! one that drives them blocks, the others can all be asleep, and every timer stands still until something wakes one of
 //! them. A task from outside does. So the supervisor sends one with each look, and the timers go on for as long as one
 //! worker is free.
+//!
+//! That holds for the timers and not for every task: Tokio keeps the task that was woken last in a slot of the worker that
+//! woke it, and no other worker takes it from there. So a task that wakes a core part and blocks its worker in the same poll
+//! holds that part although others are free, and the process [ends](super::CoreFault::Silent) after the stall limit.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
