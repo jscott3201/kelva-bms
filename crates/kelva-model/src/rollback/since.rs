@@ -63,13 +63,22 @@ pub(super) fn changed_last(
     if missed.is_empty() {
         return Ok(Vec::new());
     }
-    missed.sort_unstable_by(|one, other| one.row.cmp(&other.row));
-    let found = |by_drafts| walk(moment, room, &missed, [last, head], by_drafts);
-    let found = found(true).and_then(|all| {
-        let ends = all.iter().zip(&missed).all(|(it, row)| it.0 == row.here);
-        // Nothing can be amiss after that: it ends with the sections as the head has them, and their digests hold.
-        if ends { Ok(all) } else { found(false) }
-    })?;
+    // Rows of one name in two sections stay in the order of the sections.
+    missed.sort_by(|one, other| one.row.cmp(&other.row));
+    let walk = |by_drafts| walk(moment, room, &missed, [last, head], by_drafts);
+    let astray = |found: &[Found]| {
+        let mut all = found.iter().zip(&missed);
+        all.find_map(|(it, row)| (it.0 != row.here).then(|| row.row.clone()))
+    };
+    let mut found = walk(true)?;
+    if astray(&found).is_some() {
+        found = walk(false)?;
+        // Nothing is known to get here. Each section is looked at by itself, and the last time that it has moved it is read
+        // with the digest that the head has for it.
+        if let Some(row) = astray(&found) {
+            return Err(NotReversed::NoLastChange { row });
+        }
+    }
     let all = missed.into_iter().zip(found);
     let all = all.map(|(it, (_, changed_in))| LeftOut {
         row: it.row,
@@ -93,15 +102,24 @@ fn walk(
         let digest = |of: &Digests, section| of.cite(section).section_digest;
         let moved = Section::ALL.into_iter();
         let moved = moved.filter(|it| digest(&digests, *it) != digest(&before, *it));
+        let moved = moved.filter(|section| missed.iter().any(|it| it.section == *section));
         let moved: Vec<_> = moved.collect();
-        let rows = || missed.iter().filter(|it| moved.contains(&it.section));
-        if rows().next().is_some() {
-            let made = by_drafts.then(|| made_in(moment, revision, rows().map(Missed::name)));
-            let made = match made.transpose()?.flatten() {
-                Some(made) => made,
-                None => read_in(moment, room, &digests, &moved, rows())?,
+        let by_draft = if by_drafts && !moved.is_empty() {
+            let rows = missed.iter().filter(|it| moved.contains(&it.section));
+            made_in(moment, revision, rows.map(Missed::name))?
+        } else {
+            None
+        };
+        for section in moved {
+            let read;
+            let made = if let Some(made) = &by_draft {
+                made
+            } else {
+                read = read_in(moment, room, &digests, section, missed)?;
+                &read
             };
-            for (it, found) in missed.iter().zip(&mut found) {
+            let rows = missed.iter().zip(&mut found);
+            for (it, found) in rows.filter(|(it, _)| it.section == section) {
                 if let Some(row) = made.get(&it.name()).filter(|row| **row != found.0) {
                     *found = (*row, revision);
                 }
@@ -112,26 +130,20 @@ fn walk(
     Ok(found)
 }
 
-/// How the revision with these digests has each of the rows. All of them are in these sections.
+/// How the revision with these digests has each of the rows that are of this section.
 fn read_in<'a>(
     moment: &Transaction<'_>,
     room: &Room,
     of: &Digests,
-    sections: &[Section],
-    rows: impl Iterator<Item = &'a Missed> + Clone,
+    section: Section,
+    missed: &'a [Missed],
 ) -> Result<RowDigests<'a>, NotReversed> {
-    let mut found = RowDigests::new();
-    for section in sections {
-        let mut wanted = rows.clone().filter(|it| it.section == *section).peekable();
-        if wanted.peek().is_none() {
-            continue;
-        }
-        let (records, _held) = rows::section(moment, Some(of), *section, |it| room.take(it))?;
-        for it in wanted {
-            let records = records.get(&it.row.record);
-            let row = records.and_then(|rows| rows.get(&it.row.key));
-            found.insert(it.name(), digest_of_row(text_of(&it.row, row)?.as_deref()));
-        }
-    }
-    Ok(found)
+    let (records, _held) = rows::section(moment, Some(of), section, |it| room.take(it))?;
+    let wanted = missed.iter().filter(|it| it.section == section);
+    let found = wanted.map(|it| {
+        let records = records.get(&it.row.record);
+        let row = text_of(&it.row, records.and_then(|rows| rows.get(&it.row.key)))?;
+        Ok((it.name(), digest_of_row(row.as_deref())))
+    });
+    found.collect()
 }

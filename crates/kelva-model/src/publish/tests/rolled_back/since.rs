@@ -1,7 +1,9 @@
 //! What somebody has changed since stays as it is, and is named with the revision that changed it last.
 
 use super::*;
+use crate::plan::tests::size::section;
 use crate::revision::tests::by_hand;
+use crate::section::Section;
 
 /// The first revision has five points. The second one is what is rolled back: it changes the first four, takes the fifth
 /// away and brings a sixth and a role.
@@ -169,31 +171,51 @@ fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
 }
 
 /// Somebody has altered the draft and its entry alike, so nothing tells. What the head has does, and then only the sections
-/// are asked. That holds for every row: the other one, of a later revision, is named rightly as well.
+/// are asked. That holds for the only row that is left out, and with another one that a later revision has changed.
 #[test]
 fn a_draft_that_is_altered_together_with_its_entry_does_not_hide_the_last_change_either() {
-    let mut revisions = changed();
-    revisions.extend([json!([point(1, "Fan 3")]), json!([point(2, "Fan 4")])]);
-    let mut node = Node::after(&revisions);
-    let digest = |node: &mut Node| {
-        let writer = &mut node.site.writer;
-        writer.read(|moment| draft::digest(moment, id(3))).unwrap()
-    };
-    let was = digest(&mut node);
-    // As if it had left the row as it was, which is wrong only at the end.
-    let set = "before = NULL, after = '{\"name\":\"Blower\"}'";
-    let alters = |set: &str| by_hand(&node.site.folder, set);
-    alters(&format!(
-        "UPDATE model_draft_change SET {set} WHERE after LIKE '%Fan 3%'"
-    ));
-    let is = digest(&mut node);
-    let alters = |set: &str| by_hand(&node.site.folder, set);
-    alters(&format!(
-        "UPDATE base_journal SET body = replace(body, '{was}', '{is}')"
-    ));
-    let left_out = node.rolls_back(2, 2).unwrap().left_out;
-    assert_eq!(
-        left_out,
-        [left("point", &pt(1), 3), left("point", &pt(2), 4)]
-    );
+    for others in [0, 1] {
+        let since = [json!([point(1, "Fan 3")]), json!([point(2, "Fan 4")])];
+        let mut node = Node::after(&[&changed(), &since[..=others]].concat());
+        let digest = |node: &mut Node| {
+            let writer = &mut node.site.writer;
+            writer.read(|moment| draft::digest(moment, id(3))).unwrap()
+        };
+        let was = digest(&mut node);
+        // As if it had left the row as it was, which is wrong only at the end.
+        let set = "before = NULL, after = '{\"name\":\"Blower\"}'";
+        let sql = format!("UPDATE model_draft_change SET {set} WHERE after LIKE '%Fan 3%'");
+        by_hand(&node.site.folder, &sql);
+        let is = digest(&mut node);
+        let sql = format!("UPDATE base_journal SET body = replace(body, '{was}', '{is}')");
+        by_hand(&node.site.folder, &sql);
+        let left_out = node.rolls_back(2, 2).unwrap().left_out;
+        let expected = [left("point", &pt(1), 3), left("point", &pt(2), 4)];
+        assert_eq!(left_out, expected[..=others]);
+    }
+}
+
+/// A row of the same record and key is in two sections, as after a build that has moved the record. Each has its own last
+/// change, also when one revision has changed both.
+#[test]
+fn rows_of_one_name_in_two_sections_are_each_named_with_their_own_last_change() {
+    // The rows in the third and in the fourth revision, and which one has changed either last.
+    for (since, last) in [
+        ([["c", "b"], ["c", "d"]], [3, 4]),
+        ([["c", "d"], ["e", "d"]], [4, 3]),
+    ] {
+        let mut node = Node::after(&[]);
+        for (base, rows) in (0..).zip([["a", "a"], ["b", "b"], since[0], since[1]]) {
+            let both = [Section::Command, Section::Access].into_iter().zip(rows);
+            let both = both.map(|(it, name)| section(it, "role", 1, &named(name).to_string()));
+            let base = Some(base).filter(|base| *base > 0);
+            publish_on(&mut node.site.writer, base, &both.collect::<Vec<_>>()).unwrap();
+        }
+        // In the order of the sections.
+        let left_out = node.rolls_back(2, 2).unwrap().left_out;
+        assert_eq!(
+            left_out,
+            last.map(|at| left("role", &format!("pt_{:026}", 0), at))
+        );
+    }
 }

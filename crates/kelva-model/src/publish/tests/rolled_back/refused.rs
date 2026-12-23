@@ -356,7 +356,7 @@ fn a_rollback_that_no_plan_would_have_room_for_is_refused_before_a_draft_is_open
     let text = "nothing is rolled back: the site configuration and what is to go back are 0.1 MB too large for one \
                 rollback. ";
     let one = "This site revision cannot be rolled back as a whole. Edit the rows that are to be as before, in more \
-               than one draft";
+               than one draft if need be";
     assert_eq!(refused.to_string(), format!("{text}{one}"));
     // Whoever wants several can begin with fewer.
     let refused = node.rolls_back(1, 2).unwrap_err().to_string();
@@ -446,6 +446,14 @@ fn a_refusal_says_that_nothing_is_rolled_back_and_why() {
         text(not_reversed(NotReversed::Row { row, why })),
         format!(
             "nothing is rolled back: point \"{}\" cannot go back: {reason}",
+            pt(1)
+        )
+    );
+    let row = left("point", &pt(1), 0).row;
+    assert_eq!(
+        text(not_reversed(NotReversed::NoLastChange { row })),
+        format!(
+            "nothing is rolled back: point \"{}\" was changed since, and nobody can say in which site revision",
             pt(1)
         )
     );

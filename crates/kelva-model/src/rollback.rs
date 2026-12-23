@@ -334,6 +334,11 @@ pub enum NotReversed {
         /// Why.
         why: NotAChange,
     },
+    /// Nobody can say which site revision has changed this row last, which would be left out.
+    NoLastChange {
+        /// The row.
+        row: RowId,
+    },
     /// The site configuration and what is to go back take more memory than there may be for one plan:
     /// [`HEAVIEST_LOAD`](crate::load::HEAVIEST_LOAD).
     TooLarge {
@@ -367,6 +372,10 @@ impl fmt::Display for NotReversed {
         match self {
             Self::Draft(refused) => refused.fmt(f),
             Self::Row { row, why } => write!(f, "{row} cannot go back: {why}"),
+            Self::NoLastChange { row } => write!(
+                f,
+                "{row} was changed since, and nobody can say in which site revision"
+            ),
             Self::TooLarge { by, of_several } => {
                 let by = megabytes(*by);
                 write!(
@@ -377,7 +386,7 @@ impl fmt::Display for NotReversed {
                     "Roll fewer site revisions back at a time, the last ones first"
                 } else {
                     "This site revision cannot be rolled back as a whole. Edit the rows that are to be as before, in \
-                     more than one draft"
+                     more than one draft if need be"
                 })
             }
         }

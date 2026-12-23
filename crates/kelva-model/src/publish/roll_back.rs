@@ -60,7 +60,9 @@ impl Publisher {
     /// It has the place of a plan until the draft is whole, because all that goes back is in memory for so long. That is a
     /// quarter of a second for one row of a site with 27,000 points, and 4 s for the most rows that a draft can have, in a
     /// release build on a laptop. Whoever publishes meanwhile waits for it, and is refused as [busy](Busy) when that takes
-    /// them longer than [`LONGEST_WAIT`](super::LONGEST_WAIT), as it can on a slower machine.
+    /// them longer than [`LONGEST_WAIT`](super::LONGEST_WAIT), as it can on a slower machine. When somebody has altered a
+    /// draft and its entry alike, it reads each section that has changed since, revision by revision, which takes 7 s for
+    /// 150 of them with 27,000 points.
     ///
     /// # Errors
     ///

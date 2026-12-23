@@ -37,8 +37,8 @@ fn memory_of_the_heaviest_edited_rows() {
     measure(&versions, MOST_IN_A_DRAFT, 60, 0);
 }
 
-/// A few less, so that there is room for rows of six other sections, which are left out. They were short when they were left and are short now, and were as
-/// long in between as their sections have room for.
+/// A few less, so that there is room for rows of six other sections, which are left out. They were short when they were left
+/// and are short now, and were as long in between as their sections have room for.
 #[test]
 #[ignore = "it measures the memory, and checks only what was rolled back"]
 fn memory_of_left_out_rows_that_were_long_in_between() {
