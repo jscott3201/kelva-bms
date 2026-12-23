@@ -39,7 +39,8 @@ and the bench run against.
    "Simulation bench". Read the sections your issue touches; the note wins where a rule is shorter.
 3. The protocol stack you call, at the version the workspace pins: rusty-bacnet's `bacnet-ops`
    (client, watch hub, request limits, write and relinquish), rusty-haystack's client,
-   rusty-modbus's client and pool. Read their docs and tests before assuming a behaviour.
+   rusty-modbus's client core and registers crates, never its client or pool (`driver-binding.md`,
+   "Modbus"). Read their docs and tests before assuming a behaviour.
 
 ## How you work
 

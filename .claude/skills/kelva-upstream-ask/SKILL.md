@@ -23,7 +23,10 @@ offer:
    only. The text that goes out names neither Kelva nor an `AIO-n`, and carries no private link, no
    absolute path and no product or business detail. Say "a host" where you mean the node.
 
-The build lead turns the report into the public ask. The lead also records the blocker on
-the Kelva issue in Linear, as a relation or a link. An engine or library change reaches Kelva only
-through a pin advance, which is its own issue. The protocol stacks belong to the owner: work in them
-happens under an issue there, by that repository's own process.
+The build lead hands the ask to Kelva's design lead, who passes it to that project and brings the
+answer back (owner, 2026-12-22). Neither you nor the build lead writes in that project's tracker. The
+build lead also records the blocker on the Kelva issue in Linear, as a relation or a link.
+
+An engine or library change reaches Kelva only through a pin advance, which is its own issue. The
+protocol stacks belong to the owner: work in them happens under an issue there, by that repository's
+own process.

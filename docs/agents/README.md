@@ -179,10 +179,10 @@ Two roles lead the work. They meet in Linear and in pull requests, and the owner
   decision that only a comment holds goes into the issue text or the note first: a decision of the
   owner word for word, anything else by a question to the design lead. Then it writes the brief (the
   issue text, its blockers and the design note to read), starts and continues the specialists, has
-  each branch reviewed, merges, and prepares upstream asks. It writes no product code. The `.claude/`
-  kits and the documents other than design notes and path rules it may change directly, through the
-  same gate, review and pull request. It brings decisions to the owner one at a time, each with a
-  recommendation. A change that grows well past the size its issue states is its cue to stop and ask
+  each branch reviewed, merges, and hands upstream asks to the design lead. It writes no product code.
+  The `.claude/` kits and the documents other than design notes and path rules it may change directly,
+  through the same gate, review and pull request. It brings decisions to the owner one at a time, each
+  with a recommendation. A change that grows well past the size its issue states is its cue to stop and ask
   for a split.
 
 | What | Design lead | Build lead |
@@ -265,9 +265,10 @@ green `CI OK`, and refuse a direct push, a force push and a deletion, from every
 
 Engine, library and ontology have their own lead sessions and guides; a build running there
 counts toward the three slots, and a Kelva specialist does not edit those repositories. What Kelva
-needs from them, or from the protocol stacks, goes through `kelva-upstream-ask`. The owner also owns the
-protocol stacks, and Kelva work may change them, but only under an issue in that repository and by
-that repository's own process.
+needs from them, or from the protocol stacks, goes through `kelva-upstream-ask`: the design lead passes
+it to that project and brings the answer back (owner, 2026-12-22). The owner also owns the protocol
+stacks, and Kelva work may change them, but only under an issue in that repository and by that
+repository's own process.
 
 ## Not set up yet
 
