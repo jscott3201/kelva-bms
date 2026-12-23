@@ -150,7 +150,7 @@ The flat drawing stands in, with one line that says why, when any of these holds
 
 - the browser has no WebGL 2, or refuses it;
 - the browser drops the picture. It is asked for once more, and after a second loss the flat drawing stays until the page is loaded again;
-- the 3D code or the kit fails to load, or is not there 10 seconds after the picture was asked for (a guess);
+- the 3D code or a kit fails to load, or is not there 10 seconds after the picture was asked for (a guess);
 - the high contrast theme or the system's forced colours are on, until the 3D view has been checked in them.
 
 None of these is an error to the person, and none hides a value.
@@ -160,18 +160,18 @@ None of these is an error to the person, and none hides a value.
 | Piece | Choice | Why |
 | --- | --- | --- |
 | Scene | React Three Fiber 9 on Three.js, both MIT | One React component per part, in the application the workspace already is. Version 10 is a beta with breaking changes |
-| Shapes | One binary glTF file, the part kit | Drawn once, reused by name |
+| Shapes | The part kits, one binary glTF file each | Drawn once, reused by name |
 | Casings, ducts, air | Made in code | Their size depends on which parts a unit has |
 | Gauges and pointers | Made in code | A needle in the kit would stand somewhere before anything is measured, and be read. So no piece has a dial or a needle |
 | Drawing | On demand: a frame only when something moves or changes | A still unit costs nothing |
 
 A viewer that only plays animations stored in the model file cannot be driven by live values, and a second engine beside React adds size and nothing the view needs.
 
-**Browser safety.** The view keeps the content security policy as it is: no inline script, no `eval`, and no `wasm-unsafe-eval`. So the kit uses no mesh compression that needs a WebAssembly decoder. The build stores the 3D code and the kit compressed beside the plain files, and the node serves that copy; nothing does so today, and AIO-1063 adds it. The code and the kit come from the node. The view opens no connection of its own and reads values only from the page's stream.
+**Browser safety.** The view keeps the content security policy as it is: no inline script, no `eval`, and no `wasm-unsafe-eval`. So a kit uses no mesh compression that needs a WebAssembly decoder. The build stores the 3D code and the kit compressed beside the plain files, and the node serves that copy; nothing does so today, and AIO-1063 adds it. The code and the kit come from the node. The view opens no connection of its own and reads values only from the page's stream.
 
 ## The part kit
 
-The kit is a file in the repository, not something a node or a browser makes. The node never needs a drawing tool, the internet or an AI to show a part. It lives in `web/part-kit/`.
+A kit is a folder in the repository, not something a node or a browser makes. The node never needs a drawing tool, the internet or an AI to show a part. The kits live in `web/part-kit/`.
 
 **Several kits.** There is one folder for each group of parts: `air/` for what air passes through, `controls/` for what measures and moves, such as valves, sensors and drives, `refrigerant/` for rooftop units and heat pumps, `water/` for the plant. Each holds every file of the table below and stands alone. A page loads the kits its unit needs, and a new batch of parts leaves the finished kits untouched, so the repository does not store one growing binary file again and again.
 
@@ -259,7 +259,7 @@ One plain SVG file a part. It is used as it is, or put into the page and coloure
 
 **A frame interval** is the time between two frames in one unbroken run of movement, so the first frame after a still picture, a hidden page or "Pause motion" has none. The tablet test uses the same definition.
 
-Both files sit outside the workspace's budget for the first load. The limits are the design lead's guesses, and the tablet test corrects them. A KB here is 1,000 bytes, and "compressed" is what the build measures: gzip at level 9, by the zlib that Node 22 carries. The command `gzip -9` makes the same file about 5 % smaller. The kit `air/` is full: a part that would take it over its limit goes into another kit.
+The 3D code and the kits sit outside the workspace's budget for the first load. The limits are the design lead's guesses, and the tablet test corrects them. A KB here is 1,000 bytes, and "compressed" is what the build measures: gzip at level 9, by the zlib that Node 22 carries. The command `gzip -9` makes the same file about 5 % smaller. The kit `air/` is full: a part that would take it over its limit goes into another kit.
 
 ## The tablet test
 
