@@ -169,7 +169,7 @@ const NEWEST: &str =
 ///
 /// [`NotAppended`]. The change is to be given up then.
 pub fn append(change: &Transaction<'_>, entry: &Entry) -> Result<u64, NotAppended> {
-    write(change, entry, false)
+    write(change, entry, false, &|| Ok(()))
 }
 
 /// Appends the entry of an act that went ahead before anything of it could be stored, such as a release while the
@@ -182,10 +182,17 @@ pub fn append(change: &Transaction<'_>, entry: &Entry) -> Result<u64, NotAppende
 ///
 /// [`NotAppended`]. The change is to be given up then.
 pub fn append_late(change: &Transaction<'_>, entry: &Entry) -> Result<u64, NotAppended> {
-    write(change, entry, true)
+    write(change, entry, true, &|| Ok(()))
 }
 
-fn write(change: &Transaction<'_>, entry: &Entry, is_late: bool) -> Result<u64, NotAppended> {
+/// Appends `entry`. `look` is asked before each statement and says whether the change still has time for it.
+pub(crate) fn write(
+    change: &Transaction<'_>,
+    entry: &Entry,
+    is_late: bool,
+    look: &dyn Fn() -> Result<(), StoreError>,
+) -> Result<u64, NotAppended> {
+    look()?;
     // Nobody else writes until the change ends, so nobody else can take the number after this one.
     let (sequence, previous) = match last(change)? {
         None => (1, [0; 32]),
@@ -195,6 +202,7 @@ fn write(change: &Transaction<'_>, entry: &Entry, is_late: bool) -> Result<u64, 
     let others = entry.others();
     let hash = Digest::of(&bytes::of(&columns, others));
     let row = columns.into_iter().chain([hash.as_bytes().into()]);
+    look()?;
     let written = change.execute(INSERT, params_from_iter(row));
     written.map_err(|error| SHAPE.why(change, error))?;
 
@@ -202,6 +210,7 @@ fn write(change: &Transaction<'_>, entry: &Entry, is_late: bool) -> Result<u64, 
     let mut insert = change.prepare(INSERT_OTHER).map_err(why)?;
     for other in others {
         let row = (sequence, other.id(), other.kind());
+        look()?;
         insert.execute(row).map_err(why)?;
     }
     // It is above 0, or the table had not taken it.

@@ -153,11 +153,14 @@ impl From<&StoreError> for StoreTrouble {
                 };
             }
             StoreError::OtherProgram | StoreError::NoTable => StoreCause::WrongFile,
-            StoreError::NotOpen(why) => return Self::from(&**why),
+            StoreError::NotOpen(why) | StoreError::NoGeneration(why) => return Self::from(&**why),
+            StoreError::HeldTooLong(_) => StoreCause::TookTooLong,
             // The words of SQLite can hold a path or a statement, so they do not leave the node.
-            StoreError::Setting(_) | StoreError::Unreadable { .. } | StoreError::Sqlite(_) => {
-                StoreCause::Failed
-            }
+            StoreError::Setting(_)
+            | StoreError::TooMuch
+            | StoreError::Replaced
+            | StoreError::Unreadable { .. }
+            | StoreError::Sqlite(_) => StoreCause::Failed,
         };
         cause.into()
     }

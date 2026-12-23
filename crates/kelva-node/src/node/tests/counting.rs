@@ -267,3 +267,25 @@ async fn the_node_writes_by_the_id_that_the_store_has_for_it_also_after_a_start_
     };
     assert_eq!(by, vec![format!("{id} {id}"); 4]);
 }
+
+/// Every store of the version before has no table of the generations at its first start with this one.
+#[tokio::test(start_paused = true)]
+async fn a_store_gets_the_table_that_it_misses_unless_another_one_is_not_of_this_node() {
+    let none = "DROP TABLE base_writer";
+    let building = after(&format!(
+        "{none}; ALTER TABLE points_claim ADD COLUMN note TEXT"
+    ))
+    .await;
+    let why = refused(&building).await;
+    let other = StoreError::OtherShape("points_claim");
+    assert!(
+        matches!(&why, StartFailed::Store(it) if *it == other),
+        "{why:?}"
+    );
+
+    let building = after(none).await;
+    let node = building.start("first").await;
+    let generation = "SELECT CAST(generation AS TEXT) FROM base_writer";
+    assert_eq!(ask(&building, generation), ["1"]);
+    assert!(node.node.stop().await.is_in_order());
+}

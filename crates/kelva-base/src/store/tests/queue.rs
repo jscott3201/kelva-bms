@@ -168,7 +168,7 @@ fn nobody_writes_beside_another_whatever_becomes_of_the_turns() {
                     let lane = if number.is_multiple_of(2) { C } else { O };
                     let is_hasty = (number + round).is_multiple_of(3);
                     let limit = Duration::from_micros(if is_hasty { 50 } else { 30_000_000 });
-                    let Ok(turn) = queue.turn(lane, &Wait::of(limit)) else {
+                    let Ok(turn) = queue.turn(lane, "base", &Wait::of(limit)) else {
                         assert!(is_hasty, "one that could wait was refused");
                         refused.fetch_add(1, Ordering::Relaxed);
                         continue;

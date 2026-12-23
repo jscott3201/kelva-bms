@@ -1,7 +1,7 @@
 //! What somebody does to the file while the node runs, or before it starts.
 
 use std::fs::{self, OpenOptions, Permissions};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
 
 use super::*;
 use crate::store;
@@ -45,6 +45,40 @@ fn an_empty_file_that_may_not_be_written_to_is_refused_as_well() {
         assert_eq!(open(&folder), Err(StoreError::ReadOnly));
         assert_eq!(fs::read(folder.file()).unwrap(), b"");
     }
+}
+
+/// The right is taken away between the opening of the store and that of the recorder, which has a connection of its own.
+#[test]
+fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
+    let folder = Folder::new();
+    let store = folder.store();
+    if !forbid_to_write(&folder) {
+        return;
+    }
+    let mut recorder = Recorder::open(&store, &rule(), equipment(1)).unwrap();
+    assert_eq!(recorder.has_no_generation(), Some(StoreError::ReadOnly));
+    let change = recorder.changes.take(Fan::new().frame_as_is()).unwrap();
+    recorder.keep(change);
+    let read_only = StoreError::NoGeneration(Box::new(StoreError::ReadOnly));
+    assert_eq!(recorder.store_next(), Some(Err(read_only)));
+    assert_eq!(recorder.waiting.len(), 1);
+}
+
+/// Its events would have the session of others.
+#[test]
+fn a_recorder_that_cannot_read_the_sessions_before_is_refused() {
+    let folder = Folder::new();
+    assert_eq!(open(&folder), Ok(()));
+    let connection = other(&folder);
+    let pages = "SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size \
+                 WHERE tbl_name = 'faults_event'";
+    let mut pages = connection.prepare(pages).unwrap();
+    let file = OpenOptions::new().write(true).open(folder.file()).unwrap();
+    for at in pages.query_map([], |row| row.get::<_, u32>(0)).unwrap() {
+        file.write_all_at(&[0xff; 100], at.unwrap().into()).unwrap();
+    }
+    let refused = open(&folder);
+    assert!(matches!(refused, Err(StoreError::Sqlite(_))), "{refused:?}");
 }
 
 #[test]
@@ -111,12 +145,12 @@ fn events_do_not_count_as_stored_when_the_log_is_deleted() {
 }
 
 /// The file went away right after the oldest event that waits was stored, and is back.
-fn store_and_leave_in_doubt(folder: &Folder, recorder: &mut Recorder) {
+fn store_and_leave_in_doubt(recorder: &mut Recorder) {
     let waits = &mut recorder.waiting[0];
     waits.may_be_stored = true;
-    let mut writer = store::open_to_record(&folder.store()).unwrap();
-    let stores = writer.change(|transaction| store::insert(transaction, &waits.event));
-    assert!(stores.is_ok(), "{stores:?}");
+    let insertion = store::insertion(&waits.event).unwrap();
+    let stores = recorder.writer.change(&insertion);
+    assert!(matches!(stores, Ok(Done::Stored(Some(_)))), "{stores:?}");
 }
 
 #[test]
@@ -154,7 +188,7 @@ fn an_event_of_which_nobody_knows_waits_and_is_not_stored_twice() {
 
     // And once it is there.
     take(&mut recorder);
-    store_and_leave_in_doubt(&folder, &mut recorder);
+    store_and_leave_in_doubt(&mut recorder);
     assert_eq!(recorder.store_next(), Some(Ok(())));
     assert_eq!(recorder.store_next(), None);
     take(&mut recorder);
@@ -162,7 +196,6 @@ fn an_event_of_which_nobody_knows_waits_and_is_not_stored_twice() {
     assert_eq!(stored(&folder).len(), 4);
 }
 
-/// The recorder only stores at first. When nobody knows whether it did, it looks first whether the event is there.
 #[test]
 fn an_event_waits_and_the_table_is_named_when_somebody_alters_it_while_the_node_runs() {
     let folder = Folder::new();
@@ -173,12 +206,9 @@ fn an_event_waits_and_the_table_is_named_when_somebody_alters_it_while_the_node_
     recorder.keep(change);
     let alters = "ALTER TABLE faults_event RENAME COLUMN session TO meeting";
     other(&folder).execute_batch(alters).unwrap();
-    for may_be_stored in [false, true] {
-        recorder.waiting[0].may_be_stored = may_be_stored;
-        let altered = StoreError::OtherShape("faults_event");
-        assert_eq!(recorder.store_next(), Some(Err(altered)));
-        assert_eq!(recorder.waiting.len(), 1);
-    }
+    let altered = StoreError::OtherShape("faults_event");
+    assert_eq!(recorder.store_next(), Some(Err(altered)));
+    assert_eq!(recorder.waiting.len(), 1);
 }
 
 #[test]
@@ -196,7 +226,7 @@ fn a_gap_of_which_nobody_knows_is_not_told_again_by_the_next_one() {
     take_after(&mut recorder, 4);
     assert_eq!(recorder.store_next(), Some(Ok(())));
     assert!(take_after(&mut recorder, 5));
-    store_and_leave_in_doubt(&folder, &mut recorder);
+    store_and_leave_in_doubt(&mut recorder);
     assert!(take_after(&mut recorder, 6));
     while recorder.store_next().is_some() {}
     let events = stored(&folder).into_iter();

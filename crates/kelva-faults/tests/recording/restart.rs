@@ -120,7 +120,7 @@ fn after_a_restart_the_last_event_is_not_what_the_rule_says_now() {
     let monitor = recording.monitor();
     let status = monitor.status();
     assert_eq!(status.now, Now::Unknown(Unknown::NoFrameYet));
-    assert_eq!(status.session, 2);
+    assert_eq!(status.session, Some(2));
 
     let mut fan = Fan::new();
     queue.deliver(fan.frame_as_is());

@@ -31,9 +31,14 @@ pub(super) const COMMANDS: ChildSpec = core(182);
 /// It ends with the driver.
 pub(super) const COLLECTION: ChildSpec = core(2);
 
-/// It stores what waits. Another connection can keep the store busy for five seconds, for the try that runs and for the
-/// last one.
-pub(super) const RECORDER: ChildSpec = core(12);
+/// It stores what waits. The limit covers the try that runs and one last one. For each of them another connection can keep
+/// the store busy for five seconds, and then its change may hold the lock for
+/// [two seconds](kelva_base::store::SERVICE_LIMIT).
+///
+/// There can be more tries that wait: when the recorder has as many events as it may keep and more is in the queue, or when
+/// it gets its session only at the stop. Then the limit ends the step, and what is not stored when the process ends is
+/// lost.
+pub(super) const RECORDER: ChildSpec = core(15);
 
 /// It finishes one frame, which takes microseconds.
 pub(super) const SCAN: ChildSpec = core(3);
@@ -58,7 +63,7 @@ pub(super) const fn stop_limit(part: Part) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use kelva_base::store::BUSY_TIMEOUT;
+    use kelva_base::store::{BUSY_TIMEOUT, SERVICE_LIMIT};
     use kelva_base::supervision::{ROUND, RestartRule};
 
     use super::*;
@@ -80,7 +85,7 @@ mod tests {
         let steps = [
             (Part::Api, 12),
             (Part::Scan, 3),
-            (Part::Recorder, 12),
+            (Part::Recorder, 15),
             (Part::Commands, 182),
             (Part::Driver, 5),
             (Part::Collection, 2),
@@ -92,7 +97,8 @@ mod tests {
         }
         // SQLite waits a little longer than it is told to.
         let a_try = BUSY_TIMEOUT + Duration::from_millis(300);
-        assert!(stop_limit(Part::Recorder) > 2 * a_try);
+        // The guard gives the change of a service its own time after that.
+        assert!(stop_limit(Part::Recorder) > 2 * (a_try + SERVICE_LIMIT));
         assert!(stop_limit(Part::Journal) > LAST_TRY + 2 * a_try);
         let whole = steps.iter().map(|(_, seconds)| seconds).sum::<u64>();
         assert!(whole < 4 * 60);

@@ -12,10 +12,12 @@ use rusqlite::{
 
 use super::checkpoint::Checkpointer;
 use super::files::Files;
+use super::guard::Guard;
+use super::holding::crate_of;
 use super::queue::Lane;
 use super::said::Said;
-use super::wait::{Reopening, Wait, now};
-use super::{Shape, Store, StoreError, another};
+use super::wait::{Retry, Wait, now};
+use super::{Shape, Shared, Store, StoreError, another, make_tables};
 
 /// The connection of one crate to the [`Store`], with which it reads and changes its own tables.
 ///
@@ -35,10 +37,14 @@ pub struct Writer {
     /// `None` after what ended it, until the next one is opened. It is also out while it is in use, so that a panic
     /// leaves none.
     open: Option<Open>,
-    reopening: Reopening,
+    reopening: Retry,
     shapes: Vec<Shape>,
+    /// Whether they are there, as far as this knows. The next change makes them while they are not.
+    has_tables: bool,
     lane: Lane,
     limit: Duration,
+    /// The guard of a service's changes. A core part has none, and SQLite asks nobody then.
+    guard: Option<Arc<Guard>>,
     /// Below the connection, so that it closes after it.
     store: Store,
 }
@@ -93,9 +99,10 @@ impl Ends {
         let done = closure(transaction);
         // The end of one that has written nothing is not told.
         let has_ended = self.rolled_back.load(Ordering::Relaxed) || transaction.is_autocommit();
-        // Which error has ended it is not told either. Unless the closure has met a full disk, it may be one of the
-        // disk that it passed over.
-        let is_sound = !said.had_io_error() && (!has_ended || said.was_full());
+        // Which error has ended it is not told either. Unless the closure has met a full disk or the guard, it may be one
+        // of the disk that it passed over.
+        let is_sound =
+            !said.had_io_error() && (!has_ended || said.was_full() || said.was_interrupted());
         if !is_sound {
             // Nothing more is done with this connection, and SQLite rolls back what is left when it closes.
             transaction.set_drop_behavior(DropBehavior::Ignore);
@@ -131,12 +138,16 @@ impl Drop for Open {
 
 impl Open {
     /// `connection` has its settings and its tables. From here on it stores nothing but changes, and each of them may
-    /// ask for a checkpoint.
+    /// ask for a checkpoint. The `guard` is asked during every statement, and is on when it is told to be.
     fn new(
         mut connection: Connection,
         checkpointer: &Arc<Checkpointer>,
+        guard: Option<&Arc<Guard>>,
     ) -> Result<Self, StoreError> {
         let ends = Ends::of(&mut connection)?;
+        if let Some(guard) = guard {
+            guard.watch(&mut connection)?;
+        }
         let checkpointer = Arc::clone(checkpointer);
         // It takes the place of the checkpoint that SQLite would run here. An error of it would be one of the commit.
         connection.wal_hook(Some(move |_: &mut _, pages| {
@@ -156,7 +167,7 @@ impl Open {
         &mut self,
         files: &Files,
         wait: &Wait,
-        has_begun: impl FnOnce(),
+        has_begun: impl FnOnce(Option<&StoreError>),
         change: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> (Result<T, ChangeError<E>>, bool) {
         let said = Said::so_far();
@@ -167,8 +178,9 @@ impl Open {
             self.connection
                 .transaction_with_behavior(TransactionBehavior::Immediate)
         });
-        has_begun();
-        let mut transaction = match begun.map_err(StoreError::from) {
+        let begun = begun.map_err(StoreError::from);
+        has_begun(begun.as_ref().err());
+        let mut transaction = match begun {
             Ok(transaction) => transaction,
             Err(error) => {
                 return (
@@ -215,23 +227,54 @@ impl Open {
 }
 
 impl Writer {
-    /// `connection` has its settings and the tables of `shapes`.
+    /// One that has no connection yet.
     pub(super) fn new(
-        connection: Connection,
+        store: &Store,
         shapes: &[Shape],
         lane: Lane,
         limit: Duration,
-        store: Store,
-    ) -> Result<Self, StoreError> {
-        let open = Open::new(connection, &store.0.checkpointer)?;
-        Ok(Self {
-            open: Some(open),
-            reopening: Reopening::default(),
+        guard: Option<Arc<Guard>>,
+    ) -> Self {
+        Self {
+            open: None,
+            reopening: Retry::default(),
             shapes: shapes.to_vec(),
+            has_tables: false,
             lane,
             limit,
-            store,
-        })
+            guard,
+            store: store.clone(),
+        }
+    }
+
+    /// Opens its first connection. A table that is not there is no error.
+    pub(super) fn open(&mut self, wait: &Wait) -> Result<(), StoreError> {
+        self.open = Some(self.another(wait)?);
+        Ok(())
+    }
+
+    /// Makes the tables, unless all of them are there.
+    pub(super) fn make_tables(&mut self, wait: &Wait) -> Result<(), StoreError> {
+        if self.has_tables {
+            return Ok(());
+        }
+        let made = self.change_within(wait, |_| Ok(()));
+        made.map_err(ChangeError::into_error)
+    }
+
+    /// The wait of a change that is asked for now.
+    pub(super) fn wait(&self) -> Wait {
+        Wait::of(self.limit)
+    }
+
+    pub(super) const fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Makes the next change or reading open a connection at once when the last one has ended, although the pause after the
+    /// last try may still run.
+    pub(super) fn pass_over_the_pause(&mut self) {
+        self.reopening.pass_over_the_pause();
     }
 
     /// Makes every change from now on wait for `limit` at most, for its turn and for the lock together. It is never
@@ -264,14 +307,22 @@ impl Writer {
         &mut self,
         change: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, ChangeError<E>> {
+        self.change_within(&self.wait(), change)
+    }
+
+    /// The same as a part of something that has waited since `wait` began.
+    pub(super) fn change_within<T, E: From<StoreError>>(
+        &mut self,
+        wait: &Wait,
+        change: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, ChangeError<E>> {
         let not_begun = |error: StoreError| ChangeError::NotStored(error.into());
-        let wait = Wait::of(self.limit);
         self.store.0.files.check().map_err(not_begun)?;
         // Opening one takes no lock, so it needs no turn.
-        let open = self.connection(&wait).map_err(not_begun)?;
+        let open = self.connection(wait).map_err(not_begun)?;
         let queue = &self.store.0.queue;
         let has_waited = || queue.has_waited(self.lane, wait.passed());
-        let turn = match queue.turn(self.lane, &wait) {
+        let turn = match queue.turn(self.lane, crate_of(&self.shapes), wait) {
             Ok(turn) => turn,
             Err(busy) => {
                 has_waited();
@@ -281,10 +332,27 @@ impl Writer {
         };
         // Below the turn, so that a panic closes the connection before the next one has its turn.
         let mut open = open;
-        let (changed, is_sound) = open.change(&self.store.0.files, &wait, has_waited, change);
+        let has_begun = |error: Option<&StoreError>| {
+            has_waited();
+            queue.holding().has_asked(error);
+        };
+        let shapes = (!self.has_tables).then_some(&self.shapes);
+        let change = |transaction: &Transaction<'_>| {
+            shapes.map_or(Ok(()), |missing| make_tables(transaction, missing))?;
+            change(transaction)
+        };
+        let (changed, is_sound) = open.change(&self.store.0.files, wait, has_begun, change);
+        if self
+            .guard
+            .as_ref()
+            .is_some_and(|guard| guard.has_ended_it())
+        {
+            queue.holding().is_ended_by_the_guard();
+        }
         let open = is_sound.then_some(open).filter(Open::is_idle);
         drop(turn);
         self.open = open;
+        self.has_tables |= changed.is_ok();
         changed
     }
 
@@ -300,7 +368,7 @@ impl Writer {
         &mut self,
         read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let mut open = self.connection(&Wait::of(self.limit))?;
+        let mut open = self.connection(&self.wait())?;
         let (found, is_sound) = open.read(self.limit, read);
         self.open = is_sound.then_some(open).filter(Open::is_idle);
         found
@@ -320,19 +388,25 @@ impl Writer {
         if let Some(open) = self.open.take() {
             return Ok(open);
         }
-        let Self {
-            reopening,
-            shapes,
-            store,
+        let mut reopening = std::mem::take(&mut self.reopening);
+        let open = reopening.open(now, || self.another(wait));
+        self.reopening = reopening;
+        open
+    }
+
+    fn another(&mut self, wait: &Wait) -> Result<Open, StoreError> {
+        let Shared {
+            files,
+            checkpointer,
             ..
-        } = self;
-        reopening.open(now, || {
-            // A table that is gone is not made again. Everything in it is lost, and that is not to pass unseen.
-            match another(&store.0.files, shapes, wait)? {
-                (connection, true) => Open::new(connection, &store.0.checkpointer),
-                (_, false) => Err(StoreError::NoTable),
-            }
-        })
+        } = &*self.store.0;
+        let (connection, has_all) = another(files, &self.shapes, wait)?;
+        // A table that is gone is not made again. Everything in it is lost, and that is not to pass unseen.
+        if self.has_tables && !has_all {
+            return Err(StoreError::NoTable);
+        }
+        self.has_tables = has_all;
+        Open::new(connection, checkpointer, self.guard.as_ref())
     }
 }
 
@@ -354,6 +428,15 @@ pub enum ChangeError<E> {
     NotKnown(StoreError),
 }
 
+impl ChangeError<StoreError> {
+    /// Why, for somebody to whom it is the same whether the change can turn up.
+    pub(super) fn into_error(self) -> StoreError {
+        match self {
+            Self::NotStored(error) | Self::NotKnown(error) => error,
+        }
+    }
+}
+
 impl<E: fmt::Display> fmt::Display for ChangeError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -364,3 +447,10 @@ impl<E: fmt::Display> fmt::Display for ChangeError<E> {
 }
 
 impl<E: Error> Error for ChangeError<E> {}
+
+#[cfg(test)]
+impl Writer {
+    pub(super) const fn is_guarded(&self) -> bool {
+        self.guard.is_some()
+    }
+}

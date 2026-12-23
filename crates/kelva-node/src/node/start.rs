@@ -8,13 +8,13 @@ use std::time::Duration;
 use kelva_api::{State, WatchedRule, serve};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
-use kelva_base::store::{Shape, Store, start as start_counter};
+use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
 use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Recorder;
-use kelva_faults::store::SHAPE as EVENTS_SHAPE;
+use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
 use kelva_points::collection::Collector;
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
 use kelva_points::point::Point;
@@ -50,7 +50,8 @@ const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 7] = [
+pub(super) const TABLES: [Shape; 8] = [
+    WRITER_SHAPE,
     start_counter::SHAPE,
     journal::SHAPE,
     journal::SUBJECT_SHAPE,
@@ -116,6 +117,14 @@ where
     let recorder = move || Recorder::open(&events, &rule, equipment);
     let recorder = on_disk(Part::Recorder, recorder).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
+    match recorder.has_no_generation() {
+        None => {}
+        // It keeps the events and tries again by itself.
+        Some(EventsError::Busy) => {
+            warn!("the store is busy, so the fault events wait until it is free");
+        }
+        Some(error) => return Err(StartFailed::Events(Part::Recorder, error)),
+    }
 
     go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Driver, specs::DRIVER);
@@ -287,13 +296,16 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
 
 /// Gives this start [its number and its entry in the journal](Journal::start).
 ///
-/// Every table is looked at before anything is written, so a store with a table of another shape is left as it was.
+/// Every table is looked at before anything is written, so a store with a table of another shape is left as it was. Then
+/// those that are missing are made: a service starts without its table when the store is busy, and whoever reads that
+/// table does not.
 fn count_this_start(
     store: &Store,
     clock: Clock,
     boot: BootId,
 ) -> Result<(u64, Journal), StartFailed> {
     store.check(&TABLES).map_err(StartFailed::Store)?;
+    drop(store.writer(&TABLES).map_err(StartFailed::Store)?);
     Journal::start(store, clock, boot)
 }
 

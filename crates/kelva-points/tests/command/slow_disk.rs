@@ -184,7 +184,7 @@ fn device(is_elsewhere: bool) -> DeviceId {
 }
 
 /// Starts a node on `slots`.
-fn start(folder: &Folder, slots: &Slots) -> Commands {
+pub fn start(folder: &Folder, slots: &Slots) -> Commands {
     let store = Store::open(&folder.file()).unwrap();
     let points = (1..=COUNT + 1).map(|number| Point {
         id: id(number),
@@ -216,7 +216,7 @@ async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, 
     (commands, end)
 }
 
-fn request(number: u8, end: AskedEnd) -> WriteRequest {
+pub fn request(number: u8, end: AskedEnd) -> WriteRequest {
     WriteRequest {
         point: id(number),
         end,
@@ -239,7 +239,7 @@ async fn all_go_out(slots: &Slots, end: Instant) {
     }
 }
 
-fn refused_with(outcome: &Outcome) -> &'static str {
+pub fn refused_with(outcome: &Outcome) -> &'static str {
     let Outcome::Refused(why) = outcome else {
         panic!("{outcome:?}");
     };
