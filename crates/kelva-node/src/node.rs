@@ -188,6 +188,19 @@ pub enum Part {
 }
 
 impl Part {
+    /// Every part.
+    pub const ALL: [Self; 9] = [
+        Self::Store,
+        Self::Driver,
+        Self::Commands,
+        Self::Collection,
+        Self::Recorder,
+        Self::Scan,
+        Self::Loader,
+        Self::Api,
+        Self::Journal,
+    ];
+
     /// Its one name in the log.
     #[must_use]
     pub const fn name(self) -> &'static str {

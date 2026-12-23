@@ -1,11 +1,15 @@
-//! Stores the changes of the parts in the [journal](super::journal), on a thread of its own.
+//! Stores the changes of the parts and the overruns of the scan threads in the [journal](super::journal), on a thread of
+//! its own.
 //!
 //! The supervisor puts an entry into a bounded queue and goes on. The thread tries once to store each of them. One that
-//! the store does not take, or that found no room in the queue, is gone, and the next entry that is stored says how many
-//! before it are missing. The supervisor sees that it was refused, and [a minute later](super::supervisor) there is another
-//! one of the same part. The log has a line when an entry of a part is refused and one when the store has the next one of
-//! it, and none for those in between. When the thread is gone, there is one more line for each part that changes, and none
-//! for the tries after it.
+//! the store does not take, or that found no room in the queue, is gone, and the next entry of a part that is stored says
+//! how many of the parts before it are missing. The supervisor sees that it was refused, and [a minute
+//! later](super::supervisor) there is another one of the same part or scan thread. The log has a line when an entry of a
+//! part is refused and one when the store has the next one of it, and none for those in between. When the thread is gone,
+//! there is one more line for each part that changes, and none for the tries after it.
+//!
+//! An entry has the time when it was put into the queue. As each is tried once, its own try never makes one late. One that
+//! waited while a try for an entry before it failed is late, and a moment in the queue makes none late.
 //!
 //! The last entry of the node is that of its stop, so the thread gives the journal back then. It goes on for as long as
 //! the store takes what waits, and begins no try later than [a second](LAST_TRY) after the stop was called. A try that
@@ -13,34 +17,47 @@
 //! has the time for this second, for a try at a busy store that began in it, and for the entry of the stop.
 
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
-use kelva_base::journal::{Stamp, Stamps};
+use kelva_base::journal::{Body, Stamp, Stamps};
+use kelva_runtime::journal::ScanOverran;
+use kelva_runtime::scan::Overran;
 use tracing::{error, info};
 
 use super::Part;
-use super::journal::{Journal, Stopped};
+use super::journal::{Journal, PartChanged, Stopped};
 use super::supervisor::Change;
-use super::untold::Message;
+use super::untold::{Message, Untold};
 
-/// How many entries wait for the store. A part has one on its way, and one more when it ends without being asked. So
-/// there is room for every part.
+/// How many entries wait for the store. A part has one on its way, and one more when it ends without being asked. A scan
+/// thread has one. So there is room for all of them.
 const ROOM: usize = 64;
 
 /// How long after the call of the stop a try may still begin. A disk that is only slow takes what waits in that time.
 pub(super) const LAST_TRY: Duration = Duration::from_secs(1);
 
+/// An entry that is to be stored.
+pub(super) enum Telling {
+    /// Of the changes of a part.
+    Part(Message<Change>),
+    /// Of the overruns of the scan thread with this name.
+    Scan(String, Message<Overran>),
+}
+
 /// An entry that waits for the store.
 struct Waiting {
     /// When it was made.
     stamp: Stamp,
-    message: Message,
-    /// How many found no room since the one before it.
+    telling: Telling,
+    /// How many of the parts found no room since the one before it.
     no_room_before: u64,
+    /// How many tries had failed when it was made.
+    failed_before: u64,
 }
 
 /// The call of the stop, as the thread sees it.
@@ -74,8 +91,10 @@ pub(super) struct Entries {
     /// There once the journal is.
     stamps: Option<Stamps>,
     queue: SyncSender<Waiting>,
-    /// How many found no room since the last one that did.
+    /// How many of the parts found no room since the last one that did.
     no_room: u64,
+    /// How many tries have failed. The thread counts them.
+    failed: Arc<AtomicU64>,
     /// The parts of which the log says that nobody stores their changes. Nobody will again, so it says that once.
     without_keeper: Vec<Part>,
     stop: Arc<Stop>,
@@ -96,10 +115,13 @@ impl Entries {
             called: OnceLock::new(),
         });
         let called = Arc::clone(&stop);
+        let failed = Arc::<AtomicU64>::default();
+        let counts = Arc::clone(&failed);
         let keeps = move || {
             let mut keeper = Keeper {
                 journal: journal.recv().ok()?,
                 missing: 0,
+                failed: counts,
             };
             keeper.run(&waiting, &called);
             Some(keeper)
@@ -110,6 +132,7 @@ impl Entries {
             stamps: None,
             queue,
             no_room: 0,
+            failed,
             without_keeper: Vec::new(),
             stop,
             keeper: thread::Builder::new().name(name).spawn(keeps)?,
@@ -129,25 +152,37 @@ impl Entries {
     }
 
     /// Takes an entry that is made now. It never waits.
-    pub(super) fn put(&mut self, message: Message) {
+    pub(super) fn put(&mut self, telling: Telling) {
         let Some(stamps) = &self.stamps else {
             return;
         };
         let waiting = Waiting {
             stamp: stamps.now(),
-            message,
+            telling,
             no_room_before: self.no_room,
+            failed_before: self.failed.load(Ordering::Acquire),
         };
-        let (message, is_full) = match self.queue.try_send(waiting) {
+        let (refused, is_full) = match self.queue.try_send(waiting) {
             Ok(()) => {
                 self.no_room = 0;
                 return;
             }
-            Err(TrySendError::Full(refused)) => (refused.message, true),
-            Err(TrySendError::Disconnected(refused)) => (refused.message, false),
+            Err(TrySendError::Full(refused)) => (refused, true),
+            Err(TrySendError::Disconnected(refused)) => (refused, false),
+        };
+        let message = match refused.telling {
+            Telling::Part(message) => message,
+            Telling::Scan(thread, message) => {
+                let why = match is_full {
+                    true => "too many entries wait",
+                    false => "nobody stores the entries any more",
+                };
+                misses_overruns(&thread, &message.untold(), why);
+                return;
+            }
         };
         self.no_room += 1;
-        let Change { part, after, .. } = message.untold().change;
+        let Change { part, after, .. } = message.untold().news;
         if is_full {
             if message.known_refused() == 0 {
                 error!(%part, %after, "too many changes wait, and the journal misses this one");
@@ -177,11 +212,24 @@ impl Entries {
     }
 }
 
+/// The line for the first entry of the overruns of a thread that is not stored, and for none after it.
+fn misses_overruns(thread: &str, untold: &Untold<Overran>, error: &str) {
+    if untold.refused == 0 {
+        let Overran { runs, frames, .. } = untold.news;
+        error!(
+            thread,
+            runs, frames, error, "the journal misses the overruns of a scan thread"
+        );
+    }
+}
+
 /// The end of the queue where the entries are stored.
 struct Keeper {
     journal: Journal,
-    /// How many entries were not stored since the last one that was. None says so yet.
+    /// How many entries of the parts were not stored since the last one that was. None says so yet.
     missing: u64,
+    /// How many tries have failed.
+    failed: Arc<AtomicU64>,
 }
 
 impl Keeper {
@@ -191,7 +239,8 @@ impl Keeper {
         while let Ok(next) = waiting.recv() {
             is_over |= stop.is_past_the_last_try();
             if is_over {
-                self.missing += next.no_room_before + 1;
+                let is_of_a_part = matches!(next.telling, Telling::Part(_));
+                self.missing += next.no_room_before + u64::from(is_of_a_part);
             } else {
                 let is_stored = self.store(next);
                 is_over = !is_stored && stop.is_called();
@@ -204,18 +253,25 @@ impl Keeper {
     fn store(&mut self, waiting: Waiting) -> bool {
         let Waiting {
             stamp,
-            message,
+            telling,
             no_room_before,
+            failed_before,
         } = waiting;
         self.missing += no_room_before;
+        let is_late = self.failed.load(Ordering::Relaxed) > failed_before;
+        match telling {
+            Telling::Part(message) => self.store_change(stamp, is_late, message),
+            Telling::Scan(thread, message) => self.store_overran(stamp, is_late, thread, message),
+        }
+    }
+
+    fn store_change(&mut self, stamp: Stamp, is_late: bool, message: Message<Change>) -> bool {
         // Those before it went through here, or found no room.
         let untold = message.untold();
-        let (change, refused) = (untold.change, untold.refused);
+        let (change, refused) = (untold.news, untold.refused);
         let (part, after, held_back) = (change.part, change.after, untold.held_back());
-        let stored = self
-            .journal
-            .part_changed(stamp, change, held_back, self.missing);
-        if let Err(error) = stored {
+        let body = PartChanged::of(change, held_back, self.missing);
+        if let Err(error) = self.write(stamp, is_late, body) {
             self.missing += 1;
             if refused == 0 {
                 error!(%part, %after, error, "the journal misses a change of a part");
@@ -228,6 +284,39 @@ impl Keeper {
             info!(%part, %after, held_back, refused, "the journal has the state of a part again");
         }
         true
+    }
+
+    fn store_overran(
+        &mut self,
+        stamp: Stamp,
+        is_late: bool,
+        thread: String,
+        message: Message<Overran>,
+    ) -> bool {
+        let untold = message.untold();
+        let body = ScanOverran::of(thread.clone(), &untold.news, stamp.monotonic());
+        if let Err(error) = self.write(stamp, is_late, body) {
+            misses_overruns(&thread, &untold, &error);
+            return false;
+        }
+        message.confirm();
+        let (frames, refused) = (untold.news.frames, untold.refused);
+        if refused > 0 {
+            info!(
+                thread,
+                frames, refused, "the journal has the overruns of a scan thread again"
+            );
+        }
+        true
+    }
+
+    fn write(&mut self, stamp: Stamp, is_late: bool, body: impl Body) -> Result<(), String> {
+        let written = self.journal.write(stamp, is_late, body);
+        if written.is_err() {
+            // Before anybody hears that this one was refused. An entry that is made after that has not waited for it.
+            self.failed.fetch_add(1, Ordering::Release);
+        }
+        written
     }
 }
 

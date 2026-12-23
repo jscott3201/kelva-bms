@@ -1,0 +1,109 @@
+{
+  "$defs": {
+    "Count": {
+      "anyOf": [
+        {
+          "const": "not_known",
+          "description": "Nobody knows it.",
+          "type": "string"
+        },
+        {
+          "description": "So many.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      ],
+      "description": "A number, or that nobody knows it, which is never a 0."
+    },
+    "GivenUp": {
+      "description": "Whether each part did not stop in time and was given up. The names are the codes of the parts that are stopped before\nthe entry is written.",
+      "properties": {
+        "api": {
+          "type": "boolean"
+        },
+        "collection": {
+          "type": "boolean"
+        },
+        "command_authority": {
+          "type": "boolean"
+        },
+        "driver": {
+          "type": "boolean"
+        },
+        "event_recorder": {
+          "type": "boolean"
+        },
+        "loader": {
+          "type": "boolean"
+        },
+        "scan_thread": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "api",
+        "scan_thread",
+        "event_recorder",
+        "command_authority",
+        "driver",
+        "collection",
+        "loader"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The node came to its own end. This is the last entry of its start, but for one that a part which was given up writes\nbefore the process ends.",
+  "properties": {
+    "cause": {
+      "description": "Why it stopped: somebody asked for it, a part ended without being asked, or the node did not start because of a\npart.",
+      "enum": [
+        "asked",
+        "part_ended",
+        "start_failed"
+      ],
+      "type": "string"
+    },
+    "claims_left": {
+      "$ref": "#/$defs/Count",
+      "description": "How many claims may still have their values on the equipment, those that could not be read included."
+    },
+    "ends_not_stored": {
+      "$ref": "#/$defs/Count",
+      "description": "How many claims the store has in another state than they are in."
+    },
+    "given_up": {
+      "$ref": "#/$defs/GivenUp",
+      "description": "Whether each part did not stop in time and was given up."
+    },
+    "part": {
+      "description": "The part that the cause is about. It is null when somebody asked.",
+      "enum": [
+        "store",
+        "driver",
+        "command_authority",
+        "collection",
+        "event_recorder",
+        "scan_thread",
+        "loader",
+        "api",
+        "journal",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "cause",
+    "part",
+    "given_up",
+    "claims_left",
+    "ends_not_stored"
+  ],
+  "title": "node.process.stopped",
+  "type": "object"
+}

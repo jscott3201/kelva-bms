@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::actor::Actor;
 use super::bytes::{COVERED, Value};
+use super::kinds::Body;
 use super::stamp::{Stamp, micros};
 use crate::id::{EntityId, EntityKind, ID_LEN};
 
@@ -22,19 +23,17 @@ pub const MOST_OTHERS: usize = 1_024;
 /// highest number.
 pub(super) const LONGEST_SUBJECT: usize = ID_LEN + "/18446744073709551615".len();
 
-/// Something that happened, or that somebody did. [`Entry::of`] makes the entry of it.
+/// Something that happened, or that somebody did. [`Entry::of`] makes the entry of it. What happened is said by the type
+/// of its body, which is that of one [kind](Body::KIND).
 ///
 /// What is an [`Option`] here may be missing in an entry, and nothing else. A missing thing is never written as an
 /// empty text.
 ///
 /// Its debug form has no body and no name of a person, like that of an [`Entry`].
 #[derive(Clone)]
-pub struct Act<Body> {
+pub struct Act<B> {
     /// When it happened.
     pub stamp: Stamp,
-    /// What happened, as `<crate>.<thing>.<what happened>`: three words of lower-case letters, digits and `_`, such
-    /// as `points.claim.placed`. Each crate has one closed list of its own.
-    pub kind: &'static str,
     /// What the device or the sender says when it was, if it says so. Nothing is ordered by it.
     pub source: Option<SystemTime>,
     /// The name of the API's operation when a call caused it, such as `points.command`.
@@ -51,7 +50,7 @@ pub struct Act<Body> {
     ///
     /// JSON has no NaN and no infinity, and a number that is one is written as `null` without an error. So write a
     /// value of a point as its tagged text, like every other table does.
-    pub body: Body,
+    pub body: B,
 }
 
 /// What an entry is about: a record with an id, or one that is reached only through its parent.
@@ -227,10 +226,10 @@ impl Entry {
     ///
     /// [`NotAnEntry`]. Give the change up that the entry belongs to, and no other. A release, an expiry or a stop
     /// goes to the equipment all the same.
-    pub fn of<Body: Serialize>(act: Act<Body>) -> Result<Self, NotAnEntry> {
+    pub fn of<B: Body>(act: Act<B>) -> Result<Self, NotAnEntry> {
+        let kind = B::KIND.name();
         let Act {
             stamp,
-            kind,
             source,
             operation,
             actor,
@@ -239,9 +238,6 @@ impl Entry {
             outcome,
             body,
         } = act;
-        if !is_kind(kind) {
-            return Err(NotAnEntry::NoKind(kind));
-        }
         let no_code = |what| NotAnEntry::NoCode { kind, what };
         if !operation.is_none_or(is_dotted) {
             return Err(no_code("operation"));
@@ -326,9 +322,9 @@ impl Entry {
     }
 }
 
-impl<Body> fmt::Debug for Act<Body> {
+impl<B: Body> fmt::Debug for Act<B> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        shown(f, "Act", self.kind, &self.stamp, &self.subject)
+        shown(f, "Act", B::KIND.name(), &self.stamp, &self.subject)
     }
 }
 
@@ -354,19 +350,34 @@ fn shown(
 }
 
 /// Whether `text` is three words with a dot between each two.
-pub(super) fn is_kind(text: &str) -> bool {
-    is_dotted(text) && text.split('.').count() == 3
+pub(super) const fn is_kind(text: &str) -> bool {
+    matches!(words(text), Some(3))
 }
 
 /// Whether `text` is words with a dot between each two.
-pub(super) fn is_dotted(text: &str) -> bool {
-    text.split('.').all(is_word)
+pub(super) const fn is_dotted(text: &str) -> bool {
+    words(text).is_some()
 }
 
-/// Whether `text` is one word of lower-case letters, digits and `_` that begins with a letter.
-fn is_word(text: &str) -> bool {
-    let is_inside = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
-    text.starts_with(|first: char| first.is_ascii_lowercase()) && text.bytes().all(is_inside)
+const fn is_word(text: &str) -> bool {
+    matches!(words(text), Some(1))
+}
+
+/// How many words `text` is, with a dot between each two. One has lower-case letters, digits and `_`, and begins with a
+/// letter. `None` when it is anything else.
+const fn words(text: &str) -> Option<usize> {
+    let text = text.as_bytes();
+    let (mut at, mut words, mut is_inside) = (0, 0, false);
+    while at < text.len() {
+        match text[at] {
+            b'a'..=b'z' if !is_inside => (words, is_inside) = (words + 1, true),
+            b'a'..=b'z' | b'0'..=b'9' | b'_' if is_inside => {}
+            b'.' if is_inside => is_inside = false,
+            _ => return None,
+        }
+        at += 1;
+    }
+    if is_inside { Some(words) } else { None }
 }
 
 fn within(kind: &'static str, cap: Cap, found: usize) -> Result<(), NotAnEntry> {
@@ -437,8 +448,6 @@ pub enum NotAnEntry {
         /// How much there was.
         found: usize,
     },
-    /// The text of the kind is not three words.
-    NoKind(&'static str),
     /// What is a word of an enumeration is not written as one.
     NoCode {
         /// The kind of the entry.
@@ -464,7 +473,6 @@ impl fmt::Display for NotAnEntry {
                     "an entry {kind} of the node journal has {found} {of_what}, and at most {most} are taken"
                 )
             }
-            Self::NoKind(kind) => write!(f, "{kind:?} is no kind of an entry of the node journal"),
             Self::NoCode { kind, what } => {
                 write!(
                     f,

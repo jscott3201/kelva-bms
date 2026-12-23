@@ -17,8 +17,9 @@ It reads what cargo resolved with every feature on, and refuses:
 - A crate of the node that kelva-cli builds with, other than kelva-base. Its own tests may build
   with others: the rule reads normal and build dependencies only.
 - A feature of kelva-base that is for tests only, turned on outside [dev-dependencies] by any crate
-  but the bench's: simulated-clock, which makes the node's clock steppable, and fault-injection,
-  which makes a part of the node fail on demand. It is refused in a dependency entry, in a feature
+  but the bench's: simulated-clock, which makes the node's clock steppable, fault-injection, which
+  makes a part of the node fail on demand, and journal-schemas, which writes files of the source.
+  It is refused in a dependency entry, in a feature
   of the crate that names kelva-base, and through a feature of kelva-base that turns it on in turn.
   A feature counts whether or not anything turns it on, so neither binary is one flag away from
   either. Cargo leaves dev-dependencies out of a binary's build, and
@@ -55,7 +56,11 @@ LAYERS = (
 )
 TOOL, TOOL_BUILDS_WITH = "kelva-cli", ("kelva-base",)
 # The features that are for tests only, each under the key of its rule in HINTS.
-BASE, FOR_TESTS = "kelva-base", {"clock": "simulated-clock", "faults": "fault-injection"}
+BASE, FOR_TESTS = "kelva-base", {
+    "clock": "simulated-clock",
+    "faults": "fault-injection",
+    "schemas": "journal-schemas",
+}
 KINDS = {None: "normal", "build": "build", "dev": "dev"}
 SECTIONS = {None: "dependencies", "build": "build-dependencies"}
 UNREAD = "FAIL: the crate graph cannot be read"
@@ -465,6 +470,10 @@ CASES = {
     "the_faults_under_dependencies": {
         "entries": {("kelva-node", "kelva-base", None): ["fault-injection", "store"]},
         "refused": {"faults": ["kelva-node: [dependencies] kelva-base turns on fault-injection"]},
+    },
+    "the_schemas_under_dependencies": {
+        "entries": {("kelva-node", "kelva-base", None): ["journal-schemas", "store"]},
+        "refused": {"schemas": ["kelva-node: [dependencies] kelva-base turns on journal-schemas"]},
     },
     "the_faults_through_a_feature": {
         "features": {"kelva-points": {"test-support": ["kelva-base/fault-injection"]}},

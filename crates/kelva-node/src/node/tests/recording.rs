@@ -42,8 +42,8 @@ pub fn counts(building: &Building) -> [Json; 2] {
 
 /// The start and the kind of the last two entries, the newest first.
 fn last_two(building: &Building) -> Vec<String> {
-    let last =
-        "SELECT concat_ws(' ', start, kind) FROM base_journal ORDER BY sequence DESC LIMIT 2";
+    let last = "SELECT concat_ws(' ', start, kind) FROM base_journal WHERE kind GLOB 'node.*' \
+                ORDER BY sequence DESC LIMIT 2";
     ask(building, last)
 }
 
@@ -59,12 +59,16 @@ pub fn runs_before(building: &Building) -> Vec<Json> {
         .collect()
 }
 
-/// Each entry with every one of its fields, in the text that is hashed.
+/// Each entry with every one of its fields, in the text that is hashed. The clock of the node goes on so fast here that its
+/// scan thread can lose a frame, and that has an entry as well.
 #[tokio::test(start_paused = true)]
 async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
     let (building, node) = Building::with_node().await;
     assert!(node.node.stop().await.is_in_order());
-    let bodies = ask(&building, "SELECT body FROM base_journal ORDER BY sequence");
+    let bodies = ask(
+        &building,
+        "SELECT body FROM base_journal WHERE kind GLOB 'node.*' ORDER BY sequence",
+    );
     let (node, engine) = (env!("CARGO_PKG_VERSION"), engine_version());
     let started = format!(
         r#"{{"node_version":"{node}","engine_version":"{engine}","run_before":{{"ended":"first_start"}}}}"#
@@ -72,12 +76,12 @@ async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
     let stopped = r#"{"cause":"asked","part":null,"given_up":{"api":false,"scan_thread":false,"event_recorder":false,"command_authority":false,"driver":false,"collection":false,"loader":false},"claims_left":0,"ends_not_stored":0}"#;
     assert_eq!(bodies, [&*started, stopped]);
 
-    let others = "SELECT concat_ws(' ', sequence, kind, start, boot, actor_kind, actor_name, actor_known, subject_kind) \
-                  FROM base_journal WHERE actor = subject AND actor = (SELECT id FROM base_service) \
-                  AND outcome IS NULL ORDER BY sequence";
+    let others = "SELECT concat_ws(' ', kind, start, boot, actor_kind, actor_name, actor_known, subject_kind) \
+                  FROM base_journal WHERE actor = subject AND actor = (SELECT id FROM base_service WHERE code = 'node') \
+                  AND outcome IS NULL AND kind GLOB 'node.*' ORDER BY sequence";
     let expected = [
-        "1 node.process.started 1 first node_service Node own node_service",
-        "2 node.process.stopped 1 first node_service Node own node_service",
+        "node.process.started 1 first node_service Node own node_service",
+        "node.process.stopped 1 first node_service Node own node_service",
     ];
     assert_eq!(ask(&building, others), expected);
 }
@@ -163,7 +167,7 @@ async fn a_first_start_with_a_clock_before_1970_has_its_entry_and_its_service() 
     let node = building.start("first").await;
     assert!(node.node.stop().await.is_in_order());
     let by = "SELECT count(*) || ' ' || max(at_utc_us < 0) FROM base_journal \
-              WHERE actor = (SELECT id FROM base_service)";
+              WHERE actor = (SELECT id FROM base_service WHERE code = 'node') AND kind GLOB 'node.*'";
     assert_eq!(ask(&building, by), ["2 1"]);
 }
 

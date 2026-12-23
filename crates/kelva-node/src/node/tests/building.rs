@@ -184,7 +184,7 @@ pub struct Building {
     pub device: SimulatedDevice,
     /// The ends of a process that the test expects. It takes them.
     pub exits: Exits,
-    folder: Folder,
+    pub folder: Folder,
     /// It moves the clock of the node.
     pub time: AbortHandle,
     /// How many operating modes it has.

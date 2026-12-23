@@ -6,6 +6,9 @@
 //!
 //! # Making an entry
 //!
+//! Each crate has one closed list of the kinds of its entries, with the type of the body of each: [`journal_kinds!`]
+//! makes it. Nothing else can be an entry.
+//!
 //! 1. [`Stamps`] gives the [`Stamp`] of the act when it happens. Nothing else does.
 //! 2. [`Entry::of`] checks the [`Act`] and makes the entry of it, before the transaction. It refuses a body or a
 //!    number of ids past a [`Cap`], and that is not an error of the store. After it only the store can keep the entry
@@ -53,8 +56,11 @@ mod check;
 mod entry;
 mod export;
 mod identity;
+mod kinds;
 mod numbers;
 mod reader;
+#[cfg(any(test, feature = "journal-schemas"))]
+pub mod schemas;
 mod service;
 mod stamp;
 mod stored;
@@ -74,11 +80,13 @@ pub use self::entry::{
 };
 pub use self::export::{Filter, Format, NotExported, export};
 pub use self::identity::{SHAPE as IDENTITY_SHAPE, journal_id};
+pub use self::kinds::{Body, EntryKind};
 pub use self::reader::{Cursor, NoPage, Page, PageEnd, Reader};
 pub use self::service::{NodeService, SHAPE as SERVICE_SHAPE};
 pub use self::stamp::{NotAStart, Stamp, Stamps};
 pub use self::stored::StoredEntry;
 use crate::digest::Digest;
+pub use crate::journal_kinds;
 use crate::store::{Shape, StoreError};
 
 /// The table of the entries. The columns that the hash covers come first, in the order in which it does.

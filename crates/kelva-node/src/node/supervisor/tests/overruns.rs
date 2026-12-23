@@ -1,0 +1,378 @@
+//! What the journal and the log have of the frames that a scan thread has lost, and which entries are late.
+
+use kelva_runtime::scan::{Overran, Stage, ThreadMeter};
+use proptest::collection::vec;
+use proptest::prelude::*;
+use rusqlite::Connection;
+
+use super::hanging::wait_until;
+use super::keeps_changing::Kept;
+use super::told_later::{locker, set_locked};
+use super::*;
+use crate::node::entries::tests::{entries, failed_so_far, fill};
+
+const THREAD: &str = "kelva-scan-0";
+const MISSED: &str = "the journal misses the overruns of a scan thread";
+const AGAIN: &str = "the journal has the overruns of a scan thread again";
+const LEFT: &str = "the last overruns of a scan thread have no entry in the journal";
+
+/// The line of the log with these words, and with these fields after the name of the thread.
+fn line(level: &str, words: &str, fields: &str) -> String {
+    format!("{level} {words} thread=\"{THREAD}\" {fields}")
+}
+
+/// A scan thread that tells what a test has it tell, beside two parts that are well.
+struct Told {
+    kept: Kept,
+    tells: Arc<Mutex<Option<Overran>>>,
+}
+
+impl Told {
+    fn new() -> Self {
+        let mut kept = Kept::new();
+        let tells = Arc::<Mutex<Option<Overran>>>::default();
+        let told = Arc::clone(&tells);
+        kept.watched.children.scans.push(Scan {
+            thread: THREAD.to_owned(),
+            take: Box::new(move || told.lock().unwrap().take()),
+            pace: Pace::default(),
+        });
+        Self { kept, tells }
+    }
+
+    fn now(&self) -> MonotonicTime {
+        self.kept.watched.clock.clock().now().monotonic()
+    }
+
+    /// The thread tells of a run that has begun this long ago.
+    fn tell(&self, run: Stage, frames: u64, ago: Duration) {
+        let began = self.now().since_origin().saturating_sub(ago);
+        *self.tells.lock().unwrap() = Some(Overran {
+            run,
+            runs: 1,
+            frames,
+            longest_delay: ago,
+            began: MonotonicTime::from_origin(began),
+        });
+    }
+
+    /// Has the supervisor look once a second, and the store take what there is. Before each look `tells` is asked with
+    /// the second, which begins at 1.
+    fn run(&mut self, seconds: u32, tells: impl Fn(u32) -> Option<(Stage, u64)>) {
+        for second in 1..=seconds {
+            if let Some((run, frames)) = tells(second) {
+                self.tell(run, frames, 5 * SECOND);
+            }
+            self.look_after(SECOND);
+            while self.kept.by_hand.store_next().is_some() {}
+        }
+    }
+
+    fn look_after(&mut self, time: Duration) {
+        self.kept.driver.mark();
+        self.kept.api.mark();
+        self.kept.watched.look_after(time);
+    }
+
+    /// Each entry of the thread: when it was made, in seconds, and its body.
+    fn stored(&self) -> Vec<(u32, Json)> {
+        let bodies = stored(&self.kept.folder);
+        let store = Connection::open(self.kept.folder.store()).unwrap();
+        let times = "SELECT boot_ns / 1000000000 FROM base_journal WHERE kind = 'runtime.scan.overran' ORDER BY sequence";
+        let mut times = store.prepare(times).unwrap();
+        let times = times.query_map([], |row| row.get(0)).unwrap();
+        times.map(Result::unwrap).zip(bodies).collect()
+    }
+}
+
+/// The bodies of the entries of a scan thread.
+fn stored(folder: &Folder) -> Vec<Json> {
+    let bodies = entries(folder).into_iter();
+    let bodies = bodies.filter(|(kind, ..)| kind == "runtime.scan.overran");
+    bodies.map(|(.., body)| body).collect()
+}
+
+fn frames_of(bodies: &[Json]) -> u64 {
+    let frames = bodies.iter().map(|body| body["frames"].as_u64().unwrap());
+    frames.sum()
+}
+
+#[test]
+fn a_short_run_of_overruns_has_one_entry() {
+    let mut told = Told::new();
+    told.run(300, |second| (second == 20).then_some((Stage::Ended, 3)));
+    // The thread told of it a second before the look.
+    let expected = json!({
+        "thread": THREAD,
+        "run": "ended",
+        "runs": 1,
+        "frames": 3,
+        "longest_delay_ms": 5000,
+        "first_loss_ms_ago": 6000,
+    });
+    let bodies = told.stored().into_iter().map(|(_, body)| body);
+    assert_eq!(bodies.collect::<Vec<_>>(), [expected]);
+    assert_eq!(told.kept.close(), Vec::<String>::new());
+}
+
+#[test]
+fn a_thread_that_falls_behind_every_ten_seconds_for_an_hour_has_one_entry_a_minute_with_all_of_it()
+{
+    let mut told = Told::new();
+    let falls_behind = |second| (second % 10 == 0).then_some((Stage::Ended, 2));
+    told.run(3600, falls_behind);
+    let stored = told.stored();
+    let minutes = stored
+        .iter()
+        .map(|(at, _)| f64::from(at - stored[0].0) / 60.0);
+    assert!(minutes.eq((0..60).map(f64::from)), "{stored:?}");
+    let told_of = stored
+        .iter()
+        .map(|(_, body)| (&body["runs"], &body["frames"]));
+    let expected = [(1, 2)].into_iter().chain([(6, 12); 59]);
+    let expected: Vec<_> = expected
+        .map(|(runs, frames)| (json!(runs), json!(frames)))
+        .collect();
+    assert!(
+        told_of.eq(expected.iter().map(|(runs, frames)| (runs, frames))),
+        "{stored:?}"
+    );
+    // The rest came within a minute of the last entry.
+    let left = line("INFO", LEFT, "runs=5 frames=10");
+    assert_eq!(told.kept.close(), [left]);
+}
+
+/// The thread tells of it twice, and the minutes between the two have none.
+#[test]
+fn a_run_of_five_minutes_has_an_entry_at_its_first_minute_and_one_at_its_end() {
+    let mut told = Told::new();
+    told.run(600, |second| match second {
+        60 => Some((Stage::GoesOn, 9)),
+        300 => Some((Stage::Ended, 40)),
+        _ => None,
+    });
+    let stored = told.stored();
+    let said = |(at, body): &(u32, Json)| {
+        let of = ["run", "runs", "frames"].map(|field| body[field].clone());
+        (at - stored[0].0, of)
+    };
+    let expected = [
+        (0, [json!("goes_on"), json!(1), json!(9)]),
+        (240, [json!("ended"), json!(1), json!(40)]),
+    ];
+    assert_eq!(stored.iter().map(said).collect::<Vec<_>>(), expected);
+    assert_eq!(told.kept.close(), Vec::<String>::new());
+}
+
+/// The parts and the thread are read in the same look, and wait for five seconds. That makes none late.
+#[test]
+fn an_entry_that_waited_while_one_before_it_was_refused_is_late_and_no_other_is() {
+    for is_refused in [false, true] {
+        let mut told = Told::new();
+        let locker = locker(&mut told.kept);
+        for _ in 0..9 {
+            told.kept.watched.look_after(SECOND);
+        }
+        told.tell(Stage::Ended, 1, SECOND);
+        told.kept.watched.look_after(SECOND);
+        let looked = u32::try_from(told.now().since_origin().as_secs()).unwrap();
+        told.kept.watched.clock.advance(5 * SECOND);
+        for (part, is_locked) in [
+            (Part::Driver, is_refused),
+            (Part::Api, false),
+            (Part::Scan, false),
+        ] {
+            set_locked(&locker, is_locked);
+            let (of, _, is_stored) = told.kept.by_hand.store_next().unwrap();
+            assert_eq!((of, is_stored), (part, !is_locked));
+        }
+        // This one is made after the refused one, and does not wait for it.
+        told.run(100, |_| None);
+        let store = Connection::open(told.kept.folder.store()).unwrap();
+        let rows = "SELECT concat_ws(' ', ifnull(body ->> 'part', 'overruns'), recorded_late, boot_ns / 1000000000 - ?) \
+                    FROM base_journal WHERE sequence BETWEEN 2 AND 4 ORDER BY sequence";
+        let mut rows = store.prepare(rows).unwrap();
+        let rows = rows
+            .query_map([looked], |row| row.get::<_, String>(0))
+            .unwrap();
+        let rows: Vec<_> = rows.map(Result::unwrap).collect();
+        let expected = match is_refused {
+            false => ["driver 0 0", "api 0 0", "overruns 0 0"],
+            true => ["api 1 0", "overruns 1 0", "driver 0 60"],
+        };
+        assert_eq!(rows, expected);
+    }
+}
+
+/// Whoever stops the node does not wait for a look, and what has no entry when the journal is gone is in the log.
+#[test]
+fn what_a_thread_tells_at_its_stop_has_an_entry_when_its_minute_allows_that_and_a_line_otherwise() {
+    for (after, entries, left) in [(59, 1, "runs=2 frames=6"), (60, 2, "runs=1 frames=2")] {
+        let mut told = Told::new();
+        told.run(1, |_| Some((Stage::Ended, 1)));
+        told.kept.watched.clock.advance(after * SECOND);
+        told.tell(Stage::Stopped, 4, SECOND);
+        let now = told.now();
+        told.kept.watched.children.read_the_scans(now);
+        while told.kept.by_hand.store_next().is_some() {}
+        assert_eq!(told.stored().len(), entries);
+        // It did not end in time, and tells more when nobody looks any more.
+        told.tell(Stage::Stopped, 2, SECOND);
+        assert_eq!(told.kept.close(), [line("INFO", LEFT, left)]);
+    }
+}
+
+/// The log has one line for all the tries, whatever the reason is.
+#[test]
+fn that_the_overruns_find_no_room_or_nobody_to_store_them_is_said_once() {
+    for (is_full, why) in [
+        (true, "too many entries wait"),
+        (false, "nobody stores the entries any more"),
+    ] {
+        let mut told = Told::new();
+        if is_full {
+            fill(told.kept.watched.children.entries.as_mut().unwrap(), 0);
+        } else {
+            told.kept.by_hand.die();
+        }
+        for second in 0..300 {
+            if second % 100 == 0 {
+                told.tell(Stage::Ended, 1, SECOND);
+            }
+            told.look_after(SECOND);
+        }
+        let fields = format!("runs=1 frames=1 error=\"{why}\"");
+        assert_eq!(told.kept.log.with(MISSED), [line("ERROR", MISSED, &fields)]);
+        assert_eq!(told.kept.close(), [line("INFO", LEFT, "runs=3 frames=3")]);
+    }
+}
+
+/// How many seconds pass until a look, whether the thread has told of the end of a run or that it goes on, and with how
+/// many frames, how many entries the store gets to then, and whether it is free for them.
+type Step = (u32, Option<(bool, u64)>, usize, bool);
+
+fn step() -> impl Strategy<Value = Step> {
+    let seconds = prop_oneof![Just(1_u32), Just(20), Just(60)];
+    let tells = proptest::option::of((any::<bool>(), 0..50_u64));
+    (seconds, tells, 0..3_usize, any::<bool>())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// And an entry says no more and no less than what the thread has told since the one before it.
+    #[test]
+    fn each_lost_frame_is_in_one_entry_or_in_the_last_line_whatever_the_store_refuses(
+        steps in vec(step(), 1..40),
+    ) {
+        let mut told = Told::new();
+        let locker = locker(&mut told.kept);
+        let (mut reports, mut tries) = (Vec::new(), Vec::new());
+        let mut goes_on = false;
+        for (seconds, tells, count, is_free) in steps {
+            if let Some((ends, frames)) = tells {
+                // What follows a run that goes on is its end.
+                goes_on = !ends && !goes_on;
+                let run = if goes_on { Stage::GoesOn } else { Stage::Ended };
+                told.tell(run, frames, SECOND);
+                let at = told.now().since_origin() + seconds * SECOND;
+                reports.push((i64::try_from(at.as_micros()).unwrap(), run, frames));
+            }
+            told.look_after(seconds * SECOND);
+            set_locked(&locker, !is_free);
+            tries.extend((0..count).map_while(|_| told.kept.by_hand.store_next()));
+        }
+        set_locked(&locker, false);
+        let left = told.kept.close();
+
+        let made = tries.windows(2).map(|pair| pair[1].1 - pair[0].1);
+        prop_assert!(made.min() >= Some(60_000_000) || tries.len() < 2, "{:?}", tries);
+        let mut reports = reports.iter().peekable();
+        let mut bodies = stored(&told.kept.folder).into_iter();
+        let (mut refused, mut missed, mut again) = (0, 0, Vec::new());
+        let sums = |of: &[&(i64, Stage, u64)]| {
+            let is_told_again = |pair: &&[&(i64, Stage, u64)]| pair[0].1 == Stage::GoesOn;
+            let again = of.windows(2).filter(is_told_again).count();
+            (of.len() - again, of.iter().map(|(.., frames)| frames).sum::<u64>())
+        };
+        for (_, at, is_stored) in tries {
+            if !is_stored {
+                missed += usize::from(refused == 0);
+                refused += 1;
+                continue;
+            }
+            let of: Vec<_> = std::iter::from_fn(|| reports.next_if(|(told, ..)| *told <= at)).collect();
+            let (runs, frames) = sums(&of);
+            let body = bodies.next().unwrap();
+            prop_assert_eq!((&body["runs"], &body["frames"]), (&json!(runs), &json!(frames)));
+            prop_assert_eq!(&body["run"], &json!(of.last().unwrap().1));
+            if refused > 0 {
+                again.push(line("INFO", AGAIN, &format!("frames={frames} refused={refused}")));
+            }
+            refused = 0;
+        }
+        prop_assert_eq!(bodies.next(), None);
+        prop_assert_eq!(told.kept.log.with(MISSED).len(), missed);
+        prop_assert_eq!(told.kept.log.with(AGAIN), again);
+        let (runs, frames) = sums(&reports.collect::<Vec<_>>());
+        let last = (runs > 0).then(|| line("INFO", LEFT, &format!("runs={runs} frames={frames}")));
+        prop_assert_eq!(left, last.into_iter().collect::<Vec<_>>());
+    }
+}
+
+/// Has the scan thread hang while this time goes by for the node, and waits until it has seen what it lost.
+fn lose(node: &Running, building: &Building, meter: &ThreadMeter, time: Duration) {
+    let before = meter.overruns();
+    let hangs = node.node.parts.supervisor.put_in(Part::Scan, Fault::Block);
+    wait_until("the scan thread hangs", || hangs.is_taken());
+    building.clock.advance(time);
+    drop(hangs);
+    wait_until("it has seen its losses", || meter.overruns() > before);
+}
+
+/// The scan thread is that of the node, and so is what stores the entries. The store is gone for one of them.
+#[tokio::test(start_paused = true)]
+async fn the_entries_and_the_last_line_have_every_frame_that_a_node_has_lost() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    let supervisor = &node.node.parts.supervisor;
+    supervisor.judge_only(&[]);
+    let children = Arc::clone(&supervisor.children);
+    let pool = node.node.parts.scan.as_ref().unwrap();
+    let (name, meter) = pool.meters().next().unwrap();
+    assert_eq!(name, THREAD);
+    let meter = meter.clone();
+    let look = || lock(&children).look(building.clock.clock().now().monotonic());
+    let until_stored = |count: usize| {
+        wait_until("the entry is stored", || {
+            look();
+            stored(&building.folder).len() >= count
+        });
+    };
+
+    lose(&node, &building, &meter, 60 * SECOND);
+    until_stored(1);
+    building.take_store_away();
+    lose(&node, &building, &meter, 60 * SECOND);
+    wait_until("the entry is refused", || {
+        look();
+        let children = lock(&children);
+        failed_so_far(children.entries.as_ref().unwrap()) > 0
+    });
+    building.bring_store_back();
+    lose(&node, &building, &meter, 60 * SECOND);
+    until_stored(2);
+    lose(&node, &building, &meter, 20 * SECOND);
+    assert!(node.node.stop().await.is_in_order());
+
+    let left = log.with(LEFT).into_iter();
+    let left = left.map(|line| {
+        line.rsplit_once("frames=")
+            .unwrap()
+            .1
+            .parse::<u64>()
+            .unwrap()
+    });
+    let told = frames_of(&stored(&building.folder)) + left.sum::<u64>();
+    assert_eq!(told, meter.overruns());
+}

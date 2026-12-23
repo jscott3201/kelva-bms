@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "Stage": {
+      "description": "How far a run of overruns has come when it is told of.",
+      "oneOf": [
+        {
+          "const": "ended",
+          "description": "The thread has caught up.",
+          "type": "string"
+        },
+        {
+          "const": "goes_on",
+          "description": "It has not, for a minute. The end of the run is told of too.",
+          "type": "string"
+        },
+        {
+          "const": "stopped",
+          "description": "The thread was stopped before it had.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A scan thread lost frames, because it was at work for so long that the next frame of a rule was due before the last\none had begun. It tells of one run of such losses, or of several when they came within a minute.\n\nA run ends when the thread has caught up. One that lasts for more than a minute is told of then, and again at its end.\nThe frames of all entries of a thread add up.",
+  "properties": {
+    "first_loss_ms_ago": {
+      "description": "How long before this entry the first loss of the first run was seen, in milliseconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frames": {
+      "description": "How many frames were lost that no entry before this one has.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "longest_delay_ms": {
+      "description": "The longest time that a frame has waited for the thread in all of these runs, in milliseconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "run": {
+      "$ref": "#/$defs/Stage",
+      "description": "How far the newest of the runs has come."
+    },
+    "runs": {
+      "description": "How many runs the entry tells of. One that the entry before this one says goes on is counted here again.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "thread": {
+      "description": "The name of the thread.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "thread",
+    "run",
+    "runs",
+    "frames",
+    "longest_delay_ms",
+    "first_loss_ms_ago"
+  ],
+  "title": "runtime.scan.overran",
+  "type": "object"
+}

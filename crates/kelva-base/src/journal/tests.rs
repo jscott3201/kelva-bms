@@ -7,6 +7,7 @@ mod by_a_service;
 mod checking;
 mod entries;
 mod exporting;
+mod kinds;
 mod known;
 mod reading;
 mod trying_again;
@@ -68,11 +69,43 @@ fn stamps() -> (SimulatedClock, Stamps) {
     (clock, stamps)
 }
 
+/// The kind of most entries here, with any body.
+impl Body for Json {
+    const KIND: EntryKind = EntryKind::listed("base.example.seen");
+}
+
+/// Kinds beside that one.
+const KINDS: [&str; 3] = ["base.example.a", "base.example.b", "base.example.c"];
+
+/// The body of the kind with this place in [`KINDS`].
+struct Of<const PLACE: usize>(Json);
+
+impl<const PLACE: usize> serde::Serialize for Of<PLACE> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<const PLACE: usize> Body for Of<PLACE> {
+    const KIND: EntryKind = EntryKind::listed(KINDS[PLACE]);
+}
+
+/// The entry of the kind with this place in [`KINDS`] that says `<number>`.
+fn of_kind(place: usize, number: usize) -> Entry {
+    let body = json!({ "words": format!("<{number}>") });
+    let stamps = stamps().1;
+    let entry = match place {
+        0 => Entry::of(act(&stamps, Of::<0>(body))),
+        1 => Entry::of(act(&stamps, Of::<1>(body))),
+        _ => Entry::of(act(&stamps, Of::<2>(body))),
+    };
+    entry.unwrap()
+}
+
 /// An act with nothing that may be missing, and this body.
-fn act(stamps: &Stamps, body: Json) -> Act<Json> {
+fn act<B: Body>(stamps: &Stamps, body: B) -> Act<B> {
     Act {
         stamp: stamps.now(),
-        kind: "base.example.seen",
         source: None,
         operation: None,
         actor: Who::AtTheDevice.into(),

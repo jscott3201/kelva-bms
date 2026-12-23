@@ -1,5 +1,12 @@
-//! How late a frame starts, in shares of its period.
+//! How late a frame starts, in shares of its period, and what the thread leaves for the journal.
 
+#![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+use std::thread;
+
+use kelva_base::clock::MonotonicTime;
+
+use super::super::overruns::{Overruns, Stage};
 use super::*;
 
 /// The place of the count that goes up when a frame of this period starts this late.
@@ -32,4 +39,44 @@ fn a_copy_of_a_meter_reads_the_same_counters() {
     meter.count_overruns(3);
     meter.count_start(Duration::from_secs(2), Period::of_seconds(5));
     assert_eq!((copy.overruns(), copy.starts()), (3, [0, 0, 0, 0, 1, 0]));
+}
+
+/// Somebody takes just when the thread has something to tell.
+#[test]
+fn what_the_meter_does_not_take_comes_with_the_next_frame_or_when_the_thread_stops() {
+    const SECOND: Duration = Duration::from_secs(1);
+    let at = |second| MonotonicTime::from_origin(SECOND * second);
+    let told = |run, frames, longest_delay, began| Overran {
+        run,
+        runs: 2,
+        frames,
+        longest_delay,
+        began: at(began),
+    };
+    let meter = ThreadMeter::default();
+    let mut overruns = Overruns::on("kelva-scan-0".to_owned(), meter.clone());
+
+    let held = meter.0.overran.lock().unwrap();
+    overruns.frame(at(10), 2 * SECOND, 3);
+    overruns.end();
+    overruns.frame(at(20), SECOND, 1);
+    overruns.end();
+    assert_eq!(meter.take_overran(), None);
+    drop(held);
+    assert_eq!(meter.take_overran(), None);
+    // This one is on time.
+    overruns.frame(at(30), Duration::ZERO, 0);
+    let both = told(Stage::Ended, 4, 2 * SECOND, 10);
+    assert_eq!(meter.take_overran(), Some(both));
+
+    let held = meter.0.overran.lock().unwrap();
+    overruns.frame(at(40), SECOND, 1);
+    overruns.end();
+    overruns.frame(at(50), 3 * SECOND, 2);
+    // It has no next frame, so here it waits.
+    let stops = thread::spawn(move || overruns.stop());
+    drop(held);
+    stops.join().unwrap();
+    let both = told(Stage::Stopped, 3, 3 * SECOND, 40);
+    assert_eq!(meter.take_overran(), Some(both));
 }

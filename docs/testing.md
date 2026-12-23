@@ -131,9 +131,10 @@ The gate checks that in four places:
     function that wraps a read: its exception is on one place, and its callers may be anywhere.
 - **No steppable clock in the manifests.**
   [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses `kelva-base`'s
-  `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's, and `fault-injection` too.
+  `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's, and `fault-injection` and
+  `journal-schemas` too.
 - **None in what is shipped.** [`scripts/check-shipped-build.py`](../scripts/check-shipped-build.py)
-  reads cargo's own account of the release build of each binary, and refuses one with either feature, with
+  reads cargo's own account of the release build of each binary, and refuses one with any of the three, with
   Tokio's `test-util`, which steps the clock of every timer, or with a crate of the bench in it. A build of
   the tests has them all: `cargo test --workspace` and `cargo build --all-targets` give a crate every
   feature that the tests of any crate ask for. So nothing is ever packaged from one.
@@ -216,9 +217,10 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has five of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
-  and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, and `src/supervision/faults.rs`
-  and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`.
+  on for a build too. `kelva-base` has six of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/supervision/faults.rs`
+  and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`, and `src/journal/schemas.rs`
+  is under `any(test, feature = "journal-schemas")`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.
@@ -270,13 +272,19 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   crate in a layer above, and one between the two binaries or between two services, which reach each
   other only through what `kelva-node` wires; crates of the core may use each other. `kelva-cli`'s
   normal and build dependencies are `kelva-base` only, while its own tests may build with other
-  crates of the node. It also refuses `kelva-base`'s `simulated-clock` and `fault-injection`
+  crates of the node. It also refuses `kelva-base`'s `simulated-clock`, `fault-injection` and `journal-schemas`
   turned on outside `[dev-dependencies]` by any crate but the bench's. A crate in `crates/` that its table does not
   place fails it too. Lint runs it on the graph cargo resolves, and hygiene checks its rules. Lint
   then checks each workspace member alone, with warnings denied. Clippy and the tests build the
   workspace together, and there cargo builds each crate once with every feature any member asks of
   it, so a crate that compiles only because another member turns a feature on would pass them
   (`kelva-base` is never built there without `store`).
+- **Journal kinds.** Each crate has one list of the kinds of entries that it writes into the node journal
+  (`kelva_base::journal::journal_kinds!`), beside the type of the body of each. The schema of each body is checked in
+  as `journal/<kind>.json` in the crate. The list makes a test of the crate, `each_kind_of_an_entry_has_its_schema_checked_in`,
+  which fails for a schema that differs, a kind without a file and a file without a kind.
+  `KELVA_WRITE_JOURNAL_SCHEMAS=1 cargo nextest run -p <crate> each_kind_of_an_entry` writes them anew. For a new kind, add
+  its body and its line in the list, and run that.
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a

@@ -218,6 +218,10 @@ where
     let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, heartbeat);
     let scan = scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?;
     let scan = parts.scan.insert(scan);
+    for (thread, meter) in scan.meters() {
+        let meter = meter.clone();
+        supervisor.reads(thread, move || meter.take_overran());
+    }
     let instance = Instance::start(bound, equipment, clock.now(), &parts.engines);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);

@@ -7,14 +7,16 @@
 //! # A thread never waits
 //!
 //! It waits for the next frame and for nothing else: no device, no disk, and nobody who adds an instance,
-//! takes one back or takes the records. Nothing in this module is under a lock. What a thread uses has two
-//! kinds of them, and whoever holds one waits for nothing:
+//! takes one back or takes the records. What a thread uses has three kinds of locks, and whoever holds one
+//! waits for nothing:
 //!
 //! - The latest-value table has one for each point. A reader holds it while it copies one pointer, and a
 //!   writer while it swaps one ([`kelva_points::table`], "How readers and writers share it").
 //! - A queue of the standard library has one inside, for the list of those who wait at the queue. It is held to
 //!   put a thread on that list, and to wake one. The requests come through such a queue, and the records, the
 //!   [orders](crate::loader) for engines and the lines of the log leave through others.
+//! - What the thread has to tell of its overruns is in its [`ThreadMeter`] under one. The thread leaves it there when
+//!   nobody has the lock, and otherwise tries again with its next frame. Only when it stops does it wait for it.
 //!
 //! # A thread outlives a panic of an instance
 //!
@@ -45,9 +47,10 @@
 //! stops before that frame, or gives the instance back, nobody has seen the loss, and it is not counted. Moving an
 //! instance off a thread that has too much to do therefore hides the instants that it had lost since its last frame.
 //!
-//! A run of overruns ends when the thread has caught up and waits again. The log has one line for each run, at
-//! its end or when it has lasted for a minute. A thread that dies says nothing of a run that is open: the panic
-//! has a line of its own. A [`ThreadMeter`] has the count, and how late the frames started.
+//! A run of overruns ends when the thread has caught up and waits again. The log has one line for each run at its end,
+//! and one before that when it has lasted for a minute, each with the frames that no line before it has. A thread that
+//! dies says nothing of a run that is open: the panic has a line of its own. A [`ThreadMeter`] has the count, how late
+//! the frames started, and the same as the lines for the [entry](crate::journal::ScanOverran) in the journal.
 //!
 //! # A thread that hangs
 //!
@@ -80,6 +83,7 @@ use crate::instance::{Instance, InstanceState, Shown};
 use crate::sink::FrameSink;
 
 pub use meter::ThreadMeter;
+pub use overruns::{Overran, Stage};
 
 use placement::Placement;
 use worker::{Entry, Heard, REQUESTS, Request, Worker};
@@ -101,6 +105,7 @@ pub struct ScanPool {
 
 #[derive(Debug)]
 struct ScanThread {
+    name: String,
     requests: Requests,
     running: JoinHandle<()>,
     meter: ThreadMeter,
@@ -187,9 +192,10 @@ impl ScanPool {
         })
     }
 
-    /// What each thread has counted, by the numbers of the threads.
-    pub fn meters(&self) -> impl Iterator<Item = &ThreadMeter> {
-        self.threads.iter().map(|thread| &thread.meter)
+    /// The name of each thread and what it has counted, by the numbers of the threads.
+    pub fn meters(&self) -> impl Iterator<Item = (&str, &ThreadMeter)> {
+        let threads = self.threads.iter();
+        threads.map(|thread| (thread.name.as_str(), &thread.meter))
     }
 
     /// Whether one of the threads has ended. Before [`stop`](Self::stop) was called, that means that it died,
@@ -237,8 +243,9 @@ impl ScanThread {
         let worker = Worker::new(name.clone(), latest, clock, meter.clone(), stops, heartbeat);
         let work = move || worker.work(|wait| hear(&asked, wait));
         Ok(Self {
+            running: thread::Builder::new().name(name.clone()).spawn(work)?,
+            name,
             requests,
-            running: thread::Builder::new().name(name).spawn(work)?,
             meter,
         })
     }

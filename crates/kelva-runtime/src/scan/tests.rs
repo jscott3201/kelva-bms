@@ -545,7 +545,8 @@ fn an_instance_that_hangs_changes_no_frame_on_the_other_threads() {
     assert_eq!((on[instance], frame.skipped), (0, 3));
     // It lost the instants at 5 s and 10 s itself, and has them counted when its second frame begins.
     held.began.recv_timeout(PATIENCE).unwrap();
-    let meters: Vec<_> = pool.meters().cloned().collect();
+    let meters = pool.meters().map(|(_, meter)| meter.clone());
+    let meters: Vec<_> = meters.collect();
     assert_eq!(pool.stop(), Ok(()));
     let overruns: Vec<_> = meters.iter().map(ThreadMeter::overruns).collect();
     assert_eq!(overruns, [3 + 2, 0, 0, 0]);
@@ -564,7 +565,7 @@ fn what_an_instance_lost_before_it_was_added_does_not_count_on_a_thread_at_work(
     assert_eq!(frames.recv_timeout(PATIENCE).unwrap().skipped, 5);
     // The one that hung lost the instants at 5, 10, 15 and 20 s, and has them counted when its next frame begins.
     held.began.recv_timeout(PATIENCE).unwrap();
-    let meter = pool.meters().next().unwrap().clone();
+    let meter = pool.meters().next().unwrap().1.clone();
     assert_eq!((meter.overruns(), pool.stop()), (4, Ok(())));
 }
 
@@ -633,6 +634,6 @@ fn an_instance_that_is_taken_back_goes_on_elsewhere_with_its_state_and_its_grid(
             assert_eq!(next(frames).0, (1, number - 1, 0));
         }
     }
-    let overruns: u64 = pool.meters().map(ThreadMeter::overruns).sum();
+    let overruns: u64 = pool.meters().map(|(_, meter)| meter.overruns()).sum();
     assert_eq!((overruns, pool.stop()), (0, Ok(())));
 }

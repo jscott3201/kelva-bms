@@ -1,10 +1,11 @@
 //! The number of a start: who has it, and that a node without one of its own does not run.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::time::Duration;
 
-use kelva_base::journal::NotAppended;
+use kelva_base::id::ServiceId;
+use kelva_base::journal::{NodeService, NotAppended};
 use kelva_base::store::start::NotRaised;
 use kelva_base::store::{ChangeError, StoreError};
 use tokio::time::sleep;
@@ -232,6 +233,49 @@ async fn a_start_leaves_no_entry_in_a_journal_without_an_id_wherever_it_is_cut_o
     }
 }
 
+/// Also one that writes nothing yet.
+#[tokio::test(start_paused = true)]
+async fn each_service_has_an_id_from_the_first_start_on_which_a_copy_of_the_store_has_too() {
+    let ids = |building: &Building| {
+        let rows = ask(building, "SELECT code || ' ' || id FROM base_service");
+        let rows = rows.iter().map(|row| row.split_once(' ').unwrap());
+        let ids = rows.map(|(code, id)| (code.to_owned(), id.parse::<ServiceId>().unwrap()));
+        ids.collect::<BTreeMap<_, _>>()
+    };
+    let (building, node) = Building::with_node().await;
+    let first = ids(&building);
+    let codes = BTreeSet::from(NodeService::ALL.map(NodeService::code));
+    assert!(first.keys().eq(codes.iter()), "{first:?}");
+    // It has the code of the part that it is.
+    assert!(first.contains_key(Part::Recorder.code()), "{first:?}");
+    assert!(node.node.stop().await.is_in_order());
+    let copy = Building::new().await;
+    let store = rusqlite::Connection::open(building.store()).unwrap();
+    let to = copy.store();
+    store.execute("VACUUM INTO ?", [to.to_str()]).unwrap();
+    drop(store);
+    for building in [building, copy] {
+        let node = building.start("second").await;
+        assert!(node.node.stop().await.is_in_order());
+        assert_eq!(ids(&building), first);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_id_of_a_service_that_is_none_refuses_the_start_whichever_service_has_it() {
+    for service in NodeService::ALL {
+        let code = service.code();
+        let building = after(&format!(
+            "UPDATE base_service SET id = '{}' WHERE code = '{code}'",
+            fan()
+        ))
+        .await;
+        let why = refused(&building).await;
+        assert!(matches!(why, StartFailed::NotCounted(_)), "{why:?}");
+        assert!(why.to_string().contains("node service"), "{code}: {why}");
+    }
+}
+
 /// The id that is made for a start that is not stored is nobody's. The next start makes another one, and every start
 /// after it has that one. The id of the journal is not left behind either.
 #[tokio::test(start_paused = true)]
@@ -260,9 +304,11 @@ async fn the_node_writes_by_the_id_that_the_store_has_for_it_also_after_a_start_
     }
     let by = ask(
         &building,
-        "SELECT concat_ws(' ', actor, subject) FROM base_journal WHERE sequence > 2",
+        "SELECT concat_ws(' ', actor, subject) FROM base_journal \
+         WHERE sequence > 2 AND kind GLOB 'node.*'",
     );
-    let [id] = &*ask(&building, in_the_store) else {
+    let of_the_node = format!("{in_the_store} WHERE code = 'node'");
+    let [id] = &*ask(&building, &of_the_node) else {
         panic!("not one id");
     };
     assert_eq!(by, vec![format!("{id} {id}"); 4]);

@@ -1,6 +1,7 @@
 //! What an entry may be, and what it keeps to itself.
 
 use std::fs;
+use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -88,9 +89,8 @@ fn an_id_counts_once_and_not_when_it_is_the_subject() {
 
 #[test]
 fn a_kind_is_three_words_and_every_code_is_written_as_one() {
-    let of_kind = |kind| altered(|act| act.kind = kind);
     for kind in ["a.b.c", "points.claim.placed", "node.process_2.x_9"] {
-        assert!(of_kind(kind).is_ok());
+        assert_eq!(EntryKind::listed(kind).name(), kind);
     }
     for kind in [
         "",
@@ -107,9 +107,9 @@ fn a_kind_is_three_words_and_every_code_is_written_as_one() {
         "points.claim.plac\u{e9}",
         "points.claim.placed\n",
     ] {
-        let refused = of_kind(kind).unwrap_err();
-        assert_eq!(refused, NotAnEntry::NoKind(kind));
-        assert!(!refused.to_string().contains('\n'), "{refused}");
+        assert!(!entry::is_kind(kind), "{kind:?}");
+        // In the list of a crate that is an error of the compiler.
+        assert!(catch_unwind(|| EntryKind::listed(kind)).is_err());
     }
     for (refused, what) in [
         (altered(|act| act.operation = Some("")), "operation"),

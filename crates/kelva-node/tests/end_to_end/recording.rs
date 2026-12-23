@@ -86,7 +86,10 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
     assert_eq!(journal(&site), expected);
     // The three of them were by one and the same service.
     let by = "SELECT DISTINCT actor FROM base_journal";
-    assert_eq!(ask(&site, by), ask(&site, "SELECT id FROM base_service"));
+    assert_eq!(
+        ask(&site, by),
+        ask(&site, "SELECT id FROM base_service WHERE code = 'node'")
+    );
 }
 
 /// Another program has the store while the node compares its tables, and lets go of it when the node waits to write. In

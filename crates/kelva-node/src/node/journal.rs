@@ -13,8 +13,11 @@
 //! then its entry comes after this one.
 //!
 //! `node.part.changed` is a change of the [state](kelva_base::supervision::ChildState) of a part that belongs to no
-//! ordinary start or stop. It is [stored](super::entries) a moment after the change, so it says that it is late and has
-//! the time of the change. One that comes in place of an entry that was held back or refused has the time when it was made.
+//! ordinary start or stop. It is [stored](super::entries) a moment after the change and has the time of the change. One
+//! that comes in place of an entry that was held back or refused has the time when it was made.
+//!
+//! `runtime.scan.overran` tells of the frames that a scan thread has lost. The kind is one [of the
+//! runtime](kelva_runtime::journal), and the entry is stored in the same way.
 //!
 //! None holds a text from outside. Why a part ended can quote a device, and that is in the log.
 //!
@@ -28,21 +31,23 @@ use std::time::UNIX_EPOCH;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{Id, Kind, ServiceId};
 use kelva_base::journal::{
-    Act, Entry, IDENTITY_SHAPE, NodeService, NotAStart, NotAnEntry, NotAppended, Place,
+    Act, Body, Entry, IDENTITY_SHAPE, NodeService, NotAStart, NotAnEntry, NotAppended, Place,
     SERVICE_SHAPE, SHAPE, SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append, append_late,
-    journal_id, newest,
+    journal_id, journal_kinds, newest,
 };
 use kelva_base::store::start::{self, NotRaised};
 use kelva_base::store::{Store, StoreError, Writer};
 use kelva_runtime::rule::engine_version;
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
 use super::supervisor::Change;
 use super::{ClaimsLeft, Part, StartFailed, StepEnd};
 
-const STARTED: &str = "node.process.started";
-const PART_CHANGED: &str = "node.part.changed";
-const STOPPED: &str = "node.process.stopped";
+journal_kinds! {
+    Started = "node.process.started";
+    PartChanged = "node.part.changed";
+    Stopped = "node.process.stopped";
+}
 
 /// What a start that was counted needs for its later entries.
 pub(super) struct Journal {
@@ -54,7 +59,8 @@ pub(super) struct Journal {
 
 impl Journal {
     /// Counts this start and writes the entry of it, in one change. Gives the number of the start, which is higher
-    /// than that of every start before it. A journal without an id gets one in the same change.
+    /// than that of every start before it. A journal without an id gets one in the same change, and so does each
+    /// [service of the node](NodeService::ALL).
     ///
     /// The number is this start's only once it is stored: without that the next start could get the same one.
     pub(super) fn start(
@@ -70,23 +76,31 @@ impl Journal {
             IDENTITY_SHAPE,
         ]);
         let mut writer = writer.map_err(StartFailed::Store)?;
-        let fresh = fresh_id(&clock);
+        let fresh = NodeService::ALL.map(|service| (service, fresh_id(&clock)));
         let journal = fresh_id(&clock);
         let counted = writer.change(|change| {
             let start = start::raise(change)?;
             journal_id(change, journal.ok_or(NotCounted::NoId)?)?;
-            let by = NodeService::Node.id(change, fresh.ok_or(NotCounted::NoId)?)?;
+            let mut by = None;
+            for (service, fresh) in fresh {
+                let id = service.id(change, fresh.ok_or(NotCounted::NoId)?)?;
+                // Nobody else needs an id yet.
+                if service == NodeService::Node {
+                    by = Some(id);
+                }
+            }
+            let by = by.ok_or(NotCounted::NoId)?;
             let stamps = Stamps::new(clock, boot, Some(start))?;
             let started = Started {
                 node_version: env!("CARGO_PKG_VERSION"),
                 engine_version: engine_version(),
                 run_before: RunBefore::of(
                     start,
-                    newest(change, STARTED)?,
-                    newest(change, STOPPED)?,
+                    newest(change, Started::KIND.name())?,
+                    newest(change, Stopped::KIND.name())?,
                 ),
             };
-            append(change, &entry(STARTED, stamps.now(), by, started)?)?;
+            append(change, &entry(stamps.now(), by, started)?)?;
             Ok((start, stamps, by))
         });
         let (start, stamps, by) = counted.map_err(StartFailed::NotCounted)?;
@@ -98,20 +112,20 @@ impl Journal {
         self.stamps.clone()
     }
 
-    /// Writes the entry of `change`, which was at `stamp`. It tries once.
+    /// Writes an entry of the node about itself, of what was at `stamp`. It tries once.
     ///
     /// The error says why it is not stored, or that nobody knows whether it is.
-    pub(super) fn part_changed(
+    pub(super) fn write(
         &mut self,
         stamp: Stamp,
-        change: Change,
-        held_back: u64,
-        not_stored_before: u64,
+        is_late: bool,
+        body: impl Body,
     ) -> Result<(), String> {
-        let changed = PartChanged::of(change, held_back, not_stored_before);
-        let entry = entry(PART_CHANGED, stamp, self.by, changed);
-        let entry = entry.map_err(|error| error.to_string())?;
-        let written = self.writer.change(|change| append_late(change, &entry));
+        let entry = entry(stamp, self.by, body).map_err(|error| error.to_string())?;
+        let written = self.writer.change(|change| match is_late {
+            true => append_late(change, &entry),
+            false => append(change, &entry),
+        });
         written.map(drop).map_err(|error| error.to_string())
     }
 
@@ -119,10 +133,7 @@ impl Journal {
     ///
     /// The error says why it is not stored, or that nobody knows whether it is.
     pub(super) fn stop(mut self, stopped: Stopped) -> Result<(), String> {
-        let entry = entry(STOPPED, self.stamps.now(), self.by, stopped);
-        let entry = entry.map_err(|error| error.to_string())?;
-        let written = self.writer.change(|change| append(change, &entry));
-        written.map(drop).map_err(|error| error.to_string())
+        self.write(self.stamps.now(), false, stopped)
     }
 }
 
@@ -136,15 +147,9 @@ fn fresh_id<K: Kind>(clock: &Clock) -> Option<Id<K>> {
 }
 
 /// The entry of what the node itself did.
-fn entry<Body: Serialize>(
-    kind: &'static str,
-    stamp: Stamp,
-    by: ServiceId,
-    body: Body,
-) -> Result<Entry, NotAnEntry> {
+fn entry(stamp: Stamp, by: ServiceId, body: impl Body) -> Result<Entry, NotAnEntry> {
     Entry::of(Act {
         stamp,
-        kind,
         source: None,
         operation: None,
         actor: Who::Service {
@@ -159,22 +164,30 @@ fn entry<Body: Serialize>(
     })
 }
 
-/// The body of `node.process.started`.
+/// The node started. The entry is stored with the number of the start, so there is one for each start.
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Started {
+    /// The version of the node.
     node_version: &'static str,
+    /// The version of the engine that runs the rules.
     engine_version: String,
+    /// How the run of the start before this one ended, as far as the journal can say.
     run_before: RunBefore,
 }
 
 /// How the run of the start before this one ended, as far as the journal can say.
 #[derive(Serialize)]
 #[serde(tag = "ended", rename_all = "snake_case")]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 enum RunBefore {
     /// No start was counted before.
     FirstStart,
-    /// It came to its own end, and this is the number of the entry that says so.
-    Stopped { entry: u64 },
+    /// It came to its own end.
+    Stopped {
+        /// The number of the entry that says so.
+        entry: u64,
+    },
     /// It has started and has not said that it stopped.
     WithoutNotice,
     /// It has no entry of its start, because it was counted before the store had a journal. Or somebody took the counted
@@ -212,30 +225,41 @@ impl RunBefore {
     }
 }
 
-/// The body of `node.part.changed`. Every field is a number or a word of ours, and there is no list, so it always fits.
+/// The state of a part of the node changed, and that belongs to no ordinary start or stop. The entry has the time of the
+/// change, or the time when it was made in place of one that was held back or refused.
+//
+// Every field is a number or a word of ours, and there is no list, so it always fits.
 #[derive(Debug, Serialize)]
-struct PartChanged {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(super) struct PartChanged {
+    /// The part.
+    #[cfg_attr(test, schemars(extend("enum" = tests::parts())))]
     part: &'static str,
     /// The state that the entry of this part before this one has. For the first one, the state before its first change.
+    #[cfg_attr(test, schemars(extend("enum" = tests::states())))]
     before: &'static str,
+    /// The state that the part has now.
+    #[cfg_attr(test, schemars(extend("enum" = tests::states())))]
     after: &'static str,
+    /// Why the state changed.
+    #[cfg_attr(test, schemars(extend("enum" = tests::causes())))]
     cause: &'static str,
-    /// How many changes of this part since its entry before this one have waited for an entry: because the part [keeps
-    /// changing](super::supervisor), or because the store refused the entry that was to have them. The one that this
-    /// entry tells of counts too when it has, and the states say whether it has, because a part hangs and goes on in
-    /// turn. An end never counts itself, because they would not say it.
+    /// How many changes of this part since its entry before this one have waited for an entry: because the part keeps
+    /// changing, or because the store refused the entry that was to have them. The one that this entry tells of counts
+    /// too when it has, and the states say whether it has, because a part hangs and goes on in turn. An end never counts
+    /// itself, because they would not say it.
     ///
     /// Nobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next
-    /// one of the part has the same `before` and counts its changes again.
+    /// one of the part has the same state before and counts its changes again.
     held_back: u64,
     /// How many entries of any part before this one, and after the last one that is stored, the journal misses. It
-    /// counts the tries, of which one change can have many. What they were to tell of is in `held_back` of the next
-    /// entry of their part, so do not add the two.
+    /// counts the tries, of which one change can have many. What they were to tell of is in the changes held back of the
+    /// next entry of their part, so do not add the two.
     not_stored_before: u64,
 }
 
 impl PartChanged {
-    fn of(change: Change, held_back: u64, not_stored_before: u64) -> Self {
+    pub(super) fn of(change: Change, held_back: u64, not_stored_before: u64) -> Self {
         Self {
             part: change.part.code(),
             before: change.before.code(),
@@ -247,12 +271,21 @@ impl PartChanged {
     }
 }
 
-/// The body of `node.process.stopped`. Every field is bounded and there is no list, so it always fits.
+/// The node came to its own end. This is the last entry of its start, but for one that a part which was given up writes
+/// before the process ends.
+//
+// Every field is bounded and there is no list, so it always fits.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(super) struct Stopped {
+    /// Why it stopped: somebody asked for it, a part ended without being asked, or the node did not start because of a
+    /// part.
+    #[cfg_attr(test, schemars(extend("enum" = ["asked", "part_ended", "start_failed"])))]
     cause: &'static str,
-    /// The part that the cause is about.
+    /// The part that the cause is about. It is null when somebody asked.
+    #[cfg_attr(test, schemars(extend("enum" = tests::a_part_or_none())))]
     part: Option<&'static str>,
+    /// Whether each part did not stop in time and was given up.
     given_up: GivenUp,
     /// How many claims may still have their values on the equipment, those that could not be read included.
     claims_left: Count,
@@ -272,8 +305,8 @@ impl Stopped {
             cause,
             part,
             given_up: GivenUp::of(steps),
-            claims_left: Count(claims.map(ClaimsLeft::on_the_equipment)),
-            ends_not_stored: Count(claims.map(ClaimsLeft::not_recorded)),
+            claims_left: Count::of(claims.map(ClaimsLeft::on_the_equipment)),
+            ends_not_stored: Count::of(claims.map(ClaimsLeft::not_recorded)),
         }
     }
 }
@@ -312,9 +345,10 @@ impl From<&StartFailed> for Cause {
     }
 }
 
-/// Whether each part did not stop in time and was given up. The names are the [codes](Part::code) of the parts that are
-/// stopped before the entry is written.
+/// Whether each part did not stop in time and was given up. The names are the codes of the parts that are stopped before
+/// the entry is written.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "a kind that lowers authority has fixed fields and no list"
@@ -344,16 +378,21 @@ impl GivenUp {
     }
 }
 
-/// A number, or `not_known` for `None`. That nobody knows is never a 0.
-#[derive(Clone, Copy, Debug)]
-struct Count(Option<usize>);
+/// A number, or that nobody knows it, which is never a 0.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+enum Count {
+    /// Nobody knows it.
+    NotKnown,
+    /// So many.
+    #[serde(untagged)]
+    Known(usize),
+}
 
-impl Serialize for Count {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0 {
-            Some(count) => count.serialize(serializer),
-            None => serializer.serialize_str("not_known"),
-        }
+impl Count {
+    fn of(count: Option<usize>) -> Self {
+        count.map_or(Self::NotKnown, Self::Known)
     }
 }
 
@@ -423,6 +462,7 @@ mod tests {
     use std::io::ErrorKind;
 
     use kelva_base::store::ChangeError;
+    use kelva_base::supervision::ChildState;
     use kelva_drivers::bacnet::InvalidSettings;
     use kelva_drivers::contract::WatchRefused;
     use kelva_faults::store::StoreError as EventsError;
@@ -431,20 +471,26 @@ mod tests {
     use kelva_runtime::binding::{BindingCause, BindingError};
     use serde_json::json;
 
-    use super::super::NotLocked;
+    use super::super::{NotLocked, supervisor};
     use super::*;
 
-    const PARTS: [Part; 9] = [
-        Part::Store,
-        Part::Driver,
-        Part::Commands,
-        Part::Collection,
-        Part::Recorder,
-        Part::Scan,
-        Part::Loader,
-        Part::Api,
-        Part::Journal,
-    ];
+    // The words of the fields that have a few only, for the schemas.
+    pub(super) fn parts() -> impl Serialize {
+        Part::ALL.map(Part::code)
+    }
+
+    pub(super) fn a_part_or_none() -> impl Serialize {
+        let parts = Part::ALL.map(|part| Some(part.code()));
+        parts.into_iter().chain([None]).collect::<Vec<_>>()
+    }
+
+    pub(super) fn states() -> impl Serialize {
+        ChildState::ALL.map(ChildState::code)
+    }
+
+    pub(super) fn causes() -> impl Serialize {
+        supervisor::Cause::ALL.map(supervisor::Cause::code)
+    }
 
     fn stamps() -> Stamps {
         let boot = BootId::new("first").unwrap();
@@ -458,7 +504,7 @@ mod tests {
     /// Whatever happens at a stop, there is room to say it.
     #[test]
     fn an_entry_of_a_stop_or_a_start_fits_with_every_field_at_its_longest() {
-        for part in PARTS {
+        for part in Part::ALL {
             for cause in [
                 Cause::Asked,
                 Cause::PartEnded(part),
@@ -466,8 +512,9 @@ mod tests {
             ] {
                 let mut stopped = Stopped::of(cause, &[], None);
                 for count in [None, Some(usize::MAX)] {
-                    (stopped.claims_left, stopped.ends_not_stored) = (Count(count), Count(count));
-                    entry(STOPPED, stamps().now(), id(), stopped.clone()).unwrap();
+                    let count = Count::of(count);
+                    (stopped.claims_left, stopped.ends_not_stored) = (count, count);
+                    entry(stamps().now(), id(), stopped.clone()).unwrap();
                 }
             }
         }
@@ -476,15 +523,15 @@ mod tests {
             engine_version: engine_version(),
             run_before: RunBefore::Stopped { entry: u64::MAX },
         };
-        entry(STARTED, stamps().now(), id(), started).unwrap();
+        entry(stamps().now(), id(), started).unwrap();
     }
 
     /// The store and the entry itself come after it, so it says nothing of those.
     #[test]
     fn each_part_that_was_given_up_is_named_by_its_code() {
         let mut named = Vec::new();
-        for part in PARTS {
-            let steps = PARTS.map(|other| {
+        for part in Part::ALL {
+            let steps = Part::ALL.map(|other| {
                 let end = if other == part {
                     StepEnd::TookTooLong
                 } else {

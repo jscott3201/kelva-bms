@@ -41,6 +41,10 @@
 //! minute](pace). When the store does not take an entry, there is another one a minute later, with the state of then.
 //! When a part ends without being asked, the line says so in words, because only the log has the text of the cause.
 //!
+//! Each look also reads what the [scan threads](kelva_runtime::scan) have told of the frames that they lost. That has an
+//! entry of its own, at the same pace for each thread. A scan thread writes the lines of the log itself. What has no entry
+//! when the node stops has one more line.
+//!
 //! # When it ends itself
 //!
 //! Nobody would see a part that hangs. So its end counts like that of a core part, and the task of the node ends the
@@ -62,6 +66,7 @@ use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::supervision::{ChildSpec, ChildState, Class, Heartbeat, Pulse};
+use kelva_runtime::scan::Overran;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tracing::field::display;
@@ -71,7 +76,7 @@ use self::ending::Stop;
 pub use self::ending::{CoreFault, Exit};
 use self::pace::Pace;
 use self::wake::Wake;
-use super::entries::Entries;
+use super::entries::{Entries, Telling};
 use super::journal::Journal;
 use super::start::is_asked;
 use super::untold::Untold;
@@ -96,6 +101,16 @@ pub(super) enum Cause {
 }
 
 impl Cause {
+    /// Every cause.
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 5] = [
+        Self::Started,
+        Self::NodeStops,
+        Self::Silent,
+        Self::MovedAgain,
+        Self::EndedUnasked,
+    ];
+
     /// Its one spelling, in the log and in the journal.
     pub(super) const fn code(self) -> &'static str {
         match self {
@@ -261,6 +276,20 @@ impl Supervisor {
         lock(&self.children).heartbeat(part)
     }
 
+    /// Has the journal tell of the overruns of the scan thread with this name. `take` gives what the thread has told since
+    /// it was asked last, and waits for nothing.
+    pub(super) fn reads(
+        &self,
+        thread: &str,
+        take: impl FnMut() -> Option<Overran> + Send + 'static,
+    ) {
+        lock(&self.children).scans.push(Scan {
+            thread: thread.to_owned(),
+            take: Box::new(take),
+            pace: Pace::default(),
+        });
+    }
+
     /// The part is up. It is judged by its heartbeat from now on.
     pub(super) fn runs(&self, part: Part) {
         lock(&self.children).go(part, ChildState::Running, Cause::Started);
@@ -311,14 +340,17 @@ impl Supervisor {
     }
 
     /// Takes away what stores the entries, for the end of the journal. `None` when there is no journal. No change after
-    /// this has an entry, and neither has one that is held back now.
+    /// this has an entry, and neither has one that is held back now. What the scan threads have told since the last look
+    /// still gets its entry, when their minute allows it.
     pub(super) fn take_entries(&self) -> Option<Entries> {
+        let now = self.clock.now().monotonic();
         let mut children = lock(&self.children);
+        children.read_the_scans(now);
         children.entries.take_if(|entries| entries.has_journal())
     }
 
-    /// Says in the log how many changes of each part have no entry that is stored. It is for after the end of the
-    /// journal: one of which nobody knows by now is among them.
+    /// Says in the log how many changes of each part, and how many lost frames of each scan thread, have no entry that is
+    /// stored. It is for after the end of the journal: one of which nobody knows by now is among them.
     pub(super) fn tell_of_the_untold(&self) {
         lock(&self.children).tell_of_the_untold();
     }
@@ -340,13 +372,22 @@ struct Child {
     before: ChildState,
     /// Whether it ended without being asked.
     has_ended: bool,
-    pace: Pace,
+    pace: Pace<Change>,
+}
+
+/// A scan thread, as far as the journal tells of it.
+struct Scan {
+    /// Its name.
+    thread: String,
+    take: Box<dyn FnMut() -> Option<Overran> + Send>,
+    pace: Pace<Overran>,
 }
 
 /// Every part that was started.
 #[derive(Default)]
 struct Children {
     list: Vec<Child>,
+    scans: Vec<Scan>,
     /// When the last look was.
     looked: Option<MonotonicTime>,
     entries: Option<Entries>,
@@ -440,7 +481,18 @@ impl Children {
             if let (Some(message), Some(entries)) =
                 (child.pace.look(change, now), &mut self.entries)
             {
-                entries.put(message);
+                entries.put(Telling::Part(message));
+            }
+        }
+        self.read_the_scans(now);
+    }
+
+    /// Takes what each scan thread has told of its overruns, and never waits for one.
+    fn read_the_scans(&mut self, now: MonotonicTime) {
+        for scan in &mut self.scans {
+            let message = scan.pace.look((scan.take)(), now);
+            if let (Some(message), Some(entries)) = (message, &mut self.entries) {
+                entries.put(Telling::Scan(scan.thread.clone(), message));
             }
         }
     }
@@ -466,7 +518,7 @@ impl Children {
         let change = child.go(ChildState::Stopping, Cause::EndedUnasked);
         let message = child.pace.at_once(change, now);
         if let Some(entries) = &mut self.entries {
-            entries.put(message);
+            entries.put(Telling::Part(message));
         }
         Some(change.before)
     }
@@ -475,6 +527,19 @@ impl Children {
         for Child { part, pace, .. } in &mut self.list {
             if let Some(Untold { count, .. }) = pace.left() {
                 info!(%part, count, "the last changes of a part have no entry in the journal");
+            }
+        }
+        for scan in &mut self.scans {
+            // One that did not end in time can have told more since.
+            let last = (scan.take)().map(Untold::of);
+            let left = scan.pace.left();
+            let left = last.map(|last| last.after(left)).or(left);
+            if let Some(Untold { news, .. }) = left {
+                let (thread, runs, frames) = (&scan.thread, news.runs, news.frames);
+                info!(
+                    thread,
+                    runs, frames, "the last overruns of a scan thread have no entry in the journal"
+                );
             }
         }
     }

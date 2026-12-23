@@ -12,7 +12,6 @@ use serde_json::{Value as Json, json};
 
 use super::*;
 use crate::node::tests::building::{Folder, Log, boot, on_each_line};
-use crate::node::untold::Untold;
 use crate::node::{journal, supervisor};
 
 /// Every part, so that the changes of a test can be told apart.
@@ -43,15 +42,24 @@ fn stalled(part: Part) -> Change {
 }
 
 /// The entry of a part that nobody asks for again when it is refused.
-fn message(part: Part) -> Message {
-    Message::of(Untold::of(stalled(part)), Vec::new()).0
+fn message(part: Part) -> Telling {
+    Telling::Part(Message::of(Untold::of(stalled(part)), Vec::new()).0)
 }
 
 fn waiting(journal: &Journal, part: Part) -> Waiting {
     Waiting {
         stamp: journal.stamps().now(),
-        message: message(part),
+        telling: message(part),
         no_room_before: 0,
+        failed_before: 0,
+    }
+}
+
+fn keeper(journal: Journal) -> Keeper {
+    Keeper {
+        journal,
+        missing: 0,
+        failed: Arc::default(),
     }
 }
 
@@ -86,21 +94,19 @@ impl ByHand {
     pub fn start(journal: Journal, clock: Clock) -> (Entries, Self) {
         let (queue, waiting) = sync_channel(ROOM);
         let (give_back, back) = channel();
+        let keeper = keeper(journal);
         let entries = Entries {
             hand_over: channel().0,
-            stamps: Some(journal.stamps()),
+            stamps: Some(keeper.journal.stamps()),
             queue,
             no_room: 0,
+            failed: Arc::clone(&keeper.failed),
             without_keeper: Vec::new(),
             stop: Arc::new(Stop {
                 clock,
                 called: OnceLock::new(),
             }),
             keeper: thread::spawn(move || back.recv().ok()),
-        };
-        let keeper = Keeper {
-            journal,
-            missing: 0,
         };
         let by_hand = Self {
             keeper: Some(keeper),
@@ -110,11 +116,15 @@ impl ByHand {
         (entries, by_hand)
     }
 
-    /// Tries to store the next entry. Gives the part, when the entry was made, in microseconds, and whether it is
-    /// stored. `None` when none waits.
+    /// Tries to store the next entry. Gives the part, or [`Part::Scan`] for the overruns of a scan thread, when the entry
+    /// was made, in microseconds, and whether it is stored. `None` when none waits.
     pub fn store_next(&mut self) -> Option<(Part, i64, bool)> {
         let next = self.waiting.try_recv().ok()?;
-        let (part, at) = (next.message.untold().change.part, next.stamp.at_utc_us());
+        let part = match &next.telling {
+            Telling::Part(message) => message.untold().news.part,
+            Telling::Scan(..) => Part::Scan,
+        };
+        let at = next.stamp.at_utc_us();
         Some((part, at, self.keeper.as_mut()?.store(next)))
     }
 
@@ -150,6 +160,11 @@ impl ByHand {
 /// How many entries found no room since the last one that did.
 pub fn without_room_so_far(entries: &Entries) -> u64 {
     entries.no_room
+}
+
+/// How many tries have failed.
+pub fn failed_so_far(entries: &Entries) -> u64 {
+    entries.failed.load(Ordering::Acquire)
 }
 
 /// The kind, whether it is late, and the body of each entry after that of the start.
@@ -194,10 +209,7 @@ pub fn until_stored(folder: &Folder, count: usize) {
 fn a_change_that_the_store_refused_is_counted_in_the_next_entry_and_not_tried_again() {
     let folder = Folder::new();
     let journal = journal(&folder);
-    let mut keeper = Keeper {
-        journal,
-        missing: 0,
-    };
+    let mut keeper = keeper(journal);
     let (here, away) = (folder.store(), folder.store().with_file_name("away"));
     let back = (away.clone(), here.clone());
     let log = on_each_line(move |line| {
@@ -237,10 +249,7 @@ fn the_changes_after_a_refused_one_are_stored_while_nobody_stops_the_node() {
             fs::rename(&away, &here).unwrap();
         }
     });
-    let mut keeper = Keeper {
-        journal,
-        missing: 0,
-    };
+    let mut keeper = keeper(journal);
     // On this thread, because the log of another one does not get here.
     let stop = Stop {
         clock: Clock::system(),
@@ -400,7 +409,7 @@ fn a_change_with_every_field_at_its_longest_is_stored() {
     };
     let stamp = journal.stamps().now();
     assert_eq!(
-        journal.part_changed(stamp, change, u64::MAX, u64::MAX),
+        journal.write(stamp, true, PartChanged::of(change, u64::MAX, u64::MAX)),
         Ok(())
     );
     let expected = json!({
