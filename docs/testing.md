@@ -419,8 +419,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   branch or tag: a manual run takes every lane. [`release.md`](release.md), step 3, has the steps.
 - **Guide on GitHub Pages.** [`guide-pages.yml`](../.github/workflows/guide-pages.yml) builds the user
   guide with the gate's `pages` part and publishes it. Until v0.2.0 a merge into `development` that
-  changes the guide starts it, and later a person at a release. No pull request does, and `CI OK` does
-  not wait for it ([`release.md`](release.md), step 6).
+  changes the guide, or what builds it, starts it, and later a person at a release. No pull request does,
+  and `CI OK` does not wait for it ([`release.md`](release.md), step 6).
 - **Runners.** The repository is public since 2026-12-23, so GitHub's standard runners are free and have
   four vCPUs. While it was private they had two, and their minutes counted against the account's
   allowance: times measured before that day are from the smaller runners. Lanes and caches stay, because

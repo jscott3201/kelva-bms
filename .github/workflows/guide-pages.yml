@@ -10,8 +10,9 @@ name: Publish the guide
 #   it starts a run, and --ref development does by hand. The pull request that prepares v0.2.0 takes the
 #   push out. scripts/guide-source.sh refuses anything else, however the run started.
 # - A run publishes the newest commit of its branch, not the one it was started for: GitHub promises no
-#   order for runs that wait, and a run that is run again keeps its old commit. The exception is "Re-run
-#   failed jobs" when only deploy failed: that takes the pages its own build made. Start a new run instead.
+#   order for runs that wait, and a run that is run again keeps its old commit. The exception is the deploy
+#   job run again by itself, whether it failed or not: that takes the pages its own run built. Start a new
+#   run instead.
 # - A run uses the copy of this file that its own branch holds, so what keeps other branches out of the
 #   environment github-pages is that environment's rule in the repository's settings. Set it before the
 #   first run (docs/release.md, step 6). It does not bind a workflow that names another environment:
@@ -63,6 +64,13 @@ jobs:
           fetch-depth: 0
       # Fails, so that nobody takes a skipped run for a published guide.
       - run: bash scripts/guide-source.sh
+      # The run's title and the deployment name the commit that started the run, which may be an older one.
+      - name: Name the commit that is published in the run's summary
+        run: |
+          {
+            echo "The guide is built from this commit:"
+            git rev-parse HEAD
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
