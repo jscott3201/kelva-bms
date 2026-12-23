@@ -11,7 +11,7 @@
 //! [`ClaimsLeft`] says what is left then. What is not over is in the ledger as a claim that is ending, and the next
 //! start goes on with it.
 //!
-//! The command path can hang with the lock of the ledger in its hand. So each look at that can be [given up](super::aside),
+//! The command path can hang with the lock of the ledger in its hand. So each look at that can be given up (`aside.rs`),
 //! and the releases end with the first one that was. Then nobody knows [how many claims are left](ClaimsNotKnown).
 
 use std::sync::Arc;

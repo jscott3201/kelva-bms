@@ -265,7 +265,7 @@ impl Node {
     ///
     /// The device need not be there. The node waits for it, as it does when the device is lost later.
     ///
-    /// Call it in the runtime that the node is to have. The supervisor [keeps its timers going](supervisor).
+    /// Call it in the runtime that the node is to have. The supervisor keeps its timers going.
     ///
     /// # Errors
     ///
