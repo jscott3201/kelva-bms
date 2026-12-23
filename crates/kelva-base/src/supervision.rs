@@ -48,6 +48,7 @@ mod calls;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
 mod fence;
+mod thread;
 
 use std::fmt;
 use std::sync::Arc;
@@ -57,9 +58,14 @@ use std::time::Duration;
 #[cfg(feature = "tokio")]
 pub use calls::{Call, Calls};
 pub use fence::{Fence, Pass};
+pub use thread::{Died, Thread, let_go};
 
 /// The longest that an idle part goes without a mark.
 pub const ROUND: Duration = Duration::from_secs(2);
+
+/// The span in which the restarts of a part count. One without a [limit](ChildSpec::restart_limit) has it too, for its
+/// [back-off](BackOff).
+pub const WINDOW: Duration = Duration::from_secs(600);
 
 /// What becomes of the node when a part fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +100,7 @@ pub struct RestartLimit {
 }
 
 /// The wait before a part is started again. It doubles each time, and begins with the first one again when a whole
-/// [window](RestartLimit::window) has passed without a restart.
+/// [window](RestartLimit::window) has passed without a restart. For a part without a limit that is [`WINDOW`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackOff {
     /// The first wait.
@@ -114,6 +120,10 @@ pub struct ChildSpec {
     pub restart_limit: Option<RestartLimit>,
     /// The wait before it is.
     pub back_off: BackOff,
+    /// At how many threads that hang at one time no further one is started. A thread or a task that was given up hangs for
+    /// as long as it has not ended, and no longer. A part with a [limit](Self::restart_limit) is parked then. One without
+    /// waits, and goes on when one of them ends.
+    pub hanging_limit: usize,
     /// How long its heartbeat may be silent while it runs before it counts as stalled. It says nothing of a part
     /// without a heartbeat, or of one that is starting or stopping.
     pub stall_limit: Duration,
@@ -134,12 +144,13 @@ impl ChildSpec {
             restart_rule: RestartRule::Never,
             restart_limit: Some(RestartLimit {
                 restarts: 3,
-                window: Duration::from_secs(600),
+                window: WINDOW,
             }),
             back_off: BackOff {
                 first: Duration::from_secs(1),
                 longest: Duration::from_secs(60),
             },
+            hanging_limit: 2,
             stall_limit: Duration::from_secs(10),
             stop_limit,
             group: None,

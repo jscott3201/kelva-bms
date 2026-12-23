@@ -170,7 +170,8 @@ pub enum NotRunning {
 
 /// Why an instance is parked.
 ///
-/// None of these ends by itself: the instance runs again when the node starts again, and then as a new one.
+/// None of these ends by itself: the instance runs again when the node starts again, and then as a new one. After
+/// [`EngineBuildStalled`](Self::EngineBuildStalled) that one is parked again when its program hangs the loader again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Parked {
     /// The engine has no place for the time of a frame, so the clock is wrong or the first instant of the run is. The
@@ -181,8 +182,9 @@ pub enum Parked {
     /// The engine refuses to be made from the program, which had been checked, or its outputs are not the program's. The
     /// text is the engine's, or it names the first output that is another.
     EngineNotBuilt(String),
-    /// The loader ended while it made an engine of this revision of the program, for this instance or for another, and it
-    /// makes none of it any more.
+    /// The loader hung or ended while it made an engine of this revision of the program, for this instance or for another.
+    /// No engine of it is made any more, by a loader or on a scan thread. An instance that has its engine goes on until it
+    /// needs another.
     EngineBuildStalled,
 }
 
@@ -282,7 +284,10 @@ impl fmt::Display for Parked {
             Self::Panicked => write!(f, "it panicked twice within an hour"),
             Self::EngineNotBuilt(error) => write!(f, "its engine cannot be made: {error}"),
             Self::EngineBuildStalled => {
-                write!(f, "the loader ended while it made an engine of its program")
+                write!(
+                    f,
+                    "the loader did not get done with an engine of its program"
+                )
             }
         }
     }

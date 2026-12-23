@@ -1,8 +1,10 @@
 //! Scan threads and a loader beside them: neither waits for the other, whatever the other does.
 
 use super::*;
+use crate::frame::{NotRunning, Parked};
 use crate::loader::{Loader, OrderBook};
 use crate::tests::faults::{Faults, Place};
+use crate::tests::made_up_rule::{another_revision, binding};
 
 /// Adds an instance that starts now and has ordered its engine in `book`. Gives what makes its program fail too.
 fn add_without_engine(
@@ -148,4 +150,74 @@ fn an_instance_that_is_taken_back_keeps_its_order_and_finds_the_engine_when_it_i
         drop(handle.take_back().unwrap().wait().unwrap());
         assert_eq!(pool.stop(), Ok(()));
     }
+}
+
+/// Three rules of one bundle, each on a piece of equipment of its own, and one of another bundle share the thread. The
+/// loader is given up in an engine of the first bundle, and no other one starts. One of the three has missed a frame then,
+/// one panics later, and one goes on until it misses a frame as well.
+#[test]
+fn one_mark_keeps_a_program_that_hung_the_loader_off_the_thread_and_another_rule_there_loses_no_frame()
+ {
+    const PARKED: Answer = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Parked(
+        Parked::EngineBuildStalled,
+    )));
+    let table = table();
+    let book = OrderBook::default();
+    let mut missed = Instance::start_due_in(&book, table.bound(), table.now());
+    book.work_off();
+    let first = missed.step(|| table.now(), &table.latest).unwrap();
+    assert_eq!(first.outputs.len(), 3);
+    table.clock.advance(PERIOD * 2);
+    table.take(HIGH, None);
+
+    let mut pool = threads(1, &table);
+    let other = another_revision().bind([binding()], &table.latest).unwrap();
+    let made_for_the_other = Arc::clone(&other.program.faults);
+    let [of_panics, of_runs, of_other] = [table.bound(), table.bound(), other].map(|rule| {
+        let faults = Arc::clone(&rule.program.faults);
+        let instance = Instance::start_due_in(&book, rule, table.now());
+        book.work_off();
+        let (queue, frames) = frame_queue(some(16));
+        pool.add(equipment(2), instance, queue).unwrap();
+        assert_eq!(next(&frames).outputs.len(), 3);
+        (frames, faults)
+    });
+    let at = table.bound();
+    let hangs = at.program.faults.hang();
+    let _waits = Instance::start_due_in(&book, at, table.now());
+    let loader = Loader::start(&book, Heartbeat::default()).unwrap();
+    hangs.until_it_hangs();
+    book.end_turn();
+
+    let (queue, frames) = frame_queue(some(16));
+    pool.add(equipment(1), missed, queue).unwrap();
+    let parked = next(&frames);
+    assert_eq!((parked.answer, parked.skipped), (PARKED, 1));
+    for number in 1..=5 {
+        if number == 3 {
+            of_panics.1.panic_at(&[Place::Frame]);
+        }
+        pass(&pool, &table, &[0]);
+        let of_panics = next(&of_panics.0);
+        assert_eq!(of_panics.answer == PARKED, number >= 3, "{number}");
+        for (frames, _) in [&of_runs, &of_other] {
+            let frame = next(frames);
+            assert_eq!((frame.number, frame.outputs.len()), (number, 3));
+        }
+        assert_eq!(next(&frames).answer, PARKED);
+    }
+
+    // The thread makes the engine for the other one here, so the test would have seen one of the first bundle.
+    table.clock.advance(PERIOD);
+    pass(&pool, &table, &[0]);
+    assert_eq!(next(&of_runs.0).answer, PARKED);
+    assert_eq!(next(&of_other.0).outputs.len(), 3);
+    let this = thread::current().name().unwrap().to_owned();
+    for (_, faults) in [&of_panics, &of_runs] {
+        assert_eq!(faults.makers(), [&*this]);
+    }
+    assert_eq!(made_for_the_other.makers(), [&*this, "kelva-scan-0"]);
+    assert_eq!(pool.stop(), Ok(()));
+    drop(hangs);
+    assert_eq!(loader.stop(), Ok(()));
 }
