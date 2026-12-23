@@ -629,7 +629,7 @@ Made on 2026-12-19 in the text above, from the design lead’s answers to the bu
 - **A sequence’s binding may pass the device’s fault flag,** with a reason and an approver. The note had proposed to refuse that.
 - **Flags the node does not know** pass, are recorded, and are journaled at first sight.
 - **A refused frame is a sign of a defect.** The first one of a series is an event with the engine’s typed error, and every one is counted for its instance in node health (AIO-70; build lead, 2026-12-19, to be confirmed by the design lead).
-- **Daily rules:** what `sample_ok` needs, which points their binding names, and what the placeholder is when there is no good value yet. The engine's recipe path binds both `sample_ok` and `local_day` (engine lead, 2026-12-23, on code identical to 0.13.0). The library's dictionary still marks both rows provisional, and the binder refuses a provisional row, so the two rules wait for library 0.5.0, which confirms them (library #306), and not for an engine version (AIO-464).
+- **Daily rules:** what `sample_ok` needs, which points their binding names, and what the placeholder is when there is no good value yet. The engine's recipe path binds both `sample_ok` and `local_day` (engine lead, 2026-12-23, on code identical to 0.13.0). The library's dictionary still marks both rows provisional, and the binder refuses a provisional row, so the two rules wait for library 0.5.0, which is planned to settle the open question (library #306) and then to confirm both rows (library #287), and not for an engine version (AIO-464).
 
 ### Amendments after the engine lead’s closing hand-off
 
