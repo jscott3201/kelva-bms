@@ -16,7 +16,7 @@ needs tests that cover what can go wrong, and the review looks there first.
 Leave out passwords, keys, network addresses and names from a real site. Everything in an issue is
 public.
 
-The maintainers plan in a private tracker that syncs with the GitHub issues. You may see its numbers,
+The maintainers plan in a private tracker. You may see its numbers,
 such as `AIO-67`, in the code and the documents. You never need access to it: what concerns your issue
 is said on the issue.
 
