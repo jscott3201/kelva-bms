@@ -5,6 +5,7 @@
 use std::fmt;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use oce_api::{Engine, OcError};
 
@@ -53,9 +54,9 @@ pub(crate) struct Hanging {
 }
 
 impl Hanging {
-    /// Waits until somebody hangs.
+    /// Waits until somebody hangs, and fails when nobody does in half a minute.
     pub(crate) fn until_it_hangs(&self) {
-        self.began.recv().unwrap();
+        self.began.recv_timeout(Duration::from_secs(30)).unwrap();
     }
 }
 
