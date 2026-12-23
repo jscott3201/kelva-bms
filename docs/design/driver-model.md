@@ -407,7 +407,7 @@ The engine pins Rust 1.97.1 and wasmtime 51.0.2 needs 1.97.0, so the node’s to
 
 New asks of the stacks, to file only on the owner’s word (owner question 4):
 
-- **Request outcome hooks** in rusty-bacnet, and an operation hook in rusty-haystack, are already in the toolbox note’s stack asks; they are not asked twice. Design proposes to drop the one in rusty-modbus, because its client core reports each attempt (2026-12-23; the owner has been told, question 3 below).
+- **Request outcome hooks** in rusty-bacnet, and an operation hook in rusty-haystack, are already in the toolbox note’s stack asks; they are not asked twice. The one in rusty-modbus is dropped, because its client core reports each attempt (owner, 2026-12-23, AIO-317; question 3 below).
 - **rusty-modbus:** device-double controls in rusty-modbus-sim (go silent, answer slowly, restart, return an exception, swap word order) for the conformance kit. An input to the refresh, like #152 and #153. Since 2026-12-23 every need of rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
 - **rusty-haystack:** a curStatus to quality table in the client’s documentation, and a test that the client reads a point’s write array. The repository is not in this project’s reach, so these go on AIO-60 as before.
 
@@ -419,7 +419,7 @@ Three questions go to the owner as decision cards, one at a time, each with a re
 | --- | --- | --- | --- |
 | 1 | Do API-fed networks, outside data pushed in as points, come in the first release? | Yes, read only, at v0.10: weather and interval meter data feed demand and fault work, and it is the route for any protocol without a driver | Decided 2026-12-19, as recommended |
 | 2 | Which protocol follows the first release? | Modbus as the second implementation once its stack refresh lands, then MQTT with Sparkplug B as the first new protocol, OPC UA after a licence decision, KNX later on its own codec, LonWorks through gateways only | Decided 2026-12-19, as recommended. Changed 2026-12-21: Modbus reads over TCP move into the first release; the rest of the order stands |
-| 3 | File the new stack asks now? | Yes: one rusty-modbus issue (simulator device-double controls) and the two Haystack items as a comment on AIO-60; the observer hooks are asked through the toolbox note | Decided 2026-12-19, as recommended: [rusty-modbus #154](https://github.com/jscott3201/rusty-modbus/issues/154) filed; Haystack items go on AIO-60. Design proposes since 2026-12-23 to drop the hook of rusty-modbus, because its client core reports each attempt; the owner has been told and has not confirmed it yet. The others stand |
+| 3 | File the new stack asks now? | Yes: one rusty-modbus issue (simulator device-double controls) and the two Haystack items as a comment on AIO-60; the observer hooks are asked through the toolbox note | Decided 2026-12-19, as recommended: [rusty-modbus #154](https://github.com/jscott3201/rusty-modbus/issues/154) filed; Haystack items go on AIO-60. Changed 2026-12-23 (owner, AIO-317): the hook of rusty-modbus is dropped, because its client core reports each attempt. The others stand |
 
 ## Proposed Linear changes
 
