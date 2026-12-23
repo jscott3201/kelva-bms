@@ -116,7 +116,10 @@ fn a_recorder_that_was_replaced_stores_nothing_and_says_so() {
     let (mut queue, mut worker, stop) = worker(first, ROOM, fan.clock());
     deliver(&mut queue, fan.frames(1, false, false));
     for _ in 0..2 {
+        let began = Instant::now();
         assert!(worker.goes_on());
+        // It does not ask again and again.
+        assert!(began.elapsed() >= worker.longest_wait);
         let status = worker.live.monitor().status();
         assert_eq!(status.events_waiting, 1);
         assert_eq!(status.last_error.unwrap().error, StoreError::Replaced);

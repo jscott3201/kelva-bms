@@ -18,8 +18,8 @@ use rusqlite::Connection;
 use super::StoreError;
 use super::wait::now;
 
-/// After how many steps of a statement SQLite asks. They take some ten microseconds, and the question takes some
-/// thirty nanoseconds.
+/// After how many steps of a statement SQLite asks. They take a few microseconds and the question some tens of
+/// nanoseconds, so it costs a long statement less than one percent. A short one ends before it is asked.
 const STEPS: c_int = 1_000;
 
 /// How many changes of one service were ended because they held the lock too long. It can be read without the writer, also
