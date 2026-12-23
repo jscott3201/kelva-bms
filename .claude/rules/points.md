@@ -114,6 +114,9 @@ lead moves the rules in when the release opens.
 - The Emergency level is used only from the site (site network or console), never by an agent.
 - Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
   is an attribute, a short lease is renewed per frame, and the device is written on change only.
+- From v0.6 only a point that was itself taken off the allow list has its claims released, at a start too. A changed
+  row of the allow list, the grants or the level table refuses what is new until command authority has taken the
+  revision, and never stops a renewal: it goes on with the old value (AIO-1091, AIO-1049).
 
 ## Later releases, in their notes
 

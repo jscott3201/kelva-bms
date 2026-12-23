@@ -3,14 +3,12 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Barrier;
 
-use kelva_base::supervision::RestartRule;
-
 use super::*;
 use crate::node::Stopped;
 use crate::node::start::LONGEST_STEP;
 
 /// One without a thread, so that the test makes each look.
-fn by_hand(children: Children, exits: &Exits) -> Supervisor {
+pub fn by_hand(children: Children, exits: &Exits) -> Supervisor {
     Supervisor {
         children: Arc::new(Mutex::new(children)),
         clock: Clock::system(),
@@ -22,14 +20,14 @@ fn by_hand(children: Children, exits: &Exits) -> Supervisor {
 
 impl Watched {
     /// One look, `time` after the last one. The stop was asked for before it, or not.
-    fn round_after(&mut self, time: Duration, is_asked: bool) -> Option<CoreFault> {
+    pub fn round_after(&mut self, time: Duration, is_asked: bool) -> Option<CoreFault> {
         self.clock.advance(time);
         let now = self.clock.clock().now().monotonic();
         self.children.round(now, || is_asked)
     }
 
     /// After how many looks in a row, a second apart, the process ends, and why. `None` when it does not after 1000.
-    fn ends_after(&mut self, is_asked: bool) -> Option<(u64, CoreFault)> {
+    pub fn ends_after(&mut self, is_asked: bool) -> Option<(u64, CoreFault)> {
         (1..=1000).find_map(|looks| {
             let fault = self.round_after(SECOND, is_asked)?;
             Some((looks, fault))
@@ -57,7 +55,7 @@ fn a_silent_core_part_ends_the_process_after_ten_seconds_and_a_silent_service_ne
         let mut watched = Watched::new();
         let _silent = watched.watch(part, spec);
         assert_eq!(watched.round_after(SECOND, false), None);
-        let is_core = spec.restart_rule == RestartRule::Never;
+        let is_core = spec.class == Class::Core;
         let expected = is_core.then_some((10, CoreFault::Silent(part)));
         assert_eq!(watched.ends_after(false), expected, "{part}");
         assert_eq!(watched.state(part), ChildState::Stalled, "{part}");

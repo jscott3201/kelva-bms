@@ -102,8 +102,8 @@ pub(crate) enum RuleSays {
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub(crate) enum NotEvaluatedReason {
-    /// The engine is being built, for the first time or after a panic. If that never ends, the rule goes on
-    /// saying this.
+    /// The engine is being built, for the first time or after a panic. While the part of the node that builds it is
+    /// down, the rule goes on saying this.
     Loading,
     /// An input has not had a usable value since the rule started.
     Warming { waiting_for: HeldAnswer },
@@ -134,8 +134,7 @@ pub(crate) enum ParkedAnswer {
     Panicked,
     /// The engine cannot be built from the program.
     EngineNotBuilt,
-    /// Building an engine of the program hung, and the node builds none of it any more. This version never says
-    /// so: the rule stays `loading`.
+    /// Building an engine of the program did not come to its end, and the node builds none of it any more.
     EngineBuildStalled,
 }
 

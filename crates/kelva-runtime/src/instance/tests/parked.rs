@@ -1,19 +1,16 @@
 //! What parks an instance for good, but for panics, and what does not.
 
-use kelva_base::supervision::Heartbeat;
-
 use super::*;
-use crate::loader::Loader;
 use crate::rule::Program;
 
 /// What a frame of a parked instance says.
-fn parked(why: Parked) -> Answer {
+pub fn parked(why: Parked) -> Answer {
     Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Parked(why)))
 }
 
 /// Runs some frames of a parked instance, on inputs that pass and on one that does not. Every one says why, and none
 /// has run anything.
-fn stays_parked(instance: &mut Instance, table: &Table, why: &Parked, run: Run) {
+pub fn stays_parked(instance: &mut Instance, table: &Table, why: &Parked, run: Run) {
     let faults = Arc::clone(&instance.rule.program.faults);
     faults.panic_at(&[Place::Gate, Place::Make, Place::Frame]);
     let left = faults.panics_left();
@@ -134,57 +131,6 @@ fn an_engine_that_is_not_built_parks_at_once_on_either_thread_and_nobody_tries_a
         let parked: Vec<_> = lines.iter().filter(|it| it.contains(&line)).collect();
         assert_eq!(parked.len(), 1, "{which}: {lines:?}");
     }
-}
-
-/// Three rules of one revision of a program: one runs already, the loader hangs in the engine of the next, and the last one
-/// waits behind that. The instance of the first runs on until it needs an engine itself.
-#[test]
-fn a_program_that_hangs_the_loader_parks_each_rule_that_waits_for_it_or_asks_for_it_later() {
-    let book = OrderBook::default();
-    let tables = [(); 3].map(|()| Table::new());
-    let start = |table: &Table| Instance::start_due_in(&book, table.bound(), table.now());
-    let [of_runs, of_at, of_waits] = &tables;
-    let mut runs = start(of_runs);
-    book.work_off();
-    assert_eq!(frame(&mut runs, of_runs, HIGH).outputs.len(), 3);
-
-    let mut at = start(of_at);
-    let hangs = at.rule.program.faults.hang();
-    let loader = Loader::start(&book, Heartbeat::default()).unwrap();
-    hangs.until_it_hangs();
-    let mut waits = start(of_waits);
-    for (instance, table) in [(&mut at, of_at), (&mut waits, of_waits)] {
-        frame(instance, table, HIGH);
-        assert_eq!(instance.state(), InstanceState::Loading);
-        table.clock.advance(PERIOD);
-    }
-
-    // The next loader.
-    book.work_off();
-    let why = Parked::EngineBuildStalled;
-    for (instance, table) in [(&mut at, of_at), (&mut waits, of_waits)] {
-        let first = frame(instance, table, HIGH);
-        assert_eq!((first.answer, first.inputs.len()), (parked(why.clone()), 1));
-        stays_parked(instance, table, &why, first.run);
-    }
-    of_runs.clock.advance(PERIOD);
-    assert_eq!(frame(&mut runs, of_runs, HIGH).outputs.len(), 3);
-
-    runs.rule.program.faults.panic_at(&[Place::Frame]);
-    of_runs.clock.advance(PERIOD);
-    frame(&mut runs, of_runs, HIGH);
-    assert_eq!(runs.state(), InstanceState::Loading);
-    book.work_off();
-    of_runs.clock.advance(PERIOD);
-    let first = frame(&mut runs, of_runs, HIGH);
-    assert_eq!(first.answer, parked(why.clone()));
-    stays_parked(&mut runs, of_runs, &why, first.run);
-
-    // What the first loader still hands over changes nothing.
-    drop(hangs);
-    assert_eq!(loader.stop(), Ok(()));
-    let run = at.program.run;
-    stays_parked(&mut at, of_at, &why, run);
 }
 
 /// The program of an instance that nothing else has yet.

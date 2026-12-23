@@ -197,6 +197,25 @@ fn an_end_that_is_told_later_does_not_count_itself() {
     assert_eq!(kept.close(), Vec::<String>::new());
 }
 
+/// The same of a park. The driver has nothing that could be parked, so the test makes the change itself.
+#[test]
+fn a_park_that_is_told_later_does_not_count_itself() {
+    let mut kept = Kept::new();
+    let locker = locker(&mut kept);
+    let now = kept.watched.clock.clock().now().monotonic();
+    let Children { list, entries, .. } = &mut kept.watched.children;
+    let driver = list.iter_mut().find(|it| it.part == Part::Driver).unwrap();
+    let park = driver.go(ChildState::Parked, Cause::TooManyFailures);
+    driver.tell(Some(park), now, entries);
+    set_locked(&locker, true);
+    assert!(matches!(kept.by_hand.store_next(), Some((.., false))));
+    set_locked(&locker, false);
+    kept.run(100, |_| true, 0..0);
+    let change = ["running", "parked", "too_many_failures"];
+    assert_eq!(stored(&kept.folder), [body("driver", change, 0, 1)]);
+    assert_eq!(kept.close(), Vec::<String>::new());
+}
+
 /// The log would promise a try each minute otherwise. The thread goes with an entry in the queue, or after the disk
 /// refused one.
 #[test]

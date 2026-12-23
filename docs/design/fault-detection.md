@@ -593,7 +593,7 @@ A rule with a long span may seldom finish one. CHW-0002 and HW-0008 need 8 unbro
 
 ### Overload
 
-Under sustained overload the host sheds shadow instances first, then fault rules, never active sequences. Within fault rules, the service gives the host an order: trial deployments first, then live rules by severity from 4 upward, with rules that have an open case shed last. Every shed rule is reported, and the coverage report shows the building as partly unwatched for as long as it lasts.
+Under sustained overload the host sheds shadow instances first, then fault rules, never active sequences. Within fault rules, the service gives the host an order: trial deployments first, then live rules by severity from 4 upward, with rules that have an open case shed last. A rule that others name in their `suppressed_by` takes the place of the most severe rule that it can hold back, because without it they would all raise cases. One rule can come before this order: one that overloads a thread by itself, since to pause the others would not help (owner, 2026-12-23; [runtime-host.md](runtime-host.md), “Shedding”). Every shed rule is reported, and the coverage report shows the building as partly unwatched for as long as it lasts.
 
 ### Size
 

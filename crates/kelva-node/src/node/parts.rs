@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::store::Store;
-use kelva_base::supervision::Fence;
+use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Recording};
 use kelva_points::command::{NodeCommands, Writer};
@@ -21,7 +21,7 @@ use super::aside::{READ, aside};
 use super::claims::{ClaimsLeft, Ledger, release_all};
 use super::journal::{self, Cause};
 use super::lock::StoreLock;
-use super::supervisor::Supervisor;
+use super::supervisor::{End, Running, Service, Start, Supervisor};
 use super::{Ended, Part, StepEnd, Stopped, specs};
 
 const fn seconds(count: u64) -> Duration {
@@ -45,9 +45,9 @@ pub(super) struct Parts {
     pub(super) collection: Option<Task>,
     pub(super) recording: Option<Recorded>,
     pub(super) scan: Option<ScanPool>,
-    /// The orders for engines. They outlive the loader, so that another one goes on with those that are left.
+    /// The orders for engines. They outlive the loader, so that another one goes on with those that are left. The
+    /// supervisor has the loader itself.
     pub(super) engines: OrderBook,
-    pub(super) loader: Option<Loader>,
     pub(super) api: Option<Api>,
     /// The part that ended without being asked, if one did.
     pub(super) ended: Option<Ended>,
@@ -141,7 +141,6 @@ impl Parts {
             recording: None,
             scan: None,
             engines: OrderBook::default(),
-            loader: None,
             api: None,
             ended: None,
         }
@@ -206,9 +205,8 @@ impl Parts {
             let end = collection.end();
             stopping.step(Part::Collection, end).await;
         }
-        if let Some(loader) = self.loader {
-            let stop = move || loader.stop().map_err(|died| died.to_string());
-            stopping.thread(Part::Loader, stop).await;
+        if let Some(stop) = stopping.supervisor.take(Part::Loader) {
+            stopping.step(Part::Loader, stop).await;
         }
         if let Some(entries) = stopping.supervisor.take_entries() {
             let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref().ok());
@@ -319,8 +317,7 @@ impl Stopping {
         part: Part,
         work: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Option<T> {
-        let work = async { spawn_blocking(work).await.map_err(cause_of).flatten() };
-        self.step(part, work).await
+        self.step(part, in_a_thread(work)).await
     }
 
     /// Releases every claim and ends the command path.
@@ -355,6 +352,43 @@ impl Stopping {
             };
             self.step_within(PATH, Part::Commands, end).await;
         }
+    }
+}
+
+/// Runs `work` where it may block.
+async fn in_a_thread<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    spawn_blocking(work).await.map_err(cause_of).flatten()
+}
+
+/// The loader is started again on the same orders.
+impl Service for OrderBook {
+    fn give_up(&mut self) {
+        self.end_turn();
+    }
+
+    fn start(&mut self, heartbeat: Heartbeat) -> Start {
+        let turn = self.next_turn();
+        Box::new(move |_| match turn.start(heartbeat) {
+            Ok(loader) => Ok(Box::new(loader)),
+            Err(error) => Err(error.to_string()),
+        })
+    }
+}
+
+impl Running for Loader {
+    fn begin(&self) {
+        self.begin();
+    }
+
+    fn has_ended(&self) -> bool {
+        self.has_ended()
+    }
+
+    fn stop(self: Box<Self>) -> End {
+        let stop = move || (*self).stop().map_err(|died| died.to_string());
+        Box::pin(in_a_thread(stop))
     }
 }
 
