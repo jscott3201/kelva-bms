@@ -328,7 +328,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   normal and build dependencies are `kelva-base` only, while its own tests may build with other
   crates of the node. It also refuses `kelva-base`'s `simulated-clock`, `fault-injection` and `journal-schemas`
   turned on outside `[dev-dependencies]` by any crate but the bench's. A crate in `crates/` that its table does not
-  place fails it too. Lint runs it on the graph cargo resolves, and hygiene checks its rules. Lint
+  place fails it too, and so does a member of the workspace that does not take the workspace's lints, which forbid
+  `unsafe` code. Only `kelva-kernel-clock` has a list of its own, which may differ in that one word. Lint runs it on the graph cargo resolves, and hygiene checks its rules. Lint
   then checks each workspace member alone, with warnings denied. Clippy and the tests build the
   workspace together, and there cargo builds each crate once with every feature any member asks of
   it, so a crate that compiles only because another member turns a feature on would pass them
