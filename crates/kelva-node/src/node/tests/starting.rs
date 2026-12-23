@@ -1,11 +1,14 @@
 //! What keeps a node from starting, and what does not.
 
 use std::fs;
+use std::sync::{Arc, Mutex};
 
-use super::building::{Building, ON, SECOND, fan, on_each_line, tables};
+use super::building::{Building, ON, SECOND, fan, on_each_line, tables, until};
+use super::counting::{after, ask};
 use crate::node::{NotLocked, Part, StartFailed, StepEnd};
 use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
+use kelva_faults::store::StoreError as EventsError;
 use kelva_points::command::{LedgerError, StartRefused};
 use tokio::time::sleep;
 
@@ -38,6 +41,59 @@ async fn nothing_is_sent_to_the_device_when_the_ledger_does_not_open() {
     assert_eq!(building.link.sent_by_node().len(), sent);
     assert!(not_started.stopped.parts_are_in_order());
     assert_eq!(not_started.stopped.claims, None);
+}
+
+/// Another program holds the store from when it is open until the recorder has given up its first try.
+#[tokio::test(start_paused = true)]
+async fn a_node_starts_while_the_store_is_held_at_the_recorder_and_stores_its_events_when_it_is_free()
+ {
+    let building = Building::new().await;
+    let other = Mutex::new(rusqlite::Connection::open(building.store()).unwrap());
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let all = Arc::clone(&lines);
+    let held = on_each_line(move |line| {
+        let does = if line.contains("part=store before=starting after=running") {
+            "BEGIN IMMEDIATE"
+        } else if line.contains("the fault events wait") {
+            "ROLLBACK"
+        } else {
+            ""
+        };
+        other.lock().unwrap().execute_batch(does).unwrap();
+        all.lock().unwrap().push(line.to_owned());
+    });
+    let mut node = building.start("first").await;
+    let stored = "SELECT CAST(count(*) AS TEXT) FROM faults_event WHERE session = 1";
+    until("an event is stored", || ask(&building, stored) != ["0"]).await;
+    node.run_for(3).await;
+    drop(held);
+    let with = |words: &str| {
+        let lines = lines.lock().unwrap();
+        lines.iter().filter(|line| line.contains(words)).count()
+    };
+    assert_eq!(with("the fault events wait"), 1);
+    assert_eq!(
+        with("a program outside of the node held the store for long"),
+        1
+    );
+    assert!(node.node.stop().await.is_in_order());
+}
+
+/// Its generation cannot be raised any more, which waiting does not help.
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_recorder_gets_no_generation_for_another_reason_does_not_start() {
+    let highest = format!("UPDATE base_writer SET generation = {}", i64::MAX);
+    let building = after(&highest).await;
+    let sent = building.link.sent_by_node().len();
+    let not_started = building.try_start("first").await.err().unwrap();
+    let why = &not_started.why;
+    let is_named = matches!(
+        why,
+        StartFailed::Events(Part::Recorder, EventsError::Sqlite(_))
+    );
+    assert!(is_named, "{why:?}");
+    assert!(not_started.stopped.parts_are_in_order());
+    assert_eq!(building.link.sent_by_node().len(), sent);
 }
 
 #[tokio::test(start_paused = true)]

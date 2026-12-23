@@ -8,7 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use kelva_base::cases::{Failure, UnderTest, after, at_once, run};
 use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{DeviceId, PointId};
-use kelva_base::store::{Checkpoints, Shape, Store, StoreError};
+use kelva_base::store::{Checkpoints, LongHold, Shape, Store, StoreError};
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_drivers::contract::{
@@ -22,7 +22,9 @@ use tokio::time::timeout;
 
 use super::building::{Building, DEVICE, Log, Running, SECOND};
 use crate::node::Why;
-use crate::node::health::{Ledger, Pace, held_back, tell_checkpoints, tell_device, tell_ledger};
+use crate::node::health::{
+    Ledger, Pace, held_back, tell_checkpoints, tell_device, tell_ledger, tell_long_holds,
+};
 
 impl Running {
     /// Lets the node run for a while.
@@ -111,6 +113,35 @@ fn a_checkpoint_that_fails_or_takes_long_has_one_line_until_one_succeeds_again()
         let line: Vec<_> = line.into_iter().map(str::to_owned).collect();
         assert_eq!(log.with(""), line, "look {number}");
         before = Some(now);
+    }
+}
+
+#[test]
+fn each_hold_of_the_store_that_is_told_has_one_line_with_the_crate_and_the_time() {
+    let hold = |by, told, seconds: u32| LongHold {
+        by,
+        told,
+        lasted: seconds * SECOND,
+    };
+    let [model, again] = [1, 2].map(|told| hold(Some("model"), told, 12));
+    let [outside, faults] = [hold(None, 1, 5), hold(Some("faults"), 1, 3)];
+    const MODEL: &str = "WARN a part of the node held the store for long by=\"model\" held_s=12";
+    const FAULTS: &str = "WARN a part of the node held the store for long by=\"faults\" held_s=3";
+    const OUTSIDE: &str = "WARN a program outside of the node held the store for long held_s=5";
+    let looks: [(&[LongHold], &[&str]); 6] = [
+        (&[], &[]),
+        (&[model], &[MODEL]),
+        (&[model], &[]),
+        (&[outside, model], &[OUTSIDE]),
+        (&[outside, faults, again], &[FAULTS, MODEL]),
+        (&[outside, faults, again], &[]),
+    ];
+    let mut before: &[LongHold] = &[];
+    for (number, (now, lines)) in looks.into_iter().enumerate() {
+        let log = Log::new();
+        tell_long_holds(before, now);
+        assert_eq!(log.with(""), lines, "look {number}");
+        before = now;
     }
 }
 

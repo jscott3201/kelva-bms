@@ -156,6 +156,9 @@ part of the node itself.
 | `the store cannot move its log into the database` | The store puts every change into a log file beside it first, and moves it into the database later. The disk did not take that step. No change is lost, and the node tries again after its next change. Until then the log file grows, so look at the disk and the room on it. If `error` ends with `the thread of the checkpoint failed`, the node does not try again before its next start: restart it. |
 | `the store takes long to move its log into the database` | That step has taken more than a minute. The node goes on meanwhile. A disk that slow may be about to fail. |
 | `the store moves its log into the database again` | The step worked again, in `last_s` seconds. |
+| `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was, and `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
+| `a program outside of the node held the store for long` | The node waited `held_s` seconds for another program that had the store open, such as a tool for databases. Close it. |
+| `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node runs, and stores the fault events later. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-hangs) says why. |
 | `a part ended without being asked` | A part of the node failed. The node stops in order and ends with 1. `before` is the state that the part had. |
 | `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node stops in order and ends with 1. |

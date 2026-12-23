@@ -182,7 +182,7 @@ impl Part {
             Self::Driver => "driver",
             Self::Commands => "command_authority",
             Self::Collection => "collection",
-            Self::Recorder => "event_recorder",
+            Self::Recorder => kelva_faults::store::PART,
             Self::Scan => "scan_thread",
             Self::Api => "api",
             Self::Journal => "journal",

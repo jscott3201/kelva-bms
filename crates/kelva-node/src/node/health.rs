@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
-use kelva_base::store::{Checkpoints, Store, StoreError};
+use kelva_base::store::{Checkpoints, LongHold, Store, StoreError};
 use kelva_drivers::contract::{
     DeviceHealth, DeviceIdentity, DeviceState, FailureKind, NetworkHealth, NetworkState, ReadHalf,
 };
@@ -39,6 +39,8 @@ pub struct Health {
     pub ledger: Ledger,
     /// How the store moves its write-ahead log into the database.
     pub checkpoints: Checkpoints,
+    /// Who held the lock of the store for long since the node started.
+    pub long_holds: Vec<LongHold>,
 }
 
 /// How the ledger of the claims is doing.
@@ -80,6 +82,7 @@ impl Sources {
                 orphans: self.commands.orphans(),
             },
             checkpoints: self.store.checkpoints(),
+            long_holds: self.store.long_holds(),
         }
     }
 }
@@ -173,6 +176,7 @@ impl Health {
         }
         tell_ledger(before.map(|it| &it.ledger), &self.ledger);
         tell_checkpoints(before.map(|it| &it.checkpoints), &self.checkpoints);
+        tell_long_holds(before.map_or(&[], |it| &it.long_holds), &self.long_holds);
     }
 }
 
@@ -389,6 +393,24 @@ pub(super) fn tell_checkpoints(before: Option<&Checkpoints>, now: &Checkpoints) 
             running_s, "the store takes long to move its log into the database"
         ),
         None => info!(last_s, "the store moves its log into the database again"),
+    }
+}
+
+/// The store counts a hold once until one of the same crate is quick again, so each that it counts has a line.
+pub(super) fn tell_long_holds(before: &[LongHold], now: &[LongHold]) {
+    for hold in now {
+        let told = before.iter().find(|it| it.by == hold.by);
+        if told.map_or(0, |it| it.told) == hold.told {
+            continue;
+        }
+        let held_s = hold.lasted.as_secs();
+        match hold.by {
+            Some(by) => warn!(by, held_s, "a part of the node held the store for long"),
+            None => warn!(
+                held_s,
+                "a program outside of the node held the store for long"
+            ),
+        }
     }
 }
 
