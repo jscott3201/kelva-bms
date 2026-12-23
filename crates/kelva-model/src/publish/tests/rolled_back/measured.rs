@@ -1,10 +1,5 @@
-//! How long a rollback has the place, and how much memory it takes. This measures and checks nothing.
-//!
-//! ```text
-//! cargo test --release -p kelva-model --lib rolled_back::measured::time -- --ignored --nocapture --test-threads=1
-//! ```
-//!
-//! `plan/tests/size.rs` says how the memory is measured. Each of the tests here is for a process of its own.
+//! How much memory the heaviest rollbacks take. `plan/tests/size.rs` says how that is measured, each in a process of its own.
+//! What the tests check is that they roll back what they are named for, and in how many calls.
 
 use super::*;
 use crate::document::SectionDocument;
@@ -14,43 +9,23 @@ use crate::plan::tests::size::{
     KEY, SHORT, heaviest_edited_roles, longest_keys, point_and_meaning, section, section_of,
 };
 use crate::section::Section;
-use crate::tests::lock_time::since;
 
-/// Publishes these versions of the site one after the other, and rolls `back` back. Each version is made just before it is
-/// published, and is gone after that.
-fn measure(name: &str, versions: &[&dyn Fn() -> Vec<SectionDocument>], back: u64) {
+/// Publishes these versions of the site one after the other, and rolls the last one back, or the second of three. Each is
+/// made just before it is published, and is gone after that. So many rows go `back` then, in so many calls, and so many are
+/// left out.
+fn measure(versions: &[&dyn Fn() -> Vec<SectionDocument>], back: usize, calls: u64, left: usize) {
     let mut node = Node::after(&[]);
     for (base, version) in (0..).zip(versions) {
         let base = Some(base).filter(|base| *base > 0);
         publish_on(&mut node.site.writer, base, &version()).unwrap();
     }
-    rolls_back(name, &mut node, back);
-}
-
-fn rolls_back(name: &str, node: &mut Node, back: u64) {
-    let clock = Clock::system();
-    let start = clock.now();
-    let rolled_back = node.rolls_back(back, back);
-    let time = since(&clock, start);
-    match rolled_back {
-        Ok(RolledBack { draft, left_out }) => {
-            let count = |draft: DraftRef| {
-                let writer = &mut node.site.writer;
-                writer
-                    .read(|moment| draft::count(moment, draft.id))
-                    .unwrap()
-            };
-            let names = left_out
-                .iter()
-                .map(|it| it.row.record.len() + it.row.key.len());
-            let bytes = left_out.capacity() * size_of::<LeftOut>() + names.sum::<usize>();
-            let (goes_back, left_out) = (draft.map_or(0, count), left_out.len());
-            println!(
-                "{name}: {time:?}, {goes_back} go back, {left_out} are left out ({bytes} bytes)"
-            );
-        }
-        Err(refused) => println!("{name}: {time:?}, {refused}"),
-    }
+    let which = versions.len().min(2) as u64;
+    let RolledBack { draft, left_out } = node.rolls_back(which, which).unwrap();
+    let writer = &mut node.site.writer;
+    let mut count = |it: DraftRef| writer.read(|moment| draft::count(moment, it.id)).unwrap();
+    // The revision 1 is the draft as it was opened, and each call makes the next one.
+    let found = draft.map_or((0, 0), |it| (count(it), it.revision - 1));
+    assert_eq!((found, left_out.len()), ((back, calls), left));
 }
 
 /// How many points a site has, each with what it means.
@@ -91,70 +66,30 @@ fn most_rows() -> Vec<SectionDocument> {
 const RENAMED: &str = "AHU-12 supply air temperature 481";
 
 #[test]
-#[ignore = "it measures and checks nothing"]
-fn time_of_the_largest_rollbacks() {
-    for _ in 0..3 {
-        measure("60,000 rows go", &[&most_rows], 1);
-        let versions: [&dyn Fn() -> _; 2] = [&|| site_of(0, ""), &|| site_of(24_000, RENAMED)];
-        measure("24,000 of 27,000 points go back", &versions, 2);
-    }
-}
-
-#[test]
-#[ignore = "it measures and checks nothing"]
-fn time_of_a_small_rollback_on_a_large_site() {
-    let versions: [&dyn Fn() -> _; 2] = [&|| site_of(0, ""), &|| site_of(1, RENAMED)];
-    for _ in 0..3 {
-        measure("one of 27,000 points goes back", &versions, 2);
-    }
-}
-
-/// So many small changes were published since, each with a draft of its own, and all points are left out.
-#[test]
-#[ignore = "it measures and checks nothing"]
-fn time_of_a_rollback_with_many_revisions_since() {
-    let mut node = Node::after(&[]);
-    let versions = [
-        site_of(0, ""),
-        site_of(POINTS, RENAMED),
-        site_of(POINTS, "AHU-12 482"),
-    ];
-    for (base, version) in [None, Some(1), Some(2)].into_iter().zip(&versions) {
-        publish_on(&mut node.site.writer, base, version).unwrap();
-    }
-    rolls_back("1 revision since", &mut node, 2);
-    for number in 0..40 {
-        node.publishes(&json!([point(number, "Fan")]));
-    }
-    rolls_back("the same and 40 small ones since", &mut node, 2);
-}
-
-#[test]
-#[ignore = "it measures and checks nothing"]
+#[ignore = "it measures the memory, and checks only what was rolled back"]
 fn memory_of_the_most_rows_that_go() {
-    measure("60,000 rows go", &[&most_rows], 1);
+    measure(&[&most_rows], MOST_IN_A_DRAFT, 61, 0);
 }
 
 #[test]
-#[ignore = "it measures and checks nothing"]
+#[ignore = "it measures the memory, and checks only what was rolled back"]
 fn memory_of_many_edited_points() {
     let versions: [&dyn Fn() -> _; 2] = [&|| site_of(0, ""), &|| site_of(24_000, RENAMED)];
-    measure("24,000 of 27,000 points go back", &versions, 2);
+    measure(&versions, 24_000, 46, 0);
 }
 
 /// As many as a draft can have, and as heavy as it can have them.
 #[test]
-#[ignore = "it measures and checks nothing"]
+#[ignore = "it measures the memory, and checks only what was rolled back"]
 fn memory_of_the_heaviest_edited_rows() {
-    let ([row, after], others) = heaviest_edited_roles();
+    let ([row, after], _) = heaviest_edited_roles();
     let of = |row: &str| vec![section(Section::Access, "role", MOST_IN_A_DRAFT, row)];
-    let _ = others;
     let versions: [&dyn Fn() -> _; 2] = [&|| of(&row), &|| of(&after)];
-    measure("60,000 heavy roles go back", &versions, 2);
+    measure(&versions, MOST_IN_A_DRAFT, 60, 0);
 }
 
 #[test]
-#[ignore = "it measures and checks nothing"]
+#[ignore = "it measures the memory, and checks only what was rolled back"]
 fn memory_of_edited_rows_with_the_longest_keys() {
     let of = |which: usize| {
         let both = SHORT.into_iter().zip(longest_keys());
@@ -164,25 +99,25 @@ fn memory_of_edited_rows_with_the_longest_keys() {
         sections.collect::<Vec<_>>()
     };
     let versions: [&dyn Fn() -> _; 2] = [&|| of(0), &|| of(1)];
-    measure("short rows with long keys go back", &versions, 2);
+    measure(&versions, 53_254, 57, 0);
 }
 
 /// Two versions of one section that are as heavy as they may be, of which only one row differs.
 #[test]
-#[ignore = "it measures and checks nothing"]
+#[ignore = "it measures the memory, and checks only what was rolled back"]
 fn memory_of_the_heaviest_two_versions_of_a_section() {
     let (it, record, [row, _]) = SHORT[0];
     let each = section(it, record, 1000, row).weight().div_ceil(1000);
     let count = HEAVIEST_LOAD / 2 / each;
     let of = |more: usize| vec![section(it, record, count - 2 + more, row)];
     let versions: [&dyn Fn() -> _; 2] = [&|| of(0), &|| of(1)];
-    measure("one of the heaviest rows goes", &versions, 2);
+    measure(&versions, 1, 1, 0);
 }
 
 /// All rows of one section are other ones in each of three versions, as many as there is room for, so all are left out. No
 /// version has a draft, so the section is read once more for each since.
 #[test]
-#[ignore = "it measures and checks nothing"]
+#[ignore = "it measures the memory, and checks only what was rolled back"]
 fn memory_of_the_most_rows_that_are_left_out() {
     let (it, record, [row, after]) = SHORT[0];
     let each = section(it, record, 1000, row).weight().div_ceil(1000);
@@ -191,5 +126,5 @@ fn memory_of_the_most_rows_that_are_left_out() {
     let last = r#"{"name":"H"}"#;
     let of = |row: &str| vec![section(it, record, count, row)];
     let versions: [&dyn Fn() -> _; 3] = [&|| of(row), &|| of(after), &|| of(last)];
-    measure("the most rows are left out", &versions, 2);
+    measure(&versions, 0, 0, count);
 }
