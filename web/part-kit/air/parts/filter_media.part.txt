@@ -1,0 +1,25 @@
+partdown 2
+part "Filter media" {
+  // One pleated filter in its card frame, 482 x 532. The filter part places it four times.
+  material "Paper" (density: 0.0008 g/mm3)
+  color "#efe6cf"
+  bought
+  param wide: length = 482 in 200..800 "Width"
+  param high: length = 532 in 200..800 "Height"
+  param pleats: count = 15 in 6..24 "Pleats"
+  let step = (wide - 28) / (2 * pleats)
+  sketch card_plan on yz(-46) { card = rect(wide, high) - rect(wide - 28, high - 28) }
+  card = extrude(card_plan, 92)
+  // rough: fewer and thicker pleats than a real filter, enough to read as one.
+  let fold = plot(i, from: 0, to: 2 * pleats, count: 2 * pleats + 1, at: [-34 + 72 * abs(sin(i * 90 deg)), -wide / 2 + 14 + i * step])
+  sketch pleat_plan on xy(-high / 2 + 10) { pleats = stroke(fold, width: 4) }
+  pleat_pack = extrude(pleat_plan, high - 20)
+  // The card face on the entering side: a border and a lattice of diamonds that holds the pleats in place.
+  sketch face_plan on yz(-46) {
+    opening = rect(wide - 44, high - 44)
+    rising = repeat(rect(900, 10, turn: 48 deg), at: row(from: [0, -480], to: [0, 480], count: 7))
+    falling = repeat(rect(900, 10, turn: -48 deg), at: row(from: [0, -480], to: [0, 480], count: 7))
+    face = rect(wide - 4, high - 4) - (opening - (rising + falling))
+  }
+  face = extrude(face_plan, 4)
+}

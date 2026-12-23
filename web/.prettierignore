@@ -1,3 +1,6 @@
 # Written by npm, and the build output.
 package-lock.json
 dist/
+# Written by the build of the part kit.
+part-kit/*/record.json
+part-kit/*/pieces.ts
