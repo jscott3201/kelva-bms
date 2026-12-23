@@ -40,7 +40,8 @@
 //! generation, the recorder runs all the same. It does not know its session then, and keeps the events as it does while
 //! the storage fails. Once the store has taken it, they are stored as if the session had been known all the while.
 //!
-//! A recorder that is opened while another one runs takes its place: the first one stores nothing any more.
+//! A recorder that is opened while another one runs takes its place, whatever rule and equipment they are for: the first
+//! one stores nothing any more.
 //!
 //! # The log
 //!
