@@ -16,13 +16,14 @@ It reads what cargo resolved with every feature on, and refuses:
   itself under [dev-dependencies], as cargo allows, to turn on features for its own tests.
 - A crate of the node that kelva-cli builds with, other than kelva-base. Its own tests may build
   with others: the rule reads normal and build dependencies only.
-- kelva-base's feature simulated-clock, which makes the node's clock steppable, turned on outside
-  [dev-dependencies] by any crate but the bench's: in a dependency entry, in a feature of the crate
-  that names kelva-base, or through a feature of kelva-base that turns it on in turn. A feature
-  counts whether or not anything turns it on, so neither binary is one flag away from a steppable
-  clock. Cargo leaves dev-dependencies out of a binary's build, and
+- A feature of kelva-base that is for tests only, turned on outside [dev-dependencies] by any crate
+  but the bench's: simulated-clock, which makes the node's clock steppable, and fault-injection,
+  which makes a part of the node fail on demand. It is refused in a dependency entry, in a feature
+  of the crate that names kelva-base, and through a feature of kelva-base that turns it on in turn.
+  A feature counts whether or not anything turns it on, so neither binary is one flag away from
+  either. Cargo leaves dev-dependencies out of a binary's build, and
   scripts/check-bench-containment.py keeps the bench out of the node, so kelva-node and kelva-cli
-  never build with it.
+  never build with them.
 
 A crate in crates/ that no layer names, and a crate a layer names that cargo does not resolve in
 crates/, are failures too, so the table and the tree cannot drift apart. The bench is outside the
@@ -53,7 +54,8 @@ LAYERS = (
     ("the base", ("kelva-base",), False),
 )
 TOOL, TOOL_BUILDS_WITH = "kelva-cli", ("kelva-base",)
-CLOCK_CRATE, CLOCK = "kelva-base", "simulated-clock"
+# The features that are for tests only, each under the key of its rule in HINTS.
+BASE, FOR_TESTS = "kelva-base", {"clock": "simulated-clock", "faults": "fault-injection"}
 KINDS = {None: "normal", "build": "build", "dev": "dev"}
 SECTIONS = {None: "dependencies", "build": "build-dependencies"}
 UNREAD = "FAIL: the crate graph cannot be read"
@@ -65,7 +67,10 @@ HINTS = {
     "wires the rest together.",
     "tool": f"To fix: {TOOL} builds with {', '.join(TOOL_BUILDS_WITH)} alone; its tests may name "
     "other crates of the node under [dev-dependencies].",
-    "clock": f"To fix: turn {CLOCK} on under [dev-dependencies] only (docs/testing.md, Time).",
+} | {
+    rule: f"To fix: turn {feature} on under [dev-dependencies] only (docs/testing.md, Keeping tests "
+    "fast and independent)."
+    for rule, feature in FOR_TESTS.items()
 }
 
 
@@ -148,15 +153,17 @@ def findings(metadata: dict) -> list[tuple[str, str]]:
                     f"{name} -> {target} ({', '.join(built)}): {TOOL} builds with no crate of the "
                     f"node but {', '.join(TOOL_BUILDS_WITH)}",
                 ))
-    clock = clock_findings(packages, crates[CLOCK_CRATE], lambda p: under(p, "bench"))
-    return found + [("clock", line) for line in clock]
+    for rule, feature in FOR_TESTS.items():
+        lines = places_of(feature, packages, crates[BASE], lambda p: under(p, "bench"))
+        found += [(rule, line) for line in lines]
+    return found
 
 
-def clock_findings(packages: dict, clock_crate: str, in_bench) -> list[str]:
-    """Each place outside the bench and [dev-dependencies] that turns the simulated clock on."""
-    features = packages[clock_crate]["features"]
-    # The features of kelva-base that turn the clock on, itself included.
-    turns_on = {CLOCK}
+def places_of(for_tests: str, packages: dict, base: str, in_bench) -> list[str]:
+    """Each place outside the bench and [dev-dependencies] that turns this feature of kelva-base on."""
+    features = packages[base]["features"]
+    # The features of kelva-base that turn it on, itself included.
+    turns_on = {for_tests}
     while grown := {
         feature
         for feature, enables in features.items()
@@ -165,24 +172,24 @@ def clock_findings(packages: dict, clock_crate: str, in_bench) -> list[str]:
         turns_on |= grown
 
     def why(feature: str) -> str:
-        return "" if feature == CLOCK else f", which turns on {CLOCK}"
+        return "" if feature == for_tests else f", which turns on {for_tests}"
 
     found = []
     if "default" in turns_on:
-        found.append(f"{CLOCK_CRATE}: its default features turn on {CLOCK}")
+        found.append(f"{BASE}: its default features turn on {for_tests}")
     for package in sorted(packages, key=lambda p: packages[p]["name"]):
-        if package == clock_crate or in_bench(package):
+        if package == base or in_bench(package):
             continue
         name, names = packages[package]["name"], set()
         for entry in packages[package]["dependencies"]:
-            if entry["name"] != CLOCK_CRATE or entry["kind"] == "dev":
+            if entry["name"] != BASE or entry["kind"] == "dev":
                 continue
             names.add(entry["rename"] or entry["name"])
             section = SECTIONS[entry["kind"]]
             if entry["target"]:
                 section = f"target.'{entry['target']}'.{section}"
             for feature in sorted(turns_on & set(entry["features"])):
-                found.append(f"{name}: [{section}] {CLOCK_CRATE} turns on {feature}{why(feature)}")
+                found.append(f"{name}: [{section}] {BASE} turns on {feature}{why(feature)}")
         for own, enables in sorted(packages[package]["features"].items()):
             for value in enables:
                 dependency, slash, feature = value.partition("/")
@@ -202,7 +209,7 @@ def check() -> None:
                 + [hint for rule, hint in HINTS.items() if rule in rules]
             )
         )
-    print("The crate graph keeps its layers, and the simulated clock stays out of the binaries.")
+    print("The crate graph keeps its layers, and what is for tests only stays out of the binaries.")
 
 
 def members() -> None:
@@ -224,7 +231,14 @@ FOLDERS = {name: f"crates/{name}" for _, names, _ in LAYERS for name in names} |
     "kelva-bench-device": "bench/crates/kelva-bench-device",
     "tokio": "../registry/tokio",
 }
-FEATURES = {"kelva-base": {"simulated-clock": [], "store": ["dep:rusqlite"]}}
+FEATURES = {
+    "kelva-base": {
+        "fault-injection": ["tokio", "tokio/rt", "tokio/sync"],
+        "simulated-clock": [],
+        "store": ["dep:rusqlite"],
+        "tokio": ["dep:tokio"],
+    }
+}
 DEVELOPMENT_GRAPH = {
     ("kelva-drivers", "kelva-base", None): [],
     ("kelva-drivers", "kelva-base", "dev"): ["simulated-clock"],
@@ -254,7 +268,7 @@ DEVELOPMENT_GRAPH = {
     ("kelva-node", "kelva-faults", None): [],
     ("kelva-node", "kelva-points", None): [],
     ("kelva-node", "kelva-runtime", None): [],
-    ("kelva-node", "kelva-base", "dev"): ["simulated-clock", "store"],
+    ("kelva-node", "kelva-base", "dev"): ["fault-injection", "simulated-clock", "store"],
     ("kelva-node", "kelva-bench-device", "dev"): [],
     ("kelva-cli", "kelva-base", None): [],
 }
@@ -447,6 +461,25 @@ CASES = {
     "the_clock_in_the_default_features_of_kelva_base": {
         "features": {"kelva-base": {"default": ["simulated-clock"]}},
         "refused": {"clock": ["kelva-base: its default features turn on simulated-clock"]},
+    },
+    "the_faults_under_dependencies": {
+        "entries": {("kelva-node", "kelva-base", None): ["fault-injection", "store"]},
+        "refused": {"faults": ["kelva-node: [dependencies] kelva-base turns on fault-injection"]},
+    },
+    "the_faults_through_a_feature": {
+        "features": {"kelva-points": {"test-support": ["kelva-base/fault-injection"]}},
+        "refused": {
+            "faults": ["kelva-points: feature test-support turns on kelva-base/fault-injection"]
+        },
+    },
+    "both_features_for_tests_in_one_entry": {
+        "entries": {
+            ("kelva-cli", "kelva-base", None): ["fault-injection", "simulated-clock"],
+        },
+        "refused": {
+            "clock": ["kelva-cli: [dependencies] kelva-base turns on simulated-clock"],
+            "faults": ["kelva-cli: [dependencies] kelva-base turns on fault-injection"],
+        },
     },
     "a_misplaced_crate_stops_the_other_rules": {
         "entries": {

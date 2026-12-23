@@ -57,6 +57,10 @@ hide: timing, ordering or a shared resource is wrong.
   steps both by the same amount. `LockstepClock` of `bench/crates/kelva-bench-clock` does that in one
   step of whole milliseconds for the bench. It also keeps Tokio from moving its paused clock by itself
   when every task waits, so there a wait ends only when somebody steps.
+- **Parts that fail.** What the node does when a part of it panics or hangs is tested on the part itself:
+  whoever holds its `Pulse` puts a `Fault` in (`kelva_base::supervision::faults`), and the part takes it
+  where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
+  needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
@@ -124,9 +128,9 @@ The gate checks that in four places:
     function that wraps a read: its exception is on one place, and its callers may be anywhere.
 - **No steppable clock in the manifests.**
   [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses `kelva-base`'s
-  `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's.
+  `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's, and `fault-injection` too.
 - **None in what is shipped.** [`scripts/check-shipped-build.py`](../scripts/check-shipped-build.py)
-  reads cargo's own account of the release build of each binary, and refuses one with that feature, with
+  reads cargo's own account of the release build of each binary, and refuses one with either feature, with
   Tokio's `test-util`, which steps the clock of every timer, or with a crate of the bench in it. A build of
   the tests has them all: `cargo test --workspace` and `cargo build --all-targets` give a crate every
   feature that the tests of any crate ask for. So nothing is ever packaged from one.
@@ -209,8 +213,9 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has three of these, for the tests of other crates, under
-  `any(test, feature = "simulated-clock")`: `src/cases.rs`, `src/cases/utc.rs` and `src/clock/simulated.rs`.
+  on for a build too. `kelva-base` has four of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, and `src/supervision/faults.rs`
+  is under `feature = "fault-injection"`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.
@@ -262,8 +267,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   crate in a layer above, and one between the two binaries or between two services, which reach each
   other only through what `kelva-node` wires; crates of the core may use each other. `kelva-cli`'s
   normal and build dependencies are `kelva-base` only, while its own tests may build with other
-  crates of the node. It also refuses `kelva-base`'s `simulated-clock` turned on outside
-  `[dev-dependencies]` by any crate but the bench's. A crate in `crates/` that its table does not
+  crates of the node. It also refuses `kelva-base`'s `simulated-clock` and `fault-injection`
+  turned on outside `[dev-dependencies]` by any crate but the bench's. A crate in `crates/` that its table does not
   place fails it too. Lint runs it on the graph cargo resolves, and hygiene checks its rules. Lint
   then checks each workspace member alone, with warnings denied. Clippy and the tests build the
   workspace together, and there cargo builds each crate once with every feature any member asks of

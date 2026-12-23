@@ -32,7 +32,8 @@ lead moves the rules in when the release opens.
 - One engine instance per deployment (active sequence, shadow sequence, fault rule); a few shared
   scan threads, each instance pinned to one; scan threads never block.
 - States: Loading, Warming, Running, Holding, Parked, Retired. An instance is Warming until every
-  required input has been good once.
+  required input has been good once since the instance started; a substitute does not count, and a rebuild after a panic
+  keeps it.
 - Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
   and 300 s, and a rule runs only at the period its vectors were verified at.
 - Each instance has its own engine time: zero at a cold load or fresh start, the snapshot's last
@@ -76,7 +77,11 @@ lead moves the rules in when the release opens.
   continuous. The two daily rules run every slot instead, and the close of a day that did not run
   from local midnight, or lost over an hour of readings, is hidden. A restore with no slot missed
   keeps the day under the four conditions in the note. The eight counter rules never continue.
-  Admission refuses a rule without a restart class. A second panic within an hour parks.
+  Admission refuses a rule without a restart class. A second panic within an hour parks
+  (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
+  boundary, its gate included. The fresh engine after a gap is made on the scan thread from the seed, in
+  that frame, or after a late one in the next on time; the loader does the first one and the one after a
+  panic, and never takes an order again that hung it: that program's waiting and later orders park (AIO-663).
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a
@@ -134,5 +139,7 @@ lead moves the rules in when the release opens.
 | v0.7 Diagnose | Live logic values and the case snapshot | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
 | v0.8.1 Operate | The findings report | [`fault-detection.md`](../../docs/design/fault-detection.md) |
 | v0.10 Sequences | Replay: `kelva-runtime` owns the run and defines the frame source as a port; first thing shed | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
+| v0.10 Sequences | A unit value as an input: bound by name, constant within a site revision, never missing; a missing one stops that deployment's start only | [`engineering-workflows.md`](../../docs/design/engineering-workflows.md) |
 | v0.10 Sequences | Promotion: the closed-loop receipt, the waiver and who sees them; tuned values | [`sequence-deployment.md`](../../docs/design/sequence-deployment.md), [`fault-detection.md`](../../docs/design/fault-detection.md) |
+| v0.10.1 Engineer | Replay on the canvas, comparing two revisions, checks on a drawing, test attempts, kept tests; the roll out: its states, the proving time, what trouble is, a start of the node stops it, going back goes on past a failure, a unit that a person stopped by hand is left alone | [`engineering-workflows.md`](../../docs/design/engineering-workflows.md) |
 | v0.15 Integrate | Fault rule choices in a file pack | [`fault-detection.md`](../../docs/design/fault-detection.md), [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) |

@@ -11,6 +11,7 @@ Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspa
 [`device-onboarding.md`](../../docs/design/device-onboarding.md) (AIO-871),
 [`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408),
 [`graph-views.md`](../../docs/design/graph-views.md) (AIO-258),
+[`engineering-workflows.md`](../../docs/design/engineering-workflows.md) (AIO-1067),
 [`equipment-views.md`](../../docs/design/equipment-views.md) (AIO-242) and the
 owner decisions recorded on them. If a rule here disagrees with a note or a later
 decision, the note wins: tell the lead so this file is corrected.
@@ -103,8 +104,7 @@ decision, the note wins: tell the lead so this file is corrected.
 - The block palette comes only from the engine catalog at the node's pin, with an origin badge per
   block. Frames, notes and folds live in the layout record, outside the program key and the
   content id. React Flow loads only on pages that draw a graph; every drag has a single-pointer
-  alternative (pick, then click the target). The theme's `GraphCanvas`, `GraphBlock` and the
-  "why" panel's Lineage tab are typed in `workspace-theme/components.d.ts`.
+  alternative (pick, then click the target). Editing and replay come at v0.10.1.
 - A phone approves a proposal only for an act it already offers directly; any other proposal can be
   read and rejected there (AIO-243). Every page head has a help link, under
   `/help/`, to its guide page or the nearest guide section (AIO-612).
