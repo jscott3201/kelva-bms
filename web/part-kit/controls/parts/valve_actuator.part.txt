@@ -1,0 +1,27 @@
+partdown 2
+part "Valve actuator" {
+  // Stands on a valve body: the stem is the Z axis, and its foot lies on z = 74.
+  material "ABS"
+  color "#3b4650"
+  bought
+  // The bracket that clips it to the valve.
+  sketch bracket_plan on xy(74) { bracket = rect(58, 58, corner: 8) + rect(74, 24, corner: 5) }
+  bracket = extrude(bracket_plan, 24)
+  sketch base_plan on xy(92) { base = rect(98, 138, center: [0, 12], corner: 20) }
+  base = extrude(base_plan, 34)
+  sketch cover_plan on xy(124) { cover = rect(90, 130, center: [0, 12], corner: 18) }
+  cover = extrude(cover_plan, 50)
+  soft = chamfer(edges(cover.end, cover.sides), 9)
+  // The round boss over the stem. It has no handle, scale or mark: this piece stands still, so anything that points would seem
+  // to show a position.
+  sketch boss_plan on xy(172) { boss = circle(d: 62, center: [0, -10]) }
+  boss = extrude(boss_plan, 7)
+  sketch cap_plan on xy(178) { cap = circle(d: 40, center: [0, -10]) }
+  cap = extrude(cap_plan, 10)
+  sketch button_plan on xy(172) { button = circle(d: 17, center: [24, 56]) }
+  button = extrude(button_plan, 7)
+  sketch screw_plan on xy(172) { screws = repeat(ngon(6, across: 9), at: [[-33, 64], [-33, -40], [33, -40]]) }
+  screws = extrude(screw_plan, 4)
+  sketch gland_plan on xz(-104) { gland = ngon(6, across: 24, center: [0, 109]) }
+  gland = extrude(gland_plan, 30)
+}

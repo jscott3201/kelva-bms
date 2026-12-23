@@ -1,0 +1,53 @@
+{
+  "valve": {
+    "classes": ["brick:Valve"],
+    "pieces": {
+      "valve_body": {
+        "tone": "brass"
+      },
+      "valve_actuator": {
+        "tone": "dark"
+      }
+    }
+  },
+  "temperature_sensor": {
+    "classes": ["brick:Air_Temperature_Sensor"],
+    "pieces": {
+      "temperature_sensor": {
+        "tone": "dark"
+      }
+    }
+  },
+  "pressure_sensor": {
+    "classes": ["brick:Static_Pressure_Sensor"],
+    "pieces": {
+      "pressure_sensor": {
+        "tone": "dark"
+      }
+    }
+  },
+  "pressure_drop_sensor": {
+    "classes": ["brick:Filter_Differential_Pressure_Sensor"],
+    "pieces": {
+      "pressure_drop_sensor": {
+        "tone": "dark"
+      }
+    }
+  },
+  "room_sensor": {
+    "classes": ["brick:Zone_Air_Temperature_Sensor"],
+    "pieces": {
+      "room_sensor": {
+        "tone": "light"
+      }
+    }
+  },
+  "drive": {
+    "classes": ["brick:Variable_Frequency_Drive"],
+    "pieces": {
+      "drive": {
+        "tone": "motor"
+      }
+    }
+  }
+}
