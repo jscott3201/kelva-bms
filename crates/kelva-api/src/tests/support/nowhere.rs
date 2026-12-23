@@ -5,7 +5,7 @@ use std::time::Duration;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::Store;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat};
 use kelva_drivers::contract::{
     Levels, NotSent, Pending, ReleaseOrder, Report, StationAddress, Value, WriteBlocked, WriteHalf,
     WriteOrder, WritePlace,
@@ -60,8 +60,8 @@ impl WriteHalf for Nowhere {
         Duration::ZERO
     }
 
-    fn longest_order(&self) -> Duration {
-        Duration::ZERO
+    fn calls(&self) -> Calls {
+        Calls::default()
     }
 
     fn place_of(&self, _: PointId) -> Result<WritePlace, NotSent> {

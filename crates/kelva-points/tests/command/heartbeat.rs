@@ -18,7 +18,7 @@ use tokio::time::sleep;
 use crate::slow_disk::{COUNT, Slots};
 use crate::support::{Folder, SECOND, boot, end_of, id, set, setpoint, settings};
 
-/// A path that runs on a device whose orders take `takes`, and may take `at_most`.
+/// A path that runs on a device which `takes` so long for each call, and may take `at_most`.
 fn open(folder: &Folder, takes: Duration, at_most: Duration) -> (Commands, Pulse) {
     open_on(folder, Slots::slow(takes, at_most), Clock::system())
 }
@@ -83,21 +83,47 @@ async fn a_slow_device_that_keeps_to_its_limit_leaves_no_silence() {
     }
 }
 
+/// Forty calls of fourteen seconds each take more than nine minutes together, and none of them outlives its limit.
 #[tokio::test(start_paused = true)]
-async fn an_order_that_never_comes_back_shows_when_its_limit_and_the_stall_limit_are_over() {
+async fn an_order_of_many_calls_to_a_slow_device_leaves_no_silence() {
     let folder = Folder::new();
-    let limit = 15 * SECOND;
-    let (commands, mut pulse) = open(&folder, Duration::MAX, limit);
+    let mut slots = Slots::slow(14 * SECOND, 15 * SECOND);
+    slots.more_calls = 39;
+    let (commands, mut pulse) = open_on(&folder, slots, Clock::system());
+    let written = tokio::spawn(async move { commands.write(set("a", 21.0)).await });
+    // The slot is read first, which has as many calls.
+    let time = 2 * 40 * 14 * SECOND + 10 * SECOND;
+    let longest = silences(&mut pulse, time).await.into_iter().max();
+    assert!(longest <= Some(2 * ROUND), "{longest:?}");
+    assert_eq!(written.await.unwrap().outcome, Outcome::Applied);
+}
+
+/// How many seconds it takes until the path of a write to `slots` counts as stalled.
+async fn stalls_after(slots: Slots) -> u64 {
+    let folder = Folder::new();
+    let (commands, mut pulse) = open_on(&folder, slots, Clock::system());
     let written = tokio::spawn(async move { commands.write(set("a", 21.0)).await });
     let stalls = ChildSpec::core(SECOND).stall_limit;
-    let silences = silences(&mut pulse, limit + 2 * stalls).await;
-    let after = (1..)
-        .zip(&silences)
-        .find(|(_, silence)| **silence >= stalls);
-    let (after, _) = after.unwrap_or_else(|| panic!("{silences:?}"));
-    let expected = (limit + stalls).as_secs()..=(limit + stalls + ROUND).as_secs();
-    assert!(expected.contains(&after), "{after}");
+    let silences = silences(&mut pulse, 100 * SECOND).await;
+    let mut after = (1..).zip(&silences);
+    let after = after.find(|(_, silence)| **silence >= stalls);
     assert!(!written.is_finished());
+    after.unwrap_or_else(|| panic!("{silences:?}")).0
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_that_never_comes_back_shows_when_its_limit_and_the_stall_limit_are_over() {
+    let after = stalls_after(Slots::slow(Duration::MAX, 15 * SECOND)).await;
+    assert!((23..=25).contains(&after), "{after}");
+}
+
+/// The calls came back, each in time. The driver hangs after them, and the limit of a call says nothing of that.
+#[tokio::test(start_paused = true)]
+async fn an_order_that_hangs_between_two_calls_shows_when_the_stall_limit_is_over() {
+    let mut slots = Slots::slow(4 * SECOND, 60 * SECOND);
+    (slots.more_calls, slots.hangs) = (2, Duration::MAX);
+    let after = stalls_after(slots).await;
+    assert!((21..=24).contains(&after), "{after}");
 }
 
 /// From here on each change of a claim takes a tenth of a second or so.

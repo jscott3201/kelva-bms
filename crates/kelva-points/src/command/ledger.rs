@@ -54,6 +54,7 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
+use kelva_base::supervision::Heartbeat;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction};
 
 use self::disk::{Disk, Done};
@@ -93,6 +94,8 @@ pub const SHAPE: Shape = Shape {
 /// The claims, as the command path writes them.
 #[derive(Debug)]
 pub(super) struct Ledger {
+    /// The heartbeat of the path that has the ledger. Each try at the disk marks it when that is over.
+    pub(super) heartbeat: Heartbeat,
     /// What changes the table, and nothing else does.
     disk: Disk,
     clock: Clock,
@@ -123,12 +126,16 @@ impl Ledger {
     /// Takes the ledger in `store`, and reads the claims that are not over. Each comes with the claim that it
     /// took the place of, unless its own value was seen in the slot. The [view](Self::view) has the rows that
     /// cannot be read. The table is made when it is not there. It blocks for as long as the disk takes, and up
-    /// to five seconds for another connection.
+    /// to five seconds for another connection. From then on each try at the disk marks `heartbeat`.
     ///
     /// # Errors
     ///
     /// The error of the store. A row that cannot be read is none.
-    pub(super) fn open(store: &Store, clock: Clock) -> Result<(Self, Vec<Opened>), LedgerError> {
+    pub(super) fn open(
+        store: &Store,
+        clock: Clock,
+        heartbeat: Heartbeat,
+    ) -> Result<(Self, Vec<Opened>), LedgerError> {
         let mut writer = store.command_writer(&[SHAPE])?;
         let (open, unreadable) = writer.read(open_claims)?;
         let view = View {
@@ -141,6 +148,7 @@ impl Ledger {
         let earlier = open.iter().filter_map(|(_, earlier)| earlier.as_ref());
         let ledger = Self {
             told: Told::found(claims.chain(earlier)),
+            heartbeat,
             disk: Disk::new(writer),
             unsaved: BTreeMap::new(),
             changed: BTreeSet::new(),
@@ -306,13 +314,15 @@ impl Ledger {
         }
     }
 
-    /// Asks the disk for something, and counts how long that takes unless it is [quick](QUICK).
+    /// Asks the disk for something, and counts how long that takes unless it is [quick](QUICK). A turn of the path can have
+    /// several of these in a row, each up to a second long, so each is a piece of work of its own that marks.
     async fn call(
         &mut self,
         work: impl FnOnce(&mut Writer) -> Done + Send + 'static,
     ) -> Option<Done> {
         let asked = self.clock.now().monotonic();
         let done = self.disk.call(work).await;
+        self.heartbeat.mark();
         let took = self.clock.now().monotonic().checked_duration_since(asked);
         if let Some(took) = took.filter(|took| *took > QUICK) {
             self.waited = self.waited.saturating_add(took);

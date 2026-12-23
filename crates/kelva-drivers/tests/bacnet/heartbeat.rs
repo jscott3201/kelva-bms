@@ -68,7 +68,8 @@ async fn a_network_that_waits_to_open_its_link_again_marks_all_the_time() {
     assert!(matches!(state, NetworkState::Down { .. }), "{state:?}");
 }
 
-/// The driver waits for its own read, and then behind an order that takes as long at each of its steps.
+/// The driver waits for its own read, and then behind an order that takes as long at each of its steps. Whoever waits for
+/// the order goes by the calls that the driver tells of.
 #[tokio::test(start_paused = true)]
 async fn a_device_that_takes_its_time_within_the_limit_of_a_call_leaves_no_silence() {
     // A request may wait for a minute at most, and here a call may take no longer. With 20 seconds the write is still in
@@ -84,9 +85,17 @@ async fn a_device_that_takes_its_time_within_the_limit_of_a_call_leaves_no_silen
         let silence = longest_silence(&mut bench, 300 * SECOND).await;
         assert!(silence <= ROUND, "{silence:?} at {delay}");
 
-        let order = tokio::spawn(bench.write.apply(write(&bench, 21.5)));
-        let silence = longest_silence(&mut bench, 600 * SECOND).await;
+        let (path, calls) = (Heartbeat::default(), bench.write.calls());
+        let mut waits = path.pulse();
+        let order = bench.write.apply(write(&bench, 21.5));
+        let order = tokio::spawn(async move { path.while_calling(&calls, order).await });
+        let mut silence = Duration::ZERO;
+        while !order.is_finished() {
+            let of_the_network = longest_silence(&mut bench, SECOND).await;
+            silence = silence.max(of_the_network).max(waits.look(SECOND));
+        }
+        assert!(silence <= 2 * ROUND, "{silence:?} at {delay}");
+        let silence = longest_silence(&mut bench, 60 * SECOND).await;
         assert!(silence <= ROUND, "{silence:?} at {delay}");
-        assert!(order.is_finished());
     }
 }

@@ -41,12 +41,13 @@ use bacnet_transport::port::TransportPort;
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::clock::MonotonicTime;
 use kelva_base::id::{DeviceId, PointId};
+use kelva_base::supervision::Calls;
 use tokio::runtime::Handle;
 use tokio::time::timeout;
 
 use self::levels::{Unread, levels};
 use self::spot::{Spot, encoded};
-use super::board::{Call, Place, Wants};
+use super::board::{Board, Call, Place, Wants};
 use super::connection::Connection;
 use super::gate::Passage;
 use super::network::{End, Network};
@@ -85,7 +86,9 @@ impl<T: TransportPort + 'static> Writer<T> {
         F: Future<Output = Result<V, NotSent>> + Send + 'static,
     {
         let network = Arc::clone(&self.network);
-        let place = network.board.line.stand(Wants::ToBeAlone);
+        let board = &network.board;
+        let place = board.line.stand(Wants::ToBeAlone);
+        let waits = board.calls.begin(board.settings.limits.longest_turn());
         let task = self.runtime.spawn(async move {
             let stopped = || NotSent::Blocked(WriteBlocked::NotRunning);
             let mut end = network.end_of_calls();
@@ -94,6 +97,7 @@ impl<T: TransportPort + 'static> Writer<T> {
                 () = end.came() => return Err(stopped()),
                 () = place.turn() => {}
             }
+            drop(waits);
             let connection = network.connection().ok_or_else(stopped)?;
             let done = work(Run {
                 network,
@@ -135,8 +139,8 @@ impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
         self.network.board.settings.limits.request_timeout * 2
     }
 
-    fn longest_order(&self) -> Duration {
-        self.network.board.settings.limits.longest_order()
+    fn calls(&self) -> Calls {
+        self.network.board.calls.clone()
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
@@ -322,8 +326,7 @@ impl<T: TransportPort + 'static> Run<T> {
             }
         };
         let opening = connection.gate.open(allowed, Box::new(question));
-        let longest = board.settings.limits.longest_call;
-        let sent = in_time(longest, call.charge(send(connection, work)), end).await;
+        let sent = in_time(board, call.charge(send(connection, work)), end).await;
         let taken = match opening.close() {
             Passage::Handed { taken } => taken,
             Passage::Stopped(why) => return Err(why),
@@ -389,12 +392,11 @@ fn may_go<T: TransportPort + 'static>(
     }
 }
 
-/// What `step` gives, unless the driver is stopped or `longest` is over before.
-async fn in_time<F: Future>(
-    longest: Duration,
-    step: F,
-    end: &mut End,
-) -> Result<F::Output, CallError> {
+/// What `step` gives, unless the driver is stopped or the longest time for a call is over before. Every step of an order
+/// goes through here, so whoever waits for the order sees each of them begin and end.
+async fn in_time<F: Future>(board: &Board, step: F, end: &mut End) -> Result<F::Output, CallError> {
+    let longest = board.settings.limits.longest_call;
+    let _call = board.calls.begin(longest);
     tokio::select! {
         biased;
         () = end.came() => Err(CallError::NotRunning),

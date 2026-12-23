@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, DeviceId, PointId};
+use kelva_base::supervision::Calls;
 
 use super::address::{DeviceIdentity, PointAddress, StationAddress};
 use super::halves::{CallError, Pending};
@@ -113,10 +114,14 @@ pub trait WriteHalf: Send + Sync {
     /// failed only when it was asked for after this time. No network promises a limit.
     fn in_flight(&self) -> Duration;
 
-    /// How long [`apply`](Self::apply), [`release`](Self::release) and [`inspect`](Self::inspect) may take at most,
-    /// with the wait for their turn. One that takes longer is a defect of the driver, and whoever waits for it may count
-    /// it as one that never comes back. Nobody sees before that it hangs, so this is no longer than it has to be.
-    fn longest_order(&self) -> Duration;
+    /// Where the driver says of each call that it makes for [`apply`](Self::apply), [`release`](Self::release) and
+    /// [`inspect`](Self::inspect) when it begins, and how long it may take. It is the same place each time.
+    ///
+    /// Whoever waits for one of the three [marks its heartbeat](kelva_base::supervision::Heartbeat::while_calling) by it.
+    /// So a driver ends each call itself at the limit that it gives here, and its wait for the turn at the device is a
+    /// call too. **What it does between two calls takes no time**: an order that is silent there counts as one that never
+    /// comes back, and the node ends itself for it.
+    fn calls(&self) -> Calls;
 
     /// Where a write of `point` goes. It asks no device.
     ///

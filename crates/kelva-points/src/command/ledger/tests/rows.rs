@@ -29,7 +29,7 @@ fn what_a_device_reports_as_no_number_is_read_back_to_the_last_bit() {
 /// What the ledger of `store` has after a start: the claims that are taken up, and the rows that are not.
 fn started(store: &Store) -> (Vec<Opened>, Vec<UnreadableClaim>) {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH).clock();
-    let (ledger, open) = Ledger::open(store, clock).unwrap();
+    let (ledger, open) = Ledger::open(store, clock, Heartbeat::default()).unwrap();
     (open, ledger.view().unreadable_claims().to_vec())
 }
 
