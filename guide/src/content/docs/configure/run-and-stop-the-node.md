@@ -191,8 +191,9 @@ it with an `ERROR` line. It neither stops the part nor starts it again.
 | `moved_again` | `running` | The part goes on. |
 | `node_stops` | `stopping` | The node stops, and it is the turn of this part. |
 
-A slow device does not make a part `stalled`. The node waits for as long as a write or a release may take with a device
-that is slow at each step, which is 106 seconds. So one that hangs shows after 116 seconds and not after 10.
+A slow device does not make a part `stalled`. A write or a release is several calls to the device, and each call may take
+15 seconds. The part shows that it goes on until the call has its answer or these 15 seconds are over. So a part that
+hangs in a call shows after about 25 seconds and not after 10.
 
 If a part stays `stalled`:
 

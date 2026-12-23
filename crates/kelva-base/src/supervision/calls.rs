@@ -172,6 +172,21 @@ mod tests {
         }
     }
 
+    /// A device that answers at once. No call is ever under way when a round comes, and the order goes on all the same.
+    #[tokio::test(start_paused = true)]
+    async fn calls_that_begin_and_end_between_two_rounds_leave_no_silence() {
+        let (heartbeat, calls) = (Heartbeat::default(), Calls::default());
+        let order = async {
+            loop {
+                sleep(ROUND / 4).await;
+                drop(calls.begin(15 * SECOND));
+                sleep(ROUND / 4 * 3).await;
+            }
+        };
+        let seen = silences(&heartbeat, &calls, 60 * SECOND, order).await;
+        assert!(seen.iter().all(|silence| *silence <= ROUND), "{seen:?}");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_call_that_outlives_its_limit_is_silent_from_there_on() {
         for limit in [1, 9, 15, 600] {
