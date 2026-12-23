@@ -6,7 +6,7 @@ mod moving;
 mod place;
 mod prepare;
 mod random;
-mod stored;
+pub(crate) mod stored;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,6 +18,7 @@ use crate::draft::State;
 use crate::draft::tests::{Site, id};
 use crate::plan::HeadRef;
 use crate::plan::tests::{RULES, documents, grant, gt, pt};
+use crate::record::Record;
 use crate::revision::tests::{build, publish_on};
 
 type Says = Box<dyn Fn(&ToPublish) -> Result<(), String> + Send + Sync>;
@@ -41,6 +42,10 @@ impl Subsystem for Part {
 
     fn may_go_back(&self) -> bool {
         false
+    }
+
+    fn carries_reachability(&self) -> &'static [Record] {
+        &[]
     }
 }
 

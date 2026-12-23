@@ -113,37 +113,35 @@ fn one_that_can_take_neither_runs_none_and_the_next_start_still_knows_where_to_g
 #[test]
 fn while_the_settings_file_has_made_the_head_a_start_is_refused_when_a_subsystem_cannot_take_it() {
     let mut site = site_with(1);
-    drop(node(
-        &site,
-        vec![part(&site, "points"), part(&site, "drivers")],
-    ));
-    publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
-    for _ in 0..2 {
-        let hand = part(&site, "drivers");
-        hand.does(2, Does::Refuses);
-        let drivers = Arc::clone(&hand.part);
-        let hands = vec![part(&site, "points"), hand];
-        let refused = try_start(&site, hands, HeadBy::TheSettingsFile)
-            .err()
-            .unwrap();
-        assert_eq!(
-            refused.to_string(),
-            "the node cannot run what its settings file says:\n  drivers: no \\u{202e}room"
+    let hands = |site: &Site, drivers| vec![part(site, "points"), drivers];
+    for (head, before) in [(1, None), (2, Some(1))] {
+        for _ in 0..2 {
+            let hand = part(&site, "drivers");
+            hand.does(head, Does::Refuses);
+            let drivers = Arc::clone(&hand.part);
+            let refused = try_start(&site, hands(&site, hand), HeadBy::TheSettingsFile).err();
+            assert_eq!(
+                refused.unwrap().to_string(),
+                "the node cannot run what its settings file says:\n  drivers: no \\u{202e}room"
+            );
+            assert_eq!((drivers.runs(), drivers.given()), (None, vec![head]));
+            let row = row(&site.folder.file(), "drivers").unwrap();
+            assert_eq!((row.revision, row.goes_back_to), (None, before));
+        }
+        let silent = hangs_at_a_start(&site, "drivers", head);
+        let refused = try_start(&site, vec![silent], HeadBy::TheSettingsFile).err();
+        assert!(
+            matches!(refused, Some(NotStarted::NotTaken(_))),
+            "{refused:?}"
         );
-        assert_eq!((drivers.runs(), drivers.given()), (None, vec![2]));
-        let row = row(&site.folder.file(), "drivers").unwrap();
-        assert_eq!((row.revision, row.goes_back_to), (None, Some(1)));
+        let repaired = hands(&site, part(&site, "drivers"));
+        let started = try_start(&site, repaired, HeadBy::TheSettingsFile).unwrap();
+        started.settles(&site);
+        assert_eq!(started.part(1).runs(), Some(head));
+        drop(started);
+        let next = documents(&fan(&format!("Blower {head}")));
+        publish_on(&mut site.writer, Some(head), &next).unwrap();
     }
-    let silent = hangs_at_a_start(&site, "drivers", 2);
-    let refused = try_start(&site, vec![silent], HeadBy::TheSettingsFile).err();
-    assert!(
-        matches!(refused, Some(NotStarted::NotTaken(_))),
-        "{refused:?}"
-    );
-    let hands = vec![part(&site, "points"), part(&site, "drivers")];
-    let started = try_start(&site, hands, HeadBy::TheSettingsFile).unwrap();
-    started.settles(&site);
-    assert_eq!(started.part(1).runs(), Some(2));
 }
 
 /// The start goes on without it after its time, and it goes back when it says no after that.

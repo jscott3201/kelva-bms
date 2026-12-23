@@ -63,25 +63,26 @@ fn a_publish_of_which_the_store_refuses_a_part_leaves_nothing() {
     }
 }
 
-/// The last step of the change fails, and SQLite does not say how far it came: a row leads to none, which is looked at
-/// only then.
+/// Makes the last step of a publish fail, and SQLite does not say how far it came: a row leads to none, which is looked at
+/// only then. The second one puts that right.
+pub(crate) const NOBODY_KNOWS: [&str; 2] = [
+    "\
+CREATE TABLE there (id INTEGER PRIMARY KEY);
+CREATE TABLE leads (id INTEGER REFERENCES there (id) DEFERRABLE INITIALLY DEFERRED);
+CREATE TRIGGER late AFTER INSERT ON model_revision BEGIN INSERT INTO leads VALUES (1); END",
+    "DROP TRIGGER late; DROP TABLE leads; DROP TABLE there",
+];
+
 #[test]
 fn a_publish_of_which_nobody_knows_says_so_and_is_not_tried_again() {
     let (mut site, draft) = renamed();
     let publisher = willing(&site);
     let planned = publisher.plan(draft).unwrap();
     let before = site.everything();
-    let fails = "\
-CREATE TABLE there (id INTEGER PRIMARY KEY);
-CREATE TABLE leads (id INTEGER REFERENCES there (id) DEFERRABLE INITIALLY DEFERRED);
-CREATE TRIGGER late AFTER INSERT ON model_revision BEGIN INSERT INTO leads VALUES (1); END";
-    by_hand(&site.folder, fails);
+    by_hand(&site.folder, NOBODY_KNOWS[0]);
     let refused = publisher.publishes(&site, &planned);
     assert!(matches!(refused, Err(Refused::NotKnown(_))), "{refused:?}");
-    by_hand(
-        &site.folder,
-        "DROP TRIGGER late; DROP TABLE leads; DROP TABLE there",
-    );
+    by_hand(&site.folder, NOBODY_KNOWS[1]);
     assert_eq!(site.everything(), before);
     // Whoever asks again gets it published, once.
     assert!(publisher.publishes(&site, &planned).is_ok());

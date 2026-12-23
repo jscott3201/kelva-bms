@@ -14,6 +14,7 @@ use kelva_base::text::can_be_seen;
 use super::LOOK_AGAIN;
 use crate::draft::LONGEST_REASON;
 use crate::plan::ToPublish;
+use crate::record::Record;
 use crate::revision::Revision;
 use crate::value::spelled_out;
 
@@ -59,6 +60,13 @@ pub trait Subsystem: Send + Sync {
     /// No for one that decides who may do what, by grants, the allow list or the level table: an older revision could give
     /// back what somebody has taken away. It stays without a revision then, and gives nobody anything.
     fn may_go_back(&self) -> bool;
+
+    /// The records that it takes of which a field carries how people reach the node, such as an address that it listens on.
+    /// None for most, and that is an empty list.
+    ///
+    /// A change of such a field is to wait until somebody confirms it. Then this says which subsystems have to run the
+    /// change before it can be confirmed, and which are given the rows from before when nobody does. Nothing reads it yet.
+    fn carries_reachability(&self) -> &'static [Record];
 }
 
 /// Who is asked.
