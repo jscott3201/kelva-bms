@@ -168,9 +168,10 @@ fn a_first_frame_ten_seconds_late_leaves_the_ones_after_it_on_their_ticks() {
 }
 
 /// Why the program is told the planned time. This host counts its zero from its first reading, which is late, and tells
-/// the program the readings after it. So a frame that is less late than the first one comes before its sample.
+/// the program the readings after it. So a frame that is less late than the first one comes before its
+/// sample, and the one instant at which all four starts count is lost.
 #[test]
-fn the_readings_of_the_clock_from_a_late_first_one_on_would_change_the_count() {
+fn the_readings_of_the_clock_from_a_late_first_one_on_would_lose_the_fault() {
     let run = |told: &dyn Fn(u32) -> f64| -> Vec<bool> {
         let rule = rule();
         let program = rule.program();
@@ -187,5 +188,5 @@ fn the_readings_of_the_clock_from_a_late_first_one_on_would_change_the_count() {
     assert_eq!(planned.iter().filter(|&&fault| fault).count(), 1);
     let late_by = |number| f64::from(jitter(number).max(0)) / 1000.0;
     let read = run(&|number| f64::from(number) * 60.0 + late_by(number) - late_by(0));
-    assert_ne!(read, planned);
+    assert!(!read.contains(&true));
 }
