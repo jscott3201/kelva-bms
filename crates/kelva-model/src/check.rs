@@ -126,9 +126,9 @@ pub struct Place {
     pub field: Option<String>,
 }
 
-/// Something for which a site configuration is not published.
+/// Something in a row for which a site configuration is not published.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Finding {
+pub struct RowFinding {
     /// Where it is.
     pub place: Place,
     /// What is wrong there.
@@ -196,8 +196,8 @@ type At<'a> = (&'a str, &'a str, Option<&'a str>);
 /// What was found, in the rows that the draft changes and in the others.
 struct Findings<'a> {
     is_drafted: IsDrafted<'a>,
-    drafted: Listed<Finding>,
-    others: Listed<Finding>,
+    drafted: Listed<RowFinding>,
+    others: Listed<RowFinding>,
 }
 
 impl Findings<'_> {
@@ -210,7 +210,7 @@ impl Findings<'_> {
         } else {
             &mut self.others
         };
-        list.add(|| Finding {
+        list.add(|| RowFinding {
             place: place(at),
             problem,
             is_drafted,
@@ -230,7 +230,7 @@ pub(crate) fn check(
     declared: &[Record],
     sections: &BTreeMap<Section, Records>,
     is_drafted: IsDrafted<'_>,
-) -> Listed<Finding> {
+) -> Listed<RowFinding> {
     let site = Site { declared, sections };
     let mut findings = Findings {
         is_drafted,
@@ -403,13 +403,13 @@ impl Place {
     }
 }
 
-impl fmt::Display for Finding {
+impl fmt::Display for RowFinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.shown(""))
     }
 }
 
-impl Finding {
+impl RowFinding {
     /// As text, with `known_as` right behind the row.
     pub(crate) fn shown(&self, known_as: &str) -> String {
         let what = match self.problem {

@@ -30,12 +30,19 @@
 //! The sections that come out belong to one head, which comes with them. The change that publishes them refuses any other
 //! one, and a draft that somebody has changed since. So nothing can move in between that nobody notices.
 //!
+//! # A draft that is not whole yet
+//!
+//! One that is [still being filled](crate::draft::filling) has a [finding](Finding::BeingFilled) before all others, whatever
+//! its rows are, and is not published. A publish looks for that itself, before it looks at any row: whatever else is wrong
+//! with a part, nobody can put it right.
+//!
 //! # Other drafts
 //!
 //! [Another open draft](OtherDrafts) that changes the same row is named in the plan. It blocks nothing: the first one that
 //! is published wins, and the plan of the other shows then that the row is another.
 
 mod compared;
+mod finding;
 mod others;
 mod shown;
 
@@ -49,9 +56,10 @@ use kelva_base::store::StoreError;
 use rusqlite::Transaction;
 use serde_json::Value;
 
+pub use self::finding::Finding;
 pub use self::others::{MOST_CHANGES, MOST_DRAFTS, OtherDraft, OtherDrafts};
 use crate::canonical::{MAX_BYTES, MAX_VALUES, Reason};
-use crate::check::{Finding, Listed, Place, Problem, check, not_checked};
+use crate::check::{Listed, Place, Problem, RowFinding, check, not_checked};
 use crate::document::{DocumentRefused, SectionDocument};
 use crate::draft::{self, DraftRef, DraftRefused};
 use crate::load::{HEAVIEST_HEAD, HEAVIEST_LOAD};
@@ -300,11 +308,12 @@ pub(crate) fn plan_of(
         open_ends.extend(places.into_iter().flatten());
     }
     let site = Rows::of(moment, base.digests());
+    let being_filled = Finding::of_filling(moment, &found)?;
     let Changed {
         rows,
         sections,
         findings,
-    } = changed(rules, site, drafted, &base)?;
+    } = changed(rules, site, drafted, &base, being_filled)?;
     let token = PlanToken {
         draft: found.at,
         head: base.digests().map(HeadRef::from),
@@ -361,9 +370,15 @@ pub(crate) fn to_publish_of(
     plan: &PlanToken,
 ) -> Result<ToPublish, PlanRefused> {
     let (declared, draft) = (rules.declared, plan.draft);
-    draft::expect_open(moment, draft)?;
+    let found = draft::expect_open(moment, draft)?;
     draft::expect_never_published(moment, draft.id)?;
     let base = Base::read(moment)?;
+    // The name of a plan does not say whether it had a finding.
+    if let Some(being_filled) = Finding::of_filling(moment, &found)? {
+        let (head, mut findings) = (base.number(), Listed::default());
+        findings.extend([being_filled]);
+        return Err(PlanRefused::NotValid { head, findings });
+    }
     // It is looked at also when it is still the head: a digest that is not its own is no plan of this site.
     let planned_on = match plan.head {
         None => None,
@@ -416,7 +431,7 @@ pub(crate) fn to_publish_of(
         rows,
         sections,
         findings,
-    } = changed(rules, site, texts.after()?, &base)?;
+    } = changed(rules, site, texts.after()?, &base, None)?;
     if !findings.is_empty() {
         return Err(PlanRefused::NotValid { head, findings });
     }
@@ -465,17 +480,20 @@ struct ChangedRow {
     classes: Classes,
 }
 
-/// Puts what was drafted on `site`, which has the rows of `base`, and checks all of it.
+/// Puts what was drafted on `site`, which has the rows of `base`, and checks all of it. `being_filled` is what is wrong with
+/// the draft itself, and comes first.
 fn changed(
     rules: &Rules,
     site: Rows<'_, '_>,
     drafted: BTreeMap<RowId, Option<Fields>>,
     base: &Base,
+    being_filled: Option<Finding>,
 ) -> Result<Changed, PlanRefused> {
     let declared = rules.declared;
     let mut site = site.all()?;
     let mut touched = BTreeSet::new();
     let mut findings = Listed::default();
+    findings.extend(being_filled);
     let mut changed: Vec<ChangedRow> = Vec::with_capacity(drafted.len());
     for (row, after) in drafted {
         let record = record_of(declared, &row);
@@ -496,14 +514,12 @@ fn changed(
             let mut rows = site.values().filter_map(|records| records.get(&row.record));
             let before = rows.find_map(|rows| rows.get(&row.key)).cloned();
             if before.is_none() {
-                findings.extend([Finding {
-                    place: Place {
-                        row: row.clone(),
-                        field: None,
-                    },
+                let (row, field) = (row.clone(), None);
+                findings.extend([Finding::Row(RowFinding {
+                    place: Place { row, field },
                     problem: Problem::NoSuchRecord,
                     is_drafted: true,
-                }]);
+                })]);
             }
             let classes = Classes::of(None, before.as_ref(), after.as_ref());
             (before, classes)
@@ -521,7 +537,8 @@ fn changed(
             changed.binary_search_by(|it| (&*it.row.record, &*it.row.key).cmp(&(record, key)));
         compared.is_ok()
     };
-    findings.append(check(declared, &site, &is_drafted));
+    let of_the_rows = check(declared, &site, &is_drafted);
+    findings.append(of_the_rows.map(|it| Finding::Row(it.clone())));
     let mut sections = Vec::new();
     if findings.is_empty() {
         for section in touched {

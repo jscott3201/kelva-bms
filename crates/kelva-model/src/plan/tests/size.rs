@@ -132,7 +132,7 @@ fn a_draft_that_makes_a_section_too_large_is_refused_until_enough_is_taken_back(
 }
 
 /// A point and what it means, with nothing wrong, as large as they are in the measurements of the revisions.
-fn point_and_meaning(name: &str) -> [String; 2] {
+pub(crate) fn point_and_meaning(name: &str) -> [String; 2] {
     let mut point = ordinary(name);
     // These have no type of their own among the records for the tests.
     for untyped in ["address", "range", "enabled"] {
