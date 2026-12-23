@@ -31,8 +31,13 @@ pub(super) const COMMANDS: ChildSpec = core(182);
 /// It ends with the driver.
 pub(super) const COLLECTION: ChildSpec = core(2);
 
-/// It stores what waits, with the try that runs and the last one. For each of them another connection can keep the store
-/// busy for five seconds, and then its change may hold the lock for [two seconds](kelva_base::store::SERVICE_LIMIT).
+/// It stores what waits. The limit covers the try that runs and one last one. For each of them another connection can keep
+/// the store busy for five seconds, and then its change may hold the lock for
+/// [two seconds](kelva_base::store::SERVICE_LIMIT).
+///
+/// There can be more tries that wait: when the recorder has as many events as it may keep and more is in the queue, or when
+/// it gets its session only at the stop. Then the limit ends the step, and what is not stored when the process ends is
+/// lost.
 pub(super) const RECORDER: ChildSpec = core(15);
 
 /// It finishes one frame, which takes microseconds.

@@ -54,7 +54,7 @@ const GENERATION: &str = "SELECT generation FROM base_writer WHERE part = ?";
 /// function.
 ///
 /// A disk that stalls within a statement takes the time of the change. The change is ended when the disk answers too late,
-/// and that is a trip like any other.
+/// and [`trips`](Self::trips) counts it as well. So the count alone does not tell a slow disk from a slow service.
 ///
 /// # Its generation
 ///
