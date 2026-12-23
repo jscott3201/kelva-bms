@@ -109,7 +109,7 @@ The revision that was active drops to shadow and keeps running for a soak period
 
 ### 7. Roll back or retire
 
-During the soak period, rollback is the same swap in reverse, warm on both sides. After it, the old instance stops and a rollback is a fresh deployment that must warm up in shadow first. An assumed unit value, an unanswered check on the drawing and a failing kept test refuse a promotion and never a roll back ([engineering-workflows.md](engineering-workflows.md), “Where a program runs, and rolling it out”). A retired deployment releases its claims and keeps its records.
+During the soak period, rollback is the same swap in reverse, warm on both sides. After it, the old instance stops, and a return to the old revision is a fresh deployment that must warm up in shadow first and is promoted like any other. An assumed unit value, an unanswered check on the drawing and a failing kept test refuse a promotion, that later one included, and never the warm rollback inside the soak period ([engineering-workflows.md](engineering-workflows.md), “Where a program runs, and rolling it out”). A retired deployment releases its claims and keeps its records.
 
 ### Deployment states
 
@@ -136,7 +136,7 @@ These records are all in the node store, the one SQLite file the node’s crates
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
 | Layout record | Block positions, the viewport, named frames, notes and folds for one program revision; presentation only, bounded, each save journaled ([graph-views.md](graph-views.md), amended 2026-12-21) | Program and program key | Saved; never part of the program key, the content id or a site revision |
 | Written sequence, answers to checks, kept comparisons | The words of a site program by clause, a person’s answer to each check on the drawing, and the figures of a comparison with another revision ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | Program revision and a number | Appended; never part of the program key, the content id or a site revision |
-| Roll out | One program revision, the units in order, who confirmed, and what came of each unit ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | A minted `ru_` id | By the steps of its states only: waiting, running, stopped, finished, closed. A start of the node stops one that is under way |
+| Roll out | One program revision, the units in order, who confirmed, and what came of each unit ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | A minted `ru_` id | By the steps of its states only: running, waiting, stopped, finished, going back, closed. A start of the node stops one that is under way |
 | Deployment record | Promotions, rollbacks and holds. State snapshots are kept by the runtime (AIO-196). No per-frame receipt: inputs are in history, outputs are published points, full frames are kept only on capture | Append-only | Appended |
 
 ### Tuning and per-unit values

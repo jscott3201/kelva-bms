@@ -165,7 +165,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Write, with a level ceiling | Claim a point | Operator and up, ceiling per role | Under a grant, at its autonomy level and bounds ([command-authority.md](command-authority.md)) |
 | Invoke | Operator actions | Operator and up | Under a grant |
 | Trip Stop agents | Trip the Stop agents switch | Operator and up; Security administrator ([command-authority.md](command-authority.md)) | Never |
-| Trip Stop automation | Trip the Stop automation switch | Operator and up ([command-authority.md](command-authority.md)) | Never |
+| Trip Stop automation | Trip the Stop automation switch; stop a roll out ([engineering-workflows.md](engineering-workflows.md)) | Operator and up ([command-authority.md](command-authority.md)) | Never |
 | Acknowledge and ownership | Acknowledge; pass to, take over and hand over occurrences | Operator and up ([alarm-handling.md](alarm-handling.md)) | Never: agents note and propose ([alarms-events.md](alarms-events.md), question 7) |
 | Operate alarms | Shelve and set maintenance, within the site's bounds | Operator and up | Never |
 | Out of service | Take an alarm out of service, with a reason and a review date | Operator and up; its own right so a site role can leave it out ([alarms-events.md](alarms-events.md)) | Never |
@@ -502,10 +502,12 @@ These extend the cases of the configuration note and belong to the acceptance se
 | 250 | Agent | Publish its own draft that changes a unit value | Level 4, holds Publish | Refuse: read behaviour |
 | 251 | Person with Publish and no Promote on the unit | Publish an assumed value | An active deployment reads it; then none does | Refuse: right; then allow |
 | 252 | Engineer | Confirm a roll out over ten units | Their Promote covers nine | Refuse, naming the tenth |
-| 253 | Engineer, outside party | Go on with their roll out, on site | Confirmed from afar; their access window ended an hour ago | Allow, as a new confirmation; the roll out had stopped when the window ended |
+| 253 | Engineer, outside party | Resume their roll out, on site | Confirmed from afar; their access window ended an hour ago | Allow, as a new confirmation; the roll out had stopped when the window ended |
 | 254 | Operator | Stop a roll out; then resume it | Holds Trip Stop automation, not Promote | Allow; refuse: right |
 | 255 | Engineer | Resume a roll out | Stop automation is tripped | Refuse until it is reset |
 | 256 | Agent | Start, resume or stop a roll out | Sponsor holds Promote | Refuse: agent |
+| 257 | Technician | Name a test for a finding on equipment | They claimed its fix; then another person did | Refuse; then allow |
+| 258 | Engineer | Put the earlier revision back on the units of a roll out | Stop automation is tripped; a person holds one of the units | Allow, writing nothing; the held unit is left alone and named |
 
 ## Agents
 

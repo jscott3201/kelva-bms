@@ -285,7 +285,7 @@ The publish step works out the class of each change from the rows it touches, no
 
 | Class | Examples | Takes effect | Extra bar |
 | --- | --- | --- | --- |
-| Label | Name, description, site tag, floor plan position; a pattern of blocks; a commissioning job, its test plan, a waiver, a sign-off | At once. Draft and publish are one action | None |
+| Label | Name, description, site tag, floor plan position; a pattern of blocks; a commissioning job, its test plan, a waiver, a sign-off, a test script | At once. Draft and publish are one action | None; a row of the `commissioning` section needs Commissioning records |
 | Additive | A new network, device or point; enabling a point. Any grant, role or allow list entry is Authority, never Additive | Live. The network task picks it up on its next cycle | None |
 | Read behaviour | Poll class, unit conversion, range, stale-after; a unit value, whether or not a program reads it ([engineering-workflows.md](engineering-workflows.md)) | At the network task’s next cycle. The point’s history marks a configuration epoch. A unit value: at a frame boundary | The plan names every binding that reads the point or the value. An assumed value for an active deployment needs Promote on the unit |
 | Binding basis | A point’s class or owner, a relation, a population | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |

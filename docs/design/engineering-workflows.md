@@ -119,9 +119,13 @@ answers it by hand (owner, 2026-12-22, for the rule; design lead for the table).
 | A point on the allow list, or its checkout record | A checkout of that point |
 | A sensor on the checkout list, or its check | A sensor check of that point |
 | A step of a functional test (v0.10) | A run of that script on that unit |
-| A clause of the written sequence (v0.10.1) | A run of a functional test the clause links to; none where it links to none |
+| A clause of the written sequence (v0.10.1), with the unit it was found on | A run on that unit of a functional test the clause links to; none where it links to none |
+| Any other point | None |
 | Equipment | None by itself. A person may name a point or a script of the unit as the test, at any time before it closes, and it then counts as one. Only a person with Commissioning records takes it off again, with a reason |
 
+- **Nobody picks the test for their own fix.** The person who claimed the fix cannot name the test. One that they
+  named before the claim, or a clause's link added after the finding was opened, counts only when another person with
+  Commissioning findings, or a person with Commissioning records, agrees to it. That is recorded with their name.
 - **The test names the finding.** "Retest" on the finding starts the checkout, check or run for it. A person who
   runs one from elsewhere is shown the claimed findings it could settle and ticks them before the verdict. So a pass
   on AHU-1 closes what it was run for and nothing else on AHU-1. A test that judges nothing or fails leaves the
@@ -129,7 +133,7 @@ answers it by hand (owner, 2026-12-22, for the rule; design lead for the table).
 - Where the claimant's own newer test verifies it, the finding says "same person". A crew of one has nobody to
   inspect: whoever holds Commissioning records then accepts the finding as it is, with a reason, and the package
   shows that and not "verified".
-- **Stops sign-off.** Anyone who may open a finding may set it. Only a person with Commissioning records takes it
+- **Stops sign-off.** Any person who may open a finding may set it. Only a person with Commissioning records takes it
   off, with a reason. Such a finding holds sign-off back until it is verified, accepted as it is or put off. The
   sign-off is refused with the findings named, on the screen and through the API.
 - **After the sign-off** a finding may still be opened, and a date may pass. The sign-off stays, as the record of
@@ -277,18 +281,21 @@ other:
 2. **Before each unit** the node makes the plan again, exactly as for a single promotion, and compares it with what
    was stored. A condition that is no longer met, or a difference in what was stored, is trouble.
 3. **A unit is done** when for the whole **proving time**, without a break, its instance was running and each output
-   was in force, or shadowed by a stronger claim that is not contested, with at least one output in force. The list
-   names each shadowed output, because nothing was proven on that equipment. The next unit starts then.
+   was in force, released because the program asked for it, or shadowed by a stronger claim that is not contested, with
+   at least one in force. A frame that is held is no break until the lease lapses. The list names each released and
+   each shadowed output, because nothing was proven on that equipment. The next unit starts then.
 4. **"One unit first"** is on by default: after the first unit is done the roll out waits until a person says to go
-   on. The wait is 7 days at most, and then it stops.
+   on. The wait ends after 7 days or when the first unit's soak ends, whichever comes first, and then it stops.
 
 The proving time is a setting of the Runtime and sequences group: 5 minutes by default, 1 minute to 24 hours, longer
 being the safer direction. A frame is 1 to 60 seconds, so without it 200 units could change before a bad effect shows.
+The setting is held for each deployment. A roll out uses one value, the longest of its units, stored with the
+confirmation.
 
 **Trouble** is any of these, on the unit in work or on one already done while the roll out runs or waits:
 
 - the promotion is refused, for any reason but a busy publish, which the node tries again;
-- the instance holds, parks or is warming;
+- the instance holds until its lease lapses, parks or is warming;
 - an output is refused, failed or contested. A write that is still unconfirmed is waited for;
 - the deployment was changed, held, rolled back or retired by hand;
 - the unit in work is not done within twice the proving time. So a device that is offline stops the roll out, and
@@ -296,30 +303,40 @@ being the safer direction. A frame is 1 to 60 seconds, so without it 200 units c
 
 At the first trouble the roll out stops. The unit in work stays as it is: an instance that runs goes on, and where one
 holds or parks its points follow their behaviour on loss. **Nothing is rolled back by itself**, and units already done
-stay done. A resumed roll out begins with the unit where it stopped, which has to be done before the next one starts,
-or the person takes it off the list. The record keeps what was taken off, by whom and why.
+stay done.
+
+**Resuming** promotes no unit a second time. A unit that is promoted and not done, or has been in trouble since,
+only starts its proving time anew, and is done before the next one is promoted. The person may take any unit in trouble
+off the list, an earlier one too. It then stays on the new revision, marked as not proven, and going back still covers
+it. The record keeps what was taken off, by whom and why.
+
+**A unit that a person stopped stays stopped.** One that a person has held, rolled back or retired by hand is off the
+list. Neither a resume nor going back touches it, unless the person who confirms names that unit, after the page has
+shown who stopped it, when and why.
 
 | State | Means | Left by |
 | --- | --- | --- |
 | Running | A unit is in work | The first unit done, to waiting, with "One unit first"; the last one done, to finished; trouble or a stop, to stopped |
-| Waiting | The first unit is done and a person has to go on | Going on, to running; trouble, a stop or 7 days, to stopped |
-| Stopped | Nothing is promoted | Resuming, to running; a person who gives it up, to closed |
-| Finished | Every unit is done | Nothing |
+| Waiting | The first unit is done and a person has to go on | Going on, to running; trouble, a stop or the end of the wait, to stopped |
+| Stopped | Nothing is promoted | Resuming, to running, unless it has gone back; going back; a person who gives it up, to closed |
+| Finished | Every unit is done | Going back |
+| Going back | Units get their earlier revision again | The last unit answered for, a stop or a start of the node, to stopped |
 | Closed | Given up, or came with an older store | Nothing |
 
-- **One at a time.** Waiting and running count, a stopped one does not. A second start is refused with the name of the
-  one under way. So is a promotion by hand of a unit on its list. A roll back, a hold or a retirement by hand is never
-  refused: it goes ahead and stops the roll out.
+- **One at a time.** Running, waiting and going back count as under way, a stopped one does not. A second start is
+  refused with the name of the one under way. So is a promotion by hand of a unit on its list. A roll back, a hold or
+  a retirement by hand is never refused: it goes ahead and stops the roll out. While a roll out goes back, it takes
+  that unit off the list and the others still go back.
 - **Whose act it is.** Each promotion is in the name of the person who confirmed or last resumed. The roll out stops
   when they are disabled or lose Promote on a unit that is left and, where they acted from a remote session, when what
   allowed that session ends: the window, the flag, the grant or the remote access switch. Signing out does not stop
   it. Going on and resuming are each a new confirmation of the units left, with a fresh plan, in the name of whoever
   does it. What an earlier person accepted by name does not carry over.
-- **Who may stop it.** Anyone with Trip Stop automation, and anyone with Promote on one of its units. A stop holds at
-  once and waits for no store.
-- **Stop automation** stops it, and while that switch is tripped nobody starts one, goes on or resumes. Stop agents
-  does not touch it, since no agent has a part in it.
-- **A start of the node** sets every waiting or running roll out to stopped before anything is promoted, so a crash
+- **Who may stop it.** Anyone with Trip Stop automation, and anyone with Promote on one of its units, going back
+  included. A stop holds at once and waits for no store.
+- **Stop automation** stops it while it runs or waits, and while that switch is tripped nobody starts one, goes on or
+  resumes. Stop agents does not touch it, since no agent has a part in it.
+- **A start of the node** sets every roll out that is under way to stopped before anything is promoted, so a crash
   before a stop was stored changes nothing. An update stops it in the same way.
 - **An older store.** The first start on a store that a return, a rollback or a restore put in place closes every
   roll out in it that is not finished, since that store does not know what a person has stopped in the meantime. A
@@ -332,15 +349,20 @@ resumes or stops one, and never proposes a list of units for one.
 **Putting the earlier revision back** is an act on the same record, from any state but closed. A roll out under way
 stops first.
 
-- It covers the units that this roll out moved and that still run what it gave them. The person needs Promote on each;
-  the others are listed and left.
+- It covers the units that this roll out moved and that still run what it gave them, but for those that a person
+  stopped by hand. The person needs Promote on each; the others are listed and left.
 - It is each unit's own roll back, warm, one after the other, with no proving time between them. **It goes on past a
   unit that fails and lists it.** Stopping at the first trouble would leave the rest on the bad program.
-- An unanswered check, a failing kept test or an assumed value refuses no roll back, here or for one unit: those
-  conditions guard the way to a new revision, not the way back.
+- An unanswered check, a failing kept test or an assumed value refuses no warm roll back inside the soak period, here
+  or for one unit: those conditions guard the way to a new revision, not the way back. A later return to an old
+  revision is a promotion and meets them all.
 - It works while Stop automation is tripped. It writes nothing then, and the reset finds the earlier program.
 - After the soak period a unit has no warm way back, and one that ran nothing before has nothing to go back to. The
-  page says so for each, before the roll out and after it.
+  page says so for each, before the roll out and after it. These would stay on the new program and command again after
+  a reset of Stop automation, so while the switch is tripped the page lists them first and offers to retire them.
+- **The reset** of Stop automation says when a going back is not finished, and names the units still on the new
+  revision.
+- It is not resumed as a roll out afterwards. Who still wants the new revision starts a new one.
 - A restart ends it. The page shows which units went back, and a person starts it again for the rest.
 
 **How many.** Each unit takes a place for a shadow from the start of its shadow run until its soak period ends, 7 days
@@ -402,7 +424,7 @@ setting. The figures are starting values. Past one the node refuses with a typed
 | --- | --- |
 | Values on one piece of equipment | 64 |
 | Words for the source of a value; any reason in this note | 200 characters; 500 characters |
-| A pasted block or a CSV of values | 2,000 rows, 64 columns, 1 MiB |
+| A pasted block or a CSV of values | 2,000 rows, 64 columns, 1 MiB, and at most 60,000 changed values, the limit of a draft. The page sends them in calls of 1,000 |
 | Findings on a job; entries on one finding | 5,000; 200 |
 | Title of a finding; note or inspection text; photos | 120 characters; 2,000 characters; 20, as for every record |
 | Units in one roll out; roll outs under way on a node | 200 and the free places for shadows; 1 |
@@ -426,7 +448,7 @@ it under a grant only to open one and add a note. The rest use rights that exist
 | --- | --- |
 | Propose or draft a unit value; draft clauses | Edit drafts; an agent under a grant |
 | Save a written sequence, a pattern or a kept test | Edit drafts, a person. A kept test also needs Run replay |
-| Publish a unit value or a pattern | Publish, a person for a unit value. Promote on the unit as well, where an active deployment reads the value and the new row is assumed |
+| Publish a unit value or a pattern | Publish, held by a person for both. Promote on the unit as well, where an active deployment reads the value and the new row is assumed |
 | Accept or confirm a value, accept an agent's clause, answer a check, retire a kept test | Accept |
 | Confirm, go on with or resume a roll out; put the earlier revision back | Promote, on each unit |
 | Stop a roll out | Trip Stop automation, or Promote on one of its units |

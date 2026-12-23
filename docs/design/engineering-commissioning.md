@@ -70,7 +70,7 @@ Only what the node cannot compute. Everything else is read from the records othe
 | Job | Scope, lead, dates, the test plan (which functional tests apply to which equipment; from v0.10.1 also the share of like units to test and tests put off to a date, [engineering-workflows.md](engineering-workflows.md), “Trend review and retests”) | A person with Commissioning records |
 | Waiver | One stage of one piece of equipment, or one point of its Check out stage, that will not be met, with the reason, the person and a review date | A person with Commissioning records |
 | Sign-off | A piece of equipment declared commissioned: the readiness it had at that moment, the person and the time | A person with Commissioning records |
-| Finding | A thing found wrong, its subject, who has to act and its states (`fd_`, AIO-1070, [engineering-workflows.md](engineering-workflows.md), “Commissioning findings”) | A person with Commissioning findings; an agent may only open one or add a note |
+| Finding | A thing found wrong, its subject, who has to act and its states (`fd_`, AIO-1070, [engineering-workflows.md](engineering-workflows.md), “Commissioning findings”) | A person with Commissioning findings; accepting one as it is or putting it off needs Commissioning records; an agent may only open one or add a note |
 | Trend review | A unit reviewed on its standard charts, with the window and the share of missing data (v0.10.1, AIO-1082) | A person with Commissioning records |
 | Package | The handover archive, its digest and the owner’s acceptance | Node builds; the owner accepts, with Accept handover |
 
@@ -446,7 +446,7 @@ The promotion screen shows the decided gate (an evidence level the site accepts,
 - every unit value the program reads is there, and confirmed or accepted by name by the person promoting ([engineering-workflows.md](engineering-workflows.md), “Values for each unit”);
 - from v0.10.1, for a site program, every check on the drawing that needs an answer has one, and every test kept from a replay passes or is retired ([engineering-workflows.md](engineering-workflows.md), “Checks on a drawing” and “Keeping a replay as a test”).
 
-The last two lines guard the way to a new revision. They refuse no roll back.
+The last two lines guard the way to a new revision. They refuse no warm rollback inside the soak period.
 
 From v0.10.1 the screen also shows a saved comparison with the revision that runs now, where there is one. It is information, not a condition.
 
