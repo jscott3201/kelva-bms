@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
+use std::time::Duration;
 
-use super::Fault;
-
-/// The variable that says it, as `<number> <panic or block> <file>`. The number is that of a
+/// The variable that says it, as `<number> <panic, block or hold> <file>`. The number is that of a
 /// [heartbeat](crate::supervision::Heartbeat), in the order in which the program makes them, from 1 on. Its first mark after
-/// the file is there takes the fault and removes the file, so the test sees that. A part that blocks does so for good.
+/// the file is there takes the fault and removes the file, so the test sees that. A part that blocks does so for good. One
+/// that is held goes on when the file is there again, and removes it again. Then the next file holds it once more.
 ///
 /// It is read once, when the program makes its first heartbeat. A program with something else in it panics there.
 pub const FROM_OUTSIDE: &str = "KELVA_TEST_FAULT";
@@ -25,10 +25,18 @@ static WANTED: LazyLock<Option<Wanted>> = LazyLock::new(|| {
 /// How many heartbeats the program has made.
 static MADE: AtomicU64 = AtomicU64::new(0);
 
+/// What the part does at its fault.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Does {
+    Panic,
+    Block,
+    Hold,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Wanted {
     number: u64,
-    fault: Fault,
+    does: Does,
     file: PathBuf,
 }
 
@@ -39,25 +47,22 @@ impl Wanted {
     )]
     fn read(text: &str) -> Self {
         let words: Vec<_> = text.splitn(3, ' ').collect();
-        if let [number, fault, file] = *words
+        if let [number, does, file] = *words
             && let Ok(number) = number.parse()
-            && let Some(fault) = match fault {
-                "panic" => Some(Fault::Panic),
-                "block" => Some(Fault::Block),
+            && let Some(does) = match does {
+                "panic" => Some(Does::Panic),
+                "block" => Some(Does::Block),
+                "hold" => Some(Does::Hold),
                 _ => None,
             }
         {
             let file = file.into();
-            return Self {
-                number,
-                fault,
-                file,
-            };
+            return Self { number, does, file };
         }
-        panic!("{FROM_OUTSIDE} is {text:?}, and wants a number, panic or block, and a file");
+        panic!("{FROM_OUTSIDE} is {text:?}, and wants a number, panic, block or hold, and a file");
     }
 
-    /// Whether it is time. It is so once.
+    /// Whether it is time. It is so once for each file.
     fn is_due(&self) -> bool {
         fs::remove_file(&self.file).is_ok()
     }
@@ -80,12 +85,18 @@ impl FromOutside {
         let Some(wanted) = self.0.filter(|wanted| wanted.is_due()) else {
             return false;
         };
-        if wanted.fault == Fault::Panic {
-            return true;
+        match wanted.does {
+            Does::Panic => return true,
+            Does::Block => loop {
+                thread::park();
+            },
+            Does::Hold => {
+                while !wanted.is_due() {
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
         }
-        loop {
-            thread::park();
-        }
+        false
     }
 }
 
@@ -95,18 +106,19 @@ mod tests {
 
     #[test]
     fn it_is_a_number_a_fault_and_a_file() {
-        let wanted = Wanted::read("12 block /a folder/file");
-        let file = "/a folder/file".into();
-        let fault = Fault::Block;
-        let number = 12;
-        assert_eq!(
-            wanted,
-            Wanted {
-                number,
-                fault,
-                file
-            }
-        );
+        for (word, does) in [
+            ("panic", Does::Panic),
+            ("block", Does::Block),
+            ("hold", Does::Hold),
+        ] {
+            let expected = Wanted {
+                number: 12,
+                does,
+                file: "/a folder/file".into(),
+            };
+            let wanted = Wanted::read(&format!("12 {word} /a folder/file"));
+            assert_eq!(wanted, expected);
+        }
         for wrong in ["", "1", "1 block", "one block f", "1 stall f", "-1 panic f"] {
             assert!(
                 std::panic::catch_unwind(|| Wanted::read(wrong)).is_err(),

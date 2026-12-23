@@ -68,9 +68,8 @@ use std::fmt;
 use std::time::SystemTime;
 
 use kelva_base::id::DraftId;
-use kelva_base::journal::{Act, Actor, ActorWords, Entry, Outcome, Stamp, Subject, append};
+use kelva_base::journal::{Act, Actor, ActorWords, Body, Entry, Outcome, Stamp, Subject, append};
 use rusqlite::Transaction;
-use serde_json::{Value, json};
 
 pub(crate) use self::digest::digest;
 pub use self::entry::{NoMatch, NotAsPublished, altered_since};
@@ -80,6 +79,7 @@ pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
 pub(crate) use self::table::{count, numbers_and_rows, other_open, texts};
 use crate::canonical::{self, Reason};
+use crate::journal::{DraftDiscarded, DraftOpened};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};
 use crate::rows::{Fields, RowId, Rows};
@@ -341,9 +341,9 @@ pub fn open(id: DraftId, title: &str, by: &By) -> Result<Prepared, DraftRefused>
     if !is_line(title, LONGEST_TEXT) {
         return Err(DraftRefused::Title);
     }
-    let body = json!({ "title": title });
+    let body = DraftOpened { title };
     let title = title.to_owned();
-    Prepared::journaled(id, Step::Open { title }, by, "model.draft.opened", body)
+    Prepared::journaled(id, Step::Open { title }, by, body)
 }
 
 /// Adds `changes` to a draft, all of them or none, in their order. One can be of a row that an earlier one has changed.
@@ -514,14 +514,8 @@ pub fn take_back(
 /// [`DraftRefused::Entry`], when the journal cannot take the entry.
 pub fn discard(draft: DraftRef, by: &By) -> Result<Prepared, DraftRefused> {
     let on = draft.revision;
-    let body = json!({ "revision": on });
-    Prepared::journaled(
-        draft.id,
-        Step::Discard { on },
-        by,
-        "model.draft.discarded",
-        body,
-    )
+    let body = DraftDiscarded { revision: on };
+    Prepared::journaled(draft.id, Step::Discard { on }, by, body)
 }
 
 impl RowChange<'_> {
@@ -560,16 +554,9 @@ impl Prepared {
         }
     }
 
-    fn journaled(
-        id: DraftId,
-        step: Step,
-        by: &By,
-        kind: &'static str,
-        body: Value,
-    ) -> Result<Self, DraftRefused> {
+    fn journaled(id: DraftId, step: Step, by: &By, body: impl Body) -> Result<Self, DraftRefused> {
         let entry = Entry::of(Act {
             stamp: by.stamp.clone(),
-            kind,
             source: None,
             operation: by.operation,
             actor: by.actor.clone(),

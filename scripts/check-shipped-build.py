@@ -7,12 +7,12 @@
                                                             (gate hygiene)
 
 A site's node reads time through the production clock only, and no part of it fails on demand. kelva-base's
-feature simulated-clock adds a clock that a test or the bench steps, and fault-injection the faults that a
-test puts into a part. scripts/check-crate-graph.py refuses the two in the manifests outside
-[dev-dependencies]. This looks at the result: cargo names every crate of a build, with the features that it
+feature simulated-clock adds a clock that a test or the bench steps, fault-injection the faults that a
+test puts into a part, and journal-schemas a check that writes files of the source.
+scripts/check-crate-graph.py refuses the three in the manifests outside [dev-dependencies]. This looks at the result: cargo names every crate of a build, with the features that it
 was built with. It refuses a build of the binary that holds
 
-- kelva-base with simulated-clock or with fault-injection,
+- kelva-base with simulated-clock, with fault-injection or with journal-schemas,
 - tokio with test-util, which stops and steps the clock of every timer, or
 - a crate of the bench, which has what steps the two clocks.
 
@@ -33,7 +33,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # What is for tests only: the target of a crate as cargo names it, and its features.
-FOR_TESTS = {"kelva_base": ("fault-injection", "simulated-clock"), "tokio": ("test-util",)}
+FOR_TESTS = {
+    "kelva_base": ("fault-injection", "journal-schemas", "simulated-clock"),
+    "tokio": ("test-util",),
+}
 HINT = (
     "Nothing is packaged from a build of tests. Build the binary alone, with the features that its own "
     "dependencies turn on (docs/testing.md, Clock reads)."
@@ -93,6 +96,10 @@ CASES = {
     "a_node_whose_parts_can_be_made_to_fail": (
         [FAILING, TIMERS, NODE],
         "kelva_base is built with fault-injection",
+    ),
+    "a_node_with_the_check_of_the_schemas": (
+        [("kelva_base", "lib", "crates/kelva-base", ["journal-schemas", "store"]), TIMERS, NODE],
+        "kelva_base is built with journal-schemas",
     ),
     "a_node_whose_timers_can_be_stepped": ([BASE, STEPPED_TIMERS, NODE], "tokio is built with test-util"),
     "a_node_with_a_crate_of_the_bench": ([BASE, BENCH, NODE], "kelva-bench-clock is a crate of"),

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The state of a part of the node changed, and that belongs to no ordinary start or stop. The entry has the time of the\nchange, or the time when it was made in place of one that was held back or refused.",
+  "properties": {
+    "after": {
+      "description": "The state that the part has now.",
+      "enum": [
+        "starting",
+        "running",
+        "backing_off",
+        "stalled",
+        "stopping",
+        "parked",
+        "stopped_by_a_person"
+      ],
+      "type": "string"
+    },
+    "before": {
+      "description": "The state that the entry of this part before this one has. For the first one, the state before its first change.",
+      "enum": [
+        "starting",
+        "running",
+        "backing_off",
+        "stalled",
+        "stopping",
+        "parked",
+        "stopped_by_a_person"
+      ],
+      "type": "string"
+    },
+    "cause": {
+      "description": "Why the state changed.",
+      "enum": [
+        "started",
+        "node_stops",
+        "silent",
+        "moved_again",
+        "ended_unasked"
+      ],
+      "type": "string"
+    },
+    "held_back": {
+      "description": "How many changes of this part since its entry before this one have waited for an entry: because the part keeps\nchanging, or because the store refused the entry that was to have them. The one that this entry tells of counts\ntoo when it has, and the states say whether it has, because a part hangs and goes on in turn. An end never counts\nitself, because they would not say it.\n\nNobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next\none of the part has the same state before and counts its changes again.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "not_stored_before": {
+      "description": "How many entries of any part before this one, and after the last one that is stored, the journal misses. It\ncounts the tries, of which one change can have many. What they were to tell of is in the changes held back of the\nnext entry of their part, so do not add the two.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "part": {
+      "description": "The part.",
+      "enum": [
+        "store",
+        "driver",
+        "command_authority",
+        "collection",
+        "event_recorder",
+        "scan_thread",
+        "loader",
+        "api",
+        "journal"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "part",
+    "before",
+    "after",
+    "cause",
+    "held_back",
+    "not_stored_before"
+  ],
+  "title": "node.part.changed",
+  "type": "object"
+}

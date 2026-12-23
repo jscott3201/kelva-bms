@@ -9,40 +9,50 @@
 //! An entry that the store refused leaves the part [untold](super::super::untold). So a minute later there is another one,
 //! with the state that holds then, also when nothing has changed since. Otherwise the journal could say for days that a
 //! part runs which hangs.
+//!
+//! The overruns of a scan thread have the same pace, and none of them has its entry at once.
 
 use std::mem::take;
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
 
-use super::super::untold::{Message, Sent, Untold, refused_of};
-use super::Change;
+use super::super::untold::{Message, News, Sent, Untold, refused_of};
 
-/// The shortest time between two entries of one part, unless something happens that is never held back. The boot clock
-/// counts it, also while the machine sleeps.
+/// The shortest time between two entries of one part or scan thread, unless something happens that is never held back.
+/// The boot clock counts it, also while the machine sleeps.
 const MINUTE: Duration = Duration::from_secs(60);
 
-/// What the journal is to have of one part, and when.
-#[derive(Default)]
-pub(super) struct Pace {
+/// What the journal is to have of one part or scan thread, and when.
+pub(super) struct Pace<N> {
     /// When the last entry was made, whatever became of it.
     last: Option<MonotonicTime>,
     /// What no entry has, and what the refused ones had.
-    untold: Option<Untold>,
+    untold: Option<Untold<N>>,
     /// The entries that nobody has heard of. There is one at most, and those that were made [at once](Self::at_once).
-    sent: Vec<Sent>,
+    sent: Vec<Sent<N>>,
 }
 
-impl Pace {
-    /// Takes what a look at `now` has found, which can be no change at all. Gives the entry that is to be stored, if
+impl<N> Default for Pace<N> {
+    fn default() -> Self {
+        Self {
+            last: None,
+            untold: None,
+            sent: Vec::new(),
+        }
+    }
+}
+
+impl<N: News> Pace<N> {
+    /// Takes what a look at `now` has found, which can be nothing at all. Gives the entry that is to be stored, if
     /// one is due.
     ///
     /// The entry goes on from the state that the newest stored one has, also when that holds again: it is there for the
     /// count. The minute begins with it, whether the store takes it or not, so a store that refuses every entry is asked
     /// no more often.
-    pub(super) fn look(&mut self, change: Option<Change>, now: MonotonicTime) -> Option<Message> {
+    pub(super) fn look(&mut self, news: Option<N>, now: MonotonicTime) -> Option<Message<N>> {
         self.hear();
-        let found = change.map(|change| Untold::of(change).after(self.untold));
+        let found = news.map(|news| Untold::of(news).after(self.untold));
         self.untold = found.or(self.untold);
         let is_over = |at| now.checked_duration_since(at) >= Some(MINUTE);
         if self.sent.is_empty() && self.last.is_none_or(is_over) {
@@ -54,17 +64,17 @@ impl Pace {
         None
     }
 
-    /// Takes a change that has its entry now, whenever the last one was and whatever becomes of it. What was held back
+    /// Takes news that have their entry now, whenever the last one was and whatever becomes of it. What was held back
     /// goes with it. The minute begins with it as well.
     ///
     /// It is for a part that ended without being asked. One that is parked, or that a person stops, is never held back
     /// either, and there is none yet.
-    pub(super) fn at_once(&mut self, change: Change, now: MonotonicTime) -> Message {
+    pub(super) fn at_once(&mut self, news: N, now: MonotonicTime) -> Message<N> {
         self.hear();
-        self.tell(Untold::of(change).after(self.untold), now)
+        self.tell(Untold::of(news).after(self.untold), now)
     }
 
-    fn tell(&mut self, untold: Untold, now: MonotonicTime) -> Message {
+    fn tell(&mut self, untold: Untold<N>, now: MonotonicTime) -> Message<N> {
         let (message, sent) = Message::of(untold, self.sent.clone());
         self.sent.push(sent);
         self.untold = None;
@@ -80,7 +90,7 @@ impl Pace {
     }
 
     /// Takes what no stored entry has. One that is still on its way counts as refused.
-    pub(super) fn left(&mut self) -> Option<Untold> {
+    pub(super) fn left(&mut self) -> Option<Untold<N>> {
         let refused = refused_of(&take(&mut self.sent));
         let untold = self.untold.take().map(|untold| untold.after(refused));
         untold.or(refused)

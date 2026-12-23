@@ -1,8 +1,11 @@
 //! Which instants count as overruns, and what the log says of them.
 
 use proptest::prelude::*;
+use serde_json::json;
 
 use super::*;
+use crate::journal::ScanOverran;
+use crate::scan::{Overran, Stage};
 use crate::tests::log_lines::Log;
 
 /// An instance: its name, its period in seconds, and which of its frames take how many seconds. The others
@@ -174,6 +177,17 @@ fn line(run: &str, frames: u64, longest_delay_s: f64) -> String {
     )
 }
 
+/// The same for the journal. The run began at this second.
+const fn told(run: Stage, runs: u64, frames: u64, longest_delay: u64, began: u64) -> Overran {
+    Overran {
+        run,
+        runs,
+        frames,
+        longest_delay: seconds(longest_delay),
+        began: MonotonicTime::from_origin(seconds(began)),
+    }
+}
+
 #[test]
 fn a_run_of_overruns_has_one_line_at_its_end_and_the_next_run_has_its_own() {
     let log = Log::new();
@@ -185,6 +199,9 @@ fn a_run_of_overruns_has_one_line_at_its_end_and_the_next_run_has_its_own() {
     thread.run(100, &[]);
     assert_eq!(meter.overruns(), 5);
     assert_eq!(log.lines(), [line("ended", 4, 11.0), line("ended", 1, 7.0)]);
+    // Nobody took the first before the second was there.
+    assert_eq!(meter.take_overran(), Some(told(Stage::Ended, 2, 5, 11, 17)));
+    assert_eq!(meter.take_overran(), None);
 }
 
 #[test]
@@ -197,7 +214,7 @@ fn the_longest_delay_leaves_out_the_time_asleep() {
 }
 
 #[test]
-fn a_thread_that_does_not_catch_up_is_told_of_after_a_minute_and_not_again_at_the_end() {
+fn a_thread_that_does_not_catch_up_is_told_of_after_a_minute_and_again_at_the_end() {
     let log = Log::new();
     let mut thread = Simulated::new();
     // The first loss is seen at 12 s, and at 72 s there are eight. Ten frames are slow, and one long after them.
@@ -206,10 +223,74 @@ fn a_thread_that_does_not_catch_up_is_told_of_after_a_minute_and_not_again_at_th
     let meter = thread.meter.clone();
     let frames = thread.run(300, &[]);
     assert_eq!(meter.overruns(), skipped(&frames));
+    let lines = [("goes_on", 8, 11.0), ("ended", 6, 11.0), ("ended", 1, 7.0)];
+    let lines = lines.map(|(run, frames, delay)| line(run, frames, delay));
+    assert_eq!(log.lines(), lines);
+    // The first two are one run.
+    let all = told(Stage::Ended, 2, 15, 11, 12);
+    assert_eq!(meter.take_overran(), Some(all));
+}
+
+/// It says so at the first frame after a minute, not before, and no third time however long the run is.
+#[test]
+fn a_run_of_five_minutes_is_told_of_at_its_first_minute_and_at_its_end() {
+    let log = Log::new();
+    let mut thread = Simulated::new();
+    let (meter, clock) = (thread.meter.clone(), thread.table.clock.clock());
+    let now = move || clock.now().monotonic().since_origin().as_secs();
+    let taken = Arc::new(Mutex::new(Vec::new()));
+    let takes = Arc::clone(&taken);
+    // A frame of 6 s costs an instant every 30 s, and somebody takes what the thread has told at each frame.
+    thread.add("slow", 5, move |frame| {
+        let overran = meter.take_overran();
+        let mut taken = takes.lock().unwrap();
+        taken.extend(overran.map(|overran| (now(), overran)));
+        if frame < 55 { 6 } else { 0 }
+    });
+    let meter = thread.meter.clone();
+    thread.run(400, &[]);
+    let after_a_minute = told(Stage::GoesOn, 1, 3, 5, 30);
+    let at_the_end = told(Stage::Ended, 1, 8, 5, 30);
+    let expected = [(90, after_a_minute), (335, at_the_end)];
+    assert_eq!(*taken.lock().unwrap(), expected);
+    assert_eq!(meter.overruns(), 3 + 8);
     assert_eq!(
         log.lines(),
-        [line("goes_on", 8, 11.0), line("ended", 1, 7.0)]
+        [line("goes_on", 3, 5.0), line("ended", 8, 5.0)]
     );
+
+    // Nothing has told of either when nobody took the first. It is one run all the same.
+    let both = at_the_end.after(after_a_minute);
+    assert_eq!(both, told(Stage::Ended, 1, 11, 5, 30));
+    let at = MonotonicTime::from_origin(Duration::from_millis(335_250));
+    let entry = json!(ScanOverran::of("kelva-scan-0".to_owned(), &both, at));
+    let expected = json!({
+        "thread": "kelva-scan-0",
+        "run": "ended",
+        "runs": 1,
+        "frames": 11,
+        "longest_delay_ms": 5000,
+        "first_loss_ms_ago": 305_250,
+    });
+    assert_eq!(entry, expected);
+}
+
+/// The words of the log are those of the journal.
+#[test]
+fn a_thread_that_stops_or_goes_on_is_told_of_by_the_word_of_the_log() {
+    for run in [Stage::Ended, Stage::GoesOn, Stage::Stopped] {
+        let log = Log::new();
+        let mut overruns = Overruns::on("kelva-scan-0".to_owned(), ThreadMeter::default());
+        let at = |second| MonotonicTime::from_origin(seconds(second));
+        overruns.frame(at(10), seconds(2), 1);
+        match run {
+            Stage::Ended => overruns.end(),
+            Stage::GoesOn => overruns.frame(at(70), seconds(1), 0),
+            Stage::Stopped => overruns.stop(),
+        }
+        let word = json!(run);
+        assert_eq!(log.lines(), [line(word.as_str().unwrap(), 1, 2.0)]);
+    }
 }
 
 #[test]
@@ -227,6 +308,8 @@ fn a_thread_that_stops_while_it_is_behind_says_what_it_has_seen_of_its_losses() 
     thread.run(29, &[]);
     assert_eq!(meter.overruns(), 1);
     assert_eq!(log.lines(), [line("stopped", 1, 7.0)]);
+    let stopped = told(Stage::Stopped, 1, 1, 7, 17);
+    assert_eq!(meter.take_overran(), Some(stopped));
 }
 
 /// The periods of the instances in the histories that are made up.
@@ -277,15 +360,19 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// And no loss is left to be seen when the thread waits, so it belongs to the run that is open.
+    /// And no loss is left to be seen when the thread waits, so it belongs to the run that is open. Then the thread has
+    /// told of each.
     #[test]
     fn on_a_machine_that_never_sleeps_the_overruns_are_the_skipped_frames(takes in any_takes()) {
         let thread = made_up(takes);
         let (meter, seen) = (thread.meter.clone(), Arc::clone(&thread.seen));
+        let mut told = 0;
         let frames = thread.run_and_tell(400, &[], |now, _| {
             let came = PERIODS.map(|(_, period)| now.as_secs() / period + 1);
             let ran = seen.lock().unwrap().len() as u64;
             assert_eq!(meter.overruns(), came.iter().sum::<u64>() - ran, "at {now:?}");
+            told += meter.take_overran().map_or(0, |overran| overran.frames);
+            assert_eq!(told, meter.overruns(), "at {now:?}");
         });
         prop_assert_eq!(meter.overruns(), skipped(&frames));
     }

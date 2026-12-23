@@ -1,0 +1,49 @@
+//! What this crate writes into the [journal](kelva_base::journal): the two ends of the life of a draft, and its
+//! publication. What is between them is in the rows of the draft.
+
+use std::collections::BTreeMap;
+
+use kelva_base::journal::journal_kinds;
+use serde::Serialize;
+
+journal_kinds! {
+    DraftOpened<'_> = "model.draft.opened";
+    DraftDiscarded = "model.draft.discarded";
+    RevisionPublished<'_> = "model.revision.published";
+}
+
+/// Somebody opened a draft of a change of the site configuration. The entry is about the draft.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct DraftOpened<'a> {
+    /// What it is called, in one line of whoever opened it.
+    pub(crate) title: &'a str,
+}
+
+/// Somebody gave a draft up. It takes no change any more. The entry is about the draft.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct DraftDiscarded {
+    /// The revision that the draft had.
+    pub(crate) revision: u64,
+}
+
+/// A draft became a site revision. The entry is about the draft.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct RevisionPublished<'a> {
+    /// The digest of the changes in the draft.
+    pub(crate) changes: String,
+    /// How many rows it changes of each class that a row of it has, by the code of the class. A row with two classes
+    /// counts in both.
+    #[cfg_attr(test, schemars(extend("propertyNames" = { "enum": crate::record::ChangeClass::ALL.map(crate::record::ChangeClass::code) })))]
+    pub(crate) classes: BTreeMap<&'static str, usize>,
+    /// The digest of the site revision.
+    pub(crate) digest: String,
+    /// The revision of the draft that was published.
+    pub(crate) draft_revision: u64,
+    /// The parts of the node that have said that they can take the change. It is null when none ran that could be asked.
+    pub(crate) prepared: Option<&'a [&'static str]>,
+    /// The number of the site revision.
+    pub(crate) site_revision: u64,
+}

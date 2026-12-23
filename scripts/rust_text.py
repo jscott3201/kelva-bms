@@ -3,7 +3,7 @@
 
     python3 scripts/rust_text.py    check its cases (gate hygiene)
 
-check-clock-exceptions.py and check-test-modules.py import `blanked`.
+check-clock-exceptions.py, check-journal-kinds.py and check-test-modules.py import `blanked`.
 """
 
 from __future__ import annotations

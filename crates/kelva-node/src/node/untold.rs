@@ -1,22 +1,49 @@
-//! What no stored entry of the journal tells of a part yet, and the entries that are on their way to the store.
+//! What no stored entry of the journal tells yet, and the entries that are on their way to the store.
 //!
 //! A change of a part is untold until an entry that has it is stored. One that is [held back](super::supervisor) is, and
 //! so is one whose entry the store refused. Both count alike, so every change of a part is counted once in what is
-//! stored of it. Only the count and the newest change are kept, and not the entries that were refused.
+//! stored of it. An entry of which nobody knows whether it is stored counts as refused. If it was stored after all, the
+//! next one has the same again, so a count can be too high for that and never too low.
+//!
+//! Only the count and the newest change are kept, and not the entries that were refused. It is the same with the
+//! [overruns](Overran) of a scan thread, whose frames are added up.
 //!
 //! The supervisor has one end of an entry that is on its way, [`Sent`], and the thread that stores the
 //! [entries](super::entries) has the other, [`Message`]. The supervisor never waits for the outcome: it looks whether
 //! there is one. An entry whose other end is gone without a word was refused, whatever the reason.
 
+use kelva_runtime::scan::Overran;
 use tokio::sync::watch;
 
 use super::supervisor::{Cause, Change};
 
-/// The changes of a part since its newest entry that is stored. There is one at least.
+/// What entries tell of, one after the other: the changes of one part, or the overruns of one scan thread.
+pub(super) trait News: Copy {
+    /// This together with what came before it, of which no entry tells.
+    fn after(self, earlier: Self) -> Self;
+}
+
+/// The newest one goes on from the state before the first one, which is that of the newest stored entry.
+impl News for Change {
+    fn after(self, earlier: Self) -> Self {
+        Self {
+            before: earlier.before,
+            ..self
+        }
+    }
+}
+
+impl News for Overran {
+    fn after(self, earlier: Self) -> Self {
+        self.after(earlier)
+    }
+}
+
+/// The news since the newest entry that is stored. There is one at least.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Untold {
-    /// The newest of them. It goes on from the state before the first one, which is that of the newest stored entry.
-    pub(super) change: Change,
+pub(super) struct Untold<N> {
+    /// All of them in one.
+    pub(super) news: N,
     /// How many there are.
     pub(super) count: u64,
     /// Whether the newest has never waited: it was not held back, and no entry of it was refused.
@@ -25,22 +52,24 @@ pub(super) struct Untold {
     pub(super) refused: u64,
 }
 
-impl Untold {
-    /// A change that happens now.
-    pub(super) const fn of(change: Change) -> Self {
+impl Untold<Change> {
+    /// How many of them have waited. An entry says so. An end is never one of them, also when it has: its states would
+    /// not tell that from a change before it that has.
+    pub(super) fn held_back(&self) -> u64 {
+        let is_an_end = self.news.cause == Cause::EndedUnasked;
+        self.count - u64::from(self.is_new || is_an_end)
+    }
+}
+
+impl<N: News> Untold<N> {
+    /// Something that happens now.
+    pub(super) const fn of(news: N) -> Self {
         Self {
-            change,
+            news,
             count: 1,
             is_new: true,
             refused: 0,
         }
-    }
-
-    /// How many of them have waited. An entry says so. An end is never one of them, also when it has: its states would
-    /// not tell that from a change before it that has.
-    pub(super) fn held_back(&self) -> u64 {
-        let is_an_end = self.change.cause == Cause::EndedUnasked;
-        self.count - u64::from(self.is_new || is_an_end)
     }
 
     /// These and what came after them. What was before, if anything, is in `earlier`.
@@ -49,10 +78,7 @@ impl Untold {
             return self;
         };
         Self {
-            change: Change {
-                before: earlier.change.before,
-                ..self.change
-            },
+            news: self.news.after(earlier.news),
             count: earlier.count + self.count,
             is_new: self.is_new,
             refused: earlier.refused + self.refused,
@@ -61,16 +87,16 @@ impl Untold {
 }
 
 /// An entry that is to be stored, for whoever stores it. When this is dropped without [a word](Self::confirm), it was refused.
-pub(super) struct Message {
-    own: Untold,
-    /// The entries of the part that were on their way when this one was made.
-    earlier: Vec<Sent>,
+pub(super) struct Message<N> {
+    own: Untold<N>,
+    /// The entries of the same part or thread that were on their way when this one was made.
+    earlier: Vec<Sent<N>>,
     is_stored: watch::Sender<bool>,
 }
 
-impl Message {
+impl<N: News> Message<N> {
     /// An entry that has `own`, and the other end of it. `earlier` are those that nobody has heard of yet.
-    pub(super) fn of(own: Untold, earlier: Vec<Sent>) -> (Self, Sent) {
+    pub(super) fn of(own: Untold<N>, earlier: Vec<Sent<N>>) -> (Self, Sent<N>) {
         let (is_stored, hears) = watch::channel(false);
         let sent = Sent {
             untold: own,
@@ -86,7 +112,7 @@ impl Message {
 
     /// What the entry is to tell. Ask when nothing before it is on its way any more: what an earlier one was to tell
     /// is for this one when it was refused.
-    pub(super) fn untold(&self) -> Untold {
+    pub(super) fn untold(&self) -> Untold<N> {
         self.own.after(refused_of(&self.earlier))
     }
 
@@ -104,12 +130,12 @@ impl Message {
 
 /// An entry that is on its way, for whoever sent it.
 #[derive(Clone)]
-pub(super) struct Sent {
-    untold: Untold,
+pub(super) struct Sent<N> {
+    untold: Untold<N>,
     is_stored: watch::Receiver<bool>,
 }
 
-impl Sent {
+impl<N> Sent<N> {
     /// Whether nobody knows yet what becomes of it.
     pub(super) fn is_on_its_way(&self) -> bool {
         // In this order, because the word can come between the two.
@@ -118,8 +144,8 @@ impl Sent {
     }
 }
 
-/// What the entries of one part, in their order, leave untold. One of which nobody has heard counts as refused.
-pub(super) fn refused_of(sent: &[Sent]) -> Option<Untold> {
+/// What the entries of one part or thread, in their order, leave untold. One of which nobody has heard counts as refused.
+pub(super) fn refused_of<N: News>(sent: &[Sent<N>]) -> Option<Untold<N>> {
     sent.iter().fold(None, |earlier, sent| {
         if *sent.is_stored.borrow() {
             // It had what those before it left.
