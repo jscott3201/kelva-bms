@@ -11,7 +11,8 @@
 //! draft and a number that counts from 1. One that somebody takes back is marked, with who did it and when, and stays.
 //!
 //! The [journal](kelva_base::journal) has an entry when a draft is opened and when it is discarded, stored with it or
-//! not at all. A draft that is published gets none here: the entry of the
+//! not at all. That of a [rollback](crate::rollback) names the site revisions which the draft reverses. A draft that is
+//! published gets no entry here: the one of the
 //! [publication](crate::publish) names it, and [a read](changes) holds the changes against that one. The
 //! changes have none either, because their own rows say who made them and when.
 //!
@@ -64,6 +65,7 @@ pub mod filling;
 mod refused;
 mod table;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::SystemTime;
 
@@ -79,7 +81,7 @@ pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
 pub(crate) use self::table::{count, numbers_and_rows, other_open, texts};
 use crate::canonical::{self, Reason};
-use crate::journal::{DraftDiscarded, DraftOpened};
+use crate::journal::{DraftDiscarded, DraftOpened, Reverses};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};
 use crate::rows::{Fields, RowId, Rows};
@@ -338,10 +340,20 @@ struct Made {
 ///
 /// [`DraftRefused::Title`].
 pub fn open(id: DraftId, title: &str, by: &By) -> Result<Prepared, DraftRefused> {
+    open_for(id, title, None, by)
+}
+
+/// Like [`open`]. The entry in the journal says which site revisions the draft `reverses`, if it does.
+fn open_for(
+    id: DraftId,
+    title: &str,
+    reverses: Option<Reverses>,
+    by: &By,
+) -> Result<Prepared, DraftRefused> {
     if !is_line(title, LONGEST_TEXT) {
         return Err(DraftRefused::Title);
     }
-    let body = DraftOpened { title };
+    let body = DraftOpened { reverses, title };
     let title = title.to_owned();
     Prepared::journaled(id, Step::Open { title }, by, body)
 }
@@ -520,7 +532,7 @@ pub fn discard(draft: DraftRef, by: &By) -> Result<Prepared, DraftRefused> {
 
 impl RowChange<'_> {
     /// The canonical text of the row that is to be there, when a draft can hold this change.
-    fn checked(&self, record: &Record) -> Result<Option<String>, NotAChange> {
+    pub(crate) fn checked(&self, record: &Record) -> Result<Option<String>, NotAChange> {
         if !is_line(self.key, LONGEST_TEXT) {
             return Err(NotAChange::Key);
         }
@@ -695,6 +707,34 @@ pub(crate) fn read_open(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, 
 /// [`DraftRefused::NoSuchDraft`], and [`DraftRefused::Altered`] when the row is none that the node writes.
 pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
     table::find(moment, id)?.ok_or(DraftRefused::NoSuchDraft(id))
+}
+
+/// What the site revision with this number has made of each of these rows, for those of which a change of its draft counts,
+/// as canonical text. A row is named by its record and its key.
+///
+/// `None` when nobody can say so without the sections: the draft is gone, or it is not as it was
+/// [published](altered_since).
+pub(crate) fn made_in<'a>(
+    moment: &Transaction<'_>,
+    site_revision: u64,
+    rows: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Result<Option<BTreeMap<(&'a str, &'a str), Option<String>>>, DraftRefused> {
+    let Some(id) = table::of_site_revision(moment, site_revision)? else {
+        return Ok(None);
+    };
+    let made = read(moment, id).and_then(|draft| match altered_since(moment, &draft)? {
+        None => table::made(moment, id, rows).map(Some),
+        Some(_) => Ok(None),
+    });
+    let made = match made {
+        Err(DraftRefused::Altered(_)) => None,
+        made => made?,
+    };
+    Ok(made.map(|rows| {
+        rows.into_iter()
+            .map(|(name, made)| (name, made.row))
+            .collect()
+    }))
 }
 
 /// Some of the changes of a draft.

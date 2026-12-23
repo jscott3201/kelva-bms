@@ -37,9 +37,15 @@
 //! was stored, the draft is [published](crate::draft::State::Published) with the number of its site revision, and that is
 //! what the refusal of the second one says. No draft becomes two revisions: one that has an entry of its publication is
 //! refused also when somebody has set it back to an open one in the file.
+//!
+//! # The way back
+//!
+//! [`Publisher::roll_back`] makes a draft that takes published revisions [back](crate::rollback). It takes the place of a
+//! plan, and publishes nothing: the draft goes the same way as any other.
 
 mod place;
 mod prepare;
+mod roll_back;
 
 use std::error::Error;
 use std::fmt;
@@ -55,6 +61,7 @@ use self::place::{Place, Turn};
 use self::prepare::ask;
 pub use self::prepare::{Answer, NotReady, Subsystem, Subsystems};
 pub(crate) use self::prepare::{Asked, Starts, Work, cleaned, start};
+pub use self::roll_back::{NotRolledBack, RollBack, RolledBack};
 use crate::apply::Told;
 use crate::draft::{self, DraftRefused};
 use crate::plan::{Plan, PlanRefused, PlanToken, Rules, ToPublish, plan_of, to_publish_of};

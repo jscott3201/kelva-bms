@@ -243,6 +243,24 @@ pub(super) fn is_another_draft(
     found.map_err(|error| DRAFTS.why(moment, error))
 }
 
+/// The draft that is the site revision with this number. `None` also when somebody has altered its id, which nobody can name
+/// then.
+pub(super) fn of_site_revision(
+    moment: &Transaction<'_>,
+    site_revision: u64,
+) -> Result<Option<DraftId>, StoreError> {
+    let sql = "\
+SELECT CASE WHEN octet_length(id) <= ?2 THEN id END FROM model_draft WHERE site_revision = ?1";
+    // No revision has a number that does not fit.
+    let which = (site_revision as i64, LONGEST_TEXT as i64);
+    let id = moment.query_row(sql, which, |row| {
+        let id = row.get_ref(0)?.as_str().ok();
+        Ok(id.and_then(|id| id.parse().ok()))
+    });
+    let id = id.optional().map_err(|error| DRAFTS.why(moment, error))?;
+    Ok(id.flatten())
+}
+
 /// Gives the draft its next revision, and this state. `discarded` is who gave it up and when.
 pub(super) fn raise(
     change: &Transaction<'_>,
