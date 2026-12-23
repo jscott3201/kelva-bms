@@ -246,7 +246,7 @@ One page under node administration, **Certificates and keys**, for Administrator
 
 **No weaker retry.** A connection that fails under the policy in force is never tried again with weaker cryptography, on any surface.
 
-**Changes that could drop a link.** A change to the listener's key exchange policy or its TLS 1.2 setting is a reachability change and reverts unless confirmed inside the window. Moving an SC network to `hybrid-required` is refused with `setting_precondition_unmet` while the hub's latest session report shows a classical key exchange.
+**Changes that could drop a link.** A change to the listener's key exchange policy or its TLS 1.2 setting is a reachability change and reverts unless confirmed inside the window. Until the window is there (v0.7, AIO-470), both are shown and cannot be changed. Moving an SC network to `hybrid-required` is refused with `setting_precondition_unmet` while the hub's latest session report shows a classical key exchange.
 
 **Origin** (agreed with [remote-administration.md](remote-administration.md)):
 

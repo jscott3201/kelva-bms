@@ -124,7 +124,8 @@ The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux
 | Peak extras: two password checks at once | 40 MB | 19 MiB each, one on the listeners and one on the console |
 | Peak extras: one plan or publish of a configuration change | 250 MB | One at a time (AIO-725), and it may run beside an export, which can take minutes. What it loads, the head and the changes together, has a limit on what it takes in memory (below). Measured by the build lead in release builds on Linux (arm64, glibc, in a container): one plan and publish takes 107 to 196 MB, and 212 MB at most where the plan ends in findings; 30 rounds in one process do not grow. The second graph that a publish loads beside the first ([site-model.md](site-model.md)) is not in it: AIO-205 measures the graph |
 | Peak extras: two edits of a draft, and one act that only takes authority away | 24 MB | 8 MB each ([configuration-identity.md](configuration-identity.md), “The steps”). To be measured by AIO-1096 |
-| Total of the peak extras | 691 MB, budget 0.75 GB |  |
+| Peak extras: older heads of the site configuration that hanging subsystems still hold | 39 MB | Three of about 13 MB each. A subsystem that hangs keeps the head it was given, and subsystems that hang on the same head share it, so only different heads count. Three are as many as there can be service runtimes hanging at one time (below). Measured by the build lead at 27,000 points in a release build on macOS (2026-12-23); AIO-733 measures it on Linux. No limit holds a new head back because of it |
+| Total of the peak extras | 730 MB, budget 0.75 GB |  |
 
 The parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”) is in neither sum, because it is a process of its own: up to 512 MB by default and for at most 60 s, one at a time, and for a short while two when a service runtime was given up, beside the node on the same box.
 
