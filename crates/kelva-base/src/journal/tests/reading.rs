@@ -150,6 +150,17 @@ fn an_entry_says_whether_it_was_stored_late_and_whether_its_clock_was_trusted() 
     assert_eq!(found.collect::<Vec<_>>(), all);
 }
 
+/// Whoever has the stamps keeps no answer from when it got them.
+#[test]
+fn a_stamp_has_the_trust_in_the_clock_at_the_moment_of_its_act() {
+    let trust = SimulatedTrust::untrusted();
+    let boot = BootId::new("boot-1").unwrap();
+    let stamps = Stamps::new(stamps().0.clock(), trust.trust(), boot, None).unwrap();
+    assert!(!stamps.now().clock_trusted);
+    trust.set(SimulatedTrust::trusted().trust().now());
+    assert!(stamps.now().clock_trusted);
+}
+
 /// Everybody who can act, everything that can come of it, a part of a record, and times on both sides of 1970.
 #[test]
 fn whoever_acted_and_whatever_came_of_it_comes_back_as_it_was_given() {
@@ -195,7 +206,13 @@ fn whoever_acted_and_whatever_came_of_it_comes_back_as_it_was_given() {
     for (place, who) in actors.into_iter().enumerate() {
         let (outcome, stored) = outcomes[place % outcomes.len()].clone();
         clock.advance(Duration::from_nanos(1000));
-        let stamps = Stamps::new(clock.clock(), BootId::new("~").unwrap(), Some(3)).unwrap();
+        let stamps = Stamps::new(
+            clock.clock(),
+            untrusted(),
+            BootId::new("~").unwrap(),
+            Some(3),
+        )
+        .unwrap();
         let mut act = act(&stamps, json!([place]));
         act.actor = who.clone().into();
         act.outcome = Some(outcome);

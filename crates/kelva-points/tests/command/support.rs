@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
@@ -93,7 +94,10 @@ pub fn confirmed() -> LevelTable {
 pub fn boot(id: &str, clock_is_trusted: bool) -> Boot {
     Boot {
         id: BootId::new(id).unwrap(),
-        clock_is_trusted,
+        clock: match clock_is_trusted {
+            true => SimulatedTrust::trusted().trust(),
+            false => SimulatedTrust::untrusted().trust(),
+        },
     }
 }
 

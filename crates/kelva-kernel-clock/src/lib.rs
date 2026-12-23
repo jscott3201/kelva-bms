@@ -63,7 +63,9 @@ pub fn read() -> io::Result<KernelClock> {
 /// So many microseconds. A number below 0 is none that the kernel gives, and says nothing of how far off the clock is.
 #[cfg(any(target_os = "linux", test))]
 fn micros(count: impl TryInto<u64>) -> Duration {
-    count.try_into().map_or(Duration::MAX, Duration::from_micros)
+    count
+        .try_into()
+        .map_or(Duration::MAX, Duration::from_micros)
 }
 
 #[cfg(test)]

@@ -28,6 +28,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::UNIX_EPOCH;
 
+use kelva_base::clock::trust::ClockTrust;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{Id, Kind, ServiceId};
 use kelva_base::journal::{
@@ -66,6 +67,7 @@ impl Journal {
     pub(super) fn start(
         store: &Store,
         clock: Clock,
+        trust: ClockTrust,
         boot: BootId,
     ) -> Result<(u64, Self), StartFailed> {
         let writer = store.writer(&[
@@ -90,7 +92,7 @@ impl Journal {
                 }
             }
             let by = by.ok_or(NotCounted::NoId)?;
-            let stamps = Stamps::new(clock, boot, Some(start))?;
+            let stamps = Stamps::new(clock, trust, boot, Some(start))?;
             let started = Started {
                 node_version: env!("CARGO_PKG_VERSION"),
                 engine_version: engine_version(),
@@ -469,6 +471,7 @@ mod tests {
 
     use std::io::ErrorKind;
 
+    use kelva_base::clock::trust::SimulatedTrust;
     use kelva_base::store::ChangeError;
     use kelva_base::supervision::ChildState;
     use kelva_drivers::bacnet::InvalidSettings;
@@ -502,7 +505,8 @@ mod tests {
 
     fn stamps() -> Stamps {
         let boot = BootId::new("first").unwrap();
-        Stamps::new(Clock::system(), boot, Some(i64::MAX.unsigned_abs())).unwrap()
+        let trust = SimulatedTrust::untrusted().trust();
+        Stamps::new(Clock::system(), trust, boot, Some(i64::MAX.unsigned_abs())).unwrap()
     }
 
     fn id() -> ServiceId {

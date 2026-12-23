@@ -643,7 +643,7 @@ fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
         hold.ends = hold.ends.min(now.monotonic().saturating_add(hold.length));
         return;
     }
-    let can_tell = boot.clock_is_trusted && claim.made.at <= now.civil();
+    let can_tell = boot.clock.now().is_trusted() && claim.made.at <= now.civil();
     if let (Some(ends_at), true) = (hold.ends_at, can_tell) {
         let left = ends_at.duration_since(now.civil()).unwrap_or_default();
         hold.ends = now.monotonic().saturating_add(left.min(hold.length));

@@ -3,9 +3,10 @@
 use std::slice::from_ref;
 
 use bacnet_types::primitives::PropertyValue;
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_points::command::{
-    Answered, AskedEnd, Claim, ClaimState, CommandSettings, EndCause, LedgerError, Level, Outcome,
-    PersonName, ReleaseRefused, RequestKey, Sent, Slot, WriteRequest, Writer,
+    Answered, AskedEnd, Boot, Claim, ClaimState, CommandSettings, EndCause, LedgerError, Level,
+    Outcome, PersonName, ReleaseRefused, RequestKey, Sent, Slot, WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
@@ -64,6 +65,27 @@ async fn a_write_lands_in_slot_8_and_its_end_gives_the_point_back_to_the_value_b
     assert_eq!(over.release.in_control, Some(16));
     assert_eq!(node.commands.open_claims(), []);
     assert_eq!(site.sent(), (1, 1));
+}
+
+/// A clock that is synchronised while the node runs counts from the next write on.
+#[tokio::test(start_paused = true)]
+async fn each_write_has_the_trust_in_the_clock_of_its_own_moment() {
+    let site = Site::new().await;
+    let clock = SimulatedTrust::untrusted();
+    let settings = Boot {
+        clock: clock.trust(),
+        ..boot("first", false)
+    };
+    let node = site.start_node(settings).await;
+    let mut claims = vec![site.claim(&node, set("a", 21.0)).await];
+    clock.set(SimulatedTrust::trusted().trust().now());
+    claims.push(site.claim(&node, set("b", 22.0)).await);
+    let has_an_end = |claim: &Claim| claim.hold.as_ref().unwrap().ends_at.is_some();
+    let found = claims.iter();
+    let found: Vec<_> = found
+        .map(|it| (it.made.clock_was_trusted, has_an_end(it)))
+        .collect();
+    assert_eq!(found, [(false, false), (true, true)]);
 }
 
 #[tokio::test(start_paused = true)]

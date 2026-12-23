@@ -131,7 +131,7 @@ impl CommandPath {
                 at: to_the_microsecond(now.civil()),
                 on_boot_clock: now.monotonic(),
                 boot: self.boot.id.clone(),
-                clock_was_trusted: self.boot.clock_is_trusted,
+                clock_was_trusted: self.boot.clock.now().is_trusted(),
             },
             hold: None,
             replaces: None,
@@ -256,7 +256,7 @@ impl CommandPath {
             length,
             ends,
             boot: self.boot.id.clone(),
-            ends_at: civil_end.filter(|_| self.boot.clock_is_trusted),
+            ends_at: civil_end.filter(|_| claim.made.clock_was_trusted),
         });
         // From the commit on until the outcome is stored, the ledger does not know whether it was sent.
         claim.write.sent = Sent::Unknown;

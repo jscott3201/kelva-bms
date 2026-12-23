@@ -620,7 +620,12 @@ fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a
     let mut tried = Tried::new(SPEC);
     let folder = Folder::new();
     let store = Store::open(&folder.store()).unwrap();
-    let journal = Journal::start(&store, tried.watched.clock.clock(), boot("first"));
+    let journal = Journal::start(
+        &store,
+        tried.watched.clock.clock(),
+        untrusted(),
+        boot("first"),
+    );
     let mut entries = Entries::start(tried.watched.clock.clock()).unwrap();
     entries.keep(journal.unwrap().1);
     tried.watched.children.entries = Some(entries);

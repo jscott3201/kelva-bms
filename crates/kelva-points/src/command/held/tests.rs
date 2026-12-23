@@ -8,6 +8,7 @@ use std::slice::from_ref;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::id::{ClaimId, PointId};
 use kelva_drivers::contract::{CallError, ProtocolError, ReadProblem, WriteBlocked};
 
@@ -35,7 +36,10 @@ fn after(time: Duration) -> Moment {
 fn boot(id: &str, clock_is_trusted: bool) -> Boot {
     Boot {
         id: BootId::new(id).unwrap(),
-        clock_is_trusted,
+        clock: match clock_is_trusted {
+            true => SimulatedTrust::trusted().trust(),
+            false => SimulatedTrust::untrusted().trust(),
+        },
     }
 }
 
