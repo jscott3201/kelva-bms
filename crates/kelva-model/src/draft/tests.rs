@@ -3,6 +3,7 @@
 mod altered;
 mod bounds;
 mod changes;
+mod digest;
 mod lock_time;
 mod moving;
 mod refusals;
@@ -145,6 +146,17 @@ impl Site {
         }
     }
 
+    /// The same site with a file of its own, as it is now.
+    pub(crate) fn copy(&self) -> Self {
+        let folder = self.folder.as_after_a_kill(self.folder.length_of_log());
+        Self {
+            writer: writer(&folder),
+            folder,
+            clock: self.clock.clone(),
+            stamps: self.stamps.clone(),
+        }
+    }
+
     /// Stores a step in a change of its own.
     pub(crate) fn store(&mut self, step: &Prepared) -> Result<DraftRef, ChangeError<DraftRefused>> {
         self.writer.change(|change| step.store(change))
@@ -280,13 +292,13 @@ impl Site {
 
 /// Publishes the next revision, in which `pt_1` is a blower.
 fn publish_next(change: &Transaction<'_>) -> Digests {
-    let head = revision::head_record(change).unwrap().unwrap();
+    let base = revision::Base::read(change).unwrap();
     let checked_by = revision::Build {
         node_version: "0.2.0".to_owned(),
         pins: BTreeMap::new(),
     };
     let publication = revision::Publication {
-        base: Some(head.digests.revision()),
+        base: &base,
         at: Clock::system().now(),
         publisher: "J. Meyer",
         summary: "Fan renamed",

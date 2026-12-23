@@ -10,6 +10,7 @@
 //! 4. [`revision`]: the numbered revisions, which nothing changes once they are published.
 //! 5. [`draft`]: the changes that somebody collects for the next one.
 //! 6. [`check`] and [`plan`]: what would come of a draft, what is wrong with it, and what is published of it.
+//! 7. [`load`]: how much of all this one plan has in memory, and how large a site configuration can be.
 //!
 //! The tables `model_revision` and `model_section_document` are of the record kind content revision, and `model_draft`
 //! with its `model_draft_change` is a ledger record.
@@ -22,6 +23,7 @@ pub mod canonical;
 pub mod check;
 pub mod document;
 pub mod draft;
+pub mod load;
 pub mod plan;
 pub mod record;
 pub mod revision;

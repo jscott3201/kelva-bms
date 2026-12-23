@@ -90,8 +90,9 @@ fn a_revision_says_who_published_it_when_and_what_checked_it() {
         (Some(1), UNIX_EPOCH - Duration::from_nanos(1)),
     ] {
         let clock = SimulatedClock::starting_at(at).clock();
+        let base = base_of(&mut writer, base).unwrap();
         let publication = Publication {
-            base,
+            base: &base,
             at: clock.now(),
             publisher: "Jürgen \"J\" O'Neil",
             summary: "🔧 \\ two\u{200d}",
@@ -118,8 +119,9 @@ fn the_head_is_the_last_one_published_also_when_the_clock_was_set_back() {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
     let checked_by = build();
     for (base, right) in [(None, "publish"), (Some(1), "read")] {
+        let base = base_of(&mut writer, base).unwrap();
         let publication = Publication {
-            base,
+            base: &base,
             at: clock.clock().now(),
             publisher: "J. Meyer",
             summary: "A grant",
@@ -246,8 +248,9 @@ fn of_publications_at_once_one_is_published_and_no_number_is_missing() {
 fn what_is_stored_with_a_revision_is_there_with_it_or_neither_is() {
     let (_folder, mut writer) = site();
     let checked_by = build();
+    let base = base_of(&mut writer, Some(3)).unwrap();
     let publication = Publication {
-        base: Some(3),
+        base: &base,
         at: Clock::system().now(),
         publisher: "J. Meyer",
         summary: "A grant",
@@ -281,8 +284,9 @@ fn publish_words(
 ) -> Result<Digests, ChangeError<NotPublished>> {
     let node_version = node_version.to_owned();
     let checked_by = Build { node_version, pins };
+    let base = base_of(writer, base)?;
     let publication = Publication {
-        base,
+        base: &base,
         at: Clock::system().now(),
         publisher,
         summary,
@@ -392,4 +396,53 @@ fn a_revision_that_nobody_published_is_not_there() {
     let folder = Folder::new();
     let missing = read_of(&mut super::writer(&folder), 1);
     assert_eq!(missing, Err(Unreadable::NeverPublished(1)));
+}
+
+/// Publishes nothing new on this base.
+fn publish_nothing_on(
+    writer: &mut Writer,
+    base: &Base,
+) -> Result<Digests, ChangeError<NotPublished>> {
+    let publication = Publication {
+        base,
+        at: Clock::system().now(),
+        publisher: "J. Meyer",
+        summary: "Nothing",
+        checked_by: &build(),
+        sections: &[],
+    };
+    writer.change(|change| publish(change, &publication))
+}
+
+/// The store was restored after the head was read, and somebody has published something else since.
+#[test]
+fn a_head_with_the_number_of_the_base_and_another_digest_is_another_head() {
+    let [(_folder, mut one), (_other, mut two)] = ["Fan", "Pump"].map(|name| {
+        let folder = Folder::new();
+        let mut writer = writer(&folder);
+        publish_on(&mut writer, None, &[point(name)]).unwrap();
+        (folder, writer)
+    });
+    let base = one.read(Base::read).unwrap();
+    let (base_is, head) = (Some(1), Some(1));
+    let moved = NotPublished::HeadMoved {
+        base: base_is,
+        head,
+    };
+    assert_eq!(publish_nothing_on(&mut two, &base), refused(moved));
+    assert!(publish_nothing_on(&mut one, &base).is_ok());
+}
+
+/// Whoever is told of a revision can read all of it.
+#[test]
+fn a_section_that_is_gone_since_the_head_was_read_refuses_the_publication() {
+    let (folder, mut writer) = site();
+    let base = writer.read(Base::read).unwrap();
+    by_hand(
+        &folder,
+        "DELETE FROM model_section_document WHERE document LIKE '%Supply fan%'",
+    );
+    let (revision, part) = (3, Part::Section(Section::Drivers));
+    let gone = Unreadable::Altered { revision, part };
+    assert_eq!(publish_nothing_on(&mut writer, &base), refused(gone.into()));
 }

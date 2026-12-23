@@ -15,6 +15,8 @@ rusqlite.workspace = true
 serde = "1.0.230"
 # A document is JSON. A number is read as the double nearest to what is written, and not as one beside it.
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+# The digest of the changes of a draft, which are never all in memory at a time.
+sha2 = "0.10.9"
 
 [dev-dependencies]
 kelva-base = { path = "../kelva-base", features = ["simulated-clock"] }

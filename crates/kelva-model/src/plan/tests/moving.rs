@@ -23,7 +23,7 @@ fn a_plan_on_the_present_head_gives_only_the_sections_that_change() {
     let before = site.everything();
     let publish = site.sections_for(&token).unwrap();
     assert_eq!(token.draft, draft);
-    assert_eq!((publish.draft, publish.base), (draft, Some(1)));
+    assert_eq!((publish.draft, publish.base.number()), (draft, Some(1)));
     let drivers = documents(&head("Blower", "Pump")).into_iter();
     let drivers = drivers.filter(|it| it.section() == Section::Drivers);
     assert_eq!(publish.sections, drivers.collect::<Vec<_>>());
@@ -68,7 +68,7 @@ fn a_plan_is_refused_when_the_head_moved_in_a_row_of_the_draft() {
             let draft = site.change(draft, &json!([["point", pt(2), { "name": "Second pump" }]]));
             assert!(!site.plan(draft).changes_nothing());
         } else {
-            assert_eq!(again.unwrap().base, head);
+            assert_eq!(again.unwrap().base.number(), head);
         }
     }
 }
@@ -195,7 +195,10 @@ fn a_draft_that_is_altered_has_no_plan_and_is_not_published() {
         crate::revision::tests::by_hand(&site.folder, &does);
         let altered = PlanRefused::Draft(DraftRefused::Altered(what));
         assert_eq!(site.planned(draft), Err(altered.clone()), "{sets}");
-        assert_eq!(site.sections_for(&token), Err(altered), "{sets}");
+        // The digest is another one, unless there is none.
+        let refused = site.sections_for(&token).unwrap_err();
+        let is_found = refused == altered || refused == PlanRefused::OtherChanges;
+        assert!(is_found, "{sets}: {refused:?}");
     }
 }
 
@@ -204,7 +207,7 @@ fn a_plan_goes_on_a_head_that_moved_in_other_rows() {
     let (mut site, _, token) = renamed();
     site.head(Some(1), &head("Fan", "Second pump"));
     let publish = site.sections_for(&token).unwrap();
-    assert_eq!(publish.base, Some(2));
+    assert_eq!(publish.base.number(), Some(2));
     let both = documents(&head("Blower", "Second pump"));
     assert_eq!(publish.sections.len(), 1);
     assert!(both.contains(&publish.sections[0]));
@@ -264,7 +267,7 @@ fn a_draft_that_was_edited_after_its_plan_is_refused_at_its_publish() {
         pins: BTreeMap::new(),
     };
     let publication = crate::revision::Publication {
-        base: publish.base,
+        base: &publish.base,
         at: kelva_base::clock::Clock::system().now(),
         publisher: "J. Meyer",
         summary: "Fan renamed",
@@ -291,13 +294,13 @@ fn a_plan_made_before_the_first_revision_goes_by_the_same_rules() {
         let draft = site.change(draft, &json!([["point", pt(1), { "name": "Fan" }]]));
         let token = site.plan(draft).token;
         assert_eq!(token.head, None);
-        assert_eq!(site.sections_for(&token).unwrap().base, None);
+        assert_eq!(site.sections_for(&token).unwrap().base.number(), None);
         site.head(None, &json!({ "point": { theirs: { "name": "Pump" } } }));
         let answer = site.sections_for(&token);
         if is_shared {
             assert!(matches!(answer, Err(PlanRefused::SameRows { .. })));
         } else {
-            assert_eq!(answer.unwrap().base, Some(1));
+            assert_eq!(answer.unwrap().base.number(), Some(1));
         }
     }
 }
@@ -344,7 +347,7 @@ fn sections_that_were_made_for_an_older_head_are_not_published() {
     let (mut site, _, token) = renamed();
     let publish = site.sections_for(&token).unwrap();
     site.head(Some(1), &head("Fan", "Second pump"));
-    let late = publish_on(&mut site.writer, publish.base, &publish.sections);
+    let late = publish_on(&mut site.writer, publish.base.number(), &publish.sections);
     assert!(matches!(
         late,
         Err(ChangeError::NotStored(
@@ -352,5 +355,5 @@ fn sections_that_were_made_for_an_older_head_are_not_published() {
         ))
     ));
     let publish = site.sections_for(&token).unwrap();
-    assert!(publish_on(&mut site.writer, publish.base, &publish.sections).is_ok());
+    assert!(publish_on(&mut site.writer, publish.base.number(), &publish.sections).is_ok());
 }

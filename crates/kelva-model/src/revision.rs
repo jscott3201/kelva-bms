@@ -47,7 +47,8 @@
 //!
 //! Everything here runs in a transaction of the caller. For [`publish`] it is that of a
 //! [change](kelva_base::store::Writer::change), in which the caller can store what belongs to the revision with
-//! it. A document is made before that, because the lock of the change is that of the whole node store.
+//! it. A document is made before that, and those that stay are [read](Base) before that, because the lock of the change
+//! is that of the whole node store.
 
 mod row;
 
@@ -92,8 +93,8 @@ pub struct Build {
 /// What is to become the next revision. Its debug form shows no more than that of a [`RevisionRecord`].
 #[derive(Clone, Copy)]
 pub struct Publication<'a> {
-    /// The number of the head that this was made and checked against. `None` when there was no revision.
-    pub base: Option<u64>,
+    /// The head that this was made and checked against.
+    pub base: &'a Base,
     /// When it is published.
     pub at: Moment,
     /// Who publishes it. Nobody checks here whether they may.
@@ -110,12 +111,19 @@ pub struct Publication<'a> {
     pub sections: &'a [SectionDocument],
 }
 
+impl Publication<'_> {
+    /// The new document of `section`.
+    fn touched(&self, section: Section) -> Option<&SectionDocument> {
+        self.sections.iter().find(|it| it.section() == section)
+    }
+}
+
 /// Without the publisher, what they wrote and what the sections say, because this goes into the log.
 impl fmt::Debug for Publication<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sections = self.sections.iter().map(SectionDocument::section);
         f.debug_struct("Publication")
-            .field("base", &self.base)
+            .field("base", &self.base.digests)
             .field("at", &self.at)
             .field("checked_by", &self.checked_by)
             .field("sections", &sections.collect::<Vec<_>>())
@@ -152,6 +160,74 @@ impl Digests {
             revision: self.revision,
             section_digest: self.sections[section as usize],
         }
+    }
+}
+
+/// The head as the base of the next revision: each section of it was read and held against its digest.
+///
+/// That takes time, so it is done before the change that publishes. [`publish`] takes a section that nobody touches from
+/// one of these and from nowhere else, and so whoever is told of a new revision can read it. Somebody who
+/// alters the file by hand after this reading is not noticed there, as nobody is who does it after the publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Base {
+    digests: Option<Digests>,
+    /// What each section takes in memory, in the order of [`Section::ALL`]. `None` for one that is altered.
+    weights: [Option<usize>; Section::ALL.len()],
+}
+
+impl Base {
+    /// The present head, or that there is none.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`head_record`]. A section that is altered is none: the next revision can bring another one for it.
+    pub fn read(moment: &Transaction<'_>) -> Result<Self, Unreadable> {
+        let digests = head_record(moment)?.map(|head| head.digests);
+        let mut weights =
+            Section::ALL.map(|section| Some(SectionDocument::empty(section).weight()));
+        for (section, weight) in Section::ALL.into_iter().zip(&mut weights) {
+            let Some(digests) = &digests else { break };
+            *weight = match document(moment, digests, section) {
+                Ok(document) => Some(document.weight()),
+                Err(Unreadable::Altered { .. }) => None,
+                Err(error) => return Err(error),
+            };
+        }
+        Ok(Self { digests, weights })
+    }
+
+    /// What names the head. `None` when nothing was published.
+    #[must_use]
+    pub const fn digests(&self) -> Option<&Digests> {
+        self.digests.as_ref()
+    }
+
+    /// The number of the head.
+    #[must_use]
+    pub fn number(&self) -> Option<u64> {
+        self.digests.as_ref().map(Digests::revision)
+    }
+
+    /// What the head takes in memory once `these` stand in the place of its own sections.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable::Altered`] for a section that stays and is altered.
+    pub(crate) fn weight_with(&self, these: &[SectionDocument]) -> Result<usize, Unreadable> {
+        let weights = Section::ALL.map(|section| {
+            let mut these = these.iter();
+            match these.find(|it| it.section() == section) {
+                Some(document) => Ok(document.weight()),
+                None => self.weight_of(section),
+            }
+        });
+        weights.into_iter().sum()
+    }
+
+    fn weight_of(&self, section: Section) -> Result<usize, Unreadable> {
+        let revision = self.number().unwrap_or(0);
+        let part = Part::Section(section);
+        self.weights[section as usize].ok_or(Unreadable::Altered { revision, part })
     }
 }
 
@@ -222,8 +298,9 @@ impl Revision {
 /// [stored](kelva_base::store::Writer::change).
 ///
 /// The writer of the change has the tables of [`SHAPES`]. The number is always the one after the head, so none is
-/// given twice and none is left out. Each section that stays as it is in the base is read and held against its
-/// digest, so that whoever is told of a new revision can read it.
+/// given twice and none is left out. The head has to have the number and the digest of the [base](Base), and with them
+/// every section that was read there. Of each that stays only whether it is still there is looked at here, because
+/// nobody else can write until the change ends.
 ///
 /// # When nobody knows whether it was stored
 ///
@@ -239,6 +316,34 @@ pub fn publish(
     change: &Transaction<'_>,
     publication: &Publication<'_>,
 ) -> Result<Digests, NotPublished> {
+    let head = row::head(change)?;
+    let head = head.as_ref().map(Row::digests).transpose()?;
+    let base = &publication.base.digests;
+    if head != *base {
+        let [base, head] = [base, &head].map(|it| it.as_ref().map(Digests::revision));
+        return Err(NotPublished::HeadMoved { base, head });
+    }
+    let row = next(publication)?;
+
+    for section in Section::ALL {
+        let document = match (publication.touched(section), base) {
+            (Some(document), _) => document,
+            (None, None) => &SectionDocument::empty(section),
+            (None, Some(base)) => {
+                row::expect(change, base, section)?;
+                continue;
+            }
+        };
+        if !row::keep(change, document)? {
+            return Err(NotPublished::OtherContent(section));
+        }
+    }
+    row.insert(change)?;
+    row.digests().map_err(NotPublished::Unreadable)
+}
+
+/// The row of the revision that comes of `publication`. It needs nothing of the store.
+fn next(publication: &Publication<'_>) -> Result<Row, NotPublished> {
     for (what, words) in [
         ("publisher", publication.publisher),
         ("summary", publication.summary),
@@ -248,41 +353,27 @@ pub fn publish(
             return Err(NotPublished::NotOneLine(what));
         }
     }
-    let head = row::head(change)?;
-    let base = head.as_ref().map(Row::digests).transpose()?;
-    let head = base.as_ref().map(Digests::revision);
-    if head != publication.base {
-        let base = publication.base;
-        return Err(NotPublished::HeadMoved { base, head });
-    }
-
-    let nothing = Section::ALL.map(SectionDocument::empty);
-    let mut sections = base.as_ref().map_or_else(
-        || nothing.each_ref().map(SectionDocument::digest),
-        |base| base.sections,
-    );
+    let base = publication.base;
+    let mut sections = Section::ALL.map(|section| match &base.digests {
+        Some(digests) => digests.sections[section as usize],
+        None => SectionDocument::empty(section).digest(),
+    });
     for section in Section::ALL {
-        let touched = publication.sections.iter();
-        let mut touched = touched.filter(|document| document.section() == section);
-        let document = match (touched.next(), &base) {
-            (Some(document), _) => document,
-            (None, None) => &nothing[section as usize],
-            (None, Some(base)) => {
-                row::document(change, base, section)?;
-                continue;
-            }
-        };
-        if touched.next().is_some() {
+        let all = publication.sections.iter();
+        if all.filter(|it| it.section() == section).count() > 1 {
             return Err(NotPublished::SectionTwice(section));
         }
-        if !row::keep(change, document)? {
-            return Err(NotPublished::OtherContent(section));
+        match publication.touched(section) {
+            Some(document) => sections[section as usize] = document.digest(),
+            // One that is gone is put back when another section gets the same content.
+            None if publication
+                .sections
+                .iter()
+                .any(|it| it.digest() == sections[section as usize]) => {}
+            None => drop(base.weight_of(section)?),
         }
-        sections[section as usize] = document.digest();
     }
-    let row = Row::next(head.unwrap_or(0), publication, &sections)?;
-    row.insert(change)?;
-    row.digests().map_err(NotPublished::Unreadable)
+    Row::next(base.number().unwrap_or(0), publication, &sections)
 }
 
 /// The newest revision. `None` when nothing was published.
@@ -398,7 +489,8 @@ pub enum Part {
 pub enum NotPublished {
     /// The head could not be read. It is what the next revision is made from.
     Unreadable(Unreadable),
-    /// Another revision is the head by now. Whoever wants this one checks it against that one first.
+    /// Another revision is the head by now, or one with the same number and another digest. Whoever wants this one
+    /// checks it against that one first.
     HeadMoved {
         /// The number that the publication was made against.
         base: Option<u64>,

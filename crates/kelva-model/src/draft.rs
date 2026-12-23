@@ -52,6 +52,7 @@
 //! at that time, which is what the caller has seen. When the head has another one by the time of the plan, the plan
 //! says so.
 
+mod digest;
 mod refused;
 mod table;
 
@@ -63,9 +64,10 @@ use kelva_base::journal::{Act, Actor, ActorWords, Entry, Outcome, Stamp, Subject
 use rusqlite::Transaction;
 use serde_json::{Value, json};
 
+pub(crate) use self::digest::digest;
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
-pub(crate) use self::table::{Drafted, drafted, numbers_and_rows, other_open, size};
+pub(crate) use self::table::{numbers_and_rows, other_open, texts};
 use crate::canonical::{self, Reason};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};
@@ -91,23 +93,15 @@ pub const LARGEST_CALL: usize = 256 * 1024;
 pub const MOST_IN_A_DRAFT: usize = 60_000;
 
 /// The most bytes in one draft, counted as in one call and with the changes that were taken back: twice what one section
-/// has at most. It bounds the memory that a plan takes.
+/// has at most. What the rows take in memory has [a limit of its own](crate::load::HEAVIEST_LOAD).
 pub const LARGEST_DRAFT: usize = 2 * canonical::MAX_BYTES;
-
-/// The most values in the rows of one draft that a plan reads, before and after each change together and with every list
-/// and object as one. More is refused when the draft is planned, until enough of it is taken back.
-///
-/// A value takes many times the memory of its text, so the bytes alone are no bound. This one is twice what one section
-/// has at most, as [`LARGEST_DRAFT`] is, and above what an honest draft can have: a point of 300 bytes has 15 values, so
-/// there are 900,000 in the most changes and 840,000 in the most bytes. When it was measured, a plan took 0.66 GB of
-/// resident memory for the values that take the most, and 0.21 GB for 60,000 ordinary changes.
-///
-/// Both were on a site without a revision. The head comes on top, because a plan has every section of it in memory: one
-/// change of a site with 27,000 points and what they mean took 81 MB, and 24,000 edited points of it took 188 MB.
-pub const MOST_VALUES_IN_A_DRAFT: usize = 2 * canonical::MAX_VALUES;
 
 /// The most bytes in one row, as its canonical text. A point has about 300.
 pub const LONGEST_ROW: usize = 64 * 1024;
+
+/// How deep lists and objects may stand in each other in one row, which is the first of them. The parts of an address
+/// are in the second.
+pub const DEEPEST_ROW: usize = 8;
 
 /// The most bytes in a reason: a paragraph.
 pub const LONGEST_REASON: usize = 1024;
@@ -401,7 +395,7 @@ pub(crate) fn add_of(
         let last = if let Some(last) = made.remove(&row) {
             last
         } else {
-            let may_differ = !seen.has_the_section_of(&present, record);
+            let may_differ = !seen.has_the_same(&present, record.section);
             let fields = present.row(record, change.key)?;
             if may_differ && seen.row(record, change.key)? != fields {
                 let head = head.as_ref().map_or(0, Digests::revision);
@@ -410,7 +404,8 @@ pub(crate) fn add_of(
                 return Err(refused(NotAChange::RowMoved { row, head }));
             }
             // It comes from such a text.
-            let text = fields.map(|fields| canonical::write_row(fields, canonical::MAX_BYTES));
+            let depth = canonical::DEPTH_OF_A_ROW;
+            let text = fields.map(|it| canonical::write_row(it, canonical::MAX_BYTES, depth));
             let text = text.transpose();
             let text = text.map_err(|form| refused(NotAChange::Form(form)))?;
             Made { row: text, read_in }
@@ -514,9 +509,10 @@ impl RowChange<'_> {
         for field in after.keys() {
             record.configured(field).map_err(NotAChange::Field)?;
         }
-        match canonical::write_row(after, LONGEST_ROW) {
+        match canonical::write_row(after, LONGEST_ROW, DEEPEST_ROW) {
             Ok(after) => Ok(Some(after)),
             Err(refused) if refused.reason == Reason::TooLong => Err(NotAChange::TooLong),
+            Err(refused) if refused.reason == Reason::TooDeep => Err(NotAChange::TooDeep),
             Err(refused) => Err(NotAChange::Form(refused)),
         }
     }
