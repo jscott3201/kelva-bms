@@ -34,7 +34,7 @@ The node stays one process and one binary (owner decision). Inside it:
 
 | Decision | What it means here |
 | --- | --- |
-| One Rust binary; drivers are Tokio tasks, the engine runs on scan threads (platform outline, AIO-7) | The supervisor works inside one process. Separate processes are kept for the parsers of question 4 only |
+| One Rust binary; drivers are Tokio tasks, the engine runs on scan threads (platform outline, AIO-7) | The supervisor works inside one process. Separate processes are kept for the parsers of question 4 and, once a loader exists, for driver plugins (owner, 2026-12-23) |
 | On failure the node lets go; the field controller's own logic is the fail-safe (AIO-7, AIO-15) | Every recovery step ends in "claims lapse", never in a value the node chooses |
 | The bar to stop is low and the bar to restart is high; a reboot never re-enables writes (AIO-15) | The restricted start trips Stop all automation and a person clears it |
 | Administrator operations are people only and never offered to an agent (AIO-18) | Part control is an administer operation |
@@ -55,7 +55,8 @@ The node stays one process and one binary (owner decision). Inside it:
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network, with every task and listener it owns (the SNMP notification listener among them); one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds after a panic, and a second one within an hour parks it (AIO-663) | Network: down, points down, alarm. Instance: parked |
 | Service | The HTTP API and the workspace, which are never parked (“The API is never parked” below); the log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads that hang at one time it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it. The API goes on trying. The whole runtime frozen: given up and built anew |
-| Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
+| Job | One API request, an export, a survey, a capture, a bundle, a graph query, one parse of an untrusted file in the parser child | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
+| Plugin runner (only if a loader ships, no date) | One process per network that uses a driver plugin | Its network goes down and starts again with the driver's back-off; never a core fault, never an unclean end of the node | Its network is parked with a High node alarm until a person with the Administer node right unparks it, or the node restarts |
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
 The loader and the state writer fail that test: running instances keep their frames without them, and slow flash
@@ -183,15 +184,28 @@ services; the core keeps that rule. A child is declared once, when the node is w
   counts is the class of the part and not its crate: the state writer is a service in the runtime, a core crate, and its
   writer is a service's (design lead, 2026-12-23, AIO-540).
 - **Fencing a given-up commander** (design lead, 2026-12-23, AIO-756). Each start of the API, or of a service that
-  commands, gets a handle of its own to command authority. The node closes it when that part or its runtime is given up,
-  and in every case before the next start of the part. Command authority looks at it when it takes the order: a write or a
-  renewal through a closed handle is refused and nothing is sent. A release still passes, and so does the trip of a stop switch. A generation in the store
-  does not cover this, because an abort acts only where a task waits: a request that hung for twenty minutes would send its
-  write when it comes free (the build lead tried it: the order went out in 12 of 12 runs after an abort, and in 12 of 12
-  after the runtime was given up). The claims belong to the schedule or the caller and not to the handle, so the
-  replacement goes on with them. A publish of the site configuration goes through the same handle and is refused in the
-  same way. The check of the base revision alone is not enough: with no other publish in between, a change that everybody
-  had given up would take effect hours later. An order or a publish that was taken before the handle was closed runs to its end.
+  commands, gets a handle of its own to command authority. Command authority looks at it when it takes the order: a write
+  or a renewal through a closed handle is refused and nothing is sent. A generation in the store does not cover this,
+  because an abort acts only where a task waits: a request that hung for twenty minutes would send its write when it
+  comes free (the build lead tried it: the order went out in 12 of 12 runs after an abort, and in 12 of 12 after the
+  runtime was given up).
+  - *When it closes.* The node closes it as soon as the part has ended, in whatever way, or is given up: before the
+    back-off, before it is parked, and before the releases of a stop. At a restart that a person asked for, that is after
+    the part's own stop, so that requests under way have their stop time.
+  - *What passes.* Only two things pass through a closed handle: a release, and the trip of a stop switch. Everything else
+    is refused and nothing is sent, the reset of a stop switch included. A late release names its claim by id, so it never
+    ends one that was placed anew. It does end one that was extended since, and the register shows who asked and when.
+  - *Taken* means that command authority begins to carry the order out, not that it waits in the line. What still waits
+    when the handle closes is refused. An order that was taken before runs to its end.
+  - *The key is free again.* The refusal has a rule of its own, as after a failure of the storage. So the same request
+    with the same key through the new API is carried out.
+  - *A publish of the site configuration.* The API hands it over as an order, and the core side looks at the handle when it
+    takes it (AIO-1043). The check of the base revision alone is not enough: with no other publish in between, a change
+    that everybody had given up would take effect hours later.
+  - *Where it lives.* Whether a start of a part may still act is a small type in `kelva-base`, beside `Heartbeat`. The node
+    makes one for each start and closes it. `Commands` holds it, and command authority reads it. The node has a handle of
+    its own for its stop and for the reverse change of the confirm window. It is never closed.
+  - The claims belong to the schedule or the caller and not to the handle, so the replacement goes on with them.
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
   transaction, which is its turn in the store's queue, would stall the claim ledger. `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
@@ -552,8 +566,53 @@ site is the field controller: when the node goes, its leases lapse and each cont
 Parsing an imported BMS export, decoding an uploaded image (a photo or a floor plan, one at a time,
 [`file-store.md`](file-store.md)) and, from v0.12, reading the advisories of a release file
 ([`releases-and-channels.md`](releases-and-channels.md)) meet hostile input that a bound in code does not always catch. They run in a short-lived child process of the same binary, with a memory and time limit, no network
-and no access to the data directory (it gets its input over a pipe and answers over one),
-from v0.4 Serve (owner, 2026-12-20, question 4). Nothing else leaves the process.
+and no access to the data directory, from v0.4 Serve (owner, 2026-12-20, question 4). It gets its input and answers
+over one local connection.
+
+**The lock needs two layers** (design lead, 2026-12-23). The board maker's kernel on the edge reference board has no
+Landlock (its 6.12 and 6.18 configurations), and a child of the same user can there still read the node's memory or
+lower its limits. So:
+
+1. The child locks itself before it reads the first byte: no new privileges, an address space limit, a system call
+   filter, and Landlock where the kernel has it.
+2. It runs as a system user of its own. A process that the node starts keeps the node's user, so the service manager
+   starts this one: a socket unit, `kelva-parser.socket` with `Accept=yes`, and a templated unit behind it with
+   `DynamicUser=` and `PrivateNetwork=`. It is then no longer the node's own child, and its purpose is unchanged.
+
+**The second layer is a plan and not a fact.** Nobody has tried it. AIO-544 tries it first, and when it fails the work
+stops there and this section is settled anew. What it has to show:
+
+- **What ends the child.** The node can neither end it nor read how it ended. The node sends the limits in force at the
+  head of the input, and the child sets them on itself before it reads the file: the memory limit as an address space
+  limit, the time limit as a clock that a second thread watches. That thread also ends the child when the connection
+  closes, which is how the node cancels a parse. The unit has fixed bounds behind that, at the top of the ranges under
+  "Settings". The edge reference board does not enforce a unit's memory limit by default, so the trial counts only with
+  the kernel's memory controller off.
+- **What a clean end is.** An answer counts only when it is whole: its length, its digest and a closing word. Everything
+  else is the same typed refusal, and it is counted. The node reads the answer as hostile input all the same.
+- **How many at once.** One. The node keeps the queue. The socket unit allows two (`MaxConnections=2`), so that a child
+  which is still ending does not turn the next one away.
+  When both are taken, by children that do not end, the answer is "no parser is free": an error of its own that says to
+  try again, and never the refusal of a bad file.
+  The one turn belongs to the service runtime. When that is given up, its connection stays open and its child runs to its
+  own time limit, while the new runtime may start a second one: that is the second place.
+- **Who may connect.** Only the node: the socket belongs to `kelva` with mode `0600`.
+- **Without the unit.** An installed node refuses the file with a typed error and never falls back by itself. The error
+  names the way out: a line in the node settings file, `parser.without_unit = true`, which only a person at the box can
+  write and which is off by default. The node then starts the child directly, with the first layer alone, and its status
+  and node page say so for as long as it holds. Before v0.12 no package installs the unit, so a preview node needs that
+  line to import a file. The line only says what to do where there is no unit. Where the unit is there, the node uses it,
+  and the status says that the line is no longer needed. The gate's tests start the child the same way.
+- **On a system that is not Linux** there is no system call filter and no Landlock, so the child is only a process of its
+  own with its limits. The same line allows it, and the status says that the child is not locked. Such a node is for
+  development and is not supported at a site.
+
+Its tests run with Landlock turned off.
+
+**One other thing leaves the process, later: a driver plugin** (owner, 2026-12-23). Its runner lives as long as its
+network and has the same two layers ([`driver-plugins.md`](driver-plugins.md)). Its loss takes that network
+down, as "Failure classes" says, and it is ended before the node when memory runs short. It is never a core fault and is not counted as an unclean end of the
+node. Nothing else leaves the process.
 
 ## Settings
 
@@ -591,7 +650,7 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Runtime sizes | Core 2 workers; services the rest, at least 2 | Core 1 to 4; services at least 2 | No | At the next start |
 | Overload limit for the API | Service runtime late by 250 ms | 50 ms to 5 s; the reserved lane cannot be turned off | No | Live |
 | `MemoryHigh`, `MemoryMax` | From the hardware class (performance budget) | `MemoryHigh` below `MemoryMax` | No | Unit |
-| Parser child limits | 512 MB, 60 s, no network | Memory 64 MB to 4 GB, time 5 to 600 s; network never | Per parser | Live |
+| Parser child limits | 512 MB, 60 s, no network | Memory 64 MB to 4 GB, time 5 to 600 s; network never | Per parser | Live: sent to the child with each file |
 
 A part parked by a person stays parked across a restart of the node; a part parked by the supervisor gets a fresh
 start, because the restart is its new chance.
@@ -634,7 +693,8 @@ that panics in the sweep leaves the other networks released; a power cut, a torn
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
 on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API
 answers again on a new runtime; with three hanging the core still goes on; a request or a schedule that was given up and
-wakes later sends no write and publishes nothing; ten failures of the API in ten minutes and it
+wakes later sends no write and publishes nothing, also when its service was parked, and the same request with the same key
+is carried out by the new API; a reset of a stop switch that comes after a new trip is refused; ten failures of the API in ten minutes and it
 comes back; a fault event that waited for a hung commit is stored once; an end that a frozen service caused never leads
 to a restricted start, and a panic of a core part beside a hanging runtime does.
 
@@ -654,7 +714,7 @@ to a restricted start, and a panic of a core part beside a hanging runtime does.
 | --- | --- |
 | Keep v0.1's rule: any part that ends stops the node | Every service defect becomes a restart of the node and, through the orderly stop, a release of every claim |
 | OTP's default escalation, where a child out of restarts takes its parent down | For a supervisory node the climb costs every subscription and a frame of evidence on every fault rule; a parked service is an alarm instead |
-| Each service in its own process | Against the one-binary decision, and every value would cross a process boundary; kept for untrusted parsers only |
+| Each service in its own process | Against the one-binary decision, and every value would cross a process boundary; kept for untrusted parsers and, if a loader ships, for driver plugins |
 | One shared Tokio runtime with priorities | Tokio has no task priorities; a blocking defect starves every task on its worker |
 | Let systemd give up after its start limit | A node that stays down blinds the operator while the field runs alone |
 
