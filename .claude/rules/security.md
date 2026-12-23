@@ -77,11 +77,15 @@ lead moves the rules in when the release opens.
   connect, pins it for the request and refuses redirects (F6, AIO-825). It is built at v0.4 Serve
   (AIO-868). The node's HTTP goes through one client of its own on `hyper` and rustls, not `reqwest`: no
   node crate reaches the management side with another, and a library that needs HTTP is given ours
-  (owner, 2026-12-23). That client sends nothing twice once a byte may have left, hands the body on
-  undecoded, adds no credentials or cookies, stops when the request is dropped, and its errors say
-  whether the request may have arrived. What a destination trusts stays with its purpose in the key register. The
+  (owner, 2026-12-23). What a destination trusts stays with its purpose in the key register. The
   `kelva` tool and the assistant have clients of their own, on `hyper` and rustls too, outside the
   guard.
+- The node's HTTP client speaks HTTP/1.1 only and follows no redirect: a 3xx answer goes back as it
+  came. It sends nothing twice once a byte may have left, and adds no credential or cookie. It hands
+  the answer's body and headers on undecoded, caps the bytes received and logs no header marked
+  sensitive. It aborts the connection of a request that is dropped or timed out, and never uses it
+  again. An error says "nothing was sent" only where that is certain; after a 3xx answer or a
+  cancelled exchange the request may have arrived (F6, AIO-868).
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
   decides Emergency, so tests prove an unnamed proxy is not local and another local user cannot
