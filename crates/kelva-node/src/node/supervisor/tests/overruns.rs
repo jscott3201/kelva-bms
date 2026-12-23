@@ -1,5 +1,7 @@
 //! What the journal and the log have of the frames that a scan thread has lost, and which entries are late.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use kelva_runtime::scan::{Overran, Stage, ThreadMeter};
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -10,6 +12,7 @@ use super::keeps_changing::Kept;
 use super::told_later::{locker, set_locked};
 use super::*;
 use crate::node::entries::tests::{entries, failed_so_far, fill, last};
+use crate::node::tests::building::on_each_line;
 
 const THREAD: &str = "kelva-scan-0";
 const MISSED: &str = "the journal misses the overruns of a scan thread";
@@ -291,6 +294,37 @@ async fn what_a_thread_has_told_since_the_last_look_is_taken_with_the_entries_at
     let entries = supervisor.take_entries().unwrap();
     assert_eq!(entries.stop(last()), Ok(()));
     assert_eq!(frames_of(&stored(&folder)), 3);
+}
+
+/// It tells of a run that is still open only when it ends, and that is in the middle of the stop of the node.
+#[tokio::test(start_paused = true)]
+async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_stop() {
+    let has_ended = Arc::<AtomicBool>::default();
+    let ends = Arc::clone(&has_ended);
+    let log = on_each_line(move |line| {
+        if line.contains("stopped part=scan thread") {
+            ends.store(true, Ordering::SeqCst);
+        }
+    });
+    let (building, node) = Building::with_node().await;
+    let tells = Tells::default();
+    *tells.lock().unwrap() = Some(Overran {
+        run: Stage::Stopped,
+        runs: 1,
+        frames: 3,
+        longest_delay: SECOND,
+        began: building.clock.clock().now().monotonic(),
+    });
+    let mut take = taker(&tells);
+    let supervisor = &node.node.parts.supervisor;
+    supervisor.reads("kelva-scan-1", move || {
+        has_ended.load(Ordering::SeqCst).then(&mut take).flatten()
+    });
+    assert!(node.node.stop().await.is_in_order());
+    drop(log);
+    let entries = entries(&building.folder);
+    let kinds: Vec<_> = entries.iter().map(|(kind, ..)| kind.as_str()).collect();
+    assert_eq!(kinds, ["runtime.scan.overran", "node.process.stopped"]);
 }
 
 #[test]

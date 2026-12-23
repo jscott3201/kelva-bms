@@ -10,16 +10,16 @@ use crate::site::{LONG, Node, PAUSE, Site};
 
 /// Makes the next entry of the journal one that is never written, as a disk does that never answers. The connection
 /// that writes it keeps the store to itself meanwhile.
-const NEVER: &str = "\
+pub const NEVER: &str = "\
 CREATE VIEW endless AS WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n;
 CREATE TRIGGER never BEFORE INSERT ON base_journal BEGIN SELECT count(*) FROM endless; END;";
 
-const NO_LONGER: &str = "DROP TRIGGER never; DROP VIEW endless";
+pub const NO_LONGER: &str = "DROP TRIGGER never; DROP VIEW endless";
 
 /// How often a start is tried that has to be at one place at a certain moment.
 const TRIES: u32 = 6;
 
-fn ask(site: &Site, question: &str) -> Vec<String> {
+pub fn ask(site: &Site, question: &str) -> Vec<String> {
     let store = Connection::open(site.store()).unwrap();
     let mut question = store.prepare(question).unwrap();
     let answers = question.query_map([], |row| row.get(0)).unwrap();
@@ -64,7 +64,7 @@ fn start_and_kill(site: &Site) {
     kill(&mut node);
 }
 
-fn kill(node: &mut Node) {
+pub fn kill(node: &mut Node) {
     node.signal(Signal::KILL);
     assert_eq!(node.end_within(LONG), None);
 }
