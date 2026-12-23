@@ -386,7 +386,7 @@ The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to m
 
 ### rusty-modbus
 
-Changed on 2026-12-23. The driver runs on the stack’s client core inside the shared driver base, so the frame tap, the outcome hook, the counters per unit and the paced probe that this note asked for on 2026-12-19 are the base’s and the driver’s work, and are no longer asked of the stack for the node. For the outcome hook, which the owner had agreed to ask for, this is design’s proposal: the owner has been told and has not confirmed it yet ([driver-model.md](driver-model.md), question 3). Everything Kelva needs from rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
+Changed on 2026-12-23. The driver runs on the stack’s client core inside the shared driver base, so the frame tap, the outcome hook, the counters per unit and the paced probe that this note asked for on 2026-12-19 are the base’s and the driver’s work, and are no longer asked of the stack for the node. For the outcome hook, which the owner had agreed to ask for, the owner confirmed it on 2026-12-23 (AIO-317). Everything Kelva needs from rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
 
 ### rusty-haystack, for the refresh
 
