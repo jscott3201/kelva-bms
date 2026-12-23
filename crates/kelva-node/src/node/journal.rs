@@ -280,8 +280,7 @@ impl PartChanged {
 pub(super) struct Stopped {
     /// Why it stopped: somebody asked for it, a part ended without being asked, or the node did not start because of a
     /// part.
-    #[cfg_attr(test, schemars(extend("enum" = ["asked", "part_ended", "start_failed"])))]
-    cause: &'static str,
+    cause: Why,
     /// The part that the cause is about. It is null when somebody asked.
     #[cfg_attr(test, schemars(extend("enum" = tests::a_part_or_none())))]
     part: Option<&'static str>,
@@ -297,9 +296,9 @@ impl Stopped {
     /// What there is to say after these `steps`. `claims` is `None` when nobody knows how they stand.
     pub(super) fn of(cause: Cause, steps: &[(Part, StepEnd)], claims: Option<&ClaimsLeft>) -> Self {
         let (cause, part) = match cause {
-            Cause::Asked => ("asked", None),
-            Cause::PartEnded(part) => ("part_ended", Some(part.code())),
-            Cause::StartFailed(part) => ("start_failed", Some(part.code())),
+            Cause::Asked => (Why::Asked, None),
+            Cause::PartEnded(part) => (Why::PartEnded, Some(part.code())),
+            Cause::StartFailed(part) => (Why::StartFailed, Some(part.code())),
         };
         Self {
             cause,
@@ -309,6 +308,16 @@ impl Stopped {
             ends_not_stored: Count::of(claims.map(ClaimsLeft::not_recorded)),
         }
     }
+}
+
+/// The words for [why the node stopped](Cause).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
+enum Why {
+    Asked,
+    PartEnded,
+    StartFailed,
 }
 
 /// Why the node stopped.

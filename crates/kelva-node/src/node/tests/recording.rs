@@ -231,6 +231,7 @@ async fn the_journal_keeps_the_id_of_its_first_start_and_gets_one_when_it_has_no
         assert_eq!(beginning.journal.to_string(), second[0]);
         let page = reader.page(beginning, NonZeroUsize::MAX).unwrap();
         let read = page.entries.iter();
+        let read = read.filter(|entry| entry.kind.starts_with("node."));
         let read = read.map(|entry| (entry.start, &*entry.kind, entry.is_first_of_start));
         let expected = [
             (Some(1), "node.process.started", true),

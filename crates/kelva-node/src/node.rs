@@ -90,6 +90,7 @@
 
 mod aside;
 pub mod claims;
+mod codes;
 mod entries;
 pub mod health;
 mod journal;
@@ -121,6 +122,7 @@ use tokio::select;
 use tokio::sync::watch;
 
 pub use self::claims::{ClaimLeft, ClaimsLeft, ClaimsNotKnown};
+use self::codes::codes;
 pub use self::health::Health;
 use self::health::Told;
 use self::journal::Cause;
@@ -188,19 +190,6 @@ pub enum Part {
 }
 
 impl Part {
-    /// Every part.
-    pub const ALL: [Self; 9] = [
-        Self::Store,
-        Self::Driver,
-        Self::Commands,
-        Self::Collection,
-        Self::Recorder,
-        Self::Scan,
-        Self::Loader,
-        Self::Api,
-        Self::Journal,
-    ];
-
     /// Its one name in the log.
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -216,21 +205,20 @@ impl Part {
             Self::Journal => "journal",
         }
     }
+}
 
+codes! {
     /// Its one spelling in the entries of the journal, which stay for good.
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Store => "store",
-            Self::Driver => "driver",
-            Self::Commands => "command_authority",
-            Self::Collection => "collection",
-            Self::Recorder => kelva_faults::store::PART,
-            Self::Scan => "scan_thread",
-            Self::Loader => "loader",
-            Self::Api => "api",
-            Self::Journal => "journal",
-        }
+    Part {
+        Store => "store",
+        Driver => "driver",
+        Commands => "command_authority",
+        Collection => "collection",
+        Recorder => kelva_faults::store::PART,
+        Scan => "scan_thread",
+        Loader => "loader",
+        Api => "api",
+        Journal => "journal",
     }
 }
 

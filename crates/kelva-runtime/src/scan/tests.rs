@@ -569,6 +569,22 @@ fn what_an_instance_lost_before_it_was_added_does_not_count_on_a_thread_at_work(
     assert_eq!((meter.overruns(), pool.stop()), (4, Ok(())));
 }
 
+/// Whoever gives the thread up then has the count of them and nothing else.
+#[test]
+fn what_a_thread_lost_before_the_frame_in_which_it_hangs_is_counted_and_not_told_of() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let (_, held) = add_held(&mut pool, &table, 1, false);
+    table.clock.advance(Duration::from_secs(15));
+    held.let_go.send(()).unwrap();
+    held.began.recv_timeout(PATIENCE).unwrap();
+    let meter = pool.meters().next().unwrap().1.clone();
+    assert_eq!((meter.take_overran(), meter.overruns()), (None, 2));
+    drop(held.let_go);
+    assert_eq!(pool.stop(), Ok(()));
+    assert_eq!(meter.take_overran().unwrap().frames, 2);
+}
+
 /// The one that is taken back has the next frame of the thread, and was added last.
 #[test]
 fn a_handle_gives_back_its_own_instance_and_the_other_one_of_its_thread_runs_on() {

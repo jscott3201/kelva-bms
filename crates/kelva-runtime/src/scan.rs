@@ -49,8 +49,9 @@
 //!
 //! A run of overruns ends when the thread has caught up and waits again. The log has one line for each run at its end,
 //! and one before that when it has lasted for a minute, each with the frames that no line before it has. A thread that
-//! dies says nothing of a run that is open: the panic has a line of its own. A [`ThreadMeter`] has the count, how late
-//! the frames started, and the same as the lines for the [entry](crate::journal::ScanOverran) in the journal.
+//! dies or hangs says nothing of a run that is open, and a panic has a line of its own. A [`ThreadMeter`] has the count,
+//! which has the frames of such a run too, how late the frames started, and the same as the lines for the
+//! [entry](crate::journal::ScanOverran) in the journal.
 //!
 //! # A thread that hangs
 //!

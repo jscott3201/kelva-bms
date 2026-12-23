@@ -154,8 +154,9 @@ changes an entry. No page or API shows the journal yet.
 - **A scan thread that lost frames** has an entry when it has caught up, or when it has been behind for a minute and
   again when it has caught up then. A scan thread runs the fault rules, and it loses a frame when it is too busy. The entry
   has the lost frames, the longest delay, and how long before the entry the first loss was seen. Each thread has at most one
-  entry a minute. What comes sooner goes into the next entry, and so does what the disk did not take. So the frames of all
-  entries of a thread are the frames that it lost.
+  entry a minute. What comes sooner goes into the next entry, and so does what the disk did not take. What has no entry
+  when the node stops is in the last lines of the log. After a kill, or an end with exit code 3, the journal misses what the
+  thread lost after its last entry: up to a minute of it, or more if that entry says that the thread was still behind.
 
 A part that keeps changing has at most one entry a minute. It has the state that holds then, and how many changes were
 held back. Only an end without being asked has its entry at once. If the disk does not take an entry, the node writes
@@ -206,11 +207,11 @@ part of the node itself.
 | `the journal has the state of a part again` | The disk took a record of this part after it had refused `refused` of them. `after` is the state that the record has, and `held_back` counts the changes that waited for it. The end of a part never counts. |
 | `too many changes wait, and the journal misses this one` | The disk has not answered for some minutes, and there is no more room for records that wait for it. The node tries again each minute. |
 | `nobody stores the changes any more, and the journal misses this one` | The part of the node that writes these records has failed. The journal has none until the next start, also when an earlier line says that the node tries again. Each part has this line once. |
-| `the journal misses the overruns of a scan thread` | The journal has no [record](#what-the-store-keeps-of-each-start-and-stop) of `frames` that a scan thread lost in `runs` times that it fell behind, and `error` says why. The node tries again each minute, and the next record has these frames too. There is no further line until the journal has one. |
+| `the journal misses the overruns of a scan thread` | The journal has no [record](#what-the-store-keeps-of-each-start-and-stop) of `frames` that a scan thread lost in `runs` times that it fell behind, and `error` says why. The node tries again each minute, and the next record has these frames too. There is no further line until the journal has one. If `error` is `nobody stores the entries any more`, the part of the node that writes these records has failed. The journal has none then until the next start. |
 | `the journal has the overruns of a scan thread again` | The disk took a record of this thread after it had refused `refused` of them. `frames` counts all that the record has. |
 | `the journal misses the last entries of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
 | `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |
-| `the last overruns of a scan thread have no entry in the journal` | The node stopped before the journal had a record of the last `frames` that a scan thread lost, in `runs` times that it fell behind: within a minute of the last record, or because the disk did not take it. |
+| `the last overruns of a scan thread have no entry in the journal` | The node stopped before the journal had a record of the last `frames` that a scan thread lost: within a minute of the last record, because the disk did not take it, or because the thread did not stop in time. `runs` counts the times that it fell behind, without one that it never told of. If the node could not find out whether the disk had the last record, `frames` has those of that record too. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
 | `it did not stop in time, and is given up part=journal` | The disk did not answer for 12 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |
 

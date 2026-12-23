@@ -2,8 +2,11 @@
 //!
 //! A change of a part is untold until an entry that has it is stored. One that is [held back](super::supervisor) is, and
 //! so is one whose entry the store refused. Both count alike, so every change of a part is counted once in what is
-//! stored of it. Only the count and the newest change are kept, and not the entries that were refused. It is the same with
-//! the [overruns](Overran) of a scan thread, whose frames are added up.
+//! stored of it. An entry of which nobody knows whether it is stored counts as refused. If it was stored after all, the
+//! next one has the same again, so a count can be too high for that and never too low.
+//!
+//! Only the count and the newest change are kept, and not the entries that were refused. It is the same with the
+//! [overruns](Overran) of a scan thread, whose frames are added up.
 //!
 //! The supervisor has one end of an entry that is on its way, [`Sent`], and the thread that stores the
 //! [entries](super::entries) has the other, [`Message`]. The supervisor never waits for the outcome: it looks whether

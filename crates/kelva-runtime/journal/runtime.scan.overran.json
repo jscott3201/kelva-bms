@@ -22,7 +22,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A scan thread lost frames, because it was at work for so long that the next frame of a rule was due before the last\none had begun. It tells of one run of such losses, or of several when they came within a minute.\n\nA run ends when the thread has caught up. One that lasts for more than a minute is told of then, and again at its end.\nThe frames of all entries of a thread add up.",
+  "description": "A scan thread lost frames, because it was at work for so long that the next frame of a rule was due before the last\none had begun. It tells of one run of such losses, or of several when they came within a minute.\n\nA run ends when the thread has caught up. One that lasts for more than a minute is told of then, and again at its end.",
   "properties": {
     "first_loss_ms_ago": {
       "description": "How long before this entry the first loss of the first run was seen, in milliseconds.",
@@ -31,7 +31,7 @@
       "type": "integer"
     },
     "frames": {
-      "description": "How many frames were lost that no entry before this one has.",
+      "description": "How many frames were lost in these runs that no entry before this one is known to have.\n\nNobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next\none of the thread has its frames again. So the frames of all entries can add up to more than were lost, and never\nto fewer because of it.",
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
@@ -47,7 +47,7 @@
       "description": "How far the newest of the runs has come."
     },
     "runs": {
-      "description": "How many runs the entry tells of. One that the entry before this one says goes on is counted here again.",
+      "description": "How many runs the entry tells of. One that the entry before this one says goes on is counted here again. So are the\nruns of an entry that counts as refused and was stored after all.",
       "format": "uint64",
       "minimum": 0,
       "type": "integer"

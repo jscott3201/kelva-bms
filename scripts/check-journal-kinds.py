@@ -26,7 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # The one place that makes them: the trait, the constructor and the macro.
 LISTS = "crates/kelva-base/src/journal/kinds.rs"
 BY_HAND = re.compile(
-    r"::\s*listed\b|\bconst\s+KIND\s*:\s*(?:\$?\w+\s*::\s*)*EntryKind\b|\bEntryKind\s+as\b|=\s*(?:\w+\s*::\s*)*EntryKind\s*;"
+    r"::\s*listed\b|\bEntryKind\s+as\b"
+    r"|\bconst\s+KIND\s*:\s*(?:::\s*)?(?:\$?\w+\s*::\s*)*EntryKind\b"
+    r"|=\s*(?:::\s*)?(?:\w+\s*::\s*)*EntryKind\s*;"
 )
 
 
@@ -52,9 +54,15 @@ CASES: dict[str, tuple[str, str, list[int]]] = {
         [2],
     ),
     "a_kind_of_another_type": (LIB, "impl Body for A {\n    const KIND: journal::EntryKind = B::KIND;\n}", [2]),
+    "a_kind_of_another_type_by_its_path_from_the_root": (
+        LIB,
+        "impl Body for A {\n    const KIND: ::kelva_base::journal::EntryKind = B::KIND;\n}",
+        [2],
+    ),
     "a_constructor_that_is_handed_on": (LIB, "names.map(EntryKind::listed)", [1]),
     "another_name_for_the_type": (LIB, "use kelva_base::journal::{Body, EntryKind as Kind};", [1]),
     "another_type_for_the_type": (LIB, "type Kind = kelva_base::journal::EntryKind;", [1]),
+    "another_type_for_the_type_by_its_path_from_the_root": (LIB, "type Kind = ::kelva_base::journal::EntryKind;", [1]),
     "text_about_it": (LIB, '//! EntryKind::listed\nconst A: &str = "EntryKind::listed";', []),
     "a_kind_of_something_else": (LIB, "const KIND: EntityKind = EntityKind::Point;\nfn listed() {}\nlisted();", []),
     "the_lists_themselves": (LISTS, HAND, []),

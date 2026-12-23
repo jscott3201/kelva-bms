@@ -321,6 +321,22 @@ fn a_change_without_room_is_counted_in_the_next_entry() {
     assert!(told.iter().all(|(_, missing)| *missing == 0));
 }
 
+/// Nothing was tried for it. What waits then has waited for no failed try, and neither has the next one.
+#[test]
+fn an_entry_that_finds_no_room_makes_no_other_one_late() {
+    let folder = Folder::new();
+    let (mut all, mut by_hand) = ByHand::start(journal(&folder), Clock::system());
+    fill(&mut all, 0);
+    all.put(message(Part::Api));
+    assert_eq!(without_room_so_far(&all), 1);
+    while by_hand.store_next().is_some() {}
+    all.put(message(Part::Api));
+    while by_hand.store_next().is_some() {}
+    let entries = entries(&folder).into_iter();
+    let is_late: Vec<_> = entries.map(|(_, is_late, _)| is_late).collect();
+    assert_eq!(is_late, [false; ROOM + 1]);
+}
+
 /// The two causes are told apart, because only one of them passes.
 #[test]
 fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {

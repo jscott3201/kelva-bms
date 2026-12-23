@@ -17,7 +17,6 @@ journal_kinds! {
 /// one had begun. It tells of one run of such losses, or of several when they came within a minute.
 ///
 /// A run ends when the thread has caught up. One that lasts for more than a minute is told of then, and again at its end.
-/// The frames of all entries of a thread add up.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ScanOverran {
@@ -25,9 +24,14 @@ pub struct ScanOverran {
     pub thread: String,
     /// How far the newest of the runs has come.
     pub run: Stage,
-    /// How many runs the entry tells of. One that the entry before this one says goes on is counted here again.
+    /// How many runs the entry tells of. One that the entry before this one says goes on is counted here again. So are the
+    /// runs of an entry that counts as refused and was stored after all.
     pub runs: u64,
-    /// How many frames were lost that no entry before this one has.
+    /// How many frames were lost in these runs that no entry before this one is known to have.
+    ///
+    /// Nobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next
+    /// one of the thread has its frames again. So the frames of all entries can add up to more than were lost, and never
+    /// to fewer because of it.
     pub frames: u64,
     /// The longest time that a frame has waited for the thread in all of these runs, in milliseconds.
     pub longest_delay_ms: u64,

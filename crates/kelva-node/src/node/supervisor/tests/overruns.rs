@@ -1,5 +1,6 @@
 //! What the journal and the log have of the frames that a scan thread has lost, and which entries are late.
 
+use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kelva_runtime::scan::{Overran, Stage, ThreadMeter};
@@ -24,13 +25,30 @@ fn line(level: &str, words: &str, fields: &str) -> String {
     format!("{level} {words} thread=\"{THREAD}\" {fields}")
 }
 
-/// What a scan thread tells next. The test puts it there.
-type Tells = Arc<Mutex<Option<Overran>>>;
+/// What a scan thread tells next, and how many frames it has lost. The test puts it there, in place of the meter.
+#[derive(Clone, Default)]
+struct Tells(Arc<Mutex<Lost>>);
 
-/// What takes that, as the meter of the thread does.
-fn taker(tells: &Tells) -> impl FnMut() -> Option<Overran> + Send + 'static {
-    let tells = Arc::clone(tells);
-    move || tells.lock().unwrap().take()
+impl Tells {
+    /// The thread loses the frames of this, and tells of them.
+    fn tell(&self, overran: Overran) {
+        self.lose(overran.frames);
+        self.0.lock().unwrap().0 = Some(overran);
+    }
+
+    /// The thread loses frames, and has not caught up.
+    fn lose(&self, frames: u64) {
+        self.0.lock().unwrap().1 += frames;
+    }
+
+    /// What takes that.
+    fn taker(&self) -> impl FnMut() -> Lost + Send + 'static {
+        let Self(tells) = self.clone();
+        move || {
+            let mut tells = tells.lock().unwrap();
+            (tells.0.take(), tells.1)
+        }
+    }
 }
 
 /// A scan thread that tells what a test has it tell, beside two parts that are well.
@@ -52,11 +70,8 @@ impl Told {
     /// One more scan thread.
     fn thread(&mut self, name: &str) -> Tells {
         let tells = Tells::default();
-        self.kept.watched.children.scans.push(Scan {
-            thread: name.to_owned(),
-            take: Box::new(taker(&tells)),
-            pace: Pace::default(),
-        });
+        let scan = Scan::of(name, tells.taker());
+        self.kept.watched.children.scans.push(scan);
         tells
     }
 
@@ -67,7 +82,7 @@ impl Told {
     /// The thread tells of a run that has begun this long ago.
     fn tell(&self, run: Stage, frames: u64, ago: Duration) {
         let began = self.now().since_origin().saturating_sub(ago);
-        *self.tells.lock().unwrap() = Some(Overran {
+        self.tells.tell(Overran {
             run,
             runs: 1,
             frames,
@@ -191,7 +206,7 @@ fn two_threads_have_entries_of_their_own_each_with_its_own_minute() {
     let other = told.thread("kelva-scan-1");
     told.run(100, |second| {
         if second % 20 == 5 {
-            *other.lock().unwrap() = Some(Overran {
+            other.tell(Overran {
                 run: Stage::Ended,
                 runs: 1,
                 frames: 5,
@@ -258,6 +273,119 @@ fn an_entry_that_waited_while_one_before_it_was_refused_is_late_and_no_other_is(
     }
 }
 
+/// The scan thread has no id, and what stores the entry is the node itself.
+#[test]
+fn the_overruns_of_a_scan_thread_are_told_by_the_node_and_about_it() {
+    let mut told = Told::new();
+    told.run(2, |second| (second == 1).then_some((Stage::Ended, 3)));
+    let store = Connection::open(told.kept.folder.store()).unwrap();
+    let envelopes = "SELECT concat_ws(' ', actor_kind, actor_name, actor_known, subject_kind, outcome) FROM base_journal \
+                     WHERE kind = 'runtime.scan.overran' AND actor = subject \
+                     AND actor = (SELECT id FROM base_service WHERE code = 'node')";
+    let mut envelopes = store.prepare(envelopes).unwrap();
+    let envelopes = envelopes.query_map([], |row| row.get::<_, String>(0));
+    let envelopes: Vec<_> = envelopes.unwrap().map(Result::unwrap).collect();
+    assert_eq!(envelopes, ["node_service Node own node_service"]);
+}
+
+/// The first of them went on, so the end that came after it is of the same run.
+#[test]
+fn the_last_line_adds_what_a_thread_told_at_last_to_what_was_held_back_before_it() {
+    let mut told = Told::new();
+    told.run(1, |_| Some((Stage::Ended, 1)));
+    told.tell(Stage::GoesOn, 9, SECOND);
+    told.look_after(SECOND);
+    told.tell(Stage::Stopped, 4, SECOND);
+    assert_eq!(told.kept.close(), [line("INFO", LEFT, "runs=1 frames=13")]);
+}
+
+/// A thread that is given up at the stop never tells of its last run.
+#[test]
+fn the_last_line_has_the_frames_of_a_run_that_the_thread_never_told_of() {
+    type Tell = Option<(Stage, u64)>;
+    let cases: [([Tell; 2], &str); 4] = [
+        ([None, None], "runs=0 frames=5"),
+        ([Some((Stage::Ended, 3)), None], "runs=0 frames=5"),
+        ([Some((Stage::GoesOn, 3)), None], "runs=0 frames=5"),
+        (
+            [Some((Stage::Ended, 3)), Some((Stage::Ended, 2))],
+            "runs=1 frames=7",
+        ),
+    ];
+    for (tells, left) in cases {
+        let mut told = Told::new();
+        told.run(2, |second| tells[second as usize - 1]);
+        told.tells.lose(5);
+        told.look_after(SECOND);
+        assert_eq!(told.kept.close(), [line("INFO", LEFT, left)], "{tells:?}");
+    }
+}
+
+/// Has the store take the next entry and not know it: the file is away just when the change is over, and back after that.
+fn store_while_nobody_knows(told: &mut Told) {
+    let here = &told.kept.folder.store();
+    let away = &here.with_file_name("away");
+    let locker = Connection::open(here).unwrap();
+    set_locked(&locker, true);
+    let store = &told.kept.store;
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            // It has seen that the file is there before it waits for the lock.
+            let waits = || store.holder().is_some_and(|holder| holder.by.is_none());
+            wait_until("the entry waits for the lock", waits);
+            fs::rename(here, away).unwrap();
+            set_locked(&locker, false);
+        });
+        assert!(matches!(told.kept.by_hand.store_next(), Some((.., false))));
+    });
+    fs::rename(away, here).unwrap();
+}
+
+/// It counts as refused, as with the changes of a part. So the sum can be too high, and is never too low.
+#[test]
+fn an_entry_that_was_stored_while_nobody_knew_has_its_frames_in_the_next_one_again_and_none_is_missing()
+ {
+    for (more, next, left) in [
+        (0, Some((1, 3)), None),
+        (2, Some((2, 5)), None),
+        // The node stops before the minute is over.
+        (0, None, Some("runs=1 frames=3")),
+    ] {
+        let mut told = Told::new();
+        told.tell(Stage::Ended, 3, SECOND);
+        told.look_after(SECOND);
+        store_while_nobody_knows(&mut told);
+        let missed = told.kept.log.with(MISSED);
+        let words = "runs=1 frames=3 error=\"nobody knows whether it is stored: ";
+        let words = line("ERROR", MISSED, words);
+        assert!(
+            matches!(&*missed, [one] if one.starts_with(&words)),
+            "{missed:?}"
+        );
+        if more > 0 {
+            told.tell(Stage::Ended, more, SECOND);
+        }
+        let mut expected = vec![(1, 3)];
+        if let Some(next) = next {
+            told.run(60, |_| None);
+            expected.push(next);
+            let again = format!("frames={} refused=1", next.1);
+            assert_eq!(told.kept.log.with(AGAIN), [line("INFO", AGAIN, &again)]);
+        }
+        let entries = told.kept.watched.children.entries.as_ref().unwrap();
+        assert_eq!(failed_so_far(entries), 1);
+        let left = left.map(|left| line("INFO", LEFT, left));
+        assert_eq!(told.kept.close(), left.into_iter().collect::<Vec<_>>());
+        let bodies = stored(&told.kept.folder);
+        let counts = bodies.iter().map(|body| {
+            let [runs, frames] = ["runs", "frames"].map(|field| body[field].as_u64().unwrap());
+            (runs, frames)
+        });
+        assert_eq!(counts.collect::<Vec<_>>(), expected);
+        assert!(frames_of(&bodies) >= 3 + more);
+    }
+}
+
 /// Whoever stops the node does not wait for a look, and what has no entry when the journal is gone is in the log.
 #[test]
 fn what_a_thread_tells_at_its_stop_has_an_entry_when_its_minute_allows_that_and_a_line_otherwise() {
@@ -285,8 +413,8 @@ async fn what_a_thread_has_told_since_the_last_look_is_taken_with_the_entries_at
     let supervisor = alone(Clock::system());
     supervisor.keep(journal.unwrap().1);
     let tells = Tells::default();
-    supervisor.reads(THREAD, taker(&tells));
-    *tells.lock().unwrap() = Some(Overran {
+    supervisor.reads(THREAD, tells.taker());
+    tells.tell(Overran {
         run: Stage::Stopped,
         runs: 1,
         frames: 3,
@@ -310,22 +438,25 @@ async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_sto
     });
     let (building, node) = Building::with_node().await;
     let tells = Tells::default();
-    *tells.lock().unwrap() = Some(Overran {
+    tells.tell(Overran {
         run: Stage::Stopped,
         runs: 1,
         frames: 3,
         longest_delay: SECOND,
         began: building.clock.clock().now().monotonic(),
     });
-    let mut take = taker(&tells);
+    let mut take = tells.taker();
     let supervisor = &node.node.parts.supervisor;
     supervisor.reads("kelva-scan-1", move || {
-        has_ended.load(Ordering::SeqCst).then(&mut take).flatten()
+        let told = has_ended.load(Ordering::SeqCst).then(&mut take);
+        told.unwrap_or_default()
     });
     assert!(node.node.stop().await.is_in_order());
     drop(log);
-    let entries = entries(&building.folder);
-    let kinds: Vec<_> = entries.iter().map(|(kind, ..)| kind.as_str()).collect();
+    // The clock goes on so fast here that the thread of the node can lose a frame as well.
+    let entries = entries(&building.folder).into_iter();
+    let entries = entries.filter(|(.., body)| body["thread"] != THREAD);
+    let kinds: Vec<_> = entries.map(|(kind, ..)| kind).collect();
     assert_eq!(kinds, ["runtime.scan.overran", "node.process.stopped"]);
 }
 
@@ -397,6 +528,7 @@ proptest! {
     #[test]
     fn each_lost_frame_is_in_one_entry_or_in_the_last_line_whatever_the_store_refuses(
         steps in vec(step(), 1..40),
+        never_told in 0..5_u64,
     ) {
         let mut told = Told::new();
         let locker = locker(&mut told.kept);
@@ -416,6 +548,7 @@ proptest! {
             tries.extend((0..count).map_while(|_| told.kept.by_hand.store_next()));
         }
         set_locked(&locker, false);
+        told.tells.lose(never_told);
         let left = told.kept.close();
 
         let made = tries.windows(2).map(|pair| pair[1].1 - pair[0].1);
@@ -448,7 +581,9 @@ proptest! {
         prop_assert_eq!(told.kept.log.with(MISSED).len(), missed);
         prop_assert_eq!(told.kept.log.with(AGAIN), again);
         let (runs, frames) = sums(&reports.collect::<Vec<_>>());
-        let last = (runs > 0).then(|| line("INFO", LEFT, &format!("runs={runs} frames={frames}")));
+        let frames = frames + never_told;
+        let is_left = runs > 0 || frames > 0;
+        let last = is_left.then(|| line("INFO", LEFT, &format!("runs={runs} frames={frames}")));
         prop_assert_eq!(left, last.into_iter().collect::<Vec<_>>());
     }
 }

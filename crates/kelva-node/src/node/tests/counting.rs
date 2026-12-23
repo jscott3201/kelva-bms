@@ -22,6 +22,10 @@ pub fn ask(building: &Building, question: &str) -> Vec<String> {
     answers.map(Result::unwrap).collect()
 }
 
+/// The last entry of the journal. That is the second one, or the third when the scan thread lost a frame: the clock of the
+/// node goes on so fast here that it can.
+const IS_LAST: &str = "sequence = (SELECT max(sequence) FROM base_journal)";
+
 /// The numbers of the starts that the store has counted.
 fn counted(building: &Building) -> Vec<String> {
     ask(
@@ -157,16 +161,16 @@ async fn a_node_that_gets_no_number_does_not_run() {
 /// The number would be there, and the journal cannot take the entry of the start. So neither is stored.
 #[tokio::test(start_paused = true)]
 async fn a_node_whose_start_gets_no_entry_does_not_run_and_is_not_counted() {
-    let highest = format!(
-        "UPDATE base_journal SET sequence = {} WHERE sequence = 2",
-        i64::MAX
-    );
-    let damaged = "PRAGMA ignore_check_constraints = ON; UPDATE base_journal SET hash = x'00' WHERE sequence = 2";
+    let highest = format!("sequence = {}", i64::MAX);
+    let damaged = "hash = x'00'".to_owned();
     for (does, expected) in [
-        (&*highest, NotAppended::NoNumberLeft),
+        (highest, NotAppended::NoNumberLeft),
         (damaged, NotAppended::LastIsDamaged),
     ] {
-        let building = after(does).await;
+        let does = format!(
+            "PRAGMA ignore_check_constraints = ON; UPDATE base_journal SET {does} WHERE {IS_LAST}"
+        );
+        let building = after(&does).await;
         let why = refused(&building).await;
         let words = why.to_string();
         let StartFailed::NotCounted(ChangeError::NotStored(NotCounted::Entry(why))) = why else {
@@ -284,7 +288,7 @@ async fn the_node_writes_by_the_id_that_the_store_has_for_it_also_after_a_start_
     let highest = i64::MAX;
     let building = after(&format!(
         "DELETE FROM base_service; DELETE FROM base_journal_identity; \
-         UPDATE base_journal SET sequence = {highest} WHERE sequence = 2"
+         UPDATE base_journal SET sequence = {highest} WHERE {IS_LAST}"
     ))
     .await;
     let why = refused(&building).await;
@@ -295,8 +299,10 @@ async fn the_node_writes_by_the_id_that_the_store_has_for_it_also_after_a_start_
     assert_eq!(ask(&building, of_the_journal), [""; 0]);
 
     let store = rusqlite::Connection::open(building.store()).unwrap();
-    let back = format!("UPDATE base_journal SET sequence = 2 WHERE sequence = {highest}");
-    store.execute_batch(&back).unwrap();
+    let back = "UPDATE base_journal SET sequence = (SELECT count(*) FROM base_journal)";
+    store
+        .execute_batch(&format!("{back} WHERE {IS_LAST}"))
+        .unwrap();
     drop(store);
     for _ in 0..2 {
         let node = building.start("first").await;
@@ -305,7 +311,7 @@ async fn the_node_writes_by_the_id_that_the_store_has_for_it_also_after_a_start_
     let by = ask(
         &building,
         "SELECT concat_ws(' ', actor, subject) FROM base_journal \
-         WHERE sequence > 2 AND kind GLOB 'node.*'",
+         WHERE start > 1 AND kind GLOB 'node.*'",
     );
     let of_the_node = format!("{in_the_store} WHERE code = 'node'");
     let [id] = &*ask(&building, &of_the_node) else {

@@ -220,7 +220,8 @@ where
     let scan = parts.scan.insert(scan);
     for (thread, meter) in scan.meters() {
         let meter = meter.clone();
-        supervisor.reads(thread, move || meter.take_overran());
+        // In this order, because the thread counts a frame before it tells of it.
+        supervisor.reads(thread, move || (meter.take_overran(), meter.overruns()));
     }
     let instance = Instance::start(bound, equipment, clock.now(), &parts.engines);
     // Nothing else waits for the thread yet, so this does not wait either.

@@ -41,20 +41,45 @@ impl EntryKind {
 /// Makes the one list of the kinds that a crate writes into the [journal](crate::journal), each with the type of its
 /// [body](crate::journal::Body). A crate has it once, beside those types.
 ///
-/// ```ignore
+/// ```
+/// # use kelva_base::journal::journal_kinds;
+/// # use serde::{Serialize, Serializer};
+/// # struct DraftOpened<'a>(&'a str);
+/// # impl Serialize for DraftOpened<'_> {
+/// #     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+/// #         to.serialize_str(self.0)
+/// #     }
+/// # }
 /// journal_kinds! {
 ///     DraftOpened<'_> = "model.draft.opened";
-///     DraftDiscarded = "model.draft.discarded";
 /// }
 /// ```
 ///
-/// A name that is not three words does not compile. The list also makes a test of the crate, which
-/// holds the schema of each body against the one that is checked in. For that the crate
-/// has `schemars` and the feature `journal-schemas` under `[dev-dependencies]`, and each type says
+/// A name that is not three words does not compile, also when nothing uses the kind:
+///
+/// ```compile_fail
+/// # use kelva_base::journal::journal_kinds;
+/// # use serde::{Serialize, Serializer};
+/// # struct DraftOpened<'a>(&'a str);
+/// # impl Serialize for DraftOpened<'_> {
+/// #     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+/// #         to.serialize_str(self.0)
+/// #     }
+/// # }
+/// journal_kinds! {
+///     DraftOpened<'_> = "model.draft";
+/// }
+/// ```
+///
+/// The list also makes a test of the crate, which holds the schema of each body against the one that is checked in. For
+/// that the crate has `schemars` and the feature `journal-schemas` under `[dev-dependencies]`, and each type says
 /// `#[cfg_attr(test, derive(schemars::JsonSchema))]`.
 #[macro_export]
 macro_rules! journal_kinds {
     ($($body:ty = $kind:literal;)+) => {
+        // A constant of a trait is only looked at where something uses it.
+        $(const _: $crate::journal::EntryKind = $crate::journal::EntryKind::listed($kind);)+
+
         $(impl $crate::journal::Body for $body {
             const KIND: $crate::journal::EntryKind = $crate::journal::EntryKind::listed($kind);
         })+
