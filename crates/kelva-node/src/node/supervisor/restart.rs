@@ -1,0 +1,107 @@
+//! What follows when a part has failed: it is started again after a wait, it is parked, or the node stops.
+//!
+//! A part has failed when it has ended without being asked, when it was given up because it hung, or when a start of it
+//! did not succeed. What follows is read from its [specification](ChildSpec) and from nothing else. The restarts count,
+//! and not the failures: a part that was started again as often as it may be is parked by its next failure. A start that
+//! fails was a restart too.
+//!
+//! All of this is plain values, and the times are those of the looks.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use kelva_base::clock::MonotonicTime;
+use kelva_base::supervision::{ChildSpec, RestartRule, WINDOW};
+
+use super::Cause;
+
+/// What follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    /// The part is started again at this time or later.
+    StartAt(MonotonicTime),
+    /// The part stays down, because of this.
+    Park(Cause),
+    /// The part is not started again in place, so the node stops.
+    StopTheNode,
+}
+
+/// The restarts of a part, as far as they count.
+#[derive(Debug, Default)]
+pub(super) struct Restarts {
+    /// When the last ones were, the oldest first. There are no more than may be in a window.
+    times: VecDeque<MonotonicTime>,
+    /// How many there were since the last window without one.
+    in_a_row: u32,
+}
+
+/// Whether a part may be started while so many of its threads hang.
+pub(super) const fn has_room(spec: &ChildSpec, hanging: usize) -> bool {
+    hanging < spec.hanging_limit
+}
+
+impl Restarts {
+    /// Decides what follows on a failure at `now`. `hanging` is how many threads of the part hang, with the one that was
+    /// given up for this failure.
+    pub(super) fn after_a_failure(
+        &self,
+        spec: &ChildSpec,
+        hanging: usize,
+        now: MonotonicTime,
+    ) -> Next {
+        if spec.restart_rule == RestartRule::Never {
+            return Next::StopTheNode;
+        }
+        if let Some(limit) = spec.restart_limit {
+            if !has_room(spec, hanging) {
+                return Next::Park(Cause::TooManyHang);
+            }
+            let times = self.times.iter();
+            let in_the_window = times
+                .filter(|at| is_within(limit.window, **at, now))
+                .count();
+            if in_the_window >= many(limit.restarts) {
+                return Next::Park(Cause::TooManyFailures);
+            }
+        }
+        let back_off = spec.back_off;
+        let doubled = 2_u32.saturating_pow(self.in_a_row(spec, now));
+        let wait = back_off.first.saturating_mul(doubled);
+        Next::StartAt(now.saturating_add(wait.min(back_off.longest)))
+    }
+
+    /// Counts a restart that begins at `now`.
+    pub(super) fn count(&mut self, spec: &ChildSpec, now: MonotonicTime) {
+        self.in_a_row = self.in_a_row(spec, now).saturating_add(1);
+        self.times.push_back(now);
+        // The last one is there for the wait too.
+        let room = spec.restart_limit.map_or(1, |limit| many(limit.restarts));
+        while self.times.len() > room.max(1) {
+            self.times.pop_front();
+        }
+    }
+
+    /// How many there were in a row, when there was one in the window before `now`.
+    fn in_a_row(&self, spec: &ChildSpec, now: MonotonicTime) -> u32 {
+        let window = spec.restart_limit.map_or(WINDOW, |limit| limit.window);
+        let last = self.times.back();
+        if last.is_some_and(|last| is_within(window, *last, now)) {
+            self.in_a_row
+        } else {
+            0
+        }
+    }
+}
+
+/// Whether `at` is in the window that ends at `now`.
+fn is_within(window: Duration, at: MonotonicTime, now: MonotonicTime) -> bool {
+    // The clock never goes back. If it did, the restart would count.
+    now.checked_duration_since(at).unwrap_or_default() < window
+}
+
+fn many(count: u32) -> usize {
+    usize::try_from(count).unwrap_or(usize::MAX)
+}
+
+#[cfg(test)]
+mod tests;

@@ -230,8 +230,7 @@ fn an_entry_that_is_refused_begins_the_minute_all_the_same() {
     }
 }
 
-/// This is of the type alone. In a node that runs nothing follows an entry that was written at once: the part has ended,
-/// none is started again in place, and the node stops.
+/// This is of the type alone, with a part that ends and hangs in turn.
 #[test]
 fn the_minute_begins_with_an_entry_at_once_too_and_none_follows_while_one_is_on_its_way() {
     let clock = SimulatedClock::starting_at(std::time::UNIX_EPOCH);

@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
-/// The variable that says it, as `<number> <panic, block or hold> <file>`. The number is that of a
-/// [heartbeat](crate::supervision::Heartbeat), in the order in which the program makes them, from 1 on. Its first mark after
+/// The variable that says it, as `<numbers> <panic, block or hold> <file>`. A number is that of a
+/// [heartbeat](crate::supervision::Heartbeat), in the order in which the program makes them, from 1 on. There can be several,
+/// with a comma between two: a part that is started again has another heartbeat. The first mark of one of them after
 /// the file is there takes the fault and removes the file, so the test sees that. A part that blocks does so for good. One
 /// that is held goes on when the file is there again, and removes it again. Then the next file holds it once more.
 ///
@@ -35,7 +36,7 @@ enum Does {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Wanted {
-    number: u64,
+    numbers: Vec<u64>,
     does: Does,
     file: PathBuf,
 }
@@ -47,8 +48,8 @@ impl Wanted {
     )]
     fn read(text: &str) -> Self {
         let words: Vec<_> = text.splitn(3, ' ').collect();
-        if let [number, does, file] = *words
-            && let Ok(number) = number.parse()
+        if let [numbers, does, file] = *words
+            && let Ok(numbers) = numbers.split(',').map(str::parse).collect()
             && let Some(does) = match does {
                 "panic" => Some(Does::Panic),
                 "block" => Some(Does::Block),
@@ -57,9 +58,13 @@ impl Wanted {
             }
         {
             let file = file.into();
-            return Self { number, does, file };
+            return Self {
+                numbers,
+                does,
+                file,
+            };
         }
-        panic!("{FROM_OUTSIDE} is {text:?}, and wants a number, panic, block or hold, and a file");
+        panic!("{FROM_OUTSIDE} is {text:?}, and wants numbers, panic, block or hold, and a file");
     }
 
     /// Whether it is time. It is so once for each file.
@@ -75,7 +80,11 @@ pub(super) struct FromOutside(Option<&'static Wanted>);
 impl Default for FromOutside {
     fn default() -> Self {
         let number = 1 + MADE.fetch_add(1, Ordering::Relaxed);
-        Self(WANTED.as_ref().filter(|wanted| wanted.number == number))
+        Self(
+            WANTED
+                .as_ref()
+                .filter(|wanted| wanted.numbers.contains(&number)),
+        )
     }
 }
 
@@ -105,21 +114,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_is_a_number_a_fault_and_a_file() {
+    fn it_is_one_or_more_numbers_a_fault_and_a_file() {
         for (word, does) in [
             ("panic", Does::Panic),
             ("block", Does::Block),
             ("hold", Does::Hold),
         ] {
             let expected = Wanted {
-                number: 12,
+                numbers: vec![1, 12],
                 does,
                 file: "/a folder/file".into(),
             };
-            let wanted = Wanted::read(&format!("12 {word} /a folder/file"));
+            let wanted = Wanted::read(&format!("1,12 {word} /a folder/file"));
             assert_eq!(wanted, expected);
         }
-        for wrong in ["", "1", "1 block", "one block f", "1 stall f", "-1 panic f"] {
+        for wrong in ["", "1", "1 block", "one block f", "1 stall f", "1, panic f"] {
             assert!(
                 std::panic::catch_unwind(|| Wanted::read(wrong)).is_err(),
                 "{wrong}"

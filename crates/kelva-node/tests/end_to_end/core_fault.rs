@@ -32,7 +32,7 @@ impl Fails {
 }
 
 /// Makes the part fail, and waits until it has.
-fn now(site: &Site) {
+pub fn now(site: &Site) {
     let file = site.folder.join("fail");
     fs::write(&file, "").unwrap();
     let began = Instant::now();

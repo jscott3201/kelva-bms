@@ -63,15 +63,18 @@
 //! says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and again: that
 //! one has one entry a minute. When the store does not take an entry, there is another one a minute later.
 //!
-//! Nothing more happens to these three. Every other part is a core part, and the node cannot go on without
-//! it: the process [ends at once](CoreFault).
+//! The loader is given up then, and another one takes its place. Nothing more happens to the recorder and the API. Every
+//! other part is a core part, and the node cannot go on without it: the process [ends at once](CoreFault).
 //!
 //! # A part that ends by itself
 //!
-//! Nothing is started again in place. When a core part ends without being asked, the process ends as for one that hangs.
-//! When one of the other three does, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be stopped like
-//! any other time. What is left of it would show old values or find no fault. The fence of the API is closed as soon as
-//! the node learns that it has ended.
+//! When a core part ends without being asked, the process ends as for one that hangs. The loader is started again in
+//! place, after a wait that doubles from one second. When it fails a fourth time in ten minutes, or two of its threads
+//! hang, it is parked: it stays down until the node is started again. The node and every rule that has its engine go on.
+//!
+//! The recorder and the API are not started again. When one of them ends, [`Node::until_it_is_to_stop`] tells of it, and
+//! then the node has to be stopped like any other time. What is left of it would show old values or find no fault. The
+//! fence of the API is closed as soon as the node learns that it has ended.
 //!
 //! # The end of the process at once
 //!
@@ -309,8 +312,7 @@ impl Node {
         }
     }
 
-    /// Waits until the node is to stop: somebody asks for it, or the recorder, the loader or the API ends without being
-    /// asked.
+    /// Waits until the node is to stop: somebody asks for it, or the recorder or the API ends without being asked.
     /// [Stop](Self::stop) it then in either case. It does not come back when the node cannot go on, because the process
     /// [ends](CoreFault) then.
     ///

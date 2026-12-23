@@ -5,6 +5,7 @@
 use std::fmt;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
+use std::thread;
 use std::time::Duration;
 
 use oce_api::{Engine, OcError};
@@ -48,6 +49,8 @@ struct Planned {
     refusals: u32,
     /// Whoever makes the next engine waits here until the other end is gone.
     hangs: Option<(Sender<()>, Receiver<()>)>,
+    /// The thread of each engine that anybody began to make.
+    makers: Vec<Option<String>>,
 }
 
 impl fmt::Debug for Faults {
@@ -91,6 +94,13 @@ impl Faults {
         self.planned().panics.len()
     }
 
+    /// The name of the thread that made each engine, or began to. The thread of a test has the name of the test, and a
+    /// scan thread its own.
+    pub(crate) fn makers(&self) -> Vec<String> {
+        let makers = self.planned().makers.clone();
+        makers.into_iter().map(Option::unwrap).collect()
+    }
+
     /// Makes the engine refuse to be made this many times.
     pub(crate) fn refuse_engines(&self, times: u32) {
         self.planned().refusals = times;
@@ -109,6 +119,10 @@ impl Faults {
     /// Panics or hangs when a test wants that here.
     pub(crate) fn meet(&self, place: Place) {
         let mut planned = self.planned();
+        if place == Place::Make {
+            let maker = thread::current().name().map(str::to_owned);
+            planned.makers.push(maker);
+        }
         let at = planned.panics.iter().position(|(it, _)| *it == place);
         let panics = at.is_some_and(|at| {
             let passes = &mut planned.panics[at].1;

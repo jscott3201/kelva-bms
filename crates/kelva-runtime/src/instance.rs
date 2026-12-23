@@ -44,8 +44,9 @@
 //! [`Restarted`](NotEvaluated::Restarted) and never clear. The outputs are in the record all the same.
 //!
 //! The engine of a run that begins after such a gap is made from the program's seed, on the scan thread and in the frame
-//! that needs it. That takes microseconds. The first engine and the one after a panic come from the
-//! [loader](crate::loader).
+//! that needs it. That takes microseconds. When the engine of the run before has run no frame yet, the new run has that
+//! one. The first engine and the one after a panic come from the [loader](crate::loader). No engine is made of a program
+//! that hung the loader: the frame that needs one parks the instance.
 //!
 //! # States
 //!
@@ -64,12 +65,18 @@
 //!
 //! After the first panic another engine is ordered, and the instance is loading until it is there. The run that begins
 //! then says [why](RunStart::Panicked). After a second one within an hour the instance is parked. The hour is on the boot
-//! clock, and begins with the first of the two.
+//! clock, and begins with the first of the two. When its program has hung the loader, the first panic parks it, because
+//! no other engine will come.
 //!
 //! # Parked
 //!
 //! A parked instance runs nothing, its gate neither, and only a start of the node ends that. The log says once
 //! [why](Parked). The records go on, so whoever takes them sees a rule that is parked and not one that is silent.
+//!
+//! One whose program [hung the loader](crate::loader) goes on with the engine that it has, or that was handed over to it
+//! before, also when its first frame comes after a missed one. It is parked in the frame that needs another one. When its
+//! first frame comes late, that one runs and has no answer, and the next frame needs another engine. One that waits for
+//! its first engine is parked in its next frame.
 
 use std::time::Duration;
 
@@ -139,7 +146,8 @@ struct Running {
     engine: Option<Made>,
     /// Why the next run begins, while there is no engine.
     begins: RunStart,
-    /// The engine for the next run, when the loader has made it. It has run no frame.
+    /// The engine for the next run, when there is one already: the loader's, or that of a run whose first frame did not
+    /// run. It has run no frame.
     next: Option<Made>,
 }
 
@@ -158,7 +166,7 @@ impl Instance {
     fn start_with(rule: BoundRule, offset: Offset, now: Moment, book: &OrderBook) -> Self {
         let inputs = rule.inputs.len();
         let first_due = offset.first_instant(now.monotonic());
-        let orders = book.orders();
+        let orders = book.orders(&rule.program);
         Self {
             program: Running {
                 run: Run {
@@ -175,7 +183,7 @@ impl Instance {
                 begins: RunStart::Load,
                 next: None,
             },
-            ticket: Some(orders.order(&rule.program)),
+            ticket: Some(orders.order()),
             orders,
             rule,
             first_due,
@@ -339,6 +347,9 @@ impl Instance {
         if self.panics.is_second(looked) {
             return self.park(Parked::Panicked);
         }
+        if self.orders.is_marked() {
+            return self.park(Parked::EngineBuildStalled);
+        }
         error!(
             rule = self.rule.id,
             run = self.program.run.number,
@@ -351,7 +362,7 @@ impl Instance {
         self.program.is_late = false;
         self.values.clear();
         if self.ticket.is_none() {
-            self.ticket = Some(self.orders.order(&self.rule.program));
+            self.ticket = Some(self.orders.order());
         }
         NotEvaluated::NotRunning(NotRunning::Loading)
     }
@@ -376,7 +387,14 @@ impl Instance {
     ///
     /// What the frame says when no engine comes of the order.
     fn take_what_was_handed_over(&mut self, looked: MonotonicTime) -> Result<(), NotEvaluated> {
-        let Some(handed) = self.ticket.as_ref().and_then(Ticket::look) else {
+        let Some(ticket) = &self.ticket else {
+            return Ok(());
+        };
+        let Some(handed) = ticket.look() else {
+            // Nobody does the order any more, and there may be no loader that could say so.
+            if self.orders.is_marked() {
+                return Err(self.park(Parked::EngineBuildStalled));
+            }
             return Ok(());
         };
         self.ticket = None;
@@ -387,7 +405,6 @@ impl Instance {
             }
             Handed::NoEngine(why) => Err(self.park(Parked::EngineNotBuilt(why))),
             Handed::Panicked => Err(self.has_panicked(looked)),
-            Handed::Stalled => Err(self.park(Parked::EngineBuildStalled)),
         }
     }
 
@@ -531,8 +548,8 @@ impl Instance {
         })
     }
 
-    /// Begins another run in the frame of `instant`. Gives where the frame lies in it, and its engine: the loader's when
-    /// there is one, and otherwise one that is made here.
+    /// Begins another run in the frame of `instant`. Gives where the frame lies in it, and its engine: the one that is
+    /// there already, and otherwise one that is made here.
     ///
     /// # Errors
     ///
@@ -558,6 +575,10 @@ impl Instance {
         let placed = self.place(instant, late_by)?;
         if let Some(made) = self.program.next.take() {
             return Ok((placed, made));
+        }
+        // What hung the loader would hang this thread, and with it the rules that share it.
+        if self.orders.is_marked() {
+            return Err(self.park(Parked::EngineBuildStalled));
         }
         match self.rule.program.make() {
             Ok(made) => Ok((placed, made)),
@@ -594,10 +615,14 @@ impl Running {
         judged
     }
 
-    /// Drops the engine, and the state in it. The next run begins because of `cause`.
+    /// Drops the engine, and the state in it. The next run begins because of `cause`. An engine that has run no frame has
+    /// no state yet, and is for that run.
     fn lose(&mut self, cause: RunStart) {
         self.begins = cause;
-        self.engine = None;
+        let is_fresh = |made: &Made| made.engine.last_frame_time().is_none();
+        if let Some(fresh) = self.engine.take().filter(is_fresh) {
+            self.next = Some(fresh);
+        }
     }
 
     /// The inputs of a frame did not pass, so what the program remembers is no longer gone on from.

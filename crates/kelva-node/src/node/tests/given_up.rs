@@ -202,18 +202,16 @@ async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_
 /// The node stops after that. Until it does, the API is there for whoever has to act.
 #[tokio::test(start_paused = true)]
 async fn the_end_of_another_service_takes_nothing_from_the_api() {
-    for part in [Part::Recorder, Part::Loader] {
-        let (building, mut node) = Building::with_node().await;
-        take_away(part, None, &building, &mut node.node.parts).await;
-        let why = timeout(3 * SECOND, node.node.until_it_is_to_stop()).await;
-        assert!(matches!(why, Ok(Why::Ended(ended)) if ended.part == part));
-        node.turn_on_the_fan().await;
-        assert_eq!(building.slot(FAN).await, Some(ON));
-        let stopped = node.node.stop().await;
-        assert_eq!(left(&stopped), []);
-        assert_eq!(building.refused(), [""; 0]);
-        assert_eq!(building.slot(FAN).await, None);
-    }
+    let (building, mut node) = Building::with_node().await;
+    take_away(Part::Recorder, None, &building, &mut node.node.parts).await;
+    let why = timeout(3 * SECOND, node.node.until_it_is_to_stop()).await;
+    assert!(matches!(why, Ok(Why::Ended(ended)) if ended.part == Part::Recorder));
+    node.turn_on_the_fan().await;
+    assert_eq!(building.slot(FAN).await, Some(ON));
+    let stopped = node.node.stop().await;
+    assert_eq!(left(&stopped), []);
+    assert_eq!(building.refused(), [""; 0]);
+    assert_eq!(building.slot(FAN).await, None);
 }
 
 /// Somebody alters the table of the claims after the ledger was opened. The node cannot give the API a handle then, and
