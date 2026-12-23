@@ -75,8 +75,8 @@ consumes them at a pinned commit and never copies their code.
   commit's own CI is green: no check here does.
 - A pin advances only under an issue that says so. Advancing the library or the engine is a
   requalification pass: stamps, content ids and snapshots hold for one engine version.
-- Work the node needs from one of those repositories is an issue there, not a patch or a
-  workaround here.
+- Work the node needs from one of those repositories is asked for through the design lead (the
+  `kelva-upstream-ask` skill), never patched or worked around here.
 
 ## Issue → branch → pull request → merge
 

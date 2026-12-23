@@ -176,14 +176,14 @@ services; the core keeps that rule. A child is declared once, when the node is w
   replacement; a writer raises the generation itself when it is opened, as its first change, before it takes any work,
   also at an ordinary start, so a slow statement never delays the supervisor's loop or its ping decision. When the store
   does not take that first change, the start does not fail. The writer refuses its changes and reads until the number
-  is stored, and tries again no sooner than 1 s later, doubling to 60 s. That does not count toward parking. The store's health condition stands meanwhile, as when a
+  is stored, and tries again no sooner than 1 s later, doubling to 60 s, but for its last act at a stop. That does not count toward parking. The store's health condition stands meanwhile, as when a
   connection cannot be opened again. Every change
   checks its generation inside its transaction and is refused with a typed error when it is stale. A connection opened
   anew after an error keeps the number, and a writer that was given up raises nothing. The writers of core
   parts have none: a core part is never abandoned, and the core parts of a crate may have more than one writer. What
   counts is the class of the part and not its crate: the state writer is a service in the runtime, a core crate, and its
   writer is a service's (design lead, 2026-12-23, AIO-540).
-- **Fencing a given-up commander** (design lead, 2026-12-23, AIO-756). Each start of the API, or of a service that
+- **Fencing a given-up commander** (design lead, 2026-12-23, AIO-1111). Each start of the API, or of a service that
   commands, gets a handle of its own to command authority. Command authority looks at it when it takes the order: a write
   or a renewal through a closed handle is refused and nothing is sent. A generation in the store does not cover this,
   because an abort acts only where a task waits: a request that hung for twenty minutes would send its write when it
@@ -662,11 +662,12 @@ Until these land, v0.1's rule stands: any part that ends stops the node in order
 | Issue | What | Milestone |
 | --- | --- | --- |
 | AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Core |
-| AIO-539 | Two runtimes, the reserved lane, and a frozen service runtime replaced | v0.2 Core |
+| AIO-539 | Two runtimes, the reserved lane, and a frozen service runtime replaced. Built after AIO-540 and AIO-756 | v0.2 Core |
 | AIO-540 | The store guard: service writes without closures, the 2 s interrupt before the commit, a generation for each service writer, the typed busy error for raising writes | v0.2 Core |
 | AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.4 Serve |
-| AIO-758 | The exit for a core fault, the wake-up, the recorder and the API declared as services. Built before AIO-756 | v0.2 Core |
-| AIO-756 | Restart, back-off, park, lost workers and threads, the API never parked, what waits outlives the thread | v0.2 Core |
+| AIO-758 | The exit for a core fault, the wake-up, the recorder and the API declared as services. Built before AIO-1111 and AIO-756 | v0.2 Core |
+| AIO-1111 | The handle to command authority that closes with its part. Built after AIO-758 and before AIO-756 | v0.2 Core |
+| AIO-756 | Restart, back-off, park, lost workers and threads, the API never parked, what waits outlives the thread. Built after AIO-758, AIO-1111 and AIO-621 | v0.2 Core |
 | AIO-667 | The systemd ping | v0.2 Core |
 | The updater's first piece, its own issue | `kelva-updater`'s units, request channel, lock, result and `limits` act, which write the node unit's drop-in (owner, 2026-12-20); installs and rollback stay with AIO-546 in v0.12 First release | v0.4 Serve |
 | AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.4 Serve |
