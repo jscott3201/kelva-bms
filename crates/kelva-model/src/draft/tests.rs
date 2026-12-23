@@ -4,6 +4,7 @@ mod altered;
 mod bounds;
 mod changes;
 mod digest;
+pub(crate) mod filling;
 mod lock_time;
 mod moving;
 mod refusals;
@@ -101,7 +102,11 @@ impl Site {
 
     /// A site without a revision.
     pub(crate) fn empty() -> Self {
-        let folder = Folder::new();
+        Self::at(Folder::new())
+    }
+
+    /// The one in this folder, as a node finds it that starts there.
+    fn at(folder: Folder) -> Self {
         let writer = writer(&folder);
         let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
         let boot = BootId::new("boot-1").unwrap();
@@ -129,7 +134,7 @@ impl Site {
     }
 
     /// The same site, as a node finds it that starts again.
-    fn after_a_restart(self) -> Self {
+    pub(crate) fn after_a_restart(self) -> Self {
         let Self {
             folder,
             writer: open,
@@ -211,7 +216,11 @@ impl Site {
     }
 
     /// Prepares to take a change back.
-    fn taking_back(&mut self, draft: DraftRef, ordinal: u64) -> Result<Prepared, DraftRefused> {
+    pub(crate) fn taking_back(
+        &mut self,
+        draft: DraftRef,
+        ordinal: u64,
+    ) -> Result<Prepared, DraftRefused> {
         let by = self.by();
         let writer = &mut self.writer;
         writer.read(|moment| take_back(moment, draft, ordinal, &by))
@@ -227,7 +236,7 @@ impl Site {
         self.store(&step).unwrap()
     }
 
-    fn read(&mut self, id: DraftId) -> Result<Draft, DraftRefused> {
+    pub(crate) fn read(&mut self, id: DraftId) -> Result<Draft, DraftRefused> {
         self.writer.read(|moment| read(moment, id))
     }
 
@@ -335,7 +344,7 @@ pub(crate) fn refused<T: Debug>(result: Result<T, ChangeError<DraftRefused>>) ->
 }
 
 /// The refusal of a step that was not even prepared.
-fn unprepared(result: Result<Prepared, DraftRefused>) -> DraftRefused {
+pub(crate) fn unprepared(result: Result<Prepared, DraftRefused>) -> DraftRefused {
     // A step has no debug form.
     match result {
         Err(refusal) => refusal,

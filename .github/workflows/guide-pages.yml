@@ -1,0 +1,68 @@
+name: Publish the guide
+# Publishes the user guide on GitHub Pages, at https://jscott3201.github.io/kelva-bms/. It is not part of
+# the gate: nothing starts it but a dispatch by hand, and CI OK does not wait for it.
+#
+#   gh workflow run guide-pages.yml --ref main
+#
+# - The guide says what the node does now, so from v0.2.0 on it is published from main, after the
+#   release is tagged (docs/release.md, step 6). Until then main holds the guide of v0.1, and
+#   development's is the one that matches what a visitor clones: publish that with
+#   --ref development. scripts/guide-source.sh refuses anything else.
+# - A run uses the copy of this file that its own branch holds, so what keeps other branches out of the
+#   environment github-pages is that environment's rule in the repository's settings. Set it before the
+#   first run (docs/release.md, step 6). It does not bind a workflow that names another environment:
+#   whoever may push a branch here is trusted not to write one.
+# - The whole site is replaced each time. The release index is planned for the same site
+#   (docs/design/releases-and-channels.md): from then on, one deployment has to carry both.
+# - The deploy job checks nothing out and runs no code of this repository. It alone may write to Pages.
+run-name: Publish the guide from ${{ github.ref_name }} at ${{ github.sha }}
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# One at a time. A run that has started is never cut off; one that waits gives way to a newer one.
+concurrency:
+  group: guide-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      # The pins of checkout and setup-node are the ones in gate.yml; move them together.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # The next step reads the tags on this commit.
+          fetch-depth: 0
+      # Fails, so that nobody takes a skipped run for a published guide.
+      - run: bash scripts/guide-source.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: bash .agents/gate.sh pages
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: guide/dist
+          retention-days: 1
+
+  deploy:
+    needs: build
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -72,6 +72,23 @@ fn a_refusal_says_what_is_wrong_and_what_there_may_be() {
             "the draft was changed: this is for its revision 1, and it has the revision 2".to_owned(),
         ),
         (
+            DraftRefused::BeingFilled(super::filling::marked(7)),
+            "the draft is still being filled by a rollback of the site revisions 2 to 4: nobody else changes it before \
+             it is whole, but it can be discarded"
+                .to_owned(),
+        ),
+        (
+            DraftRefused::NotInOrder { first: 4, last: 2 },
+            "there are no site revisions 4 to 2 that could be rolled back".to_owned(),
+        ),
+        (
+            DraftRefused::MoreThanSaid {
+                would_be: 8,
+                said: 7,
+            },
+            "the draft was to have 7 changes when it is whole, and would have 8".to_owned(),
+        ),
+        (
             DraftRefused::NotTheHead(3),
             "the site revision 3 is not the head".to_owned(),
         ),

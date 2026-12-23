@@ -748,7 +748,7 @@ Read for this note on 2026-12-19:
 - rusty-bacnet at f7b6df9: the `bacnet-mcp` crate and its design document `docs/design/mcp.md`.
 - The [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) at release 3.16.0: its README, versioning policy, roadmap, feature list, HTTP server configuration and tool router.
 - The engine at a6f44d6f: the diagnostic vocabulary crate. The kelva repository after its scaffold.
-- Current versions on crates.io: axum 0.8.9, utoipa 6.0.0, rmcp 3.16.0, cedar-policy 4.16.0, openidconnect 4.1.0.
+- Current versions on crates.io: axum 0.8.9, utoipa 6.0.0, rmcp 3.16.0, cedar-policy 4.16.0, openidconnect 4.1.0 (which `cargo deny` refuses today: [configuration-identity.md](configuration-identity.md), “Not checked”).
 
 Not checked:
 

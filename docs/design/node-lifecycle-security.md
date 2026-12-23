@@ -302,7 +302,7 @@ One random data key encrypts the secrets table (AIO-17) and every private key at
 | Passphrase typed at boot | Yes | Yes | No |
 | Kept in the store itself | No | Yes | Yes |
 
-Decided 2026-12-19 (owner question 6): seal the data key to the TPM where the box has one, and fall back to a root-only key file in the keys directory where it has none, telling the person which one is in use as a health point. The key file comes first, at v0.4 Serve, with the first secrets and the listener’s own key; the seal follows at v0.11.2 Harden, when a node on a box with a TPM moves its key off the file. The install guide recommends full-disk encryption for the fallback case. The reference hardware (AIO-21) should be chosen with a TPM.
+Decided 2026-12-19 (owner question 6): seal the data key to the TPM where the box has one, and fall back to a root-only key file in the keys directory where it has none, telling the person which one is in use as a health point. The key file comes first, at v0.4 Serve, with the first secrets and the listener’s own key; the seal follows at v0.11.2 Harden, when a node on a box with a TPM moves its key off the file. The seal is made by the service manager and not by a TPM library in the node: `systemd-creds` encrypts the data key to the TPM and the unit hands it over with `LoadCredentialEncrypted=` (owner, 2026-12-23), as the assistant package gets its secrets ([assistant-process.md](assistant-process.md)). `tss-esapi` needs the TPM 2.0 C libraries of the system for every target that it is built for; a type check for ARM64 without them stopped there. Nobody has tried the other way yet, so AIO-265 tries it first. It settles: who writes the encrypted file, which needs root, when a node moves off its key file, rotates its key, is restored or starts for the first time; which unit carries the credential before the package of v0.12; what the box shows when the service manager cannot open it, since the node then does not start and no health point can say why; how the node knows which form is in use; and how a rotation survives a crash between the file and the table. The install guide recommends full-disk encryption for the fallback case. The reference hardware (AIO-21) should be chosen with a TPM.
 
 In every case a copy of the data key travels inside each full bundle, wrapped to the site recovery key, which is how a restore to a new box works (decided in AIO-17). The `kelva keys rotate` command makes a new data key and re-encrypts the table in one transaction.
 
@@ -456,7 +456,7 @@ Each release ships one CycloneDX bill of materials covering the Rust crates (fro
 1. Takes a final full bundle for the owner.
 2. Releases every claim still the node’s own, using the release-only-if-ours rule (AIO-15), and lists any slot it could not read.
 3. Ends every session and token and disconnects every network.
-4. Destroys the data key (evicts the TPM object or overwrites the key file), which leaves the store and keys unreadable, then deletes the store, history and keys.
+4. Destroys the data key (deletes the key file, or every copy of the encrypted credential; as far as we know the TPM holds no object of its own for it, which AIO-265 checks, with the root step that this needs), which leaves the store and keys unreadable, then deletes the store, history and keys.
 5. Writes a decommission record with the final audit head and the bundle’s digest, for the owner to keep.
 
 Moving a site to new hardware is a restore of kind replace (decided), followed by decommissioning the old box. Revoking the old box’s certificates at the site’s authority is a step in the guide, since the node cannot do it.
@@ -561,7 +561,7 @@ Read for this note:
 
 Not checked:
 
-- No crate here was built or tried; the TUF, TPM and ACME choices are candidates.
+- The TUF and ACME choices are candidates. On 2026-12-23 `tss-esapi` 7.7.0 was set aside (“Keys and the secrets table”). `instant-acme` 0.8.6 passed `cargo deny` and a type check for ARM64, but only with `default-features = false`, `aws-lc-rs` and a client that the node supplies. No other crate here was built or tried.
 - The text of ASHRAE 135 Annex AB, IEC 62443-4-1 and 4-2, and Sigstore’s bundle format. What is said of them is from working knowledge.
 - How many field devices support BACnet/SC today.
 - Durations: the 15-minute health window, the 60-minute agent wait are proposals, not measurements. How long a preflight takes is for the board measurement (AIO-200).

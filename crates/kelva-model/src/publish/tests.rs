@@ -1,5 +1,6 @@
 //! That nothing is published but what was planned, and only when every subsystem has said that it can take it.
 
+mod filled;
 mod lock_time;
 mod memory;
 mod moving;
@@ -222,7 +223,7 @@ fn a_publish_that_is_asked_for_again_names_the_revision_that_it_was() {
     assert_eq!(site.everything(), before);
 }
 
-/// A plan with a finding, and one that changes nothing.
+/// A plan with a finding, one that changes nothing, and one of which only a part is here.
 #[test]
 fn nobody_is_asked_about_what_cannot_be_published() {
     let (mut site, _) = renamed();
@@ -232,8 +233,10 @@ fn nobody_is_asked_about_what_cannot_be_published() {
     site.change(nameless, &json!([["point", pt(1), {}]]));
     let back = site.change(back, &json!([["point", pt(1), null]]));
     site.take_back(back, 1);
-    for draft in [nameless, back] {
-        let planned = publisher.plan(draft.id).unwrap();
+    let filler = site.opens_to_fill(4, 2).unwrap();
+    let _more = site.fills(filler, 5..6).unwrap();
+    for draft in [nameless.id, back.id, id(4)] {
+        let planned = publisher.plan(draft).unwrap();
         assert_eq!(planned.answers, None);
         let refused = publisher.publishes(&site, &planned);
         assert!(matches!(refused, Err(Refused::Plan(_))), "{refused:?}");

@@ -7,6 +7,7 @@ use kelva_base::id::DraftId;
 use kelva_base::journal::{NotAnEntry, NotAppended};
 use kelva_base::store::StoreError;
 
+use super::filling::Filling;
 use super::{
     DEEPEST_ROW, LARGEST_CALL, LARGEST_DRAFT, LONGEST_REASON, LONGEST_ROW, MOST_IN_A_CALL,
     MOST_IN_A_DRAFT, NotAsPublished, State,
@@ -70,6 +71,22 @@ pub enum DraftRefused {
     IdTaken(DraftId),
     /// The draft takes nothing any more, because this became of it.
     NotOpen(State),
+    /// Only the one who fills the draft adds to it until it is whole, and nobody takes anything back. It can be discarded.
+    BeingFilled(Filling),
+    /// The site revisions that a rollback reverses go from a first one, 1 or later, to one that is not before it.
+    NotInOrder {
+        /// The number that was given for the first one.
+        first: u64,
+        /// The number that was given for the last one.
+        last: u64,
+    },
+    /// Whoever fills the draft brings more than they said that they would.
+    MoreThanSaid {
+        /// How many changes there would be.
+        would_be: usize,
+        /// How many they said.
+        said: usize,
+    },
     /// The draft was published, and somebody has set it back in the file. It is published no second time.
     WasPublished(NotAsPublished),
     /// The draft is not as the caller has seen it.
@@ -187,6 +204,19 @@ impl fmt::Display for DraftRefused {
                 write!(f, "the draft is published, as the site revision {revision}")
             }
             Self::NotOpen(state) => write!(f, "the draft is {}", state.code()),
+            Self::BeingFilled(filling) => write!(
+                f,
+                "the draft is still being filled by {}: nobody else changes it before it is whole, but it can be discarded",
+                filling.by
+            ),
+            Self::NotInOrder { first, last } => write!(
+                f,
+                "there are no site revisions {first} to {last} that could be rolled back"
+            ),
+            Self::MoreThanSaid { would_be, said } => write!(
+                f,
+                "the draft was to have {said} changes when it is whole, and would have {would_be}"
+            ),
             Self::WasPublished(altered) => altered.fmt(f),
             Self::Moved { given, present } => write!(
                 f,

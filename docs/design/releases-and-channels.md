@@ -10,6 +10,9 @@ the release workflow, the manifests, the index, channels or the update screens, 
 acts, the updater note wins. The certificate tooling that shares the `kelva` tool with it is in
 [`certificate-tooling.md`](certificate-tooling.md).
 
+Amended on 2026-12-23 (owner): the repository is named `kelva-bms`, so the signing identity, the release origin and the
+Pages address carry that name.
+
 Amended on 2026-12-21 (owner, AIO-969): every published advisory also exists as a file a tool can read, and the release
 file carries those of this release and earlier ones ("Security advisories a tool can read"). Its sizes and its place in the file are
 design-lead calls.
@@ -193,7 +196,7 @@ On top of the certificate chain and the file hashes the lifecycle note names:
   must have been valid at that time. The inclusion proof and checkpoint are required as before. A bundle without a
   timestamp is refused.
 - **The identity.** Issuer `https://token.actions.githubusercontent.com`; identity exactly
-  `https://github.com/jscott3201/kelva/.github/workflows/release.yml@refs/tags/v<version>` with `<version>` the
+  `https://github.com/jscott3201/kelva-bms/.github/workflows/release.yml@refs/tags/v<version>` with `<version>` the
   manifest's version. Certificate extensions: trigger `push`; source repository ref exactly `refs/tags/v<version>`
   (the trigger alone does not tell a tag from a branch); source digest equal to `commit`; runner environment
   `github-hosted`; and the **numeric** source repository identifier and source repository owner identifier equal to
@@ -201,7 +204,8 @@ On top of the certificate chain and the file hashes the lifecycle note names:
   sign a release a node accepts.
 - **The cost of moving the repository.** The identity, names and numbers, is built into the updater. Moving or
   renaming the repository or its owner therefore needs a package upgrade at every site before the first release from
-  the new home. The repository stays where it is.
+  the new home. Its one rename, to `kelva-bms` (owner, 2026-12-23), comes before any signed release, so no
+  site is affected. From the first signed release on it stays where it is.
 - **One verifier**, a module of `kelva-base` behind the feature `release-verify` (because `kelva-cli` may depend on
   `kelva-base` only), used by the updater, the node's early check and the laptop tool. A file the laptop called good
   is checked by identical code on the box. It has no network client and no certificate store. It is built on the
@@ -228,15 +232,17 @@ exists, because no older build installs.
 whose manifest says `candidate`; a person may still carry one in as a file and is warned.
 
 **The index** is `index.json`, revision 1, at most 256 KiB, at a fixed address on the repository's GitHub Pages,
-signed by its own workflow, `release-index.yml`, with a timestamp authority's timestamp in its bundle:
+signed by its own workflow, `release-index.yml`, with a timestamp authority's timestamp in its bundle. The user
+guide is on the same site, and a deployment replaces the whole site, so each of the two workflows has to carry the
+other's files along (AIO-793):
 
 - It lists each version with its date and, per product, the manifest digest and size, security flag and
   `min_updater`, and per architecture the release file's name and size. It carries no channel: Find sorts a version
   by its suffix (a pre-release suffix is `candidate`), and Verify refuses a manifest whose `channel` disagrees with
   its version's suffix. Download addresses are not taken from the index: the node and the tool
-  build them from the version on the fixed release origin (`https://github.com/jscott3201/kelva/releases/download/`),
-  over HTTPS, through the egress guard (threat model F6), and fetch the index from the fixed Pages origin the same
-  way.
+  build them from the version on the fixed release origin (`https://github.com/jscott3201/kelva-bms/releases/download/`),
+  over HTTPS, and fetch the index from the fixed Pages origin the same way: the node through the egress guard (threat
+  model F6), the tool through its own client, outside it.
 - It carries `issued` and `expires`. The verifier requires `issued` to be within 10 minutes of the bundle's
   timestamp-authority time, `expires` to be at most 14 days after `issued`, and, on the node, `issued` to be no later
   than its trusted clock plus 10 minutes. The workflow re-signs every 7 days and after each release.
@@ -312,7 +318,7 @@ The version is chosen before anything reaches the box.
 1. **Get the laptop tool** from the GitHub release page. A tool cannot vouch for itself, so its first check is done
    with something else: `gh release verify-asset v<version> <archive>` against the immutable release, or
    `cosign verify-blob --bundle manifest-node.json.sigstore.json`
-   `--certificate-identity https://github.com/jscott3201/kelva/.github/workflows/release.yml@refs/tags/v<version>`
+   `--certificate-identity https://github.com/jscott3201/kelva-bms/.github/workflows/release.yml@refs/tags/v<version>`
    `--certificate-oidc-issuer https://token.actions.githubusercontent.com manifest-node.json`, then the archive's
    hash against that manifest. Without the exact identity and issuer the check proves nothing, and the install guide
    says so. From then on the tool checks its own next version (`kelva release fetch --laptop`), which matters because
@@ -539,7 +545,14 @@ from the build lead's review of 2026-12-20. Freezing layouts per minor version w
   notes the same day: no signed entry timestamp and no integrated time, so an RFC 3161 timestamp is required, and
   shards about every six months.
 - [sigstore-rust](https://github.com/sigstore/sigstore-rust): `sigstore-verify`, `sigstore-trust-root`,
-  `sigstore-tuf`, version 0.18.0 on crates.io (2026-12-03). Read 2026-12-20.
+  `sigstore-tuf`, version 0.18.0 on crates.io (2026-12-03). Read 2026-12-20. Tried on 2026-12-23: with its
+  default features `sigstore-tuf` brings `reqwest`, and with that a licence that `deny.toml` refuses. With
+  `default-features = false` and `aws-lc-rs` the three build, pass `cargo deny` and bring no HTTP client, and the
+  check of a root chain from bytes stays (`TrustedMetadataSet`). Targets are checked with `Metadata::verify_threshold`,
+  because the set's own way wants a snapshot and an unexpired date, and the updater has neither. AIO-792 takes them that way.
+- A download of a release asset from GitHub is answered with a redirect to another host (checked 2026-12-23), and the
+  egress guard refuses redirects. The tool is outside the guard, and no note says yet whether its client follows one.
+  AIO-1123 settles both before v0.12.
 - GitHub documentation on [immutable releases](https://docs.github.com/en/enterprise-cloud@latest/code-security/concepts/supply-chain-security/immutable-releases)
   and [verifying release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity).
   Read 2026-12-20.

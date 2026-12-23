@@ -113,7 +113,7 @@ The owner maintains all three protocol stacks, so they can be shaped to fit inst
 | --- | --- | --- |
 | BACnet | The most mature. Its codecs, the MS/TP master, the B/IP node, the router and the device core are already free of I/O. The client’s timers, retries, segmentation and COV renewal, and `bacnet-ops`, still live in tokio crates | Uses `bacnet-ops` over tokio and stays compiled in. It moves onto the I/O-free cores (RB-2995) as they land, for the tests' sake and not to become a plugin |
 | Modbus | Types, codec, client core and registers are free of I/O, need no allocator and build for `wasm32` (tried at `dev` 28d8ce3). Client, pool and transports are Tokio crates | Written on that core as a step function at v0.11.1 (design lead, 2026-12-23), compiled in, and later the first driver tried in the loader (owner, 2026-12-23) |
-| Haystack | An HTTP client | Compiled in, over a transport the node supplies once the client can take one |
+| Haystack | An HTTP client. 0.10.1 always brings `reqwest` and `tokio-tungstenite`, and with them certificate bundles whose licence `deny.toml` refuses (checked 2026-12-23) | Compiled in, over a transport the node supplies once the client can take one, which also clears the licence |
 
 So the rule for a built-in driver is the contract, the shared base and the acceptance suite, with no access to the database, the point table or command authority except through the contract.
 
@@ -544,7 +544,7 @@ These were filed on 2026-12-19 after the owner’s answers. Issues in `RB`, `OCE
 | rusty-bacnet | One object that never answers, or a request too large for a device, must not stop the watch hub’s values for the other points of that request | Filed as #3188 (RB-3170); AIO-767 waits on it |
 | rusty-bacnet | Keep a host that supplies the I/O as a named user of the client core and COV upkeep | Comment on RB-2995 |
 | rusty-modbus | Everything Modbus | “What Kelva needs from rusty-modbus” below is the one list |
-| rusty-haystack | Confirm `pointWrite` and write-array reads in the client; a client that takes a host-supplied transport; an ARM Linux test run | Noted on AIO-60; the repository is not reachable from this project |
+| rusty-haystack | Confirm `pointWrite` and write-array reads in the client; a client that takes a host-supplied transport, with `reqwest` and `tokio-tungstenite` left out then (their certificate bundles fail the node's licence rule); an ARM Linux test run | Noted on AIO-60; the repository is not reachable from this project |
 | Engine | Binder decisions for outputs | Filed: OCE-1222 |
 | Site model note | Binder request built from the site model, including how manual bindings and rebinding are stored | Filed: AIO-61 |
 | All three stacks | One Rust toolchain floor for the node: the highest of the set. rusty-modbus needs 1.100 since its 0.2.0, above the node’s 1.99.1 | The node’s toolchain moves with the intake of rusty-modbus (AIO-862) |

@@ -36,6 +36,11 @@
 //! its caller says. So the plan goes on saying that somebody else has published the row since, until the change is taken
 //! back and made again.
 //!
+//! # What takes more than one call
+//!
+//! Whatever brings more than [one call](MOST_IN_A_CALL) takes fills a draft that is [opened for that](filling), and nobody
+//! else changes it until it is whole. Everybody can discard it.
+//!
 //! # When nobody knows whether a step is stored
 //!
 //! After a [`NotKnown`](kelva_base::store::ChangeError::NotKnown) the same step can be tried again. It is refused when
@@ -55,6 +60,7 @@
 
 mod digest;
 mod entry;
+pub mod filling;
 mod refused;
 mod table;
 
@@ -68,9 +74,10 @@ use rusqlite::Transaction;
 pub(crate) use self::digest::digest;
 pub use self::entry::{NoMatch, NotAsPublished, altered_since};
 pub(crate) use self::entry::{expect_never_published, publication};
+use self::filling::Filling;
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
-pub(crate) use self::table::{numbers_and_rows, other_open, texts};
+pub(crate) use self::table::{count, numbers_and_rows, other_open, texts};
 use crate::canonical::{self, Reason};
 use crate::journal::{DraftDiscarded, DraftOpened};
 use crate::record::{RECORDS, Record, shown};
@@ -198,6 +205,9 @@ pub struct Draft {
     pub opened_at: SystemTime,
     /// What became of it.
     pub state: State,
+    /// What fills it, for as long as it is not whole. It is never there on a published draft, and it stays on one that was
+    /// discarded before it was whole.
+    pub filling: Option<Filling>,
     /// Who discarded it and when, as its entry in the journal says. It is there exactly when the state is
     /// [`Discarded`](State::Discarded). Of a published one the site revision says who and when.
     pub discarded: Option<(ActorWords, SystemTime)>,
@@ -211,6 +221,7 @@ impl fmt::Debug for Draft {
             .field("author", &self.author)
             .field("opened_at", &self.opened_at)
             .field("state", &self.state)
+            .field("filling", &self.filling)
             .field("discarded", &self.discarded)
             .finish_non_exhaustive()
     }
@@ -349,6 +360,7 @@ pub fn open(id: DraftId, title: &str, by: &By) -> Result<Prepared, DraftRefused>
 ///
 /// [`DraftRefused`], with the first change that cannot be drafted: [`NotAChange::RowMoved`] for one of a row that is
 /// another one by now. [`DraftRefused::Revision`] also when there is no revision with the number `read_in`.
+/// [`DraftRefused::BeingFilled`] until the draft is whole, whatever revision of it the caller has seen.
 pub fn add(
     moment: &Transaction<'_>,
     draft: DraftRef,
@@ -370,6 +382,21 @@ pub(crate) fn add_of(
     source: Source,
     by: &By,
 ) -> Result<Prepared, DraftRefused> {
+    expect_not_being_filled(moment, draft.id)?;
+    let rows = new_rows(declared, moment, draft, read_in, changes, source)?;
+    let on = draft.revision;
+    Ok(Prepared::of(draft.id, Step::Add { on, rows }, by, None))
+}
+
+/// The rows that these changes are in the draft, whoever may add them.
+fn new_rows(
+    declared: &[Record],
+    moment: &Transaction<'_>,
+    draft: DraftRef,
+    read_in: Option<u64>,
+    changes: &[RowChange<'_>],
+    source: Source,
+) -> Result<Vec<NewRow>, DraftRefused> {
     if changes.is_empty() {
         let (at, why) = (0, NotAChange::Nothing);
         return Err(DraftRefused::Change { at, why });
@@ -439,8 +466,7 @@ pub(crate) fn add_of(
         });
     }
     Bound::BytesInADraft.holds(bytes + added)?;
-    let on = draft.revision;
-    Ok(Prepared::of(draft.id, Step::Add { on, rows }, by, None))
+    Ok(rows)
 }
 
 /// Takes back the change with this number. The draft is then as if it had never been made.
@@ -449,13 +475,14 @@ pub(crate) fn add_of(
 ///
 /// [`DraftRefused::NoSuchChange`], also when it was taken back before, and [`DraftRefused::LaterChange`] when a later
 /// change of the same row still counts: that one has the whole row, with everything that this one has done to it. The
-/// later one is taken back first.
+/// later one is taken back first. [`DraftRefused::BeingFilled`] as for [`add`].
 pub fn take_back(
     moment: &Transaction<'_>,
     draft: DraftRef,
     ordinal: u64,
     by: &By,
 ) -> Result<Prepared, DraftRefused> {
+    expect_not_being_filled(moment, draft.id)?;
     expect_open(moment, draft)?;
     // Or a change could be taken back in a draft of which another one is gone.
     table::size(moment, draft.id)?;
@@ -642,6 +669,14 @@ pub(crate) fn expect_open(
         });
     }
     Ok(found)
+}
+
+/// Refuses an open draft that is not whole yet: only the one who fills it adds to it.
+fn expect_not_being_filled(moment: &Transaction<'_>, id: DraftId) -> Result<(), DraftRefused> {
+    match read_open(moment, id)?.filling {
+        Some(filling) => Err(DraftRefused::BeingFilled(filling)),
+        None => Ok(()),
+    }
 }
 
 /// The draft, when it is open.
