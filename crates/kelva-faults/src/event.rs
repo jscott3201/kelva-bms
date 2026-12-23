@@ -98,6 +98,9 @@ pub struct RunRecord {
     pub number: u64,
     /// Why the program began in a fresh state.
     pub cause: RunStart,
+    /// Where in its period the instance ran: its [offset](kelva_runtime::offset::Offset), in whole milliseconds.
+    /// A replay runs the frames at the same one. No other time here has it in it.
+    pub offset: Duration,
     /// When its first frame was due, on the same count as [`AnswerEvent::due`].
     pub origin: Duration,
 }

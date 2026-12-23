@@ -3,7 +3,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::{Moment, SimulatedClock};
-use kelva_base::id::PointId;
+use kelva_base::id::{EquipmentId, PointId};
 use kelva_points::point::{Accepts, Point};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::{Intake, LatestValues};
@@ -54,7 +54,8 @@ impl Fan {
             change(InputBinding::new(STATUS, point(STATUS))),
         ];
         let bound = rule().bind(bindings, &latest).unwrap();
-        let instance = Instance::start(bound, clock.clock().now());
+        let instance = Instance::start(bound, equipment(), clock.clock().now());
+        until_the_first_frame(&clock, &instance);
         Self {
             clock,
             intake,
@@ -135,6 +136,14 @@ impl Fan {
     }
 }
 
+/// Nobody can choose the offset of an instance, so the clock goes on to its first instant instead, where it is
+/// [`start`] by the time of day.
+fn until_the_first_frame(clock: &SimulatedClock, instance: &Instance) {
+    let now = clock.clock().now().monotonic();
+    clock.advance(instance.next_due().checked_duration_since(now).unwrap());
+    clock.set_civil(start());
+}
+
 fn answer_at(
     arrived: Moment,
     intake: &Intake,
@@ -157,6 +166,10 @@ pub fn start() -> SystemTime {
 
 pub fn rule() -> FaultRule {
     FaultRule::load(open_control_library::bundle("AHU-0039").unwrap()).unwrap()
+}
+
+pub fn equipment() -> EquipmentId {
+    EquipmentId::mint(UNIX_EPOCH, [1; 10]).unwrap()
 }
 
 /// The point that feeds `input`.

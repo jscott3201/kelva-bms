@@ -39,8 +39,12 @@ wins: tell the lead so this file is corrected.
 - A plan carries a digest of the draft's changes; a publish with another digest is refused. It does its work from one read
   before its turn to write, then only compares head and draft and writes. One plan or publish at a time in a node, 250 MB;
   publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
-  answer is a refusal. Head and changes together have a limit on their values (AIO-725). From v0.4 a publish that only
-  narrows authority is held up by none of this (AIO-1091).
+  answer is a refusal, a yes holds for one head only, and a second round asks again. Head and changes together have a
+  limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). A plan
+  names the class of each row. An edit compares stored rows as text and never builds a section: 8 MB with what the call
+  brings, two at a time; a published draft is held against its entry once for each reading (AIO-1096).
+- From v0.4 an act that only takes authority away waits for no place, neither of a publish nor of an edit; no refusal of
+  prepare and no damaged part refuses it. It counts in memory first (AIO-1091).
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
@@ -71,6 +75,10 @@ wins: tell the lead so this file is corrected.
   names them. After a sign-off only an owner administrator who is vouched for removes a file
   (`access_not_vouched_for`). Only a person in a session adds or removes a file or reads its bytes;
   every token is refused. A key sent again with other bytes or other query fields is a different body. The driver never writes the store: the device action that asked does.
+- From v0.10 a unit's values are rows on equipment: name, value with unit and limits, source, proposed or
+  accepted, confirmed or assumed, at most 64. While a deployment in shadow or active reads one, a publish that
+  removes or renames it, changes kind or unit, unaccepts it or moves its limits outside the input's is refused.
+  Class read behaviour, so never an agent's; an assumed one for an active deployment also needs Promote (`engineering-workflows.md`, "Values for each unit", AIO-1069).
 - Company records (`co_`, v0.9, AIO-984) live here; the name is kept apart so it can be erased, and none of
   it reaches the graph. Records and whose company is whose are Authority changes (`alarm-handling.md`,
   "Companies"). A company is not a tenant.

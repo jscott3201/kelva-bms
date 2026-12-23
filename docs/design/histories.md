@@ -506,7 +506,7 @@ These are named here and cut in the Site services project once the note is accep
 | v0.8.1 Operate | Capacity view, disk budget and alarms | Growth projection, the four disk stages |
 | v0.8.1 Operate | File import with draft and accept | CSV and Parquet import with a mapping file |
 | v0.10 Sequences | Program output series | Outputs of shadow, active and fault rule deployments recorded |
-| v0.10 Sequences | Frame source for replay (builds AIO-62) | The adapter in “History as replay frames”, with the approximation notes in its report |
+| v0.10 Sequences | Frame source for replay (builds AIO-62); replay on the canvas follows at v0.10.1 Engineer | The adapter in “History as replay frames”, with the approximation notes in its report |
 | v0.10 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
 | v0.12 First release | Compaction and retention rules | Monthly files, rule preview and audit |
 | v0.12 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |

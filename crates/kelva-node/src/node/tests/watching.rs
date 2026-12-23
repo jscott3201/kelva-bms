@@ -216,12 +216,11 @@ async fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
     let bound = { configuration.rule() }
         .bind(configuration.inputs().iter().cloned(), &latest)
         .unwrap();
-    let instance = Instance::start(bound, clock.now());
+    let equipment = configuration.equipment();
+    let instance = Instance::start(bound, equipment, clock.now());
     let mut dying =
         ScanPool::start(NonZeroUsize::MIN, &latest, &clock, Heartbeat::default).unwrap();
-    dying
-        .add(configuration.equipment(), instance, Broken)
-        .unwrap();
+    dying.add(equipment, instance, Broken).unwrap();
     // The old one is stopped, and the recorder sees that nobody sends any frames.
     let old = parts.scan.replace(dying).unwrap();
     old.stop().unwrap();

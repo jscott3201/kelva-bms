@@ -43,7 +43,8 @@ corrected.
   "not stored", or "not known" when its last step failed. After "not known" a second try looks for the
   change first, inside the new one. A full disk has the same outcomes and does not end the connection.
 - The store runs a passive checkpoint itself, on a connection and a thread of its own. It takes no turn, no
-  change waits for it, and nothing interrupts it; a failed or very long one is reported, and no change is undone.
+  change waits for it, and nothing interrupts it, but for the one turn from v0.3 (AIO-1095); a failed or
+  very long one is reported, and no change is undone.
 - SQLite is never older than 3.51.3, and nothing but SQLite opens its files inside the process.
 - From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. A publish writes new
   parts first, in chunks that are each a turn of their own, then one short transaction writes the revision and

@@ -109,7 +109,7 @@ impl Simulated {
             takes,
             frames: 0,
         };
-        let instance = Instance::start(self.table.bound_at(period), self.table.now());
+        let instance = Instance::start_due(self.table.bound_at(period), self.table.now());
         let request = self.entry(instance, sink);
         self.worker.answer(request);
     }

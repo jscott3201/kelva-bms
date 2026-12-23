@@ -53,7 +53,13 @@ impl Fan {
         let latest = intake.latest_values();
         let bindings = [COMMAND, STATUS].map(|input| InputBinding::new(input, point(input)));
         let bound = rule().bind(bindings, &latest).unwrap();
-        let instance = Instance::start(bound, clock.clock().now());
+        let now = clock.clock().now();
+        let instance = Instance::start(bound, equipment(1), now);
+        // Nobody can choose the offset of an instance, so the clock goes on to its first instant instead, where it
+        // is `start` by the time of day.
+        let wait = instance.next_due().checked_duration_since(now.monotonic());
+        clock.advance(wait.unwrap());
+        clock.set_civil(start());
         Self {
             clock,
             intake,

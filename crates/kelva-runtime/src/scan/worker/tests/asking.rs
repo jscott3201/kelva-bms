@@ -30,7 +30,7 @@ fn the_frame_that_is_due_first_runs_first_and_then_the_instance_that_was_added_f
 fn an_instance_is_taken_back_between_two_frames_and_nobody_has_to_fetch_it() {
     let mut thread = Simulated::new();
     let (queue, delivered) = frame_queue(NonZeroUsize::new(16).unwrap());
-    let instance = Instance::start(thread.table.bound(), thread.table.now());
+    let instance = Instance::start_due(thread.table.bound(), thread.table.now());
     let request = thread.entry(instance, queue);
     thread.worker.answer(request);
     thread.add("stays", 5, |_| 0);
@@ -132,7 +132,7 @@ impl Drop for LooksAround {
 #[test]
 fn the_place_of_an_instance_is_free_and_its_sink_gone_before_it_is_back() {
     let mut thread = Simulated::new();
-    let instance = Instance::start(thread.table.bound(), thread.table.now());
+    let instance = Instance::start_due(thread.table.bound(), thread.table.now());
     let (ask, returned) = give_back(0);
     let sink = LooksAround {
         returned,

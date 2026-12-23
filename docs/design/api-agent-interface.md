@@ -666,8 +666,10 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | v0.5.1 Faults | Model drafts, review (accept and reject proposed facts), the publish plan and publish; naming rules as checked text; the onboarding reads behind `kelva_vocabulary`, `kelva_check_proposal`, `kelva_try_rule` and `kelva_fit_template`, for people and the `kelva` tool ([device-onboarding.md](device-onboarding.md)). |
 | v0.6 Command | Plan and commit, the audit view, `points.control`. |
 | v0.7 Diagnose | The live logic topic, a deployment's graph, and a case's logic snapshot. The snapshot is a read of its own with the Read logic right: the case read, and `kelva_faults` with it, returns the rest of the evidence and says that a snapshot exists. |
+| v0.7.1 Commission | The commissioning job and its findings, which an agent may open and note and never close ([engineering-workflows.md](engineering-workflows.md), AIO-1070). |
 | v0.9 Notify | Signed webhooks on the one outbox (AIO-153, AIO-316). |
-| v0.10 Sequences | Deployment operations; replay as a job, with forced inputs only for a caller with Force in replay; reading and saving a layout record. |
+| v0.10 Sequences | Deployment operations. |
+| v0.10.1 Engineer | Edit operations on a program draft; reading and saving a layout record; replay as a job, with forced inputs only for a caller with Force in replay, and a comparison of two revisions as the same kind of job; the written sequence, the checks and their answers, patterns; the roll out, which no agent starts, confirms or resumes ([engineering-workflows.md](engineering-workflows.md)). |
 | v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
 | v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener (AIO-155). The read-only Haystack and Brick view lands later, in v0.15 Integrate (AIO-531); a Haystack server that accepts writes stays later. |
 | v0.14 Tenants | Occupant request actions (AIO-159), tenant and after-hours records. |

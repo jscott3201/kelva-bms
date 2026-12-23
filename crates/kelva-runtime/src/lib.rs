@@ -6,10 +6,11 @@
 //! 2. [`binding`]: which point feeds which input of the rule, and what each input demands of it.
 //! 3. [`instance`]: the rule running. It decides which frame is due, checks the inputs at the gate
 //!    and runs the program. It takes the time from its caller and never waits.
-//! 4. [`continuity`]: whether a frame follows the one before it, which the engine's own tracker says.
+//! 4. [`offset`]: where in its period an instance runs, so that those of one period are spread over it.
+//! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own tracker says.
 //!    When it does not, the program starts fresh.
-//! 5. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
-//! 6. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
+//! 6. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
+//! 7. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -25,6 +26,7 @@ pub mod continuity;
 pub mod frame;
 mod gate;
 pub mod instance;
+pub mod offset;
 pub mod period;
 pub mod rule;
 pub mod scan;

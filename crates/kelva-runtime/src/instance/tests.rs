@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod first_instant;
 mod wrong_shape;
 
 use std::sync::Arc;
@@ -21,7 +22,7 @@ const PERIOD: Duration = Duration::from_secs(5);
 const HIGH: f64 = 2.0;
 
 fn start(table: &Table) -> Instance {
-    Instance::start(table.bound(), table.now())
+    Instance::start_due(table.bound(), table.now())
 }
 
 /// A new value of `x`, and the frame that is due.
@@ -500,7 +501,7 @@ fn a_late_frame_gives_no_answer_even_when_the_rule_has_no_delay() {
     let bound = rule
         .unwrap()
         .bind([crate::tests::made_up_rule::binding()], &table.latest);
-    let mut instance = Instance::start(bound.unwrap(), table.now());
+    let mut instance = Instance::start_due(bound.unwrap(), table.now());
     assert_eq!(frame(&mut instance, &table, HIGH).answer, Answer::Fault);
 
     let late_by = Duration::from_secs(4);
@@ -573,7 +574,7 @@ fn a_run_for_which_no_engine_can_be_built_leaves_nothing_for_the_next_one_to_go_
         let table = Table::new();
         let bound = table.bound();
         let program = Arc::clone(&bound.program);
-        let mut instance = Instance::start(bound, table.now());
+        let mut instance = Instance::start_due(bound, table.now());
         table.clock.advance(before);
         let ran = frame(&mut instance, &table, HIGH);
 
@@ -614,7 +615,7 @@ fn an_instance_that_got_no_engine_at_its_start_tries_again_in_its_first_frame() 
         let bound = table.bound();
         let program = Arc::clone(&bound.program);
         program.gives_no_engine.store(true, Ordering::Relaxed);
-        let mut instance = Instance::start(bound, table.now());
+        let mut instance = Instance::start_due(bound, table.now());
         program.gives_no_engine.store(false, Ordering::Relaxed);
         table.clock.advance(late_by);
         let first = frame(&mut instance, &table, HIGH);

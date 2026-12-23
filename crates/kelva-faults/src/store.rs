@@ -22,7 +22,7 @@ pub(crate) use self::row::{
 /// The table, as SQLite keeps its text.
 ///
 /// - Times from the monotonic clock and the engine are in nanoseconds, and civil times are in microseconds
-///   since 1970, as in history.
+///   since 1970, as in history. The offset of an instance is a whole number of milliseconds.
 /// - `reason` is there exactly when the answer is `not_evaluated`, so that no row can say neither. Its words
 ///   are those of the fault detection note's closed list, and the columns up to `engine_message` say more.
 /// - `inputs` and `outputs` are JSON. They go into the body of a journal entry later (AIO-79).
@@ -43,6 +43,7 @@ CREATE TABLE faults_event (
     engine_message TEXT,
     run_number INTEGER NOT NULL,
     run_cause TEXT NOT NULL,
+    run_offset_ms INTEGER NOT NULL,
     run_origin_ns INTEGER NOT NULL,
     frame_number INTEGER NOT NULL,
     engine_time_ns INTEGER NOT NULL,
