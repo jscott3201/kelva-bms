@@ -27,7 +27,7 @@
 //!   for a step of the clock. So a silence can seem shorter or longer than it was by what a frame ran after its instant:
 //!   at most a quarter of a period.
 //! - A reading that no frame is on is told to no tracker. An input that is read more often than its rule runs has such
-//!   readings, so two that count can lie further apart than any silence did, by up to a period and the time between two
+//!   readings, so two that count can lie further apart than any silence lasted: up to a period and the time between two
 //!   reads together. When the input may not be silent for that long, the rule can start fresh for nothing although every
 //!   read was answered, and after a missed read also when it may be silent for longer. No answer is wrong for it, and
 //!   AIO-1145 ends it.
