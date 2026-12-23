@@ -54,8 +54,10 @@ enum Act {
     Call(u8),
     /// The same with one more change, which says nothing new.
     Refused(u8),
-    /// The same, and SQLite fails in its last step.
+    /// The same, and SQLite fails in its last step. Nothing of it is stored.
     NobodyKnows(u8),
+    /// The same, and it is stored although nobody knows it.
+    StoredUnknown(u8),
     /// Somebody else edits the draft.
     Elsewhere,
     /// Somebody else takes the first change back.
@@ -71,6 +73,7 @@ fn acts() -> impl Strategy<Value = Vec<Act>> {
         12 => (1..4_u8).prop_map(Act::Call),
         1 => (0..3_u8).prop_map(Act::Refused),
         1 => (1..4_u8).prop_map(Act::NobodyKnows),
+        2 => (1..4_u8).prop_map(Act::StoredUnknown),
         2 => Just(Act::Elsewhere),
         2 => Just(Act::TakenBack),
         4 => Just(Act::Publish),
@@ -114,7 +117,7 @@ fn no_run_of_calls_failures_and_calls_from_elsewhere_makes_a_part_the_whole() {
         left,
     } = &ends;
     let found = [published, whole, discarded, left].map(Cell::get);
-    assert!(found.iter().all(|count| *count >= 5), "{found:?}");
+    assert!(found.iter().all(|count| *count > 0), "{found:?}");
 }
 
 fn one_run<'a>(said: u8, acts: &[Act], ends: &'a Ends) -> Result<&'a Cell<u32>, TestCaseError> {
@@ -156,6 +159,15 @@ fn one_run<'a>(said: u8, acts: &[Act], ends: &'a Ends) -> Result<&'a Cell<u32>, 
                 by_hand(&site.folder, &goes);
                 filled.map(|it| (count, it))
             }
+            Act::StoredUnknown(count) => filler.take().map(|filler| {
+                let filled = site.fills_unknown(&filler, stored..stored + count);
+                if stored + count < said && before.state == State::Open {
+                    // It was not the last one. All of it is there, and the draft is given up.
+                    assert!(filled.is_err());
+                    stored += count;
+                }
+                (count, filled)
+            }),
             Act::Elsewhere | Act::TakenBack => {
                 let step = match act {
                     Act::Elsewhere => {

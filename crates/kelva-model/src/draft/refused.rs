@@ -73,6 +73,13 @@ pub enum DraftRefused {
     NotOpen(State),
     /// Only the one who fills the draft adds to it until it is whole, and nobody takes anything back. It can be discarded.
     BeingFilled(Filling),
+    /// The site revisions that a rollback reverses go from a first one, 1 or later, to one that is not before it.
+    NotInOrder {
+        /// The number that was given for the first one.
+        first: u64,
+        /// The number that was given for the last one.
+        last: u64,
+    },
     /// Whoever fills the draft brings more than they said that they would.
     MoreThanSaid {
         /// How many changes there would be.
@@ -201,6 +208,10 @@ impl fmt::Display for DraftRefused {
                 f,
                 "the draft is still being filled by {}: nobody else changes it before it is whole, but it can be discarded",
                 filling.by
+            ),
+            Self::NotInOrder { first, last } => write!(
+                f,
+                "there are no site revisions {first} to {last} that could be rolled back"
             ),
             Self::MoreThanSaid { would_be, said } => write!(
                 f,

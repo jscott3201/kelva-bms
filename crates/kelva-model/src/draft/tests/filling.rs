@@ -56,20 +56,31 @@ impl Site {
         filler.add(&mut self.writer, changes, Source::Node, &by)
     }
 
+    /// A call that is stored although nobody knows it, and what the filler makes of that.
+    pub(crate) fn fills_unknown(
+        &mut self,
+        filler: &Filler,
+        points: Range<u8>,
+    ) -> Result<Filled, NotFilled> {
+        let stored = self.fills_in_parts(filler, points, |_| ());
+        let why = stored.map_or_else(|why| why, |_| ChangeError::NotKnown(StoreError::Full));
+        let by = self.by();
+        filler.after(&mut self.writer, why, &by).map(Filled::Whole)
+    }
+
     /// The two parts of a call, with something in between. Gives the draft as it is then, and whether it is whole.
     fn fills_in_parts(
         &mut self,
         filler: &Filler,
         points: Range<u8>,
         between: impl FnOnce(&Folder),
-    ) -> (DraftRef, bool) {
+    ) -> Result<(DraftRef, bool), ChangeError<DraftRefused>> {
         let (by, rows) = (self.by(), new_points(points));
         let (changes, writer) = (changes_of_points(&rows), &mut self.writer);
         let step = writer.read(|moment| filler.prepared(moment, &changes, Source::Node, &by));
-        let step = step.unwrap();
+        let step = step.map_err(ChangeError::NotStored)?;
         between(&self.folder);
-        let stored = writer.change(|change| filler.stored(change, &step));
-        stored.unwrap()
+        writer.change(|change| filler.stored(change, &step))
     }
 
     /// Takes the mark away in the file.
@@ -298,20 +309,17 @@ fn a_draft_that_cannot_be_opened_to_be_filled_leaves_nothing_and_no_other_draft_
     let mark = marked(3);
     let no_line = Filler::open(&mut site.writer, id(2), "a\nb", mark, None, &by);
     assert_eq!(not_filled(no_line), cleaned_up(DraftRefused::Title));
-    // The numbers of the revisions go the wrong way round.
-    let by_none = FilledBy::Rollback { first: 4, last: 2 };
-    let mark = Filling {
-        by: by_none,
-        ..mark
-    };
-    let refused = Filler::open(&mut site.writer, id(2), "Roll back", mark, None, &by);
-    let NotFilled { why, left: None } = not_filled(refused) else {
-        panic!("a draft is left");
-    };
-    assert!(matches!(
-        why,
-        ChangeError::NotStored(DraftRefused::Store(_))
-    ));
+    // The numbers of the revisions go the wrong way round, or are none.
+    for (first, last) in [(4, 2), (0, 0), (0, 2), (1, u64::MAX)] {
+        let by_none = FilledBy::Rollback { first, last };
+        let mark = Filling {
+            by: by_none,
+            ..mark
+        };
+        let refused = Filler::open(&mut site.writer, id(2), "Roll back", mark, None, &by);
+        let why = DraftRefused::NotInOrder { first, last };
+        assert_eq!(not_filled(refused), cleaned_up(why));
+    }
     assert_eq!(site.everything(), before);
     // The other one goes on.
     whole(site.fills(theirs, 1..4));
@@ -363,7 +371,10 @@ fn whoever_reads_that_a_draft_is_not_filled_is_told_which_one_is_left() {
     let start = "the draft is not filled: nobody knows whether it is stored: the disk with the node store is full";
     assert_eq!(of_nobody(None).to_string(), start);
     let draft: DraftId = id(1);
-    let expected = format!("{start}. It could not be discarded either: discard the draft {draft}");
+    let expected = format!(
+        "{start}. Nobody could look at what is there, so look at the draft {draft}: when it is open and is not being \
+         filled any more it is whole, and when it is still being filled it can only be discarded"
+    );
     assert_eq!(of_nobody(Some(draft)).to_string(), expected);
     let one = FilledBy::Rollback { first: 3, last: 3 };
     assert_eq!(one.to_string(), "a rollback of the site revision 3");

@@ -27,8 +27,8 @@
 //! # When a call does not come through
 //!
 //! The filler discards the draft, whether the call was refused or nobody knows whether it is stored. It does so in a change
-//! that looks at what is there. When that is not stored either, [`NotFilled::left`] names the draft, and a person discards
-//! it. Nothing is tried again.
+//! that looks at what is there: a last call can be stored although nobody knew, and that draft is whole. When the look does
+//! not come through either, [`NotFilled::left`] names the draft, and a person looks at it. Nothing is tried again.
 
 use std::error::Error;
 use std::fmt;
@@ -119,8 +119,9 @@ pub enum Filled {
 pub struct NotFilled {
     /// What was in the way of the opening or of a call.
     pub why: ChangeError<DraftRefused>,
-    /// The draft, when it could not be discarded either, or nobody knows whether it is. A person looks at it and discards
-    /// it. `None` when there is no open draft of this.
+    /// The draft, when nobody could look at what is there and discard it, or nobody knows whether that is stored. A person
+    /// looks at it first. When it is open and has no mark it is whole, because the last call was stored after all. With a
+    /// mark it can only be discarded. After an opening there can also be none. `None` when no open draft is left.
     pub left: Option<DraftId>,
 }
 
@@ -132,8 +133,9 @@ impl Filler {
     ///
     /// # Errors
     ///
-    /// [`NotFilled`], with those of [`open`], with [`NotAChange::Nothing`] when no change is to come, and with
-    /// [`DraftRefused::TooMuch`] when more are than a draft can have. Another draft that has the id already stays as it is.
+    /// [`NotFilled`], with those of [`open`], with [`NotAChange::Nothing`] when no change is to come, with
+    /// [`DraftRefused::TooMuch`] when more are than a draft can have, and with [`DraftRefused::NotInOrder`]. Another draft
+    /// that has the id already stays as it is.
     pub fn open(
         store: &mut Writer,
         id: DraftId,
@@ -169,6 +171,11 @@ impl Filler {
             return Err(DraftRefused::Change { at, why });
         }
         Bound::ChangesInADraft.holds(self.filling.changes)?;
+        let FilledBy::Rollback { first, last } = self.filling.by;
+        // The store has no larger number, and so no revision has one.
+        if first == 0 || last < first || i64::try_from(last).is_err() {
+            return Err(DraftRefused::NotInOrder { first, last });
+        }
         open(self.at.id, title, by)
     }
 
@@ -235,15 +242,23 @@ impl Filler {
         Ok(Prepared::of(at.id, Step::Add { on, rows }, by, None))
     }
 
-    /// The second part of a call. Gives the draft as it is then, and whether it is whole.
+    /// The second part of a call. Gives the draft as it is then, and whether it is whole: only the call with the last change
+    /// looks at that, and it is an error when the store has another number of them by then.
     pub(super) fn stored(
         &self,
         change: &Transaction<'_>,
         step: &Prepared,
     ) -> Result<(DraftRef, bool), DraftRefused> {
         let at = step.store(change)?;
-        let is_whole = table::unmark_when_whole(change, at.id, self.filling.changes)?;
-        Ok((at, is_whole))
+        let all = self.filling.changes;
+        let is_last = match &step.step {
+            Step::Add { rows, .. } => rows.last().is_some_and(|it| it.ordinal == all as i64),
+            _ => false,
+        };
+        if is_last && !table::unmark_when_whole(change, at.id, all)? {
+            return Err(DraftRefused::Altered("filling_changes"));
+        }
+        Ok((at, is_last))
     }
 
     /// What is left of the draft after the opening or a call that did not come through: the whole draft, when that was a last
@@ -257,12 +272,14 @@ impl Filler {
         let nobody_knew = matches!(why, ChangeError::NotKnown(_));
         let is_whole = store.change(|change| {
             let found = table::find(change, self.at.id)?;
-            if nobody_knew && found.as_ref().is_some_and(|it| it.filling.is_none()) {
-                // Somebody can have taken the mark away in the file, so it is counted. One can have more by now.
-                let (here, _) = table::size(change, self.at.id)?;
-                if here >= self.filling.changes {
-                    return Ok(true);
-                }
+            let has_no_mark = found.as_ref().is_some_and(|it| it.filling.is_none());
+            // Somebody can have taken the mark away in the file, so the changes are counted. Whatever somebody has done
+            // since to a draft that was whole is theirs: it can have more changes, and need not be open any more.
+            if nobody_knew
+                && has_no_mark
+                && table::count(change, self.at.id)? >= self.filling.changes
+            {
+                return Ok(true);
             }
             discard_if_open(change, found, by).map(|()| false)
         });
@@ -296,7 +313,8 @@ impl fmt::Display for NotFilled {
         match self.left {
             Some(draft) => write!(
                 f,
-                ". It could not be discarded either: discard the draft {draft}"
+                ". Nobody could look at what is there, so look at the draft {draft}: when it is open and is not being filled \
+                 any more it is whole, and when it is still being filled it can only be discarded"
             ),
             None => Ok(()),
         }

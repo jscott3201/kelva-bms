@@ -78,7 +78,7 @@ pub(crate) use self::entry::{expect_never_published, publication};
 use self::filling::Filling;
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
-pub(crate) use self::table::{numbers_and_rows, other_open, size, texts};
+pub(crate) use self::table::{count, numbers_and_rows, other_open, texts};
 use crate::canonical::{self, Reason};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};

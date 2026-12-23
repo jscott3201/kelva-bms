@@ -66,6 +66,10 @@ fn measure(moves: bool) {
         let (at, is_whole) = stored.unwrap();
         filler.at = at;
         filled = if is_whole {
+            // What it takes when nobody knows whether the last call is stored. It is a change, so all others wait for it.
+            let (looks, why) = (clock.now(), ChangeError::NotKnown(StoreError::Full));
+            assert!(filler.after(writer, why, &by).is_ok());
+            println!("the look afterwards: {:?}", since(&clock, looks));
             Filled::Whole(at)
         } else {
             Filled::Partly(filler)

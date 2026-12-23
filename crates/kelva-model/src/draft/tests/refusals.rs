@@ -78,6 +78,10 @@ fn a_refusal_says_what_is_wrong_and_what_there_may_be() {
                 .to_owned(),
         ),
         (
+            DraftRefused::NotInOrder { first: 4, last: 2 },
+            "there are no site revisions 4 to 2 that could be rolled back".to_owned(),
+        ),
+        (
             DraftRefused::MoreThanSaid {
                 would_be: 8,
                 said: 7,

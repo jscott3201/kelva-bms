@@ -264,12 +264,20 @@ WHERE id = ?1";
     done.map_err(|error| DRAFTS.why(change, error))
 }
 
+/// How many changes the draft has. It reads none of them, only the index.
+pub(crate) fn count(moment: &Transaction<'_>, id: DraftId) -> Result<usize, StoreError> {
+    let sql = "SELECT count(*) FROM model_draft_change WHERE draft = ?";
+    let count = moment.query_row(sql, [id.to_string()], |row| row.get::<_, i64>(0));
+    let count = count.map(|count| count as usize);
+    count.map_err(|error| CHANGES.why(moment, error))
+}
+
 /// How many changes the draft has, and how many bytes they take of [`LARGEST_DRAFT`].
 ///
 /// Whoever reads or compares a text of a change asks for this first: it is an error when one is longer than the node
 /// writes it, which SQLite knows without reading the text, when there are more changes or bytes than a draft can have, and
 /// also when the numbers of the changes have a gap.
-pub(crate) fn size(moment: &Transaction<'_>, id: DraftId) -> Result<(usize, usize), DraftRefused> {
+pub(super) fn size(moment: &Transaction<'_>, id: DraftId) -> Result<(usize, usize), DraftRefused> {
     let sql = "\
 SELECT count(*), coalesce(min(ordinal), 1), coalesce(max(ordinal), 0), coalesce(sum(octet_length(key)
     + ifnull(octet_length(reason), 0) + ifnull(octet_length(before), 0) + ifnull(octet_length(after), 0)), 0),

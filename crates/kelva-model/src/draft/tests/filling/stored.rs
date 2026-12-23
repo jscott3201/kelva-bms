@@ -1,5 +1,7 @@
 //! A store that is busy or full, or does not say whether a call is stored, and a power failure while one is written.
 
+use std::{fs, thread};
+
 use super::*;
 use crate::publish::tests::stored::nobody_knows;
 
@@ -40,68 +42,146 @@ fn a_call_of_which_nobody_knows_leaves_no_open_draft() {
     }
 }
 
-/// It was stored although nobody knew. The last call has made the draft whole, and somebody may have edited it already.
+/// It was stored although nobody knew. The last call has made the draft whole, and before the filler has its turn to look
+/// at that, somebody else has edited the draft, published it or discarded it. All of that stays.
 #[test]
 fn a_last_call_that_was_stored_after_all_is_not_undone() {
-    for is_edited in [false, true] {
-        let (mut site, filler) = before_the_last_call();
-        let (at, is_whole) = site.fills_in_parts(&filler, 3..4, |_| ());
-        assert!(is_whole);
-        if is_edited {
+    let does: [fn(&mut Site, DraftRef); 5] = [
+        |_, _| (),
+        |site, at| {
             site.take_back(at, 1);
-        }
+        },
+        |site, at| {
+            let blower = named("Blower");
+            site.add(at, &[point("pt_1", Some(&blower))]);
+        },
+        |site, at| {
+            let done = site.writer.change(|change| publish_as(change, at));
+            done.unwrap();
+        },
+        |site, at| {
+            site.discard(at);
+        },
+    ];
+    for (case, does) in does.into_iter().enumerate() {
+        let (mut site, filler) = before_the_last_call();
+        let (at, is_whole) = site.fills_in_parts(&filler, 3..4, |_| ()).unwrap();
+        assert!(is_whole);
+        does(&mut site, at);
         let (by, before) = (site.by(), site.everything());
         let after = filler.after(&mut site.writer, ChangeError::NotKnown(FULL), &by);
-        assert_eq!(after, Ok(at));
-        assert_eq!(site.everything(), before);
+        assert_eq!(after, Ok(at), "{case}");
+        assert_eq!(site.everything(), before, "{case}");
     }
 }
 
-/// Also when somebody has taken its mark away in the file at the same moment.
+/// An opening or a call that was not the last one, also when somebody has taken the mark away in the file.
 #[test]
 fn a_part_is_not_taken_for_a_last_call_that_was_stored_after_all() {
-    for mark in [Some(marked(3)), None] {
-        let (mut site, filler) = before_the_last_call();
-        if mark.is_none() {
+    for (here, has_mark) in [(0, true), (2, true), (2, false)] {
+        let mut site = Site::new();
+        let mut filler = site.opens_to_fill(1, 3).unwrap();
+        if here > 0 {
+            filler = partly(site.fills(filler, 1..3));
+        }
+        if !has_mark {
             site.unmark();
         }
         let by = site.by();
         let refused = filler.after(&mut site.writer, ChangeError::NotKnown(FULL), &by);
         assert_eq!(refused.unwrap_err().left, None);
-        assert_eq!(site.filled(1), (2, State::Discarded, mark));
+        let mark = has_mark.then_some(marked(3));
+        assert_eq!(site.filled(1), (here, State::Discarded, mark));
     }
 }
 
-/// Somebody alters the number in the file after the call has looked at it and before it has its turn to write.
+/// The file is away just when the change is over, so nobody knows, and it is not back when the filler looks.
 #[test]
-fn a_number_that_is_altered_within_a_call_makes_no_part_the_whole() {
+fn an_opening_that_was_stored_while_nobody_knows_names_the_draft() {
     let mut site = Site::new();
-    let filler = site.opens_to_fill(1, 3).unwrap();
-    let (_, is_whole) = site.fills_in_parts(&filler, 1..3, |folder| {
-        by_hand(folder, "UPDATE model_draft SET filling_changes = 2");
+    let (here, by) = (&site.folder.file(), &site.by());
+    let away = &here.with_extension("away");
+    let store = Store::open(here).unwrap();
+    let mut writer = store.writer(&tables()).unwrap();
+    let locker = Connection::open(here).unwrap();
+    locker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let opened = thread::scope(|scope| {
+        let opens =
+            scope.spawn(|| Filler::open(&mut writer, id(1), "Roll back", marked(3), Some(1), by));
+        // It has seen that the file is there before it waits for the lock.
+        while store.holder().is_none_or(|holder| holder.by.is_some()) {
+            assert!(!opens.is_finished(), "it did not wait for the lock");
+            thread::yield_now();
+        }
+        fs::rename(here, away).unwrap();
+        locker.execute_batch("COMMIT").unwrap();
+        opens.join().unwrap()
     });
-    assert!(!is_whole);
-    assert_eq!(site.filled(1), (2, OPEN, Some(marked(2))));
+    fs::rename(away, here).unwrap();
+    let NotFilled { why, left } = not_filled(opened);
+    assert!(matches!(why, ChangeError::NotKnown(_)), "{why:?}");
+    assert_eq!(left, Some(id(1)));
+    assert_eq!(site.filled(1), (0, OPEN, Some(marked(3))));
 }
 
-/// The journal takes nothing, so the discard is not stored either.
+/// Somebody alters the file after the last call has looked at it and before it has its turn to write: the number that the
+/// mark says, or how many changes there are. Nothing of the call is stored then, and the draft keeps its mark.
+#[test]
+fn a_last_call_that_does_not_find_every_change_makes_no_draft_whole() {
+    for sql in [
+        "UPDATE model_draft SET filling_changes = 2",
+        "UPDATE model_draft SET filling_changes = 4",
+        "DELETE FROM model_draft_change WHERE ordinal = 1",
+    ] {
+        let (mut site, filler) = before_the_last_call();
+        let stored = site.fills_in_parts(&filler, 3..4, |folder| by_hand(folder, sql));
+        let altered = DraftRefused::Altered("filling_changes");
+        assert_eq!(stored, Err(ChangeError::NotStored(altered)), "{sql}");
+        let draft = site.read(id(1)).unwrap();
+        assert_eq!((draft.state, draft.at.revision), (OPEN, 2), "{sql}");
+        assert!(draft.filling.is_some(), "{sql}");
+    }
+}
+
+/// The journal takes nothing, so the discard is not stored either: not after a call that is refused, and not by whoever
+/// gives the draft up.
 #[test]
 fn a_draft_that_cannot_be_discarded_is_named_and_keeps_its_mark() {
+    for gives_up in [false, true] {
+        let (mut site, filler) = before_the_last_call();
+        by_hand(
+            &site.folder,
+            "CREATE TRIGGER refuses AFTER INSERT ON base_journal BEGIN SELECT RAISE(ABORT, 'no'); END",
+        );
+        if gives_up {
+            let by = site.by();
+            let given_up = filler.give_up(&mut site.writer, &by);
+            assert!(matches!(given_up, Err(ChangeError::NotStored(_))));
+        } else {
+            let refused = not_filled(site.fills(filler, 3..6));
+            let (would_be, said) = (5, 3);
+            let more = DraftRefused::MoreThanSaid { would_be, said };
+            assert_eq!(refused.why, ChangeError::NotStored(more));
+            assert_eq!(refused.left, Some(id(1)));
+        }
+        assert_eq!(site.filled(1), (2, OPEN, Some(marked(3))));
+        // A person does it later.
+        by_hand(&site.folder, "DROP TRIGGER refuses");
+        let at = site.read(id(1)).unwrap().at;
+        site.discard(at);
+    }
+}
+
+/// Nobody can discard it before it is mended, so a person has to hear of it.
+#[test]
+fn a_draft_that_cannot_be_read_any_more_is_named() {
     let (mut site, filler) = before_the_last_call();
-    by_hand(
-        &site.folder,
-        "CREATE TRIGGER refuses AFTER INSERT ON base_journal BEGIN SELECT RAISE(ABORT, 'no'); END",
-    );
-    let refused = not_filled(site.fills(filler, 3..6));
-    let (would_be, said) = (5, 3);
-    let more = DraftRefused::MoreThanSaid { would_be, said };
-    assert_eq!(refused.why, ChangeError::NotStored(more));
-    assert_eq!(refused.left, Some(id(1)));
-    assert_eq!(site.filled(1), (2, OPEN, Some(marked(3))));
-    // A person does it later.
-    by_hand(&site.folder, "DROP TRIGGER refuses");
-    let at = site.read(id(1)).unwrap().at;
-    site.discard(at);
+    let two_lines = "UPDATE model_draft SET title = 'a' || char(10) || 'b'";
+    by_hand(&site.folder, two_lines);
+    let refused = not_filled(site.fills(filler, 3..4));
+    let why = ChangeError::NotStored(DraftRefused::Altered("title"));
+    let left = Some(id(1));
+    assert_eq!(refused, NotFilled { why, left });
 }
 
 /// Another process has the lock for longer than the filler waits: at the opening, and at each call.

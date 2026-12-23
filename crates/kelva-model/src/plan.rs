@@ -33,7 +33,8 @@
 //! # A draft that is not whole yet
 //!
 //! One that is [still being filled](crate::draft::filling) has a [finding](Finding::BeingFilled) before all others, whatever
-//! its rows are, and is not published. A publish looks for that itself, as for every finding.
+//! its rows are, and is not published. A publish looks for that itself, before it looks at any row: whatever else is wrong
+//! with a part, nobody can put it right.
 //!
 //! # Other drafts
 //!
@@ -372,6 +373,12 @@ pub(crate) fn to_publish_of(
     let found = draft::expect_open(moment, draft)?;
     draft::expect_never_published(moment, draft.id)?;
     let base = Base::read(moment)?;
+    // The name of a plan does not say whether it had a finding.
+    if let Some(being_filled) = Finding::of_filling(moment, &found)? {
+        let (head, mut findings) = (base.number(), Listed::default());
+        findings.extend([being_filled]);
+        return Err(PlanRefused::NotValid { head, findings });
+    }
     // It is looked at also when it is still the head: a digest that is not its own is no plan of this site.
     let planned_on = match plan.head {
         None => None,
@@ -420,13 +427,11 @@ pub(crate) fn to_publish_of(
         let rows = shared;
         return Err(PlanRefused::SameRows { head, rows });
     }
-    // The name of a plan does not say whether it had a finding.
-    let being_filled = Finding::of_filling(moment, &found)?;
     let Changed {
         rows,
         sections,
         findings,
-    } = changed(rules, site, texts.after()?, &base, being_filled)?;
+    } = changed(rules, site, texts.after()?, &base, None)?;
     if !findings.is_empty() {
         return Err(PlanRefused::NotValid { head, findings });
     }

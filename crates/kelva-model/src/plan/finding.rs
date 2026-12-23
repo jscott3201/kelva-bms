@@ -24,7 +24,7 @@ pub enum Finding {
 }
 
 impl Finding {
-    /// That of a draft which is not whole yet. A publish asks for it as a plan does.
+    /// That of a draft which is not whole yet.
     pub(super) fn of_filling(
         moment: &Transaction<'_>,
         draft: &Draft,
@@ -32,7 +32,7 @@ impl Finding {
         let Some(filling) = draft.filling else {
             return Ok(None);
         };
-        let (here, _) = draft::size(moment, draft.at.id)?;
+        let here = draft::count(moment, draft.at.id)?;
         Ok(Some(Self::BeingFilled { here, filling }))
     }
 

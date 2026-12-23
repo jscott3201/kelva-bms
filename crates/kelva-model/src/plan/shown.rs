@@ -31,7 +31,9 @@ impl fmt::Display for Plan {
             });
             write!(f, "It cannot be published:\n{findings}")?;
         }
-        if self.changes_nothing() {
+        // Of a draft that is not whole nobody knows what it wants.
+        let is_a_part = matches!(self.findings.first(), [Finding::BeingFilled { .. }, ..]);
+        if self.changes_nothing() && !is_a_part {
             f.write_str(
                 "It changes nothing: the site configuration is already as the draft wants it.\n",
             )?;
