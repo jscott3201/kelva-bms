@@ -351,20 +351,26 @@ fn an_id_of_a_service_that_is_none_is_an_error_and_gets_no_other_in_its_place() 
     let folder = Folder::new();
     drop(open(&folder));
     let point: PointId = id(1);
-    let row = format!("INSERT INTO base_service VALUES ('{point}', 'node')");
-    drop(other(&folder, &row));
-    let (_store, mut writer) = open(&folder);
-    let refused = writer.change(|change| NodeService::Node.id(change, id(2)));
-    let Err(ChangeError::NotStored(StoreError::Sqlite(words))) = refused else {
-        panic!("{refused:?}");
-    };
-    assert!(words.contains("node service"), "{words}");
+    for service in NodeService::ALL {
+        let row = format!(
+            "DELETE FROM base_service; INSERT INTO base_service VALUES ('{point}', '{}')",
+            service.code()
+        );
+        drop(other(&folder, &row));
+        let (_store, mut writer) = open(&folder);
+        let refused = writer.change(|change| service.id(change, id(2)));
+        let Err(ChangeError::NotStored(StoreError::Sqlite(words))) = refused else {
+            panic!("{refused:?}");
+        };
+        assert!(words.contains("node service"), "{words}");
+    }
 }
 
 #[test]
 fn every_service_has_a_code_and_a_name_of_its_own() {
     let words = NodeService::ALL.map(|it| (it.code(), it.name()));
-    assert_eq!(words, [("node", "Node")]);
+    let expected = [("node", "Node"), ("event_recorder", "Event recorder")];
+    assert_eq!(words, expected);
 }
 
 /// What the types never make, written past them. Each row breaks one rule.

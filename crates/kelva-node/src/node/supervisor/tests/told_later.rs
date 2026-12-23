@@ -17,12 +17,12 @@ const MISSED: &str = "the journal misses a change of a part";
 const AGAIN: &str = "the journal has the state of a part again";
 
 /// Another program that can lock the store. The journal does not wait long for it.
-fn locker(kept: &mut Kept) -> Connection {
+pub fn locker(kept: &mut Kept) -> Connection {
     kept.by_hand.writer().wait_at_most(SECOND / 500);
     Connection::open(kept.folder.store()).unwrap()
 }
 
-fn set_locked(by: &Connection, is_locked: bool) {
+pub fn set_locked(by: &Connection, is_locked: bool) {
     if is_locked == by.is_autocommit() {
         let does = ["ROLLBACK", "BEGIN IMMEDIATE"][usize::from(is_locked)];
         by.execute_batch(does).unwrap();
@@ -275,7 +275,7 @@ async fn a_node_that_stops_without_its_store_says_how_many_changes_of_a_part_hav
     assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
     let _ = node.stop().await;
     let told = "INFO the last changes of a part have no entry in the journal part=API count=1";
-    assert_eq!(log.with("have no entry"), [told]);
+    assert_eq!(log.with("of a part have no entry"), [told]);
 }
 
 /// The other program lets go of the store when the stop waits for the first time, which is in the step of the journal:

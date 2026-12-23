@@ -168,14 +168,7 @@ fn a_number_from_the_index_that_was_not_asked_for_leads_nowhere() {
 /// the one before that entry cannot be, so the table does not say so.
 #[test]
 fn an_index_with_a_wrong_number_for_one_kind_is_not_believed_for_another() {
-    let kinds = ["base.example.first", "base.example.later"];
-    let entries = (1..=100).map(|number: usize| {
-        let act = |act: &mut Act<Json>| {
-            act.kind = kinds[usize::from(number >= 50)];
-            act.body = json!({ "words": format!("<{number}>") });
-        };
-        altered(act).unwrap()
-    });
+    let entries = (1..=100).map(|number| of_kind(usize::from(number >= 50), number));
     let folder = stored(&entries.collect::<Vec<_>>());
     let pages = [1, 49].map(|number| {
         let on_it = page_with(&folder, number).1;
@@ -184,7 +177,7 @@ fn an_index_with_a_wrong_number_for_one_kind_is_not_believed_for_another() {
     assert!(pages[0].1 < Some(30) && pages[1].0 > 31 && pages[1].1 < Some(90));
     damage_page_of(&folder, 1);
     damage_page_of(&folder, 49);
-    damage_the_record_of(&folder, kinds[0], 5, 3);
+    damage_the_record_of(&folder, KINDS[0], 5, 3);
     let (found, steps) = found_in_steps(&read(&folder), 9);
     assert_eq!(found, pages);
     assert!(steps < 110, "{steps}");

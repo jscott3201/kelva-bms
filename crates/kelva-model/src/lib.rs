@@ -26,6 +26,7 @@ pub mod canonical;
 pub mod check;
 pub mod document;
 pub mod draft;
+mod journal;
 pub mod load;
 pub mod plan;
 pub mod publish;

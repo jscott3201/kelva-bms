@@ -1,12 +1,13 @@
 //! What a scan thread counts.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
+use super::overruns::{Overran, both};
 use crate::period::Period;
 
-/// The counters of one scan thread, from its start on.
+/// The counters of one scan thread, from its start on, and what it has to tell of its overruns.
 ///
 /// A copy reads the same counters. A reading never waits and never holds up the thread, and it stays
 /// possible when the thread is gone. The counters are read one after another, so two of them can be a
@@ -18,6 +19,8 @@ pub struct ThreadMeter(Arc<Counts>);
 struct Counts {
     overruns: AtomicU64,
     starts: [AtomicU64; ThreadMeter::BOUNDS.len() + 1],
+    /// What nobody has taken yet. Whoever holds the lock copies it and lets go.
+    overran: Mutex<Option<Overran>>,
 }
 
 impl ThreadMeter {
@@ -41,6 +44,38 @@ impl ThreadMeter {
             .starts
             .each_ref()
             .map(|it| it.load(Ordering::Relaxed))
+    }
+
+    /// Takes what the thread has told of its [runs of overruns](crate::scan#an-overrun) since it was taken last. `None`
+    /// also when the thread is just telling: then it is there the next time. The frames in all that was taken and in
+    /// the run that is still open are the [`overruns`](Self::overruns).
+    #[must_use]
+    pub fn take_overran(&self) -> Option<Overran> {
+        self.if_free()?.take()
+    }
+
+    /// Leaves this for whoever takes it. Gives false when somebody is just taking.
+    pub(super) fn leave(&self, overran: Overran) -> bool {
+        let Some(mut left) = self.if_free() else {
+            return false;
+        };
+        *left = both(Some(overran), *left);
+        true
+    }
+
+    /// The same for a thread that has no other frame. It waits while somebody takes, which is no longer than a copy.
+    pub(super) fn leave_at_the_end(&self, overran: Overran) {
+        let left = self.0.overran.lock();
+        let mut left = left.unwrap_or_else(PoisonError::into_inner);
+        *left = both(Some(overran), *left);
+    }
+
+    fn if_free(&self) -> Option<MutexGuard<'_, Option<Overran>>> {
+        match self.0.overran.try_lock() {
+            Ok(free) => Some(free),
+            Err(TryLockError::Poisoned(free)) => Some(free.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
     }
 
     pub(super) fn count_start(&self, late_by: Duration, period: Period) {

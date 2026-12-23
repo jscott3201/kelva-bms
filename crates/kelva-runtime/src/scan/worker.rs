@@ -14,7 +14,7 @@ use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
 
 use super::meter::ThreadMeter;
-use super::overruns::{Overruns, Stage};
+use super::overruns::Overruns;
 use super::placement::Place;
 use crate::frame::Frame;
 use crate::instance::Instance;
@@ -121,7 +121,7 @@ impl Worker {
             }
             self.run_next();
         }
-        self.overruns.end(Stage::Stopped);
+        self.overruns.stop();
     }
 
     /// Does what is asked until nobody can ask any more. Those who waited for room get their answer too.
@@ -140,7 +140,7 @@ impl Worker {
     fn listens(&mut self, hear: &mut impl FnMut(Duration) -> Heard) -> bool {
         let mut wait = self.until_next();
         if !wait.is_zero() {
-            self.overruns.end(Stage::Ended);
+            self.overruns.end();
         }
         // There is an end to it, so that nobody holds up the frames by asking.
         for _ in 0..=REQUESTS {
