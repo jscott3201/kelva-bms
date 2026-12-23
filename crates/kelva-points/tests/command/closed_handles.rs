@@ -66,8 +66,11 @@ impl Part {
 
     /// Whatever was asked through the handle of start `number` began before the end of that start, or was refused for it.
     pub fn check(&self, number: usize, answer: &Answer) {
-        let (Some(ended), Some(claim)) = (self.ended.get(number), &answer.claim) else {
+        let Some(ended) = self.ended.get(number) else {
             assert!(!is_refused(&answer.outcome), "{answer:?}");
+            return;
+        };
+        let Some(claim) = &answer.claim else {
             return;
         };
         let began = claim.made.on_boot_clock;
