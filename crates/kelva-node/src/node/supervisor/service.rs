@@ -2,7 +2,8 @@
 //!
 //! The thread of the supervisor only decides. None of what it calls here waits: not for the store, not for a thread that
 //! is being started, and not for a lock that the part or its start holds. What can take long is the work of a [`Start`],
-//! which has a thread of its own, the helper. There is one for each part at most.
+//! which has a thread of its own, the helper. There is one for each part at most. It is a [`Thread`], and so is that of
+//! the loader: what one of them died of is dropped there, and never here.
 //!
 //! # A start that hangs
 //!
@@ -20,8 +21,7 @@ use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::thread;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
@@ -58,7 +58,8 @@ pub(in crate::node) trait Running: Send {
     /// It was given up, and is to end by itself when it can.
     fn cancel(&mut self) {}
 
-    /// It was given up, and has not ended within its stop limit. Each look says so until it has. Nobody can end a thread.
+    /// It was given up, and has not ended within its stop limit. Each look from then on calls this until it has ended, so
+    /// a second call does no more than the first. Nobody can end a thread.
     fn abort(&mut self) {}
 
     /// Stops it in order. Whoever waits for this gives it a limit.
@@ -92,8 +93,7 @@ impl Place {
 struct Starting {
     helper: Thread,
     place: Arc<Place>,
-    /// What becomes of the start, for when the helper has ended. Once this is gone, whatever still comes is dropped by the
-    /// helper.
+    /// What becomes of the start. Once this is gone, whatever still comes is dropped by the helper.
     given: Receiver<Result<Box<dyn Running>, String>>,
     /// How long it is at the store, and how long it was anywhere else.
     at_the_store: Duration,
@@ -120,9 +120,8 @@ impl Starting {
         let work = move || {
             let _ = gives.send(start(&at));
         };
-        let name = "kelva-start".to_owned();
         Ok(Self {
-            helper: thread::Builder::new().name(name).spawn(work)?.into(),
+            helper: Thread::spawn("kelva-start", work)?,
             place,
             given,
             at_the_store: Duration::ZERO,
@@ -132,14 +131,11 @@ impl Starting {
 
     /// Looks what became of it, `passed` after the look before.
     fn look(&mut self, part: Part, passed: Duration, limit: Duration) -> Found {
-        // Not before that: the thread of a helper that still unwinds would be dropped, and nobody would let go of what it
-        // dies of.
-        if self.helper.has_ended() {
-            return match self.given.try_recv() {
-                Ok(Ok(run)) => Found::Run(run),
-                Ok(Err(why)) => Found::Failed(why),
-                Err(_) => Found::Failed("it panicked".to_owned()),
-            };
+        match self.given.try_recv() {
+            Ok(Ok(run)) => return Found::Run(run),
+            Ok(Err(why)) => return Found::Failed(why),
+            Err(TryRecvError::Disconnected) => return Found::Failed("it panicked".to_owned()),
+            Err(TryRecvError::Empty) => {}
         }
         if self.place.is_the_store.load(Ordering::Acquire) {
             let was_long = self.at_the_store >= limit;
@@ -296,6 +292,7 @@ impl Served {
                 Some(Ok(()))
             }
             Found::Failed(why) => {
+                // The helper has only its last steps to go, and does not hang.
                 self.starting = None;
                 Some(Err(why))
             }

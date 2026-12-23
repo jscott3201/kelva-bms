@@ -74,8 +74,9 @@
 //! [why](Parked). The records go on, so whoever takes them sees a rule that is parked and not one that is silent.
 //!
 //! One whose program [hung the loader](crate::loader) goes on with the engine that it has, or that was handed over to it
-//! before, also when its first frame comes late or after a missed one. It is parked in the frame that needs another one.
-//! One that waits for its first engine is parked in its next frame.
+//! before, also when its first frame comes after a missed one. It is parked in the frame that needs another one. When its
+//! first frame comes late, that one runs and has no answer, and the next frame needs another engine. One that waits for
+//! its first engine is parked in its next frame.
 
 use std::time::Duration;
 

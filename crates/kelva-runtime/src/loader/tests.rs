@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::panic::panic_any;
+use std::thread;
 use std::time::Instant;
 
 use kelva_base::supervision::Pulse;
@@ -375,7 +376,7 @@ fn a_stop_wakes_a_loader_that_waits_and_waits_for_one_that_makes_an_engine() {
 #[test]
 fn a_loader_that_died_is_stopped_or_dropped_though_dropping_what_it_died_of_panics() {
     let died = || Loader {
-        running: thread::spawn(|| panic_any(DiesAgain)).into(),
+        running: Thread::spawn("dies", || panic_any(DiesAgain)).unwrap(),
         begins: channel().0,
         ends: Ends {
             stops: Arc::default(),

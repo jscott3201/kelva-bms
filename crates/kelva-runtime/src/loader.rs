@@ -39,7 +39,8 @@
 //!
 //! # A panic
 //!
-//! One while an engine is made is caught. The instance is told, and counts it as its own.
+//! One while an engine is made is caught. The instance is told, and counts it as its own. Any other ends the loader, and
+//! nobody else: its [`Thread`] lets go of what the panic carried.
 //!
 //! # A loader that hangs
 //!
@@ -51,7 +52,6 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::thread;
 use std::time::Duration;
 
 use kelva_base::supervision::{Died, Heartbeat, Thread};
@@ -377,11 +377,9 @@ impl Turn {
                 }
             }
         };
-        let running = thread::Builder::new()
-            .name("kelva-loader".to_owned())
-            .spawn(work)?;
+        let running = Thread::spawn("kelva-loader", work)?;
         Ok(Loader {
-            running: running.into(),
+            running,
             begins,
             ends,
         })
@@ -411,8 +409,7 @@ impl Shared {
 
 /// The thread that does the orders of an [`OrderBook`].
 ///
-/// Dropping this tells the thread to stop and does not wait for it. One that has died is dropped as well, whatever it died
-/// of.
+/// Dropping this tells the thread to stop and does not wait for it. It may have died, or die later: it is a [`Thread`].
 #[derive(Debug)]
 pub struct Loader {
     running: Thread,

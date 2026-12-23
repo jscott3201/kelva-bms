@@ -1,36 +1,50 @@
-//! The thread of a part, for whoever must never wait for it.
+//! A thread of the node that lets go of its own panic.
 
 use std::any::Any;
+use std::io;
 use std::mem::forget;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::thread::JoinHandle;
+use std::thread::{Builder, JoinHandle};
 
-/// A thread that can be dropped whatever it died of.
+/// A thread that can be dropped at any time, whatever it dies of.
 ///
-/// A [`JoinHandle`] that is dropped drops what the panic of its thread carried, which can be anything. When that panics
-/// too, the standard library ends the process: there is no crash record, and no claim is released. This one
-/// [lets go](let_go) of it.
+/// What a panic carries can be anything. Whoever joins or drops a thread of the standard library drops that too: it can
+/// take long, and when it panics, the process can end without a crash record and with no claim released. So this thread
+/// catches its own panic, and has [let go](let_go) of what it carried before it ends.
 ///
-/// It cannot do that when it is dropped before its thread has ended: the thread goes on alone, and still ends the process
-/// when it dies like that. So keep it until the thread [has ended](Self::has_ended), unless the node stops anyway.
+/// Dropping this waits for nothing. A thread that has not ended goes on alone.
 #[derive(Debug)]
-pub struct Thread(Option<JoinHandle<()>>);
+pub struct Thread(JoinHandle<Result<(), Died>>);
 
 /// The thread died of a panic. The panic hook has told its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Died;
 
-impl From<JoinHandle<()>> for Thread {
-    fn from(handle: JoinHandle<()>) -> Self {
-        Self(Some(handle))
-    }
-}
-
 impl Thread {
+    /// Starts a thread that does `work`. The operating system shows it under `name`.
+    ///
+    /// # Errors
+    ///
+    /// When the operating system cannot start it.
+    ///
+    /// # Panics
+    ///
+    /// When `name` has a zero byte in it. The names of the node are constants.
+    pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<Self> {
+        let contained = || {
+            catch_unwind(AssertUnwindSafe(work)).map_err(|carried| {
+                let_go(carried);
+                Died
+            })
+        };
+        let thread = Builder::new().name(name.to_owned());
+        thread.spawn(contained).map(Self)
+    }
+
     /// Whether it has ended, of a panic too. This waits for nothing.
     #[must_use]
     pub fn has_ended(&self) -> bool {
-        self.0.as_ref().is_none_or(JoinHandle::is_finished)
+        self.0.is_finished()
     }
 
     /// Waits for its end, and nobody knows how long that takes.
@@ -38,26 +52,9 @@ impl Thread {
     /// # Errors
     ///
     /// [`Died`] when it died of a panic.
-    pub fn join(mut self) -> Result<(), Died> {
-        self.settle()
-    }
-
-    fn settle(&mut self) -> Result<(), Died> {
-        let ended = self.0.take().map_or(Ok(()), JoinHandle::join);
-        ended.map_err(|carried| {
-            let_go(carried);
-            Died
-        })
-    }
-}
-
-impl Drop for Thread {
-    /// Joins a thread that has ended, and no other. All that is left to wait for then is that the destructors of its
-    /// thread-local values are done, and no thread of the node has one that waits.
-    fn drop(&mut self) {
-        if self.has_ended() {
-            let _ = self.settle();
-        }
+    pub fn join(self) -> Result<(), Died> {
+        // No panic leaves the thread, so there is nothing here to let go of.
+        self.0.join().unwrap_or(Err(Died))
     }
 }
 
@@ -72,56 +69,70 @@ pub fn let_go(carried: Box<dyn Any + Send>) {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::panic::panic_any;
     use std::sync::mpsc::{Sender, channel};
-    use std::thread;
-    use std::time::{Duration, Instant};
+    use std::thread::{ThreadId, current, yield_now};
 
     use super::*;
 
-    /// What a thread dies of here. It tells of its drop, and panics in it.
-    struct Panicking(Sender<()>);
+    /// What a thread dies of here. When it is dropped, it tells on which thread. Then it panics with another one, so many
+    /// times.
+    struct Carried(Sender<ThreadId>, u32);
 
-    impl Drop for Panicking {
+    impl Drop for Carried {
         fn drop(&mut self) {
-            let _ = self.0.send(());
-            panic!("a test wanted this panic, in what the first one carried");
-        }
-    }
-
-    /// Without the boundary this process would be gone.
-    #[test]
-    fn a_thread_that_died_is_joined_or_dropped_though_dropping_what_it_died_of_panics() {
-        for is_joined in [true, false] {
-            let (tells, told) = channel();
-            let died = Thread::from(thread::spawn(|| panic_any(Panicking(tells))));
-            if is_joined {
-                assert_eq!(died.join(), Err(Died));
-            } else {
-                let end = Instant::now() + Duration::from_secs(30);
-                while !died.has_ended() {
-                    assert!(Instant::now() < end, "it does not end");
-                    thread::sleep(Duration::from_millis(1));
-                }
-                drop(died);
+            let _ = self.0.send(current().id());
+            if let Some(more) = self.1.checked_sub(1) {
+                panic_any(Self(self.0.clone(), more));
             }
-            // It was dropped once, and is gone.
-            assert_eq!(told.iter().count(), 1);
         }
     }
 
     #[test]
-    fn a_thread_that_goes_on_is_dropped_without_a_wait_for_it() {
+    fn what_a_thread_died_of_is_dropped_once_and_on_that_thread_and_not_by_whoever_joins_or_drops_it()
+     {
+        for (is_joined, more) in [(true, 0), (true, 2), (false, 0), (false, 2)] {
+            let (tells, told) = channel();
+            let (is, its_id) = channel();
+            let work = move || {
+                is.send(current().id()).unwrap();
+                panic_any(Carried(tells, more));
+            };
+            let dies = Thread::spawn("dies", work).unwrap();
+            if is_joined {
+                assert_eq!(dies.join(), Err(Died));
+            } else {
+                while !dies.has_ended() {
+                    yield_now();
+                }
+                drop(dies);
+            }
+            let dropped_on: Vec<_> = told.try_iter().collect();
+            assert_eq!(dropped_on, [its_id.recv().unwrap()]);
+        }
+    }
+
+    thread_local! {
+        /// The standard library drops this when it is done with everything else of the thread.
+        static LAST: RefCell<Option<Sender<()>>> = const { RefCell::new(None) };
+    }
+
+    /// The process is there after the thread is gone. Nobody waited for that when it was dropped.
+    #[test]
+    fn a_thread_that_is_dropped_goes_on_and_ends_no_process_when_it_dies_then() {
         let (lets_go, held) = channel::<()>();
         let (tells, told) = channel();
-        let goes_on = Thread::from(thread::spawn(move || {
+        let (last, is_gone) = channel();
+        let work = move || {
+            LAST.set(Some(last));
             let _ = held.recv();
-            let _ = tells.send(());
-        }));
-        assert!(!goes_on.has_ended());
-        drop(goes_on);
-        assert!(told.try_recv().is_err());
+            panic_any(Carried(tells, 2));
+        };
+        drop(Thread::spawn("dies later", work).unwrap());
+        assert_eq!(told.try_iter().count(), 0);
         drop(lets_go);
-        assert_eq!(told.recv(), Ok(()));
+        assert!(is_gone.recv().is_err());
+        assert_eq!(told.try_iter().count(), 1);
     }
 }
