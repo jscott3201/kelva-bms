@@ -1,0 +1,208 @@
+{
+  "compressor": {
+    "classes": ["brick:Compressor"],
+    "pieces": {
+      "compressor_shell": {
+        "tone": "dark"
+      },
+      "compressor_stator": {
+        "tone": "motor"
+      },
+      "compressor_windings": {
+        "tone": "copper"
+      },
+      "compressor_shaft": {
+        "tone": "wheel"
+      },
+      "compressor_scroll": {
+        "tone": "bare"
+      },
+      "compressor_ports": {
+        "tone": "copper"
+      },
+      "compressor_foot": {
+        "tone": "dark",
+        "at_mm": [
+          [-88, -88, -9],
+          [-88, 88, -9],
+          [88, -88, -9],
+          [88, 88, -9]
+        ]
+      }
+    }
+  },
+  "dx_coil": {
+    "classes": [
+      "brick:Direct_Expansion_Cooling_Coil",
+      "brick:Direct_Expansion_Heating_Coil"
+    ],
+    "pieces": {
+      "dx_coil_frame": {
+        "tone": "painted"
+      },
+      "dx_coil_fins": {
+        "tone": "bare"
+      },
+      "dx_coil_headers": {
+        "tone": "copper"
+      },
+      "dx_coil_circuit": {
+        "tone": "copper",
+        "at_mm": [
+          [0, 0, -400],
+          [0, 0, -200],
+          [0, 0, 0],
+          [0, 0, 200],
+          [0, 0, 400]
+        ]
+      },
+      "dx_coil_pan": {
+        "tone": "bare",
+        "at_mm": [[30, 0, -550]]
+      }
+    }
+  },
+  "outdoor_coil": {
+    "classes": ["brick:Air_Cooled_Condenser_Heat_Exchanger"],
+    "pieces": {
+      "outdoor_coil_frame": {
+        "tone": "painted"
+      },
+      "outdoor_coil_fins": {
+        "tone": "bare"
+      },
+      "outdoor_coil_headers": {
+        "tone": "copper",
+        "at_mm": [[0, -782, 0]]
+      },
+      "outdoor_coil_circuit": {
+        "tone": "copper",
+        "at_mm": [
+          [0, 0, -360],
+          [0, 0, -180],
+          [0, 0, 0],
+          [0, 0, 180],
+          [0, 0, 360]
+        ]
+      },
+      "outdoor_coil_guard": {
+        "tone": "dark"
+      }
+    }
+  },
+  "outdoor_fan": {
+    "classes": [],
+    "pieces": {
+      "outdoor_fan_ring": {
+        "tone": "painted"
+      },
+      "outdoor_fan_blade": {
+        "tone": "wheel"
+      },
+      "outdoor_fan_motor": {
+        "tone": "motor"
+      },
+      "outdoor_fan_guard": {
+        "tone": "dark"
+      }
+    }
+  },
+  "gas_heat": {
+    "classes": [],
+    "pieces": {
+      "gas_heat_frame": {
+        "tone": "painted"
+      },
+      "gas_heat_tube": {
+        "tone": "bare",
+        "at_mm": [
+          [-120, 0, 0],
+          [-60, 0, 0],
+          [0, 0, 0],
+          [60, 0, 0],
+          [120, 0, 0]
+        ]
+      },
+      "gas_heat_burner": {
+        "tone": "bare",
+        "at_mm": [
+          [-120, 0, -330],
+          [-60, 0, -330],
+          [0, 0, -330],
+          [60, 0, -330],
+          [120, 0, -330]
+        ]
+      },
+      "gas_heat_valve": {
+        "tone": "brass",
+        "at_mm": [[0, -624, -330]]
+      },
+      "gas_heat_controls": {
+        "tone": "dark"
+      },
+      "gas_heat_inducer": {
+        "tone": "motor"
+      }
+    }
+  },
+  "reversing_valve": {
+    "classes": ["brick:Reversing_Valve"],
+    "pieces": {
+      "reversing_valve_body": {
+        "tone": "brass"
+      },
+      "reversing_valve_pipes": {
+        "tone": "copper"
+      },
+      "reversing_valve_coil": {
+        "tone": "dark"
+      }
+    }
+  },
+  "expansion_valve": {
+    "classes": ["brick:Thermal_Expansion_Valve"],
+    "pieces": {
+      "expansion_valve_body": {
+        "tone": "brass"
+      },
+      "expansion_valve_head": {
+        "tone": "bare"
+      },
+      "expansion_valve_lines": {
+        "tone": "copper"
+      }
+    }
+  },
+  "pipe_temperature_sensor": {
+    "classes": [
+      "oco:Suction_Line_Refrigerant_Temperature_Sensor",
+      "oco:Liquid_Line_Refrigerant_Temperature_Sensor",
+      "oco:Compressor_Discharge_Refrigerant_Temperature_Sensor"
+    ],
+    "pieces": {
+      "sensor_pipe": {
+        "tone": "copper"
+      },
+      "pipe_temperature_sensor": {
+        "tone": "dark"
+      },
+      "sensor_straps": {
+        "tone": "bare"
+      }
+    }
+  },
+  "refrigerant_pressure_sensor": {
+    "classes": [],
+    "pieces": {
+      "pressure_tap": {
+        "tone": "copper"
+      },
+      "refrigerant_pressure_sensor": {
+        "tone": "bare"
+      },
+      "refrigerant_sensor_plug": {
+        "tone": "dark"
+      }
+    }
+  }
+}

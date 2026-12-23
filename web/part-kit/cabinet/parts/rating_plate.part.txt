@@ -1,0 +1,12 @@
+partdown 2
+part "Rating plate" {
+  // The plain plate for the maker's data, held by four rivets.
+  material "6061 aluminum"
+  color "#b9c3ca"
+  sketch plate_plan on xz(0) { plate = polygon([[-80.68, -55], [80.68, -55], [85, -50.68], [85, 50.68], [80.68, 55], [-80.68, 55], [-85, 50.68], [-85, -50.68]]) }
+  plate = extrude(plate_plan, 3)
+  sketch field_plan on xz(3) { field = polygon([[-67.84, -31], [67.84, -31], [70, -28.84], [70, 28.84], [67.84, 31], [-67.84, 31], [-70, 28.84], [-70, -28.84]]) }
+  field = extrude(field_plan, 2)
+  sketch rivet_plan on xz(3) { rivets = repeat(ngon(8, across: 9), at: mirrored([[74, 44]], across: both)) }
+  rivets = extrude(rivet_plan, 3)
+}

@@ -1,0 +1,25 @@
+partdown 2
+part "Isolation valve body" {
+  // A butterfly valve between two pipe flanges. The pipe is the X axis; the stem points up along Z.
+  // why: real pipe is closed. The end at -X has a piece cut away toward -Y, so that the disc can be seen.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#566879"
+  bought
+  sketch ring_plan on yz(-28) { ring = ngon(32, across: 270) + repeat(ngon(8, across: 54), at: ring(center: [0, 0], d: 252, count: 8, start: 22.5 deg)) - ngon(32, across: 206) }
+  ring = extrude(ring_plan, 56)
+  sketch flange_plan on yz(-58) { flange = ngon(32, across: 316) - ngon(32, across: 206) }
+  flange = extrude(flange_plan, 26)
+  far_flange = repeat(flange, count: 2, by: [90, 0, 0])
+  sketch pipe_plan on yz(-250) { pipe = ngon(32, across: 228) - ngon(32, across: 206) }
+  pipe = extrude(pipe_plan, 196)
+  far_pipe = repeat(pipe, count: 2, by: [304, 0, 0])
+  sketch bolt_plan on yz(-74) { bolts = repeat(ngon(6, across: 24), at: ring(center: [0, 0], d: 252, count: 8, start: 22.5 deg)) }
+  bolts = extrude(bolt_plan, 148)
+  sketch window_plan on yz(-60) { window = polygon([[0, 0], [-300, 130], [-300, -190], [-60, -190]]) }
+  window = cut(window_plan, depth: 240)
+  // The neck and the plate that the actuator stands on.
+  sketch neck_plan on xy(120) { neck = circle(d: 60) }
+  neck = extrude(neck_plan, 130)
+  sketch plate_plan on xy(244) { plate = rect(104, 104, corner: 14) }
+  plate = extrude(plate_plan, 14)
+}

@@ -1,0 +1,17 @@
+partdown 2
+part "Pump shaft and coupling" {
+  // The shaft from the motor to the impeller, with the coupling that joins them. The shaft is the X axis.
+  material "304 stainless"
+  color "#b9c3ca"
+  sketch shaft_plan on yz(26) { shaft = circle(d: 36) }
+  shaft = extrude(shaft_plan, 380)
+  sketch near_plan on yz(268) { hub = circle(d: 104) }
+  near_hub = extrude(near_plan, 30)
+  sketch far_plan on yz(322) { hub = circle(d: 104) }
+  far_hub = extrude(far_plan, 30)
+  // The rubber star between the two halves, drawn as teeth.
+  sketch star_plan on yz(296) { star = circle(d: 76) + spin(rect(34, 18, center: [36, 0]), count: 6) }
+  star = extrude(star_plan, 28)
+  sketch neck_plan on yz(250) { neck = circle(d: 60) }
+  neck = extrude(neck_plan, 122)
+}

@@ -1,0 +1,28 @@
+partdown 2
+part "Pump casing" {
+  // The scroll of an end suction pump. The shaft is the X axis. Water comes in along the shaft from -X and leaves at the top.
+  // why: a real casing is closed. This one is cut open on its -Y side, so that the impeller can be seen turning.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#566879"
+  bought
+  sketch wall_plan on yz(-46) { wall = polygon([[68.6, 147.2], [20.1, 164.1], [-32.1, 165.1], [-83.0, 149.7], [-127.3, 118.7], [-160.4, 74.8], [-178.5, 21.9], [-179.4, -34.9], [-162.4, -90.0], [-128.6, -137.9], [-80.9, -173.5], [-23.7, -192.9], [37.6, -193.6], [97.0, -175.1], [148.5, -138.5], [186.7, -87.0], [207.3, -25.5], [210.0, -0.0], [210, 276], [78, 276], [78, 142.5]]) - polygon([[62.7, 134.5], [18.4, 150.2], [-29.4, 151.4], [-76.2, 137.4], [-117.0, 109.1], [-147.7, 68.9], [-164.6, 20.2], [-165.6, -32.2], [-150.1, -83.2], [-119.0, -127.7], [-75.0, -160.8], [-22.0, -179.0], [35.0, -179.9], [90.3, -162.8], [138.3, -128.9], [174.0, -81.1], [193.4, -23.7], [196.0, -0.0], [196, 276], [92, 276], [92, 142.5]]) }
+  wall = extrude(wall_plan, 92)
+  sketch front_plan on yz(-56) { front = polygon([[71.2, 152.6], [20.9, 170.0], [-33.2, 171.0], [-85.9, 154.9], [-131.7, 122.8], [-165.8, 77.3], [-184.5, 22.6], [-185.3, -36.0], [-167.6, -92.9], [-132.7, -142.3], [-83.4, -179.0], [-24.4, -198.9], [38.8, -199.5], [99.9, -180.3], [152.9, -142.6], [192.1, -89.6], [213.3, -26.2], [216.0, -0.0], [216, 262], [72, 262], [72, 142.5]]) - circle(d: 104) }
+  front = extrude(front_plan, 14)
+  sketch back_plan on yz(42) { back = polygon([[71.2, 152.6], [20.9, 170.0], [-33.2, 171.0], [-85.9, 154.9], [-131.7, 122.8], [-165.8, 77.3], [-184.5, 22.6], [-185.3, -36.0], [-167.6, -92.9], [-132.7, -142.3], [-83.4, -179.0], [-24.4, -198.9], [38.8, -199.5], [99.9, -180.3], [152.9, -142.6], [192.1, -89.6], [213.3, -26.2], [216.0, -0.0], [216, 262], [72, 262], [72, 142.5]]) - circle(d: 60) }
+  back = extrude(back_plan, 14)
+  // The suction end, with its flange and four bolt holes.
+  sketch suction_plan on xz { throat = polygon([[-200, 52], [-200, 104], [-182, 104], [-182, 68], [-84, 68], [-56, 84], [-46, 84], [-46, 52]]) }
+  suction = revolve(suction_plan, axis: x)
+  suction_bolts = hole(suction.near([-200, 0, 80]), at: [[62, 62], [-62, 62], [-62, -62], [62, -62]], d: 16, depth: 18)
+  // The outlet and its flange.
+  sketch outlet_plan on xy(258) { outlet = ngon(24, across: 134, center: [0, 144]) - ngon(24, across: 104, center: [0, 144]) }
+  outlet = extrude(outlet_plan, 40)
+  sketch flange_plan on xy(294) { flange = ngon(24, across: 204, center: [0, 144]) - ngon(24, across: 104, center: [0, 144]) - repeat(ngon(8, across: 16), at: [[62, 206], [-62, 206], [-62, 82], [62, 82]]) }
+  flange = extrude(flange_plan, 18)
+  // The foot under the scroll.
+  sketch foot_plan on yz(-34) { foot = polygon([[-70, -150], [70, -150], [96, -244], [130, -244], [130, -262], [-130, -262], [-130, -244], [-96, -244]]) }
+  foot = extrude(foot_plan, 68)
+  sketch window_plan on yz(-90) { window = polygon([[0, 0], [-300, 90], [-300, -190], [-76, -178]]) - circle(d: 172) }
+  window = cut(window_plan)
+}

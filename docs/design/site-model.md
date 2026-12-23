@@ -147,7 +147,7 @@ Every entity gets an id once, when it is first accepted or first seen, and keeps
 
 - **Form.** A type prefix and a ULID in lower-case base 32: `st_`, `bd_`, `sp_`, `eq_`, `gr_`, `pt_`. This is the form open-building-model’s evidence record already defines for points (`pt_` plus 26 characters), extended to the other entities.
 - **Never derived.** An id comes from no name, address or path. Renaming an air handler, moving a point to another device or re-addressing a controller changes no id.
-- **Never reused.** A retired entity’s id stays retired.
+- **Never reused.** A retired entity’s id is never given to another thing. The same thing can come back under it, by a rollback, an apply or the node file, but for a grant and a group row, whose ids never come back ([configuration-identity.md](configuration-identity.md), “Acts that only take authority away”).
 - **In the graph.** The IRI is `urn:kelva:` followed by the site id and the entity id. It is the same in every revision, so a query saved last year still names the same thing.
 - **For people.** Each entity also has a name and a generated display path, such as “Main / Level 2 / AHU-3 / Supply air temperature”. Paths are for reading and search. Nothing stores a path as a reference.
 

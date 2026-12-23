@@ -1,0 +1,12 @@
+partdown 2
+part "Chiller impeller" {
+  // The impeller of the compressor. The shaft is the X axis. It turns toward positive angles, and its blades lean back.
+  material "6061-T6"
+  color "#7d95a8"
+  sketch disc_plan on yz(40) { disc = ngon(40, across: 500) }
+  disc = extrude(disc_plan, 18)
+  sketch blade_plan on yz(-66) { blades = spin(polygon([[83.7, 6.5], [121.7, -26.0], [149.8, -69.2], [165.6, -121.7], [167.6, -180.1], [161.6, -185.5], [160.0, -129.0], [145.1, -78.6], [118.8, -37.4], [83.7, -6.5]]), count: 14) }
+  blades = extrude(blade_plan, 108)
+  sketch hub_plan on xz { hub = polygon([[-86, 0], [-82, 26], [-50, 58], [44, 92], [44, 0]]) }
+  hub = revolve(hub_plan, axis: x)
+}

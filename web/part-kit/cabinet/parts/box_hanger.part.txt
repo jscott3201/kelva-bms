@@ -1,0 +1,16 @@
+partdown 2
+part "Box hanger" {
+  // The bracket that a box above a ceiling hangs by, with its threaded rod and two nuts. The bracket is on the wall at Y = 0.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#8b97a1"
+  sketch angle_plan on yz(-25) { angle = polygon([[0, -46], [0, 4], [-44, 4], [-44, 0], [-4, 0], [-4, -46]]) }
+  angle = extrude(angle_plan, 50)
+  sketch rod_plan on xy(-18) { rod = ngon(8, across: 10, center: [0, -26]) }
+  rod = extrude(rod_plan, 190)
+  sketch nut_plan on xy(-9) { nut = ngon(6, across: 19, center: [0, -26]) }
+  nut = extrude(nut_plan, 9)
+  sketch top_nut_plan on xy(4) { top_nut = ngon(6, across: 19, center: [0, -26]) }
+  top_nut = extrude(top_nut_plan, 9)
+  sketch screw_plan on xz(4) { screws = repeat(ngon(6, across: 9), at: [[-14, -28], [14, -28]]) }
+  screws = extrude(screw_plan, 4)
+}
