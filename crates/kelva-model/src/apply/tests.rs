@@ -526,10 +526,7 @@ fn the_gap_of_one_that_hangs_names_the_newest_revision_that_had_its_time() {
     // That it cannot take the 2 is no news of the 5.
     node.hands[0].does(5, Does::Hangs);
     node.hears(0, Err("no room"), &site);
-    assert_eq!(
-        (node.part(0).given(), node.gap(0)),
-        (vec![1, 2, 5], Some((5, "no_answer")))
-    );
+    assert_eq!(node.state(0), (Some(1), Some((5, "no_answer"))));
     node.hears(0, Ok(()), &site);
     assert_eq!(node.state(0), (Some(5), None));
 }
@@ -561,8 +558,13 @@ fn a_gap_is_tried_again_when_somebody_asks_and_never_by_itself() {
     node.offers_again(&site);
     assert_eq!(node.part(0).given(), [1, 2, 2]);
     assert_eq!(node.gap(0), Some((2, "refused")));
-    node.hands[0].takes(2);
+    // It says nothing this time, and that is why now.
+    node.hands[0].does(2, Does::Hangs);
     node.offers_again(&site);
+    site.clock.advance(LONGEST_SILENCE);
+    node.applier.step();
+    assert_eq!(node.gap(0), Some((2, "no_answer")));
+    node.hears(0, Ok(()), &site);
     assert_eq!(node.state(0), (Some(2), None));
     // Whoever runs it is not given it again.
     node.offers_again(&site);
@@ -588,7 +590,7 @@ fn a_subsystem_that_hangs_with_a_revision_is_asked_nothing_and_refuses_every_pub
     );
 }
 
-/// Somebody publishes twice in a row, and it comes to its boundary while the second one waits.
+/// Somebody publishes twice in a row, and it comes to its boundary while the second waits. A plan asks in the same way.
 #[test]
 fn a_publish_waits_for_a_subsystem_that_still_takes_the_one_before() {
     let mut site = site_with(1);
@@ -601,8 +603,9 @@ fn a_publish_waits_for_a_subsystem_that_still_takes_the_one_before() {
     let node = node(&site, vec![points, with(&site, "drivers", goes_on, |_| {})]);
     node.hands[0].does(2, Does::Hangs);
     node.takes_past_them(&mut site);
-    node.takes(&mut site);
-    assert_eq!(node.part(0).given(), [1, 2, 3]);
+    let planned = node.publisher.plan(renames(&mut site)).unwrap();
+    let mut answers = planned.answers.unwrap().into_iter();
+    assert!(answers.all(|it| it.answer.is_ok()));
 }
 
 /// Its silence of 60 s is a gap all the same, also when something is published meanwhile.

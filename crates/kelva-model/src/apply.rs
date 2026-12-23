@@ -1,8 +1,8 @@
 //! Giving a published site revision to the running node, and knowing which part of the node runs which.
 //!
 //! An [`Applier`] gives the newest revision to every [subsystem](crate::publish::Subsystem), and each
-//! [takes](crate::publish::Subsystem::apply) it at a boundary of its own. A [publish](crate::publish) does not wait for
-//! any of that: it is stored, and the applier hears of it.
+//! [takes](crate::publish::Subsystem::apply) it at a boundary of its own. A
+//! [publish](crate::publish::Publisher::publish) does not wait for any of that: it is stored, and the applier hears of it.
 //!
 //! It is the next publish that can wait. A subsystem is not asked whether it can take a change while it takes the one
 //! before, so a publish waits for it as long as [it does for any answer](crate::publish::LONGEST_PREPARE), and is refused

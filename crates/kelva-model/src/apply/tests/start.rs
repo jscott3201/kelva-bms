@@ -119,10 +119,7 @@ fn while_the_settings_file_has_made_the_head_a_start_is_refused_when_a_subsystem
         }
         let silent = hangs_for(&site, "drivers", head, LONGEST_SILENCE);
         let refused = try_start(&site, vec![silent], HeadBy::TheSettingsFile).err();
-        assert!(
-            matches!(refused, Some(NotStarted::NotTaken(_))),
-            "{refused:?}"
-        );
+        assert!(matches!(refused, Some(NotStarted::NotTaken(_))));
         let repaired = hands(&site, part(&site, "drivers"));
         let started = try_start(&site, repaired, HeadBy::TheSettingsFile).unwrap();
         started.settles(&site);
@@ -198,10 +195,8 @@ fn one_that_hangs_at_a_start_has_a_gap_and_what_it_says_later_counts() {
         assert_eq!(after.run(), [Some(2), None]);
         assert_eq!(after.gap(1), Some((2, "no_answer")));
         after.hears(1, says, &site);
-        assert_eq!(
-            (after.part(1).given(), after.part(1).runs()),
-            (given, Some(runs))
-        );
+        assert_eq!(after.part(1).given(), given);
+        assert_eq!(after.part(1).runs(), Some(runs));
     }
 }
 
@@ -250,10 +245,8 @@ UPDATE model_applied SET revision = 7 WHERE subsystem = 'points'";
     let hand = part(&site, "points");
     hand.does(1, Does::Refuses);
     let node = node(&site, vec![hand]);
-    assert_eq!(
-        (node.part(0).given(), node.gap(0)),
-        (vec![1], Some((1, "refused")))
-    );
+    assert_eq!(node.state(0), (None, Some((1, "refused"))));
+    assert_eq!(node.part(0).given(), [1]);
 }
 
 /// An older revision may allow what the head no longer does.

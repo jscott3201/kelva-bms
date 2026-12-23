@@ -107,17 +107,12 @@ fn a_revision_that_somebody_has_altered_is_given_to_nobody() {
     let mut site = site_with(1);
     let node = node(&site, vec![part(&site, "points")]);
     node.publishes_past_them(&mut site);
-    by_hand(
-        &site.folder,
-        "UPDATE model_section_document SET document = '{ }'",
-    );
+    let alters = "UPDATE model_section_document SET document = '{ }'";
+    by_hand(&site.folder, alters);
     assert_eq!(node.applier.step(), None);
     node.settles(&site);
-    assert_eq!(node.gap(0), Some((2, "not_offered")));
-    assert_eq!(
-        (node.part(0).runs(), node.part(0).given()),
-        (Some(1), vec![1])
-    );
+    assert_eq!(node.state(0), (Some(1), Some((2, "not_offered"))));
+    assert_eq!(node.part(0).given(), [1]);
 }
 
 /// The commit has failed and nobody knows how far it came, or its answer is lost.

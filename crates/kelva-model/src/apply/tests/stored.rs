@@ -77,10 +77,10 @@ CREATE TRIGGER refuses BEFORE INSERT ON model_applied BEGIN SELECT RAISE(ABORT, 
     [refused, nobody_knows("model_applied")]
 }
 
-/// The subsystems run what they run all the same.
+/// The subsystems run what they run all the same. After a publish nobody waits for the next try.
 #[test]
 fn what_cannot_be_stored_is_known_all_the_same_and_stored_when_it_can_be() {
-    for [fails, goes] in failures() {
+    for ([fails, goes], last) in failures().into_iter().zip([2, 3]) {
         let mut site = site_with(1);
         let node = node(&site, vec![part(&site, "points")]);
         by_hand(&site.folder, &fails);
@@ -92,9 +92,13 @@ fn what_cannot_be_stored_is_known_all_the_same_and_stored_when_it_can_be() {
         assert_eq!(row(&site.folder.file(), "points"), runs(1));
         assert_eq!(node.applier.step(), Some(TRY_AGAIN));
         by_hand(&site.folder, &goes);
-        site.clock.advance(TRY_AGAIN);
+        if last == 2 {
+            site.clock.advance(TRY_AGAIN);
+        } else {
+            node.publishes_past_them(&mut site);
+        }
         node.settles(&site);
-        assert_eq!(row(&site.folder.file(), "points"), runs(2));
+        assert_eq!(row(&site.folder.file(), "points"), runs(last));
     }
 }
 

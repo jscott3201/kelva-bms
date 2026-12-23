@@ -96,10 +96,13 @@ impl Model {
     }
 
     fn is_due(&mut self, now: u64) {
-        for (revision, since) in self.hangs.into_iter().chain(self.owes_head) {
-            if now >= since + 60 && self.gap.is_none_or(|gap| gap.0 < revision) {
-                self.gap = Some((revision, "no_answer"));
-            }
+        let gap = self.gap.map(|gap| gap.0);
+        let is_over = |it: &(u64, u64)| now >= it.1 + 60;
+        // That it says nothing of the one that it has is news, also when it has refused the same one before.
+        let on = self.hangs.filter(|on| is_over(on) && gap <= Some(on.0));
+        let head = self.owes_head.filter(|it| is_over(it) && gap < Some(it.0));
+        if let Some((revision, _)) = head.or(on) {
+            self.gap = Some((revision, "no_answer"));
         }
     }
 
