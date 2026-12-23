@@ -216,7 +216,8 @@ fn two_threads_have_entries_of_their_own_each_with_its_own_minute() {
     assert_eq!(told.kept.close(), left);
 }
 
-/// The parts and the thread are read in the same look, and wait for five seconds. That makes none late.
+/// The parts and the thread are read in the same look, and wait for five seconds. That makes none late, and the first loss
+/// was no longer ago for it.
 #[test]
 fn an_entry_that_waited_while_one_before_it_was_refused_is_late_and_no_other_is() {
     for is_refused in [false, true] {
@@ -241,7 +242,8 @@ fn an_entry_that_waited_while_one_before_it_was_refused_is_late_and_no_other_is(
         // This one is made after the refused one, and does not wait for it.
         told.run(100, |_| None);
         let store = Connection::open(told.kept.folder.store()).unwrap();
-        let rows = "SELECT concat_ws(' ', ifnull(body ->> 'part', 'overruns'), recorded_late, boot_ns / 1000000000 - ?) \
+        let rows = "SELECT concat_ws(' ', ifnull(body ->> 'part', 'overruns'), recorded_late, boot_ns / 1000000000 - ?, \
+                    body ->> 'first_loss_ms_ago') \
                     FROM base_journal WHERE sequence BETWEEN 2 AND 4 ORDER BY sequence";
         let mut rows = store.prepare(rows).unwrap();
         let rows = rows
@@ -249,8 +251,8 @@ fn an_entry_that_waited_while_one_before_it_was_refused_is_late_and_no_other_is(
             .unwrap();
         let rows: Vec<_> = rows.map(Result::unwrap).collect();
         let expected = match is_refused {
-            false => ["driver 0 0", "api 0 0", "overruns 0 0"],
-            true => ["api 1 0", "overruns 1 0", "driver 0 60"],
+            false => ["driver 0 0", "api 0 0", "overruns 0 0 2000"],
+            true => ["api 1 0", "overruns 1 0 2000", "driver 0 60"],
         };
         assert_eq!(rows, expected);
     }

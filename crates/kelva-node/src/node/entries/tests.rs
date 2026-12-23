@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::store::{Store, StoreError, Writer};
 use kelva_base::supervision::ChildState;
+use kelva_runtime::scan::Stage;
 use serde_json::{Value as Json, json};
 
 use super::*;
@@ -44,6 +45,19 @@ fn stalled(part: Part) -> Change {
 /// The entry of a part that nobody asks for again when it is refused.
 fn message(part: Part) -> Telling {
     Telling::Part(Message::of(Untold::of(stalled(part)), Vec::new()).0)
+}
+
+/// The same for the overruns of a scan thread.
+fn overruns(journal: &Journal) -> Telling {
+    let overran = Overran {
+        run: Stage::Ended,
+        runs: 1,
+        frames: 1,
+        longest_delay: Duration::ZERO,
+        began: journal.stamps().now().monotonic(),
+    };
+    let message = Message::of(Untold::of(overran), Vec::new()).0;
+    Telling::Scan("kelva-scan-0".to_owned(), message)
 }
 
 fn waiting(journal: &Journal, part: Part) -> Waiting {
@@ -231,6 +245,23 @@ fn a_change_that_the_store_refused_is_counted_in_the_next_entry_and_not_tried_ag
     assert_eq!(told(&folder), expected);
 }
 
+/// What is missing is said of the parts alone.
+#[test]
+fn overruns_that_the_store_refused_are_none_of_what_the_next_part_misses() {
+    let folder = Folder::new();
+    let mut keeper = keeper(journal(&folder));
+    let (here, away) = (folder.store(), folder.store().with_file_name("away"));
+    let refused = Waiting {
+        telling: overruns(&keeper.journal),
+        ..waiting(&keeper.journal, Part::Scan)
+    };
+    fs::rename(&here, &away).unwrap();
+    assert!(!keeper.store(refused));
+    fs::rename(&away, &here).unwrap();
+    assert!(keeper.store(waiting(&keeper.journal, Part::Api)));
+    assert_eq!(told(&folder), [("api".to_owned(), 0)]);
+}
+
 /// The store is back as soon as the log says that it refused the first change. Only a stop ends with a try that fails.
 #[test]
 fn the_changes_after_a_refused_one_are_stored_while_nobody_stops_the_node() {
@@ -338,14 +369,17 @@ fn all_that_waits_at_the_stop_is_stored_when_the_store_takes_it() {
     assert_eq!(log.with("misses"), Vec::<String>::new());
 }
 
-/// It counts from the call, and an entry that was stored in between changes nothing.
+/// It counts from the call, and an entry that was stored in between changes nothing. The overruns are none of the entries
+/// that the parts miss.
 #[test]
 fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     let folder = Folder::new();
     let log = Log::new();
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
     let mut all = Entries::start(clock.clock()).unwrap();
-    all.keep(journal(&folder));
+    let journal = journal(&folder);
+    let overruns = overruns(&journal);
+    all.keep(journal);
     all.stop.call();
     let [first, second, third, fourth, ..] = PARTS;
     all.put(message(first));
@@ -355,11 +389,14 @@ fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     until_stored(&folder, 2);
     clock.advance(Duration::from_nanos(1));
     all.put(message(third));
+    all.put(overruns);
     all.put(message(fourth));
     assert_eq!(all.stop(last()), Ok(()));
     let expected = [first, second].map(|part| (part.code().to_owned(), 0));
     assert_eq!(told(&folder), expected);
-    assert_eq!(entries(&folder).pop().unwrap().0, "node.process.stopped");
+    let kinds = entries(&folder).into_iter().map(|(kind, ..)| kind);
+    let kinds: Vec<_> = kinds.skip(expected.len()).collect();
+    assert_eq!(kinds, ["node.process.stopped"]);
     let missing = "ERROR the journal misses the last entries of the parts missing=2";
     assert_eq!(log.with("misses the last entries"), [missing]);
 }

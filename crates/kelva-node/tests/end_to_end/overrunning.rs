@@ -129,7 +129,7 @@ async fn on_a_full_disk_the_log_has_the_overruns_that_the_journal_misses_and_the
     open.execute_batch(
         "PRAGMA wal_autocheckpoint = 0;
          CREATE TABLE long (words TEXT);
-         INSERT INTO long VALUES (hex(randomblob(2000000)));
+         INSERT INTO long VALUES (hex(randomblob(4000000)));
          DROP TABLE long;",
     )
     .unwrap();
