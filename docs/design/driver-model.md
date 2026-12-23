@@ -151,16 +151,17 @@ BACnet is built, and the parts of it that know nothing of BACnet sit inside its 
 | Part | In the BACnet driver today | In the base |
 | --- | --- | --- |
 | The board | `board.rs`: the watched points, the order of what is heard, silence, replacement, health and the exchange log | The same, for any driver |
-| The network task and its supervision | `network.rs`: start, back-off, the end of calls | The same; the driver supplies how to connect |
+| The network task and its supervision | `network.rs`: start, back-off, the end of calls | The same; the driver supplies its longest wait and, on a stack with its own transport, how to connect |
 | The polling turn | `network.rs`: rounds, misses and probes, until the stack’s watch hub polls for BACnet in v0.3 | For step functions only, with tests of its own |
 | Pacing | The stack paces each request (`bacnet_ops::limits`); the board holds the diagnose share | An interface: the budget, the accounts per cause and the diagnose share. BACnet’s stack stays behind it; for a step function the base paces itself |
 | The frame gate | `gate.rs`: looks once more at a write when its frame is handed to the link | One gate per channel, with a rule per protocol that decodes each frame. It lets through what changes nothing on a device, refuses the rest, and lets one request that changes something through per opening, which only an order of command authority makes |
 
-What stays in a driver: its address, its codec, its status mapping, its `connect`, and its gate rule.
+What stays in a driver: its address, its codec, its status mapping, its gate rule and, on a stack with a transport of its own, its `connect`. For a step function the base opens the channel.
 
 - **The move changes nothing that a device sees.** The BACnet driver’s tests, the conformance kit and the write lane’s tests pass before and after, with no expectation edited. The gate still asks its last question at the moment the frame is handed to the link, and “not sent” still means that nothing went out.
-- **A driver cannot pass the gate by.** The base calls the driver’s `connect`, puts the result behind the gate and hands the driver only that. What wraps a stack’s own transport stays with the driver. A source check allows a stack’s transport constructor at one named place per driver and refuses `std::net`, `tokio::net` and `socket2` everywhere else in a driver module.
+- **A driver cannot pass the gate by.** Where a driver has a `connect`, the base calls it, puts the result behind the gate and hands the driver only that. What wraps a stack’s own transport stays with the driver. A source check allows a stack’s transport constructor at one named place per driver and refuses `std::net`, `tokio::net` and `socket2` everywhere else in a driver module.
 - **Pacing comes before the gate, and nothing waits between the gate and the link.** Only the BACnet stack knows each request that it sends, so its limits stay where they are. A second limiter would pace twice, and one at the gate would hold a frame after the stack’s timer has started.
+- **A driver that closes its connection has not failed.** No point goes down for it and the back-off does not grow. Only a refused or lost connection counts for the back-off, whose longest wait the driver sets (60 seconds for BACnet, 5 minutes for Modbus). Today’s network task treats every end of a link as a failure.
 - **On a stream, one `send` is one whole frame.** A frame with octets missing or left over is refused, and nothing is joined across sends.
 - **No runtime type in the contract.** `contract/halves.rs` and `contract/updates.rs` use Tokio’s one-shot channel, join handle and notifier today. They move behind types of our own, so that the contract can be written down later without them.
 - **BACnet runs on the base’s network task (start, back-off, end of calls) and board.** From v0.3 the stack’s watch hub does its polling (AIO-585), so it reports what it heard instead of reading rounds.
@@ -203,7 +204,7 @@ Every driver describes itself in one manifest. A compiled-in driver’s manifest
 | Diagnostic tools | Each tool’s inputs, what it sends, its class and cost | API catalog, MCP, workspace |
 | Simulator and conformance | The simulator it ships and its last conformance result | Gate, acceptance |
 
-The typed address tables of AIO-8 stay for compiled-in drivers; their schema is generated from the same type, so the table and the manifest cannot disagree. Plugins keep the checked-document table of AIO-8. In the site model export, each address becomes a protocol reference through the ontology’s references module (Brick already has `ref:BACnetReference`); the graph never sits on the value path.
+The typed address tables of AIO-8 stay for the drivers that this project writes; their schema is generated from the same type, so the table and the manifest cannot disagree. Contributed drivers and plugins use the checked-document table of AIO-8. In the site model export, each address becomes a protocol reference through the ontology’s references module (Brick already has `ref:BACnetReference`); the graph never sits on the value path.
 
 ### Planned devices and points
 

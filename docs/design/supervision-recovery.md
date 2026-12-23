@@ -472,9 +472,17 @@ stops there and this section is settled anew. What it has to show:
   else is the same typed refusal, and it is counted. The node reads the answer as hostile input all the same.
 - **How many at once.** One. The node keeps the queue. The socket unit allows two (`MaxConnections=2`), so that a child
   which is still ending does not turn the next one away.
+  When both are taken, by children that do not end, the answer is "no parser is free": an error of its own that says to
+  try again, and never the refusal of a bad file.
 - **Who may connect.** Only the node: the socket belongs to `kelva` with mode `0600`.
-- **Without the unit.** An installed node refuses the file with a typed error and never falls back by itself. Only the
-  gate's tests and a node in development mode start the child directly, with the first layer alone.
+- **Without the unit.** An installed node refuses the file with a typed error and never falls back by itself. The error
+  names the way out: a line in the node settings file, `parser.without_unit = true`, which only a person at the box can
+  write and which is off by default. The node then starts the child directly, with the first layer alone, and its status
+  and node page say so for as long as it holds. Before v0.12 no package installs the unit, so a preview node needs that
+  line to import a file. The gate's tests start the child the same way.
+- **On a system that is not Linux** there is no system call filter and no Landlock, so the child is only a process of its
+  own with its limits. The same line allows it, and the status says that the child is not locked. Such a node is for
+  development and is not supported at a site.
 
 Its tests run with Landlock turned off.
 

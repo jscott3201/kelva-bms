@@ -1,6 +1,7 @@
 ---
 paths:
   - "crates/kelva-drivers/**"
+  - "crates/kelva-driver-*/**"
 ---
 
 # kelva-drivers: the driver contract and drivers
@@ -76,6 +77,10 @@ wins: tell the lead so this file is corrected.
   and BACnet and Modbus send through it. A source check refuses `std::net`, `tokio::net` and `socket2` in a driver
   module; a stack's transport is built at one named place per driver. Pacing comes before the gate, and nothing waits
   between the gate and the link. No Tokio type in `contract/`. Modbus is one function, `step(now, event) -> actions`.
+- A contributed driver is a crate of its own, `crates/kelva-driver-<protocol>`, that names `kelva-drivers` and
+  `kelva-base` only; only `kelva-node` names it. Its addresses go into `point_document`. It only reads until the frame
+  gate and the template's write half are there (`driver-plugins.md`, "Upstream first"; AIO-1108 opens the contract).
+- A device profile has a closed schema: no field for the allow list, a level, a budget, a timeout or a network.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
 - Tests use Tokio's paused clock and simulated devices; never a real network. One exception: the
   SNMP stack's v3 timeliness code reads `std::time::Instant`, so those paths are covered by short

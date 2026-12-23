@@ -39,7 +39,7 @@ project will never write.
 
 | Kind | Form | Where it runs | When |
 | --- | --- | --- | --- |
-| Device profiles and register maps | Data file | Read by a driver | A public folder from v0.5.1, v0.11.1 as one file between sites, v0.15 in a pack |
+| Device profiles and register maps | Data file | Read by the node when it is imported | A public folder from v0.5.1, v0.11.1 as one file between sites, v0.15 in a pack |
 | Sequences, fault rules, equipment templates, naming rules | Data file | Read by the node, promoted or accepted by a person | As each service lands; packs at v0.15 |
 | Exporters, notifiers, tenant and maintenance apps | API client | Outside the node | From the developer preview, v0.5.1 |
 | Data from an odd system, read only | API client that pushes points to an API-fed network | Outside the node | v0.10 |
@@ -58,14 +58,23 @@ The owner wants joining in to be easy, code to come back to the project, and a m
 - **A driver that can be public joins the repository.** It passes the conformance kit against its own simulator and has
   a named maintainer (owner, 2026-12-21, AIO-313). It is reviewed, it ships in every release, and it can grow a write
   half, which a plugin of a private publisher cannot do at first.
-- **Adding one touches one place.** It is a crate of its own that implements the contract, has its simulator beside it
-  and depends on `kelva-drivers`. The node's list of drivers names it in one line. Its addresses go into the table that
-  plugins would use ("Points, limits and failure"), so a contributed driver needs no change to the store. The template
-  driver (AIO-957) shows it.
+- **Adding one changes no code of another crate.** It is a crate of its own, `kelva-driver-<protocol>`, with its entry
+  in the crate table, one line in `kelva-node`'s manifest and one in the node's list of drivers. It names
+  `kelva-drivers` and `kelva-base` only, and only `kelva-node` names it. Its addresses go into the table that plugins
+  would use ("Points, limits and failure"), so it needs no change to the store. This is not possible yet: the contract
+  names BACnet only, and AIO-1108 opens it before the template driver (AIO-957), which lives with the bench.
+- **A merged driver is core code.** It runs on the node's core workers, where a decoder that loops takes the worker. So
+  the review asks for a fuzz target for its decoder, and from v0.11.1 the conformance kit bounds the time of one step.
+  It only reads until the frame gate (AIO-1103) and the template's write half (AIO-1106) are there.
 - **A device profile needs no code at all.** From the developer preview, v0.5.1, the repository has a public folder of
-  profiles that anyone can add to (owner, 2026-12-23, AIO-1107): BACnet first, Modbus register maps from v0.11.1. The
-  gate reads each one with the node's own reader, and each says what it was tried on. The node never fetches one, and a
-  person accepts what a profile proposes, as always.
+  profiles that anyone can offer one to, and a maintainer reviews each (owner, 2026-12-23, AIO-1107): BACnet first,
+  Modbus register maps from v0.11.1. The gate reads each one with the node's own reader. What a profile was tried on
+  stands beside it, in a file that only the gate reads: device, firmware, date, what was checked, and the maintainer's
+  account name. The node never fetches a profile. What one proposes goes through a draft, and a class only a person
+  accepts. [`driver-binding.md`](driver-binding.md), "Device profiles", says what one can set and how it reaches a site.
+- **Whoever changes the profile's schema changes the profiles in the folder** in the same pull request. From the first
+  frozen layout on, that layout's one conversion does it. A site takes a profile from the release of its node's version,
+  because an older node refuses a newer layout.
 - **Whoever changes the contract carries the merged drivers along,** in the same pull request, because the gate builds
   them and runs the kit on them. A driver kept outside is its author's to move. The contract does change: the shared
   base and the step function arrive at v0.11.1, after the preview opens at v0.5.1, and the guide says so.
@@ -79,18 +88,21 @@ A plugin exports one function, `step(now, event) -> actions`, and imports nothin
 
 | Events in | Actions out |
 | --- | --- |
-| `opened(channel)`, `closed(channel, why)`, `refused(channel, why)`: what became of a connection | `close(channel, why)`: end this connection; the node opens it again under its own pause and back-off |
+| `opened(channel)`, `closed(channel, why)`, `refused(channel, why)`: what became of a connection | `close(channel, why, wait)`: end this connection; the node opens a new one after its own pause and this wait |
 | `watch(points)`, `unwatch(points)`: these points, each with its number, address and type, are yours from now on, or are gone | `sample(point, value or reason, flags)`: what the device said |
 | `ask(id, cause, what)`: poll these points, read them now, probe this device, scan this scope, or identify this device | `send(channel, id, octets)`: one whole frame for this ask |
 | `sent(id)`: the frame was handed to the link; an answer's time limit starts here | `found(id, row)`: something that a scan or an identification found |
+| `stopped(id, why)`: the gate refused this frame, or its connection was gone before it left; nothing went out | `wake-in(duration)`: call me again after this long |
 | `received(channel, octets)`: a frame came in on this connection | `done(id, device, outcome)`: this ask has ended, and how |
-| `woke`: the time asked for has passed | `wake-in(duration)`: call me again after this long |
-| | `fault(device, reason)`: this device cannot be read, and why |
+| `woke`: the time asked for has passed | `fault(device, reason)`: this device cannot be read, and why |
 
 - `now` counts from the start of the plugin and never goes back. It is no wall clock.
 - **A channel and a device are two things.** A gateway has one connection and many units behind it, so a frame arrives
   from a channel, and only the decoded frame says which device it is about. Both are numbers that the node gives. The
   core never sees an address of the network, a socket or a credential.
+- **`close` is no failure of the network.** A protocol such as Modbus closes a connection after a timeout as a matter of
+  course. No point goes down for it and the back-off does not grow. Only a refused or lost connection counts for the
+  back-off, whose longest wait the driver sets.
 - The node opens each channel from the network row a person set up: UDP on one interface, TCP or TLS to a listed host,
   one serial line, or requests to one web server, where the node adds the credentials.
 - **The node paces and keeps the exchange log.** It hands out an `ask` when the budget of its cause has room, charges
@@ -98,6 +110,11 @@ A plugin exports one function, `step(now, event) -> actions`, and imports nothin
   the outcome.
 - It writes no log. What it has to tell goes through `done` and `fault`, and the node counts and logs the rest.
 - It runs on a paused clock like any driver, so the conformance kit runs it twice with the same trace.
+- **Still open in the sketch,** for AIO-1103 to settle: an ask that comes before `opened`, and asks under way when a
+  channel closes; who holds back a second ask on a gateway that takes one request at a time; `done` for a poll over
+  several units and for a scan; `received` on a stream, where a part of a frame or several can arrive; a number for each
+  connection, so that a late frame of the old one is dropped; whether a new `wake-in` replaces the one before; and the
+  ask for a write, which AIO-1106 adds.
 - Any language that compiles to a WebAssembly module without imports will do. Rust is the supported path first.
 
 The contract stays inside the repository until the loader is built. Before it is published, three unlike protocols
@@ -151,8 +168,8 @@ Further rules:
 ### Why a separate process
 
 WebAssembly alone is not a wall that this node can rest on. wasmtime published critical escapes from its sandbox in
-April, October and December 2026 (the last is GHSA-wpp4-fx5c-2pjv of 4 December), some of them on arm64, which the base
-box uses. Inside the node, one escape reaches
+April, October and December 2026 (the last is GHSA-wpp4-fx5c-2pjv of 4 December), some of them on arm64, which the edge
+reference board uses. Inside the node, one escape reaches
 the claim ledger, the keys and every network, and one plain crash ends the core. In a process with no network, both end
 at one connection. The earlier reason for one process, no bus and one file to install, still holds: the runner is the same
 file, and it talks to nobody but the node.
@@ -171,7 +188,7 @@ and decoded.
 Memory is the limit and not speed: 64 MB are planned for all drivers, and the built-in ones share them. Two to five
 plugins would fill all of it, so a small box holds fewer. An
 endless loop, a memory bomb and a crash each ended the runner alone. Fourteen acts that escaped code might try each
-ended the runner, with Landlock turned off. Nothing ran on arm64, on the base box's own kernel or under a systemd unit,
+ended the runner, with Landlock turned off. Nothing ran on arm64, on the edge reference board's own kernel or under a systemd unit,
 and no real exploit was used.
 
 ## Rules for every driver plugin
@@ -219,7 +236,8 @@ A signature says who published a plugin. It does not say that the plugin is righ
 
 ## Points, limits and failure
 
-- **Address.** The manifest declares the point address as a schema. The points of all plugins are in one table,
+- **Address.** The manifest declares the point address as a schema. The points of all plugins and of all contributed
+  drivers are in one table,
   `point_document`, with the address as a document that is checked against that schema at every write. Everything else about
   a point stays in the typed `point` table, so a consumer sees no difference.
 - **Samples** go through the one intake. A sample for a point the network does not own is dropped and counted.
@@ -271,7 +289,7 @@ into the repository and programs outside the node stay.
 
 **Exit tests of the read-only loader.** All four pass before it ships:
 
-1. The hostile set passes on the base box with its own kernel: a write during a read, a flood, a hang, a memory leak and
+1. The hostile set passes on the edge reference board with its own kernel: a write during a read, a flood, a hang, a memory leak and
    false values.
 2. A runner that is ended at every step of an exchange disturbs no other network.
 3. The 30-day load run planned for v0.12, repeated with plugins, shows no growth in the node.
@@ -296,6 +314,10 @@ into the repository and programs outside the node stay.
   signed need asks. The option then is a private frame rule that the Administrator accepts, with frames the node builds
   and an on-site test write.
 - What happens to running plugins when a site takes a publisher off its list.
-- Whether the runner's unit works as sketched, and what it costs on arm64.
+- Whether the runner's unit works as sketched, how it reaches a box that is already installed, and what it costs on
+  arm64.
+- What a restore on another box does with the plugins that the bundle names.
+- The bounds of one step, in time and in memory.
+- How a plugin's network is parked and unparked. Today only services are.
 - The right that installs a plugin in the rights register, and its settings.
 - Whether a plugin may serve a protocol as well as speak one.

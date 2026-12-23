@@ -206,7 +206,7 @@ Where the profiles live:
 | Profile | Where | Why |
 | --- | --- | --- |
 | Standard MIBs: UPS-MIB (RFC 1628, `1.3.6.1.2.1.33`) and ENTITY-SENSOR-MIB (RFC 3433, `entPhySensorTable`) | Shipped with Kelva as data in `kelva-drivers`, checked by the same schema; a site copies one to change it | IETF objects are public facts; written from the RFCs, no MIB file is copied |
-| A vendor's private MIB | The site's configuration, carried between sites in integrator file packs ([engineering-commissioning.md](engineering-commissioning.md)) | Vendor MIB files carry their own licences, and Kelva names no other company's product (rule 13) |
+| A vendor's private MIB | The site's configuration, or the public folder of profiles (AIO-1107); carried between sites as one file or in file packs ([engineering-commissioning.md](engineering-commissioning.md)) | A profile is written from what the device answers. No MIB file is copied: vendor MIB files carry their own licences |
 | Generated from a MIB file | An offline `kelva` command on the integrator's machine (a later child), using `mib-rs` (MIT OR Apache-2.0) | Keeps the MIB parser off the node; its output is a profile that passes the same schema check and review |
 
 Most PDUs and cooling units publish only private MIBs, so the offline generator is what makes them
