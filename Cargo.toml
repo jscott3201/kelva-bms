@@ -15,9 +15,9 @@ members = ["crates/*", "bench/crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99.1"
-authors = ["Justin Scott"]
+authors = ["Aionforge Labs Inc."]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/jscott3201/kelva"
+repository = "https://github.com/jscott3201/kelva-bms"
 publish = false
 
 # The library's fault rules, as data. ENGINE_PIN is the engine commit this library commit is verified

@@ -7,7 +7,7 @@ body:
       value: |
         Thank you for the report. Kelva is not ready for a building: please never run it against real equipment to show a bug.
 
-        The report will be public, so leave out passwords, keys, network addresses and names from a real site. For a security vulnerability, follow the [security policy](https://github.com/jscott3201/kelva/blob/development/SECURITY.md) instead.
+        The report will be public, so leave out passwords, keys, network addresses and names from a real site. For a security vulnerability, follow the [security policy](https://github.com/jscott3201/kelva-bms/blob/development/SECURITY.md) instead.
   - type: input
     id: version
     attributes:
