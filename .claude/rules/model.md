@@ -67,7 +67,8 @@ wins: tell the lead so this file is corrected.
   that it has a gap and is neither asked nor waited for; the plan and the answer name it. Only a change of a record that it
   decides rights by is then still refused, at once.
 - A rollback is a draft against the head: rows changed since are left out and named, and so is what only gives authority
-  back. An older draft that would give it back has a finding (AIO-1091). A draft that is still being filled has a
+  back. An older draft, or an apply by the base revision of its manifest, that would give it back or undo a later change
+  of authority has a finding (AIO-1091). A draft that is still being filled has a
   mark, a finding until the last call takes it away; a failed call discards it (AIO-734, AIO-468). The entry that opens a
   rollback names the revisions that it reverses.
 - From v0.4 an act that only takes authority away (AIO-1091) is checked in memory, counts, is stored as a waiting row, then

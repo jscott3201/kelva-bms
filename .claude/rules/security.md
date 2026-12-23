@@ -63,8 +63,8 @@ lead moves the rules in when the release opens.
   at once. Once stored, no hang, damage or restart brings it back. Until then a restart does (before v0.6), or a
   restart of the box (from v0.6), and the answer says so (AIO-1091, AIO-1131, AIO-1130).
 - The id of an ended grant or group row is never published again, and who ended it is kept for good. Every change that
-  gives access looks at its author's access once more when it has its turn to write. No rollback and no older draft
-  gives authority back unasked.
+  gives access looks at its author's access once more when it has its turn to write. No rollback, older draft
+  or apply gives authority back unasked.
 - Size every agent grant so that the worst value inside it, at the fastest allowed rate, is safe:
   the grant is the boundary, not the model (F1).
 - Field data is unauthenticated: alarm when a bound device answers from a new address or two

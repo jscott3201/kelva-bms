@@ -263,7 +263,7 @@ The boundary with command authority was agreed in the accepted notes (AIO-15, AI
 - The lease is proposed as three periods, and never less than ten seconds, so one late frame does not drop a claim and three missed frames do. This is an unmeasured proposal: the accepted command authority note asks only for a short lease and fixes no length, and the figure is set when both sides are built.
 - If the host holds, parks or stops an instance, it sends nothing. The leases run out and each point follows its behaviour on loss, set in command authority. The host does not choose a safe value.
 - If the queue to command authority is full, the batch is dropped and counted. That is a missed renewal, which is the safe direction.
-- A claim refused for bounds comes back as a deployment fault and is shown on the instance. The instance keeps running; repeated refusals park it. A refused or failed write is a recorded outcome, not a change of deployment state; holding a deployment is a person’s or the host’s act, never the result of one write.
+- A claim refused for bounds comes back as a deployment fault and is shown on the instance. The instance keeps running; repeated refusals park it. A renewal with the old value, while command authority has not yet taken a new revision, is no refusal ([command-authority.md](command-authority.md), “Standing claims from sequences”). A refused or failed write is a recorded outcome, not a change of deployment state; holding a deployment is a person’s or the host’s act, never the result of one write.
 
 ### Shadow sequences
 
