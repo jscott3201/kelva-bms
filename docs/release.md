@@ -180,20 +180,12 @@ The lead starts it. The workflow refuses a commit of `main` that no release tag 
 that is not named `kelva-bms` ([`scripts/guide-source.sh`](../scripts/guide-source.sh)).
 
 **Until v0.2.0** the guide is published from `development`, after a merge that changes `guide/`, because
-`main` holds the guide of v0.1. It is live from the day the repository opens (owner, 2026-12-23, which
+`main` holds the guide of v0.1. It has been live since the repository opened (owner, 2026-12-23, which
 replaces the plan of 2026-12-21 to start with the tag of v0.5).
 
-**The first time.** The order counts: GitHub creates an environment that a workflow names, and gives it
-no rule, and it does not redirect a Pages site after a rename. Once the workflow is on `development`,
-the owner does steps 1 to 3 and 5, or has them done:
-
-1. Rename the repository to `kelva-bms`.
-2. Settings, Pages, Source: "GitHub Actions".
-3. Settings, Environments, `github-pages`: selected branches, `development` only. Create the
-   environment if it is missing. Look at the rule; do not take it for granted.
-4. Start the workflow: `gh workflow run guide-pages.yml --ref development`. Open the site, follow a link and search.
-5. Open the repository and turn on private vulnerability reporting, on which the link in `SECURITY.md`
-   depends.
+The settings behind it were made on 2026-12-23, before the repository opened: Settings, Pages, Source is
+"GitHub Actions", and the environment `github-pages` lets only `development` deploy. GitHub does not
+redirect a Pages site when a repository is renamed.
 
 **Once, before the release pull request of v0.2.0 opens:**
 
