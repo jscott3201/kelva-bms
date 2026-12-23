@@ -136,6 +136,47 @@ async fn each_rule_refuses_by_its_own_code_with_a_row_and_without_a_request_that
     assert_eq!(site.slots(SETPOINT).await, []);
 }
 
+/// The device has the states 1 to 4 and would take each of them. So nothing but the range of the point refuses the two
+/// beside it.
+#[tokio::test(start_paused = true)]
+async fn a_state_outside_the_range_of_the_point_is_refused_and_not_moved_into_it() {
+    let site = Site::new().await;
+    let selector = site.device.add_mode_selector(1).await.unwrap();
+    let mode = Point {
+        accepts: Accepts::Multistate { range: Some(2..=3) },
+        ..setpoint()
+    };
+    let settings = CommandSettings {
+        allowed: vec![mode],
+        ..settings(boot("first", false))
+    };
+    let node = site.start_node_for(settings, &[selector]).await.unwrap();
+    let choose = |state| WriteRequest {
+        value: Value::Multistate(state),
+        unit: None,
+        ..set(&format!("key-{state}"), 0.0)
+    };
+    for state in [1, 4] {
+        let answer = site.write(&node, choose(state)).await;
+        let text = format!("{state} is not between 2 and 3");
+        assert_eq!(refusal(&answer), ("out_of_range", text.as_str()));
+        let claim = check_row(&site, &node, &answer).await;
+        assert_eq!((claim.value, claim.hold), (Value::Multistate(state), None));
+    }
+    assert_eq!(site.rows().len(), 2);
+    assert_eq!(node.commands.open_claims(), []);
+    assert_eq!(site.sent(), (0, 0));
+
+    // The first and the last state of the range are taken as they are.
+    for (number, state) in (1..).zip([2, 3]) {
+        let answer = site.write(&node, choose(state)).await;
+        assert_eq!(answer.outcome, Outcome::Applied, "{state}");
+        let slots = site.device.priority_array(selector).await.unwrap();
+        assert_eq!(slots[7], PropertyValue::Unsigned(state));
+        assert_eq!(site.sent(), (number, 0));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn until_a_person_has_confirmed_the_level_table_nothing_is_written() {
     let site = Site::new().await;
