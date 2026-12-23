@@ -377,7 +377,7 @@ These patterns recur across the notes and the merged code. A new service follows
 | 12 | Typed outcomes, never one error | A crate returns typed errors with stable snake\_case codes that the API maps to problem types. Refused, failed and unknown stay apart from the store up to the API | Command authority, API note, `faults_event` reasons |
 | 13 | Start knows nothing | After any start a service loads its stored state, treats every live condition as unknown until fresh evidence, journals that it started, and never raises authority on its own | Alarms restart rules; runtime start-up; claim grace |
 | 14 | Time from the port only | The clock port decides ages, deadlines and leases; civil time is for labels; order is by sequence. Runtime timers (an API heartbeat, a connection timeout) only wait and decide nothing | Clock port; units, locale and time note |
-| 15 | Supervised child | A service is a child of the node's supervisor: it declares its specification, marks a heartbeat, restarts as a fresh start (pattern 13) and is parked past its limit while the core runs on. It holds no claim without an end, so its death lets go | [`supervision-recovery.md`](supervision-recovery.md), AIO-537 |
+| 15 | Supervised child | A service is a child of the node's supervisor: it declares its specification, marks a heartbeat, restarts as a fresh start (pattern 13) and is parked past its limit while the core runs on (the API and the log writer never are). It holds no claim without an end, so its death lets go | [`supervision-recovery.md`](supervision-recovery.md), AIO-537 |
 
 ### A new crate’s first pull request
 

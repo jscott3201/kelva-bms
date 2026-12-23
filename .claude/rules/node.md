@@ -53,7 +53,9 @@ lead moves the rules in when the release opens.
   for the store without a limit. The tasks that wait for a stop or run it take no lock of a part either: such a read runs where it can
   be given up at a limit. Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
   only when the whole stop passes four minutes. A service fault restarts the service in place; past its limit, or at its second trip of the
-  store guard inside the window, it is parked and the core runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
+  store guard inside the window, it is parked and the core runs on. The API is never parked, by nobody: back-off to
+  60 s, and the node keeps its socket. A second lost worker in one run, or a service runtime silent for 30 s, is a core
+  fault. What waits for a service outlives its thread (AIO-756). A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
   update. A return stop releases this start's claims; a restore or rollback stop releases all. A stop signal is always a

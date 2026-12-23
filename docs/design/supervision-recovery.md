@@ -15,7 +15,7 @@ every override in the building and then restart the node.
 The node stays one process and one binary (owner decision). Inside it:
 
 1. **Three failure classes.** The *core* fails as one and restarts the process. *Services* restart in place and, when
-   they keep failing, are parked while the core runs on. *Jobs* are cancelled at a deadline and never restarted.
+   they keep failing, are parked while the core runs on, but for the API and the log writer, which are never parked. *Jobs* are cancelled at a deadline and never restarted.
 2. **Leases make a service restart safe.** A service that commands does it through leased claims, so a dead service's
    claims end by themselves and the field controller takes over. No service may hold a claim without an end.
 3. **One supervisor** in `kelva-node` owns every running part, with a child specification per part: class, restart
@@ -51,7 +51,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | --- | --- | --- | --- |
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network, with every task and listener it owns (the SNMP notification listener among them); one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds after a panic, and a second one within an hour parks it (AIO-663) | Network: down, points down, alarm. Instance: parked |
-| Service | The log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the HTTP API and the workspace, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it |
+| Service | The HTTP API and the workspace, which are never parked (“The API is never parked” below); the log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it. The API goes on trying |
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
@@ -78,7 +78,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | --- | --- | --- |
 | Class | Core, service or job | |
 | Restart rule | Always, only after an unasked end, or never | Always |
-| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the log writer alone) | 3 in 10 minutes; a second trip of the store guard inside this window parks at once |
+| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard inside this window parks at once |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
 | Stop limit | How long a stop may take before the child is cut off | 5 s |
@@ -101,10 +101,29 @@ services; the core keeps that rule. A child is declared once, when the node is w
   reported as such.
 - **Stopping a stalled child.** A task is cancelled, then aborted at its stop limit. An abort acts only at an await,
   so a task that never yields keeps its worker: the supervisor counts it as an abandoned worker and parks the service
-  at once (the log writer, which is never parked, is restarted instead, up to its wedged state). A thread cannot be killed either: the supervisor abandons it, starts a new one with a fresh store connection
+  at once; the API, which is never parked, is replaced instead. **A second worker lost in the same run of the node, by
+  whatever service, is a core fault:** the process ends and keeps its claims. A thread cannot be killed either: the supervisor abandons it, starts a new one with a fresh store connection
   and counts the abandoned thread. A second abandoned thread of the same child parks it; the log writer is never parked and is wedged after its third instead. Each abandoned worker or
-  thread is a health point, and when the service runtime has lost every worker it is wedged: the console socket, on
-  the core runtime, is then the only route for people. A stalled core thread is never abandoned; the process restarts.
+  thread is a health point. One lost worker can be enough to stop a whole runtime, when it was the one that drives the
+  timers. So the heartbeat of the service runtime counts as core, with a stall limit of 30 s: when it is silent for
+  longer, the process ends in the same way, since nobody could reach the node but at the box. Being late is not being
+  silent, so a flood does not end the node (design lead, 2026-12-23, AIO-756, AIO-539). A stalled core thread is never abandoned; the process restarts.
+- **The API is never parked** (design lead, 2026-12-23, AIO-756). While it is down nobody can see a point, release an
+  override or trip a stop switch, and the console needs somebody at the box. So it has no restart limit, and its
+  back-off ends at 60 s at most, whatever the setting says. A trip of the store guard is a failure like any other for
+  it. Nobody can park or stop it (`part_not_stoppable`); `parts.restart` is allowed. When it fails more often than the
+  restart limit of a service allows, a High node alarm says so. The node keeps the listening socket and gives each new
+  API a handle to it, so no other program takes the port, and new connections wait in its queue during the back-off.
+  Open connections and event streams end.
+- **What waits outlives the thread.** The queue into a service part, and what it has taken from there and not stored,
+  belong to the node and not to the thread: the orders of the loader (AIO-663) and the events of the fault recorder
+  (AIO-756). The replacement stores what waited first. An event keeps the session it was found in, and is stored only when
+  the newest one of its rule and equipment is older, by session and then by `due_ns`. So it is stored once, also when
+  the hung commit lands after all. The next session has a number above every stored and every waiting one. What a panic
+  had in hand is lost and counted.
+- **The supervisor only decides on a restart.** Opening the store and starting the thread is the work of a helper that
+  it does not wait for. A start that is not done within the stall limit has failed. A service that is backing off when
+  the node stops is not started again.
 - **Fencing an abandoned writer.** An abandoned writer thread that wakes later must not commit with its old
   connection, or a service's tables would have two writers. So the writer of a service carries a generation number,
   stored in the node store: one for each service part, under the part's name. The supervisor only decides on a
@@ -214,8 +233,8 @@ The runtimes meet only through bounded channels and the one-way handles that alr
 core future: it sends and waits on its own side with a deadline. Every release, by a person,
 an agent or a service, and the stop switches have a reserved lane: lowering authority is never held back by a budget,
 so their own admission queue on the service runtime admits all of them, within the count and the turns of [`api-agent-interface.md`](api-agent-interface.md) (“How the node serves a request”), and the console socket, on the core runtime,
-offers the same actions to people. The lane runs on the service runtime; when that runtime is wedged, the console
-socket is the only route.
+offers the same actions to people. The lane runs on the service runtime; while that runtime stands still, for 30 s at
+most, the console socket is the only route.
 
 ## The watchdog chain
 
@@ -225,14 +244,16 @@ socket is the only route.
    itself is stuck, and systemd aborts the process.
 3. **The supervisor** pings only while every core child has shown progress inside its stall limit: each scan thread,
    command authority's lease tick, collection, and a heartbeat task on each runtime that
-   measures how late it is scheduled. A store write that hangs is no silence of command authority. The store's
+   measures how late it is scheduled (that of the service runtime with 30 s). A store write that hangs is no silence of command authority. The store's
    health condition tells it: it is raised when one change has held the lock for 10 s, of whatever crate, and stands
    until a change is stored. It says that the node takes no new command and that a person has to look, because a restart
    helps against a defect and not against a dead disk. It names the holder. When that is the checkpoint, it says how long
    the log is and that the node goes on by itself; a restart only begins the copying again. Until that condition is built (AIO-266) the log says it.
    A core stall found here ends the process within about 5 s, with a crash record that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four
-   minutes: without it the service manager would cut off the releases that still work.
-4. **A service stall never stops the ping.** It restarts or parks the service.
+   minutes: without it the service manager would cut off the releases that still work. Each ping of a stop also asks for
+   10 s more (`EXTEND_TIMEOUT_USEC`), so a unit with a short stop limit does not cut them off either (AIO-667).
+4. **A service stall never stops the ping.** It restarts or parks the service. A second lost worker, or a service runtime
+   that stands still, is no service stall but a core fault (“The supervisor”).
 
 The node heartbeat object on BACnet (question 5) advances under exactly the condition that feeds the ping, from the
 same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating. The one
@@ -409,8 +430,8 @@ or stopped by a person.
 | Stalled | Marks progress again before it is being stopped | Running |
 | Backing off | Its wait ends | Starting |
 | Backing off | The restart limit is reached, or it was the second trip of the store guard inside the window of the restart limit | Parked by the supervisor, with a High node alarm |
-| Any but stopped | A person parks it (never the log writer) | Parked by a person: it stays down across a restart of the node |
-| Running | A person stops it (never the log writer) | Stopped by a person: down until a person starts it or the node restarts |
+| Any but stopped | A person parks it (never the API or the log writer) | Parked by a person: it stays down across a restart of the node |
+| Running | A person stops it (never the API or the log writer) | Stopped by a person: down until a person starts it or the node restarts |
 | Parked (either) | A person unparks it | Starting, with its restart window and back-off reset |
 
 Parked by a person and stopped by a person differ in one thing: a park outlives a restart of the node and a stop does
@@ -419,7 +440,7 @@ not. A part parked by the supervisor gets a fresh start when the node restarts, 
 | Surface | What it gives |
 | --- | --- |
 | Health points per part (AIO-266) | State, restarts in 24 h, last cause, age of the last heartbeat, queue depth and drops, abandoned threads |
-| Node alarms | A service parked (High); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three restarts of any kind in an hour, planned ones included); the store lock guard tripped (Medium) |
+| Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows (High); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three restarts of any kind in an hour, planned ones included); the store lock guard tripped (Medium) |
 | API operations | `parts.list` and `parts.get`; `parts.restart`, `parts.park` and `parts.unpark` for a service; `node.restart`, a planned restart that keeps claims; `node.diagnose`, every part's state and counts for the support bundle |
 | The `kelva` tool and the console screen | The same over the console socket, so a node whose HTTP API is wedged can still be read and steered at the box or over SSH |
 | The workspace | A node page with a row per part, its state and the actions the person may take; a banner while a service is parked |
@@ -470,9 +491,9 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 
 | Setting | Default | Bounds | Per part | Takes effect |
 | --- | --- | --- | --- | --- |
-| Restart limit of a service | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes | Live |
-| Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s | Yes | Live |
-| Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person) | Yes | Live |
+| Restart limit of a service; for the API only when its alarm is raised | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes | Live |
+| Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s, for the API 60 s at most | Yes | Live |
+| Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person); for the API and the log writer always | Yes | Live |
 | Stall limit of a service | 30 s | 5 to 600 s | Yes | Live |
 | Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
 | Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's longest wait of 5 s | Yes | Live |
