@@ -18,6 +18,7 @@ use tokio::time::{sleep, timeout};
 use super::building::{Building, Log, ON, Running, SECOND, left};
 use super::failing::assert_the_next_start_goes_on;
 use super::recording::{counts, last};
+use super::remaining::MORE_THAN_TWO_LINES;
 use crate::node::aside::{READ, aside};
 use crate::node::supervisor::tests::hanging::wait_until;
 use crate::node::{ClaimsNotKnown, CoreFault, Part, StepEnd, Stopped, Why};
@@ -218,23 +219,22 @@ async fn a_stop_says_that_nobody_knows_the_claims_while_command_authority_holds_
     assert_the_next_start_goes_on(&building, &claim).await;
 }
 
-/// A stop gives up at its first look at a ledger that hangs, so the tests above do not get to the later ones.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+/// A stop gives up at its first look at a ledger that hangs, so the tests above do not get to the later ones. These are
+/// more claims than the command path takes in at a time, so that the stop also waits for their ends.
+#[tokio::test(start_paused = true)]
 async fn a_node_looks_at_its_ledger_and_its_recorder_only_from_a_thread_that_may_wait() {
-    let building = Building::new().await;
+    let building = Building::with_modes(MORE_THAN_TWO_LINES).await;
     let mut running = building.start("first").await;
-    running.turn_on_the_fan().await;
+    running.set_modes(MORE_THAN_TWO_LINES).await;
+    building.device.answer_after(SECOND / 10);
     let node = &mut running.node;
     only_aside(&mut node.parts.recording.as_mut().unwrap().has_ended);
     only_aside(&mut node.parts.authority.as_mut().unwrap().ledger);
     let runs = timeout(2 * SECOND, node.until_it_is_to_stop()).await;
     assert!(runs.is_err(), "{runs:?}");
-    // The release takes long enough for a second look while it is waited for.
-    building.device.answer_after(SECOND / 5);
     let stopped = running.node.stop().await;
     assert!(stopped.is_in_order(), "{stopped:?}");
     assert_eq!(left(&stopped), []);
-    assert_eq!(building.slot(FAN).await, None);
 }
 
 /// Each read has a thread of its own, so one that hangs costs the next one nothing.

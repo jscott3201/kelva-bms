@@ -21,7 +21,7 @@ const FAN: Simulated = Simulated::SupplyFanCommand;
 const MANY: u32 = 250;
 
 /// More than the command path takes into its line in two rounds.
-const MORE_THAN_TWO_LINES: u32 = 150;
+pub(super) const MORE_THAN_TWO_LINES: u32 = 150;
 
 impl Building {
     /// A node of this building has crashed, and its value is on the fan.
@@ -48,7 +48,7 @@ impl Building {
 
 impl Running {
     /// Commands each of the modes, past the limit that the API has for a minute.
-    async fn set_modes(&self, count: u32) {
+    pub(super) async fn set_modes(&self, count: u32) {
         for number in 1..=count {
             let answer = self.write(
                 &format!("mode-{number}"),
