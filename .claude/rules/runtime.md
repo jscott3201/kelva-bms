@@ -49,8 +49,8 @@ lead moves the rules in when the release opens.
   or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
 - A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
   when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
-  first sighting. One that arrived before the last report of lost time, or a lapse of its point,
-  never counts.
+  first sighting. Only one that arrived after the last report of lost time, or a lapse of its point,
+  counts. Report a step that only a tracker found to the whole node, once an hour at most.
 - Report every accepted frame as accepted, a late one included, and make the next frame not continuous
   with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets no `accept`.
   Never copy a tracker.
@@ -108,8 +108,7 @@ lead moves the rules in when the release opens.
   active sequences also to memory on a timer and to flash inside their share of the daily write budget.
   They are compressed and restore to exactly the engine's bytes.
 - Memory budget: measure an instance's footprint per program revision and engine version; an engine
-  pin advance re-measures before admission (engine #1286 grew the checked reservation for a `Line`
-  without moving content ids). A load refused for memory is a refused deployment, never a frame failure.
+  pin advance re-measures before admission. A load refused for memory is a refused deployment, never a frame failure.
 - Run-time warnings are counted per instance and code; one that repeats raises one
   condition while it lasts.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
