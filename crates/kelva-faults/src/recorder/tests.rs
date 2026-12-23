@@ -114,8 +114,9 @@ fn stored(folder: &Folder) -> Vec<StoredEvent> {
 
 /// Goes on until everything in the queue is recorded and stored.
 fn catch_up(worker: &mut Worker) {
+    let began = Instant::now();
     loop {
-        assert!(worker.goes_on());
+        assert!(worker.goes_on() && began.elapsed() < 6 * BUSY_TIMEOUT);
         if worker.recorder.waiting.is_empty() {
             return;
         }

@@ -1,6 +1,34 @@
-//! A recorder whose generation the store does not take yet, or that another one has taken the place of.
+//! A recorder whose generation the store does not take yet, whose change is ended, or that another one has taken the
+//! place of.
+
+use kelva_base::store::SERVICE_LIMIT;
 
 use super::*;
+
+/// From here on the change of an event never ends by itself.
+const NEVER_ENDS: &str = "\
+    CREATE VIEW forever AS WITH RECURSIVE number (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM number) \
+        SELECT count(*) AS all_of_them FROM number; \
+    CREATE TRIGGER stored AFTER INSERT ON faults_event BEGIN SELECT all_of_them FROM forever; END";
+
+#[test]
+fn an_event_whose_change_holds_the_store_for_too_long_waits_and_is_stored_at_a_later_try() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let recorder = recorder(&folder);
+    let trips = recorder.trips();
+    let (mut queue, mut worker, _stop) = worker(recorder, ROOM, fan.clock());
+    other(&folder).execute_batch(NEVER_ENDS).unwrap();
+    deliver(&mut queue, fan.frames(1, false, false));
+    assert!(worker.goes_on());
+    let status = worker.live.monitor().status();
+    let ended = StoreError::HeldTooLong(SERVICE_LIMIT);
+    assert_eq!(status.last_error.unwrap().error, ended);
+    assert_eq!((status.events_waiting, trips.so_far()), (1, 1));
+    other(&folder).execute_batch("DROP TRIGGER stored").unwrap();
+    catch_up(&mut worker);
+    assert_eq!(stored(&folder).len(), 1);
+}
 
 /// The frames of a session before, whose last answer was a while ago when it ended.
 fn an_earlier_session(folder: &Folder, frames: &[Frame]) {

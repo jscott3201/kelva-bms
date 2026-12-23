@@ -1,7 +1,7 @@
 //! What somebody does to the file while the node runs, or before it starts.
 
 use std::fs::{self, OpenOptions, Permissions};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
 
 use super::*;
 use crate::store;
@@ -62,6 +62,23 @@ fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
     let read_only = StoreError::NoGeneration(Box::new(StoreError::ReadOnly));
     assert_eq!(recorder.store_next(), Some(Err(read_only)));
     assert_eq!(recorder.waiting.len(), 1);
+}
+
+/// Its events would have the session of others.
+#[test]
+fn a_recorder_that_cannot_read_the_sessions_before_is_refused() {
+    let folder = Folder::new();
+    assert_eq!(open(&folder), Ok(()));
+    let connection = other(&folder);
+    let pages = "SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size \
+                 WHERE tbl_name = 'faults_event'";
+    let mut pages = connection.prepare(pages).unwrap();
+    let file = OpenOptions::new().write(true).open(folder.file()).unwrap();
+    for at in pages.query_map([], |row| row.get::<_, u32>(0)).unwrap() {
+        file.write_all_at(&[0xff; 100], at.unwrap().into()).unwrap();
+    }
+    let refused = open(&folder);
+    assert!(matches!(refused, Err(StoreError::Sqlite(_))), "{refused:?}");
 }
 
 #[test]
