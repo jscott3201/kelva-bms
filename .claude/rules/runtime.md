@@ -32,7 +32,8 @@ lead moves the rules in when the release opens.
 - One engine instance per deployment (active sequence, shadow sequence, fault rule); a few shared
   scan threads, each instance pinned to one; scan threads never block.
 - States: Loading, Warming, Running, Holding, Parked, Retired. An instance is Warming until every
-  required input has been good once.
+  required input has been good once since the instance started; a substitute does not count, and a rebuild after a panic
+  keeps it.
 - Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
   and 300 s, and a rule runs only at the period its vectors were verified at.
 - Each instance has its own engine time: zero at a cold load or fresh start, the snapshot's last
@@ -76,7 +77,11 @@ lead moves the rules in when the release opens.
   continuous. The two daily rules run every slot instead, and the close of a day that did not run
   from local midnight, or lost over an hour of readings, is hidden. A restore with no slot missed
   keeps the day under the four conditions in the note. The eight counter rules never continue.
-  Admission refuses a rule without a restart class. A second panic within an hour parks.
+  Admission refuses a rule without a restart class. A second panic within an hour parks
+  (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
+  boundary, its gate included. The fresh engine after a gap is made on the scan thread from the seed, in
+  that frame, or after a late one in the next on time; the loader does the first one and the one after a
+  panic, and never takes an order again that hung it: that program's waiting and later orders park (AIO-663).
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a

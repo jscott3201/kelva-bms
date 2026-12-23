@@ -48,7 +48,9 @@ lead moves the rules in when the release opens.
   session's cookie replayed over a remote road is remote for that request.
 - No remote session ever sets Emergency, restores or rolls back the node, changes node settings,
   recovery, decommission, interface roles or remote ranges. These are fixed floors, not settings;
-  a remote range change from a remote session is refused with `setting_fixed_floor`.
+  a remote range change from a remote session is refused with `setting_fixed_floor`. A local one counts at
+  once and has no confirm window; on an owner-held site only an owner administrator makes it. A range that holds the
+  session's own address is refused, and so is any change through a named proxy.
 - A remote session may not make a change that widens remote reach (Cedar rule
   `setting_remote_cannot_widen`). The mark lives in the settings register and any owning note sets
   it; it also covers acts that are not settings, such as adding a trust anchor (`kelva certs trust

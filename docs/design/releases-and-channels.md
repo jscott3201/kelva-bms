@@ -44,7 +44,7 @@ Preflight, Apply, Watch**, on the web workspace, the `kelva` tool and the consol
 | The updater: package-owned, no network, fixed request grammar; stage, stage-assistant, preflight, switch, window, return, rollback ([`node-updater.md`](node-updater.md)) | Unchanged. Both stage acts also walk the Sigstore TUF snapshot (below) |
 | The assistant: its own release file per version with its own manifest and the same identity, fetched only on a box with the assistant marker; a node update never waits on it ([`assistant-process.md`](assistant-process.md)) | Every artefact, index entry, download and stage below has an assistant twin; the manifest names its product |
 | Update check off by default, no identifier, signed metadata only, at most daily; nothing sent until a person says yes (lifecycle note, question 8) | The check reads the signed index; the setup Version step asks before it contacts anything |
-| Unattended updates need an update window and an all-same preflight, never during a demand response event, a tripped stop switch or an Emergency claim | Automatic apply adds a version and channel rule on top (question 5) |
+| Unattended updates need an update window and an all-same preflight, never during a demand response event, a tripped stop switch, an Emergency claim or a reachability change that waits for its confirmation | Automatic apply adds a version and channel rule on top (question 5) |
 | Stage and apply are the Administrator's "Restore and update" right with a fresh sign-in; remote needs an owner administrator with a fresh second factor; restore and rollback are local only; agents never hold "Restore and update" ([`settings-and-rights.md`](settings-and-rights.md)) | Unchanged on every surface. Turning automatic apply on from afar needs the same as a remote apply |
 | Terminal screens: no equipment writes, a plain twin for every screen ([`terminal-screens.md`](terminal-screens.md)) | Update acts stay off screens too, with one exception before any site data exists (rule 1 amended) |
 | Only the latest release is supported until 1.0 | Older versions are marked "not supported" wherever they are offered |
@@ -409,7 +409,8 @@ Decided 2026-12-20 (owner question 5): automatic apply goes no further than a re
 lists a security advisory, is a patch of the running minor version, and has `channel` `stable`, or `candidate` on a
 node that follows `candidate`. A candidate node takes stable security patches automatically too, because every
 stable release lands on its channel. It runs inside the update window with the decided conditions
-(an all-same preflight, no demand response event, no tripped stop switch, no Emergency claim). A minor or major
+(an all-same preflight, no demand response event, no tripped stop switch, no Emergency claim, no reachability change
+that waits for its confirmation). A minor or major
 release always waits for a person, because the engine or library inside it can change sequence behaviour. Turning
 automatic apply on, or changing the channel, from a remote session needs an owner administrator with a fresh second
 factor, as a remote apply does, and as the site's remote update apply setting widens it
