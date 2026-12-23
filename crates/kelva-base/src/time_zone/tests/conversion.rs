@@ -231,6 +231,7 @@ fn of_changes_that_are_close_together_every_one_counts() {
     let (at_eight, half_past) = ("2027-01-15T08:00:00Z", "2027-01-15T08:30:00Z");
     let (at_midnight, at_ten) = ("2027-01-15T00:00:00Z", "2027-01-15T10:00:00Z");
     let two = 2 * HOUR;
+    let largest = Offset::MAX.seconds();
     for (what, first, changes, rule, shown, expected) in [
         (
             "both are recorded",
@@ -289,6 +290,29 @@ fn of_changes_that_are_close_together_every_one_counts() {
             Instants::Twice {
                 first: utc("2027-01-15T07:15:00Z"),
                 second: utc("2027-01-15T09:15:00Z"),
+            },
+        ),
+        // The furthest that an instant can be from the local time, and the change is right beside it.
+        (
+            "up to the change by the largest offset",
+            largest,
+            &[(at_midnight, 0)],
+            "AAA0",
+            "2027-01-16T01:59:58",
+            Instants::Twice {
+                first: utc("2027-01-14T23:59:59Z"),
+                second: utc("2027-01-16T01:59:58Z"),
+            },
+        ),
+        (
+            "from the change on by the smallest offset",
+            0,
+            &[(at_midnight, -largest), ("2027-02-01T00:00:00Z", 0)],
+            "AAA0",
+            "2027-01-13T22:00:01",
+            Instants::Twice {
+                first: utc("2027-01-13T22:00:01Z"),
+                second: utc("2027-01-15T00:00:00Z"),
             },
         ),
     ] {
