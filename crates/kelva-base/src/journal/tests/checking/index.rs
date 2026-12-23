@@ -202,3 +202,95 @@ fn a_number_above_those_of_entries_that_only_the_index_has_is_named() {
     let expected = [(first, Some(99), UNREADABLE), (too_high, None, UNREADABLE)];
     assert_eq!(found, expected);
 }
+
+/// The row of the entry before it says another number in its old place, and SQLite finds one that no entry can have after it.
+/// That is no entry that the index has lost.
+#[test]
+fn a_number_above_those_of_entries_is_no_later_entry_when_the_table_is_out_of_order() {
+    let folder = a_hundred();
+    let too_high = 1 << 60;
+    move_last_to(&folder, too_high);
+    let (page, on_it) = page_with(&folder, 99);
+    let place = on_it.iter().position(|it| *it == 99).unwrap();
+    renumber(&folder, page, u8::try_from(place + 1).unwrap(), 35);
+    let (found, _) = found_in_steps(&read(&folder), 1);
+    let expected = [(99, Some(99), MISSING), (too_high, None, UNREADABLE)];
+    assert_eq!(found, expected);
+}
+
+/// Entries for which the index has several pages. Each says its number as `<number>`.
+fn four_hundred_and_more() -> Folder {
+    let entries: Vec<Entry> = (1..=415).map(|it| entry(&format!("<{it}>"))).collect();
+    stored(&entries)
+}
+
+/// Lets the page of the index that has the record of the entry `last` have none after it. It can still be read to its end.
+fn cut_the_index_after(folder: &Folder, last: i64) {
+    let mut file = fs::read(folder.file()).unwrap();
+    let bytes = last.to_be_bytes();
+    let number = &bytes[if last < 128 { 7 } else { 6 }..];
+    let record = [SEEN.as_bytes(), number, number].concat();
+    let is_it =
+        |page: &&mut [u8]| page[0] == 10 && page.windows(record.len()).any(|it| it == record);
+    let page = file.chunks_mut(PAGE).find(is_it).unwrap();
+    let at = page
+        .windows(record.len())
+        .position(|it| it == record)
+        .unwrap();
+    // The places of the records are after the eight bytes of the head. A record begins with five bytes for its lengths and
+    // types.
+    let mut places = page[8..]
+        .chunks(2)
+        .map(|it| usize::from(it[0]) * 256 + usize::from(it[1]));
+    let place = places.position(|it| it + 5 == at).unwrap();
+    assert!(page[3] == 0 && place + 1 < page[4].into());
+    page[4] = u8::try_from(place + 1).unwrap();
+    fs::write(folder.file(), file).unwrap();
+}
+
+/// The table cannot say what comes after the first of the two, and finds each entry there by its number all the same.
+#[test]
+fn entries_between_two_damaged_pages_are_looked_at_although_the_index_ends_before_them() {
+    let whole = four_hundred_and_more();
+    let on_it = page_with(&whole, 370).1;
+    let (first, last) = (on_it[0], on_it[on_it.len() - 1]);
+    let page = (first, Some(last), UNREADABLE);
+    for (does, ends_at, expected) in [
+        (ALTER, first + 5, vec![page]),
+        (GARBLE, first - 2, vec![(first - 1, Some(last), UNREADABLE)]),
+        // It is known that this one is not on the page.
+        (
+            REMOVE,
+            first - 2,
+            vec![(first - 1, Some(first - 1), MISSING), page],
+        ),
+    ] {
+        let folder = whole.as_after_a_kill();
+        let also = if does == ALTER { 390 } else { first - 1 };
+        drop(tamper(&folder, &format!("{ALTER} = 390; {does} = {also}")));
+        damage_page_of(&folder, 370);
+        let end = damage_page_of(&folder, 415);
+        cut_the_index_after(&folder, ends_at);
+        let (found, steps) = found_in_steps(&read(&folder), 100);
+        let rest = [(390, Some(390), Damage::Altered), (end, None, UNREADABLE)];
+        assert_eq!(found, [expected, rest.to_vec()].concat(), "{does}");
+        assert!(steps < 430, "{steps}");
+    }
+}
+
+/// The index says a number behind the second one, and the way back from there cannot be read.
+#[test]
+fn entries_between_two_damaged_pages_are_in_no_break_although_the_index_has_lost_them() {
+    let folder = four_hundred_and_more();
+    let pages = [1, 133].map(|number| {
+        let on_it = page_with(&folder, number).1;
+        (on_it[0], on_it.last().copied(), UNREADABLE)
+    });
+    for (number, ..) in pages {
+        damage_page_of(&folder, number);
+    }
+    cut_the_index_after(&folder, 5);
+    let (found, steps) = found_in_steps(&read(&folder), 100);
+    assert_eq!(found, pages);
+    assert!(steps < 430, "{steps}");
+}

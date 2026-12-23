@@ -70,7 +70,7 @@ impl ChainPlace {
     }
 
     /// The number of the entry that is looked at next. At the end of the journal it is that of the entry that will be
-    /// appended next.
+    /// appended next, and a higher one when numbers were tried there because nothing said where the journal ends.
     #[must_use]
     pub const fn next(self) -> i64 {
         self.next

@@ -263,17 +263,16 @@ const PAGE: usize = 4096;
 /// The page of the file with the entry that says `<number>`, and the numbers of all that are on it.
 fn page_with(folder: &Folder, number: i64) -> (usize, Vec<i64>) {
     let file = fs::read(folder.file()).unwrap();
-    let page_of = |number: i64| {
+    let has = |page: &[u8], number: i64| {
         let words = format!("<{number}>");
-        // The page that was the whole table once still has what was on it.
-        let has_rows = |page: &[u8]| page[0] == 13;
-        let has_it = |page: &[u8]| page.windows(words.len()).any(|it| it == words.as_bytes());
-        let mut pages = file.chunks(PAGE);
-        pages.position(|page| has_rows(page) && has_it(page))
+        page.windows(words.len()).any(|it| it == words.as_bytes())
     };
-    let page = page_of(number);
-    let on_it = (1..=100).filter(|it| page_of(*it) == page).collect();
-    (page.unwrap(), on_it)
+    // The page that was the whole table once still has what was on it.
+    let mut pages = file.chunks(PAGE);
+    let page = pages.position(|page| page[0] == 13 && has(page, number));
+    let page = page.unwrap();
+    let on_it = (1..=500).filter(|it| has(&file[page * PAGE..][..PAGE], *it));
+    (page, on_it.collect())
 }
 
 /// Damages the page with the entry that says `<number>`, and gives the number of the first entry on it.

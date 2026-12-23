@@ -100,6 +100,46 @@ fn an_entry_that_is_altered_again_is_another_break() {
     assert!(first.before.is_some() && first.before != second.before);
 }
 
+/// Whoever compares two checks takes each break that is not the same in all for a new one.
+#[test]
+fn a_break_that_grows_by_new_damage_is_another_one_and_appended_entries_make_none_grow() {
+    for (does, how) in [(REMOVE, MISSING), (GARBLE, UNREADABLE)] {
+        let folder = a_hundred();
+        drop(tamper(&folder, &format!("{does} BETWEEN 20 AND 38")));
+        let was = check(&folder).breaks;
+        drop(tamper(&folder, &format!("{does} BETWEEN 39 AND 60")));
+        let is = check(&folder).breaks;
+        assert_eq!(named(&was), [(20, Some(38), how)]);
+        assert_eq!(named(&is), [(20, Some(60), how)]);
+        assert_ne!(is, was);
+    }
+    // The page with the entry 30, and then the one after it.
+    let folder = a_hundred();
+    let last = page_with(&folder, 30).1.last().copied();
+    let first = damage_page_of(&folder, 30);
+    let was = check(&folder).breaks;
+    damage_page_of(&folder, last.unwrap() + 1);
+    let is = check(&folder).breaks;
+    assert_eq!(named(&was), [(first, last, UNREADABLE)]);
+    assert_eq!((is.len(), is[0].first), (1, first));
+    assert_ne!(is, was);
+
+    // The second number is too high for an entry.
+    let [far, too_high] = [31, 60].map(|bits| 1_i64 << bits);
+    for does in [
+        format!("{ALTER} = 100"),
+        format!("{GARBLE} > 90"),
+        format!("UPDATE base_journal SET sequence = {far} WHERE sequence = 100"),
+        format!("UPDATE base_journal SET sequence = {too_high} WHERE sequence = 100"),
+    ] {
+        let folder = a_hundred();
+        drop(tamper(&folder, &does));
+        let was = check(&folder).breaks;
+        append_some(&folder, 3);
+        assert_eq!(check(&folder).breaks, was, "{does}");
+    }
+}
+
 /// Most of the pages of the file with the rows of the entries are found from one page. So all these entries are gone with
 /// it, and the index says which numbers they had.
 #[test]

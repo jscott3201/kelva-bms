@@ -14,7 +14,8 @@ use crate::store::StoreError;
 pub(super) const HIGHEST: i64 = 1 << 52;
 
 /// How many rows, or numbers, are looked at one after the other where those of a page of the file can be out of order: at
-/// the end of the table, and after a damaged entry. That is three pages of the smallest entries.
+/// the end of the table, and after a damaged entry. So many are also looked at behind a page that cannot be read. That is
+/// three pages of the smallest entries.
 const OUT_OF_ORDER: u8 = 64;
 
 /// The lowest number of an entry from this one on, by the primary key.
@@ -292,13 +293,13 @@ pub(super) enum After {
     /// The number itself is past the end of the journal.
     End,
     /// The same by the index of the kinds alone. The table cannot be read there, so it can have entries from this number on
-    /// that the index has lost.
+    /// that the index has lost. None of the next [`OUT_OF_ORDER`] numbers has one that can be found.
     EndOfTheIndex,
     /// At the lowest higher number that the table or its index of the kinds has, where the table has no entry between the
     /// two. After the last entry it is the number that comes next.
     Next(i64),
     /// At this one, because neither can say a higher one, or because the table has an entry before the one that the index
-    /// says. The table has none of those that are left out.
+    /// says, or after the last one that it has. The table has none of those that are left out.
     NotKnown(i64),
 }
 
@@ -319,6 +320,7 @@ pub(super) fn after(moment: &Connection, number: i64) -> rusqlite::Result<After>
         match unless_damaged(first_from(moment, NEXT_ENTRY, number))? {
             Some(next) if next.is_none_or(|next| next > HIGHEST) => return Ok(After::End),
             Some(_) => up_to = HIGHEST,
+            None if is_one_near(moment, number, HIGHEST + 1)? => up_to = HIGHEST,
             None => return Ok(After::EndOfTheIndex),
         }
     }
@@ -341,10 +343,13 @@ pub(super) fn after(moment: &Connection, number: i64) -> rusqlite::Result<After>
                 return Ok(After::Next(next));
             }
             // An index that was read to its end can still say a wrong number, or have lost the right one. So the table is
-            // asked for the way back. Where that cannot be read either, nothing speaks against the number.
+            // asked for the way back. Where that cannot be read either, only an entry nearby speaks against the number.
             Some(next) => {
-                let before = unless_damaged(first_from(moment, ENTRY_BEFORE, next))?;
-                if before.flatten().is_none_or(|before| before <= number) {
+                let is_next = match unless_damaged(first_from(moment, ENTRY_BEFORE, next))? {
+                    Some(before) => before.is_none_or(|before| before <= number),
+                    None => !is_one_near(moment, number, next)?,
+                };
+                if is_next {
                     return Ok(After::Next(next));
                 }
             }
@@ -353,6 +358,20 @@ pub(super) fn after(moment: &Connection, number: i64) -> rusqlite::Result<After>
         }
     }
     Ok(After::NotKnown(last + 1))
+}
+
+/// Whether the table has an entry with one of the next [`OUT_OF_ORDER`] numbers after `number` and below `before`. SQLite
+/// finds one by its number also behind a page that cannot be read.
+fn is_one_near(moment: &Connection, number: i64, before: i64) -> rusqlite::Result<bool> {
+    for near in (number + 1..before).take(OUT_OF_ORDER.into()) {
+        if unless_damaged(first_from(moment, ENTRY, near))?
+            .flatten()
+            .is_some()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The lowest number above [`HIGHEST`] that a row has, by the table or by its index of the kinds.

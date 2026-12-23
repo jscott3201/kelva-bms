@@ -115,7 +115,7 @@ pub struct Checked {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stopped {
     /// The journal has no later entry. Or nothing says whether it has one, and then the last of its numbers that were tried
-    /// belong to a break without a last number.
+    /// belong to a break without a last number. The place is past all of them, so the next check begins anew.
     End,
     /// The time is up.
     Time,
@@ -127,6 +127,10 @@ pub enum Stopped {
 }
 
 /// Some numbers in a row at which the chain is broken, all in the same way.
+///
+/// Whoever compares two checks takes a break of the second for a known one only where the first has an equal one, with the
+/// same numbers, the same damage and the same hashes. Any other is new: a break that has grown by new damage has another
+/// last number. One at the end of the journal does not grow when entries are appended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Break {
     /// Its first number. The first entry has 1, so one below that is of a row that no node has written.
@@ -135,9 +139,7 @@ pub struct Break {
     /// found at the first number after the end, and where nothing said which entry is next.
     ///
     /// Of a page at the end that cannot be read it is the highest number that the index of the kinds has, and too low a one
-    /// when that has lost some. Of a break that reaches the end of the journal the next check can give a higher one, because
-    /// entries were appended since. So whoever compares two checks goes by the first number, by what is wrong and by the
-    /// hashes.
+    /// when that has lost some.
     pub last: Option<i64>,
     /// What is wrong.
     pub how: Damage,
@@ -228,7 +230,8 @@ impl fmt::Display for Broken {
 ///
 /// Begin at the [beginning](ChainPlace::BEGINNING). After any [end](Stopped) but that of the journal go on at the
 /// [place](Checked::place) that this gives. At the [end of the journal](Stopped::End) begin anew, or go on there to look
-/// at what is appended later. The time is looked at after each number, and a call looks at one at least.
+/// at what is appended later. After a break without a last number at the end of the journal, begin anew. The time is
+/// looked at after each number, and a call looks at one at least.
 ///
 /// A place past the end of the journal gives [`Stopped::End`] and no break. So whoever goes on from the end does not hear
 /// that the newest entries were cut off since, and what is appended in their place is not looked at up to that number.
@@ -248,7 +251,8 @@ impl fmt::Display for Broken {
 /// that comes to its end, and until then the place has it. After such a number the check looks at the lowest higher one
 /// that the table or its index of the kinds has, and all numbers between the two belong to the same break. Where neither
 /// can say one, or the table has an entry between the two, it tries one number after the other. After a million of these in
-/// one break the break has no last number, and the check ends as at the end of the journal.
+/// one break the break has no last number, and the check ends as at the end of the journal. Whoever went on from there
+/// would be given another such break, where nothing is wrong, and would never come to what is appended.
 ///
 /// # What no entry has
 ///
@@ -259,7 +263,8 @@ impl fmt::Display for Broken {
 /// - Side rows without an entry are one break, at the first number after the end. So is a page there that cannot be read,
 ///   when nothing says which entries were on it.
 /// - A side row whose number is none any more is one of the rows below 1, as 0, when it is the first of its table. When it
-///   is the last it is one of those above 2^52, as 2^52 + 1, because SQLite sorts it after every number.
+///   is the last it is one of those above 2^52, as 2^52 + 1, because SQLite sorts it after every number. The only one of
+///   its table is both.
 ///
 /// Whoever comes to the end of the journal looks for what is after it, each time anew. No other break goes past the end,
 /// which is the highest number up to 2^52 in the last rows of the table and in its index of the kinds.
@@ -272,11 +277,20 @@ impl fmt::Display for Broken {
 /// [reached](Checked::reached), to be compared with such a head. When the head from outside is an older one, the
 /// entry with its number has to have its hash.
 ///
-/// An entry that somebody alters after the check has passed it is found by the next check from the beginning.
+/// An entry that somebody alters after the check has passed it is found by the next check from the beginning. So is a last
+/// page that was damaged between two calls, when the entry before it is a break and the index of the kinds has lost those
+/// on the page.
 ///
 /// The check reads each entry by its number. Whether the indexes fit the tables and whether every row is in its place is a
 /// question for SQLite's own `PRAGMA integrity_check`. An index of the kinds that cannot be read is not named, and then the
-/// table alone says where the journal ends.
+/// table alone says where the journal ends. Where both are damaged at once, some things are not shown:
+///
+/// - When both have lost the same newest entries, the journal looks like one that ends before them.
+/// - When the index cannot be read and the table is out of order at two places, a good entry can be in a break.
+/// - When the index has lost entries, and more than 64 numbers in a row cannot be read there, those that come after them
+///   can be in the break, or be left out at the end of the index.
+///
+/// The index by subject has the number of every entry as well. The check does not look there.
 pub fn check_chain(
     reader: &Connection,
     from: ChainPlace,
@@ -504,7 +518,8 @@ fn found_at(
         After::End => return Ok(Found::End { is_damaged: false }),
         After::EndOfTheIndex => {
             // The page that cannot be read is named already when the entry before it was on it, unless that one was read
-            // before the page was damaged.
+            // before the page was damaged. When it was read and altered, the place does not say so, and the page is named by
+            // the next check from the beginning.
             let entry_before = unless_damaged(first_from(view, ENTRY, next - 1));
             let is_named =
                 entry_before.map_err(store)?.is_none() && !matches!(before, Before::Entry(_));
