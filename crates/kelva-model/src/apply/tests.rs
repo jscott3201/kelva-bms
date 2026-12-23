@@ -247,7 +247,7 @@ impl Node {
     /// Steps until nobody has anything to say who does not hang. Then what is known of each subsystem, and what the store
     /// has of it, is what it really runs.
     fn settles(&self, site: &Site) {
-        for _ in 0..100_000 {
+        for _ in 0..10_000 {
             self.applier.step();
             let is_open = |(part, hand): (&Part, &Hand)| {
                 (part.next().is_some() || part.has.is_some()) && !hand.part.is_hanging()
