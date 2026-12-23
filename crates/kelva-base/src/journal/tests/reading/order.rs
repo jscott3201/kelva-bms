@@ -1,7 +1,6 @@
 //! That rows which are not where SQLite looks for them hold back nothing that it can find.
 
 use super::*;
-use crate::journal::check::Entries;
 
 /// The disk has another number for the third of five rows. SQLite looks for a row by halves, so it does not find the two
 /// after it either, and gives a row of the number 9 for the next one. That none of the three is there is one error.
@@ -13,25 +12,6 @@ fn a_row_that_is_out_of_its_place_does_not_lead_past_the_newest_entry() {
     let found = follow(&reader(&folder), after(0), 9);
     assert_eq!(found.damaged, [(3, Damage::Missing, 6)]);
     assert_eq!(numbers(&found.entries), [1, 2]);
-}
-
-/// So many entries on one page. Each says its number as `<number>`.
-fn so_many(count: u8) -> Folder {
-    let entries: Vec<Entry> = (1..=count).map(|it| entry(&format!("<{it}>"))).collect();
-    stored(&entries)
-}
-
-/// Gives the row at this place of a page of the table another number, as the disk would. The first has the place 1.
-fn renumber(folder: &Folder, page: usize, place: u8, number: u8) {
-    let mut file = fs::read(folder.file()).unwrap();
-    let page = &mut file[page * PAGE..][..PAGE];
-    // The places of the rows are after the eight bytes of the head, and a row begins with two bytes for its length.
-    let at = 6 + 2 * usize::from(place);
-    let row = usize::from(page[at]) * 256 + usize::from(page[at + 1]);
-    // A number above that takes two bytes.
-    assert!(page[row + 2].max(number) < 128);
-    page[row + 2] = number;
-    fs::write(folder.file(), file).unwrap();
 }
 
 /// The number of any one row is another than it was: a lower one, a higher one, or that of another row. What SQLite finds
@@ -72,16 +52,6 @@ fn given_or_named(found: &Followed) -> Vec<u64> {
     all
 }
 
-/// The numbers for which SQLite finds a row with the right hash.
-fn that_can_be_found(folder: &Folder) -> Vec<u64> {
-    let raw = read(folder);
-    let moment = raw.unchecked_transaction().unwrap();
-    let mut entries = Entries::of(&moment).unwrap();
-    let mut can_be = |it: &i64| matches!(entries.read(*it, |_| ()), Ok(Some(())));
-    let found = (1..=130).filter(|it| can_be(it));
-    found.map(i64::unsigned_abs).collect()
-}
-
 /// Two rows of eight. With each of these pairs the table gives a wrong answer to which entry is next or which is the
 /// newest, and it looks like a right one.
 #[test]
@@ -105,16 +75,6 @@ fn two_rows_out_of_their_places_hold_back_nothing_that_can_be_found() {
         assert_eq!(given, that_can_be_found(&folder), "{pair:?}");
         assert_eq!(given_or_named(&found), [1, 2, 3, 4, 5, 6, 7, 8], "{pair:?}");
     }
-}
-
-/// The entries 1 to 4 and 85 to 100 on one page, with its number and theirs.
-fn with_a_wide_hole() -> (Folder, usize, Vec<i64>) {
-    let folder = a_hundred();
-    let hole = "DELETE FROM base_journal WHERE sequence BETWEEN 5 AND 84; VACUUM";
-    drop(tamper(&folder, hole));
-    let (page, on_it) = page_with(&folder, 90);
-    assert_eq!(on_it.len(), 20);
-    (folder, page, on_it)
 }
 
 /// Behind a hole that is wider than what is looked for number by number, the table is asked which entry is next. One row

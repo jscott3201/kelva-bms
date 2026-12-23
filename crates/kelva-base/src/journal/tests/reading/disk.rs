@@ -1,6 +1,5 @@
 //! That an error of the disk holds back only what is on the page of the file that has it.
 
-use std::fs::OpenOptions;
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -15,9 +14,7 @@ struct WithABadPage {
 }
 
 impl WithABadPage {
-    /// A hundred entries, to which somebody `does` something first. The log has only the page with the entry `number`,
-    /// and is cut short under a reader that is open. So the disk has an error for that page and for no other, and SQLite
-    /// does not say that the file is damaged. The writer has the page in its memory.
+    /// A hundred entries, to which somebody `does` something first. The page with the entry `number` is the bad one.
     fn at(number: i64, does: &str) -> Self {
         let folder = a_hundred();
         // Nothing is left on a page then of the rows that it had once.
@@ -28,12 +25,7 @@ impl WithABadPage {
     fn of(folder: Folder, number: i64) -> Self {
         let on_it = page_with(&folder, number).1;
         let on_it = on_it.into_iter().map(i64::unsigned_abs).collect();
-        let (store, mut writer) = open(&folder);
-        let write = "UPDATE base_journal SET at_utc_us = at_utc_us + 1 WHERE sequence =";
-        does_with(&mut writer, &format!("{write} {number}"));
-        let reader = reader(&folder);
-        let log = OpenOptions::new().write(true).open(folder.log()).unwrap();
-        log.set_len(log.metadata().unwrap().len() - 1).unwrap();
+        let (reader, writer, store) = with_a_bad_page(&folder, number, reader);
         Self {
             reader,
             writer,
@@ -45,11 +37,6 @@ impl WithABadPage {
     fn page(&self, after_it: u64) -> Result<Page, NoPage> {
         self.reader.page(after(after_it), at_most(1000))
     }
-}
-
-fn does_with(writer: &mut Writer, does: &str) {
-    let done = writer.change(|change| Ok::<_, StoreError>(change.execute_batch(does)?));
-    done.unwrap();
 }
 
 #[test]
