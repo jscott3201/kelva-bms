@@ -52,7 +52,10 @@ fn an_id_and_a_word_that_nobody_can_check_are_listed() {
         ["role", "guest", null],
     ]);
     let draft = site.change(draft, &changes);
-    let plan = site.writer.read(|moment| plan(moment, draft.id)).unwrap();
+    let plan = site
+        .writer
+        .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
+    let (plan, _) = plan.unwrap();
     assert!(plan.findings.is_empty(), "{plan}");
     let places = plan.not_checked.first().iter().map(ToString::to_string);
     let of = |number, fields: &[&str]| {
@@ -71,7 +74,7 @@ fn an_id_and_a_word_that_nobody_can_check_are_listed() {
     assert_eq!(places.collect::<Vec<_>>(), expected);
     assert!(
         site.writer
-            .read(|moment| to_publish(moment, &plan.token))
+            .read(|moment| to_publish_of(&Rules::OF_THE_NODE, moment, &plan.token))
             .is_ok()
     );
 }
@@ -189,6 +192,29 @@ fn each_refusal_says_what_is_in_the_way() {
             PlanRefused::NothingToChange,
             "the site configuration is already as the draft wants it",
         ),
+        (
+            PlanRefused::OtherChanges,
+            "the draft has changed since it was planned",
+        ),
+        (
+            PlanRefused::OtherClasses,
+            "the changes count as other ones since the node was updated: look at a new plan",
+        ),
+        (
+            PlanRefused::TooLarge { by: 1 },
+            "the site configuration and the changes together are 0.1 MB too large for a plan. Take some of the \
+             changes back, or split the draft and publish only a part of it",
+        ),
+        (
+            PlanRefused::HeadsTooLarge { by: 100_001 },
+            "the head moved since the plan was made, and the changes and what they were planned on are 0.2 MB too \
+             large to be put on it: plan the draft again",
+        ),
+        (
+            PlanRefused::HeadTooLarge { by: 12_300_000 },
+            "the site configuration would be 12.3 MB larger than the largest that a node can still change. Take \
+             some of the changes back, or remove rows that the site no longer needs",
+        ),
     ] {
         assert_eq!(refusal.to_string(), text);
     }
@@ -219,13 +245,18 @@ fn a_draft_with_a_record_that_this_node_does_not_know_is_not_published() {
         ["role", "guest", { "rights": [] }],
     ]);
     let draft = site.change(draft, &changes);
-    let plan = site.writer.read(|moment| plan(moment, draft.id)).unwrap();
+    let plan = site
+        .writer
+        .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
+    let (plan, _) = plan.unwrap();
     assert_eq!(
         codes(&plan.findings),
         [format!("point \"{}\" no_such_record", pt(1))]
     );
     assert!(plan.findings.first()[0].is_drafted);
-    let answer = site.writer.read(|moment| to_publish(moment, &plan.token));
+    let answer = site
+        .writer
+        .read(|moment| to_publish_of(&Rules::OF_THE_NODE, moment, &plan.token));
     let (head, findings) = (None, plan.findings);
     assert_eq!(answer, Err(PlanRefused::NotValid { head, findings }));
 }
@@ -244,7 +275,10 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
         ["point", pt(3), { "name": "Valve" }],
     ]);
     let draft = site.change(draft, &changes);
-    let plan = site.writer.read(|moment| plan(moment, draft.id)).unwrap();
+    let plan = site
+        .writer
+        .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
+    let (plan, _) = plan.unwrap();
     let rows: String = plan.rows.iter().map(ToString::to_string).collect();
     let expected = format!(
         "~ changed point \"{}\", \"Fan\"\n    name: \"Fan\" -> \"Blower\"\n\
@@ -263,7 +297,9 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
 
     // Somebody else has changed one of them, on a node that knows it.
     site.head(Some(1), &points("Second pump"));
-    let answer = site.writer.read(|moment| to_publish(moment, &plan.token));
+    let answer = site
+        .writer
+        .read(|moment| to_publish_of(&Rules::OF_THE_NODE, moment, &plan.token));
     let (head, mut rows) = (Some(2), Listed::default());
     rows.extend([plan.rows[1].row.clone()]);
     assert_eq!(answer, Err(PlanRefused::SameRows { head, rows }));

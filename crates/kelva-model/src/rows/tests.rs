@@ -120,7 +120,7 @@ fn two_revisions_have_the_same_section_while_nobody_has_published_another_one() 
         for (record, key) in [(&declared::POINT, "pt_2"), (&declared::MEANING, "pt_1")] {
             let of_rows = old.row(record, key)? == new.row(record, key)?;
             // Also after both were read.
-            is_same.push([of_rows, old.has_the_section_of(&new, record)]);
+            is_same.push([of_rows, old.has_the_same(&new, record.section)]);
         }
         Ok::<_, Unreadable>(is_same)
     });

@@ -326,8 +326,9 @@ impl Changes {
                 let wait = match why.rule {
                     // Without a time the device has to answer first, and nobody knows when it does.
                     Refusal::EarlierClaimOpen => why.try_again_in.map(|wait| wait.as_secs()),
-                    // The ledger leaves a disk alone for up to a minute after it has failed.
-                    Refusal::StorageFailed => Some(MINUTE.as_secs()),
+                    // The ledger leaves a disk alone for up to a minute after it has failed. A store that was only busy
+                    // has a time of its own.
+                    Refusal::StorageFailed => Some(why.try_again_in.unwrap_or(MINUTE).as_secs()),
                     Refusal::StorageNotKnown | Refusal::TooManyWaiting => Some(1),
                     _ => None,
                 };

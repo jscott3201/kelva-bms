@@ -34,7 +34,7 @@
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
 //! | Journal | stores the changes of parts that wait, and says in the [journal](kelva_base::journal) that this start has stopped, and why, if the start was counted | 12 s |
-//! | Store | closes, and empties its log into the file | 5 s |
+//! | Store | waits up to 3 s for a checkpoint that runs, closes, and empties its log into the file | 5 s |
 //!
 //! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes less than
 //! four minutes. The releases go on only as long as claims end: they are given up when none has ended for 20 seconds,

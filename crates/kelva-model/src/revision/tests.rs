@@ -75,7 +75,7 @@ pub(crate) fn by_hand(folder: &Folder, does: &str) {
     other.execute_batch(does).unwrap();
 }
 
-fn build() -> Build {
+pub(crate) fn build() -> Build {
     let pins = [("engine", "2fc24871"), ("library", "37b6f1f4")];
     let pins = pins.map(|(name, pin)| (name.to_owned(), pin.to_owned()));
     Build {
@@ -106,15 +106,30 @@ fn grant(right: &str) -> SectionDocument {
     content(Section::Access, &document)
 }
 
+/// The present head as somebody read it, or as somebody who believes that it has another number.
+fn base_of(writer: &mut Writer, number: Option<u64>) -> Result<Base, ChangeError<NotPublished>> {
+    let base = writer.read(Base::read);
+    let mut base = base.map_err(|error| ChangeError::NotStored(error.into()))?;
+    if base.number() != number {
+        let another = Digest::of(b"another head");
+        base.digests = number.map(|revision| Digests {
+            revision,
+            digest: another,
+            sections: [another; Section::ALL.len()],
+        });
+    }
+    Ok(base)
+}
+
 /// Publishes `sections` on `base`, in a change of its own.
 pub(crate) fn publish_on(
     writer: &mut Writer,
     base: Option<u64>,
     sections: &[SectionDocument],
 ) -> Result<Digests, ChangeError<NotPublished>> {
-    let checked_by = build();
+    let (checked_by, base) = (build(), base_of(writer, base)?);
     let publication = Publication {
-        base,
+        base: &base,
         at: Clock::system().now(),
         publisher: "J. Meyer",
         summary: "Supply fan renamed",

@@ -23,7 +23,22 @@
 //! Whether the change that it makes is stored is not known until then.
 //!
 //! After a failure the disk is left alone for a pause, which grows from a second to a minute. No claim is made
-//! while a call is out or in the pause. The first change that is stored ends all of it.
+//! while a call is out or in the pause. The first change that is stored ends all of it. When the thread of a call
+//! panics that is a failure like any other, and the next call has a [writer](Writer) again.
+//!
+//! # A busy store is no failure
+//!
+//! The changes here go ahead of those of every other crate, and wait for their turn for less than anybody waits for a
+//! call. So a claim that finds the store busy for too long is [known](ChangeError::NotStored) not to be stored. The disk
+//! did not fail, so there is no pause and the next claim is tried at once. What only has to be recorded rests for a
+//! second: else each end would wait for its turn in vain once more.
+//!
+//! A store that takes each change, but late, would delay every end by its own changes. So the ends that are due wait for
+//! it for [a second together](Ledger::ends_wait), and it rests after that as well. An end is not stored before its
+//! release is sent then, as with a disk that fails, and a restart can forget it.
+//!
+//! Only the calls that take [longer than a quick one](QUICK) count for that second. On a healthy disk every end is stored
+//! first, however many are due. The price is that the last one goes only after the changes of all of them.
 //!
 //! # What the log says
 //!
@@ -53,6 +68,14 @@ const FIRST_PAUSE: Duration = Duration::from_secs(1);
 
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 
+/// How long nothing is stored but a new claim after the store was busy, or after the ends that are due have waited for it
+/// for as long.
+const REST: Duration = Duration::from_secs(1);
+
+/// A call that takes no longer is a quick one: it waits for one change of another crate, which may take half of this, and
+/// makes its own.
+const QUICK: Duration = Duration::from_millis(100);
+
 /// How long nothing is asked of the disk when nothing is to be stored. Then the ledger looks whether its files
 /// are still there.
 const LOOK_AGAIN: Duration = Duration::from_secs(30);
@@ -81,6 +104,11 @@ pub(super) struct Ledger {
     paused_until: Option<MonotonicTime>,
     /// How long the pause after the next failure is.
     pause: Duration,
+    /// When what is kept is stored after the store was busy or slow, if no claim is made before.
+    rests_until: Option<MonotonicTime>,
+    /// How long the store has taken for the calls that were not [quick](QUICK) since no end was due, or since the last
+    /// rest.
+    waited: Duration,
     /// When the disk is looked at again, if nothing is stored before.
     look_at: MonotonicTime,
     view: Arc<View>,
@@ -101,7 +129,7 @@ impl Ledger {
     ///
     /// The error of the store. A row that cannot be read is none.
     pub(super) fn open(store: &Store, clock: Clock) -> Result<(Self, Vec<Opened>), LedgerError> {
-        let mut writer = store.writer(&[SHAPE])?;
+        let mut writer = store.command_writer(&[SHAPE])?;
         let (open, unreadable) = writer.read(open_claims)?;
         let view = View {
             reader: Mutex::new(store.writer(&[SHAPE])?),
@@ -118,6 +146,8 @@ impl Ledger {
             changed: BTreeSet::new(),
             paused_until: None,
             pause: FIRST_PAUSE,
+            rests_until: None,
+            waited: Duration::ZERO,
             look_at: clock.now().monotonic().saturating_add(LOOK_AGAIN),
             clock,
             view: Arc::new(view),
@@ -137,7 +167,7 @@ impl Ledger {
     ///
     /// Whether they are not there, or [may be](ChangeError::NotKnown). They may also come there later, when a
     /// call that took too long is done after all. So whoever gets an error [records](Self::record) how those
-    /// claims really are before anything else.
+    /// claims really are before anything else. After [`StoreError::Busy`] the next claim can be made at once.
     pub(super) async fn commit(
         &mut self,
         claims: Vec<Claim>,
@@ -166,11 +196,35 @@ impl Ledger {
         self.unsaved.extend(claims);
     }
 
-    /// Stores what waits for the disk, unless the disk has just failed. If nothing waits, it looks now and then
-    /// whether the disk still works.
+    /// Until when only a new claim is stored, because the store was busy or slow. That time may be over.
+    pub(super) const fn rests_until(&self) -> Option<MonotonicTime> {
+        self.rests_until
+    }
+
+    fn rests(&self) -> bool {
+        let now = self.clock.now().monotonic();
+        self.rests_until.is_some_and(|until| now < until)
+    }
+
+    /// Takes that an end is due, before something is recorded. All of them wait for a slow store for a second together,
+    /// however many there are and whatever else is stored between them. Then it rests.
+    pub(super) fn ends_wait(&mut self) {
+        if self.waited >= REST {
+            self.waited = Duration::ZERO;
+            self.rest();
+        }
+    }
+
+    /// Takes that no end is due. The next ones have a second of their own.
+    pub(super) fn no_end_waits(&mut self) {
+        self.waited = Duration::ZERO;
+    }
+
+    /// Stores what waits for the disk, unless the disk has just failed or the store [rests](Self::rests_until). If nothing
+    /// waits, it looks now and then whether the disk still works.
     pub(super) async fn retry(&mut self) {
         self.take_up().await;
-        if !self.may_ask() {
+        if !self.may_ask() || self.rests() {
             return;
         }
         if !self.unsaved.is_empty() {
@@ -180,7 +234,7 @@ impl Ledger {
             || self.look_at <= self.clock.now().monotonic()
         {
             let look = |writer: &mut Writer| Done::Looked(writer.has_its_files());
-            match self.disk.call(look).await {
+            match self.call(look).await {
                 Some(done) => self.take(done),
                 None => self.is_late(),
             }
@@ -216,7 +270,7 @@ impl Ledger {
             let found = writer.read(|moment| find(moment, row::SELECT_BY_KEY, &key));
             Done::Found(Box::new(found))
         };
-        match self.disk.call(find).await {
+        match self.call(find).await {
             Some(Done::Found(found)) => *found,
             Some(done) => {
                 self.take(done);
@@ -238,7 +292,7 @@ impl Ledger {
             let stored = writer.change(|change| put(change, &claims));
             Done::Stored(stored.map(|()| claims))
         };
-        match self.disk.call(store).await {
+        match self.call(store).await {
             Some(Done::Stored(stored)) => self.stored(stored),
             // Nobody knows how far it came.
             Some(done) => {
@@ -250,6 +304,20 @@ impl Ledger {
                 Err(ChangeError::NotKnown(disk::no_answer()))
             }
         }
+    }
+
+    /// Asks the disk for something, and counts how long that takes unless it is [quick](QUICK).
+    async fn call(
+        &mut self,
+        work: impl FnOnce(&mut Writer) -> Done + Send + 'static,
+    ) -> Option<Done> {
+        let asked = self.clock.now().monotonic();
+        let done = self.disk.call(work).await;
+        let took = self.clock.now().monotonic().checked_duration_since(asked);
+        if let Some(took) = took.filter(|took| *took > QUICK) {
+            self.waited = self.waited.saturating_add(took);
+        }
+        done
     }
 
     /// Whether the disk can be asked to store something now.
@@ -291,8 +359,12 @@ impl Ledger {
                 Ok(())
             }
             Err(error) => {
-                let (ChangeError::NotStored(why) | ChangeError::NotKnown(why)) = &error;
-                self.fails(why.clone());
+                match &error {
+                    ChangeError::NotStored(StoreError::Busy) => self.is_busy(),
+                    ChangeError::NotStored(why) | ChangeError::NotKnown(why) => {
+                        self.fails(why.clone());
+                    }
+                }
                 Err(error)
             }
         }
@@ -300,6 +372,7 @@ impl Ledger {
 
     fn works(&mut self) {
         self.paused_until = None;
+        self.rests_until = None;
         self.pause = FIRST_PAUSE;
         self.look_at = self.clock.now().monotonic().saturating_add(LOOK_AGAIN);
         self.view.lock().storage = None;
@@ -311,6 +384,18 @@ impl Ledger {
         self.paused_until = Some(now.saturating_add(self.pause));
         self.pause = self.pause.saturating_mul(2).min(LONGEST_PAUSE);
         self.view.lock().storage = Some(why);
+    }
+
+    /// The change did not get its turn or the lock. Nothing is known of the disk, so a pause that has grown stays as long
+    /// as it is.
+    fn is_busy(&mut self) {
+        self.rest();
+        self.view.lock().storage = Some(StoreError::Busy);
+    }
+
+    fn rest(&mut self) {
+        let now = self.clock.now().monotonic();
+        self.rests_until = Some(now.saturating_add(REST));
     }
 
     /// The call that is out keeps everything else from the disk.
@@ -438,7 +523,8 @@ fn failed(error: rusqlite::Error) -> LedgerError {
 /// What others see of the ledger. Reading it waits for no device.
 #[derive(Debug)]
 pub(super) struct View {
-    /// A second connection, which only reads. So nobody who looks at the ledger waits for a change of it.
+    /// A second connection, which only reads. So it takes no turn among those that write, and nobody who looks at the
+    /// ledger waits for a change of it.
     reader: Mutex<Writer>,
     shown: Mutex<Shown>,
     /// What the ledger held at the start. Nothing in the node changes such a row.

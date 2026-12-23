@@ -153,6 +153,7 @@ impl From<&StoreError> for StoreTrouble {
                 };
             }
             StoreError::OtherProgram | StoreError::NoTable => StoreCause::WrongFile,
+            StoreError::NotOpen(why) => return Self::from(&**why),
             // The words of SQLite can hold a path or a statement, so they do not leave the node.
             StoreError::Setting(_) | StoreError::Unreadable { .. } | StoreError::Sqlite(_) => {
                 StoreCause::Failed

@@ -1,7 +1,7 @@
 //! The other open drafts that change a row of a plan.
 //!
 //! The changes of a draft have no index by their row, because the lock of the store would be held longer for every call
-//! that adds some. So this reads through the changes of the other drafts, and only a [plan](super::plan) does so, which
+//! that adds some. So this reads through the changes of the other drafts, and only a [plan](super::plan_of) does so, which
 //! holds no lock. How much it reads has a bound, and the plan says what it left out.
 
 use std::collections::BTreeSet;
