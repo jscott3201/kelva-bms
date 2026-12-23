@@ -34,7 +34,7 @@ The engine already offers almost everything this needs. The note asks it for fou
 | Two stop switches (2026-12-19) | Under the all-automation stop, instances keep evaluating and their outputs are withheld |
 | First release supervises existing field controllers | Frame periods are one second and slower. Nothing here is hard real time |
 
-Out of scope: how a point is bound and polled (AIO-8), how a claim is arbitrated and written (AIO-15), the deployment lifecycle and its records (AIO-31), how fault results become alarms (AIO-16, AIO-10), and the choice of pilot hardware (AIO-21).
+Out of scope: how a point is bound and polled (AIO-8), how a claim is arbitrated and written (AIO-15), the deployment lifecycle and its records (AIO-31), how fault results become alarms (AIO-16, AIO-10), and the choice of reference hardware (AIO-21).
 
 ## Process and thread model
 
