@@ -79,10 +79,11 @@ lead moves the rules in when the release opens.
   keeps the day under the four conditions in the note. The eight counter rules never continue.
   Admission refuses a rule without a restart class. A second panic within an hour parks
   (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
-  boundary, its gate included. The fresh engine after a gap is made on the scan thread from the seed, in
-  that frame, or after a late one in the next on time; the loader does the first one and the one after a
-  panic, and never takes an order again that hung it: that program's waiting and later orders park (AIO-663),
-  and so does a running instance of it when it next needs a fresh engine (AIO-756).
+  boundary, its gate included. A fresh engine is made on the scan thread, from the seed, in a frame that
+  is not continuous, a late one too, and again in the next on time; the loader does the first one and the one
+  after a panic, and never takes an order again that hung it: that program's waiting and later orders park
+  (AIO-663), and so does a running instance of it in the frame that needs a fresh engine, after a panic too
+  (AIO-756).
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a
