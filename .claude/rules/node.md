@@ -59,7 +59,8 @@ lead moves the rules in when the release opens.
   service never stops automation: such ends do not count toward the restricted start (owner);
   a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log
   writer, schedule evaluator) is not touched. Each start of the API or of a service that commands gets its own handle to command
-  authority, closed when it is given up: a write, a renewal or a publish through it is refused, a release passes. What waits for a service
+  authority, closed as soon as it has ended or is given up, also when it is parked: only a release and the trip of a stop
+  switch pass, the rest is refused, a reset too, and its key is free again. What waits for a service
   outlives its thread (AIO-756). A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an

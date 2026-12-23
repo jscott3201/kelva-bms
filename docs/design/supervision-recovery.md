@@ -183,15 +183,28 @@ services; the core keeps that rule. A child is declared once, when the node is w
   counts is the class of the part and not its crate: the state writer is a service in the runtime, a core crate, and its
   writer is a service's (design lead, 2026-12-23, AIO-540).
 - **Fencing a given-up commander** (design lead, 2026-12-23, AIO-756). Each start of the API, or of a service that
-  commands, gets a handle of its own to command authority. The node closes it when that part or its runtime is given up,
-  and in every case before the next start of the part. Command authority looks at it when it takes the order: a write or a
-  renewal through a closed handle is refused and nothing is sent. A release still passes, and so does the trip of a stop switch. A generation in the store
-  does not cover this, because an abort acts only where a task waits: a request that hung for twenty minutes would send its
-  write when it comes free (the build lead tried it: the order went out in 12 of 12 runs after an abort, and in 12 of 12
-  after the runtime was given up). The claims belong to the schedule or the caller and not to the handle, so the
-  replacement goes on with them. A publish of the site configuration goes through the same handle and is refused in the
-  same way. The check of the base revision alone is not enough: with no other publish in between, a change that everybody
-  had given up would take effect hours later. An order or a publish that was taken before the handle was closed runs to its end.
+  commands, gets a handle of its own to command authority. Command authority looks at it when it takes the order: a write
+  or a renewal through a closed handle is refused and nothing is sent. A generation in the store does not cover this,
+  because an abort acts only where a task waits: a request that hung for twenty minutes would send its write when it
+  comes free (the build lead tried it: the order went out in 12 of 12 runs after an abort, and in 12 of 12 after the
+  runtime was given up).
+  - *When it closes.* The node closes it as soon as the part has ended, in whatever way, or is given up: before the
+    back-off, before it is parked, and before the releases of a stop. At a restart that a person asked for, that is after
+    the part's own stop, so that requests under way have their stop time.
+  - *What passes.* Only two things pass through a closed handle: a release, and the trip of a stop switch. Everything else
+    is refused and nothing is sent, the reset of a stop switch included. A late release names its claim by id, so it never
+    ends one that was placed anew. It does end one that was extended since, and the register shows who asked and when.
+  - *Taken* means that command authority begins to carry the order out, not that it waits in the line. What still waits
+    when the handle closes is refused. An order that was taken before runs to its end.
+  - *The key is free again.* The refusal has a rule of its own, as after a failure of the storage. So the same request
+    with the same key through the new API is carried out.
+  - *A publish of the site configuration.* The API hands it over as an order, and the core side looks at the handle when it
+    takes it (AIO-1043). The check of the base revision alone is not enough: with no other publish in between, a change
+    that everybody had given up would take effect hours later.
+  - *Where it lives.* Whether a start of a part may still act is a small type in `kelva-base`, beside `Heartbeat`. The node
+    makes one for each start and closes it. `Commands` holds it, and command authority reads it. The node has a handle of
+    its own for its stop and for the reverse change of the confirm window. It is never closed.
+  - The claims belong to the schedule or the caller and not to the handle, so the replacement goes on with them.
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
   transaction, which is its turn in the store's queue, would stall the claim ledger. `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
@@ -634,7 +647,8 @@ that panics in the sweep leaves the other networks released; a power cut, a torn
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
 on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API
 answers again on a new runtime; with three hanging the core still goes on; a request or a schedule that was given up and
-wakes later sends no write and publishes nothing; ten failures of the API in ten minutes and it
+wakes later sends no write and publishes nothing, also when its service was parked, and the same request with the same key
+is carried out by the new API; a reset of a stop switch that comes after a new trip is refused; ten failures of the API in ten minutes and it
 comes back; a fault event that waited for a hung commit is stored once; an end that a frozen service caused never leads
 to a restricted start, and a panic of a core part beside a hanging runtime does.
 
