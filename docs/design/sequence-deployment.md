@@ -254,7 +254,7 @@ Also decided there: each level is mirrored to its own slot of the priority array
 
 ## The flow on the reference site
 
-The reference site is the pilot target the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No building is chosen yet. The deployment flow is sized for that site, in this order:
+The reference site is the kind of building the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No real building is part of the release plan. The deployment flow is sized for that site, in this order:
 
 | Stage | What is deployed | Writes to equipment? | What it proves |
 | --- | --- | --- | --- |
@@ -355,7 +355,7 @@ All eight are filed as of 2026-12-19. The four platform issues are AIO-61 to AIO
 
 1. **Engine (OCE):** state the leverage crates a host may link, and the stability to expect before 1.0.
 2. **Engine (OCE):** output decisions in the binder.
-3. **Library (OCL):** confirm tentative fault input mappings, by family, in the order pilot sites need them.
+3. **Library (OCL):** confirm tentative fault input mappings, by family, in the order the first sites need them.
 4. **Library (OCL):** confirmed point classes for the two routines’ inputs.
 5. **Platform (AIO):** the binder request generator from the site model, as part of the semantic model note (AIO-9). Filed as AIO-61.
 6. **Platform (AIO):** history to replay frames, as part of the histories note (AIO-55). Filed as AIO-62.

@@ -7,8 +7,8 @@ candidates compared and the sources checked, is the bench tooling document, kept
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
 
-The node goes into a pilot building only for the v0.12 run, so v0.1 to v0.11.2 are proven on this
-bench. No real controller and no building management system (BMS) are used: the bench is simulation and test servers only.
+No real building is part of the release plan (owner, 2026-12-23, AIO-1137), so every release, v0.12 First release included, is proven on this
+bench. The run that v0.12 needs is in [performance-budget.md](performance-budget.md), "The run of the first release", and the program that serves a whole building for it, from recorded data too, is [building-simulator.md](building-simulator.md). No real controller and no building management system (BMS) are used: the bench is simulation and test servers only.
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, design lead, 2026-12-21).** The bench onboarding measurement (AIO-530) runs on the gate plant: the plant's ground truth of each point's class, owner and feeds is a bench file the node never reads, and a bench command scans, lets the proposers run and compares. It reports coverage, accuracy and review actions left per thousand points, with relations proposed against needed, for AI off; a later issue adds an AI-on run from v0.11 with points covered per labelled example. The gate plant is small and no person is timed, so the figures say nothing about site scale or review time.
 

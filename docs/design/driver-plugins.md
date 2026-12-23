@@ -20,7 +20,7 @@ project will never write.
    gate for the protocol and builds the frame itself.
 5. **BACnet and Modbus stay compiled in** (owner, 2026-12-23), on a base they share. Modbus is the first to be tried in the
    loader, and is written in the plugin's shape at v0.11.1 for that (design lead).
-6. **The loader has no date** (owner, 2026-12-23). Work starts after the pilot when three organisations need it, one of
+6. **The loader has no date** (owner, 2026-12-23). Work starts after the first release when three organisations need it, one of
    which has to keep its driver private, and it ships when its exit tests pass. A driver that can be public joins the
    repository instead ("Upstream first").
 
@@ -33,7 +33,7 @@ project will never write.
 | The node is one process; parsers of imported files run in a child (owner, 2026-12-20, AIO-537) | The plugin runner is a second kind of process beside the node ([`supervision-recovery.md`](supervision-recovery.md), "Untrusted heavy work") |
 | Block modules, if they come, follow driver plugins (owner, 2026-12-21, AIO-886) | See "What else the runner can carry": they share signing and installing, and need a timing test of their own |
 | No application plugins inside the node, no scripts stored and run by it (AIO-18) | Unchanged. This note is about drivers |
-| Formats stay at revision 1 until 1.0 and freeze per minor version from the pilot (standing rule 10) | See "The step contract" |
+| Formats stay at revision 1 until 1.0 and freeze per minor version from the first candidate of v0.12 (standing rule 10) | See "The step contract" |
 
 ## What people build, and the form it takes
 
@@ -274,14 +274,14 @@ appears: unknown. A node that restarts would also need its runner before it coul
 
 ## Stages
 
-Nothing here moves the pilot, and each stage is of use even if the next never comes.
+Nothing here moves the first release, and each stage is of use even if the next never comes.
 
 | Stage | When | What is built | What opens the next |
 | --- | --- | --- | --- |
 | 1. Base | v0.3 to v0.5.1 | The conformance kit, usable from outside the repository; the manifest; the template driver; a form where preview users name the protocol they need | Nothing; stages 2 and 3 are planned releases |
 | 2. Shape | Before and at v0.11.1 | The shared driver base and its gate, Modbus on the step contract, a profile as one file | Nothing; stage 3 does not wait for it |
 | 3. Demand test | From v0.10 | An example that runs a step-shaped core outside the node and pushes read-only points | Three organisations run such a driver or are blocked without one, at least one of them because it has to keep its driver private (owner, 2026-12-23) |
-| 4. Read-only loader | After the pilot, no date | The runner, signing, the install screen, the published contract once three unlike protocols pass the kit on it (design lead) | The exit tests below |
+| 4. Read-only loader | After the first release, no date | The runner, signing, the install screen, the published contract once three unlike protocols pass the kit on it (design lead) | The exit tests below |
 | 5. Writes and file readers | Later | Writes where the node has the gate, the encoder and the decoder of the read back | A removal drill for each gate, and an observed test write on a real device |
 
 If the demand is not there a year after the developer preview opens, the loader is dropped. Data files, drivers merged

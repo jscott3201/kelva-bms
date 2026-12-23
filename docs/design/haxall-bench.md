@@ -13,7 +13,7 @@ Recommendation: use Haxall as the Haystack **interop target and conformance orac
 - **Ops.** Haxall serves 14 of the 15 standard Haystack 4 ops; the one it does not serve is `invokeAction`. Watches have a 1-minute default lease, capped at 1 hour. `pointWrite` and `commit` need the admin role. Authentication is SCRAM SHA-256.
 - **Seeding.** One bench site fixture generates a Zinc grid, posted through the `commit` op. Live values are driven by transient `curVal` and `curStatus` updates from the bench adapter, with Haxall’s demo mode off.
 - **Findings already, from reading code only (H1 to H5).** Against Haxall, rusty-haystack’s `watch_sub` would be refused on a new watch (no `watchDis`). Its `lease` would be silently ignored (sent as a string, not a duration). It has no `refresh` poll, no typed read of the whole priority array, and its `formats()` call names a Haystack 3 op. These are the kind of defects the oracle exists to catch before a real site does.
-- **What it cannot prove.** Haxall is the open core of one vendor’s server. Other BMS Haystack servers differ in auth (HTTP Basic), status mapping, ids, nav trees and limits, so real-BMS evidence still comes from the v0.12 pilot and captured exchanges.
+- **What it cannot prove.** Haxall is the open core of one vendor’s server. Other BMS Haystack servers differ in auth (HTTP Basic), status mapping, ids, nav trees and limits, so real-BMS evidence comes only from captured exchanges of real sites, and v0.12 ships without it (owner, 2026-12-23, AIO-1137).
 
 Nothing here was built or run when the note was written. On 2026-12-23 the client side of H1 to H4 was run with the published 0.10.1 against a local stub, and it sends what the table says; Haxall’s side is still from reading. Haxall was read at commit `a21237a` (2026-12-19, build 4.0.7 released 2026-10-23, 4.0.8 on `main`), and rusty-haystack at `bda6630` (0.10.1).
 
@@ -132,7 +132,7 @@ The fault logic lives in `bench/crates` and is written once. In the per-PR lane 
 
 ## Fit with rusty-haystack’s client
 
-The client’s op set lines up with Haxall’s, but reading both codebases side by side shows five places where the client would fail or quietly misbehave against Haxall (H1 to H5), and one path Haxall cannot test (H6). Since Haxall’s API code is shared with the vendor’s commercial server, the same gaps may show up at sites that run it; the pilot will show it. Nothing was run, so each row is a prediction for the first bench run to confirm.
+The client’s op set lines up with Haxall’s, but reading both codebases side by side shows five places where the client would fail or quietly misbehave against Haxall (H1 to H5), and one path Haxall cannot test (H6). Since Haxall’s API code is shared with the vendor’s commercial server, the same gaps may show up at sites that run it; only such a site can show it. Nothing was run, so each row is a prediction for the first bench run to confirm.
 
 | # | Client behaviour (rusty-haystack `bda6630`) | Haxall behaviour (`a21237a`) | Effect | Effect on the driver |
 | --- | --- | --- | --- | --- |
@@ -186,7 +186,7 @@ Later, the oracle works the other way too. Haxall’s Haystack connector is a cl
 
 Haxall proves that the Kelva driver speaks Haystack 4 the way its reference server does. It does not prove the driver copes with any particular vendor’s BMS, the field network behind that BMS, or a site’s scale.
 
-| Question | Haxall on the bench | A real BMS at the pilot |
+| Question | Haxall on the bench | A real BMS at a site |
 | --- | --- | --- |
 | Wire format, op shapes, error grids | Proves it, against the reference shapes | Shows vendor deviations |
 | SCRAM sign-in, sessions, roles | Proves SCRAM and the read-only versus write account split | Shows HTTP Basic (common on BMS Haystack add-ons), TLS with site certificates, and lockout policies |
@@ -200,7 +200,7 @@ Haxall proves that the Kelva driver speaks Haystack 4 the way its reference serv
 
 Haxall is a test server, not a BMS stand-in: it runs on wall time and cannot sit on the bench segment beside the stand-ins, which share the bench clock. The recorded Haystack grid of the BMS stand-in (AIO-497, v0.12) serves a BMS’s own model for import tests; the replay double here (HX3, AIO-424) serves Haxall’s recorded replies for the driver kit. Where the two need the same Zinc reader they share it, but they are two pieces with two jobs.
 
-So the evidence for the Haystack driver comes in three layers: the per-PR kit, the nightly Haxall oracle, and, at v0.12, captured exchanges from the pilot site’s BMS. Those captures, redacted, become extra recordings for the per-PR double, so each vendor quirk found in the field stays tested afterwards.
+So the evidence for the Haystack driver comes in three layers: the per-PR kit, the nightly Haxall oracle, and, once a site shares them, captured exchanges from its BMS. Those captures, redacted, become extra recordings for the per-PR double, so each vendor quirk found in the field stays tested afterwards.
 
 ## Proposed issues and owner questions
 

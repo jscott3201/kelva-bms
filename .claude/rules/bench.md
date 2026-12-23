@@ -7,7 +7,8 @@ paths:
 
 Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
 the gate plant's physics and the v0.5.1 fault set),
-[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
+[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
+[`building-simulator.md`](../../docs/design/building-simulator.md) (AIO-1137) and
 [`haxall-bench.md`](../../docs/design/haxall-bench.md) (the Haystack lane). If a rule here
 disagrees with the note, the note
 wins: tell the lead so this file is corrected.
@@ -50,7 +51,8 @@ wins: tell the lead so this file is corrected.
   container held to 4 cores and 8 GB for repeats. Memory, bytes written and behaviour under load carry
   over. Startup, the daily seal, processor load, read times, the write lock, the command, stop switch and
   alarm latencies, frame lateness and the update time are met there for the tag, marked "stand-in",
-  and stay open until the edge reference box shows them, by v0.12. Resident memory is read again on the
+  and stay open until the edge reference box shows them, which no longer holds the v0.12 tag (owner,
+  2026-12-23). Resident memory is read again on the
   box (16 KB pages). Flash wear, real power cuts, the hardware watchdog and heat have no stand-in figure. The box boots from eMMC or an SSD, never a microSD card. 4 GB is recorded
   once by the boundary search and is never a gate.
 - Resident memory is the process RSS; logical writes are the bytes the node's writers hand to
@@ -58,6 +60,23 @@ wins: tell the lead so this file is corrected.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
   sample, and check a soak run against the class's budget file in the repository
   (`bench/budgets/<class>.json`, AIO-396).
+
+- v0.12 is tagged after a simulated year and after 30 days of the packaged node in real time on an arm64
+  and an x86-64 virtual machine beside the building simulator, with the exit scenarios run in that time.
+  No real building is part of the plan, and the release notes say so and name the open rows.
+
+## The building simulator
+
+- `kelva-simulator` is in `bench/crates` under the same containment rule. It reads the node's sealed
+  history layout with the reader of `kelva-history`; a new type of device is an entry in the site file.
+- It binds to loopback unless the site file names an address and the command has `--on-network`. It never
+  starts a conversation, and never changes the network of its host.
+- On a replayed device a commandable point holds the recording at priority 16, a higher write wins until
+  it is relinquished, and nothing else reacts. A control loop, a sequence or the effect of a command is
+  judged on a modelled device only; the scenario runner refuses a replayed one.
+- A gap or a bad sample in a recording is served with the fault flag, never as a good value.
+- No recorded data of others is in the repository. The list of data sets names the licence, the credit and
+  the digest of each file.
 
 ## The Haystack lane
 

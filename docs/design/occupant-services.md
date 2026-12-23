@@ -21,7 +21,7 @@ missing, and this note adds them:
 
 | Decision | Source |
 | --- | --- |
-| These four pieces join v0.8 so requests work end to end; on 2026-12-22 all request work moved to v0.14 Tenants, after the pilot | Owner, 2026-12-21 and 2026-12-22, AIO-159 |
+| These four pieces join v0.8 so requests work end to end; on 2026-12-22 all request work moved to v0.14 Tenants, after the first release | Owner, 2026-12-21 and 2026-12-22, AIO-159 |
 | Occupants have no accounts on the node; a tenant app is a service with a grant | Owner, 2026-12-19, AIO-18 |
 | A comfort call is a record with a kind from a site-set list, a source, optional caller text, a note and a follow-up, and each adjustment creates one | Owner, 2026-12-19, decision log, "Comfort call records" (AIO-325, AIO-994) |
 | An after-hours request creates none: nobody complains, and it has a use record of its own | Design lead, 2026-12-21, AIO-994 |

@@ -401,7 +401,7 @@ The feature set is built after the first release, in steps that each leave somet
 6. **Served Load Control objects.**
 7. **Shift, price response, rotation and plant limits,** as Kelva programs built from engine blocks.
 
-Each step is proven on the simulation bench first: a simulated building with a meter, driven by scripted events, with the baseline and report checked against known inputs. No pilot building is needed until a site wants to enroll in a program.
+Each step is proven on the simulation bench first: a simulated building with a meter, driven by scripted events, with the baseline and report checked against known inputs. No real building is needed until a site wants to enroll in a program.
 
 ## Amendments after the cross-feature reviews
 
@@ -448,7 +448,7 @@ Made on 2026-12-19 from the engine lead’s review of the filed requests, with t
 
 - The OpenADR 3.1 specification text. How a VEN reports an opt out, and which reports a baseline VEN must support, are taken from the wire types and not from the specification.
 - The text of Guideline 36 and of ASHRAE 135 clause 12.28. Load Control behaviour is taken from rusty-bacnet’s implementation and its comments.
-- Whether any controller at a likely pilot site exposes a demand limit level or offset point.
+- Whether any controller at a likely first site exposes a demand limit level or offset point.
 - Which Brick classes fit demand values.
 - The projection formula is standard arithmetic written for this note; the equations in the demand limiting bulletin did not come through in the page read.
 - Every default in this note (caps, 6 hours, 60 minutes, 80%, 3 minutes, 5 minutes) is a proposal with no measurement behind it.
