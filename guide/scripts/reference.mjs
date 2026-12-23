@@ -39,10 +39,13 @@ export function apiReference() {
 export function pages(document) {
   known('the document', document, ['openapi', 'info', 'servers', 'security', 'paths', 'components']);
   known('components', document.components, ['schemas']);
-  if (document.security?.length) fail('the document', 'asks for a sign-in, and the pages do not say how');
-  const operations = Object.entries(document.paths).flatMap(([path, methods]) =>
-    Object.entries(methods).map(([method, says]) => operation(method, path, says)),
-  );
+  if (!/^3\.1\.\d+$/.test(document.openapi)) fail('the document', `is written in OpenAPI ${document.openapi}`);
+  if (document.security?.length !== 0) fail('the document', 'does not say that nobody signs in');
+  const operations = Object.entries(document.paths).flatMap(([path, methods]) => {
+    if (!path.startsWith('/')) fail('the document', `has "${path}" among its paths`);
+    known(path, methods, ['get', 'put', 'post', 'patch', 'delete']);
+    return Object.entries(methods).map(([method, says]) => operation(method, path, says));
+  });
   // What every operation can answer is said once.
   const always = operations[0].errors.filter(({ code }) =>
     operations.every(({ errors }) => errors.some((error) => error.code === code)),
@@ -72,6 +75,8 @@ function known(where, part, keys) {
 
 const ERROR = /^- `([a-z0-9_]+)`: (.+)$/;
 
+const PROBLEM = '{"$ref":"#/components/schemas/Problem"}';
+
 /** What the document says of one operation. */
 function operation(method, path, says) {
   const name = says.operationId;
@@ -80,15 +85,24 @@ function operation(method, path, says) {
   ]);
   const [group, ...rest] = name.split('.');
   if (!rest.length) fail(name, 'is a name without a group');
+  if (says.tags.join() !== group) fail(name, `has the tags "${says.tags.join()}"`);
   const { 200: answer, ...refusals } = says.responses;
   if (!answer) fail(name, 'has no answer with the status 200');
+  known(`${name} 200`, answer, ['description', 'content']);
   const errors = Object.entries(refusals).flatMap(([status, { description, content, ...more }]) => {
-    known(`${name} ${status}`, more, []);
-    const [examples] = Object.values(content).map((kind) => kind.examples ?? {});
-    return description.split('\n').map((line) => {
-      const [, code, title] = ERROR.exec(line) ?? fail(`${name} ${status}`, `says "${line}", which is no code`);
+    const where = `${name} ${status}`;
+    known(where, more, []);
+    known(where, content, ['application/problem+json']);
+    const { schema, examples = {}, ...others } = content['application/problem+json'];
+    known(where, others, []);
+    if (JSON.stringify(schema) !== PROBLEM) fail(where, 'has another type than `Problem`');
+    const lines = description.split('\n').map((line) => {
+      const [, code, title] = ERROR.exec(line) ?? fail(where, `says "${line}", which is no code`);
       return { status, code, title, example: examples[code]?.value };
     });
+    known(`${where}, its examples,`, examples, lines.map(({ code }) => code));
+    for (const [code, example] of Object.entries(examples)) known(`${where}, its example of ${code},`, example, ['value']);
+    return lines;
   });
   return { name, method: method.toUpperCase(), path, says, answer, errors, slug: `${group}/${rest.join('-')}` };
 }
@@ -112,9 +126,16 @@ function index({ info, servers }, operations) {
     `\`${method} ${path}\``,
     prose(says.summary),
   ]);
-  const address = servers?.[0]?.variables?.address?.default;
-  if (!address) fail('the document', 'names no `address` for its server');
-  return page('API reference', 'Every operation of the API of the Kelva site node.', { label: 'Overview', order: 0 }, [
+  const [server, ...others] = servers ?? [];
+  const address = server?.variables?.address;
+  if (!address || others.length) fail('the document', 'does not name one server with an `address`');
+  known('the server', server, ['url', 'description', 'variables']);
+  known('the server', server.variables, ['address']);
+  known('the address of the server', address, ['default', 'description']);
+  known('info', info, ['title', 'version', 'description', 'license']);
+  known('the licence', info.license, ['name', 'identifier']);
+  if (info.license.identifier !== info.license.name) fail('the licence', 'has a name of its own');
+  return page('API reference', `Every operation of the API of the ${info.title}.`, { label: 'Overview', order: 0 }, [
     'These pages list every operation, error and type of the API. They are made from the description of the API that '
       + 'the node is built and tested with.',
     prose(info.description),
@@ -123,7 +144,12 @@ function index({ info, servers }, operations) {
     '## Use the description in your own tools',
     'The description is one file, [openapi.json](/openapi.json), in the OpenAPI 3.1 format. API clients can import it, '
       + 'and generators make a client library from it.',
-    `Set the server variable \`address\` to the address and port of your node. Without that, a tool asks \`${address}\`.`,
+    table(['In the file', 'Value', 'What it is'], [
+      ['Version', `\`${info.version}\``, 'The version of the API.'],
+      ['Server', `\`${server.url}\``, prose(server.description)],
+      ['`address`', `\`${address.default}\``, `${prose(address.description)} Set it in your tool.`],
+      ['Licence', info.license.name, 'The licence of the file.'],
+    ]),
     'OpenAPI 3.1 has no place for the messages of an event stream. The file names their types under `x-messages`, which '
       + 'most tools leave out. [`stream.follow`](/reference/stream/follow/) lists them.',
   ]);
@@ -136,7 +162,7 @@ function operationPage({ name, method, path, says, answer, errors }, isAlways, o
   }[says['x-effect']];
   if (!effect) fail(name, `has the effect "${says['x-effect']}"`);
   const own = errors.filter((error) => !isAlways(error));
-  const examples = own.filter(({ example }) => example);
+  const examples = errors.filter(({ example }) => example !== undefined);
   return page(says.summary, `The operation ${name} of the API: ${method} ${path}`, { label: name, order }, [
     fence('http', `${method} ${path}`),
     effect,
@@ -145,6 +171,7 @@ function operationPage({ name, method, path, says, answer, errors }, isAlways, o
     says.parameters.length && table(['Name', 'Where', 'Type', 'What it is'], says.parameters.map(parameter)),
     ...body(name, says.requestBody),
     '## Answer',
+    answer.description !== says.summary && prose(answer.description),
     ...content(`${name} 200`, answer.content),
     '## Errors',
     'An error is a [`Problem`](/reference/types/#problem). Any request can also fail for the '
@@ -165,7 +192,7 @@ function parameter({ name, in: place, required, description, schema, ...more }) 
 function body(name, requestBody) {
   if (!requestBody) return [];
   known(`${name}, its body,`, requestBody, ['required', 'content']);
-  return ['## Body', ...content(`${name}, its body,`, requestBody.content)];
+  return ['## Body', !requestBody.required && 'You can leave it out.', ...content(`${name}, its body,`, requestBody.content)];
 }
 
 /** The one kind of content that a body or an answer has. */
@@ -174,18 +201,26 @@ function content(where, kinds) {
   if (others.length) fail(where, 'has more than one media type');
   known(where, kind, ['schema', 'example', 'x-messages']);
   const messages = Object.entries(kind['x-messages'] ?? {});
+  const is = type(where, kind.schema);
+  if (messages.length && is !== 'string') fail(where, 'has messages in something else than text');
   return [
     messages.length
       ? `A stream of messages, as \`${mediaType}\`. The JSON in the \`data\` line of each has the type of its \`event\`:`
-      : `${type(where, kind.schema)}, as \`${mediaType}\`.`,
-    messages.length && table(['`event`', 'Type of `data`'], messages.map(([is, schema]) => [`\`${is}\``, type(is, schema)])),
+      : `${is}, as \`${mediaType}\`.`,
+    messages.length && table(['`event`', 'Type of `data`'], messages.map(([event, schema]) => [`\`${event}\``, type(event, schema)])),
     kind.example !== undefined && details('Example', kind.example),
   ];
 }
 
 function errorsPage(operations, always) {
   const codes = new Map();
-  for (const { errors } of operations) for (const error of errors) codes.set(error.code, error);
+  for (const { name, errors } of operations) {
+    for (const error of errors) {
+      const { status, title } = codes.get(error.code) ?? error;
+      if (status !== error.status || title !== error.title) fail(`${name} ${error.status}`, `gives \`${error.code}\` a second meaning`);
+      codes.set(error.code, error);
+    }
+  }
   const rest = [...codes.values()].filter(({ code }) => !always.some((error) => error.code === code));
   rest.sort((a, b) => a.status - b.status);
   const head = ['Status', 'Code', 'What it means'];
@@ -213,6 +248,7 @@ function describe(name, { description, ...schema }) {
   if (schema.type === 'object') return [words, ...fields(name, schema)];
   if (schema.enum) {
     known(name, schema, ['type', 'enum']);
+    if (schema.type !== 'string') fail(name, `is a choice of the type "${schema.type}"`);
     return [words, `One of ${schema.enum.map((value) => `\`${value}\``).join(', ')}.`];
   }
   if (!schema.oneOf) fail(name, 'is neither an object nor a choice');
@@ -227,6 +263,8 @@ function describe(name, { description, ...schema }) {
   const kinds = schema.oneOf.flatMap(({ description: means, ...kind }) => {
     if (kind.type !== 'object') fail(name, 'has a kind that is no object');
     const [mark] = Object.entries(kind.properties).filter(([, field]) => 'const' in field);
+    if (mark) type(`${name}.${mark[0]}`, mark[1]);
+    if (mark && !kind.required?.includes(mark[0])) fail(name, `can leave out the \`${mark[0]}\` that tells its kinds apart`);
     const title = mark ? `\`${mark[0]}\` is \`${mark[1].const}\`` : `With \`${kind.required.join('` and `')}\``;
     return [`**${title}**${means ? `: ${prose(means)}` : ''}`, ...fields(name, kind, mark?.[0])];
   });
@@ -237,6 +275,7 @@ function describe(name, { description, ...schema }) {
 function fields(name, schema, mark) {
   known(name, schema, ['type', 'properties', 'required', 'additionalProperties']);
   if (schema.additionalProperties) fail(name, 'takes fields of any name');
+  for (const field of schema.required ?? []) if (!(field in schema.properties)) fail(name, `needs a \`${field}\` that it does not have`);
   const rows = Object.entries(schema.properties)
     .filter(([field]) => field !== mark)
     .map(([field, { description, ...is }]) => {
@@ -251,11 +290,11 @@ function fields(name, schema, mark) {
 }
 
 const REFERENCE = '#/components/schemas/';
-const FORMATS = { 'date-time': 'time (RFC 3339)', double: 'number' };
+const FORMATS = { string: { 'date-time': 'time (RFC 3339)' }, number: { double: 'number' } };
 const WHOLE = /^u?int(8|16|32|64)?$/;
 
-/** A type in the cell of a table. */
-function type(where, { description, ...schema }) {
+/** A type in the cell of a table. Whoever asks writes the description, so one that is still here would be lost. */
+function type(where, schema) {
   if (schema.$ref) {
     known(where, schema, ['$ref']);
     const name = schema.$ref.slice(REFERENCE.length);
@@ -267,6 +306,7 @@ function type(where, { description, ...schema }) {
   }
   if ('const' in schema) {
     known(where, schema, ['const', 'type']);
+    if (typeof schema.const !== schema.type) fail(where, `is "${schema.const}" and of the type "${schema.type}"`);
     return `\`${schema.const}\``;
   }
   known(where, schema, ['type', 'format', 'pattern', 'items', 'minimum', 'maximum', 'default']);
@@ -282,9 +322,10 @@ function type(where, { description, ...schema }) {
 }
 
 function plain(where, is, { format, items }) {
-  if (is === 'array') return `list of ${type(where, items)}`;
+  if (items && is !== 'array') fail(where, 'has `items` and is no list');
+  if (is === 'array' && !format) return `list of ${type(where, items)}`;
   if (is === 'integer' && (!format || WHOLE.test(format))) return 'whole number';
-  if (format) return FORMATS[format] ?? fail(where, `has the format "${format}"`);
+  if (format) return FORMATS[is]?.[format] ?? fail(where, `has the format "${format}"`);
   if (['string', 'number', 'boolean', 'null'].includes(is)) return is;
   return fail(where, `is of the type "${is}"`);
 }
