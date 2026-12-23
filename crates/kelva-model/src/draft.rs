@@ -11,7 +11,8 @@
 //! draft and a number that counts from 1. One that somebody takes back is marked, with who did it and when, and stays.
 //!
 //! The [journal](kelva_base::journal) has an entry when a draft is opened and when it is discarded, stored with it or
-//! not at all. A draft that is [published] gets none here: the entry of the publication names it. The
+//! not at all. A draft that is published gets none here: the entry of the
+//! [publication](crate::publish) names it, and [a read](changes) holds the changes against that one. The
 //! changes have none either, because their own rows say who made them and when.
 //!
 //! # Every step in two parts
@@ -52,6 +53,8 @@
 //! at that time, which is what the caller has seen. When the head has another one by the time of the plan, the plan
 //! says so.
 
+mod digest;
+mod entry;
 mod refused;
 mod table;
 
@@ -63,9 +66,12 @@ use kelva_base::journal::{Act, Actor, ActorWords, Entry, Outcome, Stamp, Subject
 use rusqlite::Transaction;
 use serde_json::{Value, json};
 
+pub(crate) use self::digest::digest;
+pub use self::entry::{NoMatch, NotAsPublished, altered_since};
+pub(crate) use self::entry::{expect_never_published, publication};
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
-pub(crate) use self::table::{Drafted, drafted, numbers_and_rows, other_open, size};
+pub(crate) use self::table::{numbers_and_rows, other_open, texts};
 use crate::canonical::{self, Reason};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};
@@ -91,23 +97,15 @@ pub const LARGEST_CALL: usize = 256 * 1024;
 pub const MOST_IN_A_DRAFT: usize = 60_000;
 
 /// The most bytes in one draft, counted as in one call and with the changes that were taken back: twice what one section
-/// has at most. It bounds the memory that a plan takes.
+/// has at most. What the rows take in memory has [a limit of its own](crate::load::HEAVIEST_LOAD).
 pub const LARGEST_DRAFT: usize = 2 * canonical::MAX_BYTES;
-
-/// The most values in the rows of one draft that a plan reads, before and after each change together and with every list
-/// and object as one. More is refused when the draft is planned, until enough of it is taken back.
-///
-/// A value takes many times the memory of its text, so the bytes alone are no bound. This one is twice what one section
-/// has at most, as [`LARGEST_DRAFT`] is, and above what an honest draft can have: a point of 300 bytes has 15 values, so
-/// there are 900,000 in the most changes and 840,000 in the most bytes. When it was measured, a plan took 0.66 GB of
-/// resident memory for the values that take the most, and 0.21 GB for 60,000 ordinary changes.
-///
-/// Both were on a site without a revision. The head comes on top, because a plan has every section of it in memory: one
-/// change of a site with 27,000 points and what they mean took 81 MB, and 24,000 edited points of it took 188 MB.
-pub const MOST_VALUES_IN_A_DRAFT: usize = 2 * canonical::MAX_VALUES;
 
 /// The most bytes in one row, as its canonical text. A point has about 300.
 pub const LONGEST_ROW: usize = 64 * 1024;
+
+/// How deep lists and objects may stand in each other in one row, which is the first of them. The parts of an address
+/// are in the second.
+pub const DEEPEST_ROW: usize = 8;
 
 /// The most bytes in a reason: a paragraph.
 pub const LONGEST_REASON: usize = 1024;
@@ -401,7 +399,7 @@ pub(crate) fn add_of(
         let last = if let Some(last) = made.remove(&row) {
             last
         } else {
-            let may_differ = !seen.has_the_section_of(&present, record);
+            let may_differ = !seen.has_the_same(&present, record.section);
             let fields = present.row(record, change.key)?;
             if may_differ && seen.row(record, change.key)? != fields {
                 let head = head.as_ref().map_or(0, Digests::revision);
@@ -410,7 +408,8 @@ pub(crate) fn add_of(
                 return Err(refused(NotAChange::RowMoved { row, head }));
             }
             // It comes from such a text.
-            let text = fields.map(|fields| canonical::write_row(fields, canonical::MAX_BYTES));
+            let depth = canonical::DEPTH_OF_A_ROW;
+            let text = fields.map(|it| canonical::write_row(it, canonical::MAX_BYTES, depth));
             let text = text.transpose();
             let text = text.map_err(|form| refused(NotAChange::Form(form)))?;
             Made { row: text, read_in }
@@ -514,9 +513,10 @@ impl RowChange<'_> {
         for field in after.keys() {
             record.configured(field).map_err(NotAChange::Field)?;
         }
-        match canonical::write_row(after, LONGEST_ROW) {
+        match canonical::write_row(after, LONGEST_ROW, DEEPEST_ROW) {
             Ok(after) => Ok(Some(after)),
             Err(refused) if refused.reason == Reason::TooLong => Err(NotAChange::TooLong),
+            Err(refused) if refused.reason == Reason::TooDeep => Err(NotAChange::TooDeep),
             Err(refused) => Err(NotAChange::Form(refused)),
         }
     }
@@ -600,8 +600,8 @@ impl Prepared {
 
 /// Says of `draft` that it is the revision with these digests. Nothing else makes a draft a published one.
 ///
-/// It belongs in the change in which its caller [publishes](crate::revision::publish) the revision that was made from
-/// this draft, and nowhere else. It sees only that the revision is the head, and not what that was made from: called on
+/// It belongs in the change in which the [publisher](crate::publish) makes the revision from this draft, and nowhere
+/// else. It sees only that the revision is the head, and not what that was made from: called on
 /// its own, it would take a head that somebody has published for something else.
 ///
 /// It writes no entry into the journal, because the one of the publication names the draft.
@@ -611,7 +611,7 @@ impl Prepared {
 /// [`DraftRefused`], also when somebody has changed the draft since the sections of the revision were made.
 /// [`DraftRefused::NotTheHead`] when the revision is not the head, and [`DraftRefused::IsAnotherDraft`] when another draft
 /// is this revision already. The change is to be given up then, and the revision with it.
-pub fn published(
+pub(crate) fn published(
     change: &Transaction<'_>,
     draft: DraftRef,
     revision: &Digests,
@@ -675,19 +675,27 @@ pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused
     table::find(moment, id)?.ok_or(DraftRefused::NoSuchDraft(id))
 }
 
+/// Some of the changes of a draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    /// The changes, in their order.
+    pub changes: Vec<DraftChange>,
+    /// That these are not what was published: the draft is altered since. Whoever shows the changes shows this with
+    /// them. It is `None` for a draft that was never published, because nobody can tell there.
+    pub altered: Option<NotAsPublished>,
+}
+
 /// The changes of the draft with this id after the one with the number `after`, in their order, also those that were
 /// taken back. `after` is 0 for the first ones, and then the last number that came, until nothing comes.
 ///
-/// At most [`LONGEST_PAGE`] come at a time, and fewer when they have [`LARGEST_CALL`] bytes before that.
+/// At most [`LONGEST_PAGE`] come at a time, and fewer when they have [`LARGEST_CALL`] bytes before that. Of a published
+/// draft all changes are held against the journal each time, also those that are not in the page.
 ///
 /// # Errors
 ///
-/// Those of [`read`](fn@read). A page that would leave out a change, or have one that is altered, is an error.
-pub fn changes(
-    moment: &Transaction<'_>,
-    id: DraftId,
-    after: u64,
-) -> Result<Vec<DraftChange>, DraftRefused> {
+/// Those of [`read`](fn@read). A page that would leave out a change, or have one that the node cannot have written, is an
+/// error. A draft that was published gives an empty page then, with what says that it is [altered](Page::altered).
+pub fn changes(moment: &Transaction<'_>, id: DraftId, after: u64) -> Result<Page, DraftRefused> {
     changes_of(RECORDS, moment, id, after)
 }
 
@@ -697,10 +705,15 @@ fn changes_of(
     moment: &Transaction<'_>,
     id: DraftId,
     after: u64,
-) -> Result<Vec<DraftChange>, DraftRefused> {
-    read(moment, id)?;
+) -> Result<Page, DraftRefused> {
+    let altered = altered_since(moment, &read(moment, id)?)?;
     let after = i64::try_from(after).unwrap_or(i64::MAX);
-    table::changes(declared, moment, id, after)
+    let changes = match table::changes(declared, moment, id, after) {
+        // They cannot be shown, and that they are not what was published can be said.
+        Err(DraftRefused::Altered(_)) if altered.is_some() => Vec::new(),
+        changes => changes?,
+    };
+    Ok(Page { changes, altered })
 }
 
 #[cfg(test)]

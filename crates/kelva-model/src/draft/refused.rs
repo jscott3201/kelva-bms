@@ -8,8 +8,8 @@ use kelva_base::journal::{NotAnEntry, NotAppended};
 use kelva_base::store::StoreError;
 
 use super::{
-    LARGEST_CALL, LARGEST_DRAFT, LONGEST_REASON, LONGEST_ROW, MOST_IN_A_CALL, MOST_IN_A_DRAFT,
-    MOST_VALUES_IN_A_DRAFT, State,
+    DEEPEST_ROW, LARGEST_CALL, LARGEST_DRAFT, LONGEST_REASON, LONGEST_ROW, MOST_IN_A_CALL,
+    MOST_IN_A_DRAFT, NotAsPublished, State,
 };
 use crate::canonical;
 use crate::record::FieldRefused;
@@ -28,8 +28,6 @@ pub enum Bound {
     ChangesInADraft,
     /// The bytes in one draft: [`LARGEST_DRAFT`].
     BytesInADraft,
-    /// The values in the rows of one draft, which only a plan counts: [`MOST_VALUES_IN_A_DRAFT`].
-    ValuesInADraft,
 }
 
 impl Bound {
@@ -41,7 +39,6 @@ impl Bound {
             Self::BytesInACall => LARGEST_CALL,
             Self::ChangesInADraft => MOST_IN_A_DRAFT,
             Self::BytesInADraft => LARGEST_DRAFT,
-            Self::ValuesInADraft => MOST_VALUES_IN_A_DRAFT,
         }
     }
 
@@ -73,6 +70,8 @@ pub enum DraftRefused {
     IdTaken(DraftId),
     /// The draft takes nothing any more, because this became of it.
     NotOpen(State),
+    /// The draft was published, and somebody has set it back in the file. It is published no second time.
+    WasPublished(NotAsPublished),
     /// The draft is not as the caller has seen it.
     Moved {
         /// The revision of the draft that the caller gave.
@@ -121,6 +120,8 @@ pub enum NotAChange {
     Form(canonical::Refused),
     /// The row has more than [`LONGEST_ROW`] bytes.
     TooLong,
+    /// The lists and objects of the row stand deeper in each other than [`DEEPEST_ROW`].
+    TooDeep,
     /// Somebody has published the row anew since the revision that the caller has read it in, or has removed or
     /// created it. Nobody has to lose that: read the row in the head, and make the change from it.
     RowMoved {
@@ -165,7 +166,6 @@ impl fmt::Display for Bound {
             Self::BytesInACall => write!(f, "{most} bytes of keys, reasons and rows in one call"),
             Self::ChangesInADraft => write!(f, "{most} changes in one draft"),
             Self::BytesInADraft => write!(f, "{most} bytes of keys, reasons and rows in one draft"),
-            Self::ValuesInADraft => write!(f, "{most} values in the rows of one draft"),
         }
     }
 }
@@ -187,6 +187,7 @@ impl fmt::Display for DraftRefused {
                 write!(f, "the draft is published, as the site revision {revision}")
             }
             Self::NotOpen(state) => write!(f, "the draft is {}", state.code()),
+            Self::WasPublished(altered) => altered.fmt(f),
             Self::Moved { given, present } => write!(
                 f,
                 "the draft was changed: this is for its revision {given}, and it has the revision {present}"
@@ -231,6 +232,10 @@ impl fmt::Display for NotAChange {
             Self::Field(refused) => refused.fmt(f),
             Self::Form(refused) => refused.fmt(f),
             Self::TooLong => write!(f, "a row has at most {LONGEST_ROW} bytes"),
+            Self::TooDeep => write!(
+                f,
+                "the lists and objects of a row stand at most {DEEPEST_ROW} deep in each other"
+            ),
             Self::RowMoved { row, head } => write!(
                 f,
                 "somebody has changed the row \"{}\" of the record {} since you read it: read it in the site revision {head}",

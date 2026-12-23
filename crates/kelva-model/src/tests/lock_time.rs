@@ -12,12 +12,18 @@ pub(crate) fn since(clock: &Clock, start: Moment) -> Duration {
     now.checked_duration_since(start.monotonic()).unwrap()
 }
 
-/// The median and the largest of them.
+/// How they are spread.
 pub(crate) fn shown(mut times: Vec<Duration>) -> String {
     times.sort_unstable();
     let ms = |time: Duration| time.as_secs_f64() * 1000.0;
-    let (median, largest) = (times[times.len() / 2], times[times.len() - 1]);
-    format!("median {:.1} ms, largest {:.1} ms", ms(median), ms(largest))
+    let [smallest, median, most, largest] = [0, 50, 90, 100].map(|percent| {
+        let at = (times.len() - 1) * percent / 100;
+        ms(times[at])
+    });
+    format!(
+        "{} times: smallest {smallest:.1} ms, median {median:.1} ms, 90 % within {most:.1} ms, largest {largest:.1} ms",
+        times.len()
+    )
 }
 
 /// A connection that has the drive write out its own cache with each change.

@@ -183,7 +183,7 @@ pub(crate) fn is_line(text: &str, longest: usize) -> bool {
     text.len() <= longest && can_be_seen(text) && !text.contains(is_unsafe)
 }
 
-fn is_word(text: &str) -> bool {
+pub(crate) fn is_word(text: &str) -> bool {
     let is_inside = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
     text.len() <= LONGEST_WORD
         && text.starts_with(|first: char| first.is_ascii_lowercase())

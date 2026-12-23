@@ -64,26 +64,21 @@ pub fn write(document: &Value) -> Result<String, Refused> {
     }
 }
 
-/// The canonical text of one row, as it stands in that of its section: in the rows of its record, which stand in the
-/// document. One that has more than `most` bytes is [`Reason::TooLong`], and is not written to its end.
-pub(crate) fn write_row(fields: &Map<String, Value>, most: usize) -> Result<String, Refused> {
+/// How deep lists and objects may stand in each other in a row, which is the first of them. It stands in the rows of its
+/// record, and those in the document.
+pub(crate) const DEPTH_OF_A_ROW: usize = MAX_DEPTH - 2;
+
+/// The canonical text of one row, as it stands in that of its section. One that has more than `most` bytes is
+/// [`Reason::TooLong`], and is not written to its end. One that is deeper than `depth` is [`Reason::TooDeep`].
+pub(crate) fn write_row(
+    fields: &Map<String, Value>,
+    most: usize,
+    depth: usize,
+) -> Result<String, Refused> {
     let mut writer = Writer::up_to(most);
-    match writer.object(fields, 2) {
+    match writer.object(fields, MAX_DEPTH.saturating_sub(depth)) {
         Ok(()) => Ok(writer.text),
         Err(reason) => Err(Refused { reason, at: None }),
-    }
-}
-
-/// How many values a row has, as [`MAX_VALUES`] counts them.
-pub(crate) fn values_of(row: &Map<String, Value>) -> usize {
-    1 + row.values().map(values_in).sum::<usize>()
-}
-
-fn values_in(value: &Value) -> usize {
-    match value {
-        Value::Array(items) => 1 + items.iter().map(values_in).sum::<usize>(),
-        Value::Object(members) => values_of(members),
-        _ => 1,
     }
 }
 

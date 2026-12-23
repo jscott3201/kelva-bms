@@ -53,7 +53,7 @@ fn a_right_that_somebody_has_taken_away_does_not_come_back_with_an_edit_of_what_
     let step = edit(3, json!(["read", "acknowledge"])).unwrap();
     site.store(&step).unwrap();
     let kept = site.writer.read(|moment| changes(moment, id(1), 0));
-    assert_eq!(kept.unwrap()[0].before, Some(role(json!(["read"]))));
+    assert_eq!(kept.unwrap().changes[0].before, Some(role(json!(["read"]))));
 }
 
 /// That is so for whatever the author wants of the row.

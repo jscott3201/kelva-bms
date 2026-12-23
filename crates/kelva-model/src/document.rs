@@ -18,6 +18,7 @@ use kelva_base::digest::Digest;
 use serde_json::Value;
 
 use crate::canonical;
+use crate::load;
 use crate::record::{FieldRefused, RECORDS, Record, shown};
 use crate::section::Section;
 
@@ -33,6 +34,7 @@ pub struct SectionDocument {
     section: Section,
     text: String,
     digest: Digest,
+    weight: usize,
 }
 
 impl SectionDocument {
@@ -68,10 +70,12 @@ impl SectionDocument {
     /// The content with this text, which is one that this module has made before.
     pub(crate) fn with(section: Section, text: String) -> Self {
         let digest = Digest::of(text.as_bytes());
+        let weight = load::weight(&text);
         Self {
             section,
             text,
             digest,
+            weight,
         }
     }
 
@@ -91,6 +95,11 @@ impl SectionDocument {
     #[must_use]
     pub const fn digest(&self) -> Digest {
         self.digest
+    }
+
+    /// What the content takes in memory, as [`load`] counts it.
+    pub(crate) const fn weight(&self) -> usize {
+        self.weight
     }
 }
 
