@@ -1,6 +1,6 @@
 name: Publish the guide
 # Publishes the user guide on GitHub Pages, at https://jscott3201.github.io/kelva-bms/. It is not part of
-# the gate: only a person who may start workflows starts it, by hand, and CI OK does not wait for it.
+# the gate: nothing starts it but a dispatch by hand, and CI OK does not wait for it.
 #
 #   gh workflow run guide-pages.yml --ref main
 #
@@ -8,8 +8,10 @@ name: Publish the guide
 #   release is tagged (docs/release.md, step 6). Until then main holds the guide of v0.1, and
 #   development's is the one that matches what a visitor clones: publish that with
 #   --ref development. scripts/guide-source.sh refuses anything else.
-# - The rule that holds is in the repository's settings: the environment github-pages names the
-#   branches that may deploy, because a run uses the copy of this file that its own branch holds.
+# - A run uses the copy of this file that its own branch holds, so what keeps other branches out of the
+#   environment github-pages is that environment's rule in the repository's settings. Set it before the
+#   first run (docs/release.md, step 6). It does not bind a workflow that names another environment:
+#   whoever may push a branch here is trusted not to write one.
 # - The whole site is replaced each time. The release index is planned for the same site
 #   (docs/design/releases-and-channels.md): from then on, one deployment has to carry both.
 # - The deploy job checks nothing out and runs no code of this repository. It alone may write to Pages.

@@ -1,9 +1,9 @@
 # Kelva site node: agent guide
 
 **Kelva** is an open building automation platform for energy, HVAC and smart buildings. In public it
-is **Kelva BMS**, and the repository and its published packages are named `kelva-bms`, because a web
-framework owns the plain name on the registries (owner, 2026-12-23). The crates here, the `kelva`
-tool and the paths on a node keep the short name. This repository is the **site node**: one Rust
+is **Kelva BMS**, and the repository and any package on a public registry are named `kelva-bms`, because
+a web framework owns the plain name on crates.io and as an npm scope (owner, 2026-12-23). The crates
+here, the `kelva` tool, the Debian packages and the paths on a node keep the short name. This repository is the **site node**: one Rust
 binary, plus a React web workspace, that supervises a building's existing field controllers. It is
 not a replacement for those controllers.
 

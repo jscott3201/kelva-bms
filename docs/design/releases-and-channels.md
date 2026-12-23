@@ -204,7 +204,8 @@ On top of the certificate chain and the file hashes the lifecycle note names:
   sign a release a node accepts.
 - **The cost of moving the repository.** The identity, names and numbers, is built into the updater. Moving or
   renaming the repository or its owner therefore needs a package upgrade at every site before the first release from
-  the new home. The repository stays where it is.
+  the new home. It was renamed once, to `kelva-bms`, on 2026-12-23 (owner), before any signed release, so no
+  site is affected. From the first signed release on it stays where it is.
 - **One verifier**, a module of `kelva-base` behind the feature `release-verify` (because `kelva-cli` may depend on
   `kelva-base` only), used by the updater, the node's early check and the laptop tool. A file the laptop called good
   is checked by identical code on the box. It has no network client and no certificate store. It is built on the
@@ -231,7 +232,9 @@ exists, because no older build installs.
 whose manifest says `candidate`; a person may still carry one in as a file and is warned.
 
 **The index** is `index.json`, revision 1, at most 256 KiB, at a fixed address on the repository's GitHub Pages,
-signed by its own workflow, `release-index.yml`, with a timestamp authority's timestamp in its bundle:
+signed by its own workflow, `release-index.yml`, with a timestamp authority's timestamp in its bundle. The user
+guide is on the same site, and a deployment replaces the whole site, so each of the two workflows has to carry the
+other's files along (AIO-793):
 
 - It lists each version with its date and, per product, the manifest digest and size, security flag and
   `min_updater`, and per architecture the release file's name and size. It carries no channel: Find sorts a version

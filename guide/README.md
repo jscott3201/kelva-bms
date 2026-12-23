@@ -6,9 +6,9 @@ with no internet, and GitHub Pages at `/kelva-bms/`. Only the base path differs
 (`GUIDE_BASE=/kelva-bms/` for Pages). The node does not serve the guide yet.
 
 The workflow [`guide-pages.yml`](../.github/workflows/guide-pages.yml) publishes the guide at
-<https://jscott3201.github.io/kelva-bms/>. A maintainer starts it by hand. From v0.2.0 on that is a step of
-a release, from `main` ([`docs/release.md`](../docs/release.md), step 6). Until then it is published
-from `development`, because `main` still holds the guide of v0.1.
+<https://jscott3201.github.io/kelva-bms/>. The lead starts it by hand. From v0.2.0 on that is a step of a
+release, from `main` ([`docs/release.md`](../docs/release.md), step 6). Until then the lead publishes it
+from `development` after a merge that changes `guide/`, because `main` still holds the guide of v0.1.
 
 ## What goes in the guide
 
@@ -114,6 +114,7 @@ repository's settings on GitHub once the repository is public.
 - Do not recolour, turn or stretch it, or close the gap between the blocks and the chevron.
 - The icons for the tab are the exception: they are the mark alone and fill the square, and the `.ico` is
   white on a blue tile, because it cannot follow the theme.
-- In a sentence the name is "Kelva".
+- In a sentence the name is "Kelva". Where a page or a document first names it for a reader from outside,
+  "Kelva BMS" is right too.
 - These icons are for the guide. The workspace has line icons, because a filled square there marks a
   Critical alarm.

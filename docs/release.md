@@ -58,8 +58,11 @@ branches in a checkout that others use:
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`,
    says what the release is for and who it is for, as `## [0.1]` does. Apart from a late change's
    bullet (below), it is the only text written by hand: every entry comes from a fragment.
-5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md` and the guide's first page say
-   that there is no release yet, and what the node can do today.
+5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and the
+   banner on every page of the guide (`guide/src/content.config.ts`) say that nothing is released yet, and
+   what the node can do today. Correct what it can do at every release. "Nothing is released yet" means that
+   there is no build to install: it goes with the first release that publishes one, planned as v0.12. Until
+   then the banner names the version that the guide describes, from v0.2.0 on.
 6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
    deleted fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
@@ -172,16 +175,30 @@ Once the tag is pushed, publish the user guide from `main`, so that the public c
 release does: `gh workflow run guide-pages.yml --ref main`. The site is
 <https://jscott3201.github.io/kelva-bms/>. Open it, follow a link and try the search.
 
-The lead runs it. The workflow refuses a commit of `main` that no release tag names
-([`scripts/guide-source.sh`](../scripts/guide-source.sh)).
+The lead starts it. The workflow refuses a commit of `main` that no release tag names, and a repository
+that is not named `kelva-bms` ([`scripts/guide-source.sh`](../scripts/guide-source.sh)).
 
-**Once, for v0.2.0.** Until then the guide is published from `development`, because `main` holds the
-guide of v0.1. Two things end that before the release pull request opens, or step 6 cannot publish:
+**Until v0.2.0** the guide is published from `development`, after a merge that changes `guide/`, because
+`main` holds the guide of v0.1. It is live from the day the repository opens (owner, 2026-12-23, which
+replaces the plan of 2026-12-21 to start with the tag of v0.5).
+
+**The first time.** The order counts: GitHub creates an environment that a workflow names, and gives it
+no rule, and it does not redirect a Pages site after a rename.
+
+1. The owner has the repository renamed to `kelva-bms`.
+2. Settings, Pages, Source: "GitHub Actions".
+3. Settings, Environments, `github-pages`: selected branches, `development` only. Look at the rule; do
+   not take it for granted.
+4. Start the workflow from `development`. Open the site, follow a link and search.
+5. The owner opens the repository, and private vulnerability reporting is turned on, on which the link
+   in `SECURITY.md` depends.
+
+**Once, before the release pull request of v0.2.0 opens:**
 
 - The pull request that prepares the release takes `development` out of `scripts/guide-source.sh`, with
-  its self-test case and the sentences about it in the workflow and in `guide/README.md`.
-- The owner changes the environment `github-pages` in the repository's settings, so that `main` may
-  deploy to it and `development` may not.
+  its self-test cases and the sentences about it here, in the workflow and in `guide/README.md`.
+- The owner changes the environment `github-pages`, so that `main` may deploy to it and `development`
+  may not. Without this, step 6 cannot publish.
 
 ## Candidates
 
