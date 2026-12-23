@@ -923,7 +923,7 @@ Read for this note:
 
 Not checked:
 
-- No crate named here was built or tried. The `age` and `openidconnect` choices are candidates.
+- No crate named here was built or tried. The `age` and `openidconnect` choices are candidates. On 2026-12-23 `cargo deny` refused `openidconnect` 4.1.0, because it brings `rsa` 0.9.10 (RUSTSEC-2023-0071). `rsa` 0.10.0 has the fix. It also brings `chrono`, which is unmaintained and has no fixed version (RUSTSEC-2026-0543); `oauth2` 5.0.0 brings it too. The gate reports that only for a crate that ours name directly. AIO-469 checks both again at v0.15, and if no release has dropped `chrono` by then it says so before it takes the crate.
 - The statement that `samael` needs a C XML signature library is from memory of its documentation, not from a build.
 - How large a site directory and a bundle are for a real site, and how long an export, a plan and a store copy take on the target hardware.
 - Whether SQLite’s online backup holds up under the node’s write load.
