@@ -93,18 +93,25 @@ fn a_claim_that_comes_to_the_disk_too_late_is_put_right_there() {
         let first = claim(1, 1);
         ledger.commit(vec![first.clone()]).await.unwrap();
         let other = Connection::open(folder.file()).unwrap();
-        other.execute_batch("BEGIN IMMEDIATE").unwrap();
         let replaced = Claim {
             state: ClaimState::Over(EndCause::Replaced),
             over_at: Some(UNIX_EPOCH),
             ..first.clone()
         };
-        let began = Instant::now();
         let later = claim(2, 1);
-        let refused = ledger.commit(vec![later.clone(), replaced]).await;
-        assert_eq!(refused, Err(ChangeError::NotKnown(disk::no_answer())));
-        let took = began.elapsed();
-        assert!(took < Duration::from_millis(1900), "{took:?}");
+        // What `commit` does, with a disk that does not answer in the middle of the change.
+        let (goes_on, waits) = mpsc::channel::<()>();
+        let claims = [later.clone(), replaced].map(|claim| (claim.id, claim));
+        let claims = BTreeMap::from(claims);
+        let store = move |writer: &mut StoreWriter| {
+            let stored = writer.change(|change| {
+                let _ = waits.recv();
+                put(change, &claims)
+            });
+            Done::Stored(stored.map(|()| claims))
+        };
+        assert!(ledger.disk.call(store).await.is_none());
+        ledger.is_late();
 
         // This is what became of it: it was not made, and the first is in force as before.
         let not_made = Claim {
@@ -113,7 +120,7 @@ fn a_claim_that_comes_to_the_disk_too_late_is_put_right_there() {
         };
         ledger.record(vec![first.clone(), not_made.clone()]).await;
         assert_eq!(ledger.view().open_claims().len(), 1);
-        other.execute_batch("ROLLBACK").unwrap();
+        goes_on.send(()).unwrap();
         // The change that was under way is done now.
         let free = Instant::now();
         while !matches!(&ledger.disk, Disk::Out(call) if call.is_finished()) {

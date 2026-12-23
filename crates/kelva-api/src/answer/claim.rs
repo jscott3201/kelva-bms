@@ -104,8 +104,8 @@ pub(crate) struct ClaimAnswer {
     ending: Option<EndingAnswer>,
     /// When it was over: its slot was read without its value, and nothing that was sent for it can still land.
     over_at: Option<Utc>,
-    /// Whether the disk has the claim as it is here. While the disk takes nothing a claim ends all the same, and this
-    /// is false until that is stored. A restart before that can forget a release: read the claim after it, and
+    /// Whether the disk has the claim as it is here. While the disk takes nothing or is slow a claim ends all the same,
+    /// and this is false until that is stored. A restart before that can forget a release: read the claim after it, and
     /// release it again if it has not ended.
     is_recorded: bool,
 }

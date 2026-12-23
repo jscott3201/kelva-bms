@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::mem::replace;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
 use kelva_base::id::ClaimId;
@@ -13,8 +14,8 @@ use crate::command::claim::Claim;
 use crate::command::settings::LedgerError;
 
 /// How long anybody waits for one call. A change is on the disk within milliseconds, and the end of a write
-/// waits for it.
-const LONGEST_WAIT: Duration = Duration::from_secs(1);
+/// waits for it. It is longer than a change waits for its turn, so that a busy store is told as that.
+pub(super) const LONGEST_WAIT: Duration = Duration::from_secs(1);
 
 /// The one connection that changes the table. One call runs on it at a time, on a thread of its own.
 #[derive(Debug)]
@@ -22,7 +23,7 @@ pub(super) enum Disk {
     Free(Writer),
     /// A call is running. It has the connection, and gives it back.
     Out(JoinHandle<(Writer, Done)>),
-    /// The thread of a call failed, and the connection is gone with it.
+    /// The runtime ends, and took a call back that had not begun. The connection is gone with it.
     Lost,
 }
 
@@ -35,7 +36,7 @@ pub(super) enum Done {
     Found(Box<Result<Option<Claim>, LedgerError>>),
     /// Whether the files are there.
     Looked(bool),
-    /// The thread failed.
+    /// The work panicked. Nobody knows how far it came.
     Failed,
 }
 
@@ -65,8 +66,9 @@ impl Disk {
             }
         };
         *self = Self::Out(spawn_blocking(move || {
-            let done = work(&mut writer);
-            (writer, done)
+            // The writer can be used after a panic: it has closed the connection on which that came, and opens the next.
+            let done = catch_unwind(AssertUnwindSafe(|| work(&mut writer)));
+            (writer, done.unwrap_or(Done::Failed))
         }));
         self.wait().await
     }

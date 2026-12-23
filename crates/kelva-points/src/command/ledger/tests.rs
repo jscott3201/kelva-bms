@@ -1,6 +1,7 @@
 //! The ledger on a real file.
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod busy_store;
 mod rows;
 mod slow_disk;
 
