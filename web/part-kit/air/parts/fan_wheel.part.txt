@@ -5,14 +5,14 @@ part "Fan wheel" {
   color "#7f93a3"
   param blades: count = 9 in 5..14 "Blades"
   // Each blade is thick at its nose and thin at its tail, as a wing is. They are cut to the space between the plates first, so none pokes through.
-  sketch blade_plan on yz(178) { set = spin(polygon([[210.0, 4.0], [235.2, 31.6], [255.0, 63.2], [268.6, 98.0], [275.7, 134.7], [276.0, 172.0], [271.0, 174.0], [262.3, 126.8], [248.2, 81.0], [228.6, 37.2], [204.0, -4.0]]), count: blades) }
+  sketch blade_plan on yz(178) { set = spin(polygon([[210.0, 4.0], [246.0, 47.4], [268.6, 98.0], [276.0, 172.0], [271.0, 174.0], [257.0, 104.0], [228.6, 37.2], [204.0, -4.0]]), count: blades) }
   blade_set = extrude(blade_plan, 202)
-  sketch gap_plan on xz { gap = polygon([[178, 196], [178, 215], [188, 226], [203, 252], [214, 290], [221, 335], [379, 335], [379, 196]]) }
+  sketch gap_plan on xz { gap = polygon([[178, 196], [178, 215], [196, 236], [213, 288], [221, 335], [379, 335], [379, 196]]) }
   trimmed = cut(gap_plan, axis: x, outside: true)
-  sketch back_plan on yz(376) { disc = circle(d: 656) }
+  sketch back_plan on yz(376) { disc = ngon(48, across: 656) }
   back_plate = extrude(back_plan, 6)
   // The front shroud is spun: it curves from the inlet out to the rim, and its inner edge is rolled.
-  sketch front_plan on xz { shroud = polygon([[170, 212], [177, 209], [184, 214], [195, 226], [209, 251], [220, 289], [227, 327], [220, 329], [213, 291], [202, 254], [189, 230], [178, 219], [171, 219]]) }
+  sketch front_plan on xz { shroud = polygon([[170, 212], [178, 209], [202, 234], [219, 286], [227, 327], [220, 329], [212, 289], [196, 239], [177, 219]]) }
   front_shroud = revolve(front_plan, axis: x)
   // The hub is bolted to the back plate; a round nose covers the end of the shaft.
   sketch hub_plan on yz(352) { hub = circle(d: 136) }

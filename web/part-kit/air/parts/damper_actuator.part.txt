@@ -11,20 +11,17 @@ part "Damper actuator" {
   sketch cover_plan on xz(28) { cover = rect(84, tall - 8, center: [0, 44 - tall / 2], corner: 12) }
   cover = extrude(cover_plan, 34)
   soft = chamfer(edges(cover.end, cover.sides), 7)
-  // The round boss that turns with the axle, its V clamp and the two nuts that tighten it.
+  // The round boss that turns with the axle, and the round clamp on it. Neither has a mark or a flat side: this piece stands
+  // still, so anything that points would seem to show a position.
   sketch hub_plan on xz(58) { hub = circle(d: 62) }
   hub = extrude(hub_plan, 9)
-  sketch clamp_plan on xz(64) { clamp = rect(50, 18, center: [0, -14], corner: 3) + rect(50, 13, center: [0, 15], corner: 3) }
+  sketch clamp_plan on xz(64) { clamp = circle(d: 44) }
   clamp = extrude(clamp_plan, 20)
-  sketch bolt_plan on xy(-30) { bolts = repeat(circle(d: 8), at: [[-19, -74], [19, -74]]) }
-  bolts = extrude(bolt_plan, 58)
-  sketch nut_plan on xy(21) { nuts = repeat(ngon(6, across: 14), at: [[-19, -74], [19, -74]]) }
-  nuts = extrude(nut_plan, 7)
-  sketch axle_plan on xz(-6) { axle = ngon(6, across: 14) }
+  sketch bolt_plan on xz(64) { bolts = repeat(ngon(6, across: 8), at: [[18, 18], [-18, 18], [18, -18], [-18, -18]]) }
+  bolts = extrude(bolt_plan, 7)
+  sketch axle_plan on xz(-6) { axle = circle(d: 14) }
   axle = extrude(axle_plan, 104)
-  // A raised scale round the boss, the hand release, and screws in the corners of the cover.
-  sketch scale_plan on xz(60) { marks = spin(rect(10, 4, center: [38, 0]), count: 5, step: 45 deg) }
-  marks = extrude(scale_plan, 4)
+  // The hand release, the label, and the cable.
   sketch release_plan on xz(60) { release = circle(d: 20, center: [22, foot + 50]) }
   release = extrude(release_plan, 8)
   sketch label_plan on xz(60) { label = rect(38, 34, center: [-13, foot + 44], corner: 2) }

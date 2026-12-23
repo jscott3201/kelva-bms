@@ -17,7 +17,7 @@
     "valve_actuator": {
       "source": "valve_actuator",
       "drawn_by": "design lead, with 3D Builds",
-      "size_mm": [98, 161, 122]
+      "size_mm": [98, 161, 114]
     },
     "temperature_sensor": {
       "source": "temperature_sensor",
@@ -42,7 +42,7 @@
     "drive": {
       "source": "drive",
       "drawn_by": "design lead, with 3D Builds",
-      "size_mm": [230, 228, 530]
+      "size_mm": [230, 226, 530]
     }
   }
 }

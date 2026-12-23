@@ -12,13 +12,12 @@ part "Valve actuator" {
   sketch cover_plan on xy(124) { cover = rect(90, 130, center: [0, 12], corner: 18) }
   cover = extrude(cover_plan, 50)
   soft = chamfer(edges(cover.end, cover.sides), 9)
-  // The handle on top that shows and turns the stem, in a raised scale with two end marks.
-  sketch scale_plan on xy(172) { scale = circle(d: 70, center: [0, -10]) - circle(d: 58, center: [0, -10]) }
-  scale = extrude(scale_plan, 5)
-  sketch dial_plan on xy(170) { dial = circle(d: 44, center: [0, -10]) }
-  dial = extrude(dial_plan, 14)
-  sketch grip_plan on xy(182) { grip = polygon([[-6, -30], [6, -30], [7, -2], [4, 16], [-4, 16], [-7, -2]]) }
-  grip = extrude(grip_plan, 14)
+  // The round boss over the stem. It has no handle, scale or mark: this piece stands still, so anything that points would seem
+  // to show a position.
+  sketch boss_plan on xy(172) { boss = circle(d: 62, center: [0, -10]) }
+  boss = extrude(boss_plan, 7)
+  sketch cap_plan on xy(178) { cap = circle(d: 40, center: [0, -10]) }
+  cap = extrude(cap_plan, 10)
   sketch button_plan on xy(172) { button = circle(d: 17, center: [24, 56]) }
   button = extrude(button_plan, 7)
   sketch screw_plan on xy(172) { screws = repeat(ngon(6, across: 9), at: [[-33, 64], [-33, -40], [33, -40]]) }

@@ -37,6 +37,8 @@ A **part definition** is checked data that ships with the node, beside the page 
 | | `damper` | Any other |
 | Coil | `heating_coil`, `cooling_coil` | By its class |
 | Electric heater | `electric_heater` | Only when something says that the heat is electric. No Brick class does, and a missing valve does not: the part is then drawn as a coil. AIO-242 settles where a person says so |
+| Energy recovery | `heat_wheel` | Only when the class is a heat wheel |
+| | `plate_exchanger` | Only when the class says plates (`Plate_Heat_Exchanger`) and the exchanger stands in moving air. `Energy_Recovery_Device` says neither: it is the active component, such as a wheel's drive, a runaround pump or a bypass damper. Such a row is listed and has no drawing |
 | Sensor | `temperature_sensor`, `pressure_sensor`, `pressure_drop_sensor`, `room_sensor` | By its class |
 
 **Which part a fault case is about** is checked data beside the part definitions, also Kelva's own, with at most one entry for each rule: the rule's card id and the part classes it is about, or the case's own point where the rule is about a sensor. A rule that a site wrote has none; a library rule with a site's own parameters keeps its entry. A rule's card lists its points and gives its conditions in prose, so nothing else says which of them is wrong.
@@ -75,7 +77,7 @@ Quality belongs to each reading, not to the part. Every value beside a part and 
 | Damper | Measured position | Sets the blade angle |
 | Damper, valve | Command | An outline where it was asked to be, while it differs from the measured position by more than 5 % of full travel. It needs a `pairing` row and both values ok |
 | Valve | Measured position | Fills the gauge on the valve |
-| Coil | Air temperature directly before and after | Tints the coil by the measured change, with the number ("Air and coils") |
+| Coil, electric heater | Air temperature directly before and after | Tints the part by the measured change, with the number ("Air and coils") |
 | Filter | Pressure drop, against the high limit of an alarm rule on that point | Darkens the filter as it nears the limit. With no such rule it shows the number alone |
 | Air | A temperature sensor in that stretch | Colours that stretch, and no other |
 | Air | Measured airflow | Moves the marks in the air. Without a measured airflow no marks are drawn |
@@ -100,6 +102,7 @@ A position that is not ok is drawn at its last good value, grey and hatched, wit
 
 ### Air and coils
 
+- **An electric heater counts as a coil** in every rule of this section, both when it is the part that is tinted and when it is the other coil that stands between. It only heats.
 - **A coil is tinted only when the difference is its own.** An ok temperature stands directly before it and directly after it, with no other coil and no fan between; air is known to move through the coil; and the two differ by at least 2 K (a guess). Otherwise the coil is neutral and shows no number. A coil that only heats is never tinted cool, nor one that only cools warm; it stays neutral and the number shows. An air handler with only a mixed and a supply air temperature therefore tints neither of its coils.
 - **Air is known to move** through a coil when the unit's own fan in that air is running or, on a unit with no fan part, when its measured supply airflow is ok and above 5 % of that point's range (a guess; without a range it is not known, so a box whose airflow point declares none shows no tint). On a terminal unit with a fan part only its running fan counts, whatever the arrangement.
 - **A stretch of air without an ok sensor has no fill at all.** It never takes the neutral colour, which means air at a normal temperature.
@@ -162,7 +165,7 @@ None of these is an error to the person, and none hides a value.
 | Scene | React Three Fiber 9 on Three.js, both MIT | One React component per part, in the application the workspace already is. Version 10 is a beta with breaking changes |
 | Shapes | The part kits, one binary glTF file each | Drawn once, reused by name |
 | Casings, ducts, air | Made in code | Their size depends on which parts a unit has |
-| Gauges and pointers | Made in code | A needle in the kit would stand somewhere before anything is measured, and be read. So no piece has a dial or a needle |
+| Gauges and pointers | Made in code | A needle in the kit would stand somewhere before anything is measured, and be read. So no piece has a dial or a needle, and a piece that stands still has no handle, scale or mark that points, such as the grip on a valve's actuator |
 | Drawing | On demand: a frame only when something moves or changes | A still unit costs nothing |
 
 A viewer that only plays animations stored in the model file cannot be driven by live values, and a second engine beside React adds size and nothing the view needs.
@@ -191,7 +194,7 @@ A kit is a folder in the repository, not something a node or a browser makes. Th
 
 **Where it is now.** The kits `air/` and `controls/` are in the repository since 2026-12-23: 43 pieces and 18 symbols, as assets that nothing loads. The build, the check, their tests and a guide are one folder outside this repository. The design lead refines them with each batch and hands them over when AIO-1061 is made Ready, and that issue starts from them. The drawing tool is the command line that comes with Claude's 3D Builds, one JavaScript file that runs on Node 22. It carries no version number, so its SHA-256 stands for one: `6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8`, taken 2026-12-23. It drew the trial's 26 pieces to the same bytes as the version before it.
 
-**How light is light enough.** A piece may stray 2 mm from its drawing, or 0.4 % of its largest side where that is less, measured both ways between the surfaces. At 1,200 pixels wide, 2 mm is under a pixel on a unit longer than 2.4 m. On a terminal unit about a metre long the share holds, and a piece strays two and a half pixels at most. The simplifier's own error figure is only an estimate: asked for 1 mm it strayed up to 4. So the build measures every try and tightens until it holds.
+**How light is light enough.** A piece may stray 2 mm from its drawing, or 0.4 % of its largest side where that is less, measured both ways between the surfaces. At 1,200 pixels wide, 2 mm is under a pixel on a unit longer than 2.4 m. On a terminal unit about a metre long the share holds, and a piece strays two and a half pixels at most. The simplifier's own error figure is only an estimate: asked for 1 mm it strayed up to 4. So the build measures every try and tightens until it holds. It measures everywhere, not only at corners: two copies can agree at every corner and be 9 mm apart in the middle of an edge, as a fan wheel was. Each triangle is cut in two until what is left cannot hold a larger distance than the one found, so the figure is right to 0.02 mm. On 2026-12-23 a second program compared both kits with points on every edge of their STEP copies: none is over 2 mm, and none more than 0.01 mm above its record.
 
 **What was tried**, on the same 23 pieces, compressed with gzip:
 
@@ -248,12 +251,12 @@ One plain SVG file a part. It is used as it is, or put into the page and coloure
 
 | What | Limit | Seen in the prototype |
 | --- | --- | --- |
-| One part kit, compressed | 300 KB | 143 KB, 26 pieces. On 2026-12-23: `air/` 294 KB, 36 pieces; `controls/` 53 KB, 7 pieces |
-| All kits that one page loads, compressed | 500 KB | `air/` and `controls/` together: 347 KB |
-| One kit | 60,000 triangles | `air/` 48,540; `controls/` 8,426 |
-| One piece | 3,000 triangles | 2,892, a heat recovery wheel. On 2026-12-23: 2,956, the wheel of a plenum fan |
+| One part kit, compressed | 300 KB | 143 KB, 26 pieces. On 2026-12-23: `air/` 295 KB, 36 pieces; `controls/` 53 KB, 7 pieces |
+| All kits that one page loads, compressed | 500 KB | `air/` and `controls/` together: 348 KB |
+| One kit | 60,000 triangles | `air/` 48,890; `controls/` 8,350 |
+| One piece | 3,000 triangles | 2,892, a heat recovery wheel. On 2026-12-23: 2,996, the frame of a heat recovery wheel |
 | 3D code, compressed, loaded only with a picture | 300 KB | 269 KB |
-| Triangles in one unit | 100,000 | The kit's 26 pieces hold 19,710 together. On 2026-12-23 an air handler with two coils, two valves, three sensors and a drive draws 45,104 |
+| Triangles in one unit | 100,000 | The trial's 26 pieces hold 19,710 together. On 2026-12-23 the 43 pieces hold 57,240, and an air handler with a damper, a filter, two coils, a fan, two valves, three sensors and a drive draws 43,506 |
 | Draw calls in one unit | 200 | About 119 |
 | Pixels | Two device pixels for each CSS pixel, on each axis. When more than 5 of the last 100 intervals were over 34 ms, it goes down a step, to 1.5 and then to 1, starting the count again at each step, and stays there until the page is opened again | Not tuned |
 

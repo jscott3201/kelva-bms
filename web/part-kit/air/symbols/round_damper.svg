@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img">
   <title>Round damper</title>
-  <desc>The round inlet of a terminal unit from the side, cut open: one round blade on an axle, seen on its edge and drawn half way, with its actuator on top.</desc>
+  <desc>The round inlet of a terminal unit from the side, cut open: one round blade on an axle, seen on its edge, with its actuator on top. The blade is drawn at its rest pose, which is no position.</desc>
   <g data-piece="round_inlet">
     <rect class="tone-bare part-line" x="6" y="20" width="136" height="120" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
     <rect class="tone-painted part-line" x="6" y="20" width="136" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
@@ -30,7 +30,7 @@
     <rect class="tone-dark part-line" x="63" y="1" width="34" height="17" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
     <rect class="part-line" x="65.2" y="3.2" width="29.6" height="12.6" rx="1.8" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
     <circle class="tone-motor part-line" cx="80" cy="9.5" r="4.6" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
-    <rect class="tone-bare part-line" x="74.5" y="8.1" width="11" height="2.8" rx="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-motor part-line" cx="80" cy="9.5" r="2.2" fill="#74879a" stroke="#5b6b7a" stroke-width="0.8"/>
     <circle class="tone-bare" cx="68" cy="6" r="0.9" fill="#e9edf0"/>
     <circle class="tone-bare" cx="92" cy="6" r="0.9" fill="#e9edf0"/>
     <circle class="tone-bare" cx="68" cy="13" r="0.9" fill="#e9edf0"/>

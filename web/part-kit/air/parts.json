@@ -199,7 +199,7 @@
     }
   },
   "plate_exchanger": {
-    "classes": ["oco:Energy_Recovery_Device"],
+    "classes": ["brick:Plate_Heat_Exchanger"],
     "pieces": {
       "plate_exchanger": {
         "tone": "bare"

@@ -26,10 +26,9 @@ part "Variable speed drive" {
   keys = extrude(key_plan, 6)
   sketch lamp_plan on xz(220) { lamps = repeat(ngon(6, across: 7), at: [[-30, 110], [0, 110], [30, 110]]) }
   lamps = extrude(lamp_plan, 4)
-  sketch switch_plan on xz(209) { knob = circle(d: 40, center: [66, -44]) }
-  switch_base = extrude(switch_plan, 6)
-  sketch grip_plan on xz(214) { grip = rect(11, 38, center: [66, -44], corner: 3, turn: 30 deg) }
-  switch_grip = extrude(grip_plan, 14)
+  // The cover of the power switch, without a handle: a handle that never turns would seem to show on or off.
+  sketch switch_plan on xz(209) { cover = circle(d: 40, center: [66, -44]) }
+  switch_cover = extrude(switch_plan, 10)
   sketch vent_plan on lower.end { vents = repeat(slot(from: [-80, 0], to: [80, 0], width: 8), at: row(from: [0, -104], to: [0, -194], count: 6)) }
   vents = cut(vent_plan, depth: 9)
   // The conduit plate, with its glands.
