@@ -538,8 +538,9 @@ These were filed on 2026-12-19 after the owner’s answers. Issues in `RB`, `OCE
 | Where | Ask | Status |
 | --- | --- | --- |
 | rusty-bacnet | Read who holds each priority slot (Value\_Source\_Array, Current\_Command\_Priority) through `bacnet-ops`, with guidance on releasing only one’s own value | Filed: RB-3123 |
-| rusty-bacnet | An optional periodic read of subscribed points in the watch hub, reported as its own kind of sample | Filed: RB-3124 |
-| rusty-bacnet | A cap on subscriptions taken per device, and a client COV increment for property subscriptions | Filed: RB-3125 |
+| rusty-bacnet | An optional periodic read of subscribed points in the watch hub, reported as its own kind of sample | RB-3124, merged on its dev on 2026-12-21; reaches the node with the pin move of AIO-766 |
+| rusty-bacnet | A cap on subscriptions taken per device, and a client COV increment for property subscriptions | RB-3125, merged on its dev on 2026-12-21; reaches the node with the pin move of AIO-766 |
+| rusty-bacnet | One object that never answers, or a request too large for a device, must not stop the watch hub’s values for the other points of that request | Asked on 2026-12-23, no number yet; AIO-767 waits on it |
 | rusty-bacnet | Keep a host that supplies the I/O as a named user of the client core and COV upkeep | Comment on RB-2995 |
 | rusty-modbus | Everything Modbus | “What Kelva needs from rusty-modbus” below is the one list |
 | rusty-haystack | Confirm `pointWrite` and write-array reads in the client; a client that takes a host-supplied transport; an ARM Linux test run | Noted on AIO-60; the repository is not reachable from this project |
@@ -623,7 +624,7 @@ Taken from earlier notes and not read again: the Haystack client’s behaviour (
 
 Not checked:
 
-- The watch hub’s settings show no per-device subscription cap, client COV increment or periodic read of subscribed points; RB-3124 and RB-3125 ask for them. Which rusty-bacnet test suites run on ARM Linux was not read; its workflows do name ARM runners.
+- At f7b6df9 the watch hub’s settings showed no per-device subscription cap, client COV increment or periodic read of subscribed points. RB-3124 and RB-3125 added them; read in code at d43b24073 on 2026-12-23, not run. Which rusty-bacnet test suites run on ARM Linux was not read; its workflows do name ARM runners.
 - Whether `rusty-haystack-client` implements `pointWrite` and reads the write array.
 - Foreign device registration from `bacnet-ops` end to end; the codec and core support it.
 - How a BMS assigns and changes object identifiers in its BACnet export. The note’s caution comes from field experience and should be confirmed on a real BMS.
