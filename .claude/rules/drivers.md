@@ -58,10 +58,11 @@ wins: tell the lead so this file is corrected.
   function builds every request from a closed type; only function codes 1 to 4 and 43/14 leave the node.
   The core runs strict, with one request in flight and its retries off. Transaction id, unit id, function
   code and exact byte count are checked and a mismatch is never decoded. A timeout or a mismatch closes the
-  connection; an answer with an unknown transaction id is only dropped and counted. The budget is the
-  endpoint's wire time. The stack decodes types; write no decoder here. Word and byte order have no
-  default. A scale register is read in the same refresh as its point, or the point is bad; the
-  not-available value is bad too. A refused group is split, so one missing register takes no neighbour. No
+  connection; an answer with an unknown transaction id is dropped and counted, and more than 16 since the last
+  good one close it too. The budget is the endpoint's wire time. The stack decodes types; write no decoder here. Word and byte order have no
+  default. A scale register is read in the same refresh as its point, or the point is bad. A multiplier other
+  than the accepted one makes the point bad until a person accepts it; a power of ten may move. The
+  not-available value is bad too. Exceptions 2 and 3 alone split a group, by halves, never point by point. No
   retry inside a refresh; a silent unit backs off from 30 s to 5 minutes. A meter's counter is proven
   by a sensor check against its display (`sk_`), never by a second mechanism.
 - SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
@@ -81,8 +82,9 @@ wins: tell the lead so this file is corrected.
   and BACnet and Modbus send through it. A source check refuses `std::net`, `tokio::net` and `socket2` in a driver
   module; a stack's transport is built at one named place per driver. Pacing comes before the gate, and nothing waits
   between the gate and the link. No Tokio type in `contract/`. Modbus is one function, `step(now, event) -> actions`.
-  The base aborts a stream that has an unanswered write, so that the write cannot arrive later; any other close
-  is an ordinary one. A need from rusty-modbus goes into the one list in `driver-binding.md`.
+  The base aborts a stream of its own that has an unanswered write, so that the operating system does not
+  deliver it later. That takes back only what has not left the node: the write stays unconfirmed until the
+  second look (`command-authority.md`), and no other value is written before it. Any other close is ordinary. A need from rusty-modbus goes into the one list in `driver-binding.md`.
 - A contributed driver is a crate of its own, `crates/kelva-driver-<protocol>`, that names `kelva-drivers` and
   `kelva-base` only; only `kelva-node` names it. Its addresses go into `point_document`. It only reads until the frame
   gate and the template's write half are there (`driver-plugins.md`, "Upstream first"; AIO-1108 opens the contract).

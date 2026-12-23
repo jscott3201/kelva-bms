@@ -372,7 +372,7 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 
 ## What this asks of the protocol stacks
 
-The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to move three pieces from its CLI into libraries and to add one hook; the Modbus and Haystack asks are inputs to their coming refresh. Each is written as a technical ask with no private detail, for the stack’s own tracker.
+The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to move three pieces from its CLI into libraries and to add one hook; the Haystack asks are inputs to its coming refresh, and what is needed of rusty-modbus stands in a list of its own. Each is written as a technical ask with no private detail, for the stack’s own tracker.
 
 ### rusty-bacnet
 

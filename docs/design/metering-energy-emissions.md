@@ -115,13 +115,13 @@ Live drivers (BACnet first; Haystack and Modbus TCP in the first release); devic
 A counter decoded with its words in the wrong order still looks like a counter, and every total built on it would be wrong. So the ledger takes a register read over Modbus only when two things are in place:
 
 - **The highest plausible rate** is an accepted fact. Without it the point is still collected and trended, and the meter’s facts cannot be accepted: the refusal is a typed error that names the missing fact.
-- **A sensor check that passed and still stands**, with the meter’s display as the instrument ([engineering-commissioning.md](engineering-commissioning.md), “Sensor checks”), or, where the meter has no display, a waiver of it. A changed data type, order or scale ends either one, a new value in the register that holds the scale included, as a changed scaling ends any sensor’s check.
+- **A sensor check that passed and still stands**, with the meter’s display as the instrument ([engineering-commissioning.md](engineering-commissioning.md), “Sensor checks”), or, where the meter has no display, a waiver of it. A changed data type, order or scale ends either one, and so does accepting another multiplier from a scale register ([driver-binding.md](driver-binding.md), “Modbus”), as a changed scaling ends any sensor’s check.
 
 **The waiver** is the one that note already has: a waiver of the Check out stage that names this one point, kept in a commissioning job, which may be the one meter. It takes the Commissioning records right, so an Engineer records it and an Analyst cannot; no agent may. It carries a reason that says how the reading was judged instead, such as against a clamp meter or a bill, and a review date at most a year away (a guess). From 30 days before that date it stands on the Overview’s list of decisions. Once the date has passed, new intervals are “reading not checked” until a person renews the waiver or checks the reading. A sealed month does not change.
 
-Until a check or a waiver stands, the meter says “reading not checked” and its intervals are missing, never zero. History keeps the readings meanwhile, so once one stands the intervals are computed from them, back to the point’s last change of decoding.
+Until a check or a waiver stands, the meter says “reading not checked” and its intervals are missing, never zero. History keeps the readings meanwhile, so once one stands the intervals are computed from them, back to the point’s last change of decoding. Accepting another multiplier counts as one.
 
-Tests: a register with neither; a waiver recorded by a person without the right; a waiver whose date passes in the middle of a day, then its renewal, with no energy lost or counted twice; and a changed word order under a waiver, which ends it like a check.
+Tests: a register with neither; a waiver recorded by a person without the right; a waiver whose date passes in the middle of a day, then its renewal, with no energy lost or counted twice; a changed word order under a waiver, which ends it like a check; and a multiplier that changes in the middle of a day and is accepted the next, with no interval computed across the change.
 
 ### Quality of every interval
 

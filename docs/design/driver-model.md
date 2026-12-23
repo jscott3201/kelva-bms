@@ -166,7 +166,7 @@ What stays in a driver: its address, its codec, its status mapping, its gate rul
 - **No runtime type in the contract.** `contract/halves.rs` and `contract/updates.rs` use Tokio’s one-shot channel, join handle and notifier today. They move behind types of our own, so that the contract can be written down later without them.
 - **BACnet runs on the base’s network task (start, back-off, end of calls) and board.** From v0.3 the stack’s watch hub does its polling (AIO-585), so it reports what it heard instead of reading rounds.
 - **A new driver is a step function** (design lead, 2026-12-23). Modbus is the first: `step(now, event) -> actions`, the shape sketched in [driver-plugins.md](driver-plugins.md), called in the node by the base. It is tested with no network and no waiting. The frame gate’s issue (AIO-1103) settles the events and actions before the Modbus driver starts.
-- **A stream with an unanswered write is aborted** (design lead, 2026-12-23). When the base ends a stream on which a write that the gate let through has no answer, it discards what has not been delivered; an ordinary close would let the operating system deliver the write later. Every other close is an ordinary one ([driver-binding.md](driver-binding.md), “Modbus”).
+- **A stream with an unanswered write is aborted** (design lead, 2026-12-23). The base turns the abort on before it hands a write to the link, and off when the device’s answer has come, so that the operating system does not deliver the write after the node has given the connection up. That takes back only what has not left the node: the write stays unconfirmed until the second look ([command-authority.md](command-authority.md)). Every other close is an ordinary one ([driver-binding.md](driver-binding.md), “Modbus”). This holds for channels that the base opens. A BACnet/SC connection belongs to its stack’s transport and needs it from there (AIO-277).
 
 The work comes after the BACnet driver collects many devices on one network (AIO-585) and has its write lane (AIO-192), and before the Modbus driver crate (AIO-863).
 
@@ -400,14 +400,14 @@ rusty-bacnet already fits nearly every part of the model; rusty-haystack fits be
 | Exchange records | A search of bacnet-client and bacnet-ops found no observer per request; the client’s Source Audit path (Clause 19.6 audit reporting) is a different feature | The op-level Transport trait is a natural hook | The client core reports each attempt with its transaction id, its times and its result |
 | Host-supplied I/O | Codecs and several cores already free of I/O; client core in progress (RB-2995) | `Transport` trait at the op level and `HaystackClient::from_transport` exist today, so the node can supply HTTP | Codec, client core (#153, on `dev`), server core and registers are no\_std and sans-IO |
 | Clock | Reads Tokio’s clock through one module; a test can pause it | Not checked | The cores read no clock: the host passes the time |
-| Simulator | In-repo server and MS/TP simulator | rusty-haystack-server could play a server; it depends on the app crate | rusty-modbus-sim with device profiles and several units; the fault controls (#154) are in progress |
+| Simulator | In-repo server and MS/TP simulator | rusty-haystack-server could play a server; it depends on the app crate | rusty-modbus-sim with device profiles, one unit each; several units are in the server crate; the fault controls (#154) are in progress |
 | Licence and toolchain | MIT; 1.99.0 | MIT; 1.99.1 | MIT OR Apache-2.0; 1.100 |
 
 The engine pins Rust 1.97.1 and wasmtime 51.0.2 needs 1.97.0, so the node’s toolchain floor (AIO-22) is the highest of the set, 1.99.1 today, and at least 1.100 once rusty-modbus is taken in (AIO-862). The dual licence move (AIO-60) is unchanged by this note.
 
 New asks of the stacks, to file only on the owner’s word (owner question 4):
 
-- **Request outcome hooks** in rusty-bacnet and rusty-modbus, and an operation hook in rusty-haystack, are already in the toolbox note’s stack asks; they are not asked twice.
+- **Request outcome hooks** in rusty-bacnet, and an operation hook in rusty-haystack, are already in the toolbox note’s stack asks; they are not asked twice. The one in rusty-modbus is no longer needed (design lead, 2026-12-23): its client core reports each attempt.
 - **rusty-modbus:** device-double controls in rusty-modbus-sim (go silent, answer slowly, restart, return an exception, swap word order) for the conformance kit. An input to the refresh, like #152 and #153. Since 2026-12-23 every need of rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
 - **rusty-haystack:** a curStatus to quality table in the client’s documentation, and a test that the client reads a point’s write array. The repository is not in this project’s reach, so these go on AIO-60 as before.
 
@@ -419,7 +419,7 @@ Three questions go to the owner as decision cards, one at a time, each with a re
 | --- | --- | --- | --- |
 | 1 | Do API-fed networks, outside data pushed in as points, come in the first release? | Yes, read only, at v0.10: weather and interval meter data feed demand and fault work, and it is the route for any protocol without a driver | Decided 2026-12-19, as recommended |
 | 2 | Which protocol follows the first release? | Modbus as the second implementation once its stack refresh lands, then MQTT with Sparkplug B as the first new protocol, OPC UA after a licence decision, KNX later on its own codec, LonWorks through gateways only | Decided 2026-12-19, as recommended. Changed 2026-12-21: Modbus reads over TCP move into the first release; the rest of the order stands |
-| 3 | File the new stack asks now? | Yes: one rusty-modbus issue (simulator device-double controls) and the two Haystack items as a comment on AIO-60; the observer hooks are asked through the toolbox note | Decided 2026-12-19, as recommended: [rusty-modbus #154](https://github.com/jscott3201/rusty-modbus/issues/154) filed; Haystack items go on AIO-60 |
+| 3 | File the new stack asks now? | Yes: one rusty-modbus issue (simulator device-double controls) and the two Haystack items as a comment on AIO-60; the observer hooks are asked through the toolbox note | Decided 2026-12-19, as recommended: [rusty-modbus #154](https://github.com/jscott3201/rusty-modbus/issues/154) filed; Haystack items go on AIO-60. Since 2026-12-23 the node does not need the hook of rusty-modbus (design lead); the others stand |
 
 ## Proposed Linear changes
 
