@@ -80,7 +80,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | --- | --- | --- |
 | Class | Core, service or job | |
 | Restart rule | Always, only after an unasked end, or never | Always |
-| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard inside this window parks at once, but for these two |
+| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard by its own doing inside this window parks at once, but for these two |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
 | Stop limit | How long a stop may take before the child is cut off | 5 s |
@@ -175,12 +175,21 @@ services; the core keeps that rule. A child is declared once, when the node is w
   The type a service part gets admits no closure, so the rule is held by the API's shape, not by review. The
   closure form stays for the core parts.
 - **The store guard** (design lead, 2026-12-23, AIO-540). A change of a service that has held the lock for more than 2 s
-  before its commit has begun is interrupted, rolls back whole with a typed error, and counts as a fault of that service.
+  before its commit has begun is interrupted and rolls back whole with a typed error.
   The time counts from when the change has the lock: neither the wait for the turn nor a writer outside the process is the
   service's doing. It is looked at before each statement and once more before the commit. Then the guard is taken off. A
   commit that has begun runs to its end, keeps its answer and is never a trip of the guard, because nobody can end it and
   a slow disk is no defect of the service. Only the stall limit of the service still judges it, like any call that does
   not come back. The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
+- **Whose doing a trip was** (design lead, 2026-12-23, AIO-756). It is the service's own when its thread was computing for at
+  least half of the time, by the thread's own clock, and then a fault of the service. Every other one is the disk's, or that
+  of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
+  that was refused as busy and tried again, no sooner than 1 s later, doubling to 60 s until one is stored, because each
+  try holds the store for 2 s. It restarts nothing and parks nothing, and the store's health condition tells a person
+  when a change of a service has waited for 10 minutes (AIO-266). A service that reads far too much from the disk by its
+  own mistake counts as the disk's. The guard cannot end long work inside one step of a statement: a `DELETE` without a
+  condition and a `DROP TABLE` ran past it on a large table (measured by the build lead). So a service deletes in pieces and
+  with a condition, and drops or empties no table.
 - **A slow change of a core part** is not interrupted and is no stall by itself, because a slow disk would then restart
   the node again and again. Past 2 s it is said in the log while it still runs, with the crate, once until one is quick
   again, and it shows in the lock hold time of the crate; a slow commit of a service is told in the same way. No thread
@@ -198,7 +207,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
   from core writes, and a raising write is then refused as busy at its limit. So does a change of a service that holds
   the lock for more than 0.8 s and less than 2 s: it trips nothing, and the raising write behind it is refused all the
-  same. The first trip of the guard restarts the service after its back-off. A second one inside the window of the restart limit parks it, but for the API,
+  same. The first trip of the guard that is the service's own restarts the service after its back-off. A second one inside the window of the restart limit parks it, but for the API,
   although the restart limit allows more, because each trip holds up the ledger.
 - **Panics.** Release builds unwind, and a gate check refuses `panic = "abort"` in any profile: with abort, every
   contained fault would become a restart of the node. A service panic is caught at its child boundary. Shared state is
@@ -237,9 +246,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   and in its journal entry.
 - **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
   goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
-  stop, from the look that sees the request, also when the node is still starting. After four minutes, which is more
-  than all steps together may take, it ends the process as for a core fault. During the start the stop first waits for
-  the step under way, 20 s at most, and the four minutes count from there.
+  stop, from the look that sees the request, also when the node is still starting. At its limit, which is the
+  limits of all steps, the last lines and 10 s more, about four minutes in all, it ends the process as for a core fault. During the start the stop first waits for
+  the step under way, 20 s at most, and the limit counts from there.
 - **The supervisor itself** is a core part without a watcher. Until the exit for a core fault is built (AIO-758), the
   node stops in order when its thread ends, as for any core part that ends, and the stop entry has the cause
   `part_ended` and the part `supervisor`. From then on its end is a core fault like any other: the process ends and
@@ -462,10 +471,10 @@ or stopped by a person.
 | --- | --- | --- |
 | Starting | Reports ready | Running |
 | Starting | Fails or panics while starting | Backing off; it counts as a restart |
-| Running | Panics, ends unasked, goes silent past its stall limit, or trips the store guard | Stalled, then stopping, then backing off |
+| Running | Panics, ends unasked, goes silent past its stall limit, or trips the store guard by its own doing | Stalled, then stopping, then backing off |
 | Stalled | Marks progress again before it is being stopped | Running |
 | Backing off | Its wait ends | Starting |
-| Backing off | The restart limit is reached, or it was the second trip of the store guard inside the window of the restart limit (never the API or the log writer) | Parked by the supervisor, with a High node alarm |
+| Backing off | The restart limit is reached, or it was the second trip of the store guard by its own doing inside the window of the restart limit (never the API or the log writer) | Parked by the supervisor, with a High node alarm |
 | Backing off | The API or the log writer has reached the restart limit of a service | Stays backing off, 60 s at most; for the API a High node alarm |
 | Any but stopped | A person parks it (never the API or the log writer) | Parked by a person: it stays down across a restart of the node |
 | Running | A person stops it (never the API or the log writer) | Stopped by a person: down until a person starts it or the node restarts |
