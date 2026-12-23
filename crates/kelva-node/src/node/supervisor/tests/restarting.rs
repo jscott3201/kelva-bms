@@ -1,0 +1,544 @@
+//! A child of the test that is started again. The test makes each look, and says how each start goes and when it goes on.
+
+use std::future::pending;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use kelva_base::supervision::RestartRule;
+use tokio::sync::Notify;
+use tokio::task::{AbortHandle, spawn};
+use tokio::time::sleep;
+
+use super::hanging::wait_until;
+use super::*;
+use crate::node::supervisor::service::Place;
+
+/// How a start goes.
+enum Way {
+    /// It waits at the store until the test lets go, and the part is there then.
+    AtTheStore(Receiver<()>),
+    /// It waits somewhere else.
+    Elsewhere(Receiver<()>),
+    Fails,
+    Panics,
+    Works,
+}
+
+/// What the child of the test has seen.
+#[derive(Default)]
+struct Seen {
+    /// The starts to come, the next one last. One that is not named works.
+    starts: Vec<Way>,
+    /// How many starts have begun, on a helper.
+    begun: usize,
+    given_up: usize,
+    /// Every run that was handed over, in its order.
+    runs: Vec<Arc<Run>>,
+}
+
+/// One run, which ends when the test says so.
+#[derive(Default)]
+struct Run {
+    heartbeat: Heartbeat,
+    has_begun: AtomicBool,
+    has_ended: AtomicBool,
+    is_gone: AtomicBool,
+}
+
+type Shared = Arc<Mutex<Seen>>;
+
+struct Kit(Shared);
+
+struct OfTheKit(Arc<Run>);
+
+fn seen(shared: &Shared) -> MutexGuard<'_, Seen> {
+    shared.lock().unwrap()
+}
+
+impl Service for Kit {
+    fn give_up(&mut self) {
+        seen(&self.0).given_up += 1;
+    }
+
+    fn start(&mut self, heartbeat: Heartbeat) -> Start {
+        let shared = Arc::clone(&self.0);
+        Box::new(move |place: &Place| {
+            let way = {
+                let mut seen = seen(&shared);
+                seen.begun += 1;
+                seen.starts.pop().unwrap_or(Way::Works)
+            };
+            match way {
+                Way::AtTheStore(held) => drop(place.at_the_store(|| held.recv())),
+                Way::Elsewhere(held) => drop(held.recv()),
+                Way::Fails => return Err("a test wanted this".to_owned()),
+                Way::Panics => panic!("a test wanted this panic"),
+                Way::Works => {}
+            }
+            let run = Arc::new(Run {
+                heartbeat,
+                ..Run::default()
+            });
+            seen(&shared).runs.push(Arc::clone(&run));
+            Ok(Box::new(OfTheKit(run)))
+        })
+    }
+}
+
+impl super::super::Running for OfTheKit {
+    fn begin(&self) {
+        self.0.has_begun.store(true, Ordering::Relaxed);
+    }
+
+    fn has_ended(&self) -> bool {
+        self.0.has_ended.load(Ordering::Relaxed)
+    }
+
+    fn stop(self: Box<Self>) -> End {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl Drop for OfTheKit {
+    fn drop(&mut self) {
+        self.0.is_gone.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The part whose name the child has.
+const CHILD: Part = Part::Api;
+
+const SPEC: ChildSpec = specs::LOADER;
+
+/// The child, which runs, and the looks at it.
+struct Tried {
+    watched: Watched,
+    shared: Shared,
+    /// Whether somebody has asked for a stop.
+    is_asked: bool,
+}
+
+impl Tried {
+    fn new(spec: ChildSpec) -> Self {
+        let mut watched = Watched::new();
+        watched.children.add(CHILD, spec);
+        let run = Arc::new(Run {
+            heartbeat: watched.children.heartbeat(CHILD),
+            ..Run::default()
+        });
+        let shared = Shared::default();
+        seen(&shared).runs.push(Arc::clone(&run));
+        let run = Box::new(OfTheKit(run));
+        let served = Served::of(Box::new(Kit(Arc::clone(&shared))), run);
+        watched.children.child_mut(CHILD).unwrap().served = Some(served);
+        let (running, started) = (ChildState::Running, Cause::Started);
+        watched.children.go(CHILD, running, started);
+        let mut tried = Self {
+            watched,
+            shared,
+            is_asked: false,
+        };
+        tried.look_after(Duration::ZERO);
+        tried
+    }
+
+    /// The next start goes this way, until what this gives is dropped.
+    fn next(&self, way: impl FnOnce(Receiver<()>) -> Way) -> Sender<()> {
+        let (lets_go, held) = channel();
+        seen(&self.shared).starts.insert(0, way(held));
+        lets_go
+    }
+
+    /// One round of the supervisor, which finds no fault of a core part.
+    fn look_after(&mut self, time: Duration) -> ChildState {
+        assert_eq!(self.watched.round_after(time, self.is_asked), None);
+        self.state()
+    }
+
+    fn state(&self) -> ChildState {
+        self.watched.state(CHILD)
+    }
+
+    fn served(&self) -> &Served {
+        let child = self.watched.children.child(CHILD);
+        child.served.as_ref().unwrap()
+    }
+
+    fn hanging(&self) -> usize {
+        self.served().hanging()
+    }
+
+    fn begun(&self) -> usize {
+        seen(&self.shared).begun
+    }
+
+    fn run(&self, at: usize) -> Arc<Run> {
+        Arc::clone(&seen(&self.shared).runs[at])
+    }
+
+    /// The newest run ends, and a look finds that.
+    fn ends(&mut self) -> ChildState {
+        let runs = seen(&self.shared).runs.len();
+        self.run(runs - 1).has_ended.store(true, Ordering::Relaxed);
+        self.look_after(Duration::ZERO)
+    }
+
+    /// Looks without a pause until the child is in `state`. No time passes for it.
+    fn until(&mut self, state: ChildState) {
+        wait_until("the child comes to this", || {
+            self.look_after(Duration::ZERO) == state
+        });
+    }
+
+    /// Waits for the back-off of so many seconds, in which nothing is started, and for the start after it to begin.
+    fn backs_off(&mut self, seconds: u32) {
+        let begun = self.begun();
+        assert_eq!(self.state(), ChildState::BackingOff);
+        for _ in 0..2 * seconds - 1 {
+            assert_eq!(self.look_after(SECOND / 2), ChildState::BackingOff);
+        }
+        assert_eq!(self.begun(), begun);
+        assert_ne!(self.look_after(SECOND / 2), ChildState::BackingOff);
+        wait_until("the start has begun", || self.begun() > begun);
+    }
+}
+
+#[test]
+fn a_part_that_ends_is_started_again_after_its_back_off_and_is_parked_by_its_fourth_failure() {
+    let log = Log::new();
+    let mut tried = Tried::new(SPEC);
+    for seconds in [1, 2, 4] {
+        assert_eq!(tried.ends(), ChildState::BackingOff);
+        tried.backs_off(seconds);
+        tried.until(ChildState::Running);
+    }
+    let told = log.with("").len();
+    assert_eq!(tried.ends(), ChildState::Parked);
+    for _ in 0..2000 {
+        assert_eq!(tried.look_after(SECOND), ChildState::Parked);
+    }
+    assert_eq!((tried.begun(), seen(&tried.shared).given_up), (3, 4));
+    let parked = "ERROR a part is parked and stays down, and the node goes on; start the node again to have the part \
+                  back part=API before=running after=parked cause=\"too_many_failures\"";
+    assert_eq!(log.with("")[told..], [parked]);
+}
+
+/// Each of them is a failure like the end of a run. The log has why.
+#[test]
+fn a_start_that_fails_or_panics_is_followed_by_the_next_one_until_the_part_is_parked() {
+    let log = Log::new();
+    let mut tried = Tried::new(SPEC);
+    seen(&tried.shared).starts = vec![Way::Fails, Way::Panics, Way::Fails];
+    assert_eq!(tried.ends(), ChildState::BackingOff);
+    for (seconds, then) in [
+        (1, ChildState::BackingOff),
+        (2, ChildState::BackingOff),
+        (4, ChildState::Parked),
+    ] {
+        tried.backs_off(seconds);
+        tried.until(then);
+    }
+    assert_eq!((tried.begun(), tried.hanging()), (3, 0));
+    let causes = ["a test wanted this", "it panicked", "a test wanted this"];
+    let expected =
+        causes.map(|cause| format!("ERROR a part was not started part=API cause=\"{cause}\""));
+    assert_eq!(log.with("not started"), expected);
+}
+
+/// The store is held for much longer than any limit of the part.
+#[test]
+fn a_start_that_hangs_at_the_store_has_one_helper_and_is_no_failure_and_the_part_runs_when_it_is_free()
+ {
+    let log = Log::new();
+    let mut tried = Tried::new(SPEC);
+    let store = tried.next(Way::AtTheStore);
+    tried.ends();
+    tried.backs_off(1);
+    for _ in 0..2000 {
+        assert_eq!(tried.look_after(SECOND), ChildState::Starting);
+    }
+    assert_eq!((tried.begun(), tried.hanging()), (1, 0));
+    assert_eq!(log.with("the store holds up the start").len(), 1);
+    drop(store);
+    tried.until(ChildState::Running);
+    assert!(tried.run(1).has_begun.load(Ordering::Relaxed));
+    // That was one restart, long ago.
+    assert_eq!(tried.ends(), ChildState::BackingOff);
+    tried.backs_off(1);
+}
+
+/// It hangs again and again, and each time the thread of the start before it comes back late.
+#[test]
+fn a_start_that_hangs_elsewhere_has_failed_after_the_stall_limit_and_what_it_gives_later_is_ended()
+{
+    let mut tried = Tried::new(SPEC);
+    let lets_go = tried.next(Way::Elsewhere);
+    tried.ends();
+    tried.backs_off(1);
+    for _ in 1..SPEC.stall_limit.as_secs() {
+        assert_eq!(tried.look_after(SECOND), ChildState::Starting);
+    }
+    assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
+    assert_eq!(tried.hanging(), 1);
+    drop(lets_go);
+    wait_until("it hands over what nobody takes", || {
+        tried.look_after(Duration::ZERO);
+        tried.hanging() == 0
+    });
+    let late = tried.run(1);
+    assert!(late.is_gone.load(Ordering::Relaxed) && !late.has_begun.load(Ordering::Relaxed));
+    tried.backs_off(2);
+    tried.until(ChildState::Running);
+    assert!(tried.run(2).has_begun.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_second_thread_that_hangs_at_the_same_time_parks_a_part_and_one_that_came_back_does_not_count()
+{
+    for comes_back in [false, true] {
+        let log = Log::new();
+        let mut tried = Tried::new(SPEC);
+        // The first run falls silent, and its thread is still there.
+        let stall_limit = SPEC.stall_limit.as_secs();
+        for _ in 1..stall_limit {
+            assert_eq!(tried.look_after(SECOND), ChildState::Running);
+        }
+        // It is given up in the look that finds it.
+        assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
+        assert_eq!(tried.hanging(), 1);
+        tried.backs_off(1);
+        tried.until(ChildState::Running);
+        let first = tried.run(0);
+        first.has_ended.store(comes_back, Ordering::Relaxed);
+        // Its marks say nothing about the one that runs.
+        for _ in 1..stall_limit {
+            first.heartbeat.mark();
+            assert_eq!(tried.look_after(SECOND), ChildState::Running);
+        }
+        first.heartbeat.mark();
+        let (state, hanging) = if comes_back {
+            (ChildState::BackingOff, 1)
+        } else {
+            (ChildState::Parked, 2)
+        };
+        assert_eq!(tried.look_after(SECOND), state);
+        assert_eq!(tried.hanging(), hanging);
+        let parked = log.with("before=stalled after=parked cause=\"too_many_hang\"");
+        assert_eq!(parked.len(), usize::from(!comes_back));
+    }
+}
+
+/// It fails far more often than another part may, and three of its threads hang.
+#[test]
+fn a_part_without_a_limit_is_never_parked_and_waits_while_too_many_of_its_threads_hang() {
+    let spec = ChildSpec {
+        restart_limit: None,
+        hanging_limit: 3,
+        ..SPEC
+    };
+    let mut tried = Tried::new(spec);
+    for seconds in [1, 2, 4, 8, 16, 32, 60, 60] {
+        assert_eq!(tried.ends(), ChildState::BackingOff);
+        tried.backs_off(seconds);
+        tried.until(ChildState::Running);
+    }
+    let first = seen(&tried.shared).runs.len() - 1;
+    for hanging in 1..=3 {
+        while tried.look_after(SECOND) == ChildState::Running {}
+        assert_eq!(tried.state(), ChildState::BackingOff);
+        assert_eq!(tried.hanging(), hanging);
+        if hanging < 3 {
+            tried.backs_off(60);
+            tried.until(ChildState::Running);
+        }
+    }
+    let begun = tried.begun();
+    for _ in 0..2000 {
+        assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
+    }
+    assert_eq!(tried.begun(), begun);
+    tried.run(first).has_ended.store(true, Ordering::Relaxed);
+    tried.until(ChildState::Running);
+    assert_eq!((tried.begun(), tried.hanging()), (begun + 1, 2));
+}
+
+/// The start is at the store, or somewhere else, or has just handed the part over and no look has taken it.
+#[test]
+fn what_a_start_hands_over_when_a_stop_has_begun_never_becomes_the_part_and_nothing_is_started() {
+    for is_done_before in [false, true] {
+        for way in [Way::AtTheStore, Way::Elsewhere] {
+            let mut tried = Tried::new(SPEC);
+            let mut lets_go = Some(tried.next(way));
+            tried.ends();
+            tried.backs_off(1);
+            if is_done_before {
+                lets_go.take();
+                wait_until("it has handed over", || tried.served().has_handed_over());
+            }
+            tried.is_asked = true;
+            assert_eq!(tried.look_after(SECOND), ChildState::Starting);
+            drop(lets_go);
+            wait_until("it is ended", || {
+                let runs = &seen(&tried.shared).runs;
+                runs.get(1)
+                    .is_some_and(|run| run.is_gone.load(Ordering::Relaxed))
+            });
+            assert!(!tried.run(1).has_begun.load(Ordering::Relaxed));
+            for _ in 0..100 {
+                assert_eq!(tried.look_after(SECOND), ChildState::Starting);
+            }
+            assert_eq!(tried.begun(), 1);
+        }
+    }
+}
+
+/// The wait is over in the look that sees the request, and long after it.
+#[test]
+fn nothing_is_started_from_the_look_on_that_sees_the_request_for_a_stop() {
+    let mut tried = Tried::new(SPEC);
+    tried.ends();
+    assert_eq!(tried.look_after(SECOND / 2), ChildState::BackingOff);
+    tried.is_asked = true;
+    for _ in 0..100 {
+        assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
+    }
+    assert_eq!(tried.begun(), 0);
+}
+
+/// A fault of a core part goes first, and the part that fails with it is not started any more.
+#[test]
+fn a_core_part_that_hangs_ends_the_process_also_while_a_service_backs_off_or_is_parked() {
+    for ends in [1, 4] {
+        let mut tried = Tried::new(SPEC);
+        let _silent = tried.watched.watch(Part::Driver, specs::DRIVER);
+        for seconds in 1..=ends {
+            tried.ends();
+            if seconds < ends {
+                tried.backs_off(1 << (seconds - 1));
+                tried.until(ChildState::Running);
+            }
+        }
+        let (_, fault) = tried.watched.ends_after(false).unwrap();
+        assert_eq!(fault, CoreFault::Silent(Part::Driver));
+    }
+}
+
+/// Its end is left to whoever stops the node, and the supervisor tells who it was.
+#[tokio::test]
+async fn a_part_whose_specification_says_never_is_not_started_again_and_the_node_is_to_stop() {
+    let mut tried = Tried::new(ChildSpec {
+        restart_rule: RestartRule::Never,
+        ..SPEC
+    });
+    // One that only hangs is told, as before.
+    for _ in 0..100 {
+        tried.look_after(SECOND);
+    }
+    assert_eq!((tried.state(), tried.hanging()), (ChildState::Stalled, 0));
+    assert_eq!(tried.ends(), ChildState::Stalled);
+    for _ in 0..100 {
+        tried.look_after(SECOND);
+    }
+    assert_eq!((tried.begun(), seen(&tried.shared).given_up), (0, 0));
+    let children = std::mem::take(&mut tried.watched.children);
+    let node = super::ending::by_hand(children, &Exits::default());
+    assert_eq!(node.lost().await, CHILD);
+}
+
+/// A task that falls silent. It ends when it is told to, or not.
+struct Silent {
+    told: Arc<Notify>,
+    aborts: AbortHandle,
+}
+
+impl super::super::Running for Silent {
+    fn has_ended(&self) -> bool {
+        self.aborts.is_finished()
+    }
+
+    fn cancel(&mut self) {
+        self.told.notify_one();
+    }
+
+    fn abort(&mut self) {
+        self.aborts.abort();
+    }
+
+    fn stop(self: Box<Self>) -> End {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_task_that_hangs_is_cancelled_and_aborted_when_its_stop_limit_is_over() {
+    let stop_limit = 3 * SECOND;
+    for ends_when_told in [true, false] {
+        let mut tried = Tried::new(ChildSpec { stop_limit, ..SPEC });
+        let told = Arc::new(Notify::new());
+        let hears = Arc::clone(&told);
+        let task = spawn(async move {
+            hears.notified().await;
+            if !ends_when_told {
+                pending().await
+            }
+        });
+        let aborts = task.abort_handle();
+        let kit = Box::new(Kit(Arc::clone(&tried.shared)));
+        let child = tried.watched.children.child_mut(CHILD).unwrap();
+        child.served = Some(Served::of(kit, Box::new(Silent { told, aborts })));
+        while tried.look_after(SECOND) == ChildState::Running {}
+        sleep(SECOND / 10).await;
+        assert_eq!(task.is_finished(), ends_when_told);
+        for _ in 0..2 {
+            tried.look_after(SECOND);
+            sleep(SECOND / 10).await;
+            assert_eq!(task.is_finished(), ends_when_told);
+            assert_eq!(tried.hanging(), usize::from(!ends_when_told));
+        }
+        tried.look_after(SECOND);
+        let ended = task.await;
+        assert_eq!(ended.is_err(), !ends_when_told);
+        tried.look_after(SECOND);
+        assert_eq!(tried.hanging(), 0);
+    }
+}
+
+/// The first change of the minute has its entry, and so has what is never held back. The rest waits.
+#[test]
+fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a_count() {
+    let mut tried = Tried::new(SPEC);
+    let folder = Folder::new();
+    let store = Store::open(&folder.store()).unwrap();
+    let journal = Journal::start(&store, tried.watched.clock.clock(), boot("first"));
+    let mut entries = Entries::start(tried.watched.clock.clock()).unwrap();
+    entries.keep(journal.unwrap().1);
+    tried.watched.children.entries = Some(entries);
+    for seconds in [1, 2, 4] {
+        tried.ends();
+        tried.backs_off(seconds);
+        tried.until(ChildState::Running);
+    }
+    tried.ends();
+    let entries = tried.watched.children.entries.take().unwrap();
+    let last = journal::Stopped::of(journal::Cause::Asked, &[], None);
+    entries.stop(last).unwrap();
+    let store = rusqlite::Connection::open(folder.store()).unwrap();
+    let bodies = "SELECT body FROM base_journal WHERE kind = 'node.part.changed' ORDER BY sequence";
+    let mut bodies = store.prepare(bodies).unwrap();
+    let bodies = bodies.query_map([], |row| row.get::<_, String>(0)).unwrap();
+    let told = bodies.map(|body| {
+        let body: Json = serde_json::from_str(&body.unwrap()).unwrap();
+        let of = |field: &str| body[field].as_str().unwrap().to_owned();
+        let states = ["before", "after", "cause"].map(of).join(" ");
+        format!("{states} {}", body["held_back"])
+    });
+    let told: Vec<_> = told.collect();
+    // The two that follow each end, the start and that it is up, are held back.
+    let expected = [
+        "running backing_off ended_unasked 0",
+        "backing_off backing_off ended_unasked 2",
+        "backing_off backing_off ended_unasked 2",
+        "backing_off parked too_many_failures 2",
+    ];
+    assert_eq!(told, expected);
+}

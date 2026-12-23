@@ -1,0 +1,293 @@
+//! The loader of a whole node fails, and another one takes its place or it is parked. The test has the supervisor look, so
+//! that it need not wait for the real second between two looks.
+
+use kelva_faults::recorder::{Monitor, Now};
+use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
+use tokio::select;
+use tokio::time::sleep;
+
+use super::hanging::{is_loading, start_with_the_loader_at};
+use super::*;
+use crate::node::journal::Cause as StopCause;
+use crate::node::tests::building::{Api, ON, fan, left};
+use crate::node::tests::recording::last;
+use crate::node::{Node, StepEnd, Stopped};
+
+const FAN: Simulated = Simulated::SupplyFanCommand;
+
+impl Looker {
+    /// What the loader does, and how many threads of it hang.
+    fn loader(&self) -> (ChildState, usize) {
+        let children = lock(&self.children);
+        let child = children.child(Part::Loader);
+        (child.state, child.served.as_ref().unwrap().hanging())
+    }
+
+    /// Changes how the loader is supervised.
+    fn change(&self, change: impl FnOnce(&mut ChildSpec)) {
+        change(&mut lock(&self.children).child_mut(Part::Loader).unwrap().spec);
+    }
+
+    /// Has it look until the loader is in `state`.
+    async fn until(&self, state: ChildState) {
+        until("the loader comes to this", || {
+            self.look_now();
+            self.loader().0 == state
+        })
+        .await;
+    }
+
+    /// The loader panics, and a look finds that.
+    async fn panics(&self, then: ChildState) {
+        let _panic = self.put_in(Part::Loader, Fault::Panic);
+        self.until(then).await;
+    }
+
+    /// The loader hangs until what this gives is dropped, and is given up when its stall limit is over.
+    async fn hangs(&self, building: &Building, then: ChildState) -> Injected {
+        let hangs = self.put_in(Part::Loader, Fault::Block);
+        until("the loader hangs", || hangs.is_taken()).await;
+        self.change(|spec| spec.stall_limit = specs::LOADER.stall_limit);
+        // The first look can find a mark from before.
+        let mut looks = 0;
+        while self.loader().0 == ChildState::Running {
+            assert!(looks <= 30, "nobody sees that the loader hangs");
+            looks += 1;
+            assert!(self.look_after(SECOND, &building.clock, &building.exits));
+        }
+        self.change(|spec| spec.stall_limit = Duration::MAX);
+        assert_eq!(self.loader().0, then);
+        hangs
+    }
+}
+
+/// A node in which no part is stalled: its clock goes on much faster than its threads.
+async fn a_node() -> (Building, Running, Looker) {
+    let (building, node) = Building::with_node().await;
+    let supervisor = &node.node.parts.supervisor;
+    supervisor.judge_only(&[]);
+    let looker = supervisor.looker();
+    (building, node, looker)
+}
+
+fn monitor(node: &Node) -> Monitor {
+    node.parts.recording.as_ref().unwrap().recording.monitor()
+}
+
+/// What the rule says in a frame that comes after this. The clock goes on so fast here that its frames have gaps.
+async fn next_answer(monitor: &Monitor, building: &Building) -> Answer {
+    let now = building.clock.clock().now().civil();
+    let mut said = None;
+    until("the rule has a frame", || {
+        if let Now::Says {
+            answer, read_at, ..
+        } = monitor.status().now
+        {
+            said = (read_at > now).then_some(answer);
+        }
+        said.is_some()
+    })
+    .await;
+    said.unwrap()
+}
+
+/// The rule has a frame that comes after this, and has an engine in it.
+async fn the_rule_goes_on(monitor: &Monitor, building: &Building) {
+    let answer = next_answer(monitor, building).await;
+    let does_not_run = matches!(answer, Answer::NotEvaluated(NotEvaluated::NotRunning(_)));
+    assert!(!does_not_run, "{answer:?}");
+}
+
+/// Commands the fan every ten seconds, for fifteen seconds each time.
+async fn renew(api: Api, building: &Building) {
+    loop {
+        let is_on = json!({"kind": "boolean", "boolean": true});
+        let ends = json!({"after_ms": 15_000});
+        let (status, claim) = api.command_that_ends(fan(), is_on, ends).await;
+        assert_eq!(status, 200, "{claim}");
+        assert_eq!(building.slot(FAN).await, Some(ON));
+        sleep(10 * SECOND).await;
+    }
+}
+
+/// The cause of each entry of a part.
+fn causes(building: &Building) -> Vec<Json> {
+    let changes = changes(building).into_iter();
+    changes.map(|change| change["cause"].clone()).collect()
+}
+
+/// The stop has nothing to say of the loader.
+fn is_in_order(stopped: &Stopped) {
+    assert!(stopped.is_in_order(), "{:?}", stopped.steps);
+    assert!(stopped.steps.contains(&(Part::Loader, StepEnd::InOrder)));
+    assert_eq!(left(stopped), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_loader_that_panics_is_replaced_three_times_and_parked_after_that_while_a_claim_is_renewed()
+ {
+    let (building, mut running, looker) = a_node().await;
+    let monitor = monitor(&running.node);
+    let fails = async {
+        for seconds in [1, 2, 4] {
+            looker.panics(ChildState::BackingOff).await;
+            let since = building.clock.clock().now().monotonic();
+            looker.until(ChildState::Running).await;
+            let now = building.clock.clock().now().monotonic();
+            let waited = now.checked_duration_since(since).unwrap();
+            assert!(waited + SECOND / 2 >= seconds * SECOND, "{waited:?}");
+            the_rule_goes_on(&monitor, &building).await;
+        }
+        looker.panics(ChildState::Parked).await;
+        the_rule_goes_on(&monitor, &building).await;
+        sleep(60 * SECOND).await;
+        the_rule_goes_on(&monitor, &building).await;
+        assert_eq!(looker.loader(), (ChildState::Parked, 0));
+    };
+    select! {
+        biased;
+        why = running.node.until_it_is_to_stop() => panic!("{why:?}"),
+        () = renew(running.api, &building) => {}
+        () = fails => {}
+    }
+    assert!(!building.exits.has_one());
+    is_in_order(&running.node.stop().await);
+    assert_eq!(building.slot(FAN).await, None);
+    // The clock goes on so fast that some of the starts have an entry of their own.
+    let mut causes = causes(&building);
+    causes.retain(|cause| !["started", "back_off_over"].map(Json::from).contains(cause));
+    let ended = "ended_unasked";
+    assert_eq!(causes, [ended, ended, ended, "too_many_failures"]);
+    let last = last(&building);
+    assert_eq!(
+        (&last["cause"], &last["part"]),
+        (&json!("asked"), &json!(null))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_loader_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_parks_it() {
+    let (building, mut running, looker) = a_node().await;
+    running.turn_on_the_fan().await;
+    let monitor = monitor(&running.node);
+    let hang = async {
+        let first = looker.hangs(&building, ChildState::BackingOff).await;
+        assert_eq!(looker.loader().1, 1);
+        looker.until(ChildState::Running).await;
+        the_rule_goes_on(&monitor, &building).await;
+        let second = looker.hangs(&building, ChildState::Parked).await;
+        assert_eq!(looker.loader().1, 2);
+        the_rule_goes_on(&monitor, &building).await;
+        [first, second]
+    };
+    let hang = select! {
+        biased;
+        why = running.node.until_it_is_to_stop() => panic!("{why:?}"),
+        hang = hang => hang,
+    };
+    // They come back, and end. The part stays down all the same.
+    drop(hang);
+    until("both have ended", || {
+        looker.look_now();
+        looker.loader() == (ChildState::Parked, 0)
+    })
+    .await;
+    is_in_order(&running.node.stop().await);
+    let parked = changes(&building)
+        .into_iter()
+        .rfind(|it| it["after"] == "parked");
+    assert_eq!(parked.unwrap()["cause"], "too_many_hang");
+}
+
+/// It has failed and waits for its next start, or is parked, or has just ended and no look has found that.
+#[tokio::test(start_paused = true)]
+async fn a_node_stops_in_order_while_its_loader_backs_off_or_is_parked_or_hangs() {
+    let backs_off = async |looker: &Looker, _: &Building| {
+        looker.panics(ChildState::BackingOff).await;
+        None
+    };
+    let is_parked = async |looker: &Looker, _: &Building| {
+        looker.change(|spec| spec.restart_limit.as_mut().unwrap().restarts = 0);
+        looker.panics(ChildState::Parked).await;
+        None
+    };
+    let hangs = async |looker: &Looker, building: &Building| {
+        Some(looker.hangs(building, ChildState::BackingOff).await)
+    };
+    let has_ended = async |looker: &Looker, _: &Building| {
+        let panics = looker.put_in(Part::Loader, Fault::Panic);
+        until("it panics", || panics.is_taken()).await;
+        None
+    };
+    for at in 0..4 {
+        let (building, running, looker) = a_node().await;
+        running.turn_on_the_fan().await;
+        // Nothing is started again before the stop.
+        looker.change(|spec| spec.back_off.first = 60 * SECOND);
+        let _hangs = match at {
+            0 => backs_off(&looker, &building).await,
+            1 => is_parked(&looker, &building).await,
+            2 => hangs(&looker, &building).await,
+            _ => has_ended(&looker, &building).await,
+        };
+        is_in_order(&running.node.stop().await);
+        assert_eq!(building.slot(FAN).await, None);
+        let given_up = &last(&building)["given_up"];
+        assert_eq!(given_up["loader"], false);
+        let expected = [
+            "ended_unasked",
+            "too_many_failures",
+            "silent",
+            "ended_unasked",
+        ];
+        assert_eq!(causes(&building), [expected[at]]);
+    }
+}
+
+/// The orders are the node's and not the loader's.
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_is_ordered_when_the_loader_died_during_the_start_is_made_by_the_next_one() {
+    let building = Building::new().await;
+    let (parts, _, _ask) = start_with_the_loader_at(&building, Fault::Panic).await;
+    parts.supervisor.judge_only(&[]);
+    let looker = parts.supervisor.looker();
+    until("it has its engine", || {
+        looker.look_now();
+        is_loading(&parts) == Some(false)
+    })
+    .await;
+    assert_eq!(looker.loader(), (ChildState::Running, 0));
+    assert!(parts.stop(StopCause::Asked).await.is_in_order());
+}
+
+/// The order of the rule waits all the time. The one that was given up could do it, and leaves it to the next one.
+#[tokio::test(start_paused = true)]
+async fn a_loader_that_was_given_up_and_comes_back_makes_no_engine_and_ends() {
+    const BACK_OFF: Duration = Duration::from_secs(3600);
+    let building = Building::new().await;
+    let (parts, hangs, _ask) = start_with_the_loader_at(&building, Fault::Block).await;
+    until("the rule has run", || is_loading(&parts).is_some()).await;
+    parts.supervisor.judge_only(&[Part::Loader]);
+    let looker = parts.supervisor.looker();
+    looker.change(|spec| spec.back_off.first = BACK_OFF);
+    looker.change(|spec| spec.back_off.longest = BACK_OFF);
+    while looker.loader().0 == ChildState::Running {
+        assert!(looker.look_after(SECOND, &building.clock, &building.exits));
+    }
+    looker.change(|spec| spec.stall_limit = Duration::MAX);
+    assert_eq!(looker.loader(), (ChildState::BackingOff, 1));
+    drop(hangs);
+    until("it has ended", || {
+        looker.look_now();
+        looker.loader().1 == 0
+    })
+    .await;
+    let monitor = parts.recording.as_ref().unwrap().recording.monitor();
+    let loading = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
+    assert_eq!(next_answer(&monitor, &building).await, loading);
+
+    building.clock.advance(BACK_OFF);
+    looker.until(ChildState::Running).await;
+    until("it has its engine", || is_loading(&parts) == Some(false)).await;
+    assert!(parts.stop(StopCause::Asked).await.is_in_order());
+}

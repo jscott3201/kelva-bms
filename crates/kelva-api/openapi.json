@@ -1245,7 +1245,7 @@
         "description": "Why a rule could not judge.",
         "oneOf": [
           {
-            "description": "The engine is being built, for the first time or after a panic. If that never ends, the rule goes on\nsaying this.",
+            "description": "The engine is being built, for the first time or after a panic. While the part of the node that builds it is\ndown, the rule goes on saying this.",
             "properties": {
               "code": {
                 "const": "loading",
@@ -1547,7 +1547,7 @@
           },
           {
             "const": "engine_build_stalled",
-            "description": "Building an engine of the program hung, and the node builds none of it any more. This version never says\nso: the rule stays `loading`.",
+            "description": "Building an engine of the program did not come to its end, and the node builds none of it any more.",
             "type": "string"
           }
         ]

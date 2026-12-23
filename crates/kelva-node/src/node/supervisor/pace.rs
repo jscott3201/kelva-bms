@@ -67,8 +67,8 @@ impl<N: News> Pace<N> {
     /// Takes news that have their entry now, whenever the last one was and whatever becomes of it. What was held back
     /// goes with it. The minute begins with it as well.
     ///
-    /// It is for a part that ended without being asked. One that is parked, or that a person stops, is never held back
-    /// either, and there is none yet.
+    /// It is for a part that ended without being asked or is parked. One that a person stops is never held back either, and
+    /// there is none yet.
     pub(super) fn at_once(&mut self, news: N, now: MonotonicTime) -> Message<N> {
         self.hear();
         self.tell(Untold::of(news).after(self.untold), now)
