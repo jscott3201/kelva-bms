@@ -134,7 +134,7 @@ impl Commands {
     /// # Errors
     ///
     /// The error of the store.
-    pub fn for_part(&self, pass: Pass) -> Result<Self, LedgerError> {
+    pub fn for_part(&self, pass: Pass) -> Result<Self, StoreError> {
         Ok(Self {
             reader: Arc::new(self.view.reader()?),
             pass: Some(pass),

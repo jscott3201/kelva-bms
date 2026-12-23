@@ -257,7 +257,8 @@ impl CommandPath {
         }
         let view = ledger.view();
         view.expect_orphans(spots.keys().copied());
-        let reader = view.reader().map_err(StartRefused::Ledger)?;
+        let reader = view.reader();
+        let reader = reader.map_err(|error| StartRefused::Ledger(error.into()))?;
         let (sender, orders) = mpsc::channel(MOST_WAITING);
         let (releaser, releases) = mpsc::channel(MOST_WAITING);
         let commands = Commands::new(sender, releaser, view, Arc::new(reader));

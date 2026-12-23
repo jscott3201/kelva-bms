@@ -103,8 +103,7 @@ impl CommandPath {
             return no_id(request);
         };
         claim.key = None;
-        let text = "the part of the node that asked for this has ended or was given up before the write began: ask \
-                    again with the same key";
+        let text = "the part of the node that asked for this had ended or was given up before the write began";
         let why = refused(Refusal::PartEnded, text);
         self.not_made(claim, None, why).await
     }

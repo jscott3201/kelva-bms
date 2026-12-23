@@ -83,6 +83,12 @@ impl Parts {
     /// the supervisor ends the process, and this never comes back, unless a stop was `asked` for at the last moment. That
     /// one goes on then, without the part.
     pub(super) async fn lost(&mut self, ended: Ended, asked: &mut watch::Receiver<bool>) {
+        if ended.part == Part::Api
+            && let Some(api) = &self.api
+        {
+            // The stop may come much later, and something of it may still run.
+            api.fence.close();
+        }
         let is_core = self.supervisor.ended_unasked(&ended);
         self.ended = Some(ended);
         if is_core {

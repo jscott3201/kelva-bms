@@ -47,6 +47,11 @@
 //! A step that takes too long is given up and the next one begins: what a claim left in a device matters more than a
 //! request that hangs. [`Stopped`] says how each one went.
 //!
+//! What was given up may still run, and may come free during the releases. So the API commands through a [handle of its
+//! own](kelva_points::command::Commands::for_part), with a [fence](kelva_base::supervision::Fence) that the node closes
+//! when the step of the API is over, however that went, and before the next one begins. From then on command authority
+//! refuses what the API has asked for and what had not begun. The releases go through the node's own handle.
+//!
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
 //! that was given up may do so until the process ends, and that is the same as a loss of power at that moment.
 //!
@@ -65,7 +70,8 @@
 //!
 //! Nothing is started again in place. When a core part ends without being asked, the process ends as for one that hangs.
 //! When one of the other three does, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be stopped like
-//! any other time. What is left of it would show old values or find no fault.
+//! any other time. What is left of it would show old values or find no fault. The fence of the API is closed as soon as
+//! the node learns that it has ended.
 //!
 //! # The end of the process at once
 //!
@@ -385,6 +391,8 @@ pub enum StartFailed {
     Driver(InvalidSettings),
     /// Command authority did not start, because of the ledger of the claims.
     Commands(StartRefused),
+    /// The claims in the store cannot be opened for this part.
+    Claims(Part, StoreError),
     /// The table does not take a point.
     Point(InvalidPoint),
     /// The driver does not collect a point.
@@ -416,6 +424,12 @@ impl fmt::Display for StartFailed {
             }
             Self::Driver(error) => write!(f, "the driver does not start: {error}"),
             Self::Commands(error) => write!(f, "command authority does not start: {error}"),
+            Self::Claims(part, error) => {
+                write!(
+                    f,
+                    "the claims in the store cannot be opened for the {part}: {error}"
+                )
+            }
             Self::Point(error) => write!(f, "a point cannot be taken: {error}"),
             Self::Watch(error) => write!(f, "a point cannot be collected: {error}"),
             Self::Rule(error) => write!(f, "the fault rule cannot be bound: {error}"),

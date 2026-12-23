@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::store::Store;
+use kelva_base::supervision::Fence;
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Recording};
 use kelva_points::command::{Commands, Writer};
@@ -80,6 +81,8 @@ pub(super) struct Recorded {
 pub(super) struct Api {
     pub(super) stop: oneshot::Sender<()>,
     pub(super) task: Task,
+    /// Keeps this start of it from commanding once it is over.
+    pub(super) fence: Fence,
 }
 
 /// A task of a part. It is cut off when this is dropped, so nothing of a node goes on without it.
@@ -156,9 +159,17 @@ impl Parts {
             steps: Vec::new(),
         };
         let mut stopped = Stopped::default();
-        if let Some(Api { stop, mut task }) = self.api {
+        if let Some(Api {
+            stop,
+            mut task,
+            fence,
+        }) = self.api
+        {
             let _ = stop.send(());
             stopping.step(Part::Api, task.end()).await;
+            // Its requests had that long. Whatever is left of it, or waits in the line of command authority, writes
+            // nothing from here on, so no claim is made that the releases do not see.
+            fence.close();
         }
         if let Some(scan) = self.scan {
             let stop = move || scan.stop().map_err(|died| died.to_string());

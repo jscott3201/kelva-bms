@@ -247,8 +247,9 @@ pub(super) async fn release_all(
         info!(claims, "releasing every claim that is open");
     }
     decide_all(commands, ledger, by).await?;
-    // The command path may still have a write in its line from before the API ended. A release overtakes it, and
-    // then it would make a claim that nobody releases. This goes behind it in the same line.
+    // The command path may still carry out a write that it had begun before the API ended, or have one of the node's own
+    // in its line. A release overtakes that, and then it would make a claim that nobody releases. This goes behind it in
+    // the same line.
     let _ = commands.time_was_lost(Duration::ZERO).await;
     decide_all(commands, ledger, by).await?;
     select! {

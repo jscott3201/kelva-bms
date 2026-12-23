@@ -573,7 +573,7 @@ impl View {
     /// # Errors
     ///
     /// The error of the store.
-    pub(super) fn reader(self: &Arc<Self>) -> Result<Reader, LedgerError> {
+    pub(super) fn reader(self: &Arc<Self>) -> Result<Reader, StoreError> {
         Ok(Reader {
             connection: Mutex::new(self.store.writer(&[SHAPE])?),
             view: Arc::clone(self),

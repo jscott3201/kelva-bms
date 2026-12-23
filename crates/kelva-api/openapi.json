@@ -609,6 +609,7 @@
           "storage_failed",
           "storage_not_known",
           "too_many_waiting",
+          "part_ended",
           "write_failed",
           "write_not_confirmed",
           "replaced_by_another_writer"
@@ -2111,7 +2112,8 @@
           "too_late",
           "storage_failed",
           "storage_not_known",
-          "too_many_waiting"
+          "too_many_waiting",
+          "part_ended"
         ],
         "type": "string"
       },
@@ -4129,7 +4131,7 @@
                 }
               }
             },
-            "description": "- `device_unreachable`: The device cannot be asked now.\n- `too_late`: There was no time left to send the write.\n- `storage_failed`: The ledger cannot store the write now.\n- `storage_not_known`: Nobody knows whether the ledger has the write.\n- `too_many_waiting`: Too many requests wait for the devices.\n- `too_many_connections`: Too many connections are open."
+            "description": "- `device_unreachable`: The device cannot be asked now.\n- `too_late`: There was no time left to send the write.\n- `storage_failed`: The ledger cannot store the write now.\n- `storage_not_known`: Nobody knows whether the ledger has the write.\n- `too_many_waiting`: Too many requests wait for the devices.\n- `part_ended`: The part of the node that took the command has ended.\n- `too_many_connections`: Too many connections are open."
           },
           "504": {
             "content": {

@@ -304,6 +304,7 @@ impl From<&StartFailed> for Cause {
             StartFailed::Rule(_) => Part::Scan,
             StartFailed::Listen(_) => Part::Api,
             StartFailed::Events(part, _)
+            | StartFailed::Claims(part, _)
             | StartFailed::Thread(part, _)
             | StartFailed::NoAnswer(part) => *part,
             StartFailed::Ended(ended) => ended.part,

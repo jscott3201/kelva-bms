@@ -72,6 +72,9 @@ priority that has a value on the device. A value that somebody else wrote in the
 3. Look at `claims_left` in that line. `0` means that nothing is left on the equipment.
 4. If it is not `0`, look for the lines with `a claim`. Each one names a point that may still hold a value of the node.
 
+A command that still waits for its turn after the API has stopped is refused with `part_ended`, and writes nothing. Send it
+again with the same key when the node runs.
+
 The node also stops when its terminal closes (`SIGHUP`), even if you started it with `nohup`. To keep it running without
 a terminal, run it under a service manager.
 
@@ -323,7 +326,7 @@ The line `the node does not start` gives the cause:
 | `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
 | `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `this start cannot be counted` | The disk is full or fails, or somebody has changed the store. Read the words after the colon. When it is the disk, make room and start the node again. |
-| `command authority does not start`, or `the fault events in the store cannot be opened` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
+| `command authority does not start`, `the fault events in the store cannot be opened`, or `the claims in the store cannot be opened for the API` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
 
 ### When the store cannot be used

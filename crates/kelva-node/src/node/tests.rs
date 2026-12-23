@@ -10,6 +10,7 @@ pub mod building;
 mod counting;
 pub mod failing;
 mod failing_start;
+mod given_up;
 mod held_locks;
 mod off_loopback;
 mod order;
