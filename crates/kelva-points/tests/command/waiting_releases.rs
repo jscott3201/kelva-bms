@@ -4,13 +4,17 @@
 //! [`Wire::asks_anew`](crate::wire::Wire::asks_anew) looks at each call to the device, in every test here and
 //! elsewhere: the end of each claim that somebody has asked to release is in the ledger by then.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use kelva_base::id::{ClaimId, PointId};
 use kelva_points::command::{
     Answer, AskedEnd, Claim, ClaimState, EndCause, Outcome, ReleaseRefused,
 };
-use tokio::task::{JoinHandle, yield_now};
+use tokio::runtime::Builder;
+use tokio::task::{JoinHandle, spawn_blocking, yield_now};
 
 use crate::many_claims::Selectors;
 use crate::support::{FAN, Halt, MINUTE, Node, SECOND, Site, boot, end_of, id, lasting, set, turn};
@@ -23,6 +27,9 @@ const RELEASED: ClaimState = ClaimState::Over(EndCause::Released);
 /// The longest that one call to a silent device takes: a regular read of the driver may have the line, and then it
 /// waits for its own answer.
 const ONE_CALL: Duration = Duration::from_secs(7);
+
+/// The longest that a test waits on the clock of the machine for something that takes no time on the clock of the node.
+const LONGEST: Duration = Duration::from_secs(20);
 
 type Asked = JoinHandle<Result<Claim, ReleaseRefused>>;
 
@@ -51,16 +58,59 @@ async fn time_until(site: &Site, is_so: impl Fn() -> bool) -> Duration {
     site.now().checked_duration_since(asked).unwrap()
 }
 
-/// The first claim that `is_it`, as soon as there is one. No time passes: the disk is busy meanwhile.
-async fn the_claim_that(node: &Node, is_it: impl Fn(&Claim) -> bool) -> Claim {
-    let began = Instant::now();
-    loop {
-        let open = node.commands.open_claims().into_iter();
-        if let Some(claim) = open.into_iter().find(&is_it) {
-            return claim;
+/// Runs `test` on the paused clock, with one thread for everything that may block. The node asks the disk there, one call
+/// after the other, so a [`BusyDisk`] can keep all of them waiting.
+fn with_one_thread_for_the_disk(test: impl Future<Output = ()>) {
+    let runtime = Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .max_blocking_threads(1)
+        .build();
+    runtime.unwrap().block_on(test);
+}
+
+/// The disk while a test keeps it busy, in [`with_one_thread_for_the_disk`]. A call that the node makes has no answer until
+/// this is dropped, however fast the disk is, and no time passes by itself meanwhile.
+///
+/// It keeps the thread of the calls and not a lock of the store. The node waits less than a second for a lock, and goes on
+/// without the disk then.
+struct BusyDisk {
+    /// Whether every call from before this has its answer.
+    has_begun: Arc<AtomicBool>,
+    _until_dropped: Sender<()>,
+}
+
+impl BusyDisk {
+    fn new() -> Self {
+        let has_begun = Arc::new(AtomicBool::new(false));
+        let begins = Arc::clone(&has_begun);
+        let (until_dropped, held) = channel();
+        spawn_blocking(move || {
+            begins.store(true, Ordering::Relaxed);
+            let _ = held.recv_timeout(LONGEST);
+        });
+        Self {
+            has_begun,
+            _until_dropped: until_dropped,
         }
-        assert!(began.elapsed() < 20 * SECOND, "it never comes");
-        yield_now().await;
+    }
+
+    /// The first claim that `is_it`, as soon as there is one. The disk answers one call after the other until then, and the
+    /// call that the node makes next waits.
+    async fn the_claim_that(&mut self, node: &Node, is_it: impl Fn(&Claim) -> bool) -> Claim {
+        let began = Instant::now();
+        loop {
+            let open = node.commands.open_claims().into_iter();
+            if let Some(claim) = open.into_iter().find(&is_it) {
+                return claim;
+            }
+            assert!(began.elapsed() < LONGEST, "it never comes");
+            if self.has_begun.load(Ordering::Relaxed) {
+                // This lets the call go that the node has made. The next one comes behind the new one.
+                *self = Self::new();
+            }
+            yield_now().await;
+        }
     }
 }
 
@@ -157,47 +207,56 @@ async fn the_ends_of_all_that_wait_are_one_change_of_the_ledger() {
 }
 
 /// The power fails as soon as the device is asked, and each was asked for while the end of another was stored.
-#[tokio::test(start_paused = true)]
-async fn releases_that_come_while_the_disk_is_busy_are_stored_before_the_device_is_asked() {
-    let (selectors, node, claims) = in_force(3).await;
-    let site = &selectors.site;
-    node.halt(Halt::BeforeRelease);
-    let first = release(&node, claims[0]);
-    the_claim_that(&node, |claim| claim.release_tries == 1).await;
-    let second = release(&node, claims[1]);
-    the_claim_that(&node, |claim| {
-        claim.id == claims[1] && claim.state == ENDING
-    })
-    .await;
-    let third = release(&node, claims[2]);
-    site.pass(SECOND).await;
-    // Nobody waits for the try of another one.
-    assert!(second.is_finished() && third.is_finished());
-    node.crash(site).await;
-    first.abort();
-    let node = selectors.start_node().await;
-    site.pass(20 * SECOND).await;
-    for claim in claims {
-        let over = site.look_up(&node, claim).await;
-        assert_eq!(over.state, RELEASED);
-    }
-    assert_eq!(site.sent(), (3, 3));
+#[test]
+fn releases_that_come_while_the_disk_is_busy_are_stored_before_the_device_is_asked() {
+    with_one_thread_for_the_disk(async {
+        let (selectors, node, claims) = in_force(3).await;
+        let site = &selectors.site;
+        node.halt(Halt::BeforeRelease);
+        let mut disk = BusyDisk::new();
+        let first = release(&node, claims[0]);
+        disk.the_claim_that(&node, |claim| claim.release_tries == 1)
+            .await;
+        let second = release(&node, claims[1]);
+        disk.the_claim_that(&node, |claim| {
+            claim.id == claims[1] && claim.state == ENDING
+        })
+        .await;
+        let third = release(&node, claims[2]);
+        drop(disk);
+        site.pass(SECOND).await;
+        // Nobody waits for the try of another one.
+        assert!(second.is_finished() && third.is_finished());
+        node.crash(site).await;
+        first.abort();
+        let node = selectors.start_node().await;
+        site.pass(20 * SECOND).await;
+        for claim in claims {
+            let over = site.look_up(&node, claim).await;
+            assert_eq!(over.state, RELEASED);
+        }
+        assert_eq!(site.sent(), (3, 3));
+    });
 }
 
 /// A write reads the ledger, and then the slot of its point when that is in doubt.
-#[tokio::test(start_paused = true)]
-async fn a_release_that_comes_while_a_write_begins_is_stored_before_the_slot_is_read() {
-    let (selectors, node, claims) = in_force(2).await;
-    let site = &selectors.site;
-    site.claim(&node, set("a", 21.0)).await;
-    node.device_was_lost();
-    let write = tokio::spawn(node.commands.write(set("b", 24.0)));
-    // The write has the turn of the command path until it waits for the disk.
-    yield_now().await;
-    let release = release(&node, claims[1]);
-    assert_eq!(site.finish(write).await.unwrap().outcome, Outcome::Applied);
-    let over = site.finish(release).await.unwrap().unwrap();
-    assert_eq!(over.state, RELEASED);
+#[test]
+fn a_release_that_comes_while_a_write_begins_is_stored_before_the_slot_is_read() {
+    with_one_thread_for_the_disk(async {
+        let (selectors, node, claims) = in_force(2).await;
+        let site = &selectors.site;
+        site.claim(&node, set("a", 21.0)).await;
+        node.device_was_lost();
+        let disk = BusyDisk::new();
+        let write = tokio::spawn(node.commands.write(set("b", 24.0)));
+        // The path has the write now, and asks the disk for its key.
+        yield_now().await;
+        let release = release(&node, claims[1]);
+        drop(disk);
+        assert_eq!(site.finish(write).await.unwrap().outcome, Outcome::Applied);
+        let over = site.finish(release).await.unwrap().unwrap();
+        assert_eq!(over.state, RELEASED);
+    });
 }
 
 #[tokio::test(start_paused = true)]
@@ -403,25 +462,30 @@ async fn the_end_of_the_claim_before_is_in_the_ledger_when_its_release_is_answer
 }
 
 /// Both claims of the point are released between the commit of the later one and its write.
-#[tokio::test(start_paused = true)]
-async fn a_claim_that_is_released_right_before_its_write_goes_out_ends_right_after_it() {
-    let (site, node) = Site::with_node().await;
-    let first = site.claim(&node, set("a", 21.0)).await;
-    let write = tokio::spawn(node.commands.write(set("b", 24.0)));
-    // The path has the write now, and asks the disk for its key.
-    yield_now().await;
-    let earlier = release(&node, first.id);
-    let pending = the_claim_that(&node, |claim| claim.state == ClaimState::Pending).await;
-    let over = release(&node, pending.id);
-    let written = site.finish(write).await.unwrap();
-    assert_eq!(written.outcome, Outcome::Applied);
-    // Nothing else is due, and it does not wait for that.
-    let took = time_until(&site, || over.is_finished()).await;
-    assert!(took < SECOND / 2, "{took:?}");
-    assert_eq!(over.await.unwrap().unwrap().state, RELEASED);
-    assert!(earlier.await.unwrap().unwrap().ending.is_some());
-    assert_eq!(site.held().await, None);
-    assert_eq!(site.sent(), (2, 1));
+#[test]
+fn a_claim_that_is_released_right_before_its_write_goes_out_ends_right_after_it() {
+    with_one_thread_for_the_disk(async {
+        let (site, node) = Site::with_node().await;
+        let first = site.claim(&node, set("a", 21.0)).await;
+        let mut disk = BusyDisk::new();
+        let write = tokio::spawn(node.commands.write(set("b", 24.0)));
+        // The path has the write now, and asks the disk for its key.
+        yield_now().await;
+        let earlier = release(&node, first.id);
+        let is_pending = |claim: &Claim| claim.state == ClaimState::Pending;
+        let pending = disk.the_claim_that(&node, is_pending).await;
+        let over = release(&node, pending.id);
+        drop(disk);
+        let written = site.finish(write).await.unwrap();
+        assert_eq!(written.outcome, Outcome::Applied);
+        // Nothing else is due, and it does not wait for that.
+        let took = time_until(&site, || over.is_finished()).await;
+        assert!(took < SECOND / 2, "{took:?}");
+        assert_eq!(over.await.unwrap().unwrap().state, RELEASED);
+        assert!(earlier.await.unwrap().unwrap().ending.is_some());
+        assert_eq!(site.held().await, None);
+        assert_eq!(site.sent(), (2, 1));
+    });
 }
 
 #[tokio::test(start_paused = true)]
