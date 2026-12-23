@@ -41,24 +41,28 @@ fn a_panic_in_a_drop_is_caught_like_any_other() {
     assert_eq!((drop_inside(7), drops.get()), (Ok(()), 1));
 }
 
-/// Panics with another of itself when it is dropped, and so on.
-struct Endless;
+/// Panics when it is dropped, and what that panic carries does so too, this many times in all.
+struct Carried(u32);
 
-impl Drop for Endless {
+impl Drop for Carried {
     fn drop(&mut self) {
-        panic_any(Self);
+        if let Some(more) = self.0.checked_sub(1) {
+            panic_any(Self(more));
+        }
     }
 }
 
 #[test]
 fn a_panic_that_carries_what_panics_when_it_is_dropped_does_not_leave_the_boundary() {
-    assert_eq!(contain::<()>(|| panic_any(Endless)), Err(Caught));
-    assert_eq!(drop_inside(Endless), Err(Caught));
-    // The one that goes on, and the one from the drop of what was kept.
-    let kept = contain(|| {
-        keep(Endless, |_| panic_any(Endless));
-    });
-    assert_eq!(kept, Err(Caught));
+    for times in [1, 2, 9] {
+        assert_eq!(contain::<()>(|| panic_any(Carried(times))), Err(Caught));
+        assert_eq!(drop_inside(Carried(times)), Err(Caught));
+        // The panic that goes on, and the one from the drop of what was kept.
+        let kept = contain(|| {
+            keep(Carried(times), |_| panic_any(Carried(times)));
+        });
+        assert_eq!(kept, Err(Caught));
+    }
 }
 
 /// The instance is parked at the second one, so nothing asks again. A rule that ends its parking may one day.
