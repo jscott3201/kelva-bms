@@ -1,0 +1,23 @@
+partdown 2
+part "Exhaust fan motor" {
+  // Stands on the plate under the hood, out of the air, and turns the wheel below it. The shaft is the Z axis.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#566879"
+  bought
+  sketch base_plan on xy(392) { base = circle(d: 206) }
+  base = extrude(base_plan, 12)
+  sketch bolt_plan on xy(403) { bolts = repeat(ngon(6, across: 15), at: ring(center: [0, 0], d: 184, count: 4, start: 45 deg)) }
+  bolts = extrude(bolt_plan, 8)
+  sketch body_plan on xy(402) { body = circle(d: 150) + spin(rect(14, 4, center: [79, 0]), count: 24) }
+  body = extrude(body_plan, 150)
+  sketch cowl_plan on xy(546) { cowl = circle(d: 178) }
+  cowl = extrude(cowl_plan, 54)
+  cowl_edge = chamfer(edges(cowl.end, cowl.sides), 12)
+  sketch slot_plan on cowl.end { slots = spin(rect(38, 9, center: [46, 0]), count: 10) }
+  slots = cut(slot_plan, depth: 5)
+  // Terminal box, on the side that the hood is cut open.
+  sketch box_plan on xz(70) { box = rect(70, 76, center: [-8, 476], corner: 6) }
+  box = extrude(box_plan, 46)
+  sketch lid_plan on xz(114) { lid = rect(78, 84, center: [-8, 476], corner: 8) }
+  lid = extrude(lid_plan, 7)
+}
