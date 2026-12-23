@@ -138,7 +138,7 @@ fn each_instant_that_is_lost_while_the_thread_is_at_work_counts_once_and_a_late_
 fn what_an_instance_lost_before_the_thread_had_it_is_no_overrun() {
     // It was started at 0 s and lay somewhere until 23 s. The thread is at work since 20 s.
     let mut thread = Simulated::new();
-    let lying = Instance::start(thread.table.bound_at(1), thread.table.now());
+    let lying = Instance::start_due(thread.table.bound_at(1), thread.table.now());
     thread.table.clock.advance(seconds(20));
     thread.worker.woke = thread.table.now().monotonic();
     thread.table.clock.advance(seconds(3));

@@ -20,8 +20,8 @@ use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, Subject
 /// What [`read`] needs in a row.
 pub(crate) const COLUMNS: &str = "sequence, session, rule, equipment, program_key, content_id, \
     engine_version, answer, reason, not_running, held_input, held_cause, engine_message, run_number, \
-    run_cause, run_origin_ns, frame_number, engine_time_ns, due_ns, read_utc_us, continuous, \
-    out_of_service_input, inputs, outputs, last_evaluated_utc_us, not_evaluated_since_utc_us, \
+    run_cause, run_offset_ms, run_origin_ns, frame_number, engine_time_ns, due_ns, read_utc_us, \
+    continuous, out_of_service_input, inputs, outputs, last_evaluated_utc_us, not_evaluated_since_utc_us, \
     frames_refused, frames_lost, events_lost";
 
 /// The word for an answer in the file and in the log. For one that says nothing it does not say why.
@@ -38,14 +38,14 @@ pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<u64
         "INSERT INTO faults_event (
             session, rule, equipment, program_key, content_id, engine_version, answer, reason,
             not_running, held_input, held_cause, engine_message, run_number, run_cause,
-            run_origin_ns, frame_number, engine_time_ns, due_ns, read_utc_us, continuous,
-            out_of_service_input, inputs, outputs, last_evaluated_utc_us, not_evaluated_since_utc_us,
-            frames_refused, frames_lost, events_lost
+            run_offset_ms, run_origin_ns, frame_number, engine_time_ns, due_ns, read_utc_us,
+            continuous, out_of_service_input, inputs, outputs, last_evaluated_utc_us,
+            not_evaluated_since_utc_us, frames_refused, frames_lost, events_lost
         ) VALUES (
             :session, :rule, :equipment, :program_key, :content_id, :engine_version, :answer, :reason,
             :not_running, :held_input, :held_cause, :engine_message, :run_number, :run_cause,
-            :run_origin_ns, :frame_number, :engine_time_ns, :due_ns, :read_utc_us, :continuous,
-            :out_of_service_input, :inputs, :outputs, :last_evaluated_utc_us,
+            :run_offset_ms, :run_origin_ns, :frame_number, :engine_time_ns, :due_ns, :read_utc_us,
+            :continuous, :out_of_service_input, :inputs, :outputs, :last_evaluated_utc_us,
             :not_evaluated_since_utc_us, :frames_refused, :frames_lost, :events_lost
         )",
         named_params! {
@@ -63,6 +63,7 @@ pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<u64
             ":engine_message": said.engine_message,
             ":run_number": count(event.run.number),
             ":run_cause": event.run.cause.code(),
+            ":run_offset_ms": millis(event.run.offset),
             ":run_origin_ns": nanos(event.run.origin),
             ":frame_number": count(event.frame),
             ":engine_time_ns": nanos(event.engine_time),
@@ -134,6 +135,7 @@ fn event(row: &Row) -> Result<AnswerEvent, &'static str> {
         run: RunRecord {
             number: get_count(row, "run_number")?,
             cause: RunStart::from_code(&run_cause).ok_or("run_cause")?,
+            offset: Duration::from_millis(get_count(row, "run_offset_ms")?),
             origin: get_nanos(row, "run_origin_ns")?,
         },
         frame: get_count(row, "frame_number")?,
@@ -449,6 +451,10 @@ fn get_time(row: &Row, column: &'static str) -> Result<Option<SystemTime>, &'sta
 /// SQLite's integers end at half of a `u64`. Nothing that is counted here gets there.
 fn count(count: u64) -> i64 {
     i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 /// The column holds 292 years.

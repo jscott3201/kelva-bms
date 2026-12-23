@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use kelva_bench_device::{Instead, Point as Simulated};
+use kelva_faults::recorder::{Now, Unknown};
 use serde_json::Value as Json;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
@@ -95,10 +96,13 @@ async fn the_store_is_closed_for_good_when_its_step_is_over() {
     );
 }
 
-/// The first frame has no value yet, and it is an event all the same.
+/// The first frame is an event, whatever it says.
 #[tokio::test(start_paused = true)]
 async fn what_the_rule_said_last_is_in_the_store_after_a_stop() {
     let (building, node) = Building::with_node().await;
+    let rule = node.node.parts.recording.as_ref().unwrap().monitor.clone();
+    let no_frame = Now::Unknown(Unknown::NoFrameYet);
+    until("the rule has run", || rule.status().now != no_frame).await;
     let stopped = node.node.stop().await;
     assert_eq!(stopped.events, Some(Default::default()));
     drop(stopped);
