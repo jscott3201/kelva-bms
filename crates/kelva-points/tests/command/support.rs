@@ -546,6 +546,14 @@ pub struct Releaser {
 }
 
 impl Releaser {
+    /// The same through another handle of the node.
+    pub fn through(&self, commands: Commands) -> Self {
+        Self {
+            commands,
+            ..self.clone()
+        }
+    }
+
     /// Asks for the release of `claim`. From now on its end is in the ledger before the device is asked for
     /// anything new, and it has its turn.
     pub fn release(

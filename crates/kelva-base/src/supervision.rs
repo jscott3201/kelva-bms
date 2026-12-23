@@ -29,18 +29,25 @@
 //!   order hangs in the driver, command authority falls silent, and the task of the network that waits for its turn
 //!   behind that order does so within the same [`ROUND`].
 //!
+//! # A part that has ended or was given up
+//!
+//! It may still act: a request that hung comes free hours later. So each start of a part that commands has a [`Fence`],
+//! which the node closes when that start is over, and whoever carries out what the part asks for looks at its [`Pass`].
+//!
 //! # Parts that a test makes fail
 //!
 //! The module `faults` is there with the feature `fault-injection`, which a crate of the node enables in its
 //! `[dev-dependencies]` only. With it a test makes a part panic, stall or block where it marks. The gate refuses the
 //! feature anywhere else, and in the build of each binary that a site runs.
 //!
-//! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor".
+//! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor" and "Fencing a
+//! given-up commander".
 
 #[cfg(feature = "tokio")]
 mod calls;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
+mod fence;
 
 use std::fmt;
 use std::sync::Arc;
@@ -49,6 +56,7 @@ use std::time::Duration;
 
 #[cfg(feature = "tokio")]
 pub use calls::{Call, Calls};
+pub use fence::{Fence, Pass};
 
 /// The longest that an idle part goes without a mark.
 pub const ROUND: Duration = Duration::from_secs(2);
