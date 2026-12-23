@@ -59,9 +59,11 @@ lead moves the rules in when the release opens.
 
 ## Rules from the findings
 
-- Ended access counts from the next request, before it is stored or published, and no hang, damage, full disk or
-  restart brings it back. Before v0.6 one that the store never took is lost with a crash, and the answer says so
-  (AIO-1091, AIO-1130).
+- Ended access counts from the next request, before it is stored or published, and open streams are checked again
+  at once. Once stored, no hang, damage or restart brings it back. Until then a restart does (before v0.6), or a
+  restart of the box (from v0.6), and the answer says so (AIO-1091, AIO-1131, AIO-1130).
+- The id of an ended grant is never published again, and who ended it is kept for good. A publish looks at its
+  publisher's access once more right before its transaction.
 - Size every agent grant so that the worst value inside it, at the fastest allowed rate, is safe:
   the grant is the boundary, not the model (F1).
 - Field data is unauthenticated: alarm when a bound device answers from a new address or two

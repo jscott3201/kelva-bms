@@ -70,9 +70,10 @@ wins: tell the lead so this file is corrected.
   mark, a finding until the last call takes it away; a failed call discards it (AIO-734, AIO-468). The entry that opens a
   rollback names the revisions that it reverses.
 - From v0.4 an act that only takes authority away (AIO-1091) is checked in memory, counts, is stored as a waiting row, then
-  is published as a revision of its own, without prepare; no place, finding, damage or full disk refuses it. It only takes
+  is published as a revision of its own, without prepare (AIO-1131); no place, finding, damage or full disk refuses it. It only takes
   out rows or the remote flag. Each record and field declares whether that only takes away; there is no default. No rule of
   the whole site may turn such an act into a finding. Each head is given out with the waiting acts on top.
+  The list in memory (`kelva-base`) counts against every revision until the act is published, then against older ones.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
