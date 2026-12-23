@@ -11,7 +11,7 @@ use bacnet_types::enums::ObjectType;
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::id::{DeviceId, NetworkId};
 
-use super::connection::CLOSING;
+use super::connection::{CLOSING, OPENING};
 use crate::contract::StationAddress;
 
 /// The largest instance a device can have. The one above it stands for any device.
@@ -208,9 +208,9 @@ impl Limits {
     /// How long an order may wait for its turn at the device.
     ///
     /// Before it are the reads that are under way, side by side, and each of them ends after the
-    /// [longest call](Self::longest_call). Or the network is before it, while it closes its link for a new one.
+    /// [longest call](Self::longest_call). Or the network is before it, while it closes its link and opens a new one.
     pub(super) fn longest_turn(&self) -> Duration {
-        self.longest_call + CLOSING
+        self.longest_call.max(OPENING) + CLOSING
     }
 }
 
@@ -305,6 +305,12 @@ mod tests {
         let default = Limits::default();
         assert_eq!(default.longest_call, Duration::from_secs(15));
         assert_eq!(default.longest_turn(), Duration::from_secs(16));
+        // The network may open its link before an order, also where the calls are short.
+        let short = Limits {
+            longest_call: Duration::from_secs(3),
+            ..default
+        };
+        assert_eq!(short.longest_turn(), Duration::from_secs(11));
     }
 
     #[test]

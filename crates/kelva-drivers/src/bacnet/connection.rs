@@ -32,6 +32,10 @@ use crate::contract::{
 /// How long the old link has to close before it is dropped as it is.
 pub(super) const CLOSING: Duration = Duration::from_secs(1);
 
+/// How long a new link has to open. The stack asks the operating system for the addresses of the machine then, which is
+/// slow on one with many interfaces, and nobody can say how slow.
+pub(super) const OPENING: Duration = Duration::from_secs(10);
+
 /// The most properties that the stack puts in one request, and the most points that fit in one: it
 /// takes 16 objects, and one of them is the device itself. A call that stays within them is one
 /// request, so its answer has one time.

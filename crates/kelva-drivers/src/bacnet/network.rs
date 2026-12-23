@@ -18,10 +18,10 @@ use bacnet_types::error::Error;
 use kelva_base::id::PointId;
 use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
-use tokio::time::{Instant, sleep, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::board::{AllTurns, Blame, Board, InLine, Round, Target, Verdict, Wants, Which};
-use super::connection::{Answer, Connection, Failed, Why, own_text};
+use super::connection::{Answer, Connection, Failed, OPENING, Why, own_text};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
 
@@ -240,9 +240,14 @@ where
             Err(error) => return own_text(&error),
         };
         let limits = Arc::clone(&network.limits);
-        let connection = match Connection::open(transport, &board.settings, limits).await {
-            Ok(connection) => Arc::new(connection),
-            Err(error) => return own_text(&error),
+        let opens = timeout(
+            OPENING,
+            Connection::open(transport, &board.settings, limits),
+        );
+        let connection = match board.heartbeat.while_asking(OPENING, opens).await {
+            Ok(Ok(connection)) => Arc::new(connection),
+            Ok(Err(error)) => return own_text(&error),
+            Err(_) => return String::from("the link did not open in time"),
         };
         if !network.put(Arc::clone(&connection)) {
             return String::new();

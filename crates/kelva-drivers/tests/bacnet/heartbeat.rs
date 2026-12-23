@@ -84,6 +84,21 @@ async fn a_network_that_waits_to_open_its_link_again_marks_all_the_time() {
     assert!(matches!(state, NetworkState::Down { .. }), "{state:?}");
 }
 
+/// The stack asks the operating system for the addresses of the machine when it opens a link, and that has no limit.
+#[tokio::test(start_paused = true)]
+async fn a_link_that_opens_late_leaves_no_silence_and_one_that_never_opens_is_down_until_it_does() {
+    let mut bench = Bench::new(Limits::default());
+    for (takes, is_open) in [(DAY, false), (9 * SECOND, true)] {
+        *bench.opening.lock().unwrap() = takes;
+        let silence = longest_silence(&mut bench, 600 * SECOND).await;
+        assert!(silence <= ROUND, "{silence:?} with {takes:?}");
+        let health = bench.read.health();
+        assert_eq!(health.state == NetworkState::Up, is_open, "{health:?}");
+        let failure = health.last_failure.unwrap();
+        assert_eq!(failure.text, "the link did not open in time");
+    }
+}
+
 /// The driver waits for its own read, and then behind an order that takes as long at each of its steps.
 #[tokio::test(start_paused = true)]
 async fn a_device_that_takes_its_time_within_the_limit_of_a_call_leaves_no_silence() {

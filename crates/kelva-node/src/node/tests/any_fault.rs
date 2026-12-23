@@ -24,7 +24,10 @@ const TASKS: [Part; 4] = [Part::Commands, Part::Driver, Part::Collection, Part::
 /// A part fails in this tick. A thread that hangs would hold up the clock of the test, so one only ends.
 fn failure() -> impl Strategy<Value = (u32, Part, Fault)> {
     let tasks = (select(&TASKS), select(vec![Fault::Panic, Fault::Stall]));
-    let threads = (select(&[Part::Scan, Part::Recorder, Part::Loader]), Just(Fault::Panic));
+    let threads = (
+        select(&[Part::Scan, Part::Recorder, Part::Loader]),
+        Just(Fault::Panic),
+    );
     let what = prop_oneof![2 => tasks, 1 => threads];
     (0..200_u32, what).prop_map(|(at, (part, fault))| (at, part, fault))
 }
