@@ -265,7 +265,8 @@ fn a_start_that_fails_or_panics_is_followed_by_the_next_one_until_the_part_is_pa
     assert_eq!(log.with("not started"), expected);
 }
 
-/// Nobody joins its helper, and the process goes on. A part without a limit has as many such starts as the test wants.
+/// Nothing contains that drop when the thread of its helper is let go of like any other, and the process would be gone. A
+/// part without a limit has as many such starts as the test wants.
 #[test]
 fn a_start_that_panics_with_what_panics_when_it_is_dropped_is_a_failure_like_any_other() {
     let mut tried = Tried::new(ChildSpec {
