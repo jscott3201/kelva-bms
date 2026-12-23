@@ -23,8 +23,9 @@
 //! What the node itself could not do is another matter, and is tried again every 10 s without anybody: to read a revision,
 //! to start a thread that gives it, and to store what is run.
 //!
-//! A gap is one line at WARN in the log, and a taken revision one at INFO. The reason that a subsystem has given is not in
-//! them, because it can repeat what a device or a person wrote. [`Applier::applied`] has it.
+//! A gap is one line at WARN in the log, and a taken revision one at INFO. That a subsystem cannot go back either is a line
+//! at WARN each time that it has tried. The reason that it has given is in none of them, because it can repeat what a
+//! device or a person wrote. [`Applier::applied`] has it.
 //!
 //! # At a start
 //!
@@ -264,7 +265,8 @@ impl Applier {
     ///
     /// One that says nothing of the head has [`LONGEST_SILENCE`], and one that goes back has it once more. The whole start
     /// ends after two times that, and only the store can add to it, which a step can wait for. When a subsystem says no
-    /// after its time, it is given the revision to go back to, and the start does not wait for that.
+    /// after its time, it is still given the revision to go back to. The start waits for that only while it waits for
+    /// another one anyway, and never past its end.
     ///
     /// It blocks for all of that time, so it belongs on a thread and not on a worker of an async runtime.
     ///
@@ -350,8 +352,9 @@ impl Applier {
     /// It says when it is to be called again at the latest, with nothing for "not before something is
     /// [heard](Self::wait)". That time counts from the beginning of this step.
     ///
-    /// It reads whole revisions, and can wait 5 s for a store in which somebody else writes. So it belongs on a thread and
-    /// not on a worker of an async runtime.
+    /// It reads whole revisions, and can wait two times for a store in which somebody else writes, each time for 5 s and a
+    /// little more: to look for a head of which nobody knows, and to store what is run. So it belongs on a thread and not on
+    /// a worker of an async runtime.
     pub fn step(&self) -> Option<Duration> {
         self.steps().next
     }
@@ -562,12 +565,14 @@ impl Work {
         }
     }
 
-    /// When there is something to do again.
+    /// When there is something to do again, at the end of a step. That is always later than `now`, or whoever does as it
+    /// says would go round and round: what was due is done by then or put off again.
     fn next(&self, now: MonotonicTime) -> Option<Duration> {
         // One that this step has given nothing, and for no fault of the node, was at work. Whether it still is does not
-        // matter: when it is free by now, nobody tells.
+        // matter: when it is free by now, nobody tells. Its pause can be over since then.
         let open = self.parts.iter().filter(|it| it.next().is_some());
-        let gives = open.map(|it| it.paused_until.unwrap_or(now.saturating_add(PREPARES)));
+        let paused = |it: &Part| it.paused_until.filter(|until| *until > now);
+        let gives = open.map(|it| paused(it).unwrap_or(now.saturating_add(PREPARES)));
         let looks = self.looks_from.filter(|_| self.unsure_since.is_some());
         let gaps = self.parts.iter().filter_map(Part::has_a_gap_at);
         let all = gives.chain(looks).chain(self.stores_from).chain(gaps);

@@ -273,7 +273,8 @@ impl Node {
     /// subsystem, and what the store has of it, is what it really runs.
     fn settles(&self, site: &Site) {
         for _ in 0..10_000 {
-            self.applier.step();
+            // Whoever calls does as it says, and would never rest.
+            assert_ne!(self.applier.step(), Some(Duration::ZERO));
             let is_open = |(part, hand): (&Part, &Hand)| {
                 let is_next = part.next().is_some() && part.paused_until.is_none();
                 (is_next || part.has.is_some()) && !hand.part.is_hanging()
@@ -361,6 +362,15 @@ fn now(site: &Site) -> MonotonicTime {
 /// A store without a table that it needs, and with it again.
 fn names(site: &Site, from: &str, to: &str) {
     by_hand(&site.folder, &format!("ALTER TABLE {from} RENAME TO {to}"));
+}
+
+/// A store that cannot read the first revision any more, and can read every later one.
+fn cannot_read_the_first(site: &Site) {
+    let sql = "\
+ALTER TABLE model_section_document RENAME TO elsewhere;
+CREATE VIEW model_section_document AS SELECT digest,
+    CASE WHEN document LIKE '%Fan 0%' THEN json('{') ELSE document END AS document FROM elsewhere";
+    by_hand(&site.folder, sql);
 }
 
 /// A draft that gives the point a name that no other one has given it.
@@ -500,7 +510,7 @@ fn one_that_hangs_leaves_out_what_is_published_meanwhile_but_for_the_newest() {
     assert_eq!(node.gap(0), Some((5, "no_answer")));
 }
 
-/// Whoever reads it sees how far behind it is, and each of them is a line in the log.
+/// Whoever reads it sees how far behind it is. When two silences end in one step, only the newest is told.
 #[test]
 fn the_gap_of_one_that_hangs_names_the_newest_revision_that_had_its_time() {
     let mut site = site_with(1);

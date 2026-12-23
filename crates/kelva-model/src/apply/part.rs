@@ -79,6 +79,7 @@ impl Part {
     /// That it has what was next.
     pub(super) fn is_given(&mut self, now: MonotonicTime) {
         self.has = self.next.take();
+        self.paused_until = None;
         // When it could not have it before, it has all of its time from now on.
         if self.applied.gap.as_ref().map(|gap| gap.revision) == self.has {
             self.owes_since = Some(now);
@@ -130,7 +131,7 @@ impl Part {
         self.is_stored = false;
     }
 
-    /// Notes a gap. It is told once at WARN for each revision.
+    /// Notes a gap. It is told once at WARN for each revision, and that it cannot go back each time that it has tried.
     fn did_not_take(&mut self, revision: u64, why: NotTaken) {
         let (subsystem, runs, cause) = (self.applied.subsystem, self.applied.runs, why.code());
         let known = self.applied.gap.as_ref().map(|gap| gap.revision);

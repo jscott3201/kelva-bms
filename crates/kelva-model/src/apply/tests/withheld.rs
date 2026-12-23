@@ -69,6 +69,26 @@ fn nobody_waits_for_the_next_try_of_the_node_after_a_publish_or_when_they_ask() 
     }
 }
 
+/// Somebody plans meanwhile, and the subsystem still thinks about that when the 10 s end.
+#[test]
+fn one_that_prepares_when_the_node_tries_again_is_looked_at_every_second_until_it_is_free() {
+    let mut site = site_with(1);
+    let node = node(&site, vec![part(&site, "points")]);
+    node.publishes_past_them(&mut site);
+    lock(&node.applier.work).start_one = |_, _| false;
+    assert_eq!(node.applier.step(), Some(TRY_AGAIN));
+    lock(&node.applier.work).start_one = start;
+    let asked = &node.publisher.subsystems.as_ref().unwrap()[0];
+    let still = asked.begins(publish::Work::Prepares);
+    for time in [TRY_AGAIN, Duration::ZERO, PREPARES] {
+        site.clock.advance(time);
+        assert_eq!(node.applier.step(), Some(PREPARES));
+    }
+    drop(still);
+    node.settles(&site);
+    assert_eq!(node.state(0), (Some(2), None));
+}
+
 /// The store cannot read the one that the first goes back to. The others go back to theirs.
 #[test]
 fn a_revision_that_cannot_be_read_keeps_back_only_those_who_are_to_take_it() {
@@ -85,11 +105,7 @@ fn a_revision_that_cannot_be_read_keeps_back_only_those_who_are_to_take_it() {
         hand
     });
     let node = node(&site, hands.into());
-    let cannot_read = "\
-ALTER TABLE model_section_document RENAME TO elsewhere;
-CREATE VIEW model_section_document AS SELECT digest,
-    CASE WHEN document LIKE '%Fan 0%' THEN json('{') ELSE document END AS document FROM elsewhere";
-    by_hand(&site.folder, cannot_read);
+    cannot_read_the_first(&site);
     for (hand, before) in node.hands.iter().zip([1, 2]) {
         hand.does(3, Does::Hangs);
         hand.takes(before);

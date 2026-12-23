@@ -134,3 +134,54 @@ fn one_that_is_free_again_before_the_step_ends_is_given_the_head_all_the_same() 
     assert_eq!((log.lines().len(), asked.is_at_work()), (1, false));
     assert_eq!(node.part(0).given(), [1]);
 }
+
+/// There was no thread at first. That pause says nothing about the store.
+#[test]
+fn an_older_revision_that_cannot_be_read_is_told_also_when_the_head_had_to_wait() {
+    let mut site = site_with(1);
+    drop(node(&site, vec![part(&site, "points")]));
+    publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
+    let hand = part(&site, "points");
+    (1..3).for_each(|it| hand.does(it, Does::Refuses));
+    let node = node(&site, vec![hand]);
+    cannot_read_the_first(&site);
+    let (log, _guard) = Log::new(|_| {});
+    node.applier.offer_again();
+    lock(&node.applier.work).start_one = |_, _| false;
+    assert_eq!(node.applier.step(), Some(TRY_AGAIN));
+    lock(&node.applier.work).start_one = start;
+    site.clock.advance(TRY_AGAIN);
+    node.settles(&site);
+    let lines = log.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let begins = "WARN a site revision cannot be read revision=1 error=";
+    assert!(lines[1].starts_with(begins), "{lines:?}");
+}
+
+/// The newer one was told already, and it takes that now.
+#[test]
+fn a_late_no_to_an_older_revision_is_no_warning() {
+    let (log, _guard) = Log::new(|_| {});
+    let mut site = site_with(1);
+    let node = node(&site, vec![part(&site, "points")]);
+    node.hands[0].does(2, Does::Hangs);
+    node.takes_past_them(&mut site);
+    node.takes_past_them(&mut site);
+    site.clock.advance(LONGEST_SILENCE);
+    node.applier.step();
+    log.lines();
+    node.hears(0, Err("no room"), &site);
+    let lines = log.lines();
+    let begins = [
+        "INFO a subsystem still does not take a site revision subsystem=\"points\" revision=2 ",
+        "INFO a subsystem runs a site revision subsystem=\"points\" revision=3",
+    ];
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .zip(begins)
+            .all(|(it, begins)| it.starts_with(begins)),
+        "{lines:?}"
+    );
+}
