@@ -2,6 +2,7 @@
 
 mod claim;
 mod large;
+mod measured;
 mod random;
 mod refused;
 mod since;
@@ -352,6 +353,13 @@ fn the_journal_leads_from_a_published_rollback_to_the_revisions_that_it_reverses
     };
     let expected = json!({ "title": "Fans as before", "reverses": { "first": 2, "last": 3 } });
     assert_eq!(opened(draft), expected);
+    // Both name the call that has caused them.
+    let reader = Connection::open(node.site.folder.file()).unwrap();
+    let sql = "SELECT operation FROM base_journal WHERE subject = ? ORDER BY sequence";
+    let mut operations = reader.prepare(sql).unwrap();
+    let operations = operations.query_map([draft], |row| row.get::<_, String>(0));
+    let operations: Vec<_> = operations.unwrap().map(Result::unwrap).collect();
+    assert_eq!(operations, ["site.roll_back", "draft.publish"]);
     // The one of an ordinary draft has no such field, not even an empty one.
     let ordinary = fields(opened(&id::<kind::Draft>(1).to_string()));
     assert_eq!(ordinary.keys().collect::<Vec<_>>(), ["title"]);

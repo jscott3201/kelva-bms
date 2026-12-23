@@ -356,3 +356,28 @@ fn a_section_that_is_read_for_the_last_change_of_a_row_is_counted_too() {
     let refused = reversed(&mut node, most - 1, 2).err();
     assert_eq!(refused, Some(NotReversed::TooLarge { by: 1 }));
 }
+
+/// What a person reads who has asked for it.
+#[test]
+fn a_refusal_says_that_nothing_is_rolled_back_and_why() {
+    let row = left("point", &pt(1), 0).row;
+    let why = NotAChange::NoSuchRecord("role".to_owned());
+    let reason = why.to_string();
+    let not_in_order = DraftRefused::NotInOrder { first: 3, last: 2 };
+    let text = |why: NotRolledBack| why.to_string();
+    assert_eq!(
+        text(not_reversed(NotReversed::Row { row, why })),
+        format!(
+            "nothing is rolled back: point \"{}\" cannot go back: {reason}",
+            pt(1)
+        )
+    );
+    assert_eq!(
+        text(not_reversed(not_in_order)),
+        "nothing is rolled back: there are no site revisions 3 to 2 that could be rolled back"
+    );
+    assert_eq!(
+        text(Busy::WaitedTooLong.into()),
+        Busy::WaitedTooLong.to_string()
+    );
+}

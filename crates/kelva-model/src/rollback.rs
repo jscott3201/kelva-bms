@@ -29,7 +29,11 @@
 //! It goes section by section, and passes over those that are the same in both revisions. Of the others it reads the two,
 //! keeps the rows that differ, lets go of the rest, and reads the head only then. So there are never more than two versions of
 //! a section at a time. Each is counted before anything is built of it, like [all that a plan loads](crate::load), and with
-//! the same limit.
+//! the same limit. So there is no rollback over a section of which two versions are past it, and none that brings back so
+//! much that nobody could plan it.
+//!
+//! The most that a process took for one, measured like the largest plans, were 220 MB: for one row of a section of which
+//! two versions just fit. Bringing 60,000 heavy rows back took 155 MB, and leaving out as many rows as fit 170 MB.
 
 mod since;
 
@@ -135,11 +139,11 @@ pub(crate) fn reverse_of(
         return Err(DraftRefused::NotInOrder { first, last }.into());
     }
     let base = Base::read(moment)?;
-    let head = base.digests().filter(|head| last <= head.revision());
-    let head = head.ok_or(Unreadable::NeverPublished(last))?;
+    let head = base.digests().ok_or(Unreadable::NeverPublished(last))?;
     let digests = |revision| read_record(moment, revision).map(|record| record.digests);
-    let was = (first > 1).then(|| digests(first - 1)).transpose()?;
+    // First, so that whoever asks for one that is not there is told of that one.
     let is = digests(last)?;
+    let was = (first > 1).then(|| digests(first - 1)).transpose()?;
     let is_other = |section: &Section| {
         let was = Rows::of(moment, was.as_ref());
         !was.has_the_same(&Rows::of(moment, Some(&is)), *section)
@@ -147,9 +151,9 @@ pub(crate) fn reverse_of(
     let room = Room::of(rules.heaviest_load);
     let read = |of, section| rows::section(moment, of, section, |weight| room.take(weight));
     let (mut rows, mut missed) = (Vec::new(), Vec::new());
-    // What a plan of the draft loads.
+    // What a plan of the draft would load.
     let mut load = base.weight_with(&[])?;
-    // For what stays in memory of the sections that are done.
+    // The room of what stays in memory of the sections that are done.
     let mut kept = Vec::new();
     for section in Section::ALL.into_iter().filter(is_other) {
         let differing = differing(read(was.as_ref(), section)?, read(Some(&is), section)?)?;

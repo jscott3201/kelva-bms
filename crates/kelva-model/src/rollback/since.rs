@@ -59,15 +59,15 @@ pub(super) fn changed_last(
     last: &Digests,
     head: &Digests,
 ) -> Result<Vec<LeftOut>, NotReversed> {
+    if missed.is_empty() {
+        return Ok(Vec::new());
+    }
     missed.sort_unstable_by(|one, other| one.row.cmp(&other.row));
     // How the last revision that was looked at has each row, and which one has made it so.
     let start = missed.iter_mut();
     let mut found: Vec<_> = start.map(|it| (it.is.take(), last.revision())).collect();
     let mut before = last.clone();
     for revision in last.revision() + 1..=head.revision() {
-        if missed.is_empty() {
-            break;
-        }
         let digests = read_record(moment, revision)?.digests;
         let digest = |of: &Digests, section| of.cite(section).section_digest;
         let moved = Section::ALL.into_iter();
@@ -94,7 +94,7 @@ pub(super) fn changed_last(
             let row = it.row;
             return Ok(LeftOut { row, changed_in });
         }
-        // The drafts and their entries go together, and what they say does not lead to what the head has.
+        // Somebody has altered a draft and its entry alike, so that they go together, and not with what the head has.
         let (revision, part) = (head.revision(), Part::Section(it.section));
         Err(Unreadable::Altered { revision, part }.into())
     });

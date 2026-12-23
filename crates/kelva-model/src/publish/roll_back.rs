@@ -42,8 +42,8 @@ pub struct RolledBack {
     /// Every row that the revisions have changed and somebody else has changed since, in the order of the records' names and
     /// then of the keys. The draft leaves them as they are.
     ///
-    /// Nothing stores it. It can be as long as the list of all rows that the revisions have changed: some 7 MB for 27,000
-    /// points and what each of them means.
+    /// It is every one of them, and nothing stores the list. So it can be as long as all that the revisions have changed:
+    /// 27,000 points take 4 MB here, and the most rows that there is [room](crate::rollback) for, 69,000 short ones, 16 MB.
     pub left_out: Vec<LeftOut>,
 }
 
@@ -51,8 +51,10 @@ impl Publisher {
     /// Makes a draft that takes published site revisions [back](crate::rollback), and names what it leaves out. It is open,
     /// and is planned and published like any other.
     ///
-    /// It has the place of a plan until the draft is whole, because all that goes back is in memory for so long. A small
-    /// one takes as long as a plan, and the largest some TIME.
+    /// It has the place of a plan until the draft is whole, because all that goes back is in memory for so long. That is a
+    /// quarter of a second for one row of a site with 27,000 points, and 4 s for the most rows that a draft can have, in a
+    /// release build on a laptop. Whoever publishes meanwhile waits for it, and is refused as [busy](Busy) when that takes
+    /// them longer than [`LONGEST_WAIT`](super::LONGEST_WAIT), as it can on a slower machine.
     ///
     /// # Errors
     ///

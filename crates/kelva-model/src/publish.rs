@@ -25,8 +25,8 @@
 //!
 //! # One at a time
 //!
-//! A plan or a publish can take [much memory](crate::load), so the node does one at a time. Publishes go before plans, and
-//! otherwise whoever came first. Who waits longer than [`LONGEST_WAIT`] is [refused](Busy). Until then they hold nothing
+//! A plan or a publish can take [much memory](crate::load), so the node does one at a time. A [rollback](#the-way-back)
+//! counts as a plan. Publishes go before plans, and otherwise whoever came first. Who waits longer than [`LONGEST_WAIT`] is [refused](Busy). Until then they hold nothing
 //! of the store. The place belongs to the work and not to the caller: when nobody waits for the answer any more, the work
 //! still goes on to its end, and only then the place is free. What comes out belongs to the caller, and a large plan takes
 //! memory for as long as somebody has it.
@@ -40,8 +40,8 @@
 //!
 //! # The way back
 //!
-//! [`Publisher::roll_back`] makes a draft that takes published revisions [back](crate::rollback). It takes the place of a
-//! plan, and publishes nothing: the draft goes the same way as any other.
+//! [`Publisher::roll_back`] makes a draft that takes published revisions [back](crate::rollback). It publishes nothing: the
+//! draft goes the same way as any other.
 
 mod place;
 mod prepare;
