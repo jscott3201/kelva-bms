@@ -15,6 +15,8 @@
 # Every file that can break the equality turns that part's lane on, and the self-test holds
 # scripts/ci-lanes.sh to it. A pin that cannot be read is a failure.
 set -euo pipefail
+# With CDPATH set, cd looks for a relative folder there first, and prints the one it took.
+unset CDPATH
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -203,8 +205,9 @@ check() { # check <manifests|resolved>
 }
 
 # Shuts the machine's git out of the self-test: the repository that GIT_DIR names in a hook, and a
-# person's settings (signing, hooks, an ignore file). First it points git at an empty repository and
-# at settings that refuse a commit, so the self-test fails without the lines that drop the two.
+# person's settings (signing, hooks, an ignore file). First it points git at an empty repository, at an
+# index that is not there and at settings that refuse a commit, so the self-test fails without the lines
+# that drop them.
 isolate_git() { # isolate_git <scratch folder>
   local name
   mkdir "$1/machine"
@@ -213,26 +216,41 @@ isolate_git() { # isolate_git <scratch folder>
   chmod +x "$1/machine/pre-commit"
   printf '[commit]\ngpgSign = true\n[tag]\ngpgSign = true\n[core]\nhooksPath = "%s"\n' "$1/machine" \
     > "$1/machine/settings"
-  # With GIT_DIR set, git init would make no repository here.
+  # With GIT_DIR set, git init makes no repository here and writes to the one that GIT_DIR names.
+  export GIT_DIR=$1/decoy
   (unset "${!GIT_@}" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q "$1/elsewhere")
-  export GIT_DIR=$1/elsewhere/.git GIT_CONFIG_GLOBAL=$1/machine/settings
+  [[ ! -e $1/decoy ]] || {
+    echo 'FAIL: check-pins: git init wrote to the repository that GIT_DIR named' >&2
+    exit 1
+  }
+  export GIT_DIR=$1/elsewhere/.git GIT_INDEX_FILE=$1/index-of-the-machine
+  export GIT_CONFIG_GLOBAL=$1/machine/settings
 
   # Every variable of git, not only those of `git rev-parse --local-env-vars`: a template folder has
   # hooks too. The one that names the settings is not dropped but set, or git would read ~/.gitconfig.
   for name in "${!GIT_@}"; do
     [[ $name == GIT_CONFIG_GLOBAL ]] || unset "$name"
   done
-  # Settings of its own, not none: with none, git still reads ~/.config/git/ignore.
-  printf '[core]\nexcludesFile = /dev/null\n' > "$1/settings"
-  export GIT_CONFIG_GLOBAL=$1/settings GIT_CONFIG_NOSYSTEM=1
+  # Settings of its own, not none: with none, git still reads `ignore` and `attributes` in ~/.config/git.
+  printf '[core]\nexcludesFile = /dev/null\nattributesFile = /dev/null\n' > "$1/settings"
+  export GIT_CONFIG_GLOBAL=$1/settings GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
 }
 
 # Runs when the self-test ends, however it ends.
+finished=
 leave() { # leave <scratch folder>
   local status=$? elsewhere=$1/elsewhere/.git
-  if [[ $(git --git-dir="$elsewhere" rev-list --all --count) != 0 ||
+  # After an error of `set -u`, bash 3.2 gives an EXIT trap the status 0.
+  if [[ $status == 0 && $finished != yes ]]; then
+    echo 'FAIL: check-pins: the self-test ended early, and the cases after that did not run' >&2
+    status=1
+  fi
+  if [[ ! -d $elsewhere ]]; then
+    echo 'FAIL: check-pins: the self-test ended before its throwaway repository was made' >&2
+    status=1
+  elif [[ -e $1/index-of-the-machine || $(git --git-dir="$elsewhere" rev-list --all --count) != 0 ||
     -n $(git --git-dir="$elsewhere" for-each-ref) ]]; then
-    echo 'FAIL: check-pins: the self-test wrote to the repository that GIT_DIR named' >&2
+    echo 'FAIL: check-pins: the self-test wrote to the repository or the index that a hook names' >&2
     status=1
   fi
   rm -rf "$1"
@@ -345,8 +363,10 @@ JSON
   want accepted manifests_at_their_pins --manifests
   # The stub cargo refuses a call without --locked, which could resolve what Cargo.lock does not hold.
   want accepted cargo_metadata_runs_locked
-  # As a hook starts it. Not through want, whose next tree would then have no repository of its own.
-  output=$(GIT_DIR=$tmp/elsewhere/.git PATH="$tmp/bin:$PATH" bash "$self" 2>&1) || {
+  # As a hook starts it, with an index that git cannot read. Not through want, whose next tree would then
+  # have no repository of its own.
+  output=$(GIT_DIR=$tmp/elsewhere/.git GIT_INDEX_FILE=$tmp/settings PATH="$tmp/bin:$PATH" \
+    bash "$self" 2>&1) || {
     printf 'FAIL: check-pins equal_pins_in_a_hook: want accepted, got:\n%s\n' "$output" >&2
     failed=1
   }
@@ -515,6 +535,7 @@ TOML
   done
   [[ $failed == 0 ]] || exit 1
   echo 'Engine pin rules hold.'
+  finished=yes
 }
 
 case "${1:-}:$#" in
