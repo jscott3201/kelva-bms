@@ -30,14 +30,10 @@ pub fn path(folder: &Folder, clock: Clock) -> (CommandPath, Commands) {
         },
     };
     let store = Store::open(&folder.file()).unwrap();
-    CommandPath::open(
-        settings,
-        Box::new(Nowhere),
-        &store,
-        clock,
-        Heartbeat::default(),
-    )
-    .unwrap()
+    let device = Box::new(Nowhere);
+    let opened = CommandPath::open(settings, device, &store, clock, Heartbeat::default());
+    let (path, commands) = opened.unwrap();
+    (path, Commands::clone(&commands))
 }
 
 /// The write half of a driver that reaches no device.

@@ -329,7 +329,10 @@ impl Changes {
                     // The ledger leaves a disk alone for up to a minute after it has failed. A store that was only busy
                     // has a time of its own.
                     Refusal::StorageFailed => Some(why.try_again_in.unwrap_or(MINUTE).as_secs()),
-                    Refusal::StorageNotKnown | Refusal::TooManyWaiting => Some(1),
+                    // A part that has ended is started again after a second at the earliest.
+                    Refusal::StorageNotKnown | Refusal::TooManyWaiting | Refusal::PartEnded => {
+                        Some(1)
+                    }
                     _ => None,
                 };
                 Err(Problem::refused(&why, shown, key, wait))

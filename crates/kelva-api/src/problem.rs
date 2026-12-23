@@ -172,6 +172,8 @@ codes! {
     StorageNotKnown = "storage_not_known", 503, "Nobody knows whether the ledger has the write";
     /// [`Refusal::TooManyWaiting`].
     TooManyWaiting = "too_many_waiting", 503, "Too many requests wait for the devices";
+    /// [`Refusal::PartEnded`].
+    PartEnded = "part_ended", 503, "The part of the node that took the command has ended";
 
     /// [`EndCause::WriteFailed`].
     WriteFailed = "write_failed", 502, "The device did not take the write";
@@ -211,6 +213,7 @@ impl From<Refusal> for Code {
             Refusal::StorageFailed => Self::StorageFailed,
             Refusal::StorageNotKnown => Self::StorageNotKnown,
             Refusal::TooManyWaiting => Self::TooManyWaiting,
+            Refusal::PartEnded => Self::PartEnded,
         }
     }
 }
@@ -386,7 +389,8 @@ impl Problem {
         wait: Option<u64>,
     ) -> Self {
         let mut detail = sentence(words(why));
-        if claim.is_none() || key == Key::Another {
+        // For a part that is over, the key was not looked for.
+        if claim.is_none() || key == Key::Another || why.rule == Refusal::PartEnded {
             detail.push(' ');
             detail.push_str(SAYS_NOTHING);
         }

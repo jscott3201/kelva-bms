@@ -116,6 +116,11 @@ fn open(folder: &Folder) -> (Ledger, Vec<Claim>) {
     (ledger, open.into_iter().map(|(claim, _)| claim).collect())
 }
 
+/// What `ledger` has of a claim, also of one that is over.
+fn look_up(ledger: &Ledger, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+    ledger.view().reader().unwrap().claim(id)
+}
+
 /// The connection of `ledger`, which no call uses.
 fn connection(ledger: &mut Ledger) -> &mut StoreWriter {
     match &mut ledger.disk {
@@ -145,7 +150,7 @@ async fn what_was_committed_is_there_after_a_crash_and_what_was_refused_is_not()
 
     let (mut ledger, found) = open(&folder);
     assert_eq!(found, [claim(1, 1)]);
-    assert_eq!(ledger.view().claim(claim(3, 2).id), Ok(None));
+    assert_eq!(look_up(&ledger, claim(3, 2).id), Ok(None));
     // One takes the place of the other in one step.
     let rows = vec![claim(2, 1), over(claim(1, 1))];
     ledger.commit(rows).await.unwrap();
@@ -161,6 +166,7 @@ async fn while_the_file_is_gone_no_claim_is_made_and_ends_are_kept_until_it_is_b
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
     ledger.commit(vec![claim(1, 1)]).await.unwrap();
+    let reader = ledger.view().reader().unwrap();
     let away = folder.0.join("away");
     fs::create_dir(&away).unwrap();
     let files = ["node.db", "node.db-wal", "node.db-shm"];
@@ -191,7 +197,7 @@ async fn while_the_file_is_gone_no_claim_is_made_and_ends_are_kept_until_it_is_b
     ledger.retry().await;
     assert_eq!(view.shown(claim(1, 1).id), None);
     assert_eq!(view.storage_error(), None);
-    assert_eq!(view.claim(claim(1, 1).id), Ok(Some(over(claim(1, 1)))));
+    assert_eq!(reader.claim(claim(1, 1).id), Ok(Some(over(claim(1, 1)))));
     drop(ledger);
     assert_eq!(open(&folder).1, []);
 }
@@ -229,7 +235,7 @@ async fn a_disk_that_is_full_refuses_claims_and_loses_no_end() {
     ledger.retry().await;
     drop(ledger);
     let (ledger, _) = open(&folder);
-    assert_eq!(ledger.view().claim(now.id), Ok(Some(now)));
+    assert_eq!(look_up(&ledger, now.id), Ok(Some(now)));
 }
 
 #[tokio::test]
@@ -281,7 +287,7 @@ async fn a_key_that_somebody_else_stored_meanwhile_keeps_a_claim_from_being_made
     let is_not_stored = matches!(refused, Err(ChangeError::NotStored(StoreError::Sqlite(_))));
     assert!(is_not_stored, "{refused:?}");
     for id in [second.id, claim(3, 3).id] {
-        assert_eq!(one.view().claim(id), Ok(None));
+        assert_eq!(look_up(&one, id), Ok(None));
     }
 }
 
@@ -337,6 +343,6 @@ async fn a_claim_of_which_nobody_knows_gives_its_key_back_whether_it_was_stored_
         let (mut ledger, found) = open(&folder);
         assert_eq!(found, from_ref(&again));
         assert_eq!(ledger.by_key(&key).await, Ok(Some(again)));
-        assert_eq!(ledger.view().claim(refused.id), Ok(Some(refused)));
+        assert_eq!(look_up(&ledger, refused.id), Ok(Some(refused)));
     }
 }

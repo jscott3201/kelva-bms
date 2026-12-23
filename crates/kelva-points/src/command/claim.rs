@@ -393,8 +393,8 @@ pub struct Refused {
 /// The rule that refused a write. **Nothing was sent that writes.**
 ///
 /// A request is checked against the rules in the order of the list, and refused by the first that it
-/// breaks. The last four can come at any time. So can those that concern the device: it is asked again
-/// until the write goes out.
+/// breaks. The last one comes before all of them. The four before it can come at any time. So can those that concern the
+/// device: it is asked again until the write goes out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Refusal {
     /// The key belongs to another request.
@@ -467,11 +467,17 @@ pub enum Refusal {
     StorageNotKnown,
     /// Too many requests wait already. The ledger has no record of this one.
     TooManyWaiting,
+    /// The part of the node that asked, such as the API, had ended or was given up before the write began. **This is no
+    /// last word on the request**: it can be made again with the same key, once the part runs again. An earlier request
+    /// with that key was not looked for, and may be in force. [`Commands`] says what a part that is over may still do.
+    ///
+    /// [`Commands`]: super::Commands#the-handle-of-a-part
+    PartEnded,
 }
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
@@ -499,6 +505,7 @@ impl Refusal {
         Self::StorageFailed,
         Self::StorageNotKnown,
         Self::TooManyWaiting,
+        Self::PartEnded,
     ];
 
     /// Its one spelling in a record or an answer of the API.
@@ -532,6 +539,7 @@ impl Refusal {
             Self::StorageFailed => "storage_failed",
             Self::StorageNotKnown => "storage_not_known",
             Self::TooManyWaiting => "too_many_waiting",
+            Self::PartEnded => "part_ended",
         }
     }
 

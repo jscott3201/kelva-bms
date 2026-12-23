@@ -17,7 +17,7 @@ use kelva_drivers::contract::{
     Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
 };
 use kelva_points::command::{
-    AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, Outcome,
+    AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, NodeCommands, Outcome,
     ReleaseRefused, WriteRequest,
 };
 use kelva_points::point::Point;
@@ -203,7 +203,7 @@ fn device(is_elsewhere: bool) -> DeviceId {
 }
 
 /// Starts a node on `slots`.
-pub fn start(folder: &Folder, slots: &Slots) -> Commands {
+pub fn start(folder: &Folder, slots: &Slots) -> NodeCommands {
     let store = Store::open(&folder.file()).unwrap();
     let points = (1..=COUNT + 1).map(|number| Point {
         id: id(number),
@@ -224,7 +224,7 @@ pub fn start(folder: &Folder, slots: &Slots) -> Commands {
 
 /// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end at the instant that this
 /// gives.
-async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, Instant) {
+async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (NodeCommands, Instant) {
     let commands = start(folder, slots);
     let end = Instant::now() + 3 * SECOND;
     for number in 1..=COUNT {
@@ -471,16 +471,16 @@ fn claims_that_end_together_are_released_in_seconds_while_another_connection_kee
 
 /// A runtime that waits for no thread when it goes, also when an assertion fails. A thread that never comes back
 /// ends with the process.
-struct Unwaited(Option<Runtime>);
+pub struct Unwaited(Option<Runtime>);
 
 impl Unwaited {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self(Some(
             Builder::new_current_thread().enable_time().build().unwrap(),
         ))
     }
 
-    fn block_on(&self, test: impl Future<Output = ()>) {
+    pub fn block_on(&self, test: impl Future<Output = ()>) {
         self.0.as_ref().unwrap().block_on(test);
     }
 }
@@ -529,11 +529,19 @@ fn claims_end_also_while_a_call_to_the_disk_never_returns() {
 }
 
 /// From here on a read of a claim never ends.
-const NEVER_READ: &str = "\
+pub const NEVER_READ: &str = "\
     ALTER TABLE points_claim RENAME TO claims; \
     CREATE VIEW points_claim AS SELECT * FROM claims WHERE ( \
         WITH RECURSIVE number (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM number) \
         SELECT count(*) FROM number) > 0";
+
+/// From here on it ends again, but for one that has begun, and the table is the one of the node to the letter.
+pub const READ_AGAIN: &str = "\
+    DROP VIEW points_claim; \
+    ALTER TABLE claims RENAME TO points_claim; \
+    PRAGMA writable_schema = ON; \
+    UPDATE sqlite_schema SET sql = replace(sql, '\"points_claim\"', 'points_claim'); \
+    PRAGMA writable_schema = RESET";
 
 #[test]
 fn a_release_is_answered_also_while_a_read_of_the_disk_never_returns() {

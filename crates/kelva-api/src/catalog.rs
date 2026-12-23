@@ -222,6 +222,7 @@ const COMMAND_POINT: Operation = Operation {
         Code::StorageFailed,
         Code::StorageNotKnown,
         Code::TooManyWaiting,
+        Code::PartEnded,
         Code::WriteFailed,
         Code::WriteNotConfirmed,
         Code::ReplacedByAnotherWriter,

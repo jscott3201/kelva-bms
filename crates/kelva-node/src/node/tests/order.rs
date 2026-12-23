@@ -16,7 +16,7 @@ use super::recording::changes;
 use crate::node::{ClaimsNotKnown, Part, StartFailed, StepEnd};
 
 /// The order of a stop.
-const STOP: [Part; 9] = [
+pub const STOP: [Part; 9] = [
     Part::Api,
     Part::Scan,
     Part::Recorder,

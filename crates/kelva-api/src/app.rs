@@ -38,8 +38,9 @@ pub struct State {
     pub events: EventReader,
     /// Every fault rule that is recorded into the file of `events`.
     pub rules: Vec<WatchedRule>,
-    /// The way to the command path. Whoever starts the node runs the path, and goes on running it until
-    /// [`serve`](crate::serve()) has ended.
+    /// The way to the command path, by the [handle of this start](kelva_points::command::NodeCommands::for_part) of the
+    /// API. Whoever starts the node runs the path, and goes on running it until [`serve`](crate::serve()) has ended.
+    /// When it closes the fence of the handle, a command is refused and a release goes on.
     pub commands: Commands,
     /// The run of the boot clock, the same as in the settings of the command path.
     pub boot: BootId,

@@ -9,7 +9,7 @@ use kelva_api::{State, WatchedRule, serve};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
@@ -233,6 +233,10 @@ where
         store,
     };
     let events = on_disk(Part::Api, move || EventReader::open(&file)).await?;
+    let fence = Fence::default();
+    let pass = fence.pass();
+    let of_the_api = on_disk(Part::Api, move || commands.for_part(pass)).await?;
+    let of_the_api = of_the_api.map_err(|error| StartFailed::Claims(Part::Api, error))?;
     let state = State {
         clock,
         points: latest,
@@ -242,7 +246,7 @@ where
             equipment,
             monitor,
         }],
-        commands,
+        commands: of_the_api,
         boot,
         commands_per_minute: configuration.commands_per_minute(),
     };
@@ -265,6 +269,7 @@ where
     parts.api = Some(Api {
         stop,
         task: Task::spawn(api),
+        fence,
     });
     supervisor.runs(Part::Api);
     Ok(sources)

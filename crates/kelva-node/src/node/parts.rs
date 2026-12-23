@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::store::Store;
+use kelva_base::supervision::Fence;
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Recording};
-use kelva_points::command::{Commands, Writer};
+use kelva_points::command::{NodeCommands, Writer};
 use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
 use tokio::select;
@@ -60,7 +61,7 @@ pub(super) struct RunningDriver {
 
 /// Command authority.
 pub(super) struct Authority {
-    pub(super) commands: Commands,
+    pub(super) commands: NodeCommands,
     /// What the ledger says of its claims.
     pub(super) ledger: Ledger,
     /// Who releases the claims at the stop.
@@ -80,6 +81,8 @@ pub(super) struct Recorded {
 pub(super) struct Api {
     pub(super) stop: oneshot::Sender<()>,
     pub(super) task: Task,
+    /// Keeps this start of it from commanding once it is over.
+    pub(super) fence: Fence,
 }
 
 /// A task of a part. It is cut off when this is dropped, so nothing of a node goes on without it.
@@ -156,9 +159,18 @@ impl Parts {
             steps: Vec::new(),
         };
         let mut stopped = Stopped::default();
-        if let Some(Api { stop, mut task }) = self.api {
+        if let Some(Api {
+            stop,
+            mut task,
+            fence,
+        }) = self.api
+        {
             let _ = stop.send(());
             stopping.step(Part::Api, task.end()).await;
+            // Its requests had that long. What is left of it, or waits in the line of command authority, begins no
+            // write from here on. One that has begun goes on to its end. The releases wait for that, and then decide
+            // the end of its claim as well.
+            fence.close();
         }
         if let Some(scan) = self.scan {
             let stop = move || scan.stop().map_err(|died| died.to_string());

@@ -60,7 +60,7 @@ impl Holder {
 }
 
 /// A question to a part of the node.
-type Asks<T> = Arc<dyn Fn() -> T + Send + Sync>;
+pub type Asks<T> = Arc<dyn Fn() -> T + Send + Sync>;
 
 /// Has whoever asks this wait for the lock first.
 fn behind<T: 'static, Held: Send + 'static>(lock: &Arc<Mutex<Held>>, asks: &mut Asks<T>) {
@@ -72,7 +72,7 @@ fn behind<T: 'static, Held: Send + 'static>(lock: &Arc<Mutex<Held>>, asks: &mut 
 }
 
 /// Calls `held_up` with the number of each question first, counted from 1 on, on the thread that asks it.
-fn count<T: 'static>(asks: &mut Asks<T>, held_up: impl Fn(usize) + Send + Sync + 'static) {
+pub fn count<T: 'static>(asks: &mut Asks<T>, held_up: impl Fn(usize) + Send + Sync + 'static) {
     let (asked, before) = (Arc::clone(asks), AtomicUsize::new(0));
     *asks = Arc::new(move || {
         held_up(1 + before.fetch_add(1, Ordering::SeqCst));
