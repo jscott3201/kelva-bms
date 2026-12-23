@@ -56,6 +56,7 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
 use std::io;
+use std::mem;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -181,6 +182,7 @@ impl Recorder {
             live,
             heartbeat,
             storage_fails: false,
+            has_its_last_try: false,
             longest_wait: LONGEST_WAIT,
         };
         let thread = thread::Builder::new()
@@ -327,7 +329,8 @@ impl Recording {
     /// Stop the scan thread before this, so that its last frame is in the queue. While it runs, this can
     /// take a second longer.
     ///
-    /// When the storage fails it tries once more and gives up. [`Stopped`] says what is lost then.
+    /// When the storage fails it tries once more, also when it has just failed, and gives up. [`Stopped`] says what is
+    /// lost then.
     ///
     /// # Errors
     ///
@@ -374,6 +377,8 @@ struct Worker {
     heartbeat: Heartbeat,
     /// Whether the last try to store an event failed.
     storage_fails: bool,
+    /// Whether the last try has begun: the one after the stop, which waits for no pause of the store.
+    has_its_last_try: bool,
     longest_wait: Duration,
 }
 
@@ -413,6 +418,10 @@ impl Worker {
         let is_closed = queue == Queue::Closed;
         // Before the disk, which can take its time.
         self.live.show(&self.recorder, is_closed);
+        // The store may be free by now although the writer still leaves it alone. When it is not, nothing is tried again.
+        if is_stopping && !mem::replace(&mut self.has_its_last_try, true) {
+            self.recorder.writer.pass_over_the_pause();
+        }
         let stored = self.recorder.store_next();
         self.live.show(&self.recorder, is_closed);
         match stored {

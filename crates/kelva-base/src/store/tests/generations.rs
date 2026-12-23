@@ -139,7 +139,7 @@ fn a_reading_raises_the_generation_as_well() {
     let process = other(&folder, "BEGIN IMMEDIATE");
     let mut writer = hasty(&store).unwrap();
     drop(process);
-    writer.end_the_pause();
+    writer.pass_over_the_pause();
     assert_eq!(read_notes(&mut writer), Ok(Vec::new()));
     assert_eq!(stored(&folder, PART), Some(1));
 }
@@ -156,7 +156,7 @@ fn a_writer_is_there_with_its_reason_when_the_disk_fails_at_its_first_try() {
     assert!(why.as_ref().is_some_and(is_io_error), "{why:?}");
     assert_eq!(read_notes(&mut writer), Err(no_generation(why.unwrap())));
     drop(cut);
-    writer.end_the_pause();
+    writer.pass_over_the_pause();
     assert_eq!(read_notes(&mut writer), Ok(vec!["one".to_owned()]));
     assert_eq!(
         writer.change(&notes_with(&["two"])),
@@ -185,7 +185,7 @@ fn a_disk_without_room_for_the_generation_is_the_reason_until_there_is_room() {
             )?)
         });
         assert_eq!(room, Ok(()));
-        writer.end_the_pause();
+        writer.pass_over_the_pause();
         assert_eq!(read_notes(&mut writer), expected);
     }
 }
@@ -203,7 +203,7 @@ fn a_generation_of_which_nobody_knows_whether_it_is_stored_is_raised_once_more()
     store.0.checkpointer.seams.at_a_commit(move || {
         let _ = fs::rename(&from, &to);
     });
-    writer.end_the_pause();
+    writer.pass_over_the_pause();
     let change = notes_with(&["one"]);
     assert_eq!(
         writer.change(&change),
@@ -211,7 +211,7 @@ fn a_generation_of_which_nobody_knows_whether_it_is_stored_is_raised_once_more()
     );
     store.0.checkpointer.seams.at_a_commit(|| ());
     fs::rename(&away, &log).unwrap();
-    writer.end_the_pause();
+    writer.pass_over_the_pause();
     assert_eq!(writer.change(&change), Ok(Done::Stored(Some(1))));
     assert_eq!(stored(&folder, PART), Some(2));
 }
@@ -255,6 +255,26 @@ fn a_connection_that_is_opened_again_keeps_the_generation_and_so_the_refusal() {
     assert_eq!(notes(&folder), ["core", "first", "core", "second"]);
 }
 
+/// It has its generation, and its connection has ended.
+#[test]
+fn a_service_that_ends_opens_a_connection_at_once_although_the_last_try_has_just_failed() {
+    let folder = Folder::new();
+    let (store, mut core) = open(&folder);
+    let mut writer = service(&store, PATIENCE);
+    end(&folder, &mut core, &mut writer);
+    // No connection is opened to a table that has one.
+    let trigger = "CREATE TRIGGER more AFTER INSERT ON base_note BEGIN SELECT 1; END";
+    let process = other(&folder, trigger);
+    let is_other = StoreError::OtherShape("base_note");
+    let not_open = refused(StoreError::NotOpen(Box::new(is_other)));
+    let change = notes_with(&["last"]);
+    assert_eq!(writer.change(&change), not_open);
+    process.execute_batch("DROP TRIGGER more").unwrap();
+    assert_eq!(writer.change(&change), not_open);
+    writer.pass_over_the_pause();
+    assert_eq!(writer.change(&change), Ok(Done::Stored(Some(2))));
+}
+
 /// Its pause ends after the other one has taken its place.
 #[test]
 fn a_writer_that_was_given_up_before_it_had_a_generation_does_not_shut_out_the_next() {
@@ -270,13 +290,13 @@ fn a_writer_that_was_given_up_before_it_had_a_generation_does_not_shut_out_the_n
     // Also before the other one has raised it.
     for expected in [None, Some(1)] {
         assert_eq!(stored(&folder, PART), expected);
-        first.end_the_pause();
+        first.pass_over_the_pause();
         assert_eq!(
             first.change(&notes_with(&["late"])),
             refused(replaced.clone())
         );
         assert_eq!(read_notes(&mut first), Err(replaced.clone()));
-        second.end_the_pause();
+        second.pass_over_the_pause();
         let changed = second.change(&notes_with(&["second"]));
         assert!(matches!(changed, Ok(Done::Stored(_))), "{changed:?}");
     }

@@ -260,6 +260,36 @@ fn each_try_to_open_a_connection_is_twice_as_far_from_the_one_before_up_to_a_min
     assert_eq!(reopening.open(now, || Ok(8)), Ok(8));
 }
 
+#[test]
+fn a_pause_that_is_passed_over_lets_one_try_through_and_the_next_one_is_as_long_as_ever() {
+    let begin = super::super::wait::now();
+    let time = Cell::new(begin);
+    let now = || time.get();
+    let mut tries = 0;
+    let mut reopening = Retry::default();
+    // There is no pause yet, and nothing to pass over.
+    reopening.pass_over_the_pause();
+    let mut fails = |reopening: &mut Retry| {
+        let opened = reopening.open(now, || {
+            tries += 1;
+            Err::<(), _>(StoreError::Gone)
+        });
+        assert_eq!(opened, Err(StoreError::NotOpen(Box::new(StoreError::Gone))));
+        tries
+    };
+    assert_eq!([1, 2].map(|_| fails(&mut reopening)), [1, 1]);
+    for expected in [2, 3] {
+        reopening.pass_over_the_pause();
+        assert_eq!(reopening.why(), Some(&StoreError::Gone));
+        assert_eq!([1, 2].map(|_| fails(&mut reopening)), [expected; 2]);
+    }
+    // It was the third that failed, and the pause after that is four seconds.
+    for (seconds, expected) in [(3, 3), (4, 4)] {
+        time.set(begin + Duration::from_secs(seconds));
+        assert_eq!(fails(&mut reopening), expected);
+    }
+}
+
 const LONG_AGO: Duration = Duration::from_secs(60);
 
 // The last step.

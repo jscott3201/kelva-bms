@@ -271,6 +271,12 @@ impl Writer {
         &self.store
     }
 
+    /// Makes the next change or reading open a connection at once when the last one has ended, although the pause after the
+    /// last try may still run.
+    pub(super) fn pass_over_the_pause(&mut self) {
+        self.reopening.pass_over_the_pause();
+    }
+
     /// Makes every change from now on wait for `limit` at most, for its turn and for the lock together. It is never
     /// more than what the lane of this writer has.
     ///

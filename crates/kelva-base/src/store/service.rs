@@ -122,6 +122,17 @@ impl ServiceWriter {
         self.writer.wait_at_most(limit);
     }
 
+    /// Makes the next change or reading ask the store in any case, for a service that ends and has no later try. Without
+    /// this it is refused with the last error while a pause runs, although the store may be free again: the pause after a
+    /// try at the [generation](Self#its-generation), or at a connection in the place of one that has ended.
+    ///
+    /// It holds for one try. A service that calls this again and again takes the pauses away, which keep it from asking a
+    /// store that has just refused.
+    pub fn pass_over_the_pause(&mut self) {
+        self.raising.pass_over_the_pause();
+        self.writer.pass_over_the_pause();
+    }
+
     /// Does everything that `change` says as one change, which is stored as a whole or not at all. It waits for its turn
     /// and for the lock like one of a [`Writer`], five seconds at most.
     ///
@@ -238,11 +249,6 @@ impl Store {
 impl ServiceWriter {
     pub(super) fn guard(&self) -> Arc<Guard> {
         Arc::clone(&self.guard)
-    }
-
-    /// Makes the next change or reading try again to raise the generation, as if the pause were over.
-    pub(super) fn end_the_pause(&mut self) {
-        self.raising = Retry::default();
     }
 
     /// The writer in it, for what only a test does with the connection of a service.

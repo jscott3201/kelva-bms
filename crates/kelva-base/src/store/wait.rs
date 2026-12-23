@@ -59,7 +59,15 @@ pub(super) struct Retry {
 struct Failed {
     at: Instant,
     pause: Duration,
+    /// Whether the next try does not wait for the end of the pause.
+    is_passed_over: bool,
     why: StoreError,
+}
+
+impl Failed {
+    fn keeps_waiting(&self, now: Instant) -> bool {
+        !self.is_passed_over && now.saturating_duration_since(self.at) < self.pause
+    }
 }
 
 impl Retry {
@@ -75,9 +83,7 @@ impl Retry {
     ) -> Result<T, StoreError> {
         let pause = match &self.failed {
             None => FIRST_PAUSE,
-            Some(last) if now().saturating_duration_since(last.at) < last.pause => {
-                return Err(last.why.clone());
-            }
+            Some(last) if last.keeps_waiting(now()) => return Err(last.why.clone()),
             Some(last) => (last.pause * 2).min(LONGEST_PAUSE),
         };
         let done = what();
@@ -85,6 +91,7 @@ impl Retry {
             // The pause begins at the end of the try, which may have taken long.
             at: now(),
             pause,
+            is_passed_over: false,
             why: why.clone(),
         });
         done
@@ -102,6 +109,14 @@ impl Retry {
     ) -> Result<T, StoreError> {
         let opened = self.again(now, open);
         opened.map_err(|why| StoreError::NotOpen(Box::new(why)))
+    }
+
+    /// Makes the next try begin at once, for whoever has no time left for another. When it fails too, the pause after it is
+    /// as long as without this.
+    pub(super) fn pass_over_the_pause(&mut self) {
+        if let Some(last) = &mut self.failed {
+            last.is_passed_over = true;
+        }
     }
 
     /// Why the last try failed. `None` when it did not.

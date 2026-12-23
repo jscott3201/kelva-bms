@@ -63,6 +63,7 @@ fn worker(
         live,
         heartbeat: Heartbeat::default(),
         storage_fails: false,
+        has_its_last_try: false,
         longest_wait: SHORT,
     };
     (queue, worker, stop)

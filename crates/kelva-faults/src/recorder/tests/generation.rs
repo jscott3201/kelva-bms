@@ -41,57 +41,122 @@ fn an_earlier_session(folder: &Folder, frames: &[Frame]) {
     }
 }
 
+/// A recorder that has met a store which is held, and the connection that holds it. The table is there already.
+fn meets_a_held_store(folder: &Folder) -> (Connection, Recorder) {
+    let lock = other(folder);
+    // Nobody can raise the highest number there is, and the refusal comes at once. While the store is held, the first try
+    // would wait for five seconds.
+    let highest = "UPDATE base_writer SET generation = 9223372036854775807";
+    lock.execute_batch(highest).unwrap();
+    let mut waits = recorder(folder);
+    lock.execute_batch("UPDATE base_writer SET generation = 1; BEGIN IMMEDIATE")
+        .unwrap();
+    waits.writer.pass_over_the_pause();
+    let busy = StoreError::NoGeneration(Box::new(StoreError::Busy));
+    assert_eq!(waits.store_next(), Some(Err(busy)));
+    (lock, waits)
+}
+
 /// The store is held for longer than the recorder waits at its start.
 #[test]
 fn the_events_of_the_time_without_a_session_are_stored_as_if_it_had_been_known() {
-    let mut fan = Fan::new();
-    let mut before = fan.until_clear();
-    fan.clock.advance(PERIOD * 3);
-    before.extend([fan.frame_as_is(), fan.frame_as_is()]);
-    let [knows, waits] = [Folder::new(), Folder::new()];
-    for folder in [&knows, &waits] {
-        an_earlier_session(folder, &before);
+    // How many frames come after the first while it waits. The rest comes after that.
+    for while_it_waits in [2, usize::MAX] {
+        let mut fan = Fan::new();
+        let mut before = fan.until_clear();
+        fan.clock.advance(PERIOD * 3);
+        before.extend([fan.frame_as_is(), fan.frame_as_is()]);
+        let [knows, waits] = [Folder::new(), Folder::new()];
+        for folder in [&knows, &waits] {
+            an_earlier_session(folder, &before);
+        }
+        fan.clock.advance(PERIOD * 100);
+        let first = vec![fan.frame_as_is()];
+        let then = fan.trip_and_clear();
+
+        let (lock, recorder_that_waits) = meets_a_held_store(&waits);
+        let (mut queue, mut worker, _stop) = worker(recorder_that_waits, ROOM, fan.clock());
+        assert_eq!(worker.recorder.has_no_generation(), Some(StoreError::Busy));
+        let monitor = worker.live.monitor();
+        deliver(&mut queue, first.clone());
+        assert!(worker.goes_on());
+        let status = monitor.status();
+        assert_eq!((status.session, status.events_waiting), (None, 1));
+        assert_eq!(status.evaluated.last, None);
+        let busy = StoreError::NoGeneration(Box::new(StoreError::Busy));
+        assert_eq!(status.last_error.unwrap().error, busy);
+        let (some, rest) = then.split_at(while_it_waits.min(then.len()));
+        deliver(&mut queue, some.to_vec());
+        assert!(worker.goes_on());
+        assert!(monitor.status().events_waiting > 1);
+        lock.execute_batch("ROLLBACK").unwrap();
+        worker.recorder.writer.pass_over_the_pause();
+        catch_up(&mut worker);
+        assert_eq!(monitor.status().session, Some(2));
+        assert_eq!(worker.recorder.has_no_generation(), None);
+        deliver(&mut queue, rest.to_vec());
+        catch_up(&mut worker);
+
+        let (mut queue, mut worker, _stop) = self::worker(recorder(&knows), ROOM, fan.clock());
+        deliver(&mut queue, [first, then].concat());
+        catch_up(&mut worker);
+        let expected = stored(&knows);
+        let in_its_session = |stored: &&StoredEvent| stored.event.session == 2;
+        // One knows of the last answer before it, and a later one has an answer of its own.
+        let evaluated = expected.iter().filter(in_its_session);
+        let evaluated: Vec<_> = evaluated.map(|stored| stored.event.evaluated).collect();
+        assert!(evaluated[0].last.is_some() && evaluated[0].not_since.is_some());
+        assert_ne!(evaluated[0].last, evaluated.last().unwrap().last);
+        assert_eq!(stored(&waits), expected);
     }
-    fan.clock.advance(PERIOD * 100);
-    let first = vec![fan.frame_as_is()];
-    let then = fan.until_clear();
+}
 
-    let lock = other(&waits);
-    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let hasty = |folder| {
-        let mut recorder = patient(folder);
-        recorder.writer.wait_at_most(SHORT);
-        recorder
-    };
-    let (mut queue, mut worker, _stop) = worker(hasty(&waits), ROOM, fan.clock());
-    assert_eq!(worker.recorder.has_no_generation(), Some(StoreError::Busy));
-    let monitor = worker.live.monitor();
-    deliver(&mut queue, first.clone());
+/// The writer leaves the store alone for longer and longer, and nobody waits for that at a stop.
+#[test]
+fn a_stop_stores_what_waits_when_the_store_is_free_again_and_says_what_is_lost_when_it_is_not() {
+    for (is_free, unstored) in [(true, 0), (false, 20)] {
+        let folder = Folder::new();
+        let mut fan = Fan::new();
+        drop(recorder(&folder));
+        let (lock, mut waits) = meets_a_held_store(&folder);
+        for _ in 0..4 {
+            waits.writer.pass_over_the_pause();
+            assert!(waits.store_next().unwrap().is_err());
+        }
+        // The pause is half a minute by now.
+        let (mut queue, recording) = start(waits, ROOM, fan.clock());
+        deliver(&mut queue, each_an_event(&mut fan, 20));
+        let monitor = recording.monitor();
+        wait_until(|| monitor.status().events_waiting == 20);
+        if is_free {
+            lock.execute_batch("ROLLBACK").unwrap();
+        }
+        drop(queue);
+        let lost = Stopped {
+            unstored,
+            frames_lost: 0,
+        };
+        assert_eq!(recording.stop(), Ok(lost));
+        drop(lock);
+        assert_eq!(stored(&folder).len() as u64, 20 - unstored);
+    }
+}
+
+/// It would add one more wait for the store to the time of a stop.
+#[test]
+fn a_store_that_refuses_the_last_try_is_not_asked_again_for_what_is_left_in_the_queue() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    drop(recorder(&folder));
+    let (lock, waits) = meets_a_held_store(&folder);
+    let (mut queue, mut worker, stop) = worker(waits, ROOM, fan.clock());
+    let count = MOST_WAITING + 10;
+    deliver(&mut queue, each_an_event(&mut fan, count));
+    drop((queue, stop));
     assert!(worker.goes_on());
-    let status = monitor.status();
-    assert_eq!((status.session, status.events_waiting), (None, 1));
-    assert_eq!(status.evaluated.last, None);
-    let busy = StoreError::NoGeneration(Box::new(StoreError::Busy));
-    assert_eq!(status.last_error.unwrap().error, busy);
     lock.execute_batch("ROLLBACK").unwrap();
-    // Some of them come while it waits, and the rest after that.
-    let mut then_all = then.clone();
-    let rest = then_all.split_off(2);
-    deliver(&mut queue, then_all);
-    catch_up(&mut worker);
-    assert_eq!(monitor.status().session, Some(2));
-    assert_eq!(worker.recorder.has_no_generation(), None);
-    deliver(&mut queue, rest);
-    catch_up(&mut worker);
-
-    let (mut queue, mut worker, _stop) = self::worker(recorder(&knows), ROOM, fan.clock());
-    deliver(&mut queue, [first, then].concat());
-    catch_up(&mut worker);
-    let expected = stored(&knows);
-    assert!(expected.iter().any(|stored| stored.event.session == 2
-        && stored.event.evaluated.last.is_some()
-        && stored.event.evaluated.not_since.is_some()));
-    assert_eq!(stored(&waits), expected);
+    assert!(!worker.goes_on());
+    assert_eq!(worker.run().unstored, count as u64);
 }
 
 #[test]
