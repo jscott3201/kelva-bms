@@ -41,7 +41,7 @@ hide: timing, ordering or a shared resource is wrong.
   in release codegen.
 - **Hygiene keeps the overflow checks on.** It refuses a root manifest whose release profile does
   not turn them on, or that turns them off for any package or for build scripts and procedural
-  macros, whose output is shipped code.
+  macros, whose output is shipped code. It refuses `panic = "abort"` in every profile as well.
 
 ## Keeping tests fast and independent
 

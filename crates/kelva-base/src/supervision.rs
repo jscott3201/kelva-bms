@@ -15,8 +15,8 @@
 //! ever: for news, or for the next poll. `Heartbeat::while_asking` is for the answer of a device. It marks for as long
 //! as the call may take by its own limit and no longer, because a call that outlives its limit is a defect of the node
 //! and has to show. `Heartbeat::while_calling` is for an order of several such calls. Whoever makes them says when each
-//! one begins, and it marks by that. Work is never done in any of them. A computation, a lock or a call that blocks and is marked from beside
-//! hides the very thing that a heartbeat is to show.
+//! one begins, and it marks by that. Work is never done in any of them. A computation, a lock or a call that blocks and
+//! is marked from beside hides the very thing that a heartbeat is to show.
 //!
 //! # What a heartbeat does not show
 //!
