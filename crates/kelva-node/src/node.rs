@@ -66,7 +66,7 @@
 //! The loader is given up then, and another one takes its place. Nothing more happens to the recorder and the API. Every
 //! other part is a core part, and the node cannot go on without it: the process [ends at once](CoreFault).
 //!
-//! The same thread watches [the clock](timekeeping): whether its time of day can be trusted, and whether somebody has set
+//! The same thread watches [the clock](Timekeeping): whether its time of day can be trusted, and whether somebody has set
 //! it. The answer is one for the whole node, and the journal has each change of it.
 //!
 //! # A part that ends by itself
