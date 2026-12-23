@@ -1,0 +1,29 @@
+partdown 2
+part "Exhaust fan curb" {
+  // The roof curb and inlet of a roof exhaust fan. The shaft is the Z axis; the roof lies on z = 0.
+  material "1018 steel"
+  color "#a9b4bc"
+  param across: length = 620 in 300..1200 "Curb width"
+  sketch wall_plan on xy { wall = rect(across, across) - rect(across - 24, across - 24) }
+  wall = extrude(wall_plan, 210)
+  // The flashing lies on the roof, and a slanted strip leads water off the wall.
+  sketch flash_plan on xy { flashing = rect(across + 150, across + 150) - rect(across - 12, across - 12) }
+  flashing = extrude(flash_plan, 6)
+  sketch cap_plan on xy(204) { cap = rect(across + 56, across + 56, corner: 8) - circle(d: 392) }
+  cap = extrude(cap_plan, 10)
+  sketch skirt_plan on xy(160) { skirt = rect(across + 56, across + 56, corner: 8) - rect(across + 46, across + 46, corner: 4) }
+  skirt = extrude(skirt_plan, 50)
+  // Screws through the skirt of the cap into the curb.
+  let face = across / 2 + 28
+  sketch side_plan on xz(face - 4) { screws = repeat(ngon(6, across: 14), at: [[-220, 184], [0, 184], [220, 184]]) }
+  side_screws = extrude(side_plan, 9)
+  more_screws = spin(side_screws, count: 4, about: z)
+  // Bell mouth up into the wheel.
+  sketch bell_plan on xz { bell = polygon([[199.2, 203.6], [179.4, 210.3], [162.5, 223.3], [150.8, 241.1], [145.6, 261.4], [150.4, 262.6], [155.4, 243.1], [166.1, 226.7], [181.8, 214.7], [200.8, 208.4]]) }
+  bell = revolve(bell_plan, axis: y)
+  // The raised collar round the inlet, and four folded posts that carry the hood and the motor.
+  sketch collar_plan on xz { collar = polygon([[290, 208], [296, 208], [300, 244], [290, 244]]) }
+  collar = revolve(collar_plan, axis: y)
+  sketch post_plan on xy(210) { posts = spin(polygon([[222, 222], [250, 222], [250, 229], [229, 229], [229, 250], [222, 250]]), count: 4) }
+  posts = extrude(post_plan, 178)
+}

@@ -91,7 +91,8 @@ decision, the note wins: tell the lead so this file is corrected.
   - A point that could belong to two parts belongs to none: on an air handler, a status, speed, start
     command or damper position that does not say which fan or damper is only listed. A wheel stands
     still where status and speed disagree. Every value is also in the list. The picture never writes.
-  - The part kit in `web/part-kit/` changes through its build, never by hand, and holds no drawing tool.
+  - `web/part-kit/` holds no drawing tool. Its build writes the kit; its README says what other
+    changes renew.
 - One point display everywhere: value, unit, quality, age, and who is in control (the level name).
 - "Not live": after two missed heartbeats a red band shows and values grey out with their age.
 - Writes show the plan first and wait for the node; no optimistic updates.

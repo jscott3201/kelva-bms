@@ -236,6 +236,60 @@ To read the table:
     command above says nothing about it. The daily numbers are those of x86_64 Linux.
 - **The bench has rows too,** and is part of the total.
 
+## Planted faults in command code
+
+A line that a test reaches is not yet a line whose result a test checks. For the code that decides whether a
+value may go to equipment, the review asks that too. [cargo-mutants](https://mutants.rs/) plants one fault at a
+time in the lines that a branch changes, such as a check that is always true, `<` for `<=`, or a function that
+answers `Ok` at once, and runs the tests each time. A fault that turns no test red has survived (owner,
+2026-12-23).
+
+**When.** For a change to `crates/kelva-points/src/command/`, or to another place that decides whether a value
+may go to equipment. It is a step of the review, not a job of CI, and no other change waits for it.
+
+**How.** With version 27.1.0 (`cargo install --locked cargo-mutants --version 27.1.0`). `<worktree>` is a clean
+one at the branch's head, and `<out>` a folder outside every checkout.
+
+```bash
+git -C <worktree> diff origin/development...HEAD > <out>/change.diff
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
+  cargo mutants --dir <worktree> --in-diff <out>/change.diff \
+  --package kelva-points --file 'crates/kelva-points/src/command/**' \
+  --test-tool nextest --jobs 2 --output <out> -- --lib --test command
+```
+
+- **It says `Found N mutants to test`** when it has something to plant. Without that line nothing was tried, and
+  the run still ends with 0: the diff is empty or no diff at all, has only tests or documents, or belongs to
+  another checkout than `--dir` names.
+- **It works in a copy** in the system's temporary folder, and the checkout stays as it is. `--in-place` would
+  plant the faults in the checkout itself: never use it. The copy has everything that lies in the worktree, so undo
+  a fault of your own there first.
+- **What makes it fast enough** is the build without debug information and only the tests that can notice the
+  fault: after `--` stand the crate's own unit tests and its `command` tests. Another module or crate that decides
+  gets a run of its own, with its own `--file`, `--package` and tests.
+- **Jobs and time.** Each job builds and tests in a copy of its own. Two fit in 16 GB beside other work. There a
+  fault took about 20 seconds, and the first build and test about a minute (23 December 2026). So run it in the
+  background, and put the machine's wrapper for heavy commands before `cargo`.
+
+| Exit code | What it says |
+| --- | --- |
+| 0 | A test caught every planted fault, or there was nothing to plant (see above). |
+| 2 | At least one fault survived. `<out>/mutants.out/missed.txt` names each by file and line. |
+| 3 | A test ran out of time, for instance in a loop that a fault made endless. `timeout.txt` names the fault, which is neither caught nor missed. **This code wins over 2, so read `missed.txt` too.** |
+| 4 | The tests were red, or hung, before any fault was planted. |
+| 5 | The diff does not fit the files in the checkout. |
+
+Any other code is not a result. A fault that does not compile is listed as unviable and says nothing about the
+tests.
+
+**What it does not plant.** It deletes no line and no call, and it changes no plain number. A branch that drops a
+check, or raises a limit that is written as one number, can end with exit code 0. So the fault that the reviewer
+plants by hand for each "must never" stays.
+
+**Each survivor gets an answer:** a test that catches it, or one sentence that says why it cannot matter, such as a
+wording that only the log shows. An exclusion, in a settings file of the tool or in the code, has its reason
+beside it.
+
 ## CI
 
 The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts as parallel jobs.
@@ -366,6 +420,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Guide on GitHub Pages.** [`guide-pages.yml`](../.github/workflows/guide-pages.yml) builds the user
   guide with the gate's `pages` part and publishes it. It is started by hand, and `CI OK` does not
   wait for it ([`release.md`](release.md), step 6).
-- **Runners.** While the repository is private, standard runners have two vCPUs and their minutes
-  count against the account's allowance. Lanes and caches exist to spend those minutes only where a
-  change needs them.
+- **Runners.** The repository is public since 2026-12-23, so GitHub's standard runners are free and have
+  four vCPUs. While it was private they had two, and their minutes counted against the account's
+  allowance: times measured before that day are from the smaller runners. Lanes and caches stay, because
+  they save waiting. A pull request from an outside contributor's fork starts no job until a maintainer
+  approves the run (Settings, Actions, General).

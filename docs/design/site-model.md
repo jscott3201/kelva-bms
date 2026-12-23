@@ -53,7 +53,7 @@ The model has seven kinds of entity. Five are the usual ones. The sixth, the gro
 | --- | --- | --- | --- |
 | `site` | Site. One per node in the first release | id, name, location, climate data reference. The time zone lives only in the settings section of the configuration (AIO-17, AIO-548) | RealEstateCore `Site` |
 | `building` | Building on the site | id, site, name, address, gross area | RealEstateCore `Building` |
-| `space` | Level, room, zone or outdoor area | id, building, parent space, kind (level, room, HVAC zone, outdoor, other), name, area | RealEstateCore `Level`, `Room`, `Zone`; Brick `HVAC_Zone` |
+| `space` | Level, room, zone or outdoor area | id, building, parent space, kind (level, room, HVAC zone, outdoor, other), name, area | RealEstateCore `Level`, `Room`, `Zone`, `HVACZone` |
 | `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
 | `equip_group` | Loop, system or named set: a chilled water loop, a hot water system, “north wing VAVs” | id, kind (loop, system, set), class, name | Brick `Loop` and `System` subclasses for loops and systems; none for a plain set |
 | `point_meaning` | Meaning of one point | point id, class, owner (equipment, space, group or site), quantity, role note, lifecycle state | Brick `Point` subclasses and the `oco:` ones |
