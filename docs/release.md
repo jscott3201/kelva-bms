@@ -58,8 +58,10 @@ branches in a checkout that others use:
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`,
    says what the release is for and who it is for, as `## [0.1]` does. Apart from a late change's
    bullet (below), it is the only text written by hand: every entry comes from a fragment.
-5. **Open the pull request.** Commit `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the deleted
-   fragments, run the gate, and open a pull request into `development` titled
+5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md` and the guide's first page say
+   that there is no release yet, and what the node can do today.
+6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
+   deleted fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
    `CI OK` is green. A change to the root `Cargo.toml` starts both Rust jobs from a cold cache
    ([`testing.md`](testing.md), "Caches"), so expect a slow run.
@@ -170,10 +172,16 @@ Once the tag is pushed, publish the user guide from `main`, so that the public c
 release does: `gh workflow run guide-pages.yml --ref main`. The site is
 <https://jscott3201.github.io/kelva/>. Open it, follow a link and try the search.
 
-From v0.2.0 on, `development` no longer publishes: its guide describes what is not released. The first
-time, the pull request that prepares the release takes `development` out of the workflow, and the
-owner lets `main` deploy to the environment `github-pages` in the repository's settings: GitHub allows
-only the default branch at first.
+The lead runs it. The workflow refuses a commit of `main` that no release tag names
+([`scripts/guide-source.sh`](../scripts/guide-source.sh)).
+
+**Once, for v0.2.0.** Until then the guide is published from `development`, because `main` holds the
+guide of v0.1. Two things end that before the release pull request opens, or step 6 cannot publish:
+
+- The pull request that prepares the release takes `development` out of `scripts/guide-source.sh`, with
+  its self-test case and the sentences about it in the workflow and in `guide/README.md`.
+- The owner changes the environment `github-pages` in the repository's settings, so that `main` may
+  deploy to it and `development` may not.
 
 ## Candidates
 

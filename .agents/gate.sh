@@ -2,13 +2,14 @@
 # The gate: the single source of the build, lint and test commands. Every one that CI runs is a part
 # of this script, so a green local run and a green CI run execute the same commands. Beside it, the
 # workflows only install the tools, publish the coverage reports and the user guide, and run
-# scripts/ci-lanes.sh, scripts/check-profiles.py --digest and scripts/ci-ok.sh, which choose the lanes,
-# name the Rust caches and decide CI OK, and the ARM64 run's check of the commit it tests.
+# scripts/ci-lanes.sh, scripts/check-profiles.py --digest, scripts/ci-ok.sh and scripts/guide-source.sh,
+# which choose the lanes, name the Rust caches, decide CI OK and say whether a commit's guide may be
+# published, and the ARM64 run's check of the commit it tests.
 #
 #   bash .agents/gate.sh            every part
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
-#                                   CI OK, bench containment, crate graph, shipped build, npm
+#                                   CI OK, guide source, bench containment, crate graph, shipped build, npm
 #                                   licence and coverage table rules, the exceptions from the check
 #                                   of clock reads, the place of the files that only tests use, the
 #                                   design index; needs no toolchain and no network
@@ -57,6 +58,7 @@ hygiene() {
   python3 scripts/changelog.py check
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
+  bash scripts/guide-source.sh --self-test
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test

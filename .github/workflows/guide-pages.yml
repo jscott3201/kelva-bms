@@ -7,7 +7,9 @@ name: Publish the guide
 # - The guide says what the node does now, so from v0.2.0 on it is published from main, after the
 #   release is tagged (docs/release.md, step 6). Until then main holds the guide of v0.1, and
 #   development's is the one that matches what a visitor clones: publish that with
-#   --ref development. No other branch and no tag can publish.
+#   --ref development. scripts/guide-source.sh refuses anything else.
+# - The rule that holds is in the repository's settings: the environment github-pages names the
+#   branches that may deploy, because a run uses the copy of this file that its own branch holds.
 # - The whole site is replaced each time. The release index is planned for the same site
 #   (docs/design/releases-and-channels.md): from then on, one deployment has to carry both.
 # - The deploy job checks nothing out and runs no code of this repository. It alone may write to Pages.
@@ -22,7 +24,7 @@ defaults:
   run:
     shell: bash
 
-# One at a time, in the order they were started: a run that is deploying is never cut off.
+# One at a time. A run that has started is never cut off; one that waits gives way to a newer one.
 concurrency:
   group: guide-pages
   cancel-in-progress: false
@@ -32,22 +34,19 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
-      # Fails, so that nobody takes a skipped run for a published guide.
-      - name: Refuse any other branch, and any tag
-        run: |
-          case $GITHUB_REF in
-            refs/heads/main | refs/heads/development) ;;
-            *) echo "The guide is published from main or development, not from $GITHUB_REF" >&2; exit 1 ;;
-          esac
       # The pins of checkout and setup-node are the ones in gate.yml; move them together.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          # The next step reads the tags on this commit.
+          fetch-depth: 0
+      # Fails, so that nobody takes a skipped run for a published guide.
+      - run: bash scripts/guide-source.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - run: bash .agents/gate.sh pages
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: guide/dist
           retention-days: 1
@@ -64,4 +63,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

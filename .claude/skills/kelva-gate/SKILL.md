@@ -21,7 +21,8 @@ paste what it printed.
 
 Parts can be run alone while you work: `hygiene`, `rust` (or its halves `lint` and `test`),
 `web`. `coverage <crate>...` is a part of its own, not among the ones a whole run takes: it measures
-what the tests reach and is no check. CI skips the lanes a change cannot affect; `docs/testing.md`
+what the tests reach and is no check. Neither is `pages`, which builds the user guide for GitHub Pages:
+run it too when you change how the guide is built. CI skips the lanes a change cannot affect; `docs/testing.md`
 says how, and how tests stay fast.
 
 ## Rules
