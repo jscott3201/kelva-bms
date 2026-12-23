@@ -1,0 +1,127 @@
+//! What no stored entry of the journal tells of a part yet, and the entries that are on their way to the store.
+//!
+//! A change of a part is untold until an entry that has it is stored. One that is [held back](super::supervisor) is, and
+//! so is one whose entry the store refused. Both count alike, so every change of a part is counted once in what is
+//! stored of it. Only the count and the newest change are kept, and not the entries that were refused.
+//!
+//! The supervisor has one end of an entry that is on its way, [`Sent`], and the thread that stores the
+//! [entries](super::entries) has the other, [`Message`]. The supervisor never waits for the outcome: it looks whether
+//! there is one. An entry whose other end is gone without a word was refused, whatever the reason.
+
+use tokio::sync::watch;
+
+use super::supervisor::Change;
+
+/// The changes of a part since its newest entry that is stored. There is one at least.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Untold {
+    /// The newest of them. It goes on from the state before the first one, which is that of the newest stored entry.
+    pub(super) change: Change,
+    /// How many there are.
+    pub(super) count: u64,
+    /// Whether the newest has never waited: it was not held back, and no entry of it was refused.
+    pub(super) is_new: bool,
+    /// How many entries of them were refused.
+    pub(super) refused: u64,
+}
+
+impl Untold {
+    /// A change that happens now.
+    pub(super) const fn of(change: Change) -> Self {
+        Self {
+            change,
+            count: 1,
+            is_new: true,
+            refused: 0,
+        }
+    }
+
+    /// How many of them have waited. An entry says so.
+    pub(super) fn held_back(&self) -> u64 {
+        self.count - u64::from(self.is_new)
+    }
+
+    /// These and what came after them. What was before, if anything, is in `earlier`.
+    pub(super) fn after(self, earlier: Option<Self>) -> Self {
+        let Some(earlier) = earlier else {
+            return self;
+        };
+        Self {
+            change: Change {
+                before: earlier.change.before,
+                ..self.change
+            },
+            count: earlier.count + self.count,
+            is_new: self.is_new,
+            refused: earlier.refused + self.refused,
+        }
+    }
+}
+
+/// An entry that is to be stored, for whoever stores it. When this is dropped without [a word](Self::confirm), it was refused.
+pub(super) struct Message {
+    own: Untold,
+    /// The entries of the part that were on their way when this one was made.
+    earlier: Vec<Sent>,
+    is_stored: watch::Sender<bool>,
+}
+
+impl Message {
+    /// An entry that has `own`, and the other end of it. `earlier` are those that nobody has heard of yet.
+    pub(super) fn of(own: Untold, earlier: Vec<Sent>) -> (Self, Sent) {
+        let (is_stored, hears) = watch::channel(false);
+        let sent = Sent {
+            untold: own,
+            is_stored: hears,
+        };
+        let message = Self {
+            own,
+            earlier,
+            is_stored,
+        };
+        (message, sent)
+    }
+
+    /// What the entry is to tell. Ask when nothing before it is on its way any more: what an earlier one was to tell
+    /// is for this one when it was refused.
+    pub(super) fn untold(&self) -> Untold {
+        self.own.after(refused_of(&self.earlier))
+    }
+
+    /// Says that the store has it.
+    pub(super) fn confirm(self) {
+        self.is_stored.send_replace(true);
+    }
+}
+
+/// An entry that is on its way, for whoever sent it.
+#[derive(Clone)]
+pub(super) struct Sent {
+    untold: Untold,
+    is_stored: watch::Receiver<bool>,
+}
+
+impl Sent {
+    /// Whether nobody knows yet what becomes of it.
+    pub(super) fn is_on_its_way(&self) -> bool {
+        // In this order, because the word can come between the two.
+        let is_open = self.is_stored.has_changed().is_ok();
+        is_open && !*self.is_stored.borrow()
+    }
+}
+
+/// What the entries of one part, in their order, leave untold. One of which nobody has heard counts as refused.
+pub(super) fn refused_of(sent: &[Sent]) -> Option<Untold> {
+    sent.iter().fold(None, |earlier, sent| {
+        if *sent.is_stored.borrow() {
+            // It had what those before it left.
+            return None;
+        }
+        let refused = Untold {
+            is_new: false,
+            refused: sent.untold.refused + 1,
+            ..sent.untold
+        };
+        Some(refused.after(earlier))
+    })
+}

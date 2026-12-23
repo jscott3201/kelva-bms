@@ -1,8 +1,10 @@
 //! Stores the changes of the parts in the [journal](super::journal), on a thread of its own.
 //!
-//! The supervisor puts a change into a bounded queue and goes on. The thread tries once to store each of them. One that
-//! the store does not take, or that found no room in the queue, has a line in the log, and the next entry that is stored
-//! says how many before it are missing.
+//! The supervisor puts an entry into a bounded queue and goes on. The thread tries once to store each of them. One that
+//! the store does not take, or that found no room in the queue, is gone, and the next entry that is stored says how many
+//! before it are missing. The supervisor sees that it was refused, and [a minute later](super::supervisor) there is another
+//! one of the same part. The log has a line when an entry of a part is refused and one when the store has the next one of
+//! it, and none for those in between.
 //!
 //! The last entry of the node is that of its stop, so the thread gives the journal back then. It goes on for as long as
 //! the store takes what waits, and begins no try later than [a second](LAST_TRY) after the stop was called. A try that
@@ -17,26 +19,23 @@ use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::journal::{Stamp, Stamps};
-use tracing::error;
+use tracing::{error, info};
 
 use super::journal::{Journal, Stopped};
-use super::supervisor::Change;
+use super::untold::{Message, Untold};
 
-/// How many changes wait for the store. A part has one entry a minute, so there is room for some minutes of a disk that
-/// hangs, also when every part keeps changing.
+/// How many entries wait for the store. A part has one on its way, and one more when it ends without being asked. So
+/// there is room for every part.
 const ROOM: usize = 64;
 
 /// How long after the call of the stop a try may still begin. A disk that is only slow takes what waits in that time.
 pub(super) const LAST_TRY: Duration = Duration::from_secs(1);
 
-/// A change that waits for the store.
+/// An entry that waits for the store.
 struct Waiting {
-    /// When it was.
+    /// When it was made.
     stamp: Stamp,
-    change: Change,
-    /// How many of the part were [held back](super::supervisor) since the one before it. This one counts when it was.
-    /// When it is not stored, the number is lost with it, and the log has only the changes.
-    held_back: u64,
+    message: Message,
     /// How many found no room since the one before it.
     no_room_before: u64,
 }
@@ -65,7 +64,7 @@ impl Stop {
     }
 }
 
-/// The end of the queue where the changes are put in.
+/// The end of the queue where the entries are put in.
 pub(super) struct Entries {
     /// Where the thread gets its journal from.
     hand_over: Sender<Journal>,
@@ -123,31 +122,37 @@ impl Entries {
         self.stamps.is_some()
     }
 
-    /// Takes a change that happens now. It never waits.
-    pub(super) fn put(&mut self, change: Change, held_back: u64) {
+    /// Takes an entry that is made now. It never waits.
+    pub(super) fn put(&mut self, message: Message) {
         let Some(stamps) = &self.stamps else {
             return;
         };
         let waiting = Waiting {
             stamp: stamps.now(),
-            change,
-            held_back,
+            message,
             no_room_before: self.no_room,
         };
-        let (part, after) = (change.part, change.after);
-        match self.queue.try_send(waiting) {
+        let (refused, is_full) = match self.queue.try_send(waiting) {
             Ok(()) => {
                 self.no_room = 0;
                 return;
             }
-            Err(TrySendError::Full(_)) => {
-                error!(%part, %after, "too many changes wait, and the journal misses this one");
-            }
-            Err(TrySendError::Disconnected(_)) => {
-                error!(%part, %after, "nobody stores the changes any more, and the journal misses this one");
-            }
-        }
+            Err(TrySendError::Full(refused)) => (refused, true),
+            Err(TrySendError::Disconnected(refused)) => (refused, false),
+        };
         self.no_room += 1;
+        let Untold {
+            change, refused, ..
+        } = refused.message.untold();
+        if refused > 0 {
+            return;
+        }
+        let (part, after) = (change.part, change.after);
+        if is_full {
+            error!(%part, %after, "too many changes wait, and the journal misses this one");
+        } else {
+            error!(%part, %after, "nobody stores the changes any more, and the journal misses this one");
+        }
     }
 
     /// Ends the thread and writes the last entry of this start. It may block, for [a second](LAST_TRY) and two tries at
@@ -163,21 +168,21 @@ impl Entries {
         };
         let missing = keeper.missing + self.no_room;
         if missing > 0 {
-            error!(missing, "the journal misses the last changes of the parts");
+            error!(missing, "the journal misses the last entries of the parts");
         }
         keeper.journal.stop(last)
     }
 }
 
-/// The end of the queue where the changes are stored.
+/// The end of the queue where the entries are stored.
 struct Keeper {
     journal: Journal,
-    /// How many changes were not stored since the last one that was. No entry says so yet.
+    /// How many entries were not stored since the last one that was. None says so yet.
     missing: u64,
 }
 
 impl Keeper {
-    /// Stores each change as it comes, and after the last try counts them only.
+    /// Stores each entry as it comes, and after the last try counts them only.
     fn run(&mut self, waiting: &Receiver<Waiting>, stop: &Stop) {
         let mut is_over = false;
         while let Ok(next) = waiting.recv() {
@@ -191,29 +196,35 @@ impl Keeper {
         }
     }
 
-    /// Tries once, and gives whether the store took it. Of a change of which nobody knows whether it is stored, the
-    /// next entry says that it is not.
+    /// Tries once, and gives whether the store took it. One of which nobody knows whether it is stored counts as
+    /// refused.
     fn store(&mut self, waiting: Waiting) -> bool {
         let Waiting {
             stamp,
-            change,
-            held_back,
+            message,
             no_room_before,
         } = waiting;
         self.missing += no_room_before;
-        let missing = self.missing;
-        match self.journal.part_changed(stamp, change, held_back, missing) {
-            Ok(()) => {
-                self.missing = 0;
-                true
-            }
-            Err(error) => {
-                self.missing += 1;
-                let (part, after) = (change.part, change.after);
+        // Those before it went through here, or found no room.
+        let untold = message.untold();
+        let (change, refused) = (untold.change, untold.refused);
+        let (part, after, held_back) = (change.part, change.after, untold.held_back());
+        let stored = self
+            .journal
+            .part_changed(stamp, change, held_back, self.missing);
+        if let Err(error) = stored {
+            self.missing += 1;
+            if refused == 0 {
                 error!(%part, %after, error, "the journal misses a change of a part");
-                false
             }
+            return false;
         }
+        self.missing = 0;
+        message.confirm();
+        if refused > 0 {
+            info!(%part, %after, held_back, refused, "the journal has the state of a part again");
+        }
+        true
     }
 }
 

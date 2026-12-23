@@ -6,11 +6,12 @@ use std::fs;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, SimulatedClock};
-use kelva_base::store::Store;
+use kelva_base::store::{Store, StoreError, Writer};
 use kelva_base::supervision::ChildState;
 use serde_json::{Value as Json, json};
 
 use super::*;
+use crate::node::supervisor::Change;
 use crate::node::tests::building::{Folder, Log, boot, on_each_line};
 use crate::node::{Part, journal, supervisor};
 
@@ -40,11 +41,15 @@ fn stalled(part: Part) -> Change {
     }
 }
 
+/// The entry of a part that nobody asks for again when it is refused.
+fn message(part: Part) -> Message {
+    Message::of(Untold::of(stalled(part)), Vec::new()).0
+}
+
 fn waiting(journal: &Journal, part: Part) -> Waiting {
     Waiting {
         stamp: journal.stamps().now(),
-        change: stalled(part),
-        held_back: 0,
+        message: message(part),
         no_room_before: 0,
     }
 }
@@ -58,9 +63,81 @@ pub fn without_room(folder: &Folder) -> Entries {
     let mut all = Entries::start(Clock::system()).unwrap();
     all.stamps = Some(journal(folder).stamps());
     for _ in 0..ROOM {
-        all.put(stalled(Part::Scan), 0);
+        all.put(message(Part::Scan));
     }
     all
+}
+
+/// The thread that stores, for a test that does its work itself: when it wants to, and with the log of its own thread.
+pub struct ByHand {
+    /// `None` after the [end](Self::end).
+    keeper: Option<Keeper>,
+    waiting: Receiver<Waiting>,
+    give_back: Sender<Keeper>,
+}
+
+impl ByHand {
+    pub fn start(journal: Journal, clock: Clock) -> (Entries, Self) {
+        let (queue, waiting) = sync_channel(ROOM);
+        let (give_back, back) = channel();
+        let entries = Entries {
+            hand_over: channel().0,
+            stamps: Some(journal.stamps()),
+            queue,
+            no_room: 0,
+            stop: Arc::new(Stop {
+                clock,
+                called: OnceLock::new(),
+            }),
+            keeper: thread::spawn(move || back.recv().ok()),
+        };
+        let keeper = Keeper {
+            journal,
+            missing: 0,
+        };
+        let by_hand = Self {
+            keeper: Some(keeper),
+            waiting,
+            give_back,
+        };
+        (entries, by_hand)
+    }
+
+    /// Tries to store the next entry. Gives the part, when the entry was made, in microseconds, and whether it is
+    /// stored. `None` when none waits.
+    pub fn store_next(&mut self) -> Option<(Part, i64, bool)> {
+        let next = self.waiting.try_recv().ok()?;
+        let (part, at) = (next.message.untold().change.part, next.stamp.at_utc_us());
+        Some((part, at, self.keeper.as_mut()?.store(next)))
+    }
+
+    /// The writer of the journal, to do something to its connection.
+    pub fn writer(&mut self) -> &mut Writer {
+        &mut self.keeper.as_mut().unwrap().journal.writer
+    }
+
+    /// Leaves the store room for this many pages more. With none it is filled until no entry fits.
+    pub fn leave_room(&mut self, pages: i64) {
+        let keeper = self.keeper.as_mut().unwrap();
+        let limited = keeper.journal.writer.change(|change| {
+            let now: i64 = change.pragma_query_value(None, "page_count", |row| row.get(0))?;
+            change.pragma_update_and_check(None, "max_page_count", now + pages, |_| Ok(()))?;
+            Ok::<_, StoreError>(())
+        });
+        limited.unwrap();
+        while pages == 0 && keeper.store(waiting(&keeper.journal, Part::Store)) {}
+    }
+
+    /// Gives the journal back, as the thread does at the stop.
+    pub fn end(&mut self) {
+        let keeper = self.keeper.take().unwrap();
+        assert!(self.give_back.send(keeper).is_ok(), "nobody wants it");
+    }
+}
+
+/// How many entries found no room since the last one that did.
+pub fn without_room_so_far(entries: &Entries) -> u64 {
+    entries.no_room
 }
 
 /// The kind, whether it is late, and the body of each entry after that of the start.
@@ -169,7 +246,7 @@ fn three_too_many(journal: &Journal, clock: Clock) -> Entries {
     let mut all = Entries::start(clock).unwrap();
     all.stamps = Some(journal.stamps());
     for _ in 0..ROOM + 3 {
-        all.put(stalled(Part::Driver), 0);
+        all.put(message(Part::Driver));
     }
     all
 }
@@ -182,7 +259,7 @@ fn a_change_without_room_is_counted_in_the_next_entry() {
     all.keep(journal);
     until_stored(&folder, ROOM);
     for (count, part) in (1..).zip([Part::Api, Part::Scan]) {
-        all.put(stalled(part), 0);
+        all.put(message(part));
         until_stored(&folder, ROOM + count);
     }
     assert_eq!(all.stop(last()), Ok(()));
@@ -200,7 +277,7 @@ fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
     let mut all = Entries::start(Clock::system()).unwrap();
     all.stamps = Some(journal(&folder).stamps());
     for _ in 0..=ROOM {
-        all.put(stalled(Part::Driver), 0);
+        all.put(message(Part::Driver));
     }
     // The thread gets no journal any more, and ends.
     all.hand_over = channel().0;
@@ -209,7 +286,7 @@ fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
         assert!(began.elapsed() < Duration::from_secs(30));
         thread::sleep(Duration::from_millis(1));
     }
-    all.put(stalled(Part::Api), 0);
+    all.put(message(Part::Api));
     let expected = [
         "ERROR too many changes wait, and the journal misses this one part=driver after=stalled",
         "ERROR nobody stores the changes any more, and the journal misses this one part=API after=stalled",
@@ -229,7 +306,7 @@ fn all_that_waits_at_the_stop_is_stored_when_the_store_takes_it() {
     let mut all = Entries::start(clock.clock()).unwrap();
     all.stamps = Some(journal.stamps());
     for part in PARTS {
-        all.put(stalled(part), 0);
+        all.put(message(part));
     }
     all.stop.call();
     all.keep(journal);
@@ -250,20 +327,20 @@ fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     all.keep(journal(&folder));
     all.stop.call();
     let [first, second, third, fourth, ..] = PARTS;
-    all.put(stalled(first), 0);
+    all.put(message(first));
     until_stored(&folder, 1);
     clock.advance(LAST_TRY);
-    all.put(stalled(second), 0);
+    all.put(message(second));
     until_stored(&folder, 2);
     clock.advance(Duration::from_nanos(1));
-    all.put(stalled(third), 0);
-    all.put(stalled(fourth), 0);
+    all.put(message(third));
+    all.put(message(fourth));
     assert_eq!(all.stop(last()), Ok(()));
     let expected = [first, second].map(|part| (part.code().to_owned(), 0));
     assert_eq!(told(&folder), expected);
     assert_eq!(entries(&folder).pop().unwrap().0, "node.process.stopped");
-    let missing = "ERROR the journal misses the last changes of the parts missing=2";
-    assert_eq!(log.with("misses the last changes"), [missing]);
+    let missing = "ERROR the journal misses the last entries of the parts missing=2";
+    assert_eq!(log.with("misses the last entries"), [missing]);
 }
 
 /// What found no room is counted where the changes are put in when no other comes, and with the next one when it does.
@@ -283,15 +360,15 @@ fn what_found_no_room_before_the_stop_is_among_the_missing() {
             all.keep(journal);
             until_stored(&folder, ROOM);
             too_late(&all);
-            all.put(stalled(Part::Api), 0);
+            all.put(message(Part::Api));
         } else {
             too_late(&all);
             all.keep(journal);
         }
         assert_eq!(all.stop(last()), Ok(()));
         let expected =
-            format!("ERROR the journal misses the last changes of the parts missing={missing}");
-        assert_eq!(log.with("misses the last changes"), [expected]);
+            format!("ERROR the journal misses the last entries of the parts missing={missing}");
+        assert_eq!(log.with("misses the last entries"), [expected]);
     }
 }
 

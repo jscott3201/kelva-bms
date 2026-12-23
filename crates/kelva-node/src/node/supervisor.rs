@@ -21,8 +21,8 @@
 //!
 //! Every change of a state has one line in the log, with its cause. Those that belong to no ordinary start or stop of
 //! the node have an [entry in the journal](super::entries) too, but for a part that keeps changing, which has [one a
-//! minute](pace). When a part ends without being asked, the line says so in words, because only the log has the text of
-//! the cause.
+//! minute](pace). When the store does not take an entry, there is another one a minute later, with the state of then.
+//! When a part ends without being asked, the line says so in words, because only the log has the text of the cause.
 //!
 //! # When it ends itself
 //!
@@ -45,6 +45,7 @@ use self::pace::Pace;
 use super::Part;
 use super::entries::Entries;
 use super::journal::Journal;
+use super::untold::Untold;
 
 /// The time between two looks.
 const LOOK: Duration = Duration::from_secs(1);
@@ -160,10 +161,9 @@ impl Supervisor {
     }
 
     /// The part has ended without being asked. Whoever calls this has the text of the cause, and writes the line of the
-    /// log. When it was found only at the stop of the part, the entry has the state from before that. The second time
-    /// this changes nothing.
+    /// log. The second time this changes nothing.
     ///
-    /// Gives the state from before.
+    /// Gives the state from before. When the end was found only at the stop of the part, it is the one from before that.
     pub(super) fn ended(&self, part: Part) -> Option<ChildState> {
         let now = self.clock.now().monotonic();
         lock(&self.children).ended(part, now)
@@ -177,9 +177,16 @@ impl Supervisor {
     }
 
     /// Takes away what stores the entries, for the end of the journal. `None` when there is no journal. No change after
-    /// this has an entry, and neither has one that is held back now. The log says how many those are.
+    /// this has an entry, and neither has one that is held back now.
     pub(super) fn take_entries(&self) -> Option<Entries> {
-        lock(&self.children).take_entries()
+        let mut children = lock(&self.children);
+        children.entries.take_if(|entries| entries.has_journal())
+    }
+
+    /// Says in the log how many changes of each part have no entry that is stored. It is for after the end of the
+    /// journal: one of which nobody knows by now is among them.
+    pub(super) fn tell_of_the_untold(&self) {
+        lock(&self.children).tell_of_the_untold();
     }
 }
 
@@ -243,25 +250,18 @@ impl Children {
             info!(late_ms, "a look at the parts came late");
         }
         for child in &mut self.list {
-            let (ChildState::Running | ChildState::Stalled, Some(silence)) =
-                (child.state, child.silence(passed.min(LOOK)))
-            else {
-                continue;
-            };
-            let is_silent = silence >= child.spec.stall_limit;
-            let change = match (child.state, is_silent) {
-                (ChildState::Running, true) => Some((ChildState::Stalled, Cause::Silent)),
-                (ChildState::Stalled, false) => Some((ChildState::Running, Cause::MovedAgain)),
-                _ => None,
-            };
-            let change = change.map(|(after, cause)| child.go(after, cause));
+            let change = child.judge(passed.min(LOOK));
             if let Some(change) = change {
                 tell(change);
             }
-            if let (Some((change, held_back)), Some(entries)) =
+            if child.state == ChildState::Stopping && !child.has_ended {
+                // What is untold when the node stops the part is for the log.
+                continue;
+            }
+            if let (Some(message), Some(entries)) =
                 (child.pace.look(change, now), &mut self.entries)
             {
-                entries.put(change, held_back);
+                entries.put(message);
             }
         }
     }
@@ -285,26 +285,36 @@ impl Children {
             child.state = child.before;
         }
         let change = child.go(ChildState::Stopping, Cause::EndedUnasked);
-        let held_back = child.pace.at_once(change, now);
+        let message = child.pace.at_once(change, now);
         if let Some(entries) = &mut self.entries {
-            entries.put(change, held_back);
+            entries.put(message);
         }
         Some(change.before)
     }
 
-    fn take_entries(&mut self) -> Option<Entries> {
-        let entries = self.entries.take_if(|entries| entries.has_journal())?;
-        for Child { part, pace, .. } in &self.list {
-            let held_back = pace.held_back();
-            if held_back > 0 {
-                info!(%part, held_back, "the last changes of a part have no entry in the journal");
+    fn tell_of_the_untold(&mut self) {
+        for Child { part, pace, .. } in &mut self.list {
+            if let Some(Untold { count, .. }) = pace.left() {
+                info!(%part, count, "the last changes of a part have no entry in the journal");
             }
         }
-        Some(entries)
     }
 }
 
 impl Child {
+    /// Looks at its heartbeats, and gives the change that this makes. A silence has grown by `passed`.
+    fn judge(&mut self, passed: Duration) -> Option<Change> {
+        let (ChildState::Running | ChildState::Stalled) = self.state else {
+            return None;
+        };
+        let is_silent = self.silence(passed)? >= self.spec.stall_limit;
+        match (self.state, is_silent) {
+            (ChildState::Running, true) => Some(self.go(ChildState::Stalled, Cause::Silent)),
+            (ChildState::Stalled, false) => Some(self.go(ChildState::Running, Cause::MovedAgain)),
+            _ => None,
+        }
+    }
+
     /// Looks at each of its heartbeats, and gives how long the most silent one is silent. `None` when it has none.
     fn silence(&mut self, passed: Duration) -> Option<Duration> {
         let pulses = self.pulses.iter_mut();

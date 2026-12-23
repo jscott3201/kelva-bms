@@ -13,7 +13,7 @@
 //!
 //! `node.part.changed` is a change of the [state](kelva_base::supervision::ChildState) of a part that belongs to no
 //! ordinary start or stop. It is [stored](super::entries) a moment after the change, so it says that it is late and has
-//! the time of the change.
+//! the time of the change. One that comes in place of an entry that was held back or refused has the time when it was made.
 //!
 //! None holds a text from outside. Why a part ended can quote a device, and that is in the log.
 //!
@@ -219,14 +219,21 @@ impl RunBefore {
 #[derive(Debug, Serialize)]
 struct PartChanged {
     part: &'static str,
+    /// The state that the entry of this part before this one has. For the first one, the state before its first change.
     before: &'static str,
     after: &'static str,
     cause: &'static str,
-    /// How many changes of this part were held back since the entry before it, because it [keeps
-    /// changing](super::supervisor). The one that this entry tells of counts too when it was. An entry that was not
-    /// stored counts as the one before it all the same, and no other one says how many that had held back.
+    /// How many changes of this part since its entry before this one have waited for an entry: because the part [keeps
+    /// changing](super::supervisor), or because the store refused the entry that was to have them. The one that this
+    /// entry tells of counts too when it has, so each change of a part is counted once. The states say whether it has,
+    /// because a part hangs and goes on in turn. For an end nothing says it.
+    ///
+    /// Nobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next
+    /// one of the part has the same `before` and counts its changes again.
     held_back: u64,
-    /// How many entries of any part before this one, and after the last one that is stored, the journal misses.
+    /// How many entries of any part before this one, and after the last one that is stored, the journal misses. It
+    /// counts the tries, of which one change can have many. What they were to tell of is in `held_back` of the next
+    /// entry of their part, so do not add the two.
     not_stored_before: u64,
 }
 

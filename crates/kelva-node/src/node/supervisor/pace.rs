@@ -1,67 +1,88 @@
-//! At most one entry a minute in the journal for a part that keeps changing.
+//! At most one entry a minute in the journal for a part that keeps changing, and one a minute until the store has what
+//! is to be told of it.
 //!
 //! The journal keeps every entry for good, and a part that hangs and goes on again and again would fill it. A change that
-//! comes within a minute of the last entry of its part is held back. When the minute is over, one entry has the state that
-//! holds then, and how many changes were held back. The one that it tells of can be one of them. The log has each.
+//! comes within a minute of the last entry of its part is held back, and so is one that comes while nobody knows yet
+//! whether that entry is stored. When the minute is over, one entry has the state that holds then, and how many changes
+//! were held back. The one that it tells of can be one of them. The log has each.
+//!
+//! An entry that the store refused leaves the part [untold](super::super::untold). So a minute later there is another one,
+//! with the state that holds then, also when nothing has changed since. Otherwise the journal could say for days that a
+//! part runs which hangs.
 
 use std::mem::take;
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
-use kelva_base::supervision::ChildState;
 
+use super::super::untold::{Message, Sent, Untold, refused_of};
 use super::Change;
 
 /// The shortest time between two entries of one part, unless something happens that is never held back. The boot clock
 /// counts it, also while the machine sleeps.
 const MINUTE: Duration = Duration::from_secs(60);
 
-/// What was held back of the changes of one part.
+/// What the journal is to have of one part, and when.
 #[derive(Default)]
 pub(super) struct Pace {
-    /// The state after the last entry, and when that was.
-    last: Option<(ChildState, MonotonicTime)>,
-    newest: Option<Change>,
-    held_back: u64,
+    /// When the last entry was made, whatever became of it.
+    last: Option<MonotonicTime>,
+    /// What no entry has, and what the refused ones had.
+    untold: Option<Untold>,
+    /// The entries that nobody has heard of. There is one at most, and those that were made [at once](Self::at_once).
+    sent: Vec<Sent>,
 }
 
 impl Pace {
-    /// Takes what a look at `now` has found, which can be no change at all. Gives the change that is to have an entry, if
-    /// one is due, and how many were held back since the last one. It is among them when it was itself.
+    /// Takes what a look at `now` has found, which can be no change at all. Gives the entry that is to be stored, if
+    /// one is due.
     ///
-    /// The entry goes on from the state that the last one has, also when that holds again: it is there for the count.
-    /// The minute begins with it. Whoever gets it does not say whether the store took it, so a store that refuses every
-    /// entry is asked no more often.
-    pub(super) fn look(
-        &mut self,
-        change: Option<Change>,
-        now: MonotonicTime,
-    ) -> Option<(Change, u64)> {
-        let has_passed = |at| now.checked_duration_since(at) >= Some(MINUTE);
-        if self.last.is_some_and(|(_, at)| !has_passed(at)) {
-            self.held_back += u64::from(change.is_some());
-            self.newest = change.or(self.newest);
-            return None;
+    /// The entry goes on from the state that the newest stored one has, also when that holds again: it is there for the
+    /// count. The minute begins with it, whether the store takes it or not, so a store that refuses every entry is asked
+    /// no more often.
+    pub(super) fn look(&mut self, change: Option<Change>, now: MonotonicTime) -> Option<Message> {
+        self.hear();
+        let found = change.map(|change| Untold::of(change).after(self.untold));
+        self.untold = found.or(self.untold);
+        let is_over = |at| now.checked_duration_since(at) >= Some(MINUTE);
+        if self.sent.is_empty() && self.last.is_none_or(is_over) {
+            return Some(self.tell(self.untold?, now));
         }
-        let newest = change.or(self.newest)?;
-        let before = self.last.map_or(newest.before, |(state, _)| state);
-        let held_back = self.at_once(newest, now);
-        Some((Change { before, ..newest }, held_back))
+        if let Some(untold) = &mut self.untold {
+            untold.is_new = false;
+        }
+        None
     }
 
-    /// Takes a change that has its entry now, whenever the last one was. Gives how many before it were held back. The
-    /// minute begins with it as well.
+    /// Takes a change that has its entry now, whenever the last one was and whatever becomes of it. What was held back
+    /// goes with it. The minute begins with it as well.
     ///
     /// It is for a part that ended without being asked. One that is parked, or that a person stops, is never held back
     /// either, and there is none yet.
-    pub(super) fn at_once(&mut self, change: Change, now: MonotonicTime) -> u64 {
-        self.last = Some((change.after, now));
-        self.newest = None;
-        take(&mut self.held_back)
+    pub(super) fn at_once(&mut self, change: Change, now: MonotonicTime) -> Message {
+        self.hear();
+        self.tell(Untold::of(change).after(self.untold), now)
     }
 
-    /// How many changes have no entry yet.
-    pub(super) const fn held_back(&self) -> u64 {
-        self.held_back
+    fn tell(&mut self, untold: Untold, now: MonotonicTime) -> Message {
+        let (message, sent) = Message::of(untold, self.sent.clone());
+        self.sent.push(sent);
+        self.untold = None;
+        self.last = Some(now);
+        message
+    }
+
+    /// Hears what became of the entries, once that is known of each.
+    fn hear(&mut self) {
+        if !self.sent.iter().any(Sent::is_on_its_way) {
+            self.untold = self.left();
+        }
+    }
+
+    /// Takes what no stored entry has. One that is still on its way counts as refused.
+    pub(super) fn left(&mut self) -> Option<Untold> {
+        let refused = refused_of(&take(&mut self.sent));
+        let untold = self.untold.take().map(|untold| untold.after(refused));
+        untold.or(refused)
     }
 }
