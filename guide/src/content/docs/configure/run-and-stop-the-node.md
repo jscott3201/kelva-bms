@@ -38,10 +38,28 @@ can take up to one period. Until then the API says `no_frame_yet` for the rule, 
 The node spreads the rules over the period, so that they do not all run in the same second. Each rule has a fixed place
 in it for each piece of equipment. That place stays the same when you start the node again.
 
-From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still.
+From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still. The
+reason is `loading` while the node builds what runs the rule. That is seldom longer than the first run.
 
 If an input of the rule has had no usable value 5 minutes after the first run, the reason becomes `unable_to_start`. The
 rule keeps trying.
+
+### When a fault rule is parked
+
+A rule with the reason `parked` finds no fault any more until you start the node again. The other rules go on. The log
+has one line, `a fault rule is parked`, with the cause in `why`. The API has it in `because`:
+
+| `because` | What happened |
+| --- | --- |
+| `panicked` | The rule failed twice within an hour. After the first time the log says `a fault rule has panicked`, and the rule goes on. |
+| `engine_not_built` | The node cannot build what runs the rule. |
+| `engine_build_stalled` | Building it did not end. |
+| `clock_out_of_range` | The rule cannot work with the time that the node counts in. |
+
+1. Read the log of the hour before that line. After `panicked` it has the text of both failures.
+2. Report it as a defect of the node, with those lines and the name of the rule.
+3. [Stop the node](#stop-the-node) and start it again. The rule then starts fresh, and is parked again if the cause is
+   still there.
 
 ## Stop the node
 
@@ -178,13 +196,13 @@ line says how many are lost.
 
 ### When a part hangs
 
-Each part of the node but the store shows all the time that it goes on. After 10 seconds without that, the node reports
-it with an `ERROR` line. It neither stops the part nor starts it again.
+Each part of the node but the store shows all the time that it goes on. After 10 seconds without that, or 30 for the
+`loader`, the node reports it with an `ERROR` line. It neither stops the part nor starts it again.
 
 | `cause` | `after` | What happened |
 | --- | --- | --- |
 | `started` | `running` | The part is up. |
-| `silent` | `stalled` | The part has not moved for 10 seconds. |
+| `silent` | `stalled` | The part has not moved for 10 seconds, or the `loader` for 30. |
 | `moved_again` | `running` | The part goes on. |
 | `node_stops` | `stopping` | The node stops, and it is the turn of this part. |
 

@@ -50,39 +50,31 @@ fn run(second: Option<Place>) -> Vec<(&'static str, Frame)> {
     seen.drain(..).collect()
 }
 
-/// The seconds at which the frames of this instance were due.
-fn due(frames: &[(&str, Frame)], name: &str) -> Vec<u64> {
+/// The frames of this instance.
+fn of(frames: &[(&str, Frame)], name: &str) -> Vec<Frame> {
     let own = frames.iter().filter(|(it, _)| *it == name);
-    own.map(|(_, frame)| frame.due.since_origin().as_secs())
-        .collect()
+    own.map(|(_, frame)| frame.clone()).collect()
 }
 
 #[test]
 fn a_rule_that_panics_twice_keeps_its_instants_and_its_neighbours_lose_no_frame() {
+    use InstanceState::{Loading, Parked, Running};
     let without = run(None);
-    let ticks: Vec<u64> = (0..=50).step_by(5).collect();
     for name in ["a", "b", "c"] {
-        assert_eq!(due(&without, name), ticks, "{name}");
+        let own = of(&without, name).into_iter();
+        let due = own.map(|frame| frame.due.since_origin().as_secs());
+        assert!(due.eq((0..=50).step_by(5)), "{name}");
     }
     for place in [Place::Gate, Place::Frame] {
         let with = run(Some(place));
         // The order on the thread is the same as well.
-        let order = |frames: &[(&'static str, Frame)]| -> Vec<_> {
-            frames.iter().map(|(name, it)| (*name, it.due)).collect()
-        };
-        assert_eq!(order(&with), order(&without), "{place:?}");
-        let of = |frames: &[(&'static str, Frame)], name| -> Vec<Frame> {
-            let own = frames.iter().filter(|(it, _)| *it == name);
-            own.map(|(_, frame)| frame.clone()).collect()
-        };
+        let order = |(name, frame): &(&'static str, Frame)| (*name, frame.due);
+        assert!(with.iter().map(order).eq(without.iter().map(order)));
         for neighbour in ["a", "c"] {
             assert_eq!(of(&with, neighbour), of(&without, neighbour), "{place:?}");
         }
-        let states: Vec<_> = of(&with, "b")
-            .iter()
-            .map(|frame| InstanceState::after(&frame.answer))
-            .collect();
-        use InstanceState::{Loading, Parked, Running};
+        let own = of(&with, "b").into_iter();
+        let states: Vec<_> = own.map(|it| InstanceState::after(&it.answer)).collect();
         let expected = [&[Running; 2][..], &[Loading], &[Running; 3], &[Parked; 5]];
         assert_eq!(states, expected.concat(), "{place:?}");
     }

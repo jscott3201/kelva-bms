@@ -111,13 +111,8 @@ fn a_program_that_panics_or_gives_no_engine_holds_up_no_other() {
 
 #[test]
 fn a_loader_that_starts_beside_one_that_hangs_leaves_that_program_out_and_makes_the_others() {
-    let Stuck {
-        book,
-        loader,
-        ticket,
-        program: hanging,
-        hangs,
-    } = stuck();
+    let first = stuck();
+    let (book, ticket, hanging) = (first.book, first.ticket, first.program);
     let orders = book.orders();
     // They wait behind it: the same revision for another instance, and another program.
     let (same, other) = (orders.order(&program()), orders.order(&another_revision()));
@@ -135,13 +130,13 @@ fn a_loader_that_starts_beside_one_that_hangs_leaves_that_program_out_and_makes_
     // What the first one hands over late is dropped, and it does nothing more.
     hanging.faults.panic_at(&[Place::Drop]);
     let next = orders.order(&another_revision());
-    drop(hangs);
-    wait_until("the first one ends", || loader.has_ended());
+    drop(first.hangs);
+    wait_until("the first one ends", || first.loader.has_ended());
     assert_eq!(hanging.faults.panics_left(), 0);
     assert!(ticket.look().is_none() && later.look().is_none());
     assert_eq!(comes(&next), "engine");
     // Its own end was in order, and the second one works on.
-    assert_eq!((loader.stop(), second.has_ended()), (Ok(()), false));
+    assert_eq!((first.loader.stop(), second.has_ended()), (Ok(()), false));
     assert_eq!(second.stop(), Ok(()));
 }
 
@@ -202,19 +197,13 @@ fn an_order_of_which_nobody_has_the_ticket_is_not_done() {
 /// The instance goes away while its engine is made. The panic of the engine's drop comes out nowhere.
 #[test]
 fn an_engine_that_nobody_takes_any_more_is_dropped_and_the_loader_goes_on() {
-    let Stuck {
-        book,
-        loader,
-        ticket,
-        program: hanging,
-        hangs,
-    } = stuck();
-    drop(ticket);
-    hanging.faults.panic_at(&[Place::Drop]);
-    drop(hangs);
-    assert_eq!(comes(&book.orders().order(&program())), "engine");
-    assert_eq!(hanging.faults.panics_left(), 0);
-    assert_eq!(loader.stop(), Ok(()));
+    let it = stuck();
+    drop(it.ticket);
+    it.program.faults.panic_at(&[Place::Drop]);
+    drop(it.hangs);
+    assert_eq!(comes(&it.book.orders().order(&program())), "engine");
+    assert_eq!(it.program.faults.panics_left(), 0);
+    assert_eq!(it.loader.stop(), Ok(()));
 }
 
 #[test]
@@ -222,22 +211,16 @@ fn a_stop_wakes_a_loader_that_waits_and_waits_for_one_that_makes_an_engine() {
     let idle = start(&OrderBook::default());
     assert_eq!(idle.stop(), Ok(()));
 
-    let Stuck {
-        book,
-        loader,
-        ticket,
-        hangs,
-        ..
-    } = stuck();
-    let waits = book.orders().order(&program());
-    let stops = Arc::clone(&loader.ends.stops);
-    let stopping = thread::spawn(move || loader.stop());
+    let it = stuck();
+    let waits = it.book.orders().order(&program());
+    let stops = Arc::clone(&it.loader.ends.stops);
+    let stopping = thread::spawn(move || it.loader.stop());
     wait_until("it is told", || stops.load(Ordering::Acquire));
     assert!(!stopping.is_finished());
-    drop(hangs);
+    drop(it.hangs);
     assert_eq!(stopping.join().unwrap(), Ok(()));
     // The order that it was at is done, and it took no other.
-    assert_eq!(comes(&ticket), "engine");
+    assert_eq!(comes(&it.ticket), "engine");
     assert!(waits.look().is_none());
 }
 
