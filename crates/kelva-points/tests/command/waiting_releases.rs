@@ -247,10 +247,11 @@ fn a_release_that_comes_while_a_write_begins_is_stored_before_the_slot_is_read()
         let site = &selectors.site;
         site.claim(&node, set("a", 21.0)).await;
         node.device_was_lost();
-        let disk = BusyDisk::new();
+        let mut disk = BusyDisk::new();
         let write = tokio::spawn(node.commands.write(set("b", 24.0)));
-        // The path has the write now, and asks the disk for its key.
-        yield_now().await;
+        // No time passes, so only the write can put the claims in doubt. It has begun then, and waits until that is stored.
+        disk.the_claim_that(&node, |claim| claim.state == ClaimState::Unconfirmed)
+            .await;
         let release = release(&node, claims[1]);
         drop(disk);
         assert_eq!(site.finish(write).await.unwrap().outcome, Outcome::Applied);
