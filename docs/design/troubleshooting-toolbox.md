@@ -235,11 +235,11 @@ Every result says what it cost (requests sent, time waited for the budget) as ba
 
 | Tool | Class | Built on |
 | --- | --- | --- |
-| Read raw registers or coils, shown in all four word and byte orders with the profile’s scale | Probe | rusty-modbus client |
-| Read Device Identification (FC 43/14) | Probe | rusty-modbus client |
+| Read raw registers or coils, shown in all four word and byte orders with the profile’s scale | Probe | The Modbus driver’s read, decoded by rusty-modbus-registers |
+| Read Device Identification (FC 43/14) | Probe | The Modbus driver’s read |
 | Serial diagnostics counters (FC 08, read-only sub-functions only; never restart or clear counters) | Probe | rusty-modbus codec |
 | Unit-id probe over a stated range, one harmless read each, one at a time | Survey | Node-side, paced; not the CLI sweep, which opens 64 connections at once |
-| Gateway connection state and pool metrics | Passive | rusty-modbus-pool metrics |
+| Gateway connection state | Passive | The shared driver base; the driver uses no pool |
 
 ### Haystack
 
@@ -269,7 +269,7 @@ The node captures its own traffic from the driver’s frame tap, which needs no 
 
 **Export and import.** B/IP frames export as pcap (Ethernet or raw IPv4 link type), which Wireshark reads as BVLC, BACnet and BACnet-APDU. SC frames are plain text inside the node and are not exported, since a pcap of decrypted SC traffic would travel further than the node’s access rules. A pcap taken on a laptop opens in the same viewer, parsed in the browser and not stored unless the person attaches it to a case, so a capture from another vantage point and the node’s own exchange log can be read side by side.
 
-**Modbus and Haystack.** Neither stack has a tap today. Until the Modbus refresh adds one, the exchange log is the record of what was sent. A Haystack capture would carry credentials and session tokens, so Haystack gets the exchange log only.
+**Modbus and Haystack.** Neither stack has a tap today. The Modbus driver sends every frame through the shared driver base, so its tap is made there and not asked of the stack (design lead, 2026-12-23). Until it is built (AIO-867), the exchange log is the record of what was sent. A Haystack capture would carry credentials and session tokens, so Haystack gets the exchange log only.
 
 ## Where it surfaces: workspace, API, MCP, CLI, off-node tools
 
@@ -384,13 +384,9 @@ The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to m
 | A share cap for a group of accounts within a network’s rate, beside the per-caller token buckets | The capped diagnose share |
 | A check command or schema for the tool’s profile file | The node writes profiles for laptops; the tool should be able to say one is valid |
 
-### rusty-modbus, for the refresh
+### rusty-modbus
 
-- A frame tap like rusty-bacnet’s: bounded, lossy, opt-in, per connection.
-- A transaction outcome hook and per-unit counters (requests, exceptions by code, timeouts, round trip).
-- A client call for Diagnostics (FC 08) limited to the sub-functions that only return data.
-- A paced unit-id probe in the library (one request at a time, a rate), beside the CLI’s sweep.
-- Word and byte order decoding, already asked as GitHub #152.
+Changed on 2026-12-23. The driver runs on the stack’s client core inside the shared driver base, so the frame tap, the outcome hook, the counters per unit and the paced probe that this note asked for on 2026-12-19 are the base’s and the driver’s work, and are no longer asked of the stack for the node. Everything Kelva needs from rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
 
 ### rusty-haystack, for the refresh
 

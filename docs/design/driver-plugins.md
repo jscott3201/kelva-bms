@@ -88,7 +88,7 @@ A plugin exports one function, `step(now, event) -> actions`, and imports nothin
 
 | Events in | Actions out |
 | --- | --- |
-| `opened(channel)`, `closed(channel, why)`, `refused(channel, why)`: what became of a connection | `close(channel, why, wait)`: end this connection; the node opens a new one after its own pause and this wait |
+| `opened(channel)`, `closed(channel, why)`, `refused(channel, why)`: what became of a connection | `close(channel, why, wait)`: end this connection; the node opens a new one after its own pause and this wait, and aborts a stream that has an unanswered write |
 | `watch(points)`, `unwatch(points)`: these points, each with its number, address and type, are yours from now on, or are gone | `sample(point, value or reason, flags)`: what the device said |
 | `ask(id, cause, what)`: poll these points, read them now, probe this device, scan this scope, or identify this device | `send(channel, id, octets)`: one whole frame for this ask |
 | `sent(id)`: the frame was handed to the link; an answer's time limit starts here | `found(id, row)`: something that a scan or an identification found |

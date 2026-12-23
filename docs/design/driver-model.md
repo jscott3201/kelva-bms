@@ -111,7 +111,7 @@ None of the twelve gaps changes an owner decision. Gaps 1, 2, 4 and 7 are the on
 | 8 | No rule for writes that arrive through a serving surface. Load Control requests are designed; Haystack pointWrite and writes to a future BACnet mirror are not | A later serving protocol could create a second write path | Every write arriving through a serving surface becomes a claim by that surface’s principal at a named level, or is refused |
 | 9 | Silence detection is written for BACnet (the check read). Protocols that only send on change have nothing to poll | A dead MQTT or KNX device would look steady forever | Each collection mode declares its silence rule; the conformance kit tests it |
 | 10 | Driver time. The bench runs drivers in lockstep on a simulated clock (AIO-244). rusty-bacnet reads Tokio’s clock, which a test can pause; a plugin has no Tokio | A driver that reads the system clock breaks lockstep runs and replays | Drivers read time only from the node’s clock port; a conformance check |
-| 11 | No build issue for Modbus, and the plugin pass named Modbus as the first proof of the contract | The contract is proven by one protocol until v0.11.1 | AIO-317, since 2026-12-22 in v0.11.1 for its read half, blocked by rusty-modbus #152, #153 and, for the conformance kit, #154 |
+| 11 | No build issue for Modbus, and the plugin pass named Modbus as the first proof of the contract | The contract is proven by one protocol until v0.11.1 | AIO-317, since 2026-12-22 in v0.11.1 for its read half, waiting for rusty-modbus 0.3.0, which carries #152, #153 and, for the conformance kit, #154 ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”) |
 | 12 | The contract’s version was left open in AIO-8 | Plugins and the developer kit need a stable target | Contract revision 1 lives in kelva-drivers and changes in place until Kelva 1.0, like every other format (repository rule 10). The step contract of a plugin is published with the loader, after three unlike protocols have passed the kit on it ([driver-plugins.md](driver-plugins.md)) |
 
 ## The common driver model
@@ -166,6 +166,7 @@ What stays in a driver: its address, its codec, its status mapping, its gate rul
 - **No runtime type in the contract.** `contract/halves.rs` and `contract/updates.rs` use Tokio’s one-shot channel, join handle and notifier today. They move behind types of our own, so that the contract can be written down later without them.
 - **BACnet runs on the base’s network task (start, back-off, end of calls) and board.** From v0.3 the stack’s watch hub does its polling (AIO-585), so it reports what it heard instead of reading rounds.
 - **A new driver is a step function** (design lead, 2026-12-23). Modbus is the first: `step(now, event) -> actions`, the shape sketched in [driver-plugins.md](driver-plugins.md), called in the node by the base. It is tested with no network and no waiting. The frame gate’s issue (AIO-1103) settles the events and actions before the Modbus driver starts.
+- **A stream with an unanswered write is aborted** (design lead, 2026-12-23). When the base ends a stream on which a write that the gate let through has no answer, it discards what has not been delivered; an ordinary close would let the operating system deliver the write later. Every other close is an ordinary one ([driver-binding.md](driver-binding.md), “Modbus”).
 
 The work comes after the BACnet driver collects many devices on one network (AIO-585) and has its write lane (AIO-192), and before the Modbus driver crate (AIO-863).
 
@@ -373,7 +374,7 @@ Stacks as read on crates.io on 2026-12-19; nothing was compiled or tried.
 
 | Protocol | Network / device / point | Collection and silence | Write model | Discovery | Rust stack | Route |
 | --- | --- | --- | --- | --- | --- | --- |
-| Modbus TCP and RTU | Gateway or serial line / unit id / register map entry | Poll; three missed refreshes | None in v0.11.1; virtual array when writes arrive | Probe a range of unit ids; register map in a profile | rusty-modbus `dev` at 70c8e50 or later, never tag v0.1.1 (own); needs typed decoding (#152) | Compiled in, second implementation: TCP reads in v0.11.1 (owner, 2026-12-21 and 2026-12-22); a serial line on the node and writes later |
+| Modbus TCP and RTU | Gateway or serial line / unit id / register map entry | Poll; three missed refreshes | None in v0.11.1; virtual array when writes arrive | Probe a range of unit ids; register map in a profile | rusty-modbus 0.3.0 or later (own): its codec, client core and registers crates, not its Tokio client | Compiled in, second implementation: TCP reads in v0.11.1 (owner, 2026-12-21 and 2026-12-22); a serial line on the node and writes later |
 | MQTT with Sparkplug B | Broker connection / edge node and device / metric | Unsolicited; death certificates, and a rebirth request after a gap | Virtual array where the device echoes the metric after a command; else none | Birth messages list metrics and types | rumqttc 0.25.1 (Apache-2.0); sparkplug-rs 0.5.1 for the payloads, licence not checked | Compiled in, first new protocol after the first release |
 | MQTT with plain topics | Broker connection / topic prefix / topic and a JSON path | Unsolicited; last will, else declared longest silence | Virtual array where a state topic is declared; else none | None; profile required | rumqttc | Same driver, profile-driven |
 | OPC UA | Endpoint session / server / node id | Monitored items with keep-alive; poll fallback | Virtual array | Browse | async-opcua 0.20.0, MPL-2.0 (file-level copyleft: needs a `cargo deny` decision) | After a licence decision |
@@ -386,28 +387,28 @@ MQTT is recommended first because it is the usual output of IoT gateways and LoR
 
 ## How the three stacks fit
 
-rusty-bacnet already fits nearly every part of the model; rusty-haystack fits better than AIO-8 assumed; rusty-modbus needs its refresh before it can carry a driver. Read in code on 2026-12-19: rusty-bacnet f7b6df9, rusty-modbus 70c8e50, rusty-haystack bda6630 (0.10.1).
+rusty-bacnet already fits nearly every part of the model; rusty-haystack fits better than AIO-8 assumed; rusty-modbus has on `dev` what a driver that reads needs, and 0.3.0 is planned to release it. Read in code on 2026-12-19: rusty-bacnet f7b6df9, rusty-haystack bda6630 (0.10.1); on 2026-12-23: rusty-modbus `dev` 28d8ce3.
 
 | Part of the model | rusty-bacnet | rusty-haystack | rusty-modbus |
 | --- | --- | --- | --- |
 | Discovery | Who-Is by scope, router discovery, Device::inventory | Filter read, nav | CLI discover only; no library discovery |
-| Collection | Watch hub: COV with poll fallback; each sample says how it came (notification or poll) and a reader sees how many it dropped | watchSub, watchPoll, watchUnsub; WebSocket watch push | Pipelined client; no poll grouping (#152) |
+| Collection | Watch hub: COV with poll fallback; each sample says how it came (notification or poll) and a reader sees how many it dropped | watchSub, watchPoll, watchUnsub; WebSocket watch push | Client core for one or more requests in flight; grouping of points into requests (#152, on `dev`) |
 | Silence | Check read asked for (RB-3124) | Lease renewal is the caller’s job | Poll only |
 | Write model and inspect | Slotted: write, relinquish, priority\_array; value source asked for (RB-3123) | Slotted: point\_write; reading the write array not checked | Virtual array: function codes typed; the check before a write is the node’s |
 | Status mapping | Status flags and reliability in the inventory record | curStatus not checked | Exception codes typed |
 | Diagnostics | bacnet-ops-core decodes B/IP, B/IPv6, SC and MS/TP frames into a field tree with octet ranges, and builds for WebAssembly; BBMD survey and SC report exist; per-caller accounts in the request limits | haystack-mcp and haystack-cli exist; no frame decoder needed over HTTP | rusty-modbus-cli has a shell and dashboard; codec decodes every public function code |
-| Exchange records | A search of bacnet-client and bacnet-ops found no observer per request; the client’s Source Audit path (Clause 19.6 audit reporting) is a different feature | The op-level Transport trait is a natural hook | Transaction ids exist in the client; no hook checked |
-| Host-supplied I/O | Codecs and several cores already free of I/O; client core in progress (RB-2995) | `Transport` trait at the op level and `HaystackClient::from_transport` exist today, so the node can supply HTTP | Codec is no\_std and sans-IO; client core asked for (#153) |
-| Clock | Reads Tokio’s clock through one module; a test can pause it | Not checked | Not checked |
-| Simulator | In-repo server and MS/TP simulator | rusty-haystack-server could play a server; it depends on the app crate | rusty-modbus-sim with device profiles; fault injection not found |
-| Licence and toolchain | MIT; 1.99.0 | MIT; 1.99.1 | MIT; 1.95 |
+| Exchange records | A search of bacnet-client and bacnet-ops found no observer per request; the client’s Source Audit path (Clause 19.6 audit reporting) is a different feature | The op-level Transport trait is a natural hook | The client core reports each attempt with its transaction id, its times and its result |
+| Host-supplied I/O | Codecs and several cores already free of I/O; client core in progress (RB-2995) | `Transport` trait at the op level and `HaystackClient::from_transport` exist today, so the node can supply HTTP | Codec, client core (#153, on `dev`), server core and registers are no\_std and sans-IO |
+| Clock | Reads Tokio’s clock through one module; a test can pause it | Not checked | The cores read no clock: the host passes the time |
+| Simulator | In-repo server and MS/TP simulator | rusty-haystack-server could play a server; it depends on the app crate | rusty-modbus-sim with device profiles and several units; the fault controls (#154) are in progress |
+| Licence and toolchain | MIT; 1.99.0 | MIT; 1.99.1 | MIT OR Apache-2.0; 1.100 |
 
-The engine pins Rust 1.97.1 and wasmtime 51.0.2 needs 1.97.0, so the node’s toolchain floor (AIO-22) is the highest of the set, 1.99.1 today. The dual licence move (AIO-60) is unchanged by this note.
+The engine pins Rust 1.97.1 and wasmtime 51.0.2 needs 1.97.0, so the node’s toolchain floor (AIO-22) is the highest of the set, 1.99.1 today, and at least 1.100 once rusty-modbus is taken in (AIO-862). The dual licence move (AIO-60) is unchanged by this note.
 
 New asks of the stacks, to file only on the owner’s word (owner question 4):
 
 - **Request outcome hooks** in rusty-bacnet and rusty-modbus, and an operation hook in rusty-haystack, are already in the toolbox note’s stack asks; they are not asked twice.
-- **rusty-modbus:** device-double controls in rusty-modbus-sim (go silent, answer slowly, restart, return an exception, swap word order) for the conformance kit. An input to the refresh, like #152 and #153.
+- **rusty-modbus:** device-double controls in rusty-modbus-sim (go silent, answer slowly, restart, return an exception, swap word order) for the conformance kit. An input to the refresh, like #152 and #153. Since 2026-12-23 every need of rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
 - **rusty-haystack:** a curStatus to quality table in the client’s documentation, and a test that the client reads a point’s write array. The repository is not in this project’s reach, so these go on AIO-60 as before.
 
 ## Owner decisions
@@ -447,8 +448,8 @@ Design only; nothing was compiled, run or measured. Read on 2026-12-19:
 
 - The accepted notes: [driver binding](driver-binding.md) in full, the data flow review in full, and the API and agents note (AIO-18) by section (seams, stream, webhooks, Haystack). Project notes for alarms, histories, demand response, BMS coexistence, commissioning, node lifecycle, site model and ontology use.
 - Linear: the Kelva drivers project’s issues and AIO-68 and AIO-84 in full.
-- Code: rusty-bacnet f7b6df9 (bacnet-ops, bacnet-ops-core, bacnet-tool, bacnet-mcp, bacnet-cli, bacnet-client, bacnet-transport module headers and types), rusty-modbus 70c8e50 (crate headers, simulator, CLI), rusty-haystack bda6630 (client operations and Transport trait), kelva d72aaa5 (kelva-drivers placeholder, simulation bench note).
+- Code: rusty-bacnet f7b6df9 (bacnet-ops, bacnet-ops-core, bacnet-tool, bacnet-mcp, bacnet-cli, bacnet-client, bacnet-transport module headers and types), rusty-modbus 70c8e50 (crate headers, simulator, CLI) and, on 2026-12-23, 28d8ce3 (client core, registers, server core), rusty-haystack bda6630 (client operations and Transport trait), kelva d72aaa5 (kelva-drivers placeholder, simulation bench note).
 - crates.io, 2026-12-19: rumqttc 0.25.1 (Apache-2.0), async-opcua 0.20.0 (MPL-2.0), knxkit 0.1.3 (EPL-2.0 or GPL-3.0), sparkplug-rs 0.5.1, wasmtime and wasmtime-wasi 51.0.2 (wasmtime-wasi offers p2 and p3 interfaces; MSRV 1.97.0).
 - The integrator toolbox thread, for the diagnostics seam.
 
-Not checked: the MQTT, Sparkplug B, OPC UA, KNX and LonWorks specifications; sparkplug-rs’s licence; any LonWorks Rust stack; whether async-opcua fits the node’s size on ARM; rusty-haystack’s curStatus handling and write-array read; the Haystack and Modbus clocks; every guess marked as one (the diagnose share of a quarter).
+Not checked: the MQTT, Sparkplug B, OPC UA, KNX and LonWorks specifications; sparkplug-rs’s licence; any LonWorks Rust stack; whether async-opcua fits the node’s size on ARM; rusty-haystack’s curStatus handling and write-array read; the Haystack clock; every guess marked as one (the diagnose share of a quarter).
