@@ -53,6 +53,8 @@ pub(crate) struct Answers {
     pub(crate) most_objects: Option<usize>,
     /// How an answer to a ReadPropertyMultiple is divided.
     pub(crate) segments: Option<Segments>,
+    /// How the whole list of its objects is divided, as the answer to a ReadProperty.
+    pub(crate) list_segments: Option<Segments>,
 }
 
 /// An answer in pieces.
@@ -79,9 +81,9 @@ impl Answers {
     /// The stack's, when a [`Instead::Value`] cannot be encoded.
     pub(crate) fn in_place_of(&self, npdu: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         if self.withholds_whole_list
-            && let Some((frame, invoke_id)) = whole_list_in(npdu)
+            && let Some((frame, answer)) = whole_list_in(npdu)
         {
-            return encoded(&frame, &too_long(invoke_id)).map(Some);
+            return encoded(&frame, &too_long(answer.invoke_id)).map(Some);
         }
         let is_true = self.most_properties.is_none() && self.instead.is_empty();
         if is_true && !self.refuses_multiple {
@@ -116,7 +118,8 @@ impl Answers {
 
     /// Whether the device loses this frame from the node as if it had never come.
     pub(crate) fn loses(&self, npdu: &[u8]) -> bool {
-        if self.ignored.is_empty() && self.most_objects.is_none() && self.segments.is_none() {
+        let sends_pieces = self.segments.is_some() || self.list_segments.is_some();
+        if self.ignored.is_empty() && self.most_objects.is_none() && !sends_pieces {
             return false;
         }
         match apdu_in(npdu) {
@@ -126,7 +129,7 @@ impl Answers {
                     || !self.ignored.is_disjoint(&objects)
             }
             // The server behind the link does not know that its answers go out in pieces.
-            Some((_, Apdu::SegmentAck(_))) => self.segments.is_some(),
+            Some((_, Apdu::SegmentAck(_))) => sends_pieces,
             _ => false,
         }
     }
@@ -137,10 +140,14 @@ impl Answers {
     ///
     /// The stack's, when a piece cannot be encoded.
     pub(crate) fn pieces_of(&self, npdu: &[u8]) -> Result<Option<Pieces>, Error> {
-        let Some(Segments { count, pause }) = self.segments else {
-            return Ok(None);
+        let divided = |segments: Option<Segments>,
+                       answer: fn(&[u8]) -> Option<(Npdu, ComplexAck)>| {
+            segments.and_then(|segments| Some((segments, answer(npdu)?)))
         };
-        let Some((frame, answer)) = read_property_multiple_answer(npdu) else {
+        let Some((Segments { count, pause }, (frame, answer))) =
+            divided(self.segments, read_property_multiple_answer)
+                .or_else(|| divided(self.list_segments, whole_list_in))
+        else {
             return Ok(None);
         };
         let whole = answer.service_ack.clone();
@@ -243,20 +250,19 @@ fn objects_in(service: ConfirmedServiceChoice, request: &[u8]) -> BTreeSet<Objec
     }
 }
 
-/// The frame, and the number of the request that it answers, if it holds the whole list of objects as the
-/// answer to a ReadProperty.
-fn whole_list_in(npdu: &[u8]) -> Option<(Npdu, u8)> {
+/// The frame and its whole answer to a ReadProperty, if that is the whole list of objects.
+fn whole_list_in(npdu: &[u8]) -> Option<(Npdu, ComplexAck)> {
     let (frame, apdu) = apdu_in(npdu)?;
     let Apdu::ComplexAck(answer) = apdu else {
         return None;
     };
-    if answer.service_choice != ConfirmedServiceChoice::READ_PROPERTY {
+    if answer.segmented || answer.service_choice != ConfirmedServiceChoice::READ_PROPERTY {
         return None;
     }
     let read = ReadPropertyACK::decode(&answer.service_ack).ok()?;
     let is_whole_list = read.property_identifier == PropertyIdentifier::OBJECT_LIST
         && read.property_array_index.is_none();
-    is_whole_list.then_some((frame, answer.invoke_id))
+    is_whole_list.then_some((frame, answer))
 }
 
 /// The frame and its whole answer to a ReadPropertyMultiple, if it holds one.

@@ -12,7 +12,7 @@ use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::id::{DeviceId, PointId};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout, timeout_at};
 
 use super::board::{Call, InLine, Mark, Turn, Wants};
 use super::connection::{Connection, MOST_POINTS, Why, answered};
@@ -342,8 +342,9 @@ impl<T: TransportPort + 'static> Reader<T> {
 
     /// The device's list of its objects, without the Device object itself.
     ///
-    /// Many devices cannot send the whole list in one answer. It is then read element by element, which can
-    /// take minutes. So each request has a place of its own in the line before the device.
+    /// Many devices cannot send the whole list in one answer, or not in the longest time for one call. It is
+    /// then read element by element, which can take minutes. So each request has a place of its own in the line
+    /// before the device.
     async fn objects(
         &self,
         deadline: Instant,
@@ -401,8 +402,9 @@ impl<T: TransportPort + 'static> Reader<T> {
         Ok(objects)
     }
 
-    /// The list of objects or one element of it, in one request with a place of its own in the line. The
-    /// inner error is what the device said instead.
+    /// The list of objects or one element of it, in one request with a place of its own in the line, which it
+    /// gives up after the [longest time](super::Limits::longest_call) for one call: an order may stand behind it.
+    /// The inner error is what the device said instead, or [`Why::NoAnswer`] when that time was over.
     async fn element(
         &self,
         connection: &Connection<T>,
@@ -416,7 +418,11 @@ impl<T: TransportPort + 'static> Reader<T> {
             ..PropertyRef::new(identity, PropertyIdentifier::OBJECT_LIST)
         };
         let _place = self.place().await;
-        let read = connection.one(call, list).await;
+        let longest = board.settings.limits.longest_call;
+        // A device may send the whole list in many parts, each of them in time.
+        let Ok(read) = timeout(longest, connection.one(call, list)).await else {
+            return Ok(Err(Why::NoAnswer));
+        };
         match read.map_err(|(why, _)| why)?.value {
             Ok(value) => Ok(value.decode().map_err(|_| Why::Unreadable)),
             // The list is a property of the Device object, which only another device does not know.

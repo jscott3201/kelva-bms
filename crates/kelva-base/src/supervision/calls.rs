@@ -15,6 +15,7 @@ use super::{Heartbeat, ROUND};
 /// [heartbeat](Heartbeat::while_calling) by them.
 ///
 /// It is one place for everybody who has a clone of it, and it knows of one call at a time: the one that was begun last.
+/// So it is for one order at a time. With two at once, a call of the later one hides that a call of the older one hangs.
 #[derive(Clone, Debug, Default)]
 pub struct Calls(Arc<Mutex<Last>>);
 
@@ -220,6 +221,22 @@ mod tests {
             let hangs = calls_before * 3;
             assert!((hangs + 9..=hangs + 12).contains(&at), "{at} after {hangs}");
         }
+    }
+
+    /// How long a part was silent before it waits for an order is not the order's silence, and what comes after it is not
+    /// either. No call is made here, so nothing else marks.
+    #[tokio::test(start_paused = true)]
+    async fn an_order_marks_when_the_wait_for_it_begins_and_when_it_ends() {
+        let (heartbeat, calls) = (Heartbeat::default(), Calls::default());
+        let mut pulse = heartbeat.pulse();
+        assert_eq!(pulse.look(8 * SECOND), 8 * SECOND);
+        let mut order = std::pin::pin!(heartbeat.while_calling(&calls, sleep(5 * SECOND)));
+        assert!(timeout(SECOND, order.as_mut()).await.is_err());
+        assert_eq!(pulse.look(SECOND), Duration::ZERO);
+        assert!(timeout(3 * SECOND, order.as_mut()).await.is_err());
+        assert_eq!(pulse.look(3 * SECOND), 3 * SECOND);
+        order.await;
+        assert_eq!(pulse.look(SECOND), Duration::ZERO);
     }
 
     /// One order was given up and its task still runs, when the next one begins its first call.

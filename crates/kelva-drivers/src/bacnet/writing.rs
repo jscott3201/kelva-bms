@@ -97,6 +97,8 @@ impl<T: TransportPort + 'static> Writer<T> {
                 () = end.came() => return Err(stopped()),
                 () = place.turn() => {}
             }
+            // From here to its first call the order waits for nothing. Only a lock that never comes free could hold it up,
+            // and then no call is under way that would speak for it.
             drop(waits);
             let connection = network.connection().ok_or_else(stopped)?;
             let done = work(Run {
@@ -487,9 +489,41 @@ mod tests {
 
     use std::time::UNIX_EPOCH;
 
+    use bacnet_transport::any::AnyTransport;
     use kelva_base::clock::SimulatedClock;
+    use kelva_base::supervision::Heartbeat;
+    use tokio::time::sleep;
 
     use super::*;
+    use crate::bacnet::board::tests::board;
+
+    /// Whoever is before the order keeps its place for longer than anybody may. Nothing ends the wait of the order for
+    /// that, so it has to show.
+    #[tokio::test(start_paused = true)]
+    async fn an_order_whose_turn_does_not_come_in_the_longest_time_is_silent_from_there_on() {
+        let second = Duration::from_secs(1);
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let _before = board.line.stand(Wants::ToRead);
+        let writer = Writer::new(Arc::new(Network::<AnyTransport>::new(board)));
+        let calls = writer.calls();
+        let order = writer.in_line(|_| async { Ok(()) });
+        let heartbeat = Heartbeat::default();
+        let mut pulse = heartbeat.pulse();
+        let shows = async {
+            let mut passed = 0;
+            while pulse.look(second) < 10 * second {
+                sleep(second).await;
+                passed += 1;
+            }
+            passed
+        };
+        let shows = tokio::select! {
+            _ = heartbeat.while_calling(&calls, order) => panic!("its turn does not come"),
+            after = shows => after,
+        };
+        // The longest call of a read, a second to close the link, and ten seconds of silence.
+        assert!((23..=26).contains(&shows), "{shows}");
+    }
 
     #[test]
     fn the_log_says_what_the_device_answered_to_the_write_also_when_the_read_after_it_failed() {
