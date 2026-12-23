@@ -10,6 +10,9 @@ The workflow [`guide-pages.yml`](../.github/workflows/guide-pages.yml) publishes
 release, from `main` ([`docs/release.md`](../docs/release.md), step 6). Until then the lead publishes it
 from `development` after a merge that changes `guide/`, because `main` still holds the guide of v0.1.
 
+A banner on every page says that nothing is released yet (`src/content.config.ts`). A page that sets a
+`banner` of its own loses it, so repeat the notice there.
+
 ## What goes in the guide
 
 Five sections, one per surface. A section appears in the sidebar when its first page lands.

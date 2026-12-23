@@ -67,9 +67,9 @@ self_test() {
   expect no refs/tags/v0.2.0 v0.2.0
   expect no refs/pull/7/merge ''
   expect no '' ''
-  expect no refs/heads/development '' owner/kelva
-  expect no refs/heads/development '' owner/kelva-bms-old
-  expect no refs/heads/development '' ''
+  expect no refs/heads/main v0.2.0 owner/kelva
+  expect no refs/heads/main v0.2.0 owner/kelva-bms-old
+  expect no refs/heads/main v0.2.0 ''
   checkout_cases
   [[ $failed == 0 ]] || exit 1
   echo 'Guide source rules hold.'
@@ -78,11 +78,16 @@ self_test() {
 # The call that the workflow makes, in a scratch repository: which tags count, and what it returns.
 checkout_cases() {
   local tmp
+  # Git sets GIT_DIR for a hook, and the scratch repository would then be the real one, whose v* tags
+  # nobody can delete once they are pushed. A person's own settings (signing, hooks) stay out too.
+  # shellcheck disable=SC2046 # one name a word
+  unset $(git rev-parse --local-env-vars)
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
   tmp=$(mktemp -d)
   g() { git -C "$tmp" -c user.name=gate -c user.email=gate@invalid -c init.defaultBranch=main "$@"; }
   run() {
     local want=$1 got=yes
-    (cd "$tmp" && GITHUB_REPOSITORY=owner/kelva-bms GITHUB_REF=$2 bash "$script") 2>/dev/null || got=no
+    (cd "$tmp" && GITHUB_REPOSITORY=${4-owner/kelva-bms} GITHUB_REF=$2 bash "$script") 2>/dev/null || got=no
     [[ $got == "$want" ]] || { echo "guide-source self-test: a checkout of $2, $3, gave $got" >&2; failed=1; }
   }
   g init -q && g commit -q --allow-empty -m one
@@ -95,6 +100,8 @@ checkout_cases() {
   run no refs/heads/main 'a tag on the commit before only'
   g tag v0.2.1
   run yes refs/heads/main 'a tag on the commit'
+  run no refs/heads/main 'a tag on the commit, under the old name' owner/kelva
+  run no refs/heads/main 'a tag on the commit, with no name' ''
   rm -rf "$tmp"
 }
 

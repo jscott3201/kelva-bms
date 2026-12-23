@@ -62,7 +62,8 @@ branches in a checkout that others use:
    banner on every page of the guide (`guide/src/content.config.ts`) say that nothing is released yet, and
    what the node can do today. Correct what it can do at every release. "Nothing is released yet" means that
    there is no build to install: it goes with the first release that publishes one, planned as v0.12. Until
-   then the banner names the version that the guide describes, from v0.2.0 on.
+   then the banner names the version that the guide describes, from v0.2.0 on. For v0.2.0, do "Once" in
+   step 6 as well.
 6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
    deleted fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
@@ -183,15 +184,16 @@ that is not named `kelva-bms` ([`scripts/guide-source.sh`](../scripts/guide-sour
 replaces the plan of 2026-12-21 to start with the tag of v0.5).
 
 **The first time.** The order counts: GitHub creates an environment that a workflow names, and gives it
-no rule, and it does not redirect a Pages site after a rename.
+no rule, and it does not redirect a Pages site after a rename. Once the workflow is on `development`,
+the owner does steps 1 to 3 and 5, or has them done:
 
-1. The owner has the repository renamed to `kelva-bms`.
+1. Rename the repository to `kelva-bms`.
 2. Settings, Pages, Source: "GitHub Actions".
-3. Settings, Environments, `github-pages`: selected branches, `development` only. Look at the rule; do
-   not take it for granted.
-4. Start the workflow from `development`. Open the site, follow a link and search.
-5. The owner opens the repository, and private vulnerability reporting is turned on, on which the link
-   in `SECURITY.md` depends.
+3. Settings, Environments, `github-pages`: selected branches, `development` only. Create the
+   environment if it is missing. Look at the rule; do not take it for granted.
+4. Start the workflow: `gh workflow run guide-pages.yml --ref development`. Open the site, follow a link and search.
+5. Open the repository and turn on private vulnerability reporting, on which the link in `SECURITY.md`
+   depends.
 
 **Once, before the release pull request of v0.2.0 opens:**
 

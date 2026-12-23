@@ -228,7 +228,7 @@ guide() (
   make_maps_folder
   trap 'rm -rf "$maps"' EXIT
   # This second build is for GitHub Pages' address, so a link that is broken only there fails here too.
-  GUIDE_BASE=/kelva-bms/ GUIDE_SOURCEMAPS=1 npm run --silent build -- --outDir "$maps" --logLevel error
+  GUIDE_BASE=/kelva-bms/ GUIDE_SOURCEMAPS=1 npm run --silent build -- --outDir "$maps" --silent
   python3 ../scripts/check-npm-licences.py guide "$maps"
 )
 

@@ -165,5 +165,5 @@ shall be dual licensed as above, without any additional terms or conditions.
 BACnet is a registered trademark of ASHRAE. The names of other products and companies are trademarks
 of their owners. This repository uses them to describe interoperability and to cite sources. Kelva is
 not affiliated with those owners or endorsed by them. Nor is it related to the web framework that is
-also called Kelva: that one owns the package `kelva` on crates.io, and this project's packages will be
-named `kelva-bms`.
+also called Kelva: that one owns the package `kelva` on crates.io, and any package of this project
+on a public registry will be named `kelva-bms`.
