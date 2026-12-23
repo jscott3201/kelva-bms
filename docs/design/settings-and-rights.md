@@ -109,7 +109,7 @@ Adding a range or a lock is a safer change. Removing one, or widening a site ran
 
 The node works out the direction of every change from the register, never from the caller (owner question 3).
 
-**Safety groups.** In Command and safety, Device actions, Access and sessions, Remote access, AI and agents, Supervision and resources, Certificates and cryptography, and Platform, every change is an authority change, whichever way it moves. A setting there with no order, such as a port, a network number, what a restricted start stops, a certificate source or a crypto profile name, declares "none": each change is still an authority change, and its owning note says whether that change widens remote reach (AIO-836).
+**Safety groups.** In Command and safety, Device actions, Access and sessions, Remote access, AI and agents, Supervision and resources, Certificates and cryptography, and Platform, every change is an authority change, whichever way it moves, except those that the configuration note lists as reachability ([configuration-identity.md](configuration-identity.md), “Change classes”). These wait for a confirmation and keep the bar of the group: Administer access, a fresh sign-in and a reason. A setting there with no order, such as a port, a network number, what a restricted start stops, a certificate source or a crypto profile name, declares "none": each change still has that bar, and its owning note says whether that change widens remote reach (AIO-836).
 
 **Elsewhere.** A setting with an order (lower, higher, on, off, or a declared order of choices or list entries) is safer or looser by that order. A choice, list or range with no declared order counts as looser in every change, so only display settings, collection read settings and log levels within their order ([logging.md](logging.md)) are neutral, and each says so in the register.
 
@@ -121,8 +121,8 @@ The node works out the direction of every change from the register, never from t
 | Toward the safer side, adding a range or a lock | Applied first and at once, like any narrowing of authority | The group's right |
 | Away from the safer side, any change in a safety group, removing a lock, widening a site range | Authority: a fresh sign-in and a written reason | Both the group's Change settings right and Administer access |
 | The site time zone | Authority, because it moves every schedule; the plan lists each schedule, calendar and window it shifts, the update window and the backup schedule among them | Administrator |
-| Identity providers | Adding one, and its settings: Reachability, with the confirm window ([configuration-identity.md](configuration-identity.md), "The confirm window"). Removing one, and its mark: Authority, at once | Administrator. On an owner-held site, a provider marked as the site's own, its group rows included, is added, changed or removed only by an owner administrator |
-| Remote address ranges | Authority, at once, so that no undo makes a remote session local again | Administrator, never from a remote session ([remote-administration.md](remote-administration.md)) |
+| Identity providers | Adding one, removing one, and its mark: Authority, at once. The settings of one that is there: Reachability, with the confirm window ([configuration-identity.md](configuration-identity.md), "The confirm window") | Administrator. On an owner-held site, a provider marked as the site's own, its group rows included, is added, changed or removed only by an owner administrator |
+| Remote address ranges | Authority, at once, so that no undo makes a remote session local again | Administrator, and on an owner-held site only an owner administrator; never from a remote session ([remote-administration.md](remote-administration.md)) |
 
 Listeners and interface roles are in the node settings file, so they are console only and never a store setting. The host firewall profile follows the interfaces and is shown only.
 
@@ -302,7 +302,7 @@ These extend the cases of the configuration note and belong to the acceptance se
 | 69 | Agent | Request a signing request or read a private key | Any grant | Refuse: Manage certificates is never held by an agent; no right reads a private key |
 | 70 | Administrator | Turn on BACnet routing sessions | Remote session, fresh sign-in, reason given | Refuse: `setting_remote_cannot_widen` |
 | 71 | Administrator | Add an ACME server for the listener | Remote session, fresh second factor | Refuse: `setting_remote_cannot_widen` (adding an ACME server adds trust; [certificate-tooling.md](certificate-tooling.md)) |
-| 72 | Administrator | Remove the ACME server the listener uses without naming a new source | Any origin | Refuse: `certificate_source_in_use` |
+| 72 | Administrator | Remove the ACME server the listener uses, before another source is confirmed | Any origin | Refuse: `certificate_source_in_use` |
 | 73 | Outside Administrator | Change the release channel to candidate | Remote session, fresh second factor, no access window | Refuse: `setting_remote_update_not_allowed` |
 | 74 | An owner administrator | Turn on automatic apply of security patches | Remote session, fresh second factor, reason given | Allow, as an authority change |
 | 75 | Administrator | Add an enrolment, a leaf digest or a routed network to a hosted SC network | Remote session | Refuse: `setting_remote_cannot_widen` ([sc-integration-hub.md](sc-integration-hub.md)) |
@@ -509,6 +509,12 @@ These extend the cases of the configuration note and belong to the acceptance se
 | 256 | Agent | Start, resume or stop a roll out | Sponsor holds Promote | Refuse: agent |
 | 257 | Technician | Name a test for a finding on equipment | They claimed its fix; then another person did | Refuse; then allow |
 | 258 | Engineer | Put the earlier revision back on the units of a roll out | Stop automation is tripped; a person holds one of the units | Allow, writing nothing; the held unit is left alone and named |
+| 259 | Administrator | Add a remote address range that holds the address of their own session | Site network, fresh sign-in | Refuse: `remote_range_own_address` |
+| 260 | Administrator | Add the same range | Signed in at the console | Allow, at once; the plan names each open session that becomes remote |
+| 261 | Administrator | Change the remote address ranges | Site network, through a named proxy | Refuse: `remote_range_by_proxy` |
+| 262 | Administrator, outside party | Remove the remote address range of the site's VPN | In the building; the site is owner-held | Refuse: `access_needs_owner_administrator` |
+| 263 | Agent | Confirm or undo a reachability change | Sponsor is an Administrator | Refuse: agent |
+| 264 | Administrator, outside party | Confirm or undo a change of the settings of the provider marked as the site's own | The site is owner-held; fresh sign-in through the changed path | Refuse: `access_needs_owner_administrator` |
 
 ## Agents
 

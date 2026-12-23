@@ -81,7 +81,7 @@ lead moves the rules in when the release opens.
   (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
   boundary, its gate included. The fresh engine after a gap is made on the scan thread from the seed, in
   that frame, or after a late one in the next on time; the loader does the first one and the one after a
-  panic, and never takes an order again that hung it: that program's waiting instances park (AIO-663).
+  panic, and never takes an order again that hung it: that program's waiting and later orders park (AIO-663).
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a

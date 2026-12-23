@@ -49,7 +49,7 @@ Each purpose in the key register names one **certificate source**, and one renew
 | Automated enrolment annex server (after the first release) | BACnet/SC | As the server answers | Once, to add the server and its API key locally |
 | A person, by hand (after the first release) | `sc hub peer`: an enrolled peer's trusted key digests on a hosted SC network ([sc-integration-hub.md](sc-integration-hub.md)) | Never: no renewal loop. The peer's own authority renews its leaf, and a person adds the new digest before the old one ends | Every change, locally to add |
 
-**Changing a source.** A purpose always has a source. Removing the ACME server a purpose uses is refused with `certificate_source_in_use` unless the same act names the new source. A change of source is a reachability change under the confirm window, so a bad change reverts. Moving to a source that is already trusted (the node authority, or an ACME server already added) is allowed remotely with a fresh second factor; moving to one that adds trust is local only. A failed renewal never falls back to another source by itself.
+**Changing a source.** A purpose always has a source. Removing an ACME server that a purpose uses is refused with `certificate_source_in_use`. It takes two acts: the new source first, which waits for its confirmation, and then the removal, an authority change that counts at once and that no undo brings back. A change of source is a reachability change under the confirm window, so a bad change reverts. Moving to a source that is already trusted (the node authority, or an ACME server already added) is allowed remotely with a fresh second factor; moving to one that adds trust is local only. A failed renewal never falls back to another source by itself.
 
 **Renewal waits for a trusted clock**, as every certificate check does ([certificates-and-keys.md](certificates-and-keys.md), "Clock").
 
@@ -132,7 +132,7 @@ Manage certificates covers adding and removing an ACME server, changing a purpos
 | --- | --- | --- | --- |
 | Add an ACME server (adds trust) | No: `setting_remote_cannot_widen` (case 71) | Yes, with a reason | Yes |
 | Change a purpose's source to one already trusted | Yes, with a fresh second factor, under the confirm window | Yes | Yes |
-| Remove an ACME server | Only in the same act as a new source for every purpose that uses it (case 72) | Same | Same |
+| Remove an ACME server | Yes, once another source is confirmed for every purpose that used it (case 72) | Same | Same |
 | Renew now | Yes, with a fresh second factor, rate limited | Yes | Yes |
 | Apply a crypto profile's draft | As each value it changes: tightening only from a remote session | Yes | Yes |
 | Read the register, the doctor, the profile drift | Yes | Yes | Yes |
@@ -155,7 +155,7 @@ Rows for [threat-model.md](threat-model.md):
 - A site ACME server added without an external account binding key is refused (`certificate_acme_eab_required`).
 - ACME against a test server in the bench: a server that floods, stalls, sends a chain for other names or to an untrusted anchor, a life past the ceiling, URLs on another origin or a private address, a redirect, more authorizations than identifiers, an order that never leaves processing, a `Retry-After` of 0 or of a year; each ends in a typed refusal with the old certificate kept. A renewal window in the past renews at once.
 - `tls-alpn-01`: the challenge certificate is served only for `acme-tls/1` and only while an order is open; a restart mid-order polls once, then finishes or abandons. A listener not on port 443 refuses the add.
-- Origin: remote add refused (case 71); removing a source in use without a replacement refused (case 72); a bad source change reverts at the end of the confirm window.
+- Origin: remote add refused (case 71); removing a source in use refused, also while the new source waits for its confirmation (case 72); a bad source change reverts at the end of the confirm window.
 - Profiles: `Standard` is what an unenrolled node reports; strict on a hub reporting a classical group leaves that network on `prefer-hybrid` and without `ml-dsa-required`, and lists it; the drift list matches the settings.
 - Authority console: snapshot tests at 80 by 24 and wide; an enrolment with any fingerprint difference is refused; a round where one node is unreachable, one stalls and one returns a held reply finishes the rest and reports each; site keys are locked in the fetch and return phases.
 - Every screen and its plain twin show the same facts.

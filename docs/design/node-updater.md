@@ -186,10 +186,16 @@ with `accept_changed`. At the switch the convert step reports the head revision 
 from the preflight record's, something was published since, the switch is abandoned before the swap, and the node
 must run the preflight again. So nothing published after a preflight escapes its "not all same" rule. That check after the stop is a backstop:
 from an accepted `switch` on, the node refuses to publish (typed refusal "update in progress"; an act that only lowers
-access and the undoing of an unconfirmed change are let through, "Ending access while an update is on its way") until the switch ends or is abandoned, and the updater compares the head revision in `health.json` with the preflight record's before it
+access and the undoing of an unconfirmed reachability change are let through, "Ending access while an update is on its way") until the switch ends or is abandoned, and the updater compares the head revision in `health.json` with the preflight record's before it
 asks the node to stop, abandoning with the node still running if it moved. So a publish costs no outage and no agent
 drain. Only an end of access that is made between that look and the stop is found after it, by the convert step, and
 costs one.
+
+**Not while a change waits for its confirmation.** The node refuses the preflight, a switch and a rollback that a person
+asks for (`update_change_waits`) until the reachability change is confirmed or undone, and says how long that takes, which
+is 10 minutes at most by default. A person who is in a hurry confirms it or undoes it at once. It is not refused when
+damage of the store keeps the undo out, since the repair can come with an update. A return by itself in the health window
+is never refused for this.
 
 **Switch.** In order, each step written to the state record first:
 
@@ -434,10 +440,10 @@ small file stands beside the live store from before the swap until the ends are 
 
 **Ending access while an update is on its way** is published at any time, also after an accepted switch and in the health
 window, where nothing else is. The list is closed: the acts of End access and End outside access, turning standing access
-off, marking an outside party, the narrowing changes that AIO-1091 settles, and the reverse of a reachability change that
-nobody has confirmed ([`configuration-identity.md`](configuration-identity.md), "The confirm window"), which a new build
-or a restored store undoes at its start. A return needs to carry that one over only as far as the old store still says
-that the change waits: the old build then undoes it at its own start. Before the node has stopped, the updater
+off, marking an outside party, the narrowing changes that AIO-1091 settles, and the undoing of a reachability change that
+nobody has confirmed ([`configuration-identity.md`](configuration-identity.md), "The confirm window"). A new build meets
+such a change only after a restore, or when damage kept the undo out. A return does not carry the undo over: the old
+store still says that the change waits, and the old build undoes it at its own start. Before the node has stopped, the updater
 finds the moved head revision and abandons the switch; after that the convert step does. The outcome that the node shows
 names the act and who did it. In the window the act stands, and a return carries it over.
 

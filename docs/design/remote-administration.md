@@ -85,12 +85,17 @@ needs no screen recording to be fully auditable.
   requests from outside every remote range.
 - **They cannot be changed remotely.** Interface roles live in the node settings file, so they
   change only at the console (AIO-177). Remote ranges are a store setting changed by an
-  Administrator from a local session or the console, an authority change that counts at once. It does
-  not use the confirm window, because undoing a new range would make a remote session local again.
-  Instead the node refuses a range that holds the address of the session that adds it
-  (`remote_range_own_address`), so a slip does not make everybody on site remote; the console has no
-  address and is not refused.
-  From a remote session a range change is refused as a fixed floor (`setting_fixed_floor`); interface
+  Administrator from a local session or the console, an authority change that counts at once. On an
+  owner-held site only an owner administrator changes them (owner, 2026-12-22): whoever takes the
+  range of a VPN away makes everybody on it local, outside parties too. A change does not use the
+  confirm window, because undoing a new range would make a remote session local again.
+- **What guards against a slip.** The node refuses a range that holds the address of the session that
+  publishes it (`remote_range_own_address`); an IPv4 address written as IPv6 is read as IPv4. A
+  session through a named proxy cannot change ranges (`remote_range_by_proxy`), because the node sees
+  only the proxy's address. The plan names every open session, with its person, that the change would
+  make remote, since somebody without the remote flag could then release no override and trip no stop
+  switch. Who may change the ranges can always put one right at the console.
+- **From a remote session** a range change is refused as a fixed floor (`setting_fixed_floor`); interface
   roles cannot be reached from any session at all. Either would otherwise let a remote session make
   itself local.
 - **The honest limit.** The node sees only the address a request comes from. A VPN the site never
@@ -275,7 +280,7 @@ every session is.
 | Restore a bundle, roll back an update | With the right | Never (fixed) |
 | Node settings file, recovery, decommission | Console only | Never (fixed) |
 | The acts kept for an owner administrator ("Standing remote access for outside parties") | Owner administrator, fresh sign-in | Never |
-| Change remote ranges | Administrator, local or console | Never (fixed) |
+| Change remote ranges | Administrator, local or console; an owner administrator once the site is owner-held | Never (fixed) |
 | Change interface roles | Console only | Never (fixed) |
 | Open a BACnet routing session | Engineer | Never in the first release; later only as a tunnel inside a window |
 
