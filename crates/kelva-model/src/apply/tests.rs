@@ -89,8 +89,11 @@ impl Subsystem for Scripted {
                 self.is_hanging.store(true, Ordering::SeqCst);
                 let said = lock(&self.let_go).recv();
                 self.is_hanging.store(false, Ordering::SeqCst);
-                // The test has ended.
-                said.unwrap_or(Err("nobody waits".to_owned()))
+                let Ok(said) = said else {
+                    // The test has ended, and its folder is gone.
+                    return Err("nobody waits".to_owned());
+                };
+                said
             }
         };
         if row(&self.file, self.name).is_some_and(|row| row.revision == Some(number)) {
