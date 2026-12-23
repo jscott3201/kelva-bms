@@ -180,7 +180,8 @@ async fn a_stop_releases_every_claim_while_the_recorder_holds_its_lock() {
     assert_eq!(building.slot(FAN).await, None);
 }
 
-/// Its task hangs, and so does whoever asks how it is. An order needs neither of the two.
+/// Its task hangs, and so does whoever asks how it is, at a lock of the test. An order goes past both. It would wait for the
+/// lock of the driver itself, which is free here.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_releases_every_claim_while_the_driver_holds_its_lock() {
     let (building, stopped, _) = stop_past(Part::Driver, 15 * SECOND).await;
