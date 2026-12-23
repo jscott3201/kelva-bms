@@ -489,7 +489,7 @@ Nothing new needs filing now.
 | Library | Its `ENGINE_PIN` and exported pins, so a build refuses a mixed set | Present (AIO-75) |
 | rusty-bacnet | SC node, failover hub, key exchange policy, session report, configuration from key bytes | Present at f7b6df9 (0.16.0). No revocation checking; a short certificate life covers it |
 | rusty-bacnet | A hub for the bench | Present; used by the Simulation bench, not by the node |
-| rusty-haystack client | Trust anchors and fingerprint pinning given as bytes | Already asked on AIO-60, part of its refresh |
+| rusty-haystack client | Nothing of its own once the node supplies the HTTP client ([driver-binding.md](driver-binding.md)): the node then checks the server’s certificate itself, by its anchors or its key digest | The earlier ask, trust anchors and fingerprint pinning given as bytes, stands only if that change does not come |
 | Ontology | None | None |
 
 ## Owner decisions needed

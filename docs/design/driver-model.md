@@ -394,11 +394,11 @@ rusty-bacnet already fits nearly every part of the model; rusty-haystack fits be
 | Discovery | Who-Is by scope, router discovery, Device::inventory | Filter read, nav | CLI discover only; no library discovery |
 | Collection | Watch hub: COV with poll fallback; each sample says how it came (notification or poll) and a reader sees how many it dropped | watchSub, watchPoll, watchUnsub; WebSocket watch push | Client core for one or more requests in flight; grouping of points into requests (#152, on `dev`) |
 | Silence | Check read in the watch hub, merged on its dev (RB-3124) | Lease renewal is the caller’s job | Poll only |
-| Write model and inspect | Slotted: write, relinquish, priority\_array; value source asked for (RB-3123) | Slotted: point\_write; reading the write array not checked | Virtual array: function codes typed; the check before a write is the node’s |
-| Status mapping | Status flags and reliability in the inventory record | curStatus not checked | Exception codes typed |
+| Write model and inspect | Slotted: write, relinquish, priority\_array; value source asked for (RB-3123) | Slotted: point\_write; reading the write array takes the raw `call` | Virtual array: function codes typed; the check before a write is the node’s |
+| Status mapping | Status flags and reliability in the inventory record | Passes `curStatus` through as a tag; the mapping is the driver’s | Exception codes typed |
 | Diagnostics | bacnet-ops-core decodes B/IP, B/IPv6, SC and MS/TP frames into a field tree with octet ranges, and builds for WebAssembly; BBMD survey and SC report exist; per-caller accounts in the request limits | haystack-mcp and haystack-cli exist; no frame decoder needed over HTTP | rusty-modbus-cli has a shell and dashboard; codec decodes every public function code |
 | Exchange records | One record for each request as it ends, through a sink that the host sets, merged on its dev (RB-3136); at the commit first read there was none | The op-level Transport trait is a natural hook | The client core reports each attempt with its transaction id, its times and its result |
-| Host-supplied I/O | Codecs and several cores already free of I/O; client core in progress (RB-2995) | `Transport` trait at the op level and `HaystackClient::from_transport` exist today, so the node can supply HTTP | Codec, client core (#153, on `dev`), server core and registers are no\_std and sans-IO |
+| Host-supplied I/O | Codecs and several cores already free of I/O; client core in progress (RB-2995) | `Transport` trait at the op level and `HaystackClient::from_transport` exist today, but sign-in, encoding and status handling sit behind the built-in HTTP client; a seam at the HTTP level is asked for ([driver-binding.md](driver-binding.md)) | Codec, client core (#153, on `dev`), server core and registers are no\_std and sans-IO |
 | Clock | Reads Tokio’s clock through one module; a test can pause it | Not checked | The cores read no clock: the host passes the time |
 | Simulator | In-repo server and MS/TP simulator | rusty-haystack-server could play a server; it depends on the app crate | rusty-modbus-sim with device profiles, one unit each; several units are in the server crate; the fault controls (#154) are in progress |
 | Licence and toolchain | MIT; 1.99.0 | MIT; 1.99.1 | MIT OR Apache-2.0; 1.100 |
@@ -409,7 +409,7 @@ New asks of the stacks, to file only on the owner’s word (owner question 4):
 
 - **Request outcome hooks** in rusty-bacnet, and an operation hook in rusty-haystack, are already in the toolbox note’s stack asks; they are not asked twice. The one in rusty-modbus is dropped, because its client core reports each attempt (owner, 2026-12-23, AIO-317; question 3 below).
 - **rusty-modbus:** device-double controls in rusty-modbus-sim (go silent, answer slowly, restart, return an exception, swap word order) for the conformance kit. An input to the refresh, like #152 and #153. Since 2026-12-23 every need of rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
-- **rusty-haystack:** a curStatus to quality table in the client’s documentation, and a test that the client reads a point’s write array. The repository is not in this project’s reach, so these go on AIO-60 as before.
+- **rusty-haystack:** a curStatus to quality table in the client’s documentation, and a test that the client reads a point’s write array. Sent to the stack’s design lead on 2026-12-23 with the other asks ([driver-binding.md](driver-binding.md)).
 
 ## Owner decisions
 
@@ -452,4 +452,4 @@ Design only; nothing was compiled, run or measured. Read on 2026-12-19:
 - crates.io, 2026-12-19: rumqttc 0.25.1 (Apache-2.0), async-opcua 0.20.0 (MPL-2.0), knxkit 0.1.3 (EPL-2.0 or GPL-3.0), sparkplug-rs 0.5.1, wasmtime and wasmtime-wasi 51.0.2 (wasmtime-wasi offers p2 and p3 interfaces; MSRV 1.97.0). On 2026-12-23, with `cargo deny`: rumqttc 0.25.1 (RUSTSEC-2026-0049, -0098, -0099, -0104 and -0382), rumqttc-next and rumqttc-v4-next 0.35.0 (no advisory), sparkplug-rs (EPL-2.0).
 - The integrator toolbox thread, for the diagnostics seam.
 
-Not checked: the MQTT, Sparkplug B, OPC UA, KNX and LonWorks specifications; any LonWorks Rust stack; whether async-opcua fits the node’s size on ARM; rusty-haystack’s curStatus handling and write-array read; the Haystack clock; every guess marked as one (the diagnose share of a quarter).
+Not checked: the MQTT, Sparkplug B, OPC UA, KNX and LonWorks specifications; any LonWorks Rust stack; whether async-opcua fits the node’s size on ARM; the Haystack clock; every guess marked as one (the diagnose share of a quarter).
