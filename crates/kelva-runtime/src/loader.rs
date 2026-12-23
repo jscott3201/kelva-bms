@@ -4,8 +4,8 @@
 //! panic it orders another. The [`Loader`] takes one order after the other and hands each engine over, and the instance
 //! finds it in its next frame. An instance has one order open at most, so there are never more than there are instances.
 //!
-//! The one engine that a scan thread makes itself is that of a rule that starts fresh after a gap
-//! ([`crate::instance`], "Runs").
+//! The engines that a scan thread makes itself are those of a rule that starts fresh: one in the frame that finds a gap,
+//! and another in the next one after a late frame ([`crate::instance`], "Runs").
 //!
 //! # Nobody waits for a loader
 //!
@@ -19,7 +19,7 @@
 //! under way. A loader that starts and finds a mark takes neither that order again nor any other for the same revision of
 //! the program, now or later: their instances are [parked](Parked::EngineBuildStalled). Whatever ended the loader before
 //! it, a program that hangs one would hang the next one too. It holds until the node starts again. The instances of the
-//! program that run go on.
+//! program that run go on. When one of them starts fresh after a gap, the scan thread still makes its engine (AIO-756).
 //!
 //! One loader works at a time, and it is the last one that was started. What an earlier one still makes is dropped. An
 //! order that an earlier one hears of only then stays in the book, as the first that the next one takes.
@@ -119,7 +119,7 @@ struct Book {
     left: Option<Order>,
     /// The one that the loader is at.
     under_way: Option<Order>,
-    /// The revisions of programs that a loader ended with. No engine of them is made any more.
+    /// The revisions of programs that a loader ended with. No loader makes an engine of them any more.
     stalled: Vec<ProgramKey>,
 }
 

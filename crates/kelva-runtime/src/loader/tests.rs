@@ -4,12 +4,13 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::panic::panic_any;
 use std::time::Instant;
 
 use kelva_base::supervision::Pulse;
 
 use super::*;
-use crate::tests::faults::{Hanging, Place};
+use crate::tests::faults::{DiesAgain, Hanging, Place};
 use crate::tests::made_up_rule::{Table, graph, load};
 
 /// Long enough for a thread that does its work, however busy the machine is.
@@ -59,11 +60,13 @@ fn comes(ticket: &Ticket) -> &'static str {
 
 /// A loader at an order that does not get done, until the test lets go.
 struct Stuck {
+    /// A test that fails drops the fields in this order. The thread has to be let go first: were the queue of the orders
+    /// full, dropping the loader would wait for it.
+    hangs: Hanging,
     book: OrderBook,
     loader: Loader,
     ticket: Ticket,
     program: Arc<Program>,
-    hangs: Hanging,
 }
 
 fn stuck() -> Stuck {
@@ -74,11 +77,11 @@ fn stuck() -> Stuck {
     let loader = start(&book);
     hangs.until_it_hangs();
     Stuck {
+        hangs,
         book,
         loader,
         ticket,
         program,
-        hangs,
     }
 }
 
@@ -269,6 +272,17 @@ fn a_stop_wakes_a_loader_that_waits_and_waits_for_one_that_makes_an_engine() {
     // The order that it was at is done, and it took no other.
     assert_eq!(comes(&it.ticket), "engine");
     assert!(waits.look().is_none());
+}
+
+/// No panic of an engine gets that far, so the thread here is another one.
+#[test]
+fn whoever_stops_a_loader_that_died_is_told_so_though_dropping_what_it_died_of_panics() {
+    let ends = Ends {
+        stops: Arc::default(),
+        wakes: OrderBook::default().orders(),
+    };
+    let running = thread::spawn(|| panic_any(DiesAgain));
+    assert_eq!(Loader { running, ends }.stop(), Err(LoaderDied));
 }
 
 #[test]

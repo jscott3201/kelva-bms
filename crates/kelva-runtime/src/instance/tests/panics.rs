@@ -212,13 +212,27 @@ fn an_engine_whose_outputs_cannot_be_compared_and_that_panics_when_it_is_dropped
 /// Each frame looks for its place once more for the record, whatever has become of it.
 #[test]
 fn a_frame_has_its_record_when_looking_for_its_place_panics_there_and_that_does_not_count() {
+    let log = Log::new();
     let mut it = Panicking::running();
     let faults = Arc::clone(&it.instance.rule.program.faults);
-    // After a panic of the gate nothing has looked for the place before.
+    // The first look is for the engine. Without the second one nobody knows that the run has settled.
+    faults.panic_at_the_second(Place::Time);
+    let ran = it.frame(HIGH);
+    let restarted = Answer::NotEvaluated(NotEvaluated::Restarted);
+    assert_eq!((ran.answer, faults.panics_left()), (restarted, 0));
+    assert_eq!((ran.number, ran.engine_time), (4, PERIOD * 4));
+    assert_eq!((ran.inputs.len(), ran.outputs.len()), (1, 3));
+    // The run goes on.
+    let next = it.frame(HIGH);
+    assert_eq!((next.answer, next.number), (Answer::Fault, 5));
+    assert!(next.continuous);
+    assert_eq!(log.lines(), [""; 0]);
+
+    // After a panic of the gate nothing has looked for the place before. It is the first panic that counts.
     faults.panic_at(&[Place::Gate, Place::Time]);
     let panicked = it.frame(HIGH);
     assert_eq!((panicked.answer, faults.panics_left()), (LOADING, 0));
-    assert_eq!((panicked.number, panicked.engine_time), (4, PERIOD * 4));
+    assert_eq!((panicked.number, panicked.engine_time), (6, PERIOD * 6));
     assert_eq!(panicked.inputs.len(), 1);
 
     // Nor has anything in a parked instance.
@@ -227,7 +241,7 @@ fn a_frame_has_its_record_when_looking_for_its_place_panics_there_and_that_does_
     faults.panic_at(&[Place::Time]);
     let parked = it.frame(HIGH);
     assert_eq!((parked.answer, faults.panics_left()), (PARKED, 0));
-    assert_eq!((parked.number, parked.engine_time), (6, PERIOD * 6));
+    assert_eq!((parked.number, parked.engine_time), (8, PERIOD * 8));
 }
 
 /// There is no tracker that anything could go on from then.

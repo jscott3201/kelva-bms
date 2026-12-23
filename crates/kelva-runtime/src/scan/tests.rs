@@ -16,6 +16,7 @@ use kelva_base::supervision::Pulse;
 use super::*;
 use crate::frame::{Answer, Frame, NotEvaluated};
 use crate::sink::{FrameQueue, FrameReceiver, frame_queue};
+use crate::tests::faults::DiesAgain;
 use crate::tests::made_up_rule::Table;
 
 /// Long enough for a thread that does its work, however busy the machine is.
@@ -122,15 +123,6 @@ impl FrameSink for Tells {
     fn deliver(&mut self, frame: Frame) {
         let name = thread::current().name().unwrap().to_owned();
         let _ = self.1.send((self.0, name, frame));
-    }
-}
-
-/// What a thread dies of in these tests. Whoever learns of that drops it, and that panics as well.
-struct DiesAgain;
-
-impl Drop for DiesAgain {
-    fn drop(&mut self) {
-        panic!("a test wanted this panic, in what the first one carried");
     }
 }
 

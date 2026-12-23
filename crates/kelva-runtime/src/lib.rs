@@ -10,7 +10,7 @@
 //! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own tracker says.
 //!    When it does not, the program starts fresh.
 //! 6. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
-//! 7. [`loader`]: the thread that makes the engines, so that no scan thread waits for one.
+//! 7. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
 //! 8. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no

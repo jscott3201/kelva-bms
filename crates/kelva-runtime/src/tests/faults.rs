@@ -9,6 +9,15 @@ use std::time::Duration;
 
 use oce_api::{Engine, OcError};
 
+/// What a thread dies of in a test. Whoever learns of that drops it, and that panics as well.
+pub(crate) struct DiesAgain;
+
+impl Drop for DiesAgain {
+    fn drop(&mut self) {
+        panic!("a test wanted this panic, in what the first one carried");
+    }
+}
+
 /// Where an instance works with its program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -33,8 +42,8 @@ pub(crate) struct Faults(Mutex<Planned>);
 
 #[derive(Default)]
 struct Planned {
-    /// One panic each, at the next time that its place is met.
-    panics: Vec<Place>,
+    /// One panic each, at the next time that its place is met, once the place was passed this many times.
+    panics: Vec<(Place, u32)>,
     /// How many engines are refused from now on.
     refusals: u32,
     /// Whoever makes the next engine waits here until the other end is gone.
@@ -68,7 +77,13 @@ impl Faults {
     /// Makes these places panic, each of them once, the next time that they are met. A place that is named twice panics
     /// twice.
     pub(crate) fn panic_at(&self, places: &[Place]) {
-        self.planned().panics.extend(places);
+        let panics = places.iter().map(|place| (*place, 0));
+        self.planned().panics.extend(panics);
+    }
+
+    /// Lets this place pass once, and makes it panic when it is met again.
+    pub(crate) fn panic_at_the_second(&self, place: Place) {
+        self.planned().panics.push((place, 1));
     }
 
     /// How many of the panics have not come yet.
@@ -94,8 +109,16 @@ impl Faults {
     /// Panics or hangs when a test wants that here.
     pub(crate) fn meet(&self, place: Place) {
         let mut planned = self.planned();
-        let at = planned.panics.iter().position(|it| *it == place);
-        let panics = at.map(|at| planned.panics.remove(at)).is_some();
+        let at = planned.panics.iter().position(|(it, _)| *it == place);
+        let panics = at.is_some_and(|at| {
+            let passes = &mut planned.panics[at].1;
+            let is_passed = *passes > 0;
+            *passes = passes.saturating_sub(1);
+            if !is_passed {
+                planned.panics.remove(at);
+            }
+            !is_passed
+        });
         let hangs = (place == Place::Make).then(|| planned.hangs.take());
         drop(planned);
         if let Some(Some((begins, until))) = hangs {

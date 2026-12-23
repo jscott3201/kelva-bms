@@ -275,8 +275,9 @@ impl Instance {
 
         let Running { run, first, .. } = self.program;
         let number = instant - first;
-        // The run may have begun in this frame, or the frame got no place before. A panic here only costs the record the
-        // exact time, and it does not count: the frame has its answer already.
+        // The run may have begun in this frame, or the frame got no place before. A panic here does not count. A frame
+        // that did not run has its answer already, and its record only loses the exact time. One that ran needs its
+        // place for the answer: without it nobody knows whether the run has settled, so it says that it has not.
         let placed = contain(|| self.find(number, late_by).ok());
         let placed = placed.unwrap_or_default();
         let engine_time = placed.map_or_else(
