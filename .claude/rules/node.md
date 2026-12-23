@@ -53,7 +53,11 @@ lead moves the rules in when the release opens.
   for the store without a limit. The tasks that wait for a stop or run it take no lock of a part either: such a read runs where it can
   be given up at a limit. Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
   only when the whole stop passes its limit (all steps and 10 s, about four minutes). A service fault restarts the service in place; past its limit, or at its second own trip of the
-  store guard inside the window, it is parked and the core runs on. The API is never parked, by anybody: back-off
+  store guard inside the window, it is parked and the core runs on. Until a service has the restart rule (the loader with
+  AIO-756, the API with AIO-1114, the recorder with AIO-1115), its unasked end stops the node in order. A second thread of
+  one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
+  connection and starts the thread. A start that hangs on the store is no failure and gets no second helper. A
+  replacement never calls `Store::open`. The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
   A service runtime silent for 30 s is given up and built anew, three hanging at most; the process goes on. A frozen
   service never stops automation: such ends do not count toward the restricted start (owner);

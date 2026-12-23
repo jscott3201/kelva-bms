@@ -55,15 +55,20 @@ wins: tell the lead so this file is corrected.
   and at its end the change stays (`model.revision.kept`). Adding or removing a provider, its mark, the
   remote ranges and removing an ACME server are of the class authority and never wait (AIO-1112).
 - From v0.7 a publish goes through when all its findings are old ones. Old: the head has it too, it is on a row of a record
-  that carries how people reach the node, and the draft leaves that row, or the field that the finding names, as it is.
+  that carries how people reach the node (where the record holds other fields too, such as the network row, it names a
+  field of the class reachability), and the draft leaves that row, or the field that the finding names, as it is.
+  A finding that rests on several fields names none. A rule that such a row keeps from being checked is a finding.
   Any finding on a grant, role, owner, point or budget still refuses. Two are the same by their full names, and counted.
   The token names a digest of the old ones; any difference is planned again (AIO-1112).
 - A subsystem that cannot take a revision stays on the one before and says so; at a start it may go back to it. One that
   decides who may do what never goes back: it stays without a revision and gives nobody anything (AIO-733). One that hangs
-  keeps the head it was given, and new heads go on without it. Until AIO-1116 (v0.4) it refuses every publish; from then on,
-  once it has a gap for 60 s of silence, it is not asked or waited for, and only a change that it decides rights by is refused.
+  keeps the head it was given, and new heads go on without it. Until AIO-1116 (v0.4) it refuses every publish. From
+  then on a publish waits for it as before during its first 60 s of silence, in prepare or while it takes a revision. After
+  that it has a gap and is neither asked nor waited for; the plan and the answer name it. Only a change of a record that it
+  decides rights by is then still refused, at once.
 - A rollback is a draft against the head: rows changed since are left out and named. A draft that is still being filled has a
-  mark, a finding until the last call takes it away (AIO-734, AIO-468).
+  mark, a finding until the last call takes it away; a failed call discards it (AIO-734, AIO-468). The entry that opens a
+  rollback names the revisions that it reverses.
 - From v0.4 an act that only takes authority away waits for no place, neither of a publish nor of an edit; no refusal of
   prepare and no damaged part refuses it. It counts in memory first (AIO-1091).
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in

@@ -62,7 +62,7 @@ A panic of the node's own task, the one that starts the parts and runs the stop,
 exit code 3 and keeps its claims (AIO-758).
 A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody takes the rule out.
 Nothing catches that before the restricted start (AIO-541, v0.6). That is accepted, because until v0.5.1 the only rules are
-those of the node file; the guide says what to do (design lead, 2026-12-23, AIO-539).
+those of the node file; the guide is to say what to do (design lead, 2026-12-23, AIO-539).
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
 The loader and the state writer fail that test: running instances keep their frames without them, and slow flash
@@ -158,9 +158,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   lock that the core or a new service needs. A lock that hangs all the same is a core fault.
 - **The API is never parked** (design lead, 2026-12-23, AIO-1114). While it is down nobody can see a point, release an
   override or trip a stop switch over the network, and the console socket needs somebody at the box or on SSH. So it has
-  no restart limit, and a setting cannot put its back-off above 60 s. A trip of the store guard is a failure like any
-  other for it. Nobody can park or stop it (`part_not_stoppable`); `parts.restart` is allowed. When it fails more often than the
-  restart limit of a service allows, a High node alarm says so. The node keeps the listening socket and gives each new
+  no restart limit, and a setting cannot put its back-off above 60 s. A trip of the store guard by its
+  own doing is a failure like any other for it, and never parks it (AIO-1043). Nobody can park or stop it
+  (`part_not_stoppable`); `parts.restart` is allowed. When it fails more often than the restart limit of a service allows, a High node alarm says so. The node keeps the listening socket and gives each new
   API a handle to it, so no other program takes the port, and new connections wait in its queue during the back-off.
   Open connections and event streams end. When the API ended because its listener failed, the node closes the socket and
   binds again before the next start.
@@ -175,8 +175,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   the hung commit lands after all. The next session begins once the generation of the new writer is stored, with a number
   above every stored and every waiting one. What a panic had in hand is lost and counted. A reader sees the newest stored
   event meanwhile, and how many wait. What still waits when the node stops is counted in its last line.
-- **The supervisor only decides on a restart.** Opening the store and starting the thread is the work of a helper that
-  it does not wait for, one at a time for each part. While its start hangs on the store, no second one is begun, the
+- **The supervisor only decides on a restart.** Opening the connection and starting the thread is the work of a helper that
+  it does not wait for, one at a time for each part. It opens a connection of its own to the store that is open already,
+  and never opens the store anew. While its start hangs on the store, no second one is begun, the
   next try waits for it, and it counts neither as a failure nor as an abandoned thread. A start that
   hangs on anything but the store for its stall limit has failed, and its thread counts as one that hangs. A service that is backing off when
   the node stops is not started again.
@@ -234,8 +235,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   a slow disk is no defect of the service. Only the stall limit of the service still judges it, like any call that does
   not come back. The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
 - **Whose doing a trip was** (design lead, 2026-12-23, AIO-1115). It is the service's own when its thread was computing for at
-  least half of the time, by the thread's own clock, and then a fault of the service. Every other one is the disk's, or that
-  of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
+  least half of the time, by the thread's own clock, and then a fault of the service. When the computing time
+  cannot be read, the trip is the disk's. Every other one is the disk's, or that of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
   that was refused as busy and tried again, no sooner than 1 s later, doubling to 60 s until one is stored, because each
   try holds the store for 2 s. It restarts nothing and parks nothing, and the store's health condition tells a person
   when a change of a service has waited for 10 minutes (AIO-266). A service that reads far too much from the disk by its
