@@ -217,7 +217,7 @@ A site moves through five stages. Each one is useful if the site stops there, an
 
 | Stage | The node | The integrator | The operator | BMS changes | Release |
 | --- | --- | --- | --- | --- | --- |
-| 1. Survey | Listens passively, then runs scoped scans. Writes nothing | Gives the node a checked device instance and a read-only BMS user. Reviews the survey | Nothing changes | A service user; a Haystack module if wanted | v0.3 |
+| 1. Survey | Listens passively, then runs scoped scans. Writes nothing | Gives the node a checked device instance (in the node file until v0.7, with the rest of the network row; [configuration-identity.md](configuration-identity.md), “The confirm window”) and a read-only BMS user. Reviews the survey | Nothing changes | A service user; a Haystack module if wanted | v0.3 |
 | 2. Watch | Collects enabled points directly, imports names and tags, backfills history, runs fault rules | Reviews and accepts proposed matches, classes and equipment. Picks which system notifies | Works in the BMS as before. Reads faults and trends in the node | None | v0.5.1 |
 | 3. Command by people | Reads the priority arrays of commandable points (the slot survey, AIO-144), then accepts operator commands on tested points at the confirmed levels | Confirms the level table against the survey. Records a test write per point | May override from either system. Sees both systems’ overrides in the node | None | v0.6 |
 | 4. Shadow | Runs sequences in shadow against BMS-owned equipment and reports divergence from what the BMS commanded | Binds sequence inputs, reads divergence reports, tunes by new revision | Nothing changes | None | v0.10 |

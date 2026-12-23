@@ -460,7 +460,7 @@ fn an_index_that_leads_to_an_entry_that_was_not_asked_for_ends_the_export() {
         file[places[0]..][..altered.len()].copy_from_slice(&altered);
         fs::write(folder.file(), file).unwrap();
 
-        assert_eq!(check_chain(&read(&folder)).unwrap().broken, None);
+        assert_eq!(check(&folder).breaks, []);
         assert_ne!(ask(&folder, "PRAGMA integrity_check"), ["ok"]);
         let entity = Some(entity.clone());
         let filter = taking(|it| (it.entity, it.last) = (entity, last));

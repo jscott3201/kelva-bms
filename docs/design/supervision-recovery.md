@@ -58,6 +58,12 @@ The node stays one process and one binary (owner decision). Inside it:
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query, one parse of an untrusted file in the parser child | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node |
 | Plugin runner (only if a loader ships, no date) | One process per network that uses a driver plugin | Its network goes down and starts again with the driver's back-off; never a core fault, never an unclean end of the node | Its network is parked with a High node alarm until a person with the Administer node right unparks it, or the node restarts |
 
+A panic of the node's own task, the one that starts the parts and runs the stop, is a core fault too: the process ends with
+exit code 3 and keeps its claims (AIO-758).
+A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody takes the rule out.
+Nothing catches that before the restricted start (AIO-541, v0.6). That is accepted, because until v0.5.1 the only rules are
+those of the node file; the guide is to say what to do (design lead, 2026-12-23, AIO-539).
+
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
 The loader and the state writer fail that test: running instances keep their frames without them, and slow flash
 under the state writer must not restart the node. A stalled state writer is restarted like any service, and the
@@ -109,7 +115,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **Stopping a stalled child.** A task is cancelled, then aborted at its stop limit. An abort acts only at an await,
   so a task that never yields keeps its worker. The API and the log writer, which are never parked, are replaced all the
   same. On a runtime that goes on, another service is not started again before its old task has ended, and is parked when that
-  takes longer than the window of its restart limit. A thread cannot be killed either: the supervisor abandons it and has a new one started
+  takes longer than the window of its restart limit; the first service besides the API that runs as a task builds this, since
+  the loader and the recorder are threads. A thread cannot be killed either: the supervisor abandons it and has a new one started
   with a fresh store connection. A second one that hangs at the same time parks the service, but for these two, which
   may have three. After its third the log writer is wedged; the API goes on without a writer until one of them ends, and
   refuses only what has to be stored through it. A stalled core thread is never abandoned; the process restarts.
@@ -125,6 +132,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **The wake-up** (design lead, 2026-12-23, AIO-758). One blocked worker can stop every timer of a runtime, when it is
   the one that drives them. So the supervisor's thread sends an empty task into each runtime at every look. The timers
   then go on for as long as one worker is free (measured by the build lead with the pinned Tokio, on 2 and on 4 workers).
+  There is one exception: Tokio keeps the task that was woken last in a slot of its worker, and no other worker takes it
+  from there. So a task that wakes a core part and then blocks in the same poll holds that part, and the process ends with
+  its claims kept. No code of the node does this, and with two runtimes (AIO-539) no service can.
   While the last wake-up of a runtime has not run, no service on it is judged, stopped or counted.
 - **A frozen service runtime** is given up and a new one is built (design lead, 2026-12-23, AIO-539, for the owner's
   decision of 2026-12-22). It is frozen when no wake-up has run on it for 30 s: every worker of it is gone. The silence is
@@ -146,11 +156,11 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **No frozen service holds up the core.** What the core and a service share is locked only inside the crate that owns
   it, for a copy in or out, never across an await and never while code of a service runs. So what was given up holds no
   lock that the core or a new service needs. A lock that hangs all the same is a core fault.
-- **The API is never parked** (design lead, 2026-12-23, AIO-756). While it is down nobody can see a point, release an
+- **The API is never parked** (design lead, 2026-12-23, AIO-1114). While it is down nobody can see a point, release an
   override or trip a stop switch over the network, and the console socket needs somebody at the box or on SSH. So it has
-  no restart limit, and a setting cannot put its back-off above 60 s. A trip of the store guard is a failure like any
-  other for it. Nobody can park or stop it (`part_not_stoppable`); `parts.restart` is allowed. When it fails more often than the
-  restart limit of a service allows, a High node alarm says so. The node keeps the listening socket and gives each new
+  no restart limit, and a setting cannot put its back-off above 60 s. A trip of the store guard by its
+  own doing is a failure like any other for it, and never parks it (AIO-1043). Nobody can park or stop it
+  (`part_not_stoppable`); `parts.restart` is allowed. When it fails more often than the restart limit of a service allows, a High node alarm says so. The node keeps the listening socket and gives each new
   API a handle to it, so no other program takes the port, and new connections wait in its queue during the back-off.
   Open connections and event streams end. When the API ended because its listener failed, the node closes the socket and
   binds again before the next start.
@@ -158,15 +168,16 @@ services; the core keeps that rule. A child is declared once, when the node is w
   stream and the Haystack view are such services. A release needs neither.
 - **What waits outlives the thread.** The queue into a service part, and what it has taken from there and not stored,
   belong to the node and not to the thread: the orders of the loader (AIO-663) and the events of the fault recorder
-  (AIO-756). Their bound and the count of what did not fit stay as they are, also while the part is parked. A thread commits
+  (AIO-1115). Their bound and the count of what did not fit stay as they are, also while the part is parked. A thread commits
   a copy and holds no lock on what waits. Once it is given up, it takes nothing more from the queue or the list. The
   replacement stores what waited first. An event keeps the session it was found in, and is stored only when
   the newest one of its rule and equipment is older, by session and then by `due_ns`. So it is stored once, also when
   the hung commit lands after all. The next session begins once the generation of the new writer is stored, with a number
   above every stored and every waiting one. What a panic had in hand is lost and counted. A reader sees the newest stored
   event meanwhile, and how many wait. What still waits when the node stops is counted in its last line.
-- **The supervisor only decides on a restart.** Opening the store and starting the thread is the work of a helper that
-  it does not wait for, one at a time for each part. While its start hangs on the store, no second one is begun, the
+- **The supervisor only decides on a restart.** Opening the connection and starting the thread is the work of a helper that
+  it does not wait for, one at a time for each part. It opens a connection of its own to the store that is open already,
+  and never opens the store anew. While its start hangs on the store, no second one is begun, the
   next try waits for it, and it counts neither as a failure nor as an abandoned thread. A start that
   hangs on anything but the store for its stall limit has failed, and its thread counts as one that hangs. A service that is backing off when
   the node stops is not started again.
@@ -194,7 +205,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
     the part's own stop, so that requests under way have their stop time.
   - *What passes.* Only two things pass through a closed handle: a release, and the trip of a stop switch. Everything else
     is refused and nothing is sent, the reset of a stop switch included. A late release names its claim by id, so it never
-    ends one that was placed anew. It does end one that was extended since, and the register shows who asked and when.
+    ends one that was placed anew. An extension today is a claim of its own with its own id, which somebody decided anew, so
+    a late release does not end it either. It would end one whose renewal keeps the id ([command-authority.md](command-authority.md)).
   - *Taken* means that command authority begins to carry the order out, not that it waits in the line. What still waits
     when the handle closes is refused. An order that was taken before runs to its end.
   - *The key is free again.* The refusal has a rule of its own, as after a failure of the storage. So the same request
@@ -222,9 +234,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   commit that has begun runs to its end, keeps its answer and is never a trip of the guard, because nobody can end it and
   a slow disk is no defect of the service. Only the stall limit of the service still judges it, like any call that does
   not come back. The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
-- **Whose doing a trip was** (design lead, 2026-12-23, AIO-756). It is the service's own when its thread was computing for at
-  least half of the time, by the thread's own clock, and then a fault of the service. Every other one is the disk's, or that
-  of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
+- **Whose doing a trip was** (design lead, 2026-12-23, AIO-1115). It is the service's own when its thread was computing for at
+  least half of the time, by the thread's own clock, and then a fault of the service. When the computing time
+  cannot be read, the trip is the disk's. Every other one is the disk's, or that of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
   that was refused as busy and tried again, no sooner than 1 s later, doubling to 60 s until one is stored, because each
   try holds the store for 2 s. It restarts nothing and parks nothing, and the store's health condition tells a person
   when a change of a service has waited for 10 minutes (AIO-266). A service that reads far too much from the disk by its
@@ -272,8 +284,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   count with them: ended unasked, parked, and stopped by a person. What has no entry yet when the node stops gets one
   line in the log for each part, with the count, so that the stop does not wait for the store (design lead, 2026-12-22).
 - **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
-  order that hangs shows after one call's time limit and the stall limit. This comes with the exit for a stalled core
-  part (AIO-758).
+  order that hangs shows after one call's time limit and the stall limit (AIO-758).
 - **The exit for a core fault is the supervisor's own act** (design lead, 2026-12-22, AIO-758). Its thread belongs to
   no runtime and takes no lock of a part, so it goes on when every task of the node hangs. It writes the line that
   names the part, gives the log 1 s for its last lines and ends the process with exit code 3. The crash record, once
@@ -290,11 +301,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   stop, from the look that sees the request, also when the node is still starting. At its limit, which is the
   limits of all steps, the last lines and 10 s more, about four minutes in all, it ends the process as for a core fault. During the start the stop first waits for
   the step under way, 20 s at most, and the limit counts from there.
-- **The supervisor itself** is a core part without a watcher. Until the exit for a core fault is built (AIO-758), the
-  node stops in order when its thread ends, as for any core part that ends, and the stop entry has the cause
-  `part_ended` and the part `supervisor`. From then on its end is a core fault like any other: the process ends and
-  keeps its claims, and the stop entry, once a core fault writes one (AIO-541), has the cause of a core fault with the
-  same part. The code `supervisor` is in the stop entry only.
+- **The supervisor itself** is a core part without a watcher. Its end is a core fault like any other: the process ends and
+  keeps its claims (AIO-758), and the stop entry, once a core fault writes one (AIO-541), has the cause of a core fault
+  with the part `supervisor`. That code is in the stop entry only.
 
 ## Bulkheads
 
@@ -657,17 +666,20 @@ start, because the restart is its new chance.
 
 ## Build plan
 
-Until these land, v0.1's rule stands: any part that ends stops the node in order and releases every claim.
+Until a service has the restart rule, v0.1's rule stands for it: when it ends unasked, the node stops in order and releases every claim.
+A core part that ends or hangs ends the process with its claims kept (AIO-758).
 
 | Issue | What | Milestone |
 | --- | --- | --- |
 | AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Core |
-| AIO-539 | Two runtimes, the reserved lane, and a frozen service runtime replaced. Built after AIO-540 and AIO-756 | v0.2 Core |
+| AIO-539 | Two runtimes, the reserved lane, and a frozen service runtime replaced. Built after AIO-540, AIO-756, AIO-1114 and AIO-1115 | v0.2 Core |
 | AIO-540 | The store guard: service writes without closures, the 2 s interrupt before the commit, a generation for each service writer, the typed busy error for raising writes | v0.2 Core |
 | AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.4 Serve |
-| AIO-758 | The exit for a core fault, the wake-up, the recorder and the API declared as services. Built before AIO-1111 and AIO-756 | v0.2 Core |
-| AIO-1111 | The handle to command authority that closes with its part. Built after AIO-758 and before AIO-756 | v0.2 Core |
-| AIO-756 | Restart, back-off, park, lost workers and threads, the API never parked, what waits outlives the thread. Built after AIO-758, AIO-1111 and AIO-621 | v0.2 Core |
+| AIO-758 | The exit for a core fault, the wake-up, the recorder and the API declared as services. Built before AIO-1111, AIO-756 and their followers | v0.2 Core |
+| AIO-1111 | The handle to command authority that closes with its part. Built after AIO-758 and before AIO-1114 | v0.2 Core |
+| AIO-756 | Restart, back-off, park, threads that hang and the helper of a start, with the loader as the first service; a program that hung the loader. Built after AIO-758 | v0.2 Core |
+| AIO-1114 | The API comes back: never parked, the socket that the node keeps, a lost worker, a new handle for each start. Built after AIO-756 and AIO-1111 | v0.2 Core |
+| AIO-1115 | The fault recorder comes back: what waits outlives the thread, and whose doing a trip of the store guard was. Built after AIO-756 and AIO-621 | v0.2 Core |
 | AIO-667 | The systemd ping | v0.2 Core |
 | The updater's first piece, its own issue | `kelva-updater`'s units, request channel, lock, result and `limits` act, which write the node unit's drop-in (owner, 2026-12-20); installs and rollback stay with AIO-546 in v0.12 First release | v0.4 Serve |
 | AIO-542 | The `parts.*` operations, `node.restart` with its exit code, `node.diagnose`, the console | v0.4 Serve |
