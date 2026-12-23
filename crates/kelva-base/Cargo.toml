@@ -12,6 +12,8 @@ publish.workspace = true
 [features]
 # The clock a test or the bench steps. A crate of the node enables it in [dev-dependencies] only.
 simulated-clock = []
+# The faults that a test puts into a part of the node. A crate of the node enables it in [dev-dependencies] only.
+fault-injection = ["tokio", "tokio/rt", "tokio/sync"]
 # The node store and the journal in it. A crate that keeps something there enables this; the command line tool
 # does not.
 store = ["dep:rusqlite", "dep:serde", "dep:serde_json"]

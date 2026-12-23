@@ -179,6 +179,7 @@ impl Parts {
         if let Some(entries) = stopping.supervisor.take_entries() {
             let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref());
             stopping.journal(move || entries.stop(last)).await;
+            stopping.supervisor.tell_of_the_untold();
         }
         if let Some(store) = self.store {
             let close = move || {
