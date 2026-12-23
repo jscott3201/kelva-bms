@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use kelva_base::supervision::faults::{Fault, Injected};
 use kelva_bench_device::Point as Simulated;
 use serde_json::json;
+use tokio::runtime::Handle;
 use tokio::select;
 use tokio::time::{sleep, timeout};
 
@@ -60,6 +61,15 @@ fn behind<T: 'static, Held: Send + 'static>(lock: &Arc<Mutex<Held>>, asks: &mut 
     let (lock, asked) = (Arc::clone(lock), Arc::clone(asks));
     *asks = Arc::new(move || {
         drop(lock.lock().unwrap());
+        asked()
+    });
+}
+
+/// Has whoever asks this panic on a thread that runs tasks. All of them would wait there for the lock of the part.
+fn only_aside<T: 'static>(asks: &mut Asks<T>) {
+    let asked = Arc::clone(asks);
+    *asks = Arc::new(move || {
+        Handle::current().block_on(async {});
         asked()
     });
 }
@@ -206,6 +216,23 @@ async fn a_stop_says_that_nobody_knows_the_claims_while_command_authority_holds_
     assert_eq!(counts(&building), [json!("not_known"), json!("not_known")]);
     assert_eq!(last(&building)["given_up"]["command_authority"], true);
     assert_the_next_start_goes_on(&building, &claim).await;
+}
+
+/// A stop gives up at its first look at a ledger that hangs, so the tests above do not get to the later ones.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_looks_at_its_ledger_and_its_recorder_only_from_a_thread_that_may_wait() {
+    let building = Building::new().await;
+    let mut running = building.start("first").await;
+    running.turn_on_the_fan().await;
+    let node = &mut running.node;
+    only_aside(&mut node.parts.recording.as_mut().unwrap().has_ended);
+    only_aside(&mut node.parts.authority.as_mut().unwrap().ledger);
+    let runs = timeout(2 * SECOND, node.until_it_is_to_stop()).await;
+    assert!(runs.is_err(), "{runs:?}");
+    let stopped = running.node.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:?}");
+    assert_eq!(left(&stopped), []);
+    assert_eq!(building.slot(FAN).await, None);
 }
 
 /// Each read has a thread of its own, so one that hangs costs the next one nothing.

@@ -96,9 +96,13 @@ fn a_process_ends_once_and_by_one_of_the_supervisor_and_the_stop() {
 
     let stopped = by_hand(failed(Part::Scan).children, &exits);
     assert!(stopped.begins_to_stop() && stopped.has_stopped());
+    // A look that finds the limit over just then does nothing any more.
     let mut children = lock(&stopped.children);
-    let much_later = Watched::new().clock.clock().now().monotonic();
-    assert_eq!(children.round(much_later, || true), None);
+    let stop = children.stop.as_mut().unwrap();
+    stop.goes_on(specs::whole_stop(), false);
+    assert!(stop.is_over());
+    let now = Watched::new().clock.clock().now().monotonic();
+    assert_eq!(children.round(now, || true), None);
 }
 
 /// The stop comes to its end at the very look that finds it over its limit. One of the two ends the process, and the
@@ -107,7 +111,7 @@ fn a_process_ends_once_and_by_one_of_the_supervisor_and_the_stop() {
 fn a_stop_that_ends_at_the_look_that_would_end_it_ends_the_process_once() {
     let now = Watched::new().clock.clock().now().monotonic();
     let exits = Exits::default();
-    for _ in 0..500 {
+    for turn in 0..500 {
         let mut children = Children::default();
         let stop = children.stop.get_or_insert_default();
         stop.goes_on(specs::whole_stop(), false);
@@ -115,6 +119,8 @@ fn a_stop_that_ends_at_the_look_that_would_end_it_ends_the_process_once() {
         let (fault, has_stopped) = thread::scope(|scope| {
             let looks = scope.spawn(|| {
                 both.wait();
+                // Whoever comes to the barrier last goes on first, and that is mostly this one.
+                (0..turn).for_each(|_| std::hint::spin_loop());
                 lock(&node.children).round(now, || true)
             });
             both.wait();
