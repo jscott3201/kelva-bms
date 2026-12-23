@@ -152,7 +152,8 @@ Each line about the clock has a `reason`. The first three are trusted, and all o
 | `kept` | It was synchronised at most 7 days ago, and nobody has set it since. | See why the time service does not reach its server. |
 | `battery_backed_clock` | It was not synchronised since the machine started. The machine took the time from a clock chip that has kept it. | Nothing, if the site has no time server. |
 | `cannot_say` | The system does not say whether its clock is synchronised. | Run the node on Linux. If it does run there, see that nothing keeps it from the system call `adjtimex`, such as a filter of the service manager. |
-| `not_synchronised` | The clock is not synchronised, and for a while the system could not say so. | Look at the time service. |
+| `error_too_large` | A time service keeps the clock right, and it can be off by more than 5 seconds. No clock chip speaks for it either. | See why the time service rarely reaches its server, or use a server that is nearer. |
+| `not_synchronised` | The clock is not synchronised. Before, the system could not say so, or the clock could be off by more than 5 seconds. | Look at the time service. |
 | `no_battery_backed_clock` | It was not synchronised since the machine started, and the machine has not taken the time from a clock chip. | Look at the time service. |
 | `chip_unreadable` | The same, and the clock chip cannot be read. | Look at the time service, then at the chip. |
 | `chip_differs` | The same, and the chip is more than 30 minutes from the clock of the system. It has most likely lost its power. | Put a new battery in. |

@@ -11,6 +11,7 @@
             "battery_backed_clock",
             "cannot_say",
             "not_synchronised",
+            "error_too_large",
             "no_battery_backed_clock",
             "chip_unreadable",
             "chip_differs",

@@ -163,7 +163,7 @@ impl Known {
             TrustReason::Synchronised | TrustReason::Kept if self.is_kept(now) => TrustReason::Kept,
             TrustReason::Synchronised | TrustReason::Kept => TrustReason::TooLongAgo,
             TrustReason::ChipUnreadable if self.waits_for_the_chip(now) => judge(),
-            TrustReason::CannotSay => TrustReason::NotSynchronised,
+            TrustReason::CannotSay | TrustReason::ErrorTooLarge => TrustReason::NotSynchronised,
             _ => before,
         }
     }
@@ -226,6 +226,15 @@ impl Judge {
                 let is_stepped = step.is_some() || before.was_stepped;
                 before.on_its_own(now.boot, is_stepped, || self.facts.judge(chip))
             }
+        };
+        // The chip may still answer.
+        let is_open = reason == TrustReason::ChipUnreadable
+            && before.is_none_or(|before| before.waits_for_the_chip(now.boot));
+        let reason = match kernel {
+            Kernel::Synchronised(_) if !reason.is_trusted() && !is_open => {
+                TrustReason::ErrorTooLarge
+            }
+            _ => reason,
         };
         let wait = match before.map(|before| (before.state.wait, before.has_waited(now.boot))) {
             Some((ended @ (BootWait::Trusted | BootWait::Untrusted), _)) => ended,

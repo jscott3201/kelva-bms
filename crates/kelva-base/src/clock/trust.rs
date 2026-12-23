@@ -36,7 +36,8 @@ pub enum TrustReason {
     BatteryBackedClock,
     /// The system cannot say whether its clock is synchronised.
     CannotSay,
-    /// The system says that its clock is not synchronised, and could not say it before. What was so before does not count.
+    /// The system says that its clock is not synchronised. Before, it could not say so, or the clock could be off by
+    /// [too much](Self::ErrorTooLarge). What was so before that does not count.
     NotSynchronised,
     /// The system says that its clock is synchronised, and how far off it can be is too much. No clock chip speaks for it
     /// either.

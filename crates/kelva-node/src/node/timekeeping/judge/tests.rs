@@ -212,7 +212,7 @@ fn an_error_of_a_healthy_time_service_keeps_the_trust_and_one_past_five_seconds_
     case([
         at_once()
             .set(within(5001))
-            .expect(is(NoBatteryBackedClock, Waiting)),
+            .expect(is(ErrorTooLarge, Waiting)),
         after(SECOND)
             .set(within(1100))
             .expect(is(Synchronised, Trusted)),
@@ -223,6 +223,50 @@ fn an_error_of_a_healthy_time_service_keeps_the_trust_and_one_past_five_seconds_
         after(SECOND)
             .set(within(10))
             .expect(is(Synchronised, Trusted)),
+    ])
+}
+
+/// Nothing else is the cause then, whatever was wrong before.
+#[test]
+fn a_synchronised_clock_that_can_be_too_far_off_says_so_when_nothing_else_speaks_for_it()
+-> Result<(), Failure> {
+    let begins = |chip| {
+        at_once()
+            .set(within(60_000))
+            .set(chip_is(Chip::Unreadable))
+            .expect(chip)
+    };
+    case([
+        begins(is(ChipUnreadable, Waiting)).because("the chip may still answer"),
+        after(SECOND)
+            .set(chip_ahead(0))
+            .expect(is(BatteryBackedClock, Trusted)),
+        after(SECOND).set_civil(noon() + HOUR).expect(stepped(
+            3598,
+            ClockSet,
+            ErrorTooLarge,
+            Trusted,
+        )),
+    ])?;
+    case([
+        begins(is(ChipUnreadable, Waiting)),
+        after(120 * SECOND).expect(is(ErrorTooLarge, Untrusted)),
+        after(SECOND)
+            .set(chip_ahead(0))
+            .restart()
+            .expect(is(ErrorTooLarge, Untrusted)),
+        after(SECOND)
+            .set(alone)
+            .expect(is(NotSynchronised, Untrusted)),
+        after(SECOND)
+            .set(within(5001))
+            .expect(is(ErrorTooLarge, Untrusted)),
+        after(SECOND)
+            .set(within(5000))
+            .expect(is(Synchronised, Untrusted)),
+        after(8 * DAY)
+            .set(within(5001))
+            .expect(is(ErrorTooLarge, Untrusted)),
     ])
 }
 
