@@ -1,0 +1,15 @@
+partdown 2
+part "Boiler control panel" {
+  // The control box on the -X side, with a blank screen and buttons. It faces -X.
+  material "ABS"
+  color "#3b4650"
+  bought
+  sketch box_plan on yz(-540) { box = rect(560, 520, center: [0, 1330], corner: 26) }
+  box = extrude(box_plan, 66)
+  sketch bezel_plan on yz(-552) { bezel = rect(330, 230, center: [70, 1400], corner: 14) - rect(280, 180, center: [70, 1400], corner: 6) }
+  bezel = extrude(bezel_plan, 16)
+  sketch button_plan on yz(-554) { buttons = repeat(ngon(12, across: 40), at: [[-190, 1470], [-190, 1400], [-190, 1330]]) + repeat(rect(74, 34, corner: 8), at: [[-30, 1230], [70, 1230], [170, 1230]]) }
+  buttons = extrude(button_plan, 16)
+  sketch cable_plan on xz(-120) { gland = circle(d: 30, center: [-515, 1060]) }
+  gland = extrude(cable_plan, 30)
+}

@@ -1,0 +1,8 @@
+partdown 2
+part "Frame post" {
+  // The hollow aluminium profile between two walls of a cabinet, rounded outside. It runs along Z, with its rounded corner at the origin. Drawn at its smallest.
+  material "6063 aluminum"
+  color "#b9c3ca"
+  sketch profile on xy(0) { post = polygon([[50, 0], [22, 0], [13.6, 1.7], [6.4, 6.4], [1.7, 13.6], [0, 22], [0, 50], [38, 50], [38, 38], [50, 38]]) - polygon([[42, 5], [23, 5], [15.5, 6.5], [10, 10], [6.5, 15.5], [5, 23], [5, 42], [33, 42], [33, 33], [42, 33]]) }
+  post = extrude(profile, 100)
+}

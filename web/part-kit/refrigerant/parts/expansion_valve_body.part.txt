@@ -1,0 +1,27 @@
+partdown 2
+part "Expansion valve body" {
+  // A thermostatic expansion valve. Liquid comes in from -X and leaves cold below. The stem points up along Z.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#c19a4b"
+  bought
+  sketch body_plan on xy(-34) { body = circle(d: 38) }
+  body = extrude(body_plan, 66)
+  sketch block_plan on xy(-22) { block = rect(44, 44, corner: 7) }
+  block = extrude(block_plan, 34)
+  sketch neck_plan on xy(30) { neck = ngon(6, across: 36) }
+  neck = extrude(neck_plan, 13)
+  // The inlet with its nut, and the outlet below.
+  sketch inlet_plan on yz(-44) { inlet = circle(d: 22, center: [0, -5]) }
+  inlet = extrude(inlet_plan, 26)
+  sketch nut_plan on yz(-62) { nut = ngon(6, across: 30, center: [0, -5]) }
+  nut = extrude(nut_plan, 24)
+  sketch outlet_plan on xy(-52) { outlet = ngon(6, across: 36) }
+  outlet = extrude(outlet_plan, 20)
+  // The cap over the screw that sets the superheat, and the small side port.
+  sketch cap_plan on yz(20) { cap = ngon(6, across: 24, center: [0, -5]) }
+  cap = extrude(cap_plan, 30)
+  sketch tip_plan on yz(48) { tip = circle(d: 18, center: [0, -5]) }
+  tip = extrude(tip_plan, 6)
+  sketch port_plan on xz(18) { port = ngon(6, across: 15, center: [0, -5]) }
+  port = extrude(port_plan, 20)
+}

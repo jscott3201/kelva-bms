@@ -1,0 +1,29 @@
+partdown 2
+part "Gas heat frame" {
+  // The casing of a gas heat section, with the burner box on its -Y side. Air flows along X through its middle.
+  // why: the door of the burner box is left off, so that the burners can be seen.
+  material "1018 steel"
+  color "#7f8b95"
+  param thick: length = 360 in 200..600 "Depth"
+  param wide: length = 860 in 500..1500 "Width"
+  param high: length = 1100 in 700..1500 "Height"
+  sketch web_plan on yz(-thick / 2) { web = rect(wide, high) - rect(wide - 12, high - 12) }
+  web = extrude(web_plan, thick)
+  sketch entering_plan on yz(-thick / 2) { flange = rect(wide, high) - rect(wide - 60, high - 60) }
+  entering_flange = extrude(entering_plan, 5)
+  sketch leaving_plan on yz(thick / 2 - 5) { flange = rect(wide, high) - rect(wide - 60, high - 60) }
+  leaving_flange = extrude(leaving_plan, 5)
+  // The rack that holds the bends at the far side.
+  sketch rack_plan on yz(-thick / 2 + 12) { rack = rect(16, high - 8, center: [wide / 2 - 170, 0]) }
+  rack = extrude(rack_plan, 10)
+  far_rack = repeat(rack, count: 2, by: [thick - 34, 0, 0])
+  // The burner box: four walls with a turned lip in front.
+  let side = wide / 2
+  sketch box_plan on xz(side - 2) { box = rect(thick - 16, 940) - rect(thick - 28, 928) }
+  box = extrude(box_plan, 236)
+  sketch lip_plan on xz(side + 228) { lip = rect(thick - 16, 940) - rect(thick - 56, 900) }
+  lip = extrude(lip_plan, 6)
+  // Slots that let in the air for the flames.
+  sketch slot_plan on yz(200) { slots = repeat(rect(120, 9, corner: 4), at: row(from: [-side - 120, -440], to: [-side - 120, -360], count: 5)) }
+  slots = cut(slot_plan, depth: 60)
+}

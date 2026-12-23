@@ -1,0 +1,12 @@
+partdown 2
+part "Pressure sensor tubes" {
+  // Two copper tubes, one from each pipe, each with a loop.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  sketch left_end on xy(-112) { end = ngon(8, across: 12, center: [-62, 0]) }
+  left = sweep(left_end, along: [[-62, 0, -112], [-62.0, 0.0, -182.431], [-68.431, 0.0, -193.569], [-79.569, 0.0, -200.0], [-102.431, 0.0, -200.0], [-113.569, 0.0, -206.431], [-120.0, 0.0, -217.569], [-120, 0, -300]], bend: 0)
+  sketch right_end on xy(-112) { end = ngon(8, across: 12, center: [62, 0]) }
+  right = sweep(right_end, along: [[62, 0, -112], [62.0, 0.0, -182.431], [68.431, 0.0, -193.569], [79.569, 0.0, -200.0], [102.431, 0.0, -200.0], [113.569, 0.0, -206.431], [120.0, 0.0, -217.569], [120, 0, -300]], bend: 0)
+  sketch nut_plan on xy(-314) { nuts = repeat(ngon(6, across: 26), at: [[-120, 0], [120, 0]]) }
+  nuts = extrude(nut_plan, 22)
+}

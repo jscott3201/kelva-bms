@@ -1,0 +1,16 @@
+partdown 2
+part "Exchanger ports" {
+  // Four pipe ends with flanges: the two at -Y are the one water, the two at +Y are the other.
+  material "304 stainless"
+  color "#b9c3ca"
+  let ports = [[-150, 330], [150, 330], [-150, 1270], [150, 1270]]
+  sketch pipe_plan on yz(-610) { pipes = repeat(ngon(20, across: 150), at: ports) - repeat(ngon(20, across: 128), at: ports) }
+  pipes = extrude(pipe_plan, 200)
+  sketch flange_plan on yz(-630) { flanges = repeat(ngon(20, across: 250), at: ports) - repeat(ngon(20, across: 128), at: ports) }
+  flanges = extrude(flange_plan, 26)
+  sketch bolt_plan on yz(-644) {
+    one = repeat(ngon(6, across: 24), at: ring(center: [-150, 330], d: 208, count: 6)) + repeat(ngon(6, across: 24), at: ring(center: [150, 330], d: 208, count: 6))
+    two = repeat(ngon(6, across: 24), at: ring(center: [-150, 1270], d: 208, count: 6)) + repeat(ngon(6, across: 24), at: ring(center: [150, 1270], d: 208, count: 6))
+  }
+  bolts = extrude(bolt_plan, 16)
+}

@@ -1,0 +1,19 @@
+partdown 2
+part "Tower guard rail and ladder" {
+  // The rail around the top, where people work, and the ladder up to it.
+  material "1018 steel"
+  color "#c19a4b"
+  let corners = [[-1800, -1100], [-900, -1100], [0, -1100], [900, -1100], [1800, -1100], [1800, 0], [1800, 1100], [900, 1100], [-900, 1100], [-1800, 1100], [-1800, 0]]
+  sketch post_plan on xy(2980) { posts = repeat(rect(44, 44), at: corners) }
+  posts = extrude(post_plan, 1080)
+  sketch rail_plan on xy(4030) { rail = rect(3650, 2250) - rect(3560, 2160) }
+  rail = extrude(rail_plan, 40)
+  mid_rail = repeat(rail, count: 2, by: [0, 0, -480])
+  // The ladder stands in front of the plenum, to one side.
+  sketch side_plan on xy(60) { sides = repeat(rect(24, 60), at: [[-1010, -1230], [-590, -1230]]) }
+  sides = extrude(side_plan, 3940)
+  sketch rung_plan on yz(-1006) { rungs = repeat(rect(28, 28), at: row(from: [-1230, 330], to: [-1230, 3750], count: 13)) }
+  rungs = extrude(rung_plan, 412)
+  sketch tie_plan on xz(1100) { ties = repeat(rect(24, 60), at: [[-1010, 3300], [-590, 3300], [-1010, 540], [-590, 540]]) }
+  ties = extrude(tie_plan, 110)
+}

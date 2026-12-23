@@ -1,0 +1,12 @@
+partdown 2
+part "Door window" {
+  // The dark sight glass of a door in its bolted ring.
+  material "Glass" (density: 0.0025 g/mm3)
+  color "#3b4650"
+  sketch ring_plan on xz(0) { ring = ngon(24, across: 230) - ngon(24, across: 170) }
+  ring = extrude(ring_plan, 14)
+  sketch glass_plan on xz(0) { glass = ngon(24, across: 180) }
+  glass = extrude(glass_plan, 5)
+  sketch bolt_plan on xz(14) { bolts = repeat(ngon(6, across: 13), at: ring(center: [0, 0], d: 200, count: 8, start: 22.5 deg)) }
+  bolts = extrude(bolt_plan, 6)
+}

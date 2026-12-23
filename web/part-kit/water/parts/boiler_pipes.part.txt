@@ -1,0 +1,18 @@
+partdown 2
+part "Boiler pipes" {
+  // The hot water outlet at the top, the return at the bottom, the flue pipe and the drain for condensate, all on the +X side.
+  material "304 stainless"
+  color "#b9c3ca"
+  sketch supply_end on yz(320) { end = ngon(16, across: 114, center: [160, 1300]) }
+  supply = sweep(supply_end, along: [[320, 160, 1300], [620, 160, 1300]], bend: 0)
+  sketch back_end on yz(320) { end = ngon(16, across: 114, center: [160, 500]) }
+  back = sweep(back_end, along: [[320, 160, 500], [620, 160, 500]], bend: 0)
+  sketch flange_plan on yz(596) { flanges = repeat(ngon(24, across: 220), at: [[160, 1300], [160, 500]]) - repeat(ngon(16, across: 90), at: [[160, 1300], [160, 500]]) - repeat(ngon(6, across: 18), at: [[232, 1372], [88, 1372], [232, 1228], [88, 1228], [232, 572], [88, 572], [232, 428], [88, 428]]) }
+  flanges = extrude(flange_plan, 24)
+  sketch flue_end on yz(300) { end = ngon(20, across: 160, center: [-180, 306]) }
+  flue = sweep(flue_end, along: [[300, -180, 306], [491.88, -180.0, 306.0], [532.31, -180.0, 322.747], [563.253, -180.0, 353.69], [580.0, -180.0, 394.12], [580, -180, 460]], bend: 0)
+  sketch collar_plan on yz(488) { collar = ngon(24, across: 196, center: [-180, 306]) }
+  collar = extrude(collar_plan, 16)
+  sketch drain_end on xy(206) { end = ngon(10, across: 34, center: [0, 0]) }
+  drain = sweep(drain_end, along: [[0, 0, 206], [0.0, 0.0, 159.282], [0.0, 10.718, 140.718], [0.0, 29.282, 130.0], [0.0, 350.718, 130.0], [10.718, 369.282, 130.0], [29.282, 380.0, 130.0], [560, 380, 130]], bend: 0)
+}
