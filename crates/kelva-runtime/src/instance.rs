@@ -44,9 +44,9 @@
 //! [`Restarted`](NotEvaluated::Restarted) and never clear. The outputs are in the record all the same.
 //!
 //! The engine of a run that begins after such a gap is made from the program's seed, on the scan thread and in the frame
-//! that needs it. That takes microseconds. When the one before has run no frame yet, it is the engine of that run. The first engine and the one after a panic come from the
-//! [loader](crate::loader). No engine is made of a program that hung the loader: the frame that needs one parks the
-//! instance.
+//! that needs it. That takes microseconds. When the engine of the run before has run no frame yet, the new run has that
+//! one. The first engine and the one after a panic come from the [loader](crate::loader). No engine is made of a program
+//! that hung the loader: the frame that needs one parks the instance.
 //!
 //! # States
 //!
@@ -74,8 +74,8 @@
 //! [why](Parked). The records go on, so whoever takes them sees a rule that is parked and not one that is silent.
 //!
 //! One whose program [hung the loader](crate::loader) goes on with the engine that it has, or that was handed over to it
-//! before, also when its first frame comes late or after a missed one. It is parked in the frame that needs another one. One that waits for its first engine is parked in its next
-//! frame.
+//! before, also when its first frame comes late or after a missed one. It is parked in the frame that needs another one.
+//! One that waits for its first engine is parked in its next frame.
 
 use std::time::Duration;
 
