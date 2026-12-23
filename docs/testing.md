@@ -366,6 +366,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Guide on GitHub Pages.** [`guide-pages.yml`](../.github/workflows/guide-pages.yml) builds the user
   guide with the gate's `pages` part and publishes it. It is started by hand, and `CI OK` does not
   wait for it ([`release.md`](release.md), step 6).
-- **Runners.** While the repository is private, standard runners have two vCPUs and their minutes
-  count against the account's allowance. Lanes and caches exist to spend those minutes only where a
-  change needs them.
+- **Runners.** The repository is public since 2026-12-23, so GitHub's standard runners are free and have
+  four vCPUs. While it was private they had two, and their minutes counted against the account's
+  allowance: times measured before that day are from the smaller runners. Lanes and caches stay, because
+  they save waiting. A pull request from an outside contributor's fork starts no job until a maintainer
+  approves the run (Settings, Actions, General).
