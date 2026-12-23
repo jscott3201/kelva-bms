@@ -6,7 +6,7 @@ use std::time::Duration;
 use kelva_base::supervision::Heartbeat;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
-use kelva_faults::recorder::Recorder;
+use kelva_faults::recorder::{Now, Recorder, Unknown};
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
@@ -50,7 +50,7 @@ async fn a_node_is_to_stop_when_whoever_could_ask_for_it_is_gone() {
 const WAYS: [Option<Fault>; 2] = [None, Some(Fault::Panic)];
 
 /// Ends `part` by itself. No mark can do that, so each part has its own means.
-async fn end(part: Part, building: &Building, parts: &mut Parts) {
+fn end(part: Part, building: &Building, parts: &mut Parts) {
     match part {
         Part::Api => parts.api.as_ref().unwrap().task.cut_off(),
         Part::Commands => {
@@ -59,9 +59,21 @@ async fn end(part: Part, building: &Building, parts: &mut Parts) {
         }
         Part::Collection => parts.collection.as_ref().unwrap().cut_off(),
         Part::Driver => end_the_driver(building, parts),
-        Part::Scan => end_the_scan_thread(building, parts).await,
+        Part::Scan => end_the_scan_thread(building, parts),
         Part::Recorder => end_the_recorder(building, parts),
         Part::Journal | Part::Store => panic!("the {part} is there until the node stops"),
+    }
+}
+
+/// Whether nothing of `part` runs any more. A task needs no look, because its end wakes the node.
+fn is_gone(part: Part, parts: &Parts) -> bool {
+    match part {
+        Part::Scan => parts.scan.as_ref().unwrap().has_ended(),
+        Part::Recorder => {
+            let monitor = &parts.recording.as_ref().unwrap().monitor;
+            monitor.status().now == Now::Unknown(Unknown::Ended)
+        }
+        _ => true,
     }
 }
 
@@ -79,8 +91,10 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
             until("the part takes the fault", || fault.is_taken()).await;
         }
     } else {
-        end(part, &building, &mut node.parts).await;
+        end(part, &building, &mut node.parts);
     }
+    // A thread ends in real time, and the seconds in which the node is to notice that are not real.
+    until("the part is gone", || is_gone(part, &node.parts)).await;
 
     let why = timeout(SOON, node.until_it_is_to_stop()).await;
     let Ok(Why::Ended(ended)) = why else {
@@ -207,7 +221,7 @@ impl FrameSink for Broken {
     }
 }
 
-async fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
+fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
     let configuration = building.configuration();
     let points = configuration.points().iter().map(|it| it.point.clone());
     let clock = building.clock.clock();
@@ -224,10 +238,6 @@ async fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
     // The old one is stopped, and the recorder sees that nobody sends any frames.
     let old = parts.scan.replace(dying).unwrap();
     old.stop().unwrap();
-    until("the scan thread died", || {
-        parts.scan.as_ref().unwrap().has_ended()
-    })
-    .await;
 }
 
 fn end_the_recorder(building: &Building, parts: &mut Parts) {
