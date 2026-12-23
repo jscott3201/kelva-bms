@@ -68,7 +68,7 @@ async fn flags<T: TransportPort + 'static>(
 ) -> Option<Flags> {
     let wanted = PropertyRef::new(spot.address.0.object, PropertyIdentifier::STATUS_FLAGS);
     let asked = connection.ask(call, None, std::iter::once(wanted));
-    let read = in_time(board.settings.limits.longest_call, asked, end).await;
+    let read = in_time(board, asked, end).await;
     let ended = board.mark();
     match read.ok()? {
         Ok(readings) => flags_of(spot.address, &readings),

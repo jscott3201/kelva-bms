@@ -12,7 +12,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
@@ -741,8 +741,8 @@ impl WriteHalf for Halting {
         self.device.in_flight()
     }
 
-    fn longest_order(&self) -> Duration {
-        self.device.longest_order()
+    fn calls(&self) -> Calls {
+        self.device.calls()
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {

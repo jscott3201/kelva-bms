@@ -74,7 +74,7 @@ pub(super) async fn levels<T: TransportPort + 'static>(
     let array = PropertyRef::new(spot.address.0.object, PropertyIdentifier::PRIORITY_ARRAY);
     let wanted = std::iter::once(spot.address.0).chain(spot.address.unit());
     let asked = connection.ask_with_last(&board.clock, call, wanted.collect(), array);
-    let read = in_time(limits.longest_call, asked, end).await;
+    let read = in_time(board, asked, end).await;
     let ended = board.mark();
     let read = read.map_err(Unread::Call)?.map_err(|(why, _)| {
         if let Why::WrongDevice { instance } = why {

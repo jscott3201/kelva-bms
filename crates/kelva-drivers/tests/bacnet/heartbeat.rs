@@ -2,6 +2,7 @@
 //! takes its time.
 
 use std::io;
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use bacnet_types::error::Error;
@@ -9,11 +10,11 @@ use kelva_base::clock::SimulatedClock;
 use kelva_base::supervision::{Heartbeat, ROUND};
 use kelva_bench_device::{NodePort, Point};
 use kelva_drivers::bacnet::{Limits, start_on};
-use kelva_drivers::contract::{DeviceState, NetworkState};
+use kelva_drivers::contract::{DeviceState, NetworkState, NotSent, Report, WriteAnswer};
 use tokio::time::sleep;
 
-use crate::orders::{collecting_with, write};
-use crate::support::{Bench, SECOND, settings};
+use crate::orders::{collecting_with, finished, write};
+use crate::support::{Bench, SECOND, device_id, person, settings};
 
 const DAY: Duration = Duration::from_secs(86_400);
 
@@ -26,6 +27,21 @@ async fn longest_silence(bench: &mut Bench, time: Duration) -> Duration {
         longest = longest.max(bench.pulse.look(SECOND));
     }
     longest
+}
+
+/// Writes the setpoint, and gives with what came of it the longest silence until then: of the network, or of whoever
+/// waits for the order and goes by the calls that the driver tells of.
+async fn waited_for_a_write(bench: &mut Bench) -> (Result<Report, NotSent>, Duration) {
+    let (path, calls) = (Heartbeat::default(), bench.write.calls());
+    let mut waits = path.pulse();
+    let order = bench.write.apply(write(bench, 21.5));
+    let order = tokio::spawn(async move { path.while_calling(&calls, order).await });
+    let mut silence = Duration::ZERO;
+    while !order.is_finished() {
+        let of_the_network = longest_silence(bench, SECOND).await;
+        silence = silence.max(of_the_network).max(waits.look(SECOND));
+    }
+    (order.await.unwrap(), silence)
 }
 
 #[tokio::test(start_paused = true)]
@@ -84,9 +100,43 @@ async fn a_device_that_takes_its_time_within_the_limit_of_a_call_leaves_no_silen
         let silence = longest_silence(&mut bench, 300 * SECOND).await;
         assert!(silence <= ROUND, "{silence:?} at {delay}");
 
-        let order = tokio::spawn(bench.write.apply(write(&bench, 21.5)));
-        let silence = longest_silence(&mut bench, 600 * SECOND).await;
+        let (_, silence) = waited_for_a_write(&mut bench).await;
+        assert!(silence <= 2 * ROUND, "{silence:?} at {delay}");
+        let silence = longest_silence(&mut bench, 60 * SECOND).await;
         assert!(silence <= ROUND, "{silence:?} at {delay}");
-        assert!(order.is_finished());
     }
+}
+
+/// Each part of the list comes in time, and all of them take longer than a call may. The order stands behind that read.
+#[tokio::test(start_paused = true)]
+async fn an_order_behind_a_long_list_of_objects_leaves_no_silence_and_the_inventory_is_whole() {
+    let limits = Limits {
+        poll_interval: 60 * SECOND,
+        ..Limits::default()
+    };
+    let (mut bench, device, _updates) = collecting_with(limits).await;
+    device.send_whole_list_in_segments(16, SECOND * 14 / 5);
+    let read = Arc::clone(&bench.read);
+    let inventory = tokio::spawn(async move { read.inventory(device_id(), person()).await });
+    // The facts are read by then, and the list is on its way.
+    bench.pass(SECOND).await;
+    let began = bench.now().monotonic();
+    let (report, silence) = waited_for_a_write(&mut bench).await;
+    assert!(silence <= 2 * ROUND, "{silence:?}");
+    assert_eq!(report.unwrap().answer, WriteAnswer::Accepted);
+    // It did wait for that read, and not for more than its limit.
+    let took = bench.now().monotonic().checked_duration_since(began);
+    let took = took.unwrap();
+    let longest = limits.longest_call;
+    assert!(
+        (longest - 2 * SECOND..=longest + 2 * SECOND).contains(&took),
+        "{took:?}"
+    );
+
+    let found = finished(&bench, Box::pin(inventory))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.points.len(), Point::ALL.len());
+    assert_eq!((found.unread, found.stopped), (vec![], None));
 }

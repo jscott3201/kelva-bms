@@ -110,7 +110,8 @@ fn over(claim: Claim) -> Claim {
 }
 
 fn open(folder: &Folder) -> (Ledger, Vec<Claim>) {
-    let (ledger, open) = Ledger::open(&folder.store(), folder.1.clock()).unwrap();
+    let (ledger, open) =
+        Ledger::open(&folder.store(), folder.1.clock(), Heartbeat::default()).unwrap();
     assert_eq!(ledger.view().unreadable_claims(), []);
     (ledger, open.into_iter().map(|(claim, _)| claim).collect())
 }

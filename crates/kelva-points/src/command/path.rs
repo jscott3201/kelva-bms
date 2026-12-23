@@ -12,7 +12,7 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat};
 use kelva_drivers::contract::{
     Levels, NotSent, Pending, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace,
 };
@@ -84,7 +84,6 @@ const MOST_WAITING: usize = 64;
 pub struct CommandPath {
     device: Box<dyn WriteHalf>,
     clock: Clock,
-    heartbeat: Heartbeat,
     table: LevelTable,
     boot: Boot,
     /// The points that may be written, and those that have a claim from before.
@@ -92,8 +91,8 @@ pub struct CommandPath {
     ledger: Ledger,
     /// How long a write without an answer may still land, as the driver says.
     in_flight: Duration,
-    /// How long the driver takes for an order at most, as it says.
-    longest_order: Duration,
+    /// The calls that the driver makes for an order.
+    calls: Calls,
     /// How often the driver had lost a device when that was last looked at.
     losses: u64,
     orders: mpsc::Receiver<Order>,
@@ -243,7 +242,7 @@ impl CommandPath {
             }
         }
         let (mut ledger, open) =
-            Ledger::open(store, clock.clone()).map_err(StartRefused::Ledger)?;
+            Ledger::open(store, clock.clone(), heartbeat).map_err(StartRefused::Ledger)?;
         let in_flight = device.in_flight();
         for (claim, earlier) in open {
             let point = claim.point;
@@ -260,10 +259,9 @@ impl CommandPath {
         let path = Self {
             losses: device.losses(),
             in_flight,
-            longest_order: device.longest_order(),
+            calls: device.calls(),
             device,
             clock,
-            heartbeat,
             table: settings.table,
             boot: settings.boot,
             spots,
@@ -593,10 +591,11 @@ impl CommandPath {
         self.take(point, step, levels.as_ref(), now).await;
     }
 
-    /// Waits for what the driver says to an order, or to a look. It shows that the path is alive for as long as the
-    /// driver may take for one.
+    /// Waits for what the driver says to an order, or to a look. It shows that the path is alive for as long as each call
+    /// that the driver makes for that keeps to its limit.
     async fn answer<T>(&mut self, order: Pending<'static, T>) -> T {
-        self.heartbeat.while_asking(self.longest_order, order).await
+        let heartbeat = &self.ledger.heartbeat;
+        heartbeat.while_calling(&self.calls, order).await
     }
 
     /// Takes the claim on `point` out, for what the device has just said of it.
