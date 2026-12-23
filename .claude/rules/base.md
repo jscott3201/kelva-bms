@@ -39,7 +39,7 @@ lead moves the rules in when the release opens.
 - A service never runs its own code inside a store transaction: it hands the writer a prepared
   change, and its writer thread runs only that. A service change that has the lock for more than 2 s before its commit
   begins is interrupted. That faults the service only when its thread was computing for half of the time; else it was the disk,
-  and the change is tried again, 1 s doubling to 60 s (AIO-756). A service deletes in pieces and with a condition, and drops or
+  and the change is tried again, 1 s doubling to 60 s (AIO-1115). A service deletes in pieces and with a condition, and drops or
   empties no table: the guard cannot end that. A slow commit is no trip of the guard; only the service's stall
   limit judges it. A slow core change is told, never interrupted: only a silent heartbeat is a core stall. Every
   change of a service checks its writer's generation, so an abandoned writer cannot commit; the writers of core
