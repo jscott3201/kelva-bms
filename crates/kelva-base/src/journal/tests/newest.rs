@@ -38,6 +38,13 @@ fn the_newest_entry_of_another_boot_goes_by_its_number_and_never_by_its_time() {
         of_boot("now", 8000),
     ]);
     assert_eq!(before_now(&folder), Ok(Some(2)));
+    let alter = "UPDATE base_journal SET at_utc_us = 7 WHERE sequence = 2";
+    other(&folder, alter);
+    let altered = NoEntry::Damaged(Broken {
+        sequence: 2,
+        how: Damage::Altered,
+    });
+    assert_eq!(before_now(&folder), Err(altered), "and no older one");
 }
 
 #[test]
