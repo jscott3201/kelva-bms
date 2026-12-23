@@ -1,6 +1,8 @@
 //! A loss that is told while the instance is in one state or another. That a rule judges on no reading from before it is
 //! tested with a rule of the library, in `tests/fault_rule`.
 
+use std::sync::Arc;
+
 use super::*;
 use crate::frame::HoldCause;
 use crate::tests::faults::Place;
@@ -63,34 +65,94 @@ fn a_step_of_the_clock_starts_the_rule_fresh_once_whatever_state_it_is_told_in()
     }
 }
 
-/// The inputs are copied by then, so the frame does not know of it. The next one does.
-#[test]
-fn a_loss_that_is_told_while_a_frame_runs_is_for_the_next_one() {
-    let table = Table::new();
+/// Where a frame lies: how many ran before it, and how many periods it comes after the last of them. After two of those a
+/// new run begins in it.
+const WHERE: [(u32, u32); 3] = [(0, 0), (3, 1), (3, 2)];
+
+/// An instance whose next frame is due now and lies there, with a reading for it.
+fn due_there((frames, periods): (u32, u32)) -> (Arc<Table>, Instance) {
+    let table = Arc::new(Table::new());
     let mut instance = start(&table);
-    frame(&mut instance, &table, HIGH);
-    table.clock.advance(PERIOD);
-    table.take(HIGH, None);
-    let mut readings = 0;
-    let now = || {
-        readings += 1;
-        if readings == 2 {
-            table.lose_an_hour();
+    for number in 0..frames {
+        if number > 0 {
+            table.clock.advance(PERIOD);
         }
-        table.now()
-    };
-    let during = instance.step(now, &table.latest).unwrap();
-    assert_eq!(began(&during), (1, 1, RunStart::Load));
-    assert!(during.continuous);
-    table.clock.advance(PERIOD);
-    assert_eq!(
-        frame_as_is(&mut instance, &table).answer,
-        held(HoldCause::Stale)
-    );
+        frame(&mut instance, &table, HIGH);
+    }
+    table.clock.advance(PERIOD * periods);
     table.take(HIGH, None);
+    (table, instance)
+}
+
+/// Lets the clock lose an hour when the next frame is at `place`. A moment later the input is read, if `is_read` says so.
+fn lose_an_hour_at(place: Place, is_read: bool, table: &Arc<Table>, instance: &Instance) {
+    let table = Arc::clone(table);
+    instance.rule.program.faults.act_at(place, move || {
+        table.lose_an_hour();
+        table.clock.advance(A_MOMENT);
+        if is_read {
+            table.take(HIGH, None);
+        }
+    });
+}
+
+/// The frame after one in which an hour was lost. Its input was read since, or it was not and the frame waits for that.
+#[track_caller]
+fn assert_starts_fresh_once_it_is_read(is_read: bool, table: &Table, instance: &mut Instance) {
+    let before = instance.program.run.number;
     table.clock.advance(PERIOD);
-    let after = frame_as_is(&mut instance, &table);
-    assert_eq!(began(&after), (2, 0, RunStart::ClockStep));
+    if !is_read {
+        let waits = frame_as_is(instance, table);
+        assert!(!waits.continuous && waits.outputs.is_empty());
+        table.clock.advance(PERIOD);
+        table.take(HIGH, None);
+    }
+    let fresh = frame_as_is(instance, table);
+    assert_eq!(began(&fresh), (before + 1, 0, RunStart::ClockStep));
+    assert_eq!(fresh.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
+}
+
+/// What the frame has copied is from before the loss. If it looked for losses first, it would miss this one and have the
+/// reading from after it in its copy.
+#[test]
+fn a_loss_that_is_told_while_the_inputs_are_copied_lets_nothing_be_evaluated_in_that_frame() {
+    for place in WHERE {
+        for is_read in [true, false] {
+            let (table, mut instance) = due_there(place);
+            lose_an_hour_at(Place::Copy, is_read, &table, &instance);
+            let waits = frame_as_is(&mut instance, &table);
+            assert!(!waits.continuous && waits.outputs.is_empty(), "{place:?}");
+            let has_run = place != WHERE[0];
+            if has_run {
+                assert_eq!(waits.answer, held(HoldCause::Stale), "{place:?}");
+            }
+            assert_eq!(waits.run.number, 1, "{place:?}");
+            assert_starts_fresh_once_it_is_read(is_read, &table, &mut instance);
+        }
+    }
+}
+
+/// All that the frame has copied came before the loss was told.
+#[test]
+fn a_loss_that_is_told_once_a_frame_has_looked_for_one_is_for_the_next_in_whichever_run() {
+    for at in [Place::Gate, Place::Time, Place::Frame] {
+        for (place, is_there, answer) in [
+            (WHERE[0], (1, 0, RunStart::Load), None),
+            (WHERE[1], (1, 3, RunStart::Load), Some(Answer::Fault)),
+            (WHERE[2], (2, 0, RunStart::FrameMissed), None),
+        ] {
+            for is_read in [true, false] {
+                let (table, mut instance) = due_there(place);
+                lose_an_hour_at(at, is_read, &table, &instance);
+                let during = frame_as_is(&mut instance, &table);
+                assert_eq!(began(&during), is_there, "{at:?}");
+                assert!(during.continuous, "{at:?}, {place:?}");
+                let restarted = Answer::NotEvaluated(NotEvaluated::Restarted);
+                assert_eq!(during.answer, answer.clone().unwrap_or(restarted));
+                assert_starts_fresh_once_it_is_read(is_read, &table, &mut instance);
+            }
+        }
+    }
 }
 
 #[test]

@@ -9,7 +9,7 @@ mod losses;
 mod marked;
 mod panics;
 mod parked;
-mod three_inputs;
+mod seldom_read;
 mod wrong_shape;
 
 use std::sync::Arc;

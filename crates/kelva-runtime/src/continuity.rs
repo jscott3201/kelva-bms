@@ -27,8 +27,10 @@
 //!   for a step of the clock. So a silence can seem shorter or longer than it was by what a frame ran after its instant:
 //!   at most a quarter of a period.
 //! - A reading that no frame is on is told to no tracker. An input that is read more often than its rule runs has such
-//!   readings, so two that count can lie further apart than any silence did, and one missed read can start the rule fresh
-//!   for nothing. No answer is wrong for it, and AIO-1145 ends it.
+//!   readings, so two that count can lie further apart than any silence did, by up to a period and the time between two
+//!   reads together. When the input may not be silent for that long, the rule can start fresh for nothing although every
+//!   read was answered, and after a missed read also when it may be silent for longer. No answer is wrong for it, and
+//!   AIO-1145 ends it.
 //! - The time of the last accepted frame comes from the engine at each frame. The node keeps no copy.
 //! - Every frame that the engine accepted, and whose answer the node took, is told to every tracker, a late
 //!   one too. One that was refused is not, so its instant stays empty.
@@ -281,8 +283,8 @@ impl Continuity {
             Reason::Missed if verdict.missed > placed.passed => Some(RunStart::FrameMissed),
             Reason::Missed | Reason::Unplaced => Some(RunStart::FrameLate),
         };
-        // Where a frame was missed or came late, nobody looked for a reading in time. So a silence says nothing of the
-        // input then.
+        // Where a frame was missed or came late, that is the cause and not the silence: a reading that came for a frame
+        // that was missed was seen by none, so nobody knows whether the input was silent.
         let by_time = by_the_frames.or(one_was_silent.then_some(RunStart::InputGap));
         let continuous = verdict.continuous && inputs_go_on;
         let without_a_word = (!continuous).then_some(RunStart::NotContinuous);

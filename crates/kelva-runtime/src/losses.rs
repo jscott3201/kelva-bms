@@ -14,10 +14,14 @@
 //! # Nobody waits
 //!
 //! A loss is written down in one place, and nobody is sent a message. It has a number, and an instance knows the number
-//! of the newest one that it has heard of. Before it copies its inputs it compares the two, which takes one atomic read
-//! when nothing was lost. So whoever tells of a loss waits for no frame, and an instance misses none: not when it is
-//! held or waits for its engine, nor when it is between two threads. A frame that is under way goes on as it is, and the
-//! next one takes the loss. What is written down does not grow past one loss for each point and one step of the clock.
+//! of the newest one that it has heard of. In each frame it compares the two, which takes one atomic read when nothing was
+//! lost. So whoever tells of a loss waits for no frame, and an instance misses none: not when it is held or waits for its
+//! engine, nor when it is between two threads. What is written down does not grow past one loss for each point and one
+//! step of the clock.
+//!
+//! A frame compares them right after it has copied its inputs, and before it checks one of them. So a loss that is told
+//! before that is held against every reading of the copy. One that is told later is for the next frame, and the one that is
+//! under way goes on: all that it has copied came before the loss was told.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md`, "Late and missed frames" and "Lost time".
 

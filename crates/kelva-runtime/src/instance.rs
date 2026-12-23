@@ -32,7 +32,7 @@
 //! - when the inputs pass the gate after a frame in which one did not;
 //! - when the frame is not [continuous](crate::continuity), because one before it was missed or refused by
 //!   the engine, because it is late itself, or because one of its inputs was silent for longer than it may be;
-//! - when somebody has told of a [loss](crate::losses) that no frame shows. Each frame looks for that before it copies its
+//! - when somebody has told of a [loss](crate::losses) that no frame shows. Each frame looks for that once it has copied its
 //!   inputs, and the gate refuses what it copied until every input that the loss concerns was read again;
 //! - when the answer to the frame before it had a shape that does not fit the program, so that the host
 //!   refused it;
@@ -41,7 +41,8 @@
 //!   from the instant before it.
 //!
 //! Either way the run begins in a frame in which every input has passed, and says [why](RunStart). Of several causes it
-//! gives the first one of a fixed order, also when they come one after another before it can begin.
+//! gives the first one of a fixed order, also when they come one after another before it can begin. A silence that only a
+//! tracker found gives way to a frame that was missed or late, though a lapse that was told comes before both.
 //!
 //! In a new run the delays have only begun, and a fault that is there may not show yet. Until the program has run for as
 //! long as its delays can take [together](crate::rule::FaultRule::settling), the answer is
@@ -435,8 +436,13 @@ impl Instance {
             .saturating_add(self.rule.grid.instant(instant))
     }
 
-    /// Hears of the losses, copies the inputs and checks each of them. When all pass, their values are in `self.values`.
-    /// Each one is added to `records` before it is checked. A loss that is told after the copy is for the next frame.
+    /// Copies the inputs, hears of the losses and checks each input. When all pass, their values are in `self.values`.
+    /// Each one is added to `records` before it is checked.
+    ///
+    /// The copy comes first. Otherwise a loss that is told between the two would not be heard of, while a reading from after
+    /// it was in the copy already, and the run from before the loss would go on with that. This way every loss that such a
+    /// reading can have come after is heard of, and is held against the whole copy. One that is told later came after all of
+    /// the copy, and the next frame hears of it, also when a new run begins in this one.
     ///
     /// # Errors
     ///
@@ -447,11 +453,13 @@ impl Instance {
         instant: u64,
         records: &mut Vec<InputRecord>,
     ) -> Result<(), NotEvaluated> {
+        let points = self.rule.inputs.iter().map(|input| input.binding.point);
+        let readings = latest.read_many(points.collect::<Vec<PointId>>());
+        #[cfg(test)]
+        self.rule.program.faults.meet(Place::Copy);
         let continuity = &mut self.program.continuity;
         self.listener
             .listen(|cause, input| continuity.report(cause, input));
-        let points = self.rule.inputs.iter().map(|input| input.binding.point);
-        let readings = latest.read_many(points.collect::<Vec<PointId>>());
         records.reserve_exact(readings.len());
         let mut held = None;
         let mut waiting_for = None;

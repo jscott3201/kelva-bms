@@ -276,18 +276,25 @@ fn an_input_is_tracked_only_when_it_may_be_silent_for_longer_than_a_period() {
     }
 }
 
-/// Here each reading arrives with its frame. So 10 s are within the 12 s and 15 s are not.
+/// Here each reading arrives with its frame. So 10 s are within the 12 s and 15 s are not. The silent input is the last one
+/// of the rule, or the first.
 #[test]
 fn a_frame_after_a_silence_of_one_input_is_not_continuous_however_often_the_other_is_read() {
     for (new_reading_at, lost) in [(2, None), (3, Some(RunStart::InputGap))] {
-        let mut tracked = Tracked::with_inputs();
-        tracked.ran_on_one_input(0..new_reading_at);
-        tracked.readings = [100 + new_reading_at, 2]
-            .map(|sequence| reading_of(new_reading_at, sequence))
-            .into();
-        assert_eq!(tracked.frame(new_reading_at, ON_TIME), lost);
-        // It was told once.
-        assert_eq!(tracked.frame(new_reading_at + 1, ON_TIME), None);
+        for (often, silent) in [(0, 1), (1, 0)] {
+            let mut tracked = Tracked::with_inputs();
+            tracked.readings[silent] = reading_of(0, 1);
+            for instant in 0..=new_reading_at {
+                tracked.readings[often] = reading_of(instant, instant + 100);
+                if instant == new_reading_at {
+                    tracked.readings[silent] = reading_of(instant, 2);
+                }
+                let expected = lost.filter(|_| instant == new_reading_at);
+                assert_eq!(tracked.frame(instant, ON_TIME), expected, "{silent}");
+            }
+            // It was told once.
+            assert_eq!(tracked.frame(new_reading_at + 1, ON_TIME), None);
+        }
     }
 }
 

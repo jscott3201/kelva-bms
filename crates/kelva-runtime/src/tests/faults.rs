@@ -26,6 +26,8 @@ pub(crate) enum Place {
     Make,
     /// Where the outputs of an engine that was just made are compared with the program's.
     Compare,
+    /// Between the copy of the inputs and the look at what was lost.
+    Copy,
     /// In the gate, at the first input.
     Gate,
     /// Where the engine's cadence says where a frame lies in its run.
@@ -38,6 +40,8 @@ pub(crate) enum Place {
     Drop,
 }
 
+type Act = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
 pub(crate) struct Faults(Mutex<Planned>);
 
@@ -45,6 +49,8 @@ pub(crate) struct Faults(Mutex<Planned>);
 struct Planned {
     /// One panic each, at the next time that its place is met, once the place was passed this many times.
     panics: Vec<(Place, u32)>,
+    /// What happens once, beside the program, when its place is met.
+    acts: Vec<(Place, Act)>,
     /// How many engines are refused from now on.
     refusals: u32,
     /// Whoever makes the next engine waits here until the other end is gone.
@@ -89,6 +95,11 @@ impl Faults {
         self.planned().panics.push((place, 1));
     }
 
+    /// Lets this happen, once, when the place is met the next time.
+    pub(crate) fn act_at(&self, place: Place, act: impl FnOnce() + Send + 'static) {
+        self.planned().acts.push((place, Box::new(act)));
+    }
+
     /// How many of the panics have not come yet.
     pub(crate) fn panics_left(&self) -> usize {
         self.planned().panics.len()
@@ -116,7 +127,7 @@ impl Faults {
         }
     }
 
-    /// Panics or hangs when a test wants that here.
+    /// Panics, hangs or does something else when a test wants that here.
     pub(crate) fn meet(&self, place: Place) {
         let mut planned = self.planned();
         if place == Place::Make {
@@ -134,7 +145,12 @@ impl Faults {
             !is_passed
         });
         let hangs = (place == Place::Make).then(|| planned.hangs.take());
+        let act = planned.acts.iter().position(|(it, _)| *it == place);
+        let act = act.map(|at| planned.acts.remove(at).1);
         drop(planned);
+        if let Some(act) = act {
+            act();
+        }
         if let Some(Some((begins, until))) = hangs {
             begins.send(()).unwrap();
             // It ends with an error, when the test lets go.

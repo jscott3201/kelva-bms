@@ -227,6 +227,32 @@ fn a_sample_counts_as_new_only_when_it_arrived_after_the_loss_was_told() {
     assert_eq!(began(&fan.frame(true, true)), (0, RunStart::ClockStep));
 }
 
+/// The trackers of the engine keep no time of a report. So every reading is held against it, in whichever frame of a run
+/// it comes, and one that arrived at the very time of the report is too old.
+#[test]
+fn a_late_reading_from_before_a_lapse_counts_in_no_frame_of_a_run() {
+    for frames in 1..=6 {
+        let mut fan = Fan::with_stale_after([BETWEEN_FRAMES; 2]);
+        fan.answers(frames, true, true);
+        let before = fan.now();
+        fan.clock.advance(A_MOMENT);
+        let lapsed = fan.now();
+        fan.losses.lapsed([point(STATUS)]);
+        fan.clock.advance(A_MOMENT);
+        for arrived in [before, lapsed] {
+            answer_at(arrived, &fan.intake, STATUS, Ok(Value::Boolean(true)), None);
+            fan.take(COMMAND, true);
+            let waits = fan.frame_as_is();
+            assert_eq!(waits.answer, held(STATUS, HoldCause::Stale), "{frames}");
+        }
+        for number in 0..3 {
+            let runs = fan.frame(true, true);
+            assert_eq!(began(&runs), (number, RunStart::InputGap), "{frames}");
+            assert_eq!(runs.run.number, 2, "{frames}");
+        }
+    }
+}
+
 /// The frame is told the time of its instant, which was before the loss. The samples are from after it all the same.
 #[test]
 fn a_sample_from_after_a_loss_counts_also_when_both_came_after_the_instant_of_the_frame() {

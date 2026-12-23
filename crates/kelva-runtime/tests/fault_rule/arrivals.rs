@@ -16,11 +16,16 @@ const fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
 }
 
-/// A rule that has settled, on inputs that are stale after `stale_after`. The next frame is due in `phase`, which is a
-/// period at most.
-fn settled(stale_after: Duration, phase: Duration) -> Fan {
+/// A rule that has settled in its run of this number, on inputs that are stale after `stale_after`. The next frame is due
+/// in `phase`, which is a period at most.
+fn settled(run: u64, stale_after: Duration, phase: Duration) -> Fan {
     let mut fan = Fan::with_stale_after([stale_after; 2]);
     fan.until_clear();
+    for _ in 1..run {
+        // One frame is missed.
+        fan.clock.advance(PERIOD);
+        fan.until_clear();
+    }
     fan.take(COMMAND, true);
     fan.take(STATUS, true);
     assert_eq!(fan.step().unwrap().answer, CLEAR);
@@ -31,8 +36,8 @@ fn settled(stale_after: Duration, phase: Duration) -> Fan {
 /// Gives the frames of a rule that has settled, up to the one that is on the last of these readings of the status. They
 /// arrive that many milliseconds after the first of them. The next frame after that one is due in `phase`, and the
 /// command is new in every frame.
-fn frames_on(readings: &[u64], stale_after: Duration, phase: u64) -> Vec<Frame> {
-    let mut fan = settled(stale_after, ms(phase));
+fn frames_on(run: u64, readings: &[u64], stale_after: Duration, phase: u64) -> Vec<Frame> {
+    let mut fan = settled(run, stale_after, ms(phase));
     let mut readings = readings.iter().copied().peekable();
     let mut now = 0;
     let mut go_to = |fan: &Fan, then: u64| {
@@ -59,24 +64,28 @@ fn began(frame: &Frame) -> (u64, u64, RunStart) {
     (frame.run.number, frame.number, frame.run.cause)
 }
 
-/// The frames that are on the two readings are 15 s apart, which is not too long.
+/// The frames that are on the two readings are 15 s apart, which is not too long. In a later run the times count from its
+/// own first frame.
 #[test]
 fn a_silence_of_19_9_s_between_two_frames_that_are_15_s_apart_ends_the_run() {
-    let frames = frames_on(&[0, 19_900], seconds(15), 4950);
-    let [first, second, third, last] = &frames[..] else {
-        panic!("{frames:?}");
-    };
-    for (frame, number) in [first, second, third].into_iter().zip(5..) {
-        assert_eq!(began(frame), (1, number, RunStart::Load));
-        assert_eq!(frame.answer, CLEAR);
-    }
-    assert_eq!(last.due, first.due.saturating_add(seconds(15)));
-    assert_eq!(began(last), (2, 0, RunStart::InputGap));
-    assert_eq!(last.answer, RESTARTED);
-    // It is the silence that counts: a millisecond more than it may last, and one less.
-    for (next, runs) in [(14_999, 1), (15_001, 2)] {
-        let frames = frames_on(&[0, next], seconds(15), 4950);
-        assert_eq!(frames.last().unwrap().run.number, runs, "{next}");
+    for (run, cause) in [(1, RunStart::Load), (2, RunStart::FrameMissed)] {
+        let frames = frames_on(run, &[0, 19_900], seconds(15), 4950);
+        let [first, second, third, last] = &frames[..] else {
+            panic!("{frames:?}");
+        };
+        for (frame, number) in [first, second, third].into_iter().zip(5..) {
+            assert_eq!(began(frame), (run, number, cause));
+            assert_eq!(frame.answer, CLEAR);
+        }
+        assert_eq!(last.due, first.due.saturating_add(seconds(15)));
+        assert_eq!(began(last), (run + 1, 0, RunStart::InputGap));
+        assert_eq!(last.answer, RESTARTED);
+        // It is the silence that counts: a millisecond less than it may last, and one more.
+        for (next, is_too_long) in [(14_999, false), (15_001, true)] {
+            let frames = frames_on(run, &[0, next], seconds(15), 4950);
+            let ran = frames.last().unwrap().run.number;
+            assert_eq!(ran, run + u64::from(is_too_long), "{next}");
+        }
     }
 }
 
@@ -91,7 +100,7 @@ fn fresh_starts(readings: &[u64]) -> (usize, usize) {
             frames.any(|due| is_on(due, reading))
         };
         let is_each_used = readings.windows(2).all(has_a_frame);
-        let frames = frames_on(readings, seconds(14), phase);
+        let frames = frames_on(1, readings, seconds(14), phase);
         // The gate held none of them, whatever the tracker says.
         assert!(frames.iter().all(|frame| !frame.outputs.is_empty()));
         let is_fresh = frames.last().unwrap().run.number > 1;
@@ -117,10 +126,23 @@ fn one_missed_read_starts_the_rule_fresh_when_no_frame_was_on_the_reading_after_
     assert_eq!(fresh_starts(&[0, 11_000, 15_000, 20_000]), (20, 80));
 }
 
+/// The status is read every 2 s at most, and the frames are on the first reading and on the last, which are 6.9 s apart.
+/// This is the same known cost, and it needs no missed read when the stale-after is shorter than a period and the time
+/// between two reads together.
+#[test]
+fn a_rule_can_start_fresh_although_every_read_was_answered_when_its_stale_after_is_short() {
+    for (stale_after, runs) in [(6, 2), (7, 1)] {
+        let readings = [0, 1950, 3900, 5400, 6900];
+        let frames = frames_on(1, &readings, seconds(stale_after), 1900);
+        let ran: Vec<_> = frames.iter().map(|frame| frame.run.number).collect();
+        assert_eq!(ran, [1, runs], "{stale_after}");
+    }
+}
+
 /// The boot clock loses 16 s, so by it the reading is 48 s old in a frame in which it is 64 s old in truth.
 #[test]
 fn a_reading_from_before_a_step_counts_in_no_frame_although_it_looks_young_enough() {
-    let mut fan = settled(seconds(60), seconds(3));
+    let mut fan = settled(1, seconds(60), seconds(3));
     fan.take(STATUS, true);
     let read = fan.now();
     let frame_after = |fan: &mut Fan, wait: u64| {
