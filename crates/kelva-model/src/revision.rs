@@ -1,7 +1,8 @@
 //! The site revisions: the one stream of numbered revisions that all site configuration is in.
 //!
 //! A revision has the [document](crate::document) of every [section](crate::section), a digest for each, and one
-//! digest over the list of those. [`publish`] adds the next one, and nothing in the node changes or removes one.
+//! digest over the list of those. A [publish](crate::publish) adds the next one, and nothing in the node changes or
+//! removes one.
 //!
 //! # The tables
 //!
@@ -27,28 +28,25 @@
 //! - removes everything, that number too, as if nothing had been published, or
 //! - works every digest out again.
 //!
-//! The node journal can tell that, once it has an entry for each publication. But it is in the same file: an older
-//! copy of the whole file, or a journal that was cut back as well, shows nothing there either. Only a head of its
+//! The node journal can tell that, because it has an entry for each publication of a draft. But it is in the same file: an
+//! older copy of the whole file, or a journal that was cut back as well, shows nothing there either. Only a head of its
 //! chain that is kept outside of the node tells then (`docs/design/configuration-identity.md`, "Tamper evidence").
 //!
 //! # The way out
 //!
-//! Nothing in these tables is ever written over, also when it is altered. A head whose record is altered takes no
-//! next revision, and the way out is a restore. When it is the document of a section, the next revision has to
-//! bring another one for that section: a publication that leaves the section as it is would make a head that
-//! nobody can read, and is refused. The section cannot go back to the content that was altered, because another
-//! text has its digest. That takes a restore as well.
+//! Only a restore helps when something of the head is altered or gone, be it its record or the document of any section.
+//! Nothing in these tables is ever written over, and no draft can repair it: a [plan](crate::plan) reads every section of
+//! the head and refuses, also when the draft would bring another one for the section that is damaged.
 //!
-//! When the text is not altered but gone, a publication that gives the same content for the section that the error
-//! names puts it back. That matters most for `{}`, because all sections with nothing in them share its one row.
-//! Without it no revision with an empty section can be read. When that row is altered, only a restore helps.
+//! That matters most for `{}`, because all sections with nothing in them share its one row: without it no revision with an
+//! empty section can be read.
 //!
 //! # Outside of a transaction
 //!
-//! Everything here runs in a transaction of the caller. For [`publish`] it is that of a
-//! [change](kelva_base::store::Writer::change), in which the caller can store what belongs to the revision with
-//! it. A document is made before that, and those that stay are [read](Base) before that, because the lock of the change
-//! is that of the whole node store.
+//! Everything here runs in a transaction of the caller. The next revision is stored in a
+//! [change](kelva_base::store::Writer::change), with the draft that it was and its entry in the journal. Its documents
+//! are made before that, and those that it keeps are [read](Base) before that, because the lock of the change is that of
+//! the whole node store.
 
 mod row;
 
@@ -92,7 +90,7 @@ pub struct Build {
 
 /// What is to become the next revision. Its debug form shows no more than that of a [`RevisionRecord`].
 #[derive(Clone, Copy)]
-pub struct Publication<'a> {
+pub(crate) struct Publication<'a> {
     /// The head that this was made and checked against.
     pub base: &'a Base,
     /// When it is published.
@@ -165,8 +163,8 @@ impl Digests {
 
 /// The head as the base of the next revision: each section of it was read and held against its digest.
 ///
-/// That takes time, so it is done before the change that publishes. [`publish`] takes a section that nobody touches from
-/// one of these and from nowhere else, and so whoever is told of a new revision can read it. Somebody who
+/// That takes time, so it is done before the change that publishes. That one takes a section that nobody touches from one
+/// of these and from nowhere else, and so whoever is told of a new revision can read it. Somebody who
 /// alters the file by hand after this reading is not noticed there, as nobody is who does it after the publication.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Base {
@@ -312,7 +310,7 @@ impl Revision {
 /// # Errors
 ///
 /// [`NotPublished`]. The change is to be given up then.
-pub fn publish(
+pub(crate) fn publish(
     change: &Transaction<'_>,
     publication: &Publication<'_>,
 ) -> Result<Digests, NotPublished> {
@@ -340,6 +338,17 @@ pub fn publish(
     }
     row.insert(change)?;
     row.digests().map_err(NotPublished::Unreadable)
+}
+
+/// What will name the revision that [`publish`] makes of `publication`, for whoever has to say so before the change.
+///
+/// # Errors
+///
+/// Those of [`publish`] that come from the publication and not from the store.
+pub(crate) fn digests_of(publication: &Publication<'_>) -> Result<Digests, NotPublished> {
+    next(publication)?
+        .digests()
+        .map_err(NotPublished::Unreadable)
 }
 
 /// The row of the revision that comes of `publication`. It needs nothing of the store.

@@ -202,7 +202,7 @@ fn a_plan_is_made_while_somebody_else_writes() {
     assert_eq!(site.plan(draft), before);
     assert!(site.sections_for(&before.token).is_ok());
     let answer = site.writer.read(|moment| {
-        let plan = plan_of(&RULES, moment, draft.id)?;
+        let (plan, _) = plan_of(&RULES, moment, draft.id)?;
         other.execute_batch("COMMIT").map_err(StoreError::from)?;
         Ok::<_, PlanRefused>(plan)
     });

@@ -328,7 +328,7 @@ fn a_draft_takes_the_records_of_the_node() {
     let kept = site
         .writer
         .read(|moment| changes_of(RECORDS, moment, id(1), 0));
-    let kept = kept.unwrap().into_iter().map(|change| change.after);
+    let kept = kept.unwrap().changes.into_iter().map(|change| change.after);
     let kept: Vec<_> = kept.map(Option::unwrap).collect();
     assert_eq!(kept, [grant, role, entry]);
     // That one is only in the tests.
