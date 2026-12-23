@@ -2,23 +2,28 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::future::poll_fn;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;
+use std::task::Poll;
 use std::time::Instant;
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::store::Store;
 use kelva_base::supervision::faults::{Fault, Injected};
+use kelva_bench_device::Point as Simulated;
 use serde_json::{Value as Json, json};
 
 use super::*;
 use crate::node::Why;
 use crate::node::journal;
 use crate::node::parts::{Parts, Recorded, RunningDriver};
-use crate::node::specs;
-use crate::node::tests::building::{Building, Folder, Log, SECOND, boot, until};
-use crate::node::tests::recording::{changes, last, runs_before};
+use crate::node::tests::building::{Building, Exits, Folder, Log, SECOND, boot, until};
+use crate::node::tests::recording::{changes, runs_before};
 
-mod hanging;
+mod blocked_workers;
+mod ending;
+pub mod hanging;
 mod keeps_changing;
 mod told_later;
 
@@ -47,6 +52,66 @@ impl Supervisor {
     pub fn put_in(&self, part: Part, fault: Fault) -> Injected {
         lock(&self.children).put_in(part, fault)
     }
+
+    /// Lets only these parts be stalled. The clock of a node in a test goes on much faster than the time in which its
+    /// threads wait for each other.
+    pub fn judge_only(&self, parts: &[Part]) {
+        for child in &mut lock(&self.children).list {
+            if !parts.contains(&child.part) {
+                child.spec.stall_limit = Duration::MAX;
+            }
+        }
+    }
+
+    /// What has the thread look, for a test that has the node do something at the same time.
+    pub fn looker(&self) -> Looker {
+        Looker {
+            children: Arc::clone(&self.children),
+            now: self.now.clone(),
+        }
+    }
+}
+
+/// Has the thread of a supervisor look, so that a test need not wait for the second between two looks.
+pub struct Looker {
+    children: Arc<Mutex<Children>>,
+    now: Sender<()>,
+}
+
+impl Looker {
+    /// Makes a part fail, as [the supervisor](Supervisor::put_in) does.
+    pub fn put_in(&self, part: Part, fault: Fault) -> Injected {
+        lock(&self.children).put_in(part, fault)
+    }
+
+    /// Has it look at once, and does not wait for that.
+    pub fn look_now(&self) {
+        self.now.send(()).unwrap();
+    }
+
+    /// Lets this time pass on the clock of the node, and waits until the thread has looked after that. Gives false when it
+    /// looks no more, because it ends the process.
+    pub fn look_after(&self, time: Duration, clock: &SimulatedClock, exits: &Exits) -> bool {
+        clock.advance(time);
+        let now = clock.clock().now().monotonic();
+        self.look_now();
+        let began = Instant::now();
+        while lock(&self.children).looked < Some(now) {
+            if exits.has_one() {
+                return false;
+            }
+            assert!(began.elapsed() < 30 * SECOND, "nobody looks");
+            thread::sleep(SECOND / 10_000);
+        }
+        !exits.has_one()
+    }
+}
+
+/// A supervisor without a node, which nobody can ask for a stop any more. So no part ends its process.
+pub fn alone(clock: Clock) -> Supervisor {
+    let nobody_asks = watch::channel(false).1;
+    let door = Exits::default().door();
+    Supervisor::start(clock, Handle::current(), nobody_asks, door).unwrap()
 }
 
 /// Parts that only a test marks for, and the clock that their looks go by.
@@ -271,71 +336,81 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
 
 /// It ends when it hears that nobody has it any more. A panic would end it as well.
 fn end_of_the_supervisor(parts: &mut Parts) -> impl Future<Output = ()> + use<> {
-    parts.supervisor._stop = channel().0;
+    parts.supervisor.now = channel().0;
     parts.supervisor.end()
 }
 
+/// Nobody would see a part that hangs, so this counts as a part that the node cannot go on without.
 #[tokio::test(start_paused = true)]
-async fn a_node_whose_supervisor_is_gone_stops_in_order_and_its_last_entry_says_what_ended() {
+async fn a_node_whose_supervisor_is_gone_ends_the_process_and_keeps_its_claims() {
     let log = Log::new();
-    let (building, node) = Building::with_node().await;
+    let (building, mut node) = Building::with_node().await;
     node.turn_on_the_fan().await;
-    let mut node = node.node;
-    end_of_the_supervisor(&mut node.parts).await;
-    // It can be asked again.
-    for _ in 0..2 {
-        assert_eq!(node.until_it_is_to_stop().await, Why::Unwatched);
+    end_of_the_supervisor(&mut node.node.parts).await;
+    // The task of the node takes this exit, and it is cut off there.
+    {
+        let mut runs = std::pin::pin!(node.node.until_it_is_to_stop());
+        let ended = poll_fn(|context| {
+            let runs = AssertUnwindSafe(|| runs.as_mut().poll(context));
+            match catch_unwind(runs) {
+                Ok(why) => why.map(Some),
+                Err(_) => Poll::Ready(None),
+            }
+        });
+        assert_eq!(ended.await, None);
     }
-    let told = "ERROR nobody watches the parts of the node any more, and the node stops";
-    assert_eq!(log.with("nobody watches"), [told, told]);
-
-    let stopped = node.stop().await;
-    assert!(stopped.is_in_order());
-    assert_eq!(stopped.steps.len(), 8);
-    let entry = last(&building);
-    assert_eq!(
-        (&entry["cause"], &entry["part"]),
-        (&json!("part_ended"), &json!("supervisor"))
-    );
-    let given_up = entry["given_up"].as_object().unwrap();
-    assert!(!given_up.contains_key("supervisor"));
-    assert!(given_up.values().all(|is_so| *is_so == false), "{entry}");
-    assert_eq!(changes(&building), Vec::<Json>::new());
-    drop(stopped);
+    assert_eq!(building.exits.take(), [CoreFault::Unwatched]);
+    let told = "ERROR nobody watches the parts of the node any more, so it ends now and keeps its claims; start it again";
+    assert_eq!(log.with("nobody watches"), [told]);
+    assert_eq!(building.ledger(), ["applied - - -"]);
+    node.crash().await;
 
     let next = building.start("second").await;
+    building.until_slot(Simulated::SupplyFanCommand, None).await;
     assert!(next.node.stop().await.is_in_order());
     let before = runs_before(&building);
-    assert_eq!(before[1], json!({"ended": "stopped", "entry": 2}));
+    assert_eq!(before[1], json!({"ended": "without_notice"}));
 }
 
-/// Each look finds its limit over, as if it hung.
+/// The stop needs nobody who watches.
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_was_asked_for_goes_before_the_end_of_the_supervisor() {
+    let (building, mut node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    end_of_the_supervisor(&mut node.node.parts).await;
+    node.ask.send_replace(true);
+    assert_eq!(node.node.until_it_is_to_stop().await, Why::Asked);
+    assert!(node.node.stop().await.is_in_order());
+    assert_eq!(building.slot(Simulated::SupplyFanCommand).await, None);
+}
+
+/// Each look finds its limit over, as if it hung. It is a service, so the node runs on.
 #[tokio::test(start_paused = true)]
 async fn a_node_tells_of_a_stalled_part_that_ends_with_that_state() {
     let log = Log::new();
     let (building, node) = Building::with_node().await;
     let mut node = node.node;
     let children = Arc::clone(&node.parts.supervisor.children);
-    until("the collection is stalled", || {
+    until("the API is stalled", || {
         let mut children = lock(&children);
         let mut all = children.list.iter_mut();
-        let child = all.find(|child| child.part == Part::Collection).unwrap();
+        let child = all.find(|child| child.part == Part::Api).unwrap();
         child.spec.stall_limit = Duration::ZERO;
         child.state == ChildState::Stalled
     })
     .await;
-    node.parts.collection.as_ref().unwrap().cut_off();
+    node.parts.api.as_ref().unwrap().task.cut_off();
     assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
     let told = log.with("ended without being asked");
-    let words = "part=collection before=stalled cause=";
+    let words = "part=API before=stalled cause=";
     assert!(told.len() == 1 && told[0].contains(words), "{told:?}");
     let _ = node.stop().await;
     let changes = changes(&building);
     let state = |change: &Json| ["part", "before", "after"].map(|it| change[it].clone());
     let states: Vec<_> = changes.iter().map(state).collect();
     let expected = [
-        ["collection", "running", "stalled"],
-        ["collection", "stalled", "stopping"],
+        ["api", "running", "stalled"],
+        ["api", "stalled", "stopping"],
     ];
     assert_eq!(states, expected.map(|states| states.map(Json::from)));
 }
@@ -399,46 +474,4 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     task.stop().await;
     gone.push(Part::Driver);
     only_these_are_silent(parts, &gone).await;
-}
-
-/// The node asks how its driver does and waits for the lock of the answer, which somebody holds. The runtime has one
-/// thread, so every task of the node hangs with it.
-#[tokio::test(start_paused = true)]
-async fn a_node_whose_every_task_hangs_behind_the_lock_of_a_part_is_still_watched() {
-    let building = Building::new().await;
-    let (of_the_driver, told) = (Arc::default(), Arc::default());
-    let mut running = building.start_flapping(&of_the_driver, &told).await;
-    // So that the test does not take ten seconds. The two threads go on in real time, and keep their limit.
-    for child in &mut lock(&running.node.parts.supervisor.children).list {
-        if !matches!(child.part, Part::Scan | Part::Recorder) {
-            child.spec.stall_limit = 3 * SECOND;
-        }
-    }
-    let hanging = ["api", "collection", "command_authority", "driver"];
-    let (clock, store, ask) = (
-        building.clock.clone(),
-        building.store(),
-        running.ask.clone(),
-    );
-    let holder = std::thread::spawn(move || {
-        let _held = of_the_driver.lock().unwrap();
-        let store = rusqlite::Connection::open(store).unwrap();
-        let stalled = "SELECT count(*) FROM base_journal WHERE kind = 'node.part.changed'";
-        let mut entries = 0_u32;
-        let began = Instant::now();
-        while entries < 4 && began.elapsed() < 30 * SECOND {
-            clock.advance(SECOND);
-            std::thread::sleep(SECOND / 10);
-            entries = store.query_row(stalled, [], |row| row.get(0)).unwrap();
-        }
-        ask.send_replace(true);
-    });
-    running.node.until_it_is_to_stop().await;
-    holder.join().unwrap();
-    let changes = changes(&building);
-    let stalled = changes.iter().filter(|change| change["after"] == "stalled");
-    let mut stalled: Vec<_> = stalled.map(|change| change["part"].clone()).collect();
-    stalled.sort_by_key(Json::to_string);
-    assert_eq!(stalled, hanging, "{changes:?}");
-    assert!(running.node.stop().await.is_in_order());
 }

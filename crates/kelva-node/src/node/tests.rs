@@ -5,8 +5,11 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod any_fault;
 pub mod building;
 mod counting;
+pub mod failing;
+mod held_locks;
 mod off_loopback;
 mod order;
 pub mod recording;

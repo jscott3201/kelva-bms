@@ -1,10 +1,11 @@
 //! How each part of the node is supervised, and why it has the time that it has to stop.
 //!
-//! All of them are core: when one of them ends, the node stops.
+//! The recorder and the API are services, and all others are core. A service is not started again in place yet, so the
+//! node stops when one ends. That comes with AIO-756.
 
 use std::time::Duration;
 
-use kelva_base::supervision::ChildSpec;
+use kelva_base::supervision::{ChildSpec, Class};
 
 use super::Part;
 
@@ -13,8 +14,22 @@ use super::Part;
 /// the store busy for five seconds, for this try and for the one of the stop's entry. A dead disk never answers.
 const JOURNAL: Duration = Duration::from_secs(12);
 
+/// How long work has after the last step of a stop that was given up there, such as a call to a disk that hangs. Nothing
+/// but such work is left then, and it ends with the process.
+pub const LAST_WORK: Duration = Duration::from_secs(2);
+
+/// How long the last lines of the log have to get out before the process ends.
+pub const LAST_LINES: Duration = Duration::from_secs(1);
+
+/// How much longer than all of that a stop may take before it counts as one that never ends.
+const MARGIN: Duration = Duration::from_secs(10);
+
 const fn core(stop_limit: u64) -> ChildSpec {
     ChildSpec::core(Duration::from_secs(stop_limit))
+}
+
+const fn service(stop_limit: u64) -> ChildSpec {
+    ChildSpec::service(Duration::from_secs(stop_limit))
 }
 
 /// Nothing of it runs that could fall silent, so it has no heartbeat. The parts that write to it have one. At the stop
@@ -23,10 +38,10 @@ pub(super) const STORE: ChildSpec = core(5);
 
 pub(super) const DRIVER: ChildSpec = core(5);
 
-/// The releases have all of it but the two seconds that the path has to end. They are given up before, unless claims go
-/// on ending. Each takes its turn, and half a second of it: five requests, at the ten in a second that the driver allows
-/// itself. What is left of it is for a disk that does not take the ends.
-pub(super) const COMMANDS: ChildSpec = core(182);
+/// The releases have all of it but the two seconds that the path has to end, and the two of the last look at the ledger.
+/// They are given up before, unless claims go on ending. Each takes its turn, and half a second of it: five requests, at
+/// the ten in a second that the driver allows itself. What is left of it is for a disk that does not take the ends.
+pub(super) const COMMANDS: ChildSpec = core(184);
 
 /// It ends with the driver.
 pub(super) const COLLECTION: ChildSpec = core(2);
@@ -38,27 +53,60 @@ pub(super) const COLLECTION: ChildSpec = core(2);
 /// There can be more tries that wait: when the recorder has as many events as it may keep and more is in the queue, or when
 /// it gets its session only at the stop. Then the limit ends the step, and what is not stored when the process ends is
 /// lost.
-pub(super) const RECORDER: ChildSpec = core(15);
+pub(super) const RECORDER: ChildSpec = service(15);
 
 /// It finishes one frame, which takes microseconds.
 pub(super) const SCAN: ChildSpec = core(3);
 
 /// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
-pub(super) const API: ChildSpec = core(12);
+pub(super) const API: ChildSpec = service(12);
 
-/// How long the step of `part` in the stop may take.
-pub(super) const fn stop_limit(part: Part) -> Duration {
-    let spec = match part {
+/// The specification of `part`. The entry of the stop has none, because it is no part.
+const fn of(part: Part) -> Option<ChildSpec> {
+    Some(match part {
         Part::Api => API,
         Part::Scan => SCAN,
         Part::Recorder => RECORDER,
         Part::Commands => COMMANDS,
         Part::Driver => DRIVER,
         Part::Collection => COLLECTION,
-        Part::Journal => return JOURNAL,
         Part::Store => STORE,
-    };
-    spec.stop_limit
+        Part::Journal => return None,
+    })
+}
+
+/// What becomes of the node when `part` fails.
+pub(super) fn class(part: Part) -> Class {
+    of(part).map_or(Class::Core, |spec| spec.class)
+}
+
+/// How long the step of `part` in the stop may take.
+pub(super) fn stop_limit(part: Part) -> Duration {
+    of(part).map_or(JOURNAL, |spec| spec.stop_limit)
+}
+
+/// The steps of a stop, in their order. A part that is missing here is one that the limit of the whole stop does not count.
+pub(super) const STEPS: [Part; 8] = [
+    Part::Api,
+    Part::Scan,
+    Part::Recorder,
+    Part::Commands,
+    Part::Driver,
+    Part::Collection,
+    Part::Journal,
+    Part::Store,
+];
+
+/// How long a whole stop may take, up to the last line of the log. The supervisor ends the process after that. It is
+/// about four minutes.
+pub(super) fn whole_stop() -> Duration {
+    whole_of(stop_limit)
+}
+
+/// The same for steps that have these limits.
+fn whole_of(limit: impl Fn(Part) -> Duration) -> Duration {
+    let steps: Duration = STEPS.into_iter().map(limit).sum();
+    steps + LAST_WORK + LAST_LINES + MARGIN
 }
 
 #[cfg(test)]
@@ -72,10 +120,37 @@ mod tests {
     /// One try at the store is one piece of work, and an idle wait may come after it.
     #[test]
     fn a_part_that_waits_for_a_busy_store_and_then_for_work_is_not_stalled() {
-        for spec in [STORE, DRIVER, COMMANDS, COLLECTION, RECORDER, SCAN, API] {
+        for spec in STEPS.into_iter().filter_map(of) {
             assert!(BUSY_TIMEOUT + ROUND < spec.stall_limit, "{spec:?}");
-            // The node stops when one of them ends.
-            assert_eq!(spec.restart_rule, RestartRule::Never);
+        }
+    }
+
+    /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.
+    #[test]
+    fn the_recorder_and_the_api_are_services_and_nothing_else_is() {
+        for part in STEPS.into_iter().filter(|part| of(*part).is_some()) {
+            let spec = of(part).unwrap();
+            let is_a_service = [Part::Recorder, Part::Api].contains(&part);
+            let (class, restart_rule, seconds) = if is_a_service {
+                (Class::Service, RestartRule::Always, 30)
+            } else {
+                (Class::Core, RestartRule::Never, 10)
+            };
+            let expected = (class, restart_rule, Duration::from_secs(seconds));
+            assert_eq!((spec.class, spec.restart_rule, spec.stall_limit), expected);
+        }
+        assert!(RECORDER.stop_limit < RECORDER.stall_limit);
+    }
+
+    /// The supervisor takes its limit from the steps, so one that gets more time later moves it.
+    #[test]
+    fn the_whole_stop_may_take_as_long_as_its_steps_and_the_last_lines_and_ten_seconds() {
+        let steps: Duration = STEPS.into_iter().map(stop_limit).sum();
+        assert_eq!(whole_stop(), steps + Duration::from_secs(2 + 1 + 10));
+        for longer in STEPS {
+            let more = |part| u32::from(part == longer) * Duration::from_secs(7);
+            let whole = whole_of(|part| stop_limit(part) + more(part));
+            assert_eq!(whole, whole_stop() + Duration::from_secs(7), "{longer}");
         }
     }
 
@@ -86,7 +161,7 @@ mod tests {
             (Part::Api, 12),
             (Part::Scan, 3),
             (Part::Recorder, 15),
-            (Part::Commands, 182),
+            (Part::Commands, 184),
             (Part::Driver, 5),
             (Part::Collection, 2),
             (Part::Journal, 12),
@@ -100,7 +175,6 @@ mod tests {
         // The guard gives the change of a service its own time after that.
         assert!(stop_limit(Part::Recorder) > 2 * (a_try + SERVICE_LIMIT));
         assert!(stop_limit(Part::Journal) > LAST_TRY + 2 * a_try);
-        let whole = steps.iter().map(|(_, seconds)| seconds).sum::<u64>();
-        assert!(whole < 4 * 60);
+        assert_eq!(steps.map(|(part, _)| part), STEPS);
     }
 }

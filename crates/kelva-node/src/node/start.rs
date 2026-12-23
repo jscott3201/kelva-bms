@@ -13,7 +13,7 @@ use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::Recorder;
+use kelva_faults::recorder::{Monitor, Now, Recorder, Unknown};
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
 use kelva_points::collection::Collector;
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
@@ -35,7 +35,7 @@ use super::{Ended, Outside, Part, StartFailed, claims, specs};
 use crate::configuration::Configuration;
 
 /// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
-const LONGEST_STEP: Duration = Duration::from_secs(20);
+pub(super) const LONGEST_STEP: Duration = Duration::from_secs(20);
 
 /// How many frames of the rule wait for the recorder. It can be held up for five seconds and more by a busy disk, and
 /// then a frame that finds no room is lost. At the 5 s period of AHU-0039 that is more than five minutes of the rule;
@@ -77,6 +77,7 @@ where
         boot,
         port,
         connect,
+        ..
     } = outside;
     // Every part shows it here when it is up, and what becomes of it after that.
     let supervisor = &parts.supervisor;
@@ -165,6 +166,7 @@ where
         );
     }
     let authority = parts.authority.insert(Authority {
+        ledger: claims::ledger_of(&commands),
         commands: commands.clone(),
         by,
         path: None,
@@ -201,7 +203,7 @@ where
     let monitor = recording.monitor();
     parts.recording = Some(Recorded {
         recording,
-        monitor: monitor.clone(),
+        has_ended: has_ended(monitor.clone()),
     });
     supervisor.runs(Part::Recorder);
     supervisor.add(Part::Scan, specs::SCAN);
@@ -261,14 +263,23 @@ where
     Ok(sources)
 }
 
+/// Asks whether the recorder has ended. That takes the lock of its monitor.
+pub(super) fn has_ended(monitor: Monitor) -> Arc<dyn Fn() -> bool + Send + Sync> {
+    Arc::new(move || monitor.status().now == Now::Unknown(Unknown::Ended))
+}
+
 fn ended(part: Part, cause: String) -> StartFailed {
     StartFailed::Ended(Ended { part, cause })
 }
 
+/// Whether the node is to stop. Without its sender nobody could ask for that any more, so that counts as well.
+pub(super) fn is_asked(asked: &watch::Receiver<bool>) -> bool {
+    *asked.borrow() || asked.has_changed().is_err()
+}
+
 /// Ends the start when the node is to stop.
 fn go_on(asked: &watch::Receiver<bool>) -> Result<(), StartFailed> {
-    // Without its sender nobody could stop the node once it runs.
-    if *asked.borrow() || asked.has_changed().is_err() {
+    if is_asked(asked) {
         return Err(StartFailed::Asked);
     }
     Ok(())

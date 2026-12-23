@@ -9,7 +9,9 @@ use std::time::Duration;
 use kelva_base::clock::Clock;
 use kelva_drivers::bacnet;
 use kelva_node::configuration::Configuration;
-use kelva_node::node::{Node, Outside, StartFailed, Stopped, Why, bind};
+use kelva_node::node::{
+    ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, Node, Outside, StartFailed, Stopped, Why, bind,
+};
 use tokio::runtime::Builder;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
@@ -26,12 +28,9 @@ const ONE_SIGNAL: Duration = Duration::from_secs(1);
 /// The signal of a terminal that closes.
 const HANG_UP: &str = "SIGHUP";
 
-/// How long the last lines of the log have to get out.
-const LAST_LINES: Duration = Duration::from_secs(1);
-
-/// How long work has that was given up, such as a call to a disk that hangs. Nothing but such work is left after a
-/// stop, and it ends with the process.
-const LAST_WORK: Duration = Duration::from_secs(2);
+/// The exit code of a node that [could not go on](kelva_node::node::CoreFault). Its claims are on the equipment, and it
+/// wants to be started again.
+const CORE_FAULT: i32 = 3;
 
 /// Runs the node that `configuration` describes. Gives whether somebody stopped it, and it ended in
 /// [order](Stopped::is_in_order).
@@ -63,6 +62,12 @@ fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
     let Some((was_asked, stopped)) = stopped else {
         return false;
     };
+    if !stopped.process_ends() {
+        // The stop took too long, and the supervisor ends the process now. There is one last line and one exit code.
+        loop {
+            thread::park();
+        }
+    }
     tell_of_the_end(was_asked, &stopped);
     ended_well(was_asked, &stopped)
 }
@@ -80,14 +85,24 @@ fn is_asked(why: &Why) -> bool {
 /// The last line. It says which of the things that a stop has to leave in order is not.
 fn tell_of_the_end(was_asked: bool, stopped: &Stopped) {
     let parts_in_order = stopped.parts_are_in_order();
-    let Some(left) = &stopped.claims else {
-        error!(
-            was_asked,
-            parts_in_order,
-            claims_left = "not known",
-            "the node has stopped before it read its ledger"
-        );
-        return;
+    let left = match &stopped.claims {
+        Ok(left) => left,
+        Err(why) => {
+            let claims_left = "not known";
+            match why {
+                ClaimsNotKnown::NotOpened => error!(
+                    was_asked,
+                    parts_in_order, claims_left, "the node has stopped before it read its ledger"
+                ),
+                ClaimsNotKnown::NotRead => error!(
+                    was_asked,
+                    parts_in_order,
+                    claims_left,
+                    "the node has stopped, and could not read its ledger at the end"
+                ),
+            }
+            return;
+        }
     };
     let (claims_left, unrecorded) = (left.on_the_equipment(), left.not_recorded());
     if ended_well(was_asked, stopped) {
@@ -153,6 +168,13 @@ async fn run_to_the_end(
         boot: boot.id,
         port,
         connect: move |settings, clock, heartbeat| bacnet::start(link, settings, clock, heartbeat),
+        exit: {
+            let log = log.clone();
+            Exit::new(move |_| {
+                log.finish(LAST_LINES);
+                process::exit(CORE_FAULT)
+            })
+        },
     };
     let mut node = match Node::start(configuration, outside, asked).await {
         Ok(node) => node,
@@ -256,12 +278,12 @@ mod tests {
     #[test]
     fn a_node_that_nobody_asked_to_stop_does_not_end_with_0() {
         let mut stopped = Stopped::default();
-        stopped.claims = Some(ClaimsLeft::default());
+        stopped.claims = Ok(ClaimsLeft::default());
         let ended = Why::Ended(Ended {
             part: Part::Api,
             cause: "a bug".to_owned(),
         });
-        for (why, ends_with_0) in [(Why::Asked, true), (ended, false), (Why::Unwatched, false)] {
+        for (why, ends_with_0) in [(Why::Asked, true), (ended, false)] {
             assert_eq!(ended_well(is_asked(&why), &stopped), ends_with_0, "{why:?}");
         }
     }

@@ -1,12 +1,13 @@
 //! The parts that run, and how they are stopped.
 
 use std::fmt;
+use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::store::Store;
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
-use kelva_faults::recorder::{self, Monitor, Recording};
+use kelva_faults::recorder::{self, Recording};
 use kelva_points::command::{Commands, Writer};
 use kelva_runtime::scan::ScanPool;
 use tokio::select;
@@ -15,7 +16,8 @@ use tokio::task::{JoinError, JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 use tracing::{error, info};
 
-use super::claims::{ClaimsLeft, release_all};
+use super::aside::{READ, aside};
+use super::claims::{ClaimsLeft, Ledger, release_all};
 use super::journal::{self, Cause};
 use super::lock::StoreLock;
 use super::supervisor::Supervisor;
@@ -26,7 +28,8 @@ const fn seconds(count: u64) -> Duration {
 }
 
 /// How long the command path may take to end when it is told to. It does so at once, unless it is at a call to the disk,
-/// which goes on by itself. The releases have the rest of the time of command authority.
+/// which goes on by itself. The releases have the rest of the time of command authority, but for the last look at the
+/// ledger.
 const PATH: Duration = seconds(2);
 
 /// The parts that were started and not stopped yet.
@@ -55,16 +58,19 @@ pub(super) struct RunningDriver {
 /// Command authority.
 pub(super) struct Authority {
     pub(super) commands: Commands,
+    /// What the ledger says of its claims.
+    pub(super) ledger: Ledger,
     /// Who releases the claims at the stop.
     pub(super) by: Writer,
     /// The one command path. It never ends by itself. `None` until it runs.
     pub(super) path: Option<Task>,
 }
 
-/// The recorder, and what it says about the rule.
+/// The recorder.
 pub(super) struct Recorded {
     pub(super) recording: Recording,
-    pub(super) monitor: Monitor,
+    /// Asks whether its thread has ended. That takes the lock of its monitor.
+    pub(super) has_ended: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// The API.
@@ -135,6 +141,10 @@ impl Parts {
 
     /// Stops what runs, in the order that the [module above](super) gives. The journal keeps `cause`.
     pub(super) async fn stop(self, cause: Cause) -> Stopped {
+        if !self.supervisor.begins_to_stop() {
+            // The process ends within a second, and keeps the claims as they are.
+            return pending().await;
+        }
         let mut stopping = Stopping {
             supervisor: self.supervisor,
             ended: self.ended,
@@ -156,15 +166,17 @@ impl Parts {
         }
         if let Some(authority) = self.authority {
             let read = self.driver.as_ref().map(|driver| Arc::clone(&driver.read));
-            stopped.claims = Some(stopping.authority(authority, read).await);
+            let ledger = Arc::clone(&authority.ledger);
+            stopping.authority(authority, read).await;
+            // What it has in memory is there after its end too.
+            stopped.claims = ClaimsLeft::of(&ledger).await;
         }
         if let Some(RunningDriver { read, task }) = self.driver {
-            // Its task does not tell that when it is stopped.
-            let had_ended = read.health().state == NetworkState::Stopped;
-            drop(read);
             let stop = async {
+                // Its task does not tell that when it is stopped. A driver that hangs and does not say it runs.
+                let had_ended = aside(move || read.health().state == NetworkState::Stopped).await;
                 task.stop().await;
-                if had_ended {
+                if had_ended == Some(true) {
                     Err(ENDED.to_owned())
                 } else {
                     Ok(())
@@ -177,7 +189,7 @@ impl Parts {
             stopping.step(Part::Collection, end).await;
         }
         if let Some(entries) = stopping.supervisor.take_entries() {
-            let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref());
+            let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref().ok());
             stopping.journal(move || entries.stop(last)).await;
             stopping.supervisor.tell_of_the_untold();
         }
@@ -190,6 +202,8 @@ impl Parts {
         }
         stopped.locks = self.locks;
         stopped.steps = stopping.steps;
+        // It goes on counting until the process has ended.
+        stopped.supervisor = Some(stopping.supervisor);
         stopped
     }
 }
@@ -287,30 +301,29 @@ impl Stopping {
         self.step(part, work).await
     }
 
-    /// Releases every claim and ends the command path. Gives what is left of the claims.
-    async fn authority(
-        &mut self,
-        authority: Authority,
-        driver: Option<Arc<dyn ReadHalf>>,
-    ) -> ClaimsLeft {
-        let Authority { commands, by, path } = authority;
+    /// Releases every claim and ends the command path.
+    async fn authority(&mut self, authority: Authority, driver: Option<Arc<dyn ReadHalf>>) {
+        let Authority {
+            commands,
+            ledger,
+            by,
+            path,
+        } = authority;
         // Without the path nobody can release anything, and the ledger is as the start has found it.
         if let Some(mut path) = path {
             self.supervisor.stops(Part::Commands);
-            let claims = commands.open_claims().len();
-            if claims > 0 {
-                info!(claims, "releasing every claim that is open");
-            }
             let release = async {
-                if let Some(driver) = driver {
-                    release_all(&commands, &by, &*driver).await;
+                match driver {
+                    Some(driver) => release_all(&commands, &ledger, &by, &driver).await,
+                    None => None,
                 }
             };
+            let limit = specs::stop_limit(Part::Commands) - PATH - READ;
             let had_ended = select! {
                 biased;
                 ended = path.end() => Some(ended),
                 // When this takes too long, the claims that are left say so.
-                _ = timeout(specs::stop_limit(Part::Commands) - PATH, release) => None,
+                _ = timeout(limit, release) => None,
             };
             path.cut_off();
             let end = async {
@@ -320,10 +333,6 @@ impl Stopping {
             };
             self.step_within(PATH, Part::Commands, end).await;
         }
-        // What it has in memory is there after its end too.
-        let left = ClaimsLeft::of(&commands);
-        left.tell();
-        left
     }
 }
 
@@ -348,7 +357,7 @@ pub(super) fn cause_of(error: JoinError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::future::{pending, ready};
+    use std::future::ready;
     use std::pin::pin;
     use std::sync::mpsc;
 
@@ -356,11 +365,12 @@ mod tests {
     use tokio::time::advance;
 
     use super::*;
+    use crate::node::supervisor::tests::alone;
     use crate::node::tests::building::Building;
 
     fn stopping() -> Stopping {
         Stopping {
-            supervisor: Supervisor::start(Clock::system()).unwrap(),
+            supervisor: alone(Clock::system()),
             ended: None,
             steps: Vec::new(),
         }

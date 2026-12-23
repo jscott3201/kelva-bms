@@ -3,9 +3,11 @@
 use std::fs;
 use std::io;
 use std::net::SocketAddr;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::PropertyValue;
@@ -24,7 +26,7 @@ use tokio::time::sleep;
 use tracing::subscriber::DefaultGuard;
 
 use crate::configuration::{Configuration, check};
-use crate::node::{ClaimLeft, Node, NotStarted, Outside, Stopped, bind};
+use crate::node::{ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, Stopped, bind};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 
@@ -76,10 +78,44 @@ pub async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
         if is_so() {
             return;
         }
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
         sleep(STEP).await;
     }
     panic!("not within half a minute: {what}");
+}
+
+/// What the nodes of a test have in the place of the end of their process. Nothing of a process goes on after that, and
+/// here only the one that ended it does not.
+#[derive(Clone, Default)]
+pub struct Exits(Arc<Mutex<Vec<CoreFault>>>);
+
+impl Exits {
+    pub fn door(&self) -> Exit {
+        let exits = self.clone();
+        Exit::new(move |fault| {
+            exits.lock().push(fault);
+            if thread::current().name() == Some("kelva-watch") {
+                loop {
+                    thread::park();
+                }
+            }
+            resume_unwind(Box::new("the process has ended"))
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<CoreFault>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a node has ended its process.
+    pub fn has_one(&self) -> bool {
+        !self.lock().is_empty()
+    }
+
+    /// Every one since this was asked last.
+    pub fn take(&self) -> Vec<CoreFault> {
+        std::mem::take(&mut *self.lock())
+    }
 }
 
 /// An empty folder that is gone when the test ends.
@@ -114,8 +150,11 @@ pub struct Building {
     pub clock: SimulatedClock,
     pub link: InMemoryLink,
     pub device: SimulatedDevice,
+    /// The ends of a process that the test expects. It takes them.
+    pub exits: Exits,
     folder: Folder,
-    time: AbortHandle,
+    /// It moves the clock of the node.
+    pub time: AbortHandle,
     /// How many operating modes it has.
     modes: u32,
 }
@@ -123,6 +162,8 @@ pub struct Building {
 impl Drop for Building {
     fn drop(&mut self) {
         self.time.abort();
+        let exits = self.exits.take();
+        assert!(exits.is_empty() || thread::panicking(), "{exits:?}");
     }
 }
 
@@ -146,6 +187,7 @@ impl Building {
             device: SimulatedDevice::start_on(&link, options).await.unwrap(),
             clock,
             link,
+            exits: Exits::default(),
             folder: Folder::new(),
             time: time.abort_handle(),
             modes: 0,
@@ -337,6 +379,7 @@ address = "127.0.0.1:8080"
             boot: boot(name),
             port,
             connect,
+            exit: self.exits.door(),
         };
         let node = Node::start(self.configuration(), outside, asked).await?;
         Ok(Running { node, api, ask })
@@ -449,12 +492,18 @@ impl Api {
         self.ask(&format!("GET {path} HTTP/1.1"), "").await.unwrap()
     }
 
-    /// Commands a point at the level of an operator.
+    /// Commands a point at the level of an operator, for as long as such a command stands by itself.
     pub async fn command(self, point: PointId, value: Json) -> (u16, Json) {
+        self.command_that_ends(point, value, Json::Null).await
+    }
+
+    /// The same, and says when the command ends.
+    pub async fn command_that_ends(self, point: PointId, value: Json, ends: Json) -> (u16, Json) {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let key = MADE.fetch_add(1, Ordering::Relaxed);
-        let body =
-            json!({"value": value, "level": "operator", "by": "Ada", "reason": "Filter change"});
+        let body = json!({
+            "value": value, "level": "operator", "by": "Ada", "reason": "Filter change", "ends": ends,
+        });
         let body = body.to_string();
         let head = format!(
             "POST /api/v0/points/{point}/commands HTTP/1.1\r\nIdempotency-Key: {key}\r\n\

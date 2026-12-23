@@ -20,6 +20,7 @@ use kelva_drivers::contract::{
 use kelva_faults::recorder::{self, Monitor, Now, Unknown};
 use kelva_points::collection::{Collector, Counts};
 use kelva_points::command::{Commands, Orphans};
+use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 use tracing::{error, info, warn};
 
@@ -57,6 +58,9 @@ pub struct Ledger {
     /// The slots of the node's levels that hold a value which no claim stands for.
     pub orphans: Orphans,
 }
+
+/// Asks every part how it is doing. That takes the locks of nearly all of them.
+pub(super) type Ask = Arc<dyn Fn() -> Health + Send + Sync>;
 
 /// Where the health of a node comes from. It also says how a part is doing that has ended.
 pub(super) struct Sources {
@@ -113,7 +117,7 @@ impl Pace {
 
 /// Logs the health of a node when it changes.
 pub(super) struct Told {
-    pub(super) sources: Sources,
+    pub(super) ask: Ask,
     pub(super) pace: Pace,
     /// What the log says.
     last: Option<Health>,
@@ -126,22 +130,27 @@ impl fmt::Debug for Told {
 }
 
 impl Told {
-    pub(super) const fn new(sources: Sources, clock: Clock) -> Self {
+    pub(super) fn new(sources: Sources, clock: Clock) -> Self {
         Self {
-            sources,
+            ask: Arc::new(move || sources.health()),
             pace: Pace::by(clock),
             last: None,
         }
     }
 
     /// Looks at the parts once a second. Nothing is lost when this is dropped.
+    ///
+    /// The look has a thread of its own, one at a time. When a part hangs with its lock, that look waits for it, and there
+    /// is no other one until it has come back. The log says nothing of the health meanwhile, and nobody else waits.
     pub(super) async fn follow(&mut self) -> Infallible {
         loop {
             let mut left = self.pace.left();
             if left.is_zero() {
-                let health = self.sources.health();
-                health.tell(self.last.as_ref());
-                self.last = Some(health);
+                let ask = Arc::clone(&self.ask);
+                if let Ok(health) = spawn_blocking(move || ask()).await {
+                    health.tell(self.last.as_ref());
+                    self.last = Some(health);
+                }
                 left = LOOK;
             }
             sleep(left).await;

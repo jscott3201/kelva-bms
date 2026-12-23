@@ -13,7 +13,7 @@ use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, mode};
 use super::recording::{counts, last};
-use crate::node::{ClaimsLeft, NotStarted, Part, StartFailed, StepEnd, Stopped};
+use crate::node::{ClaimsLeft, ClaimsNotKnown, NotStarted, Part, StartFailed, StepEnd, Stopped};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -73,7 +73,7 @@ impl Running {
 /// which a store that is away does not get, and nothing of the fault events: the threads of the rule go on in real
 /// time, so nobody can tell which of them come meanwhile.
 fn assert_nothing_is_left_of_the_claims(stopped: &Stopped) {
-    assert_eq!(stopped.claims, Some(ClaimsLeft::default()));
+    assert_eq!(stopped.claims, Ok(ClaimsLeft::default()));
     let mut steps = stopped.steps.iter();
     let is_in_order =
         |(part, end): &(Part, StepEnd)| *part == Part::Journal || *end == StepEnd::InOrder;
@@ -94,7 +94,7 @@ async fn a_stop_before_the_ledger_is_open_says_that_nobody_knows_what_is_left() 
     let node = building.start_with("second", connect, ask, asked);
     let NotStarted { why, stopped } = node.await.err().unwrap();
     assert!(matches!(why, StartFailed::Asked));
-    assert_eq!(stopped.claims, None);
+    assert_eq!(stopped.claims, Err(ClaimsNotKnown::NotOpened));
     assert_eq!(counts(&building), [json!("not_known"), json!("not_known")]);
     assert!(stopped.parts_are_in_order());
     assert!(!stopped.is_in_order());
