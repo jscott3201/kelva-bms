@@ -100,7 +100,7 @@ impl Facts {
         }
         match self.newest {
             Newest::Unreadable => TrustReason::JournalUnreadable,
-            Newest::At(newest) if is_more_than_the_room(system, newest) => {
+            Newest::At(newest) if is_more_than_the_room(earlier, newest) => {
                 TrustReason::BeforeTheJournal
             }
             Newest::None | Newest::At(_) => TrustReason::BatteryBackedClock,

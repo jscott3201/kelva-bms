@@ -375,15 +375,18 @@ fn a_step_forward_is_told_to_whoever_listens_for_lost_time_and_a_step_back_is_no
     let site = Site::new();
     let mut node = site.start("first");
     let (tell, told) = channel();
-    node.watch.on_time_lost(move |by| tell.send(by).unwrap());
+    let listener = move |before, after| tell.send((before, after)).unwrap();
+    node.watch.on_time_lost(listener);
     let mut follower = node.watch.trust().follow();
     node.is_set_by(-3600);
     node.look_after(SECOND);
     assert_eq!(told.try_iter().count(), 0);
+    let before = node.clock.clock().now();
     node.is_set_by(3600);
     site.system.says(true);
     node.look_after(SECOND);
-    assert_eq!(told.try_iter().collect::<Vec<_>>(), [HOUR]);
+    let after = node.clock.clock().now();
+    assert_eq!(told.try_iter().collect::<Vec<_>>(), [(before, after)]);
     let (events, missed) = follower.take();
     let steps = events
         .iter()

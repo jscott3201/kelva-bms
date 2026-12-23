@@ -37,7 +37,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::trust::{BootWait, ClockDecider, ClockTrust};
-use kelva_base::clock::{BootId, Clock};
+use kelva_base::clock::{BootId, Clock, Moment};
 use kelva_base::store::Writer;
 use kelva_kernel_clock::KernelClock;
 use tracing::{info, warn};
@@ -102,8 +102,8 @@ impl fmt::Debug for Timekeeping {
     }
 }
 
-/// Whoever is told that the time of day went forward, and by how much.
-type OnTimeLost = Box<dyn FnMut(Duration) + Send>;
+/// Whoever is told that the time of day went forward, with the reading before that and the one after it.
+type OnTimeLost = Box<dyn FnMut(Moment, Moment) + Send>;
 
 /// Looks at the clock, and says what it has found.
 pub(super) struct Watch {
@@ -114,6 +114,8 @@ pub(super) struct Watch {
     chip: Reader,
     judge: Judge,
     trust: ClockDecider,
+    /// Both clocks at the last look.
+    last: Moment,
     /// What the first look has found, until there is somebody to tell.
     first: Option<Found>,
     steps: Pace<Steps>,
@@ -140,7 +142,7 @@ impl Watch {
         let mut chip = Reader::new(chips, clock.clone());
         let mut has_told_why = false;
         let kernel_says = ask(&mut kernel, &mut has_told_why);
-        let found = look(&mut judge, &mut chip, &clock, kernel_says, LONGEST_READ);
+        let (found, last) = look(&mut judge, &mut chip, &clock, kernel_says, LONGEST_READ);
         Self {
             clock,
             kernel,
@@ -148,6 +150,7 @@ impl Watch {
             chip,
             judge,
             trust: ClockDecider::new(found.now.state),
+            last,
             first: Some(found),
             steps: Pace::default(),
             changes: Pace::default(),
@@ -168,13 +171,17 @@ impl Watch {
         }
         let kernel = ask(&mut self.kernel, &mut self.has_told_why);
         let no_time = Duration::ZERO;
-        let found = look(
+        let (found, now) = look(
             &mut self.judge,
             &mut self.chip,
             &self.clock,
             kernel,
             no_time,
         );
+        let last = std::mem::replace(&mut self.last, now);
+        if found.step.is_some_and(|(step, _)| step.is_forward) {
+            self.time_may_be_lost(last, now);
+        }
         self.tell(&found, entries);
     }
 
@@ -186,9 +193,6 @@ impl Watch {
             let (direction, amount_ms) = (direction(*step), step.by.as_millis());
             let reason = reason.code();
             warn!(direction, amount_ms, reason, "the clock was stepped");
-            if step.is_forward {
-                self.time_may_be_lost(step.by);
-            }
         }
         let change = Change::of(found);
         if change.is_some() {
@@ -220,16 +224,16 @@ impl Watch {
     /// what follows one frame of a rule may not go on from the frame before.
     ///
     /// Nobody [listens](Self::on_time_lost) yet: the call for all rules is AIO-692. A step back is none, because the rules
-    /// run by the boot clock.
-    fn time_may_be_lost(&mut self, by: Duration) {
+    /// run by the boot clock. One from before this process is none either, because every rule begins anew with it.
+    fn time_may_be_lost(&mut self, before: Moment, after: Moment) {
         if let Some(on_time_lost) = &mut self.on_time_lost {
-            on_time_lost(by);
+            on_time_lost(before, after);
         }
     }
 
     /// Has `listener` told of each step forward from now on, on the thread of the supervisor. It must not block.
     #[cfg_attr(not(test), expect(dead_code, reason = "the rules listen with AIO-692"))]
-    pub(super) fn on_time_lost(&mut self, listener: impl FnMut(Duration) + Send + 'static) {
+    pub(super) fn on_time_lost(&mut self, listener: impl FnMut(Moment, Moment) + Send + 'static) {
         self.on_time_lost = Some(Box::new(listener));
     }
 
@@ -276,13 +280,14 @@ fn look(
     clock: &Clock,
     kernel: Kernel,
     limit: Duration,
-) -> Found {
+) -> (Found, Moment) {
     let chip = match judge.wants_the_chip(kernel, clock.now().monotonic()) {
         true => chip.read(limit),
         false => Chip::Unreadable,
     };
-    let now = Clocks::from(clock.now());
-    judge.look(Seen { now, kernel, chip })
+    let read = clock.now();
+    let now = Clocks::from(read);
+    (judge.look(Seen { now, kernel, chip }), read)
 }
 
 #[cfg(test)]

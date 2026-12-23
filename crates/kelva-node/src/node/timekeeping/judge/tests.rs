@@ -533,18 +533,21 @@ fn the_chip_and_the_system_clock_may_be_half_an_hour_apart_either_way() {
 
 /// An outage can be long, so there is no limit the other way.
 #[test]
-fn the_clock_may_be_half_an_hour_before_the_newest_entry_of_an_earlier_boot_and_years_after_it() {
+fn neither_clock_may_be_over_half_an_hour_before_the_newest_entry_of_an_earlier_boot() {
     let years = 5 * 366 * 24 * 3600;
-    for (newest, expected) in [
-        (-years, BatteryBackedClock),
-        (29 * 60, BatteryBackedClock),
-        (1800, BatteryBackedClock),
-        (1801, BeforeTheJournal),
-        (31 * 60, BeforeTheJournal),
-        (years, BeforeTheJournal),
+    for (chip, system, expected) in [
+        (years, years, BatteryBackedClock),
+        (-29 * 60, -29 * 60, BatteryBackedClock),
+        (-1800, 0, BatteryBackedClock),
+        (0, -1800, BatteryBackedClock),
+        (-1801, -1801, BeforeTheJournal),
+        (-31 * 60, -5 * 60, BeforeTheJournal),
+        (-5 * 60, -31 * 60, BeforeTheJournal),
+        (-years, -years, BeforeTheJournal),
     ] {
-        let newest = Newest::At(off(noon(), newest));
-        assert_eq!(judged(0, 0, Some(-9000), newest), expected, "{newest:?}");
+        let build_date = Some(-2 * years);
+        let found = judged(chip, system, build_date, Newest::At(noon()));
+        assert_eq!(found, expected, "{chip} {system}");
     }
     assert_eq!(
         judged(0, 0, Some(-9000), Newest::Unreadable),
