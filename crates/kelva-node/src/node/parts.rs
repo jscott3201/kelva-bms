@@ -398,7 +398,7 @@ mod tests {
             let took = seconds_of(stopping.step::<()>(part, pending())).await;
             assert_eq!(took, limit, "{part}");
         }
-        for (part, limit) in [(Part::Scan, 3), (Part::Recorder, 12), (Part::Store, 5)] {
+        for (part, limit) in [(Part::Scan, 3), (Part::Recorder, 15), (Part::Store, 5)] {
             let took = seconds_of(stopping.thread(part, hangs())).await;
             assert_eq!(took, limit, "{part}");
         }
