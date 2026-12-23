@@ -85,7 +85,11 @@ needs no screen recording to be fully auditable.
   requests from outside every remote range.
 - **They cannot be changed remotely.** Interface roles live in the node settings file, so they
   change only at the console (AIO-177). Remote ranges are a store setting changed by an
-  Administrator from a local session or the console, a reachability change with the confirm window.
+  Administrator from a local session or the console, an authority change that counts at once. It does
+  not use the confirm window, because undoing a new range would make a remote session local again.
+  Instead the node refuses a range that holds the address of the session that adds it
+  (`remote_range_own_address`), so a slip does not make everybody on site remote; the console has no
+  address and is not refused.
   From a remote session a range change is refused as a fixed floor (`setting_fixed_floor`); interface
   roles cannot be reached from any session at all. Either would otherwise let a remote session make
   itself local.

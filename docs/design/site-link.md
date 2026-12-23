@@ -154,7 +154,7 @@ can chain the link key to the node's published keys. Rotating the link key is a 
 5. Unpairing narrows, so it is allowed remotely with a fresh second factor. Pairing again is local.
 
 **Rights.** Pairing and unpairing need the Administer access right and a fresh sign-in; an agent may
-never pair or unpair. Both are reachability changes, but neither uses the confirm window of
+never pair or unpair. Both change how the node is reached, but neither uses the confirm window of
 [configuration-identity.md](configuration-identity.md): pairing is made locally and confirmed by the
 first tunnel handshake inside 10 minutes, or undone; unpairing narrows and is applied at once, so the
 session that asked for it may end without confirming.

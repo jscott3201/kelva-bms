@@ -41,9 +41,15 @@ wins: tell the lead so this file is corrected.
   publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
   answer is a refusal, a yes holds for one head only, and a second round asks again. Head and changes together have a
   limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). A plan
-  names the class of each row. A draft with a reachability change holds nothing else, one is unconfirmed at a time, and a
-  start undoes one that it finds (AIO-733). An edit compares stored rows as text and never builds a section: 8 MB with what the call
+  names the class of each row. An edit compares stored rows as text and never builds a section: 8 MB with what the call
   brings, two at a time; a published draft is held against its entry once for each reading (AIO-1096).
+- A draft with a reachability change holds nothing else, except in a revision of the node file, which waits for nothing.
+  One is unconfirmed at a time; meanwhile every publish is also checked with the reverse change on top, and one that
+  changes its rows is refused. It is confirmed only once every subsystem that carries how people reach the node runs it.
+  A start undoes one that it finds: in memory first, then stored. What only takes access away is of the class authority
+  and never waits (AIO-733).
+- A subsystem that cannot take a revision stays on the one before and says so; at a start it may go back to it. One that
+  decides who may do what never goes back: it stays without a revision and gives nobody anything (AIO-733).
 - From v0.4 an act that only takes authority away waits for no place, neither of a publish nor of an edit; no refusal of
   prepare and no damaged part refuses it. It counts in memory first (AIO-1091).
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in

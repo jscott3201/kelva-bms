@@ -132,14 +132,20 @@ const DRAFT = {
   confirm: { icon: 'timer', tone: 'warn' },
   reverted: { icon: 'rotate-ccw', tone: 'warn' },
 };
-export function DraftBar({ state = 'editing', changes = 0, area, findings = 0, revision, by, at, confirmBy, revertedAt, onReview, onDiscard, onConfirm }) {
+const revertReasons = {
+  not_confirmed: 'not confirmed in time',
+  restarted: 'the node started again before it was confirmed',
+  asked: 'undone by a person',
+};
+
+export function DraftBar({ state = 'editing', changes = 0, area, findings = 0, revision, by, at, confirmBy, revertedAt, revertReason = 'not_confirmed', onReview, onDiscard, onConfirm }) {
   const d = DRAFT[state];
   const text = state === 'editing' ? `Draft · ${changes} change${changes === 1 ? '' : 's'}${area ? ' in ' + area : ''}`
     : state === 'validating' ? `Building the plan for ${changes} change${changes === 1 ? '' : 's'}…`
     : state === 'refused' ? `Plan refused · ${findings} finding${findings === 1 ? '' : 's'} to fix`
     : state === 'applying' ? `Applying ${revision}…`
     : state === 'confirm' ? `${revision} is running. Confirm by ${confirmBy} or it reverts.`
-    : state === 'reverted' ? `${revision} reverted at ${revertedAt}: not confirmed in time. The previous revision is running.`
+    : state === 'reverted' ? `${revision} reverted at ${revertedAt}: ${revertReasons[revertReason]}. The setting from before is in force.`
     : `Published as ${revision} by ${by} at ${at}`;
   return (
     <div className={cx('kv-draft', 'kv-draft--' + state)} role="status">
@@ -179,7 +185,7 @@ export const CHANGE_CLASSES = [
   { key: 'binding', name: 'Binding basis', note: 'What a point is bound to' },
   { key: 'control', name: 'Control', note: 'Sequences, limits, defaults that write' },
   { key: 'authority', name: 'Authority', note: 'Roles, grants, agent leases' },
-  { key: 'reachability', name: 'Reachability', note: 'Networks, drivers, the node itself · confirm or revert' },
+  { key: 'reachability', name: 'Reachability', note: 'Sign-in provider, certificate, site link · confirm or revert' },
 ];
 
 export function PlanReview({ draft, revision, classes = [], effects = [], findings = [], sequences = [], publish }) {
