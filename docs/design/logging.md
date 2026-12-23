@@ -167,7 +167,7 @@ The log writer is a service part in the supervision note's terms, named in its t
 field values: restart rule always, restart limit none, back-off doubling to a cap of 60 s, and no person
 may park or stop it. If it stops, the node restarts it in place and never restarts the process for it,
 and while it is down records go to the system journal only, counted. A stall or an abandoned worker of
-the writer restarts it like any end; after three abandoned writer threads it is wedged: journal only, a High
+the writer restarts it like any end; after three abandoned writer threads that hang at one time it is wedged: journal only, a High
 node alarm, no new thread until a person restarts it or the node restarts. It is never parked. Each destination's exporter is a service part
 with the service defaults: at its restart limit (3 in 10 minutes) it is parked with its destination
 shown failing, a person may park, stop or unpark it, and parking it never touches the store. Export events never go to their own destination. The flight recorder's ring is
