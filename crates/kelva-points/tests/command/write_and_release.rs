@@ -113,7 +113,8 @@ async fn a_synchronisation_anywhere_in_a_write_gives_a_time_from_before_it_no_tr
         assert_eq!(made.at < begins, made.clock_was_trusted, "{readings}");
         found.push(made.clock_was_trusted);
     }
-    assert!(found.contains(&false), "it came in the middle of a write");
+    let has_both = found.contains(&true) && found.contains(&false);
+    assert!(has_both, "it came before a write and in the middle of one");
 }
 
 #[tokio::test(start_paused = true)]

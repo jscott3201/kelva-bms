@@ -74,6 +74,7 @@ CASES = {
     ),
     "an_allow": ({"a.rs": '\n#[allow(dead_code, unsafe_code, reason = "x")]\nfn a() {}'}, [OTHER.format(2)]),
     "a_warning": ({"a.rs": "#[warn(unsafe_code)]\nfn a() {}"}, [OTHER.format(1)]),
+    "the_lint_handed_to_a_macro": ({"a.rs": "level!{unsafe_code}\nfn a() {}"}, [OTHER.format(1)]),
     "an_exception_for_the_whole_file": ({"a.rs": "#![expect(unsafe_code)]"}, [OTHER.format(1)]),
     "an_exception_under_a_condition": (
         {"a.rs": "#[cfg_attr(unix, expect(unsafe_code))]\nfn a() {}"},
