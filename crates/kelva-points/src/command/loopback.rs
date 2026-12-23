@@ -23,7 +23,7 @@
 //! - in the API what `claims.read` and `claims.release` say of loopback in `catalog.rs`, and the states of a claim
 //!   in `answer/claim.rs`. Then `openapi.json` is generated again;
 //! - in the guide what the pages "Command a point and release it", "Run the node and stop it" and "Write the
-//!   configuration file" say of it.
+//!   configuration file" say of it, and the cautions in `guide/scripts/reference.mjs`.
 
 use kelva_base::id::PointId;
 use kelva_drivers::contract::StationAddress;

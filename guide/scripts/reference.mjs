@@ -169,7 +169,7 @@ function index({ info, servers }, operations) {
   const rows = operations.map(({ name, slug, method, path, says }) => [
     `[\`${name}\`](/reference/${slug}/)`,
     `\`${method} ${path}\``,
-    prose(says.summary),
+    prose(name, says.summary),
   ]);
   const [server, ...others] = servers ?? [];
   const address = server?.variables?.address;
@@ -185,17 +185,17 @@ function index({ info, servers }, operations) {
   return page('API reference', `Every operation of the API of the ${info.title}.`, { label: 'Overview', order: 0 }, [
     'These pages list every operation, error and type of the API. They are made from the description of the API that '
       + 'the node is built and tested with.',
-    prose(info.description),
+    prose('info', info.description),
     caution(`There is no sign-in yet, so the API is for the simulated building and not for a real one. ${LOOPBACK}`),
     '## Operations',
-    table(['Operation', 'Request', 'What it does'], rows),
+    table('the overview', ['Operation', 'Request', 'What it does'], rows),
     '## Use the description in your own tools',
     'The description is one file, [openapi.json](/openapi.json), in the OpenAPI 3.1 format. API clients can import it, '
       + 'and generators make a client library from it.',
-    table(['In the file', 'Value', 'What it is'], [
+    table('the overview', ['In the file', 'Value', 'What it is'], [
       ['Version', `\`${info.version}\``, 'The version of the API.'],
-      ['Server', `\`${server.url}\``, prose(server.description)],
-      ['`address`', `\`${address.default}\``, `${prose(address.description)} Set it in your tool, on the machine of the node.`],
+      ['Server', `\`${server.url}\``, prose('the server', server.description)],
+      ['`address`', `\`${address.default}\``, `${prose('the address of the server', address.description)} Set it in your tool, on the machine of the node.`],
       ['Licence', info.license.name, 'The licence of the file.'],
     ]),
     'OpenAPI 3.1 has no place for the messages of an event stream. The file names their types under `x-messages`, which '
@@ -217,7 +217,7 @@ function operationPage({ name, method, path, says, answer, errors }, isAlways, o
   // The names of other operations lead to their pages.
   const description = operations.reduce(
     (text, other) => (other.name === name ? text : text.replaceAll(`\`${other.name}\``, `[$&](/reference/${other.slug}/)`)),
-    prose(says.description, '\n'),
+    prose(name, says.description, '\n'),
   );
   return page(says.summary, `The operation ${name} of the API: ${method} ${path}`, { label: name, order }, [
     fence('http', `${method} ${path}`),
@@ -228,24 +228,24 @@ function operationPage({ name, method, path, says, answer, errors }, isAlways, o
     ),
     description,
     says.parameters.length && '## Parameters',
-    says.parameters.length && table(['Name', 'Where', 'Type', 'What it is'], says.parameters.map(parameter)),
+    says.parameters.length && table(name, ['Name', 'Where', 'Type', 'What it is'], says.parameters.map(parameter)),
     ...body(name, says.requestBody),
     '## Answer',
-    answer.description !== says.summary && prose(answer.description),
+    answer.description !== says.summary && prose(`${name} 200`, answer.description),
     ...content(`${name} 200`, answer.content),
     '## Errors',
     'An error is a [`Problem`](/reference/types/#problem). Any request can also fail for the '
       + '[reasons that all operations share](/reference/errors/#any-request).',
-    own.length && table(['Status', 'Code', 'What it means'], own.map(errorRow)),
+    own.length && table(name, ['Status', 'Code', 'What it means'], own.map(errorRow)),
     ...examples.map(({ code, example }) => details(`Example of <code>${code}</code>`, example)),
   ]);
 }
 
-const errorRow = ({ status, code, title }) => [status, `\`${code}\``, prose(title)];
+const errorRow = ({ status, code, title }) => [status, `\`${code}\``, prose(`the error ${code}`, title)];
 
 function parameter({ name, in: place, required, description, schema, ...more }) {
   known(`the parameter ${name}`, more, []);
-  const words = [required ? '' : 'Optional.', prose(description)].filter(Boolean).join(' ');
+  const words = [required ? '' : 'Optional.', prose(`the parameter ${name}`, description)].filter(Boolean).join(' ');
   return [`\`${name}\``, place, type(`the parameter ${name}`, schema), words];
 }
 
@@ -268,7 +268,7 @@ function content(where, kinds) {
     messages.length
       ? `A stream of messages, as \`${mediaType}\`. The JSON in the \`data\` line of each has the type of its \`event\`:`
       : `${is}, as \`${mediaType}\`.`,
-    messages.length && table(['`event`', 'Type of `data`'], messages.map(([event, schema]) => [`\`${event}\``, type(event, schema)])),
+    messages.length && table(where, ['`event`', 'Type of `data`'], messages.map(([event, schema]) => [`\`${event}\``, type(event, schema)])),
     kind.example !== undefined && details('Example', kind.example),
   ];
 }
@@ -295,14 +295,14 @@ function errorsPage(operations, always, others) {
     'Go by the `code` of a [`Problem`](/reference/types/#problem), not by its status or its text. A code keeps its meaning.',
     '## Any request',
     'Every operation can answer with these.',
-    table(head, always.map(errorRow)),
+    table('any request', head, always.map(errorRow)),
     ...examples,
     '## Some operations',
     'The page of an operation lists those that it can answer with.',
-    table(head, rest.map(errorRow)),
+    table('some operations', head, rest.map(errorRow)),
     others.length && '## No operation',
     others.length && 'A request gets one of these when its path or its method is not one of the API.',
-    others.length && table(head, others.map(errorRow)),
+    others.length && table('no operation', head, others.map(errorRow)),
   ]);
 }
 
@@ -315,7 +315,7 @@ function typesPage(schemas) {
 
 /** What a type is, below its name. */
 function describe(name, { description, ...schema }) {
-  const words = description && prose(description, '\n');
+  const words = description && prose(name, description, '\n');
   if (schema.type === 'object') return [words, ...fields(name, schema)];
   if (schema.enum) {
     known(name, schema, ['type', 'enum']);
@@ -328,9 +328,9 @@ function describe(name, { description, ...schema }) {
     const rows = schema.oneOf.flatMap(({ const: value, enum: values, description: means, ...more }) => {
       known(name, more, ['type']);
       if (value === undefined && !values?.length) fail(name, 'has a kind that names no value');
-      return (values ?? [value]).map((word) => [`\`${word}\``, prose(means ?? '')]);
+      return (values ?? [value]).map((word) => [`\`${word}\``, prose(`${name}, its ${word},`, means ?? '')]);
     });
-    return [words, table(['Value', 'What it means'], rows)];
+    return [words, table(name, ['Value', 'What it means'], rows)];
   }
   const kinds = schema.oneOf.flatMap(({ description: means, ...kind }) => {
     if (kind.type !== 'object') fail(name, 'has a kind that is no object');
@@ -338,7 +338,7 @@ function describe(name, { description, ...schema }) {
     if (mark) type(`${name}.${mark[0]}`, mark[1]);
     if (mark && !kind.required?.includes(mark[0])) fail(name, `can leave out the \`${mark[0]}\` that tells its kinds apart`);
     const title = mark ? `\`${mark[0]}\` is \`${mark[1].const}\`` : `With \`${kind.required.join('` and `')}\``;
-    return [`**${title}**${means ? `: ${prose(means)}` : ''}`, ...fields(name, kind, mark?.[0])];
+    return [`**${title}**${means ? `: ${prose(name, means)}` : ''}`, ...fields(name, kind, mark?.[0])];
   });
   return [words, ...kinds];
 }
@@ -352,11 +352,11 @@ function fields(name, schema, mark) {
     .filter(([field]) => field !== mark)
     .map(([field, { description, ...is }]) => {
       const optional = schema.required?.includes(field) ? '' : 'Optional.';
-      const words = [optional, prose(description ?? '')].filter(Boolean).join(' ');
+      const words = [optional, prose(`${name}.${field}`, description ?? '')].filter(Boolean).join(' ');
       return [`\`${field}\``, type(`${name}.${field}`, is), words];
     });
   return [
-    rows.length && table(['Field', 'Type', 'What it is'], rows),
+    rows.length && table(name, ['Field', 'Type', 'What it is'], rows),
     schema.additionalProperties === false && 'A field that is not named here is refused.',
   ];
 }
@@ -367,6 +367,12 @@ const WHOLE = /^u?int(8|16|32|64)?$/;
 
 /** A type in the cell of a table. Whoever asks writes the description, so one that is still here would be lost. */
 function type(where, schema) {
+  if (typeof schema !== 'object' || !Object.keys(schema).length) fail(where, 'takes any value');
+  if (schema.default === null) {
+    // Left out is the same as null. "Optional" says so already.
+    const { default: none, ...rest } = schema;
+    return type(where, rest);
+  }
   if (schema.$ref) {
     known(where, schema, ['$ref']);
     const name = schema.$ref.slice(REFERENCE.length);
@@ -406,10 +412,12 @@ function plain(where, is, { format, items }) {
 
 /**
  * The words of the document as Markdown. Outside backticks a `<` is a character and begins no element. A
- * link would be one of the Rust source, which leads nowhere here.
+ * link goes to another site. Any other is one of the Rust source, such as [`Claim`], which leads nowhere here.
  */
-function prose(text, lines = ' ') {
-  if (/\[[^\]]*\]/.test(text.replaceAll(/`[^`[\]]*`/g, ''))) fail(`"${text}"`, 'has a link or brackets');
+function prose(where, text, lines = ' ') {
+  const bare = text.replaceAll(/`[^`]*`/g, '`').replaceAll(/\[[^\]]*\]\(https:\/\/[^\s)]+\)/g, '');
+  const [link] = /\[[^\]]*\][([]|\[(`|[a-z_][\w:]*(\(\)|!)?)\]/i.exec(bare) ?? [];
+  if (link) fail(where, `has a link to the source in "${text}"`);
   return text
     .split(/(`[^`]*`)/)
     .map((part, at) => (at % 2 ? part : part.replaceAll('<', '&lt;')))
@@ -418,16 +426,18 @@ function prose(text, lines = ' ') {
     .replaceAll('\n', lines);
 }
 
-function row(cells) {
+function row(where, cells) {
   // A cell cannot show a backslash before a bar: Markdown takes the two for the bar.
-  for (const text of cells) if (text.includes('\\|')) fail(`"${text}"`, 'has a `\\|` in a table');
+  for (const text of cells) if (text.includes('\\|')) fail(where, `has a \`\\|\` for a table in "${text}"`);
   return `| ${cells.map((text) => text.replaceAll('|', '\\|')).join(' | ')} |`;
 }
 
 /** A table, without its last column when no row has words there. */
-function table(head, rows) {
-  if (rows.every((cells) => !cells.at(-1))) return table(head.slice(0, -1), rows.map((cells) => cells.slice(0, -1)));
-  return [row(head), row(head.map(() => '---')), ...rows.map(row)].join('\n');
+function table(where, head, rows) {
+  if (rows.every((cells) => !cells.at(-1))) {
+    return table(where, head.slice(0, -1), rows.map((cells) => cells.slice(0, -1)));
+  }
+  return [head, head.map(() => '---'), ...rows].map((cells) => row(where, cells)).join('\n');
 }
 
 const fence = (language, text) => `\`\`\`${language}\n${text}\n\`\`\``;

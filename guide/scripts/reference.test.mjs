@@ -33,7 +33,7 @@ test('every operation has a page with its parameters, its codes and what it chan
       for (const parameter of says.parameters) assert.ok(page.includes(`| \`${parameter.name}\` | ${parameter.in} |`));
       const anyRequest = written.get('errors.md').split('## Some operations')[0];
       for (const [status, { description }] of Object.entries(says.responses)) {
-        for (const [, code] of status === '200' ? [] : description.matchAll(/`([a-z_]+)`:/g)) {
+        for (const [, code] of status === '200' ? [] : description.matchAll(/`([a-z0-9_]+)`:/g)) {
           const row = `| ${status} | \`${code}\` |`;
           assert.ok(page.includes(row) !== anyRequest.includes(row), `${name}: ${code}`);
         }
@@ -83,7 +83,7 @@ test('every example of the document is on a page', () => {
 
 test('the page of the errors has every code of the API once, also those of no operation', () => {
   const page = pages(real()).get('errors.md');
-  const codes = [...page.matchAll(/^\| \d{3} \| `([a-z_]+)` \|/gm)].map(([, code]) => code);
+  const codes = [...page.matchAll(/^\| \d{3} \| `([a-z0-9_]+)` \|/gm)].map(([, code]) => code);
   assert.deepEqual(codes.toSorted(), real().components.schemas.Code.enum.toSorted());
   for (const part of page.split('\n## ').slice(1)) {
     const statuses = [...part.matchAll(/^\| (\d{3}) \|/gm)].map(([, status]) => Number(status));
@@ -114,7 +114,10 @@ test('a page that changes something warns, and the page of a command names the w
       assert.equal(page.includes(':::caution[For the simulator only]'), says['x-effect'] === 'change', says.operationId);
     }
   }
-  assert.ok(written.get('index.md').includes(':::caution[For the simulator only]'));
+  const overview = written.get('index.md');
+  assert.ok(overview.includes(':::caution[For the simulator only]'));
+  assert.match(overview, /loopback/);
+  assert.ok(overview.includes('[openapi.json](/openapi.json)'));
   assert.ok(written.get('points/command.md').includes('[`claims.release`](/reference/claims/release/)'));
 });
 
@@ -127,10 +130,33 @@ test('paragraphs stay apart, in the words of a type and in a cell', () => {
   assert.ok(types.includes('| Three.<br><br>Four five. |'));
 });
 
+test('an optional field with the default null, a link to another site and brackets are shown', () => {
+  const types = changed(({ components: { schemas } }) => {
+    const { id, ends } = schemas.Claim.properties;
+    Object.assign(id, { type: ['string', 'null'], default: null, description: 'From [0, 1]. See [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457).' });
+    ends.default = null;
+  }).get('types.md');
+  assert.ok(types.includes('| `id` | string or null | From [0, 1]. See [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457). |'));
+  assert.equal(types, changed(({ components: { schemas } }) => {
+    const { id } = schemas.Claim.properties;
+    Object.assign(id, { type: ['string', 'null'], description: 'From [0, 1]. See [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457).' });
+  }).get('types.md'));
+});
+
+test('an operation of a new group gets its page and its place', () => {
+  const document = real();
+  const says = structuredClone(document.paths['/api/v0/points'].get);
+  document.paths['/api/v0/openapi.json'] = { get: { ...says, operationId: 'describe.openapi', tags: ['describe'] } };
+  assert.ok(pages(document).has('describe/openapi.md'));
+  assert.ok(sidebar(document).some(({ label }) => label === 'Describe'));
+});
+
 test('the sidebar has every page', () => {
   const items = sidebar(real());
   const groups = items.filter((item) => typeof item !== 'string');
-  assert.deepEqual(groups.map(({ label }) => label), ['Claims', 'Events', 'Points', 'Stream']);
+  const named = Object.values(real().paths).flatMap(Object.values).map((says) => says.operationId.split('.')[0]);
+  assert.deepEqual(groups.map(({ label }) => label.toLowerCase()), [...new Set(named)]);
+  assert.ok(groups.every(({ label }) => label[0] === label[0].toUpperCase()));
   for (const name of pages(real()).keys()) {
     const slug = `reference/${name}`.replace(/(\/index)?\.md$/, '');
     const inGroup = groups.some(({ items: [{ autogenerate }] }) => slug.startsWith(`${autogenerate.directory}/`));
@@ -239,9 +265,15 @@ test('what the script does not know stops it, and the message names the place', 
     [claim((fields) => { fields.id = { anyOf: [{ type: 'string' }], title: 'x' }; }), /Claim\.id has a `title`/],
     [claim((fields) => { fields.id = { anyOf: [{ type: 'string', description: 'x' }] }; }), /Claim\.id has a `description`/],
     ...[[], {}, ''].map((value) => [claim((fields) => { fields.id.default = value; }), /Claim\.id has a default/]),
-    [claim((fields) => { fields.id.pattern = 'a\\|b'; }), /in a table/],
-    [claim((fields) => { fields.id.description = 'As [`Refusal`] says.'; }), /has a link/],
-    [claim((fields) => { fields.id.description = 'As [it](Refusal::Late) says.'; }), /has a link/],
+    [claim((fields) => { fields.id.pattern = 'a\\|b'; }), /Claim has a `\\\|` for a table/],
+    [claim((fields) => { fields.id.description = 'As [`Refusal`] says.'; }), /Claim\.id has a link/],
+    [claim((fields) => { fields.id.description = 'As [it](Refusal::Late) says.'; }), /Claim\.id has a link/],
+    [claim((fields) => { fields.id.description = 'As [it][Late] says.'; }), /Claim\.id has a link/],
+    [claim((fields) => { fields.id.description = 'As [Refusal::Late] says.'; }), /Claim\.id has a link/],
+    [(document) => { command(document).description = 'See [it](/reference/).'; }, /points\.command has a link/],
+    [claim((fields) => { fields.id = { type: 'array', items: true }; }), /Claim\.id takes any value/],
+    [claim((fields) => { fields.id = { anyOf: [true] }; }), /Claim\.id takes any value/],
+    [claim((fields) => { fields.id = true; }), /Claim\.id takes any value/],
   ]) {
     assert.throws(() => changed(change), words);
   }
