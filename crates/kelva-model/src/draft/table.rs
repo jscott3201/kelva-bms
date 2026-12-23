@@ -243,6 +243,25 @@ pub(super) fn is_another_draft(
     found.map_err(|error| DRAFTS.why(moment, error))
 }
 
+/// The draft that is the site revision with this number. `None` also when somebody has altered its id, which nobody can name
+/// then.
+pub(super) fn of_site_revision(
+    moment: &Transaction<'_>,
+    site_revision: u64,
+) -> Result<Option<DraftId>, StoreError> {
+    // The length only bounds the memory: a longer text is no id either.
+    let sql = "\
+SELECT CASE WHEN octet_length(id) <= ?2 THEN id END FROM model_draft WHERE site_revision = ?1";
+    // No revision has a number that does not fit.
+    let which = (site_revision as i64, LONGEST_TEXT as i64);
+    let id = moment.query_row(sql, which, |row| {
+        let id = row.get_ref(0)?.as_str().ok();
+        Ok(id.and_then(|id| id.parse().ok()))
+    });
+    let id = id.optional().map_err(|error| DRAFTS.why(moment, error))?;
+    Ok(id.flatten())
+}
+
 /// Gives the draft its next revision, and this state. `discarded` is who gave it up and when.
 pub(super) fn raise(
     change: &Transaction<'_>,
@@ -318,12 +337,13 @@ FROM model_draft_change WHERE draft = ?1";
 }
 
 /// What the draft has made of each of these rows, for those of which a change counts. A row is named by its record and
-/// its key.
-pub(super) fn made<'a>(
+/// its key. It is in memory only until `keeps` has said what is wanted of it.
+pub(super) fn made<'a, T>(
     moment: &Transaction<'_>,
     id: DraftId,
     wanted: impl Iterator<Item = (&'a str, &'a str)>,
-) -> Result<BTreeMap<(&'a str, &'a str), Made>, DraftRefused> {
+    keeps: impl Fn(Made) -> T,
+) -> Result<BTreeMap<(&'a str, &'a str), T>, DraftRefused> {
     let mut wanted: Vec<_> = wanted.collect();
     wanted.sort_unstable();
     wanted.dedup();
@@ -351,7 +371,7 @@ pub(super) fn made<'a>(
             continue;
         };
         let found = query.query_row((&id, ordinal), |row| Ok(made_of(row)));
-        made.insert(name, found.map_err(why)??);
+        made.insert(name, keeps(found.map_err(why)??));
     }
     Ok(made)
 }

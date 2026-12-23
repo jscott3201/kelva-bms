@@ -38,7 +38,7 @@ fn ordinary(name: &str) -> Value {
 }
 
 /// How long the id of a point is.
-const KEY: usize = 29;
+pub(crate) const KEY: usize = 29;
 
 /// Rows of a draft that all say the same, each of a key of its own.
 struct Rows<'a> {
@@ -88,7 +88,7 @@ pub(crate) fn section(section: Section, record: &str, count: usize, row: &str) -
 }
 
 /// The same with keys of this length.
-fn section_of(
+pub(crate) fn section_of(
     section: Section,
     record: &str,
     count: usize,
@@ -355,7 +355,7 @@ fn memory_of_a_head_of_the_shortest_rows() {
 }
 
 /// The shortest rows with nothing wrong, which take the most for their length, and other ones for them.
-const SHORT: [(Section, &str, [&str; 2]); 2] = [
+pub(crate) const SHORT: [(Section, &str, [&str; 2]); 2] = [
     (
         Section::Drivers,
         "point",
@@ -413,9 +413,10 @@ fn memory_of_the_heaviest_head_that_moved() {
     );
 }
 
-/// As many edited roles with the longest keys as their section has room for, and beside them as many edited points as there
-/// is room for in all. A few points less leave room for what somebody else publishes.
-pub(crate) fn edited_rows_with_the_longest_keys() -> (Site, DraftRef) {
+/// How long the key is of each of the [`SHORT`] rows, and how many of them there are: as many roles with the longest keys as
+/// their section has room for, and beside them as many points as there is room for in all when each is edited. A few points
+/// less leave room for what somebody else publishes.
+pub(crate) fn longest_keys() -> [(usize, usize); 2] {
     let each = |(it, record, [row, after]): (Section, &str, [&str; 2]), key: usize| {
         let head = section_of(it, record, 1000, row, key).weight();
         let drafted = crate::load::weight(row) + crate::load::weight(after);
@@ -425,10 +426,16 @@ pub(crate) fn edited_rows_with_the_longest_keys() -> (Site, DraftRef) {
     let long = crate::value::LONGEST_TEXT;
     let roles = (canonical::MAX_BYTES - 100) / (long + role.2[0].len() + 4);
     let points = (HEAVIEST_LOAD - roles * each(role, long)) / each(point, KEY) - 10;
-    let both = [(point, KEY, points), (role, long, roles)];
+    [(KEY, points), (long, roles)]
+}
+
+/// These rows, and a draft that edits each.
+pub(crate) fn edited_rows_with_the_longest_keys() -> (Site, DraftRef) {
+    let [points, roles] = longest_keys();
+    let both = [(SHORT[0], points), (SHORT[1], roles)];
     let head =
-        both.map(|((it, record, [row, _]), key, count)| section_of(it, record, count, row, key));
-    let edits = both.map(|((_, record, [row, after]), key, count)| Rows {
+        both.map(|((it, record, [row, _]), (key, count))| section_of(it, record, count, row, key));
+    let edits = both.map(|((_, record, [row, after]), (key, count))| Rows {
         key,
         before: Some(row),
         ..new(record, count, after)
@@ -450,11 +457,9 @@ fn role(rights: usize, is_edited: bool) -> String {
     format!("{{\"rights\":[{}]}}", rights.collect::<Vec<_>>().join(","))
 }
 
-/// The most rows that a draft can have, all of them edited roles that are right, on a head with as many others as there is
-/// room for.
-#[test]
-#[ignore = "it measures and checks nothing"]
-fn memory_of_the_heaviest_edited_rows_that_are_right() {
+/// A role before and after an edit, so heavy that a draft has just room for the most of them, and how many others there is
+/// room for beside those.
+pub(crate) fn heaviest_edited_roles() -> ([String; 2], usize) {
     let count = MOST_IN_A_DRAFT;
     let of = |rights| {
         let [row, after] = [false, true].map(|it| role(rights, it));
@@ -466,6 +471,16 @@ fn memory_of_the_heaviest_edited_rows_that_are_right() {
     let fitting = (1..26).map(of).take_while(|it| it.3 < HEAVIEST_LOAD);
     let (row, after, head, load) = fitting.last().unwrap();
     let others = (HEAVIEST_LOAD - load) / head.div_ceil(count);
+    ([row, after], others)
+}
+
+/// The most rows that a draft can have, all of them edited roles that are right, on a head with as many others as there is
+/// room for.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn memory_of_the_heaviest_edited_rows_that_are_right() {
+    let ([row, after], others) = heaviest_edited_roles();
+    let count = MOST_IN_A_DRAFT;
     let head = section(Section::Access, "role", count + others, &row);
     let edited = Rows {
         before: Some(&row),

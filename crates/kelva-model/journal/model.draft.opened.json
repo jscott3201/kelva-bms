@@ -1,7 +1,35 @@
 {
+  "$defs": {
+    "Reverses": {
+      "description": "Site revisions in a row.",
+      "properties": {
+        "first": {
+          "description": "The number of the first of them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "description": "The number of the last one. It is the same when there is only one.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "last"
+      ],
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Somebody opened a draft of a change of the site configuration. The entry is about the draft.",
   "properties": {
+    "reverses": {
+      "$ref": "#/$defs/Reverses",
+      "description": "The site revisions that it reverses, when it was opened as a rollback. An ordinary draft does not have this at all.\nIt says how the draft began: somebody may have edited it since."
+    },
     "title": {
       "description": "What it is called, in one line of whoever opened it.",
       "type": "string"
