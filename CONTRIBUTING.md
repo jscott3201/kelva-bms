@@ -74,6 +74,9 @@ ASHRAE standards and guidelines (BACnet, Guideline 36, Standard 231, 223P) and I
 are copyrighted. Describe what a standard asks for in your own words and name the clause. Never paste
 its text, tables or figures into code, documents, issues or pull requests.
 
+The same holds for a manufacturer's manual, data sheet or MIB file. State the facts about a device,
+such as an object number or a unit, in your own words and form.
+
 ## Licence
 
 Kelva is licensed under MIT or Apache-2.0, at the user's choice. Unless you say otherwise, what you
