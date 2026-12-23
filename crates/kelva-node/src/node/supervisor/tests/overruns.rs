@@ -9,7 +9,7 @@ use super::hanging::wait_until;
 use super::keeps_changing::Kept;
 use super::told_later::{locker, set_locked};
 use super::*;
-use crate::node::entries::tests::{entries, failed_so_far, fill};
+use crate::node::entries::tests::{entries, failed_so_far, fill, last};
 
 const THREAD: &str = "kelva-scan-0";
 const MISSED: &str = "the journal misses the overruns of a scan thread";
@@ -21,23 +21,40 @@ fn line(level: &str, words: &str, fields: &str) -> String {
     format!("{level} {words} thread=\"{THREAD}\" {fields}")
 }
 
+/// What a scan thread tells next. The test puts it there.
+type Tells = Arc<Mutex<Option<Overran>>>;
+
+/// What takes that, as the meter of the thread does.
+fn taker(tells: &Tells) -> impl FnMut() -> Option<Overran> + Send + 'static {
+    let tells = Arc::clone(tells);
+    move || tells.lock().unwrap().take()
+}
+
 /// A scan thread that tells what a test has it tell, beside two parts that are well.
 struct Told {
     kept: Kept,
-    tells: Arc<Mutex<Option<Overran>>>,
+    tells: Tells,
 }
 
 impl Told {
     fn new() -> Self {
-        let mut kept = Kept::new();
-        let tells = Arc::<Mutex<Option<Overran>>>::default();
-        let told = Arc::clone(&tells);
-        kept.watched.children.scans.push(Scan {
-            thread: THREAD.to_owned(),
-            take: Box::new(move || told.lock().unwrap().take()),
+        let mut told = Self {
+            kept: Kept::new(),
+            tells: Tells::default(),
+        };
+        told.tells = told.thread(THREAD);
+        told
+    }
+
+    /// One more scan thread.
+    fn thread(&mut self, name: &str) -> Tells {
+        let tells = Tells::default();
+        self.kept.watched.children.scans.push(Scan {
+            thread: name.to_owned(),
+            take: Box::new(taker(&tells)),
             pace: Pace::default(),
         });
-        Self { kept, tells }
+        tells
     }
 
     fn now(&self) -> MonotonicTime {
@@ -164,6 +181,38 @@ fn a_run_of_five_minutes_has_an_entry_at_its_first_minute_and_one_at_its_end() {
     assert_eq!(told.kept.close(), Vec::<String>::new());
 }
 
+/// The minute of one holds back nothing of the other.
+#[test]
+fn two_threads_have_entries_of_their_own_each_with_its_own_minute() {
+    let mut told = Told::new();
+    let other = told.thread("kelva-scan-1");
+    told.run(100, |second| {
+        if second % 20 == 5 {
+            *other.lock().unwrap() = Some(Overran {
+                run: Stage::Ended,
+                runs: 1,
+                frames: 5,
+                longest_delay: SECOND,
+                began: MonotonicTime::from_origin(Duration::ZERO),
+            });
+        }
+        (second % 20 == 0).then_some((Stage::Ended, 2))
+    });
+    let stored = told.stored();
+    let said = |(at, body): &(u32, Json)| {
+        let thread = body["thread"].as_str().unwrap().to_owned();
+        (at - stored[0].0, thread, body["frames"].clone())
+    };
+    let expected = [(0, 1, 5), (15, 0, 2), (60, 1, 15), (75, 0, 6)];
+    let expected =
+        expected.map(|(at, number, frames)| (at, format!("kelva-scan-{number}"), json!(frames)));
+    assert_eq!(stored.iter().map(said).collect::<Vec<_>>(), expected);
+    let left = [("0", "runs=1 frames=2"), ("1", "runs=1 frames=5")];
+    let left =
+        left.map(|(number, fields)| format!("INFO {LEFT} thread=\"kelva-scan-{number}\" {fields}"));
+    assert_eq!(told.kept.close(), left);
+}
+
 /// The parts and the thread are read in the same look, and wait for five seconds. That makes none late.
 #[test]
 fn an_entry_that_waited_while_one_before_it_was_refused_is_late_and_no_other_is() {
@@ -220,6 +269,54 @@ fn what_a_thread_tells_at_its_stop_has_an_entry_when_its_minute_allows_that_and_
         told.tell(Stage::Stopped, 2, SECOND);
         assert_eq!(told.kept.close(), [line("INFO", LEFT, left)]);
     }
+}
+
+/// This is the supervisor with its own thread, and that has most of a second until its next look.
+#[tokio::test]
+async fn what_a_thread_has_told_since_the_last_look_is_taken_with_the_entries_at_the_stop() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.store()).unwrap();
+    let journal = Journal::start(&store, Clock::system(), boot("first"));
+    let supervisor = alone(Clock::system());
+    supervisor.keep(journal.unwrap().1);
+    let tells = Tells::default();
+    supervisor.reads(THREAD, taker(&tells));
+    *tells.lock().unwrap() = Some(Overran {
+        run: Stage::Stopped,
+        runs: 1,
+        frames: 3,
+        longest_delay: SECOND,
+        began: Clock::system().now().monotonic(),
+    });
+    let entries = supervisor.take_entries().unwrap();
+    assert_eq!(entries.stop(last()), Ok(()));
+    assert_eq!(frames_of(&stored(&folder)), 3);
+}
+
+#[test]
+fn what_a_full_disk_refuses_is_in_the_first_entry_that_has_room() {
+    let mut told = Told::new();
+    told.kept.by_hand.leave_room(0);
+    let falls_behind = |second| (second % 10 == 0).then_some((Stage::Ended, 2));
+    told.run(200, falls_behind);
+    assert_eq!(told.stored(), []);
+    let [missed] = &*told.kept.log.with(MISSED) else {
+        panic!("{:?}", told.kept.log.with(MISSED));
+    };
+    let first = line("ERROR", MISSED, "runs=1 frames=2 error=");
+    assert!(
+        missed.starts_with(&first) && missed.contains("full"),
+        "{missed}"
+    );
+    told.kept.by_hand.leave_room(100);
+    told.run(60, |_| None);
+    let bodies = told.stored();
+    assert_eq!(bodies.len(), 1);
+    let sums = ["runs", "frames"].map(|field| bodies[0].1[field].clone());
+    assert_eq!(sums, [json!(20), json!(40)]);
+    let again = line("INFO", AGAIN, "frames=40 refused=4");
+    assert_eq!(told.kept.log.with(AGAIN), [again]);
+    assert_eq!(told.kept.close(), Vec::<String>::new());
 }
 
 /// The log has one line for all the tries, whatever the reason is.
