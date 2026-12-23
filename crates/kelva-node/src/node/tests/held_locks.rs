@@ -1,8 +1,9 @@
 //! A part that hangs with its lock in its hand. Whoever asks how it is doing waits for that lock, and it never comes free.
 //!
 //! The part blocks its thread, and what the node asks it by waits for a lock that the test holds. The time is real,
-//! because a paused clock stands still while a thread waits. One test moves such a clock by hand.
+//! because a paused clock stands still while a thread waits. Some tests move such a clock by hand.
 
+use std::future::pending;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -14,16 +15,18 @@ use kelva_bench_device::Point as Simulated;
 use serde_json::json;
 use tokio::runtime::Handle;
 use tokio::select;
+use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::{self, advance, sleep, timeout};
 
 use super::building::{Building, Log, ON, Running, SECOND, left, on_each_line};
 use super::failing::assert_the_next_start_goes_on;
 use super::recording::{counts, last};
 use super::remaining::MORE_THAN_TWO_LINES;
+use super::telling::answered;
 use crate::node::aside::{READ, aside};
 use crate::node::claims::PATIENCE;
 use crate::node::supervisor::tests::hanging::wait_until;
-use crate::node::{ClaimsNotKnown, CoreFault, Part, StepEnd, Stopped, Why};
+use crate::node::{ClaimsNotKnown, CoreFault, Node, Part, StepEnd, Stopped, Why};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -137,20 +140,10 @@ async fn a_core_part_that_holds_its_lock_for_good_ends_the_process_and_the_claim
 
 /// Stops a node while `part` holds its lock, for `limit` at most. Each question that the node asks is stuck by then.
 async fn stop_past(part: Part, limit: Duration) -> (Building, Stopped, String) {
-    stop_past_with(part, limit, |_| {}).await
-}
-
-/// The same after `more` has happened as well.
-async fn stop_past_with(
-    part: Part,
-    limit: Duration,
-    more: impl FnOnce(&Building),
-) -> (Building, Stopped, String) {
     let (building, mut running, claim, holder, hangs) = start_and_hang(part).await;
     let node = &mut running.node;
     let runs = timeout(2 * SECOND, node.until_it_is_to_stop()).await;
     assert!(runs.is_err(), "{runs:?}");
-    more(&building);
     let began = Instant::now();
     running.ask.send_replace(true);
     assert_eq!(node.until_it_is_to_stop().await, Why::Asked);
@@ -187,7 +180,7 @@ async fn a_stop_releases_every_claim_while_the_recorder_holds_its_lock() {
     assert_eq!(building.slot(FAN).await, None);
 }
 
-/// An order goes past the part of the driver that hangs.
+/// Its task hangs, and so does whoever asks how it is. An order needs neither of the two.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_releases_every_claim_while_the_driver_holds_its_lock() {
     let (building, stopped, _) = stop_past(Part::Driver, 15 * SECOND).await;
@@ -196,14 +189,69 @@ async fn a_stop_releases_every_claim_while_the_driver_holds_its_lock() {
     assert_eq!(building.slot(FAN).await, None);
 }
 
-/// The driver does not say that the device is lost, so nobody waits for it either. The end of the claim is decided and on
-/// the disk, and the next start carries it out.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_stop_does_not_wait_for_a_silent_device_while_the_driver_holds_its_lock() {
-    let silent = |building: &Building| building.device.stop_answering();
-    let (building, stopped, _) = stop_past_with(Part::Driver, 20 * SECOND, silent).await;
+/// Stops a node whose driver never says how it is, and gives when it was asked. A look that was given up lets go of its
+/// thread, because the clock stands still as long as one waits.
+async fn stop_past_a_driver_that_does_not_answer(mut node: Node) -> (Stopped, Vec<time::Instant>) {
+    let driver = node.parts.driver.as_mut().unwrap();
+    let (tell, mut looks) = unbounded_channel();
+    driver.read = answered(Arc::clone(&driver.read), move |health| {
+        let (lets_go, held) = channel::<()>();
+        tell.send(lets_go).unwrap();
+        let _ = held.recv();
+        health
+    });
+    let mut asked = Vec::new();
+    let gives_up = async {
+        while let Some(_waits) = looks.recv().await {
+            let since = time::Instant::now();
+            asked.push(since);
+            while since.elapsed() < READ + SECOND / 5 {
+                advance(SECOND / 20).await;
+            }
+        }
+        pending().await
+    };
+    let stopped = select! {
+        stopped = node.stop() => stopped,
+        never = gives_up => never,
+    };
+    (stopped, asked)
+}
+
+/// These are more than end until the look at the driver is given up. The driver is asked that once, and once more at its own
+/// step.
+#[tokio::test(start_paused = true)]
+async fn a_stop_releases_every_claim_although_the_driver_never_says_how_it_is() {
+    let building = Building::with_modes(12).await;
+    let running = building.start("first").await;
+    running.set_modes(12).await;
+    building.device.answer_after(SECOND / 5);
+    let (stopped, asked) = stop_past_a_driver_that_does_not_answer(running.node).await;
+    assert_eq!(left(&stopped), []);
+    assert!(stopped.is_in_order(), "{stopped:?}");
+    assert!(
+        asked.len() == 2 && asked[1] - asked[0] > 2 * READ,
+        "{asked:?}"
+    );
+}
+
+/// The driver does not say that the device is lost, so the stop goes by the claims alone. It has waited for a second when it
+/// asks the driver. The end of the claim is decided and on the disk, and the next start carries it out.
+#[tokio::test(start_paused = true)]
+async fn a_stop_gives_a_silent_device_twenty_seconds_when_the_driver_never_says_how_it_is() {
+    let (building, running) = Building::with_node().await;
+    running.turn_on_the_fan().await;
+    building.device.stop_answering();
+    let (stopped, asked) = stop_past_a_driver_that_does_not_answer(running.node).await;
     building.device.resume_answering();
-    assert_eq!(given_up(&stopped), [Part::Driver]);
+    let [in_the_releases, at_its_own_step] = *asked else {
+        panic!("{asked:?}");
+    };
+    let waited = SECOND + (at_its_own_step - in_the_releases);
+    assert!(
+        waited >= PATIENCE && waited < PATIENCE + SECOND,
+        "{waited:?}"
+    );
     let recorded: Vec<_> = left(&stopped).iter().map(|it| it.is_recorded).collect();
     assert_eq!(recorded, [true]);
     drop(stopped);

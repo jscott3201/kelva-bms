@@ -44,7 +44,9 @@
 //! # When it ends itself
 //!
 //! Nobody would see a part that hangs. So its end counts like that of a core part, and the task of the node ends the
-//! process then. Whoever waits for the supervisor to end the process sees that end too, and ends it in its place.
+//! process then. Whoever waits for the supervisor to end the process sees that end too, and ends it in its place. In a stop
+//! nobody does: the stop goes on, and nobody ends one that hangs any more. Each step still has a limit of its own, and what
+//! is left after that is the limit of the service manager.
 
 mod ending;
 mod pace;

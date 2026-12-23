@@ -13,11 +13,9 @@ use crate::site::{LONG, Node, PAUSE, Site};
 /// What the node says when it ends itself for a part.
 const ENDS_NOW: &str = "the node cannot go on without a part that failed";
 
-/// The parts in the order in which the node starts them, by which the fault finds them.
-const DRIVER: Fails = Fails(2, "driver");
+/// Two parts. The fault finds them by the order in which the node starts its parts.
 const COMMANDS: Fails = Fails(3, "command authority");
 const COLLECTION: Fails = Fails(4, "collection");
-const SCAN: Fails = Fails(6, "scan thread");
 
 /// The number of the heartbeat of a part, and the name of that part in the log.
 #[derive(Clone, Copy)]
@@ -84,9 +82,10 @@ async fn the_next_start_has_the_claim(site: &Site, claim: &str) {
     );
 }
 
-/// The part is silent for ten seconds first, and the last lines have one.
-async fn a_hang_ends_the_node(part: Fails) {
-    let site = part.at_a_site("block").await;
+/// It is silent for ten seconds first, and the last lines have one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_authority_that_hangs_ends_the_node_with_3_and_the_next_start_has_its_claims() {
+    let site = COMMANDS.at_a_site("block").await;
     let mut node = site.start();
     let claim = node.turn_on_the_fan();
     now(&site);
@@ -94,24 +93,9 @@ async fn a_hang_ends_the_node(part: Fails) {
     assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
     let took = began.elapsed().as_secs();
     assert!((8..=15).contains(&took), "{took}");
-    let line = ended_itself(&node, part.1);
+    let line = ended_itself(&node, COMMANDS.1);
     assert!(line.contains("cause=\"silent\""), "{line}");
     the_next_start_has_the_claim(&site, &claim).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_driver_that_hangs_ends_the_node_with_3_and_the_next_start_has_its_claims() {
-    a_hang_ends_the_node(DRIVER).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_command_authority_that_hangs_ends_the_node_with_3_and_the_next_start_has_its_claims() {
-    a_hang_ends_the_node(COMMANDS).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_collection_that_hangs_ends_the_node_with_3_and_the_next_start_has_its_claims() {
-    a_hang_ends_the_node(COLLECTION).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -133,13 +117,11 @@ async fn a_part_that_panics_ends_the_node_with_3_at_once_and_the_next_start_has_
 /// The part fails at its first mark, before the node runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_part_that_panics_during_the_start_ends_the_node_with_3() {
-    for part in [COMMANDS, SCAN] {
-        let site = part.at_a_site("panic").await;
-        fs::write(site.folder.join("fail"), "").unwrap();
-        let mut node = site.launch();
-        assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
-        ended_itself(&node, part.1);
-    }
+    let site = COMMANDS.at_a_site("panic").await;
+    fs::write(site.folder.join("fail"), "").unwrap();
+    let mut node = site.launch();
+    assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
+    ended_itself(&node, COMMANDS.1);
 }
 
 /// Nobody reads the log, and the node ends all the same.

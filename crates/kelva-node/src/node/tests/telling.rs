@@ -333,40 +333,26 @@ async fn a_store_that_is_gone_has_a_line_for_each_part_that_stores() {
     node.end().await;
 }
 
-/// How long each state of a [`Flapping`] driver lasts.
+/// How long each state of a driver that [flaps](Building::start_flapping) lasts.
 const FLAP: Duration = Duration::from_millis(100);
 
-/// The read half of a driver whose device goes down and comes back all the time, and its network half as often, for
-/// whoever asks how they are.
-struct Flapping {
+/// The read half of a driver that a test answers for when it is asked how it is.
+struct Answered<Health> {
     read: Arc<dyn ReadHalf>,
-    clock: Clock,
-    /// It begins when a test says so, at this time.
-    from: Arc<Mutex<Option<MonotonicTime>>>,
-    /// The changes of the device that it told of last.
-    told: Arc<AtomicU64>,
+    health: Health,
 }
 
-impl ReadHalf for Flapping {
+/// This read half, with `health` in the place of its own answer, which `health` gets.
+pub fn answered(
+    read: Arc<dyn ReadHalf>,
+    health: impl Fn(NetworkHealth) -> NetworkHealth + Send + Sync + 'static,
+) -> Arc<dyn ReadHalf> {
+    Arc::new(Answered { read, health })
+}
+
+impl<Health: Fn(NetworkHealth) -> NetworkHealth + Send + Sync> ReadHalf for Answered<Health> {
     fn health(&self) -> NetworkHealth {
-        let mut health = self.read.health();
-        let Some(from) = *self.from.lock().unwrap() else {
-            return health;
-        };
-        let since = self.clock.now().monotonic().checked_duration_since(from);
-        let flaps = since.unwrap().as_nanos() / FLAP.as_nanos();
-        let flaps = u64::try_from(flaps).unwrap();
-        self.told.store(flaps, Ordering::Relaxed);
-        let of_network = flaps / 2;
-        if of_network % 2 == 1 {
-            health.state = NetworkState::Degraded;
-        }
-        if flaps % 2 == 1 {
-            health.devices[0].state = DeviceState::Offline;
-        }
-        health.changes += of_network;
-        health.devices[0].changes += flaps;
-        health
+        (self.health)(self.read.health())
     }
 
     fn scan(
@@ -407,7 +393,9 @@ impl ReadHalf for Flapping {
 }
 
 impl Building {
-    /// Starts a node on a [`Flapping`] driver, and waits until it has read its points.
+    /// Starts a node on a driver whose device goes down and comes back all the time, and its network half as often, for
+    /// whoever asks how they are. That begins `from` the time that the test says, and `told` has the changes of the device
+    /// that it told of last. Waits until the node has read its points.
     pub async fn start_flapping(
         &self,
         from: &Arc<Mutex<Option<MonotonicTime>>>,
@@ -417,11 +405,24 @@ impl Building {
         let (from, told) = (Arc::clone(from), Arc::clone(told));
         let connect = move |settings, clock: Clock, heartbeat| {
             let mut driver = connect(settings, clock.clone(), heartbeat)?;
-            driver.read = Arc::new(Flapping {
-                read: driver.read,
-                clock,
-                from,
-                told,
+            driver.read = answered(driver.read, move |mut health| {
+                let Some(from) = *from.lock().unwrap() else {
+                    return health;
+                };
+                let since = clock.now().monotonic().checked_duration_since(from);
+                let flaps = since.unwrap().as_nanos() / FLAP.as_nanos();
+                let flaps = u64::try_from(flaps).unwrap();
+                told.store(flaps, Ordering::Relaxed);
+                let of_network = flaps / 2;
+                if of_network % 2 == 1 {
+                    health.state = NetworkState::Degraded;
+                }
+                if flaps % 2 == 1 {
+                    health.devices[0].state = DeviceState::Offline;
+                }
+                health.changes += of_network;
+                health.devices[0].changes += flaps;
+                health
             });
             Ok(driver)
         };

@@ -7,8 +7,8 @@
 //!
 //! These can be held for good at the same time: one thread by the look at the health for the log, one by the look
 //! whether the recorder has ended, one by the look at the driver before its step, and four in the step of command
-//! authority: two by looks while the releases are waited for, one by the look at the device and one by the last look at
-//! the ledger. The runtime has room for 512.
+//! authority: two by looks at the ledger while the releases are waited for, one by a look at the device, which is the last
+//! one of its kind then, and one by the last look at the ledger. The runtime has room for 512.
 
 use std::time::Duration;
 

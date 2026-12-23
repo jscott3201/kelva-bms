@@ -259,9 +259,17 @@ until the node runs again.
 If the node ends with 3 again and again, it cannot take care of its values:
 
 1. Turn off what starts the node again.
-2. In the log of the last start, look for the lines `the ledger has a claim from before this start`. Each one names a
-   point that may still hold a value of the node. Release it on the device yourself.
-3. Report it as a defect of the node, with the last lines of the log.
+2. In the log of the last start, look for the points that may still hold a value of the node. Each of these lines names
+   one as `point`:
+
+   - `the ledger has a claim from before this start`: a value from an earlier start.
+   - `a write is accepted`: a value that this start wrote, or was about to write.
+
+   If the log of that start has neither line, it may have ended before it read its ledger. Look in the log of the start
+   before it then.
+3. Release each of these values on the device yourself. Leave out a write that has the line `a write has ended` with the
+   same `claim`.
+4. Report it as a defect of the node, with the last lines of the log.
 
 ### Follow a write
 

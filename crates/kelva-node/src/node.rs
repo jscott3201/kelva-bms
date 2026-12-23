@@ -41,7 +41,7 @@
 //!
 //! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes about four
 //! minutes at most. The releases go on only as long as claims end: they are given up when none has ended for 20 seconds,
-//! and at once when the device is lost. So a stop takes about half a second for each claim with a device that answers.
+//! and at once when the driver says that the device is lost. So a stop takes about half a second for each claim with a device that answers.
 //!
 //! A step that takes too long is given up and the next one begins: what a claim left in a device matters more than a
 //! request that hangs. [`Stopped`] says how each one went.
@@ -491,18 +491,25 @@ impl Default for Stopped {
     }
 }
 
+/// Whoever has this ends the process, and nobody else does. So the last line of the log is for whoever has it.
+/// [`Stopped::process_ends`] gives it.
+#[derive(Debug)]
+#[must_use]
+pub struct LastLine(());
+
 impl Stopped {
     /// Says that the process ends now, so that nobody ends it because the stop takes too long. Call it when nothing of the
     /// node can run any more, and then end the process.
     ///
     /// It does not come back when the process is ending already, because the stop [took too long](CoreFault::StopTooLong).
     /// So there is one end, with one last line and one exit code.
-    pub fn process_ends(&self) {
+    pub fn process_ends(&self) -> LastLine {
         if let Some(supervisor) = &self.supervisor
             && !supervisor.has_stopped()
         {
             supervisor.ends_the_process_without_a_runtime();
         }
+        LastLine(())
     }
 
     /// Whether every part ended as it was asked to, no claim of the node is left on the equipment, and the store

@@ -152,7 +152,7 @@ fn a_stop_that_ends_while_the_supervisor_ends_the_process_does_not_go_on_to_an_e
         ..Stopped::default()
     };
     let (_is_there, looks) = watch::channel(());
-    after(false, looks).process_ends();
+    let _last = after(false, looks).process_ends();
 
     let (is_there, looks) = watch::channel(());
     let stopped = after(true, looks);

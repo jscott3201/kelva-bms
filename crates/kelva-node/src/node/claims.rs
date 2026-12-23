@@ -15,6 +15,9 @@
 //! While claims are released a look has as long as the device has to let go of a claim, because one that is only late must
 //! not end the releases. They end with the first one that is given up. The last look, at what is left, has two seconds. When
 //! that one is given up too, nobody knows [how many claims are left](ClaimsNotKnown).
+//!
+//! The driver can be late too when it is asked how it is, or never answer. That says nothing of its device, and claims may
+//! go on ending. So the releases go on without that answer, and the driver is not asked again.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -45,7 +48,7 @@ const ASK_AGAIN: Duration = Duration::from_secs(1);
 const LOOK: Duration = Duration::from_millis(50);
 
 /// How long no claim may end before the releases are given up. A device that lets go of nothing for so long is there
-/// and does not do it. A silent one is lost before. A look at the ledger may take as long.
+/// and does not do it. A silent one is lost before, if the driver can say so. A look at the ledger may take as long.
 pub(super) const PATIENCE: Duration = Duration::from_secs(20);
 
 /// What the node still knows of its claims when it has stopped. A stop that leaves nothing gives none of either.
@@ -229,8 +232,8 @@ pub(super) fn writer() -> Result<Writer, NotAName> {
 /// Releases every claim, and comes back when that is over and the ledger has all of it on the disk. Nobody may ask
 /// the command path for a write any more.
 ///
-/// The releases are over when no claim is open any more, when the device cannot be reached, or when none has ended
-/// for [`PATIENCE`]. They are given up with `None` when the ledger cannot be read for as long.
+/// The releases are over when no claim is open any more, when the driver says that its device cannot be reached, or when
+/// none has ended for [`PATIENCE`]. They are given up with `None` when the ledger cannot be read for as long.
 ///
 /// Give it a limit, and drop it when the command path ends: without that it would wait for ever.
 pub(super) async fn release_all(
@@ -302,22 +305,27 @@ async fn ask(commands: &Commands, ledger: &Ledger, by: &Writer) -> Option<()> {
     Some(())
 }
 
-/// Asks for the claims again and again, until none is open any more or the device cannot be reached.
+/// Asks for the claims again and again, until none is open any more or the driver says that its device cannot be reached.
 async fn until_all_are_over(
     commands: &Commands,
     ledger: &Ledger,
     by: &Writer,
     driver: &Arc<dyn ReadHalf>,
 ) -> Option<()> {
-    let mut looks = 0;
+    let (mut looks, mut driver_hangs) = (0, false);
     while !look(ledger).await?.open.is_empty() {
         sleep(LOOK).await;
         looks += 1;
         // A limit around the looks would leave one behind each time that the ledger hangs.
         if LOOK * looks >= ASK_AGAIN {
             looks = 0;
-            if !may_answer(driver).await {
-                return Some(());
+            // Each look that is given up keeps its thread, so there is one of these at most.
+            if !driver_hangs {
+                match may_answer(driver).await {
+                    Some(true) => {}
+                    Some(false) => return Some(()),
+                    None => driver_hangs = true,
+                }
             }
             ask(commands, ledger, by).await?;
         }
@@ -346,12 +354,11 @@ async fn until_none_ends(ledger: &Ledger) -> Option<()> {
 }
 
 /// Whether there is any use in waiting. A device that the driver counts as lost has had its try, and one that was
-/// replaced gets none. Neither does one whose driver hangs and does not say how it is.
-async fn may_answer(driver: &Arc<dyn ReadHalf>) -> bool {
+/// replaced gets none. `None` when the driver does not say how it is for [`READ`].
+async fn may_answer(driver: &Arc<dyn ReadHalf>) -> Option<bool> {
     let driver = Arc::clone(driver);
-    let Some(health) = aside(READ, move || driver.health()).await else {
-        return false;
-    };
+    let health = aside(READ, move || driver.health()).await?;
     let may_answer = |state| matches!(state, DeviceState::NotAsked | DeviceState::Online);
-    health.state != NetworkState::Stopped && health.devices.iter().any(|it| may_answer(it.state))
+    let is_there = health.devices.iter().any(|it| may_answer(it.state));
+    Some(is_there && health.state != NetworkState::Stopped)
 }

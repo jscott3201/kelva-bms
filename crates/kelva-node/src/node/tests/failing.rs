@@ -56,44 +56,60 @@ pub async fn assert_the_next_start_goes_on(building: &Building, claim: &str) {
     assert_eq!(building.slot(FAN).await, None);
 }
 
-/// The fourth fault, one that blocks its thread, has a test of its own in `supervisor/tests/blocked_workers.rs`, because
-/// this one could not go on beside it.
-#[tokio::test(start_paused = true)]
-async fn a_core_part_that_ends_or_panics_or_hangs_ends_the_process_and_the_next_start_has_its_claims()
- {
-    for part in CORE {
-        for way in WAYS.into_iter().chain([Some(Fault::Stall)]) {
-            let log = Log::new();
-            let (building, mut running) = Building::with_node().await;
-            let claim = running.turn_on_the_fan().await;
-            let node = &mut running.node;
-            node.parts.supervisor.judge_only(&[part]);
-            let (hangs, expected) = if way == Some(Fault::Stall) {
-                let hangs = node.parts.supervisor.put_in(part, Fault::Stall);
-                until("the part hangs", || hangs.is_taken()).await;
-                (Some(hangs), CoreFault::Silent(part))
-            } else {
-                take_away(part, way, &building, &mut node.parts).await;
-                (None, CoreFault::Ended(part))
-            };
-            let exits = until_the_exit(node, &building).await;
-            assert_eq!(exits, [expected], "{part} {way:?}");
-            // Only whoever saw the end knows the cause, and says it before the line of the exit.
-            let told = log.with("ended without being asked");
-            assert_eq!(told.len(), usize::from(hangs.is_none()), "{told:?}");
-            let words = format!("part={part} before=running cause=");
-            assert!(told.iter().all(|line| line.contains(&words)), "{told:?}");
-            // No stop has begun.
-            assert_eq!(log.with("releasing every claim"), Vec::<String>::new());
-            assert_eq!(log.with("node_stops"), Vec::<String>::new());
-            drop(hangs);
-            running.crash().await;
-            assert_the_next_start_goes_on(&building, &claim).await;
-            // It says what it found.
-            let before = runs_before(&building);
-            assert_eq!(before[1], json!({"ended": "without_notice"}));
-        }
+/// Has `part` end, panic and hang. The fourth fault, one that blocks its thread, has a test of its own in
+/// `supervisor/tests/blocked_workers.rs`, because this one could not go on beside it.
+async fn each_fault_ends_the_process_and_the_next_start_has_the_claims(part: Part) {
+    for way in WAYS.into_iter().chain([Some(Fault::Stall)]) {
+        let log = Log::new();
+        let (building, mut running) = Building::with_node().await;
+        let claim = running.turn_on_the_fan().await;
+        let node = &mut running.node;
+        node.parts.supervisor.judge_only(&[part]);
+        let (hangs, expected) = if way == Some(Fault::Stall) {
+            let hangs = node.parts.supervisor.put_in(part, Fault::Stall);
+            until("the part hangs", || hangs.is_taken()).await;
+            (Some(hangs), CoreFault::Silent(part))
+        } else {
+            take_away(part, way, &building, &mut node.parts).await;
+            (None, CoreFault::Ended(part))
+        };
+        let exits = until_the_exit(node, &building).await;
+        assert_eq!(exits, [expected], "{part} {way:?}");
+        // Only whoever saw the end knows the cause, and says it before the line of the exit.
+        let told = log.with("ended without being asked");
+        assert_eq!(told.len(), usize::from(hangs.is_none()), "{told:?}");
+        let words = format!("part={part} before=running cause=");
+        assert!(told.iter().all(|line| line.contains(&words)), "{told:?}");
+        // No stop has begun.
+        assert_eq!(log.with("releasing every claim"), Vec::<String>::new());
+        assert_eq!(log.with("node_stops"), Vec::<String>::new());
+        drop(hangs);
+        running.crash().await;
+        assert_the_next_start_goes_on(&building, &claim).await;
+        // It says what it found.
+        let before = runs_before(&building);
+        assert_eq!(before[1], json!({"ended": "without_notice"}));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_authority_that_ends_or_panics_or_hangs_ends_the_process_and_keeps_its_claims() {
+    each_fault_ends_the_process_and_the_next_start_has_the_claims(Part::Commands).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_driver_that_ends_or_panics_or_hangs_ends_the_process_and_the_claims_are_kept() {
+    each_fault_ends_the_process_and_the_next_start_has_the_claims(Part::Driver).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_collection_that_ends_or_panics_or_hangs_ends_the_process_and_the_claims_are_kept() {
+    each_fault_ends_the_process_and_the_next_start_has_the_claims(Part::Collection).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_thread_that_ends_or_panics_or_hangs_ends_the_process_and_the_claims_are_kept() {
+    each_fault_ends_the_process_and_the_next_start_has_the_claims(Part::Scan).await;
 }
 
 /// The stop goes on without the part, and says so. Each time the part is found by the stop itself.

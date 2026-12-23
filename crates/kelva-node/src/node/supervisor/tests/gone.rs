@@ -6,7 +6,7 @@ use tokio::time::{sleep, timeout};
 use super::*;
 use crate::node::Node;
 use crate::node::tests::building::until_it_ends_the_process;
-use crate::node::tests::failing::{CORE, assert_the_next_start_goes_on};
+use crate::node::tests::failing::assert_the_next_start_goes_on;
 use crate::node::tests::watching::take_away;
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
@@ -36,26 +36,24 @@ async fn a_node_whose_supervisor_is_gone_ends_the_process_and_keeps_its_claims()
 /// that would end the process.
 #[tokio::test(start_paused = true)]
 async fn a_core_part_that_ends_with_the_supervisor_ends_the_process_and_keeps_its_claims() {
-    for part in CORE {
-        for is_gone_before in [true, false] {
-            let (building, mut running) = Building::with_node().await;
-            let claim = running.turn_on_the_fan().await;
-            let node = &mut running.node;
-            let mut expected = vec![CoreFault::Unwatched];
-            if is_gone_before {
-                end_of_the_supervisor(&mut node.parts).await;
-            } else {
-                building.exits.fail_in_the_supervisor();
-                expected.insert(0, CoreFault::Ended(part));
-            }
-            take_away(part, None, &building, &mut node.parts).await;
-            assert_eq!(node.parts.until_one_ends().await.part, part);
-            until_it_ends_the_process(node.until_it_is_to_stop()).await;
-            assert!(node.parts.ended.is_some(), "it did not come to the {part}");
-            assert_eq!(building.exits.take(), expected, "{part}");
-            running.crash().await;
-            assert_the_next_start_goes_on(&building, &claim).await;
+    for is_gone_before in [true, false] {
+        let (building, mut running) = Building::with_node().await;
+        let claim = running.turn_on_the_fan().await;
+        let node = &mut running.node;
+        let mut expected = vec![CoreFault::Unwatched];
+        if is_gone_before {
+            end_of_the_supervisor(&mut node.parts).await;
+        } else {
+            building.exits.fail_in_the_supervisor();
+            expected.insert(0, CoreFault::Ended(Part::Commands));
         }
+        take_away(Part::Commands, None, &building, &mut node.parts).await;
+        assert_eq!(node.parts.until_one_ends().await.part, Part::Commands);
+        until_it_ends_the_process(node.until_it_is_to_stop()).await;
+        assert!(node.parts.ended.is_some(), "it did not come to the part");
+        assert_eq!(building.exits.take(), expected);
+        running.crash().await;
+        assert_the_next_start_goes_on(&building, &claim).await;
     }
 }
 

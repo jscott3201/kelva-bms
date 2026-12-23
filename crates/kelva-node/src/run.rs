@@ -11,7 +11,8 @@ use kelva_base::clock::Clock;
 use kelva_drivers::bacnet;
 use kelva_node::configuration::Configuration;
 use kelva_node::node::{
-    ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, Node, Outside, StartFailed, Stopped, Why, bind,
+    ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, LastLine, Node, Outside, StartFailed, Stopped,
+    Why, bind,
 };
 use tokio::runtime::{Builder, Runtime};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -63,8 +64,8 @@ fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
         return false;
     };
     // It does not come back when the stop took too long, and the supervisor ends the process.
-    stopped.process_ends();
-    tell_of_the_end(was_asked, &stopped);
+    let last = stopped.process_ends();
+    tell_of_the_end(last, was_asked, &stopped);
     ended_well(was_asked, &stopped)
 }
 
@@ -102,7 +103,7 @@ fn is_asked(why: &Why) -> bool {
 }
 
 /// The last line. It says which of the things that a stop has to leave in order is not.
-fn tell_of_the_end(was_asked: bool, stopped: &Stopped) {
+fn tell_of_the_end(_: LastLine, was_asked: bool, stopped: &Stopped) {
     let parts_in_order = stopped.parts_are_in_order();
     let left = match &stopped.claims {
         Ok(left) => left,
@@ -300,8 +301,8 @@ mod tests {
     /// Tells the test below that it is the process that ends itself, which the test has started.
     const IS_TO_END: &str = "KELVA_TEST_IS_TO_END";
 
-    /// Without a look at the panic it would wait for the thread for good. The last line is the one that says why it ends, and
-    /// many others wait before it.
+    /// Without a look at the panic it would wait for the thread for good. The last line is the one that says why it ends. It
+    /// waits behind more than a pipe takes in, and nobody reads that at first.
     #[test]
     fn a_panic_of_the_task_that_runs_the_node_ends_the_process_with_3_while_a_thread_hangs() {
         if env::var_os(IS_TO_END).is_some() {
@@ -316,7 +317,8 @@ mod tests {
                     }
                 });
                 hangs.await.unwrap();
-                (0..1000).for_each(|_| info!("a line before it"));
+                let words = "a line before it ".repeat(12);
+                (0..1000).for_each(|_| info!("{words}"));
                 panic!("a bug")
             };
             run_on(&runtime, fails, &log)
@@ -332,7 +334,9 @@ mod tests {
             .unwrap();
         let mut stderr = process.stderr.take().unwrap();
         let reads = thread::spawn(move || {
-            let mut log = String::new();
+            let (mut first, mut log) = ([0], String::new());
+            stderr.read_exact(&mut first).unwrap();
+            thread::sleep(Duration::from_millis(300));
             stderr.read_to_string(&mut log).unwrap();
             log
         });
@@ -391,7 +395,9 @@ mod tests {
             assert!(!ended_well(true, &stopped));
             let (mut told, log) = pipe().unwrap();
             let log = tracing_subscriber::fmt().with_writer(Arc::new(log));
-            tracing::subscriber::with_default(log.finish(), || tell_of_the_end(true, &stopped));
+            tracing::subscriber::with_default(log.finish(), || {
+                tell_of_the_end(stopped.process_ends(), true, &stopped);
+            });
             let mut line = String::new();
             told.read_to_string(&mut line).unwrap();
             assert!(line.contains("ERROR") && line.contains(words), "{line}");
