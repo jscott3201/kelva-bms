@@ -215,7 +215,7 @@ fn an_input_without_a_value_says_what_was_wrong_with_its_point() {
 #[test]
 fn a_rule_tells_how_its_recording_goes() {
     let mut status = Status {
-        session: 7,
+        session: Some(7),
         now: Now::Unknown(Unknown::Ended),
         evaluated: Evaluated {
             last: Some(start()),
@@ -296,7 +296,7 @@ fn a_rule_tells_how_its_recording_goes() {
 /// A rule that runs, and whose events all reach the disk.
 fn all_is_well() -> Status {
     Status {
-        session: 1,
+        session: Some(1),
         now: Now::Says {
             answer: Answer::Clear,
             out_of_service_input: false,
@@ -335,7 +335,7 @@ fn whatever_changes_of_a_rule_or_its_recording_is_news_but_for_the_time_of_its_f
     let failed = |error, at| Some(WriteError { error, at });
     type Change = fn(&mut Status);
     let changes: [(&str, Change); 10] = [
-        ("session", |status| status.session = 2),
+        ("session", |status| status.session = Some(2)),
         ("now", |status| {
             status.now = Now::Unknown(Unknown::Ended);
         }),

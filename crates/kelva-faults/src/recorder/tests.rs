@@ -8,6 +8,7 @@
 
 mod file;
 mod gaps;
+mod generation;
 mod log;
 
 use std::num::NonZeroUsize;
@@ -335,28 +336,6 @@ fn events_that_wait_are_stored_although_no_frame_comes_any_more() {
     lock.execute_batch("ROLLBACK").unwrap();
     wait_until(|| stored(&folder).len() == 3);
     assert_eq!(recording.stop(), Ok(Stopped::default()));
-}
-
-#[test]
-fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
-    let folder = Folder::new();
-    let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
-    assert_eq!(recorder.store_next(), None);
-    let change = recorder.changes.take(fan.frame_as_is()).unwrap();
-    recorder.keep(change);
-    let query_only = |recorder: &mut Recorder, on| {
-        set_up(recorder, |connection| {
-            connection.pragma_update(None, "query_only", on)
-        });
-    };
-    query_only(&mut recorder, true);
-    assert_eq!(recorder.store_next(), Some(Err(StoreError::ReadOnly)));
-    assert_eq!(recorder.waiting.len(), 1);
-    query_only(&mut recorder, false);
-    assert_eq!(recorder.store_next(), Some(Ok(())));
-    assert_eq!(recorder.store_next(), None);
-    assert_eq!(stored(&folder).len(), 1);
 }
 
 #[test]

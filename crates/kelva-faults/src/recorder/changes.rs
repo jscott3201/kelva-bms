@@ -11,6 +11,10 @@ use kelva_runtime::frame::{
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, Subject};
 use crate::store::{bounded, to_the_microsecond};
 
+/// What an event has instead of its session while nobody knows that. The first session is 1, and the table takes no event
+/// without one.
+const UNKNOWN_SESSION: u64 = 0;
+
 /// An event, and why it is one.
 #[derive(Debug)]
 pub(super) struct Change {
@@ -35,7 +39,8 @@ struct Says {
 #[derive(Debug)]
 pub(super) struct Changes {
     subject: Subject,
-    session: u64,
+    /// `None` until the events of the sessions before this one can be read.
+    session: Option<u64>,
     period: Duration,
     /// What the last frame said. `None` until the first one, which is an event whatever it says.
     last: Option<Says>,
@@ -51,18 +56,13 @@ pub(super) struct Changes {
 }
 
 impl Changes {
-    pub(super) fn new(
-        subject: Subject,
-        session: u64,
-        evaluated: Evaluated,
-        period: Duration,
-    ) -> Self {
+    pub(super) fn new(subject: Subject, period: Duration) -> Self {
         Self {
             subject,
-            session,
+            session: None,
             period,
             last: None,
-            evaluated,
+            evaluated: Evaluated::default(),
             zero: None,
             last_due: None,
             refused: 0,
@@ -70,8 +70,35 @@ impl Changes {
         }
     }
 
-    pub(super) fn session(&self) -> u64 {
+    pub(super) fn subject(&self) -> &Subject {
+        &self.subject
+    }
+
+    pub(super) fn session(&self) -> Option<u64> {
         self.session
+    }
+
+    /// The session is this one, after others that left `before` to know. What was found until now, of which `waiting` has
+    /// the events, becomes what it had been if this had been known all the while.
+    pub(super) fn is_session<'a>(
+        &mut self,
+        session: u64,
+        before: Evaluated,
+        waiting: impl Iterator<Item = &'a mut Change>,
+    ) {
+        let after = |own: &mut Evaluated| {
+            // The first answer of this session leaves nothing of the ones before to say.
+            if own.last.is_none() {
+                own.last = before.last;
+                own.not_since = before.not_since.or(own.not_since);
+            }
+        };
+        self.session = Some(session);
+        after(&mut self.evaluated);
+        for Change { event, .. } in waiting {
+            event.session = session;
+            after(&mut event.evaluated);
+        }
     }
 
     pub(super) fn period(&self) -> Duration {
@@ -143,7 +170,7 @@ impl Changes {
         let since_zero = |time: MonotonicTime| time.checked_duration_since(zero);
         let event = AnswerEvent {
             subject: self.subject.clone(),
-            session: self.session,
+            session: self.session.unwrap_or(UNKNOWN_SESSION),
             answer,
             run: RunRecord {
                 number,

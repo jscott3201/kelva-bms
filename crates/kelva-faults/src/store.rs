@@ -10,13 +10,15 @@ mod row;
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
-use kelva_base::store::{self, Shape, Store, Writer};
+use kelva_base::journal::NotAppended;
+use kelva_base::store::{self, SERVICE_LIMIT, ServiceWriter, Shape, Store};
 use kelva_points::text::FieldText;
 use rusqlite::Connection;
 
 pub(crate) use self::row::{
-    COLUMNS, answer_code, insert, number_of, read, time_from_micros, to_the_microsecond,
+    COLUMNS, answer_code, insertion, number_of, read, time_from_micros, to_the_microsecond,
 };
 
 /// The table, as SQLite keeps its text.
@@ -72,9 +74,13 @@ pub const SHAPE: Shape = Shape {
     indexes: &[("faults_event_by_subject", INDEX)],
 };
 
-/// The connection of a recorder. It makes the table when it is not there.
-pub(crate) fn open_to_record(store: &Store) -> Result<Writer, StoreError> {
-    Ok(store.writer(&[SHAPE])?)
+/// The name under which the node has the part that records the events. Its writer is that of a service, so whoever opens
+/// another one takes the place of the last.
+pub const PART: &str = "event_recorder";
+
+/// Opens the file for the recorder. The table is made when it is not there.
+pub(crate) fn open_to_record(store: &Store) -> Result<ServiceWriter, StoreError> {
+    Ok(store.service_writer(PART, &[SHAPE], SERVICE_LIMIT)?)
 }
 
 /// Opens the file for a reader, which can change nothing.
@@ -120,6 +126,16 @@ pub enum StoreError {
     /// The disk had an error, and the file could not be opened again after it, for this reason. It is tried again
     /// after a while.
     NotOpen(Box<Self>),
+    /// The change with the event held the lock of the store for longer than this, which is what it may, and was ended. The
+    /// event is not stored by that.
+    HeldTooLong(Duration),
+    /// The event is larger than a change of the store may be.
+    TooMuch,
+    /// The store has not taken the [generation](store::ServiceWriter#its-generation) of this recorder yet, for this
+    /// reason. It is tried again after a while.
+    NoGeneration(Box<Self>),
+    /// Another recorder has taken the place of this one, which stores nothing any more.
+    Replaced,
     /// This event has something in this column that the node does not write, and nobody has altered the table. It is
     /// not left out silently, and nothing is put in its place.
     Unreadable {
@@ -144,7 +160,21 @@ impl From<store::StoreError> for StoreError {
             store::StoreError::NoTable => Self::NoTable,
             store::StoreError::Setting(name) => Self::Setting(name),
             store::StoreError::NotOpen(why) => Self::NotOpen(Box::new((*why).into())),
+            store::StoreError::HeldTooLong(limit) => Self::HeldTooLong(limit),
+            store::StoreError::TooMuch => Self::TooMuch,
+            store::StoreError::NoGeneration(why) => Self::NoGeneration(Box::new((*why).into())),
+            store::StoreError::Replaced => Self::Replaced,
             store::StoreError::Sqlite(text) => Self::Sqlite(bounded(&text)),
+        }
+    }
+}
+
+impl From<NotAppended> for StoreError {
+    fn from(error: NotAppended) -> Self {
+        match error {
+            NotAppended::Store(error) => error.into(),
+            // The change of an event has no entry of the journal.
+            other => Self::Sqlite(bounded(&other.to_string())),
         }
     }
 }
@@ -179,6 +209,17 @@ impl fmt::Display for StoreError {
                 f,
                 "the disk had an error and the file of the events could not be opened again: {why}"
             ),
+            Self::HeldTooLong(limit) => write!(
+                f,
+                "the change held the file of the events for longer than {} s and was ended",
+                limit.as_secs_f64()
+            ),
+            Self::TooMuch => f.write_str("the event is larger than the store takes at once"),
+            Self::NoGeneration(why) => write!(
+                f,
+                "the store has not taken the generation of this recorder yet: {why}"
+            ),
+            Self::Replaced => f.write_str("another recorder has taken the place of this one"),
             Self::Unreadable { sequence, column } => {
                 write!(f, "the event {sequence} cannot be read: {column}")
             }

@@ -3,8 +3,10 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kelva_base::store::Done;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_runtime::frame::{
@@ -19,7 +21,9 @@ use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, Subject
 use crate::reader::EventReader;
 use crate::tests::fan::{Folder, equipment, held, rule, start};
 
+/// Each is due at a time of its own, as in the node. Else it would be there already.
 fn event(answer: Answer) -> AnswerEvent {
+    static MADE: AtomicU64 = AtomicU64::new(0);
     AnswerEvent {
         subject: Subject {
             rule: "AHU-0039".to_owned(),
@@ -36,7 +40,7 @@ fn event(answer: Answer) -> AnswerEvent {
         },
         frame: 7,
         engine_time: Duration::from_secs(35),
-        due: Duration::from_secs(40),
+        due: Duration::from_secs(40 + MADE.fetch_add(1, Ordering::Relaxed)),
         read_at: start(),
         continuous: true,
         out_of_service_input: false,
@@ -52,8 +56,8 @@ fn event(answer: Answer) -> AnswerEvent {
 fn by_hand(folder: &Folder, events: &[AnswerEvent]) -> Connection {
     let mut writer = open_to_record(&folder.store()).unwrap();
     for (number, event) in (1..).zip(events) {
-        let stored = writer.change(|transaction| insert(transaction, event));
-        assert_eq!(stored, Ok(number));
+        let stored = writer.change(&insertion(event).unwrap());
+        assert_eq!(stored, Ok(Done::Stored(Some(number))));
     }
     Connection::open(folder.file()).unwrap()
 }
@@ -260,6 +264,8 @@ proptest! {
 
     #[test]
     fn whatever_is_stored_comes_back_as_it_was(events in prop::collection::vec(any_event(), 1..4)) {
+        let sessions = (1..).zip(events);
+        let events: Vec<_> = sessions.map(|(session, event)| AnswerEvent { session, ..event }).collect();
         prop_assert_eq!(there_and_back(&events), events);
     }
 
@@ -500,8 +506,8 @@ fn a_reader_changes_nothing_and_finds_no_table_where_nobody_recorded() {
     assert_eq!(missing, Err(StoreError::NoTable));
     drop(open_to_record(&store).unwrap());
     let reader = open_to_read(&folder.file()).unwrap();
-    let refused = insert(&reader, &event(Answer::Clear));
-    assert_eq!(refused, Err(StoreError::ReadOnly));
+    let refused = reader.execute("UPDATE faults_event SET session = 2", []);
+    assert_eq!(refused.map_err(StoreError::from), Err(StoreError::ReadOnly));
 }
 
 #[test]
