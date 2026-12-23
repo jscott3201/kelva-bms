@@ -17,7 +17,7 @@ part "Variable speed drive" {
   door = extrude(door_plan, 9)
   sketch lower_plan on xz(202) { lower = rect(208, 136, center: [0, -150], corner: 8) }
   lower = extrude(lower_plan, 6)
-  // Keypad with a screen, six keys, a row of lamps and a rotary switch.
+  // Keypad with a blank screen, six keys and a row of lamps, all of them dark.
   sketch pad_plan on xz(208) { pad = rect(116, 172, center: [0, 112], corner: 10) }
   pad = extrude(pad_plan, 14)
   sketch screen_plan on pad.end { screen = rect(90, 60, center: [0, 154], corner: 4) }

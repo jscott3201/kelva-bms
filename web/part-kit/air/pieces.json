@@ -124,7 +124,7 @@
     "electric_heater_frame": {
       "source": "electric_heater_frame",
       "drawn_by": "design lead, with 3D Builds",
-      "size_mm": [204, 1012, 1100]
+      "size_mm": [204, 1000, 1100]
     },
     "electric_heater_wire": {
       "source": "electric_heater_wire",

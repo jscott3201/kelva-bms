@@ -165,7 +165,7 @@ None of these is an error to the person, and none hides a value.
 | Scene | React Three Fiber 9 on Three.js, both MIT | One React component per part, in the application the workspace already is. Version 10 is a beta with breaking changes |
 | Shapes | The part kits, one binary glTF file each | Drawn once, reused by name |
 | Casings, ducts, air | Made in code | Their size depends on which parts a unit has |
-| Gauges and pointers | Made in code | A needle in the kit would stand somewhere before anything is measured, and be read. So no piece has a dial or a needle, and a piece that stands still has no handle, scale or mark that points, such as the grip on a valve's actuator |
+| Gauges and pointers | Made in code | A needle in the kit would stand somewhere before anything is measured, and be read. So no piece has a dial or a needle, and a piece that stands still has no handle, scale or mark that points, such as the grip on a valve's actuator or on the switch of an electric heater |
 | Drawing | On demand: a frame only when something moves or changes | A still unit costs nothing |
 
 A viewer that only plays animations stored in the model file cannot be driven by live values, and a second engine beside React adds size and nothing the view needs.
@@ -251,12 +251,12 @@ One plain SVG file a part. It is used as it is, or put into the page and coloure
 
 | What | Limit | Seen in the prototype |
 | --- | --- | --- |
-| One part kit, compressed | 300 KB | 143 KB, 26 pieces. On 2026-12-23: `air/` 295 KB, 36 pieces; `controls/` 53 KB, 7 pieces |
+| One part kit, compressed | 300 KB | 143 KB, 26 pieces. On 2026-12-23: `air/` 294 KB, 36 pieces; `controls/` 53 KB, 7 pieces |
 | All kits that one page loads, compressed | 500 KB | `air/` and `controls/` together: 348 KB |
-| One kit | 60,000 triangles | `air/` 48,890; `controls/` 8,350 |
+| One kit | 60,000 triangles | `air/` 48,810; `controls/` 8,350 |
 | One piece | 3,000 triangles | 2,892, a heat recovery wheel. On 2026-12-23: 2,996, the frame of a heat recovery wheel |
 | 3D code, compressed, loaded only with a picture | 300 KB | 269 KB |
-| Triangles in one unit | 100,000 | The trial's 26 pieces hold 19,710 together. On 2026-12-23 the 43 pieces hold 57,240, and an air handler with a damper, a filter, two coils, a fan, two valves, three sensors and a drive draws 43,506 |
+| Triangles in one unit | 100,000 | The trial's 26 pieces hold 19,710 together. On 2026-12-23 the 43 pieces hold 57,160, and an air handler with a damper, a filter, two coils, a fan, two valves, three sensors and a drive draws 43,506 |
 | Draw calls in one unit | 200 | About 119 |
 | Pixels | Two device pixels for each CSS pixel, on each axis. When more than 5 of the last 100 intervals were over 34 ms, it goes down a step, to 1.5 and then to 1, starting the count again at each step, and stays there until the page is opened again | Not tuned |
 

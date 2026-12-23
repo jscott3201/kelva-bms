@@ -15,7 +15,8 @@ part "Electric heater frame" {
   // Two bars that hold the insulators of the wires.
   sketch bar_plan on yz(-8) { bars = repeat(rect(12, high - 8), at: [[-wide / 6, 0], [wide / 6, 0]]) }
   bars = extrude(bar_plan, 16)
-  // The control box, its door, two hinges and a turn handle.
+  // The control box, its door, two hinges and the plain round cover of its switch. It has no
+  // handle: this piece stands still, so a handle would seem to show on or off.
   let side = wide / 2
   sketch box_plan on xz(side - 2) { box = rect(190, 620, center: [0, 60], corner: 4) }
   box = extrude(box_plan, 128)
@@ -23,10 +24,8 @@ part "Electric heater frame" {
   door = extrude(door_plan, 8)
   sketch hinge_plan on xz(side + 128) { hinges = repeat(rect(12, 54, corner: 3), at: [[-98, -160], [-98, 280]]) }
   hinges = extrude(hinge_plan, 12)
-  sketch handle_plan on xz(side + 130) { handle = circle(d: 52, center: [48, 60]) }
-  handle = extrude(handle_plan, 8)
-  sketch grip_plan on xz(side + 136) { grip = rect(16, 48, center: [48, 60], corner: 4) }
-  grip = extrude(grip_plan, 16)
+  sketch cover_plan on xz(side + 130) { cover = circle(d: 52, center: [48, 60]) }
+  switch_cover = extrude(cover_plan, 8)
   sketch gland_plan on xy(-292) { glands = repeat(ngon(8, across: 34), at: [[-40, -side - 64], [30, -side - 64]]) }
   glands = extrude(gland_plan, 50)
 }

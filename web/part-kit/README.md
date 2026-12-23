@@ -57,7 +57,8 @@ comment may change without a build. The check compares `pieces.ts` letter for le
 - A tone is a name, not a colour: `painted`, `bare`, `copper`, `brass`, `dark`, `motor`, `wheel`, `paper`,
   `light`. The theme gives the colours.
 - A piece that stands still has no handle, scale or mark that points. One that never turns would seem to say
-  open or shut. So an actuator has a plain round boss, and the drive a plain cover over its switch.
+  open or shut, on or off. So an actuator has a plain round boss, and the drive and the electric heater a
+  plain cover over their switches.
 - Some covers are cut open so that a person sees what turns: the round inlet, the blower housing and the hood of
   the roof fan. The real ones are closed. Each drawing says so in a comment that starts with `why:`.
 

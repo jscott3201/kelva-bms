@@ -43,7 +43,6 @@
     <rect class="tone-dark" x="6.5" y="95" width="3" height="7" rx="0.8" fill="#4a5661"/>
     <rect class="tone-dark" x="6.5" y="118" width="3" height="7" rx="0.8" fill="#4a5661"/>
     <circle class="tone-motor part-line" cx="44" cy="110" r="2.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.9"/>
-    <path class="part-line" d="M44 107.8V112.2" fill="none" stroke="#5b6b7a" stroke-width="1"/>
     <path class="tone-light part-line" d="M28 99L21.5 111.5L26.5 111.5L24 121.5L33.5 107.5L28 107.5L31.5 99Z" stroke-linejoin="round" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
     <rect class="tone-dark" x="16" y="131" width="6" height="5" rx="1" fill="#4a5661"/>
     <rect class="tone-dark" x="26" y="131" width="6" height="5" rx="1" fill="#4a5661"/>

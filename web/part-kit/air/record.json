@@ -1,5 +1,5 @@
 {
-  "kit": "ffb142caaaa99723af34cbe2689c7188905da44b7dc416857fd0fe6663c10b36",
+  "kit": "d15f9b887e247a3ad89e33a1ccec30fec6d5e4820009a0e8340162f929a6245d",
   "tool": {
     "name": "3D Builds command line",
     "sha256": "6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8",
@@ -8,7 +8,7 @@
   "licence": "MIT OR Apache-2.0",
   "files": {
     "parts.json": "432d85df78482bb0",
-    "pieces.json": "02f7044e4e07e2e1",
+    "pieces.json": "ab0dce14699e3d70",
     "tool.json": "9d21c87ef9c398d4"
   },
   "symbols": {
@@ -30,7 +30,7 @@
     },
     "electric_heater": {
       "drawn_by": "design lead",
-      "digest": "60575c246ebacdc6"
+      "digest": "1d9b43b362be997a"
     },
     "exhaust_fan": {
       "drawn_by": "design lead",
@@ -232,13 +232,13 @@
     "electric_heater_frame": {
       "source": "electric_heater_frame",
       "drawn_by": "design lead, with 3D Builds",
-      "drawing": "cbdbf9a332d0431a",
-      "export": "89fb8ccd5cad27ad",
-      "step": "6c38a146d924cfd5",
-      "size_mm": [204, 1012, 1100],
-      "triangles": 436,
-      "drawn_triangles": 1112,
-      "off_mm": 1.61
+      "drawing": "e2f3d5183f8f307b",
+      "export": "447014b769442b97",
+      "step": "e2ac02f75fc35166",
+      "size_mm": [203.9, 1000, 1100],
+      "triangles": 356,
+      "drawn_triangles": 976,
+      "off_mm": 1.97
     },
     "electric_heater_wire": {
       "source": "electric_heater_wire",
