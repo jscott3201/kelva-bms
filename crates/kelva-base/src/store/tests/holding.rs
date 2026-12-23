@@ -41,8 +41,9 @@ fn opened() -> (Folder, Store, Writer, Writer) {
 
 /// Runs `meanwhile` while a change of `writer` holds the lock.
 fn while_it_holds(store: &Store, writer: &mut Writer, meanwhile: impl FnOnce()) {
-    let (goes, may_go) = mpsc::channel();
     thread::scope(|scope| {
+        // In here, so that the change ends too when `meanwhile` fails.
+        let (goes, may_go) = mpsc::channel();
         let holds = scope.spawn(move || {
             writer.change(|transaction| {
                 may_go.recv().unwrap();

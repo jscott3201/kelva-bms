@@ -69,9 +69,9 @@ fn a_change_that_waited_while_its_writer_was_replaced_is_refused_when_its_turn_c
     let folder = Folder::new();
     let (store, mut core) = open(&folder);
     let mut first = service(&store, PATIENCE);
-    let (goes, may_go) = mpsc::channel();
     let waits = |count| wait_until("they wait", || store.0.queue.who_waits().1 == count);
     thread::scope(|scope| {
+        let (goes, may_go) = mpsc::channel();
         scope.spawn(move || {
             core.change(|_| {
                 may_go.recv().unwrap();
@@ -289,8 +289,9 @@ fn a_reading_of_a_service_cannot_take_the_lock() {
     let folder = Folder::new();
     let store = Store::open(&folder.file()).unwrap();
     let mut writer = service(&store, PATIENCE);
-    let wrote = writer.read(|moment| insert(moment, "one"));
-    assert_eq!(wrote, Err(StoreError::ReadOnly));
+    let wrote = writer.read(|moment| Ok::<_, StoreError>(insert(moment, "one")));
+    // It is the statement that is refused, and not only the reading at its end.
+    assert_eq!(wrote, Ok(Err(StoreError::ReadOnly)));
     assert_eq!(
         writer.change(&notes_with(&["two"])),
         Ok(Done::Stored(Some(1)))
