@@ -10,7 +10,8 @@
 //! with the state that holds then, also when nothing has changed since. Otherwise the journal could say for days that a
 //! part runs which hangs.
 //!
-//! The overruns of a scan thread have the same pace, and none of them has its entry at once.
+//! The overruns of a scan thread have the same pace, and none of them has its entry at once. So do the changes of the trust
+//! in the clock, and its steps. A refused entry of steps has none after it before there is another step.
 
 use std::mem::take;
 use std::time::Duration;
@@ -24,7 +25,7 @@ use super::super::untold::{Message, News, Sent, Untold, refused_of};
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// What the journal is to have of one part or scan thread, and when.
-pub(super) struct Pace<N> {
+pub(in crate::node) struct Pace<N> {
     /// When the last entry was made, whatever became of it.
     last: Option<MonotonicTime>,
     /// What no entry has, and what the refused ones had.
@@ -50,12 +51,17 @@ impl<N: News> Pace<N> {
     /// The entry goes on from the state that the newest stored one has, also when that holds again: it is there for the
     /// count. The minute begins with it, whether the store takes it or not, so a store that refuses every entry is asked
     /// no more often.
-    pub(super) fn look(&mut self, news: Option<N>, now: MonotonicTime) -> Option<Message<N>> {
+    pub(in crate::node) fn look(
+        &mut self,
+        news: Option<N>,
+        now: MonotonicTime,
+    ) -> Option<Message<N>> {
         self.hear();
         let found = news.map(|news| Untold::of(news).after(self.untold));
         self.untold = found.or(self.untold);
         let is_over = |at| now.checked_duration_since(at) >= Some(MINUTE);
-        if self.sent.is_empty() && self.last.is_none_or(is_over) {
+        let is_due = self.untold.is_some_and(|untold| untold.wants_an_entry());
+        if is_due && self.sent.is_empty() && self.last.is_none_or(is_over) {
             return Some(self.tell(self.untold?, now));
         }
         if let Some(untold) = &mut self.untold {
@@ -90,7 +96,7 @@ impl<N: News> Pace<N> {
     }
 
     /// Takes what no stored entry has. One that is still on its way counts as refused.
-    pub(super) fn left(&mut self) -> Option<Untold<N>> {
+    pub(in crate::node) fn left(&mut self) -> Option<Untold<N>> {
         let refused = refused_of(&take(&mut self.sent));
         let untold = self.untold.take().map(|untold| untold.after(refused));
         untold.or(refused)

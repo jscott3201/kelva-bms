@@ -1,4 +1,4 @@
-//! Stores the changes of the parts and the overruns of the scan threads in the [journal](super::journal), on a thread of
+//! Stores the changes of the parts, the overruns of the scan threads and what becomes of the clock in the [journal](super::journal), on a thread of
 //! its own.
 //!
 //! The supervisor puts an entry into a bounded queue and goes on. The thread tries once to store each of them. One that
@@ -32,10 +32,11 @@ use tracing::{error, info};
 use super::Part;
 use super::journal::{Journal, PartChanged, Stopped};
 use super::supervisor::Change;
-use super::untold::{Message, Untold};
+use super::timekeeping::entries::{self as clock, ClockStepped, ClockTrustChanged, Steps};
+use super::untold::{Message, News, Untold};
 
 /// How many entries wait for the store. A part has one on its way, one more for each time that it ends without being asked,
-/// and one when it is parked. A scan thread has one. So there is room for all of them.
+/// and one when it is parked. A scan thread has one, and the clock has two. So there is room for all of them.
 const ROOM: usize = 64;
 
 /// How long after the call of the stop a try may still begin. A disk that is only slow takes what waits in that time.
@@ -47,6 +48,10 @@ pub(super) enum Telling {
     Part(Message<Change>),
     /// Of the overruns of the scan thread with this name.
     Scan(String, Message<Overran>),
+    /// Of the steps of the clock.
+    Steps(Message<Steps>),
+    /// Of the changes of the trust in the clock.
+    Trust(Message<clock::Change>),
 }
 
 /// An entry that waits for the store.
@@ -170,16 +175,18 @@ impl Entries {
             Err(TrySendError::Full(refused)) => (refused, true),
             Err(TrySendError::Disconnected(refused)) => (refused, false),
         };
+        let why = match is_full {
+            true => "too many entries wait",
+            false => "nobody stores the entries any more",
+        };
         let message = match refused.telling {
             Telling::Part(message) => message,
             Telling::Scan(thread, message) => {
-                let why = match is_full {
-                    true => "too many entries wait",
-                    false => "nobody stores the entries any more",
-                };
                 misses_overruns(&thread, &message.untold(), why);
                 return;
             }
+            Telling::Steps(message) => return misses_the_clock(STEPS, &message.untold(), why),
+            Telling::Trust(message) => return misses_the_clock(TRUST, &message.untold(), why),
         };
         self.no_room += 1;
         let Change { part, after, .. } = message.untold().news;
@@ -223,6 +230,17 @@ fn misses_overruns(thread: &str, untold: &Untold<Overran>, error: &str) {
     }
 }
 
+/// What the log calls the two kinds of entries of the clock.
+const STEPS: &str = "the steps of the clock";
+const TRUST: &str = "the trust in the clock";
+
+/// The line for an entry of the clock that is not stored, and for none that has nothing new.
+fn misses_the_clock<N: News>(of: &str, untold: &Untold<N>, error: &str) {
+    if untold.is_untried {
+        error!(of, error, "the journal misses an entry of the clock");
+    }
+}
+
 /// The end of the queue where the entries are stored.
 struct Keeper {
     journal: Journal,
@@ -262,6 +280,14 @@ impl Keeper {
         match telling {
             Telling::Part(message) => self.store_change(stamp, is_late, message),
             Telling::Scan(thread, message) => self.store_overran(stamp, is_late, thread, message),
+            Telling::Steps(message) => {
+                let body = ClockStepped::from(&message.untold());
+                self.store_of_the_clock(STEPS, stamp, is_late, message, body)
+            }
+            Telling::Trust(message) => {
+                let body = ClockTrustChanged::from(&message.untold());
+                self.store_of_the_clock(TRUST, stamp, is_late, message, body)
+            }
         }
     }
 
@@ -306,6 +332,27 @@ impl Keeper {
                 thread,
                 frames, refused, "the journal has the overruns of a scan thread again"
             );
+        }
+        true
+    }
+
+    fn store_of_the_clock<N: News>(
+        &mut self,
+        of: &str,
+        stamp: Stamp,
+        is_late: bool,
+        message: Message<N>,
+        body: impl Body,
+    ) -> bool {
+        let untold = message.untold();
+        if let Err(error) = self.write(stamp, is_late, body) {
+            misses_the_clock(of, &untold, &error);
+            return false;
+        }
+        message.confirm();
+        let refused = untold.refused;
+        if refused > 0 {
+            info!(of, refused, "the journal has an entry of the clock again");
         }
         true
     }

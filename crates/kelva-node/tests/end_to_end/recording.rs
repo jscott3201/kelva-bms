@@ -26,10 +26,11 @@ pub fn ask(site: &Site, question: &str) -> Vec<String> {
     answers.map(Result::unwrap).collect()
 }
 
-/// Each entry: the start in which it was, what it is, and how the run before ended or why this one does.
+/// Each entry: the start in which it was, what it is, and how the run before ended or why this one does. Those of the clock
+/// are not among them, because they hang on the machine that runs the test.
 pub fn journal(site: &Site) -> Vec<String> {
     let entries = "SELECT concat_ws(' ', start, kind, body ->> 'run_before', body ->> 'cause') \
-                   FROM base_journal ORDER BY sequence";
+                   FROM base_journal WHERE kind NOT GLOB 'node.clock.*' ORDER BY sequence";
     ask(site, entries)
 }
 
@@ -80,7 +81,8 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
     let expected = [
         r#"1 node.process.started {"ended":"first_start"}"#,
         "1 node.process.stopped asked",
-        r#"2 node.process.started {"ended":"stopped","entry":2}"#,
+        // The second one is that of the first look at the clock.
+        r#"2 node.process.started {"ended":"stopped","entry":3}"#,
         r#"3 node.process.started {"ended":"without_notice"}"#,
     ];
     assert_eq!(journal(&site), expected);

@@ -12,7 +12,7 @@ use kelva_drivers::bacnet;
 use kelva_node::configuration::Configuration;
 use kelva_node::node::{
     ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, LastLine, Node, Outside, StartFailed, Stopped,
-    Why, bind,
+    Timekeeping, Why, bind,
 };
 use tokio::runtime::{Builder, Runtime};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -185,6 +185,7 @@ async fn run_to_the_end(
     let link = configuration.port();
     let outside = Outside {
         clock,
+        timekeeping: Timekeeping::of_the_system(),
         boot: boot.id,
         port,
         connect: move |settings, clock, heartbeat| bacnet::start(link, settings, clock, heartbeat),

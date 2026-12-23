@@ -59,6 +59,9 @@
 //! when the node stops has one more line. That one has every such frame, also those of a run that a thread which hangs has
 //! not told of.
 //!
+//! Each look asks [how the clock of the system stands](super::timekeeping) as well, because it comes once a second and
+//! waits for nothing.
+//!
 //! # When it ends itself
 //!
 //! Nobody would see a part that hangs. So its end counts like that of a core part, and the task of the node ends the
@@ -67,7 +70,7 @@
 //! what is left after that is the limit of the service manager.
 
 mod ending;
-mod pace;
+pub(super) mod pace;
 mod restart;
 mod service;
 mod wake;
@@ -100,6 +103,7 @@ use super::codes::codes;
 use super::entries::{Entries, Telling};
 use super::journal::Journal;
 use super::start::is_asked;
+use super::timekeeping::Watch;
 use super::untold::Untold;
 use super::{Ended, Part, specs};
 
@@ -429,18 +433,27 @@ impl Supervisor {
         }
     }
 
+    /// Has the clock watched too, by the thread that looks at the parts. What the first look at it has found gets its entry
+    /// now, when there is a [journal](Self::keep).
+    pub(super) fn watches_the_clock(&self, clock: Watch) {
+        let mut children = lock(&self.children);
+        children.clock = Some(clock);
+        children.look_at_the_clock();
+    }
+
     /// Takes away what stores the entries, for the end of the journal. `None` when there is no journal. No change after
     /// this has an entry, and neither has one that is held back now. What the scan threads have told since the last look
-    /// still gets its entry, when their minute allows it.
+    /// still gets its entry, when their minute allows it, and so does what has become of the clock since then.
     pub(super) fn take_entries(&self) -> Option<Entries> {
         let now = self.clock.now().monotonic();
         let mut children = lock(&self.children);
         children.read_the_scans(now);
+        children.look_at_the_clock();
         children.entries.take_if(|entries| entries.has_journal())
     }
 
-    /// Says in the log how many changes of each part, and how many lost frames of each scan thread, have no entry that is
-    /// stored. It is for after the end of the journal: one of which nobody knows by now is among them.
+    /// Says in the log how many changes of each part and of the clock, and how many lost frames of each scan thread, have no
+    /// entry that is stored. It is for after the end of the journal: one of which nobody knows by now is among them.
     ///
     /// The frames are all of those that the thread has lost, also in a run that it has not told of. When nobody knows whether
     /// an entry is stored, its frames are among them, so the number can be too high.
@@ -520,6 +533,8 @@ impl Scan {
 struct Children {
     list: Vec<Child>,
     scans: Vec<Scan>,
+    /// What watches the clock, once the store is open.
+    clock: Option<Watch>,
     /// When the last look was.
     looked: Option<MonotonicTime>,
     entries: Option<Entries>,
@@ -626,6 +641,7 @@ impl Children {
             child.tell(None, now, &mut self.entries);
         }
         self.read_the_scans(now);
+        self.look_at_the_clock();
         passed
     }
 
@@ -650,6 +666,13 @@ impl Children {
             if let (Some(message), Some(entries)) = (message, &mut self.entries) {
                 entries.put(Telling::Scan(scan.thread.clone(), message));
             }
+        }
+    }
+
+    /// Asks how the clock of the system stands. It never waits.
+    fn look_at_the_clock(&mut self) {
+        if let Some(clock) = &mut self.clock {
+            clock.look(&mut self.entries);
         }
     }
 
@@ -693,6 +716,9 @@ impl Children {
                     runs, frames, "the last overruns of a scan thread have no entry in the journal"
                 );
             }
+        }
+        if let Some(clock) = &mut self.clock {
+            clock.tell_of_the_untold();
         }
     }
 }
