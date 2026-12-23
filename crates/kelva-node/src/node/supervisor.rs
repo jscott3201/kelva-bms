@@ -407,6 +407,8 @@ impl Children {
             info!(late_ms, "a look at the parts came late");
         }
         if let Some(stop) = &mut self.stop {
+            // One look counts for a second at most, whatever the clock says. When that jumps, because the machine slept or
+            // was too busy for the node, the steps of the stop have not had that time either.
             stop.goes_on(passed.min(LOOK), self.is_starting);
         }
         for child in &mut self.list {

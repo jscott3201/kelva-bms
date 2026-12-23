@@ -270,6 +270,9 @@ fn tell_of_the_start(file: &Path, configuration: &Configuration, boot: &Boot) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, pipe};
+    use std::sync::Arc;
+
     use kelva_node::node::{ClaimsLeft, Ended, Part};
 
     use super::*;
@@ -285,6 +288,29 @@ mod tests {
         });
         for (why, ends_with_0) in [(Why::Asked, true), (ended, false)] {
             assert_eq!(ended_well(is_asked(&why), &stopped), ends_with_0, "{why:?}");
+        }
+    }
+
+    /// Nobody knows of any claim then, which is not the same as that there is none.
+    #[test]
+    fn a_stop_that_could_not_read_its_ledger_says_so_and_does_not_end_with_0() {
+        for (why, words) in [
+            (ClaimsNotKnown::NotOpened, "before it read its ledger"),
+            (
+                ClaimsNotKnown::NotRead,
+                "and could not read its ledger at the end",
+            ),
+        ] {
+            let mut stopped = Stopped::default();
+            stopped.claims = Err(why);
+            assert!(!ended_well(true, &stopped));
+            let (mut told, log) = pipe().unwrap();
+            let log = tracing_subscriber::fmt().with_writer(Arc::new(log));
+            tracing::subscriber::with_default(log.finish(), || tell_of_the_end(true, &stopped));
+            let mut line = String::new();
+            told.read_to_string(&mut line).unwrap();
+            assert!(line.contains("ERROR") && line.contains(words), "{line}");
+            assert!(line.contains("claims_left=\"not known\""), "{line}");
         }
     }
 }

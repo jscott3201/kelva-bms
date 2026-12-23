@@ -1,9 +1,22 @@
 //! When the supervisor ends the process, on a clock that each test moves by hand.
 
+use std::sync::Barrier;
+
 use kelva_base::supervision::RestartRule;
 
 use super::*;
 use crate::node::start::LONGEST_STEP;
+
+/// One without a thread, so that the test makes each look.
+fn by_hand(children: Children, exits: &Exits) -> Supervisor {
+    Supervisor {
+        children: Arc::new(Mutex::new(children)),
+        clock: Clock::system(),
+        exit: exits.door(),
+        now: channel().0,
+        looks: watch::channel(()).1,
+    }
+}
 
 impl Watched {
     /// One look, `time` after the last one. The stop was asked for before it, or not.
@@ -76,26 +89,58 @@ fn a_process_ends_once_and_by_one_of_the_supervisor_and_the_stop() {
     assert_eq!(watched.ends_after(false), None);
 
     let exits = Exits::default();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let supervisor = |children| Supervisor {
-        children: Arc::new(Mutex::new(children)),
-        clock: Clock::system(),
-        exit: exits.door(),
-        now: channel().0,
-        looks: watch::channel(()).1,
-    };
     // Nothing of the node is stopped any more, and nobody says that it has stopped.
-    let supervisor_that_ends_it = supervisor(watched.children);
-    assert!(!supervisor_that_ends_it.begins_to_stop());
-    assert!(!supervisor_that_ends_it.has_stopped());
-    drop(runtime);
+    let ends_it = by_hand(watched.children, &exits);
+    assert!(!ends_it.begins_to_stop() && !ends_it.has_stopped());
 
-    let watched = failed(Part::Scan);
-    let stopped = supervisor(watched.children);
+    let stopped = by_hand(failed(Part::Scan).children, &exits);
     assert!(stopped.begins_to_stop() && stopped.has_stopped());
     let mut children = lock(&stopped.children);
     let much_later = Watched::new().clock.clock().now().monotonic();
     assert_eq!(children.round(much_later, || true), None);
+}
+
+/// The stop comes to its end at the very look that finds it over its limit. One of the two ends the process, and the
+/// other one knows that it does not.
+#[test]
+fn a_stop_that_ends_at_the_look_that_would_end_it_ends_the_process_once() {
+    let now = Watched::new().clock.clock().now().monotonic();
+    let exits = Exits::default();
+    for _ in 0..500 {
+        let mut children = Children::default();
+        let stop = children.stop.get_or_insert_default();
+        stop.goes_on(specs::whole_stop(), false);
+        let (node, both) = (by_hand(children, &exits), Barrier::new(2));
+        let (fault, has_stopped) = thread::scope(|scope| {
+            let looks = scope.spawn(|| {
+                both.wait();
+                lock(&node.children).round(now, || true)
+            });
+            both.wait();
+            let has_stopped = node.has_stopped();
+            (looks.join().unwrap(), has_stopped)
+        });
+        let expected = (!has_stopped).then_some(CoreFault::StopTooLong(None));
+        assert_eq!(fault, expected);
+    }
+}
+
+/// Nobody asked for it.
+#[test]
+fn a_stop_that_the_end_of_a_service_began_has_the_same_limit() {
+    let mut watched = Watched::new();
+    let _api = watched.watch(Part::Api, specs::API);
+    let node = by_hand(watched.children, &Exits::default());
+    let ended = Ended {
+        part: Part::Api,
+        cause: "a bug".to_owned(),
+    };
+    assert!(!node.ended_unasked(&ended));
+    watched.children = std::mem::take(&mut *lock(&node.children));
+    assert_eq!(watched.round_after(SECOND, false), None);
+    let whole = specs::whole_stop().as_secs();
+    let expected = Some((whole, CoreFault::StopTooLong(None)));
+    assert_eq!(watched.ends_after(false), expected);
 }
 
 /// Every step takes all of its time. The supervisor leaves the stop alone until its last line, and for ten seconds more.
