@@ -140,7 +140,44 @@ fn a_stop_stores_what_waits_when_the_store_is_free_again_and_says_what_is_lost_w
     }
 }
 
-/// It would add one more wait for the store to the time of a stop.
+/// The scan thread ends just before the recorder is told to stop. In between the recorder has time.
+#[test]
+fn the_end_of_the_frames_leaves_the_last_try_for_the_stop() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    drop(recorder(&folder));
+    let (lock, waits) = meets_a_held_store(&folder);
+    let (mut queue, mut worker, stop) = worker(waits, ROOM, fan.clock());
+    deliver(&mut queue, each_an_event(&mut fan, 20));
+    drop(queue);
+    assert!(worker.goes_on());
+    lock.execute_batch("ROLLBACK").unwrap();
+    assert!(worker.goes_on());
+    // It still leaves the store alone.
+    assert_eq!(worker.recorder.has_no_generation(), Some(StoreError::Busy));
+    assert_eq!(worker.recorder.waiting.len(), 20);
+    drop(stop);
+    assert_eq!(worker.run().unstored, 0);
+    assert_eq!(stored(&folder).len(), 20);
+}
+
+/// A store that is held would add its five seconds to the stop for nothing.
+#[test]
+fn a_stop_with_no_event_to_store_does_not_ask_the_store() {
+    let folder = Folder::new();
+    drop(recorder(&folder));
+    let (lock, waits) = meets_a_held_store(&folder);
+    let (queue, mut worker, stop) = worker(waits, ROOM, Fan::new().clock());
+    // Whoever asks now gets a session.
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop((queue, stop));
+    assert!(!worker.goes_on());
+    assert_eq!(worker.recorder.has_no_generation(), Some(StoreError::Busy));
+    assert_eq!(worker.run(), Stopped::default());
+}
+
+/// It would wait for the store once more to get a session. A recorder that has one does try again, and the node ends the
+/// step of the stop at its limit.
 #[test]
 fn a_store_that_refuses_the_last_try_is_not_asked_again_for_what_is_left_in_the_queue() {
     let folder = Folder::new();

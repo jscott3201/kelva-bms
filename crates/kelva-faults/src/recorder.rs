@@ -377,7 +377,8 @@ struct Worker {
     heartbeat: Heartbeat,
     /// Whether the last try to store an event failed.
     storage_fails: bool,
-    /// Whether the last try has begun: the one after the stop, which waits for no pause of the store.
+    /// Whether the last try has begun: the first one after the stop that has an event to store. It waits for no pause of
+    /// the store.
     has_its_last_try: bool,
     longest_wait: Duration,
 }
@@ -418,8 +419,10 @@ impl Worker {
         let is_closed = queue == Queue::Closed;
         // Before the disk, which can take its time.
         self.live.show(&self.recorder, is_closed);
-        // The store may be free by now although the writer still leaves it alone. When it is not, nothing is tried again.
-        if is_stopping && !mem::replace(&mut self.has_its_last_try, true) {
+        // The store may be free by now although the writer still leaves it alone. Without an event to store, a stop has no
+        // reason to wait for it.
+        let has_events = !self.recorder.waiting.is_empty();
+        if is_stopping && has_events && !mem::replace(&mut self.has_its_last_try, true) {
             self.recorder.writer.pass_over_the_pause();
         }
         let stored = self.recorder.store_next();
