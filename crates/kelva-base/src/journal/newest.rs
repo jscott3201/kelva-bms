@@ -5,7 +5,7 @@ use std::fmt;
 
 use rusqlite::Transaction;
 
-use super::check::{Broken, Entries, why};
+use super::check::{Broken, Damage, Entries, why};
 use super::newest;
 use super::reader::read;
 use super::stored::StoredEntry;
@@ -16,7 +16,10 @@ use crate::store::StoreError;
 /// next to no entries. That many are read in a few milliseconds.
 const LOOK_BACK: usize = 1000;
 
-const FROM_THE_END: &str = "SELECT sequence, boot FROM base_journal ORDER BY sequence DESC LIMIT ?";
+/// The numbers from the end back, each with whether the entry is of this boot. SQLite does not load a text of another length:
+/// somebody can have made it longer than the memory.
+const FROM_THE_END: &str = "SELECT sequence, iif(octet_length(boot) = octet_length(?1), boot = ?1, 0) \
+                            FROM base_journal ORDER BY sequence DESC LIMIT ?2";
 
 /// The newest entry of `kind` by its number, and `None` when there is none. It does not walk through the journal.
 ///
@@ -25,10 +28,18 @@ const FROM_THE_END: &str = "SELECT sequence, boot FROM base_journal ORDER BY seq
 /// [`NoEntry::Store`], and [`NoEntry::Damaged`] when that entry is there and cannot be read. An older one is not looked
 /// for then: it says how things stood before.
 pub fn newest_entry(moment: &Transaction<'_>, kind: &str) -> Result<Option<StoredEntry>, NoEntry> {
-    let place = newest(moment, kind)?;
-    place
-        .map(|place| whole(moment, place.sequence.cast_signed()))
-        .transpose()
+    let Some(place) = newest(moment, kind)? else {
+        return Ok(None);
+    };
+    let entry = whole(moment, place.sequence.cast_signed())?;
+    if *entry.kind != *kind {
+        // The index has the kind with the number of another entry.
+        return Err(NoEntry::Damaged(Broken {
+            sequence: place.sequence.cast_signed(),
+            how: Damage::Altered,
+        }));
+    }
+    Ok(Some(entry))
 }
 
 /// The newest entry by its number that was made in another run of the boot clock than `boot`, whatever its times say.
@@ -36,26 +47,31 @@ pub fn newest_entry(moment: &Transaction<'_>, kind: &str) -> Result<Option<Store
 ///
 /// # Errors
 ///
-/// As for [`newest_entry`], and [`NoEntry::TooFarBack`] when the last thousand entries are all of this run.
+/// As for [`newest_entry`]: an entry whose run is no name of one counts as one of another run, and is damaged. And
+/// [`NoEntry::TooFarBack`] when the last thousand entries are all of this run, and there are more.
 pub fn newest_of_another_boot(
     moment: &Transaction<'_>,
     boot: &BootId,
 ) -> Result<Option<StoredEntry>, NoEntry> {
     let why = |error| why(moment, error);
     let mut question = moment.prepare(FROM_THE_END).map_err(why)?;
-    let mut rows = question.query([LOOK_BACK as i64]).map_err(why)?;
-    let mut looked_at = 0;
-    while let Some(row) = rows.next().map_err(why)? {
-        let (sequence, of): (i64, String) = (row.get(0).map_err(why)?, row.get(1).map_err(why)?);
-        if of != boot.as_str() {
+    // One more shows that there are more.
+    let most = (boot.as_str(), LOOK_BACK as i64 + 1);
+    let mut rows = question.query(most).map_err(why)?;
+    for _ in 0..LOOK_BACK {
+        let Some(row) = rows.next().map_err(why)? else {
+            return Ok(None);
+        };
+        let (sequence, is_of_this): (i64, bool) =
+            (row.get(0).map_err(why)?, row.get(1).map_err(why)?);
+        if !is_of_this {
             return whole(moment, sequence).map(Some);
         }
-        looked_at += 1;
     }
-    if looked_at == LOOK_BACK {
-        return Err(NoEntry::TooFarBack);
+    match rows.next().map_err(why)? {
+        Some(_) => Err(NoEntry::TooFarBack),
+        None => Ok(None),
     }
-    Ok(None)
 }
 
 /// The entry with this number, once its hash was found right.

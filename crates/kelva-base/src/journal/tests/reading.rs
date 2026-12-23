@@ -161,6 +161,24 @@ fn a_stamp_has_the_trust_in_the_clock_at_the_moment_of_its_act() {
     assert!(stamps.now().clock_trusted);
 }
 
+/// The clock is 20 minutes fast. The time service puts it right between two lines of the stamp, and it is trusted then.
+#[test]
+fn a_time_from_before_a_synchronisation_never_gets_the_trust_from_after_it() {
+    let (clock, trust) = (stamps().0, SimulatedTrust::untrusted());
+    let boot = BootId::new("boot-1").unwrap();
+    let stamps = Stamps::new(clock.clock(), trust.trust(), boot, None).unwrap();
+    let right = clock.clock().now().civil();
+    clock.set_civil(right + Duration::from_secs(20 * 60));
+    let set = clock.clone();
+    clock.after_reading(1, move || {
+        set.set_civil(right);
+        trust.set(SimulatedTrust::trusted().trust().now());
+    });
+    let [before, after] = [stamps.now(), stamps.now()];
+    assert_eq!(before.at_utc_us() - after.at_utc_us(), 20 * 60 * 1_000_000);
+    assert_eq!((before.clock_trusted, after.clock_trusted), (false, true));
+}
+
 /// Everybody who can act, everything that can come of it, a part of a record, and times on both sides of 1970.
 #[test]
 fn whoever_acted_and_whatever_came_of_it_comes_back_as_it_was_given() {

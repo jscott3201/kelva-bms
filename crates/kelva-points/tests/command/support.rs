@@ -101,6 +101,16 @@ pub fn boot(id: &str, clock_is_trusted: bool) -> Boot {
     }
 }
 
+/// Has the time service put the clock of the site back by 20 minutes, right after so many readings of it more. It is trusted
+/// from then on.
+pub fn synchronise_after(site: &Site, readings: usize, trust: &SimulatedTrust) {
+    let (clock, trust) = (site.clock.clone(), trust.clone());
+    site.clock.after_reading(readings, move || {
+        clock.set_civil(clock.clock().now().civil() - 20 * MINUTE);
+        trust.set(SimulatedTrust::trusted().trust().now());
+    });
+}
+
 /// The setpoint and the fan may be written, and the table is confirmed.
 pub fn settings(boot: Boot) -> CommandSettings {
     CommandSettings {

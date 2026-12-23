@@ -54,6 +54,54 @@ fn the_search_for_another_boot_has_an_end_and_says_that_it_did_not_look_further(
     assert_eq!(before_now(&stored(&entries)), Ok(Some(1)));
     entries.push(of_boot("now", 2));
     assert_eq!(before_now(&stored(&entries)), Err(NoEntry::TooFarBack));
+    // Every one of the last thousand is of this boot, and there is no other.
+    assert_eq!(before_now(&stored(&entries[1..])), Ok(None));
+}
+
+/// The text of the last one goes on over other pages, and those are damaged. So whoever loads it gets an error of the store:
+/// somebody can have made it longer than the memory.
+#[test]
+fn an_entry_whose_boot_is_no_name_of_one_is_damaged_and_is_neither_loaded_nor_passed_over() {
+    for boot in [
+        "''",
+        "'now '",
+        "CAST(x'6eff77' AS TEXT)",
+        "replace(hex(zeroblob(10000)), '0', 'n')",
+    ] {
+        let folder = stored(&[of_boot("first", 1), of_boot("now", 2), of_boot("now", 3)]);
+        let set = format!("UPDATE base_journal SET boot = {boot} WHERE sequence = 2");
+        drop(other(&folder, &set));
+        let mut file = fs::read(folder.file()).unwrap();
+        for page in file.chunks_mut(4096) {
+            if page[4..].starts_with(&[b'n'; 100]) {
+                // The number of the page on which the text goes on.
+                page[..4].fill(0xff);
+            }
+        }
+        fs::write(folder.file(), file).unwrap();
+        let found = before_now(&folder);
+        let is_named = matches!(&found, Err(NoEntry::Damaged(broken)) if broken.sequence == 2);
+        assert!(is_named, "{boot}: {found:?}");
+    }
+}
+
+/// One byte of the index by the kinds is not what was written there.
+#[test]
+fn an_index_that_leads_to_an_entry_of_another_kind_gives_an_error_and_not_that_entry() {
+    let folder = stored(&[of_kind(1, 1), of_kind(0, 2), of_kind(1, 3)]).as_after_a_kill();
+    let mut file = fs::read(folder.file()).unwrap();
+    // The record has the number that the index is sorted by, and then that of the row.
+    let record = [KINDS[0].as_bytes(), &[2, 2]].concat();
+    let is_there = |at: &usize| file[*at..].starts_with(&record);
+    let places: Vec<usize> = (0..file.len()).filter(is_there).collect();
+    let [place] = places[..] else {
+        panic!("{places:?}")
+    };
+    file[place + record.len() - 1] = 3;
+    fs::write(folder.file(), file).unwrap();
+    let found = find(&folder, |moment| newest_entry(moment, KINDS[0]));
+    let is_named = matches!(&found, Err(NoEntry::Damaged(broken)) if broken.sequence == 3);
+    assert!(is_named, "{found:?}");
 }
 
 /// The one before it says how things stood before, and nobody may take it for the newest.
