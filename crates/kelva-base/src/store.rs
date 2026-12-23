@@ -23,7 +23,8 @@
 //! # Whose turn it is
 //!
 //! One connection writes at a time, and the writers of a store [take turns](Store#turns). So what a person's command
-//! has to store waits for the change under way and not for a whole job of another crate.
+//! has to store waits for the change under way and not for a whole job of another crate. A service, which the node can do
+//! without, has a [`ServiceWriter`]: its change is ended when it holds the lock for too long.
 //!
 //! # The file
 //!
@@ -40,13 +41,18 @@
 
 mod checkpoint;
 mod files;
+mod guard;
+mod holding;
+mod prepared;
 mod queue;
 mod reader;
 mod said;
+mod service;
 pub mod start;
 mod wait;
 mod writer;
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -64,10 +70,14 @@ use rusqlite::{
 use self::checkpoint::Checkpointer;
 pub use self::checkpoint::Checkpoints;
 use self::files::{FileNumber, Files, number_at, number_of};
+pub use self::guard::Trips;
+pub use self::holding::{Holder, LockTimes, LongHold};
+pub use self::prepared::{Done, MOST_BYTES, MOST_STEPS, Prepared, Statement, Step};
 pub use self::queue::LongestWaits;
 use self::queue::{Lane, Queue};
 pub(crate) use self::reader::BoundReader;
 use self::said::Said;
+pub use self::service::{SHAPE as WRITER_SHAPE, ServiceWriter};
 use self::wait::Wait;
 pub use self::writer::{ChangeError, Writer};
 
@@ -77,6 +87,9 @@ pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The same for a change in the [command lane](Store::command_writer). Whoever has asked for the command is told within a
 /// second.
 pub const COMMAND_LIMIT: Duration = Duration::from_millis(800);
+
+/// How long a change of a service may [hold the lock](ServiceWriter#the-guard) with its own work.
+pub const SERVICE_LIMIT: Duration = Duration::from_secs(2);
 
 /// How long the store waits at its end for a checkpoint that runs. The node gives the end of the store five seconds.
 const CHECKPOINT_AT_THE_END: Duration = Duration::from_secs(3);
@@ -178,6 +191,8 @@ struct Shared {
     /// Nobody changes anything with it after the start, so it stays the same one after an error of the disk.
     connection: Mutex<Connection>,
     queue: Queue,
+    /// Which one the newest writer of each service is, of those that were opened here. All of them are in this process.
+    services: Mutex<BTreeMap<&'static str, u64>>,
     checkpointer: Arc<Checkpointer>,
     /// The thread of the checkpoint, until the store ends.
     thread: Option<JoinHandle<()>>,
@@ -258,14 +273,33 @@ impl Store {
         shapes: &[Shape],
     ) -> Result<Writer, StoreError> {
         let wait = Wait::of(BUSY_TIMEOUT);
-        let (mut connection, has_all) = another(&self.0.files, shapes, &wait)?;
-        if !has_all {
-            let _turn = self.0.queue.turn(lane, &wait)?;
-            connection.busy_timeout(wait.left_for_sqlite())?;
-            make_tables(&mut connection, shapes)?;
-        }
+        let mut writer = Writer::new(self, shapes, lane, limit, None);
+        writer.open(&wait)?;
+        writer.make_tables(&wait)?;
         self.0.files.check()?;
-        Writer::new(connection, shapes, lane, limit, self.clone())
+        Ok(writer)
+    }
+
+    /// The writer of a service, which is a part of the node that the rest can do without: `part` is its name, and no other
+    /// service has the same. Its crate can have others, and [writers](Self::writer) of core parts beside them. A change
+    /// of it may hold the lock for `limit`, which is [`SERVICE_LIMIT`] unless the site has another.
+    ///
+    /// It takes the place of the writer that the service had before, whose changes are
+    /// [refused](StoreError::Replaced) from then on. For that it raises the
+    /// [generation](ServiceWriter#its-generation) of the service. When the store does not take that change now, the
+    /// writer is there all the same and says why with [`has_no_generation`](ServiceWriter::has_no_generation).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::OtherShape`] and [`StoreError::Gone`], as for [`writer`](Self::writer). With any other the writer is
+    /// there.
+    pub fn service_writer(
+        &self,
+        part: &'static str,
+        shapes: &[Shape],
+        limit: Duration,
+    ) -> Result<ServiceWriter, StoreError> {
+        ServiceWriter::open(self, part, shapes, limit, &Wait::of(BUSY_TIMEOUT))
     }
 
     /// The longest that a change has waited in each lane since this was last asked. So one reader has them, and it
@@ -273,6 +307,27 @@ impl Store {
     #[must_use]
     pub fn take_longest_waits(&self) -> LongestWaits {
         self.0.queue.take_longest()
+    }
+
+    /// Who keeps the other writers out now, and for how long. `None` while nobody changes anything. It takes no turn, so
+    /// it also answers while a change hangs.
+    #[must_use]
+    pub fn holder(&self) -> Option<Holder> {
+        self.0.queue.holding().holder()
+    }
+
+    /// How long the changes of each crate held the lock since this was last asked, those that are over. It is for one
+    /// reader, like [`take_longest_waits`](Self::take_longest_waits).
+    #[must_use]
+    pub fn take_lock_times(&self) -> Vec<LockTimes> {
+        self.0.queue.holding().take_times()
+    }
+
+    /// Who has held the lock for long since the store was opened. Anybody may ask, and it changes nothing: whoever
+    /// [tells](LongHold::told) of it compares two answers.
+    #[must_use]
+    pub fn long_holds(&self) -> Vec<LongHold> {
+        self.0.queue.holding().long_ones()
     }
 
     /// How the checkpoints went since the store was opened. Anybody may ask, and it changes nothing.
@@ -342,6 +397,7 @@ impl Shared {
             files,
             connection: Mutex::new(connection),
             queue: Queue::default(),
+            services: Mutex::default(),
             checkpointer,
             thread: Some(thread.spawn(move || runs.run(&its_files))?),
         })
@@ -447,18 +503,16 @@ fn make_it_the_nodes(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Makes the tables, unless another connection has made them since this one looked.
-fn make_tables(connection: &mut Connection, shapes: &[Shape]) -> Result<(), StoreError> {
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+/// Makes the tables that are not there.
+fn make_tables(transaction: &Transaction<'_>, shapes: &[Shape]) -> Result<(), StoreError> {
     for shape in shapes {
-        if !has_table(&transaction, shape)? {
+        if !has_table(transaction, shape)? {
             transaction.execute_batch(shape.table)?;
             for (_, index) in shape.indexes {
                 transaction.execute_batch(index)?;
             }
         }
     }
-    transaction.commit()?;
     Ok(())
 }
 
@@ -590,6 +644,16 @@ pub enum StoreError {
     /// The connection has ended after an error of the disk, and none could be opened in its place, for this reason.
     /// Nothing was changed. The [writer](Writer#when-the-disk-fails) tries again by itself, after a while.
     NotOpen(Box<StoreError>),
+    /// A change of a service held the lock for longer than this, which is what it may, and was ended. Nothing of it is
+    /// stored.
+    HeldTooLong(Duration),
+    /// The change of a service has more in it than [`MOST_STEPS`] or [`MOST_BYTES`].
+    TooMuch,
+    /// The writer of a service has no [generation](ServiceWriter#its-generation) yet, for this reason. Nothing was read or
+    /// changed. It tries again by itself, after a while.
+    NoGeneration(Box<StoreError>),
+    /// The service has a newer writer than this one, which changes nothing any more.
+    Replaced,
     /// Any other error, in the words of SQLite or the operating system: on one line, and cut after 256
     /// bytes.
     Sqlite(String),
@@ -642,6 +706,21 @@ impl fmt::Display for StoreError {
                 f,
                 "the node store had an error of the disk and could not be opened again: {why}"
             ),
+            Self::HeldTooLong(limit) => write!(
+                f,
+                "the change held the lock of the node store for longer than {} s and was ended",
+                limit.as_secs_f64()
+            ),
+            Self::TooMuch => {
+                f.write_str("the change has more in it than the node store takes at once")
+            }
+            Self::NoGeneration(why) => write!(
+                f,
+                "the node store has not taken the generation of this service's writer yet: {why}"
+            ),
+            Self::Replaced => {
+                f.write_str("another writer of the node store has taken the place of this one")
+            }
             Self::Sqlite(error) => write!(f, "the node store: {error}"),
         }
     }

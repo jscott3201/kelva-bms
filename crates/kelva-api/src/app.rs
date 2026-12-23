@@ -192,7 +192,7 @@ impl App {
         self.rules.iter().any(|watched| {
             watched.rule == event.subject.rule
                 && watched.equipment == event.subject.equipment
-                && watched.monitor.status().session == event.session
+                && watched.monitor.status().session == Some(event.session)
         })
     }
 }

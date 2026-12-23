@@ -2147,10 +2147,13 @@
             "type": "string"
           },
           "session": {
-            "description": "Which start of the recording runs. An event of another session says nothing about now.",
+            "description": "Which start of the recording runs. An event of another session says nothing about now. Null until the recording\nhas been able to use the store since the node started.",
             "format": "uint64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [

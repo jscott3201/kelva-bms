@@ -32,7 +32,16 @@
 //! that. A file that somebody writes over is still the same file, and that is not noticed.
 //!
 //! Sometimes nobody can know whether an event was stored, because the file went away at that moment. It
-//! waits like the others, and the next try looks first whether it is there. So no event is in the file twice.
+//! waits like the others, and each try stores it only when it is not there. So no event is in the file twice.
+//!
+//! # A store that is busy at the start
+//!
+//! The writer of the recorder is that of a [service](kelva_base::store::ServiceWriter). When the store does not take its
+//! generation, the recorder runs all the same. It does not know its session then, and keeps the events as it does while
+//! the storage fails. Once the store has taken it, they are stored as if the session had been known all the while.
+//!
+//! A recorder that is opened while another one runs takes its place, whatever rule and equipment they are for: the first
+//! one stores nothing any more.
 //!
 //! # The log
 //!
@@ -47,13 +56,14 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
 use std::io;
+use std::mem;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
 use kelva_base::id::EquipmentId;
-use kelva_base::store::{ChangeError, Store, Writer};
+use kelva_base::store::{ChangeError, Done, ServiceWriter, Store, Trips};
 use kelva_base::supervision::Heartbeat;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::rule::FaultRule;
@@ -77,7 +87,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(1);
 /// Finds the changes in the frames of one rule on one piece of equipment, and stores them.
 #[derive(Debug)]
 pub struct Recorder {
-    writer: Writer,
+    writer: ServiceWriter,
     /// What the last look at the files found.
     file_is_gone: bool,
     changes: Changes,
@@ -90,33 +100,61 @@ pub struct Recorder {
 impl Recorder {
     /// Opens `store` to record what `rule` says of `equipment`. The table is made when it is not there.
     ///
-    /// It waits for the disk, and up to five seconds for another connection. Open one recorder at a time
-    /// for a rule and equipment: the numbers of two sessions would be the same.
+    /// It waits for the disk, and up to five seconds for another connection. When the store does not take the generation of
+    /// this recorder in that time, or the disk fails, the recorder is there all the same and
+    /// [says why](Self::has_no_generation).
     ///
     /// # Errors
     ///
-    /// [`StoreError`], such as [`StoreError::OtherShape`] when the table is not this node's. The file is
-    /// then as it was.
+    /// [`StoreError::OtherShape`] when the table is not this node's, and [`StoreError::Gone`]. The file is then as it was.
+    /// Any other when the store has taken the generation and the events before cannot be read.
     pub fn open(
         store: &Store,
         rule: &FaultRule,
         equipment: EquipmentId,
     ) -> Result<Self, StoreError> {
-        let mut writer = store::open_to_record(store)?;
+        let writer = store::open_to_record(store)?;
         let subject = Subject {
             rule: store::bounded(rule.id()),
             program: rule.identity().clone(),
             equipment,
         };
-        let before = writer.read(|moment| last_session(moment, &subject))?;
         let period = Duration::from_secs(rule.period().seconds());
-        Ok(Self {
-            changes: Changes::new(subject, before.session + 1, before.evaluated, period),
+        let mut recorder = Self {
+            changes: Changes::new(subject, period),
             writer,
             file_is_gone: false,
             waiting: VecDeque::new(),
             given_up: 0,
-        })
+        };
+        match recorder.learn_the_session() {
+            Err(error) if recorder.writer.has_no_generation().is_none() => Err(error),
+            _ => Ok(recorder),
+        }
+    }
+
+    /// Why the store has not taken the generation of this recorder yet, so that it stores nothing. `None` once it has.
+    #[must_use]
+    pub fn has_no_generation(&self) -> Option<StoreError> {
+        let why = self.writer.has_no_generation();
+        why.map(|why| why.clone().into())
+    }
+
+    /// How many changes were ended because they held the lock of the store for too long. Whoever watches the recorder keeps
+    /// this.
+    #[must_use]
+    pub fn trips(&self) -> Trips {
+        self.writer.trips()
+    }
+
+    /// Reads what the sessions before this one leave to know, for which the store has to have the generation.
+    fn learn_the_session(&mut self) -> Result<(), StoreError> {
+        let subject = self.changes.subject();
+        let before = self.writer.read(|moment| last_session(moment, subject))?;
+        let waiting = self.waiting.iter_mut();
+        self.changes
+            .is_session(before.session + 1, before.evaluated, waiting);
+        Ok(())
     }
 
     /// Starts a thread that records the frames of `frames` until it is told to stop.
@@ -144,6 +182,7 @@ impl Recorder {
             live,
             heartbeat,
             storage_fails: false,
+            has_its_last_try: false,
             longest_wait: LONGEST_WAIT,
         };
         let thread = thread::Builder::new()
@@ -175,39 +214,51 @@ impl Recorder {
         }
     }
 
-    /// Tries to store the oldest event that waits. `None` when none does.
+    /// Tries to store the oldest event that waits, or to learn the session while it is not known. `None` when there is
+    /// nothing to do.
     fn store_next(&mut self) -> Option<Result<(), StoreError>> {
-        let stored = self.waiting.front_mut().map(|next| {
-            let stored = self.writer.change(|transaction| {
-                let is_there = if next.may_be_stored {
-                    store::number_of(transaction, &next.event)?
-                } else {
-                    None
-                };
-                is_there.map_or_else(|| store::insert(transaction, &next.event), Ok)
-            });
-            stored.map_err(|error| match error {
-                ChangeError::NotStored(error) => error,
+        let done = if self.changes.session().is_none() {
+            Some(self.learn_the_session())
+        } else {
+            self.store_the_oldest()
+        };
+        // Also when nothing waits, so that it is known before there is an event to lose.
+        self.file_is_gone = !self.writer.has_its_files();
+        done
+    }
+
+    fn store_the_oldest(&mut self) -> Option<Result<(), StoreError>> {
+        let next = self.waiting.front_mut()?;
+        let done = store::insertion(&next.event).and_then(|insertion| {
+            let done = self.writer.change(&insertion);
+            done.map_err(|error| match error {
+                ChangeError::NotStored(error) => error.into(),
                 ChangeError::NotKnown(error) => {
                     next.may_be_stored = true;
                     error.into()
                 }
             })
         });
-        if let Some(Ok(number)) = stored
-            && let Some(Change { event, .. }) = self.waiting.pop_front()
-        {
+        let number = match done {
+            Ok(Done::Stored(number)) => number,
+            Ok(Done::AlreadyThere) => {
+                let event = &next.event;
+                let there = self.writer.read(|moment| store::number_of(moment, event));
+                // It is only for the log. The event is stored, whatever comes of this.
+                there.unwrap_or_default()
+            }
+            Err(error) => return Some(Err(error)),
+        };
+        if let Some(Change { event, .. }) = self.waiting.pop_front() {
             tell(number, &event);
         }
-        // Also when nothing waits, so that it is known before there is an event to lose.
-        self.file_is_gone = !self.writer.has_its_files();
-        stored.map(|stored| stored.map(|_| ()))
+        Some(Ok(()))
     }
 }
 
 /// The one line of the log for an event, once it is stored. It has the number that the API gives the event, so whoever
 /// reads the line finds the rest there.
-fn tell(number: u64, event: &AnswerEvent) {
+fn tell(number: Option<u64>, event: &AnswerEvent) {
     let Subject {
         rule, equipment, ..
     } = &event.subject;
@@ -278,7 +329,8 @@ impl Recording {
     /// Stop the scan thread before this, so that its last frame is in the queue. While it runs, this can
     /// take a second longer.
     ///
-    /// When the storage fails it tries once more and gives up. [`Stopped`] says what is lost then.
+    /// When the storage fails it tries once more, also when it has just failed, and gives up. [`Stopped`] says what is
+    /// lost then.
     ///
     /// # Errors
     ///
@@ -325,6 +377,9 @@ struct Worker {
     heartbeat: Heartbeat,
     /// Whether the last try to store an event failed.
     storage_fails: bool,
+    /// Whether the last try has begun: the first one after the stop that has an event to store. It waits for no pause of
+    /// the store.
+    has_its_last_try: bool,
     longest_wait: Duration,
 }
 
@@ -364,6 +419,12 @@ impl Worker {
         let is_closed = queue == Queue::Closed;
         // Before the disk, which can take its time.
         self.live.show(&self.recorder, is_closed);
+        // The store may be free by now although the writer still leaves it alone. Without an event to store, a stop has no
+        // reason to wait for it.
+        let has_events = !self.recorder.waiting.is_empty();
+        if is_stopping && has_events && !mem::replace(&mut self.has_its_last_try, true) {
+            self.recorder.writer.pass_over_the_pause();
+        }
         let stored = self.recorder.store_next();
         self.live.show(&self.recorder, is_closed);
         match stored {
@@ -379,7 +440,7 @@ impl Worker {
                     // It is emptied from now on, and the oldest events are given up for it.
                     return true;
                 }
-                if is_stopping {
+                if is_stopping || (is_closed && self.recorder.waiting.is_empty()) {
                     return false;
                 }
             }

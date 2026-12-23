@@ -267,6 +267,13 @@ impl Entry {
         })
     }
 
+    /// About how many bytes it has: those of everything in it that can be long.
+    pub(crate) fn bytes(&self) -> usize {
+        let others = self.others.iter();
+        let others: usize = others.map(|other| other.id.len() + other.kind.len()).sum();
+        self.body.len() + others
+    }
+
     /// The columns that the hash covers, in the order of the table.
     pub(super) fn columns<'a>(
         &'a self,

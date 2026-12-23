@@ -103,11 +103,13 @@ fn an_event_that_waits_for_the_disk_has_its_line_when_it_is_stored_and_only_one(
 
     other(&folder).execute_batch("DROP TABLE filler").unwrap();
     // One came to the disk after all, and nobody was told.
-    let mut writer = store::open_to_record(&folder.store()).unwrap();
     let oldest = &mut recorder.waiting[0];
     oldest.may_be_stored = true;
-    let there = writer.change(|transaction| store::insert(transaction, &oldest.event));
-    assert_eq!(there, Ok(before.len() as u64 + 1));
+    let there = recorder
+        .writer
+        .change(&store::insertion(&oldest.event).unwrap());
+    let number = before.len() as u64 + 1;
+    assert_eq!(there, Ok(Done::Stored(Some(number))));
     while recorder.store_next() == Some(Ok(())) {}
     let all: Vec<_> = stored(&folder).iter().map(line).collect();
     assert_eq!(all.len(), before.len() + 3);

@@ -225,7 +225,7 @@ fn what_a_change_has_waited_for_its_turn_is_not_there_for_the_lock_any_more() {
     let turn = store
         .0
         .queue
-        .turn(Lane::Other, &Wait::of(PATIENCE))
+        .turn(Lane::Other, "base", &Wait::of(PATIENCE))
         .unwrap();
     let since = Wait::of(limit);
     thread::scope(|scope| {

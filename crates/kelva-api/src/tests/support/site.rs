@@ -270,6 +270,13 @@ impl Site {
         self.sqlite().execute_batch(statement).unwrap();
     }
 
+    /// Keeps the store from taking the generation of the next recorder, which does not know its session then.
+    pub fn refuse_the_next_recorder(&self) {
+        // Nobody can raise the highest number there is.
+        let statement = "UPDATE base_writer SET generation = ?";
+        self.sqlite().execute(statement, [i64::MAX]).unwrap();
+    }
+
     /// How the rule and its recording stand.
     pub fn status(&self) -> Status {
         self.recording.monitor().status()

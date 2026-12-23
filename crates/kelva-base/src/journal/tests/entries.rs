@@ -444,13 +444,16 @@ fn sources(folder: &Path) -> Vec<PathBuf> {
 /// over several lines.
 #[test]
 fn no_statement_of_this_crate_deletes_or_changes_a_row() {
+    // But for this one, of another table.
+    let raises = "INSERT INTO BASE_WRITER (PART, GENERATION) VALUES (?, 1) \
+        ON CONFLICT (PART) DO UPDATE SET GENERATION = GENERATION + 1 RETURNING GENERATION";
     let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     assert!(sources.iter().any(|path| path.ends_with("src/journal.rs")));
     for path in sources {
         let text = fs::read_to_string(&path).unwrap().to_uppercase();
         let words = text.split(|ch: char| ch.is_whitespace() || ch == '\\');
         let text = words.filter(|word| !word.is_empty());
-        let text = text.collect::<Vec<_>>().join(" ");
+        let text = text.collect::<Vec<_>>().join(" ").replace(raises, "");
         for words in [
             "DELETE FROM",
             "UPDATE ",
