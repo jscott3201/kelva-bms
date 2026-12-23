@@ -129,7 +129,7 @@ proptest! {
             let waited = started.checked_duration_since(*failed).unwrap();
             prop_assert!(waited >= wait && waited < wait + SECOND, "{waited:?} and not {wait:?}");
             // The wait itself can be the end of ten minutes without a restart.
-            wait = if has_rested(started) { 2 * SECOND } else { wait * 2 };
+            wait = if has_rested(started) { 2 * SECOND } else { (wait * 2).min(60 * SECOND) };
             last = *started;
         }
         for four in told.windows(4) {
