@@ -1,0 +1,31 @@
+partdown 2
+part "Refrigerant coil headers" {
+  // What feeds and drains the coil, on its -Y side: a distributor that splits the liquid into one thin tube for each circuit,
+  // and the wide suction header that gathers the gas.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  param thick: length = 130 in 60..320 "Coil depth"
+  param wide: length = 860 in 300..1500 "Width of the frame"
+  let near = -thick / 2 + 24
+  let far = thick / 2 - 24
+  let head = -wide / 2 - 74
+  let feed = -wide / 2 - 46
+  let nose = -wide / 2 - 176
+  suction = tube(along: [[near, head, 376], [near, head, -500], [near, head - 160, -500]], d: 36, bend: 40)
+  sketch cap_plan on xy(366) { cap = ngon(16, across: 42, center: [near, head]) }
+  suction_cap = extrude(cap_plan, 14)
+  sketch cuff_plan on xz(-(head - 128)) { cuff = ngon(16, across: 44, center: [near, -500]) }
+  suction_cuff = extrude(cuff_plan, 34)
+  // The distributor: a cone of brass with the liquid line below it.
+  sketch cone_plan on xz(-nose) { cone = polygon([[0, -62], [13, -62], [13, -36], [26, -8], [26, 8], [21, 14], [0, 14]]) }
+  cone = revolve(cone_plan, axis: y, at: 0)
+  liquid = tube(along: [[0, nose, -56], [0, nose, -190], [0, nose - 58, -190]], d: 18, bend: 24)
+  sketch liquid_cuff_plan on xy(-86) { cuff = ngon(12, across: 26, center: [0, nose]) }
+  liquid_cuff = extrude(liquid_cuff_plan, 22)
+  // The thin feed tubes. All have the same length in a real coil, so the ones to the lower circuits loop over.
+  feed_a = tube(along: spline([[-15, nose, 8], [-20, nose - 6, 90], [-6, nose + 10, 260], [far - 6, feed - 50, 440], [far, feed + 8, 480]]), d: 9)
+  feed_b = tube(along: spline([[-6, nose - 12, 8], [-10, nose - 26, 80], [4, nose - 10, 190], [far - 4, feed - 44, 262], [far, feed + 8, 280]]), d: 9)
+  feed_c = tube(along: spline([[2, nose + 13, 8], [6, nose + 18, 44], [far - 10, feed - 50, 84], [far, feed + 8, 80]]), d: 9)
+  feed_d = tube(along: spline([[14, nose + 4, 8], [22, nose + 2, 60], [52, nose + 22, 74], [62, nose + 50, 10], [far + 10, feed - 40, -96], [far, feed + 8, -120]]), d: 9)
+  feed_e = tube(along: spline([[10, nose - 10, 8], [20, nose - 24, 86], [66, nose - 16, 104], [84, nose + 6, 10], [80, nose + 40, -170], [far + 10, feed - 40, -300], [far, feed + 8, -320]]), d: 9)
+}

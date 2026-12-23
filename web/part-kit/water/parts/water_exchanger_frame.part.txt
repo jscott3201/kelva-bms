@@ -1,0 +1,19 @@
+partdown 2
+part "Plate exchanger frame" {
+  // The two thick plates that press the pack together, the bars that guide it, and the post behind. The four ports are at -X. 0 is the ground.
+  material "1018 steel"
+  color "#8b97a1"
+  let ports = [[-150, 330], [150, 330], [-150, 1270], [150, 1270]]
+  sketch head_plan on yz(-430) { head = rect(560, 1440, center: [0, 800], corner: 24) - repeat(circle(d: 152), at: ports) }
+  head = extrude(head_plan, 50)
+  sketch follower_plan on yz(200) { follower = rect(560, 1300, center: [0, 800], corner: 24) - rect(90, 60, center: [0, 1450]) }
+  follower = extrude(follower_plan, 50)
+  sketch foot_plan on xy { feet = repeat(rect(150, 70, corner: 8), at: [[-380, -230], [-380, 230]]) + rect(190, 260, center: [860, 0], corner: 8) }
+  feet = extrude(foot_plan, 18)
+  sketch leg_plan on yz(-430) { legs = repeat(rect(60, 100), at: [[-230, 58], [230, 58]]) }
+  legs = extrude(leg_plan, 50)
+  sketch post_plan on xy(10) { post = rect(90, 120, center: [860, 0]) - rect(70, 60, center: [835, 50]) - rect(70, 60, center: [835, -50]) }
+  post = extrude(post_plan, 1520)
+  sketch bar_plan on yz(-430) { bars = rect(60, 80, center: [0, 1500]) + rect(50, 40, center: [0, 112]) }
+  bars = extrude(bar_plan, 1310)
+}

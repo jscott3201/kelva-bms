@@ -1,0 +1,13 @@
+partdown 2
+part "Outdoor coil fins" {
+  // The fin pack. Every fin stands upright and lies along the air, which flows along X.
+  material "6061-T6"
+  color "#b4bfc7"
+  param thick: length = 90 in 60..320 "Coil depth"
+  param wide: length = 1400 in 300..2400 "Width of the frame"
+  param high: length = 1000 in 300..1800 "Height of the frame"
+  param half: count = 40 in 10..70 "Fins drawn on each side of the middle sheet"
+  // rough: far fewer fins than a real coil, enough to read as one.
+  sketch plan on xy(-high / 2 + 14) { fins = repeat(rect(thick - 24, 2.4), at: row(from: [0, -wide / 2 + 20], to: [0, -14], count: half)) + repeat(rect(thick - 24, 2.4), at: row(from: [0, 14], to: [0, wide / 2 - 20], count: half)) }
+  fin_pack = extrude(plan, high - 28)
+}

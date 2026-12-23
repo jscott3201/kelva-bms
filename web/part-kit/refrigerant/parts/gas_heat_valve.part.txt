@@ -1,0 +1,25 @@
+partdown 2
+part "Gas valve and manifold" {
+  // The gas valve, the pipe that feeds the burners, and one small nozzle for each burner.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#c19a4b"
+  bought
+  manifold = tube(along: [[-146, -624, -330], [146, -624, -330]], d: 24, bend: 0)
+  sketch end_plan on yz(-150) { cap = ngon(6, across: 32, center: [-624, -330]) }
+  end_cap = extrude(end_plan, 16)
+  sketch nozzle_plan on xz(592) { nozzles = repeat(ngon(6, across: 15), at: row(from: [-120, -330], to: [120, -330], count: 5)) }
+  nozzles = extrude(nozzle_plan, 26)
+  riser = tube(along: [[60, -624, -330], [60, -624, -200]], d: 24, bend: 0)
+  // The valve: a cast block with a six sided end below and above, two coils and a round cap. It has no knob, since a knob that never turns would seem to show on or off.
+  sketch nut_plan on xy(-258) { nut = ngon(6, across: 42, center: [60, -624]) }
+  nut = extrude(nut_plan, 26)
+  sketch body_plan on xy(-238) { body = rect(104, 78, center: [52, -624], corner: 8) }
+  body = extrude(body_plan, 74)
+  sketch coil_plan on xy(-166) { coils = repeat(circle(d: 38), at: [[28, -624], [76, -624]]) }
+  coils = extrude(coil_plan, 38)
+  sketch cap_plan on xz(660) { cap = circle(d: 40, center: [52, -204]) }
+  cap = extrude(cap_plan, 16)
+  inlet = tube(along: [[96, -624, -202], [136, -624, -202], [136, -624, -60]], d: 26, bend: 26)
+  sketch union_plan on xy(-86) { ring = ngon(6, across: 42, center: [136, -624]) }
+  union = extrude(union_plan, 22)
+}

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 160" width="130" height="160" role="img">
+  <title>Compressor</title>
+  <desc>A scroll compressor from the side, cut open. Its rotor, below, and its two spirals, above, are drawn face on, so that the rotor can be seen turning. Cold gas comes in by the wide pipe at the left, and hot gas leaves at the top.</desc>
+  <g data-piece="compressor_foot">
+    <path class="tone-dark part-line" d="M18 156H34V153L31 151L33 148.5L31 146H21L19 148.5L21 151L18 153Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark part-line" x="22" y="138.5" width="8" height="4" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-dark part-line" d="M86 156H102V153L99 151L101 148.5L99 146H89L87 148.5L89 151L86 153Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark part-line" x="90" y="138.5" width="8" height="4" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+  <g data-piece="compressor_ports">
+    <path class="part-line" d="M30 58H18Q11 58 11 51V20" fill="none" stroke="#5b6b7a" stroke-width="11.4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M30 58H18Q11 58 11 51V20" fill="none" stroke="#c98a62" stroke-width="9" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="5" y="12" width="12" height="11" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-copper part-line" x="22" y="52" width="8" height="12" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M72 22V13Q72 7 78 7H100" fill="none" stroke="#5b6b7a" stroke-width="7.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M72 22V13Q72 7 78 7H100" fill="none" stroke="#c98a62" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="98" y="2.5" width="10" height="9" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-copper part-line" x="67.5" y="16" width="9" height="6" rx="1" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+  <g data-piece="compressor_shell">
+    <rect class="tone-dark part-line" x="15" y="142" width="90" height="4.4" rx="1.2" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-dark part-line" d="M40 142L36 130H84L80 142Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-dark part-line" d="M28 118V46Q28 21 60 21Q92 21 92 46V118Q92 134 60 134Q28 134 28 118Z" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-dark part-line" x="25.5" y="42.5" width="69" height="4.6" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-dark part-line" x="25.5" y="119" width="69" height="4.6" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-dark part-line" x="94" y="72" width="20" height="34" rx="2.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-dark part-line" x="112" y="70" width="4.4" height="38" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-dark part-line" x="98" y="106" width="7" height="5" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-light part-line" cx="60" cy="92" r="27.5" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-light part-line" cx="60" cy="46.5" r="17.5" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.2"/>
+  </g>
+  <g data-piece="compressor_stator">
+    <circle class="tone-motor part-line" cx="60" cy="92" r="26" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M82.6 98.06L85.11 98.73M76.55 108.55L78.38 110.38M66.06 114.6L66.73 117.11M53.94 114.6L53.27 117.11M43.45 108.55L41.62 110.38M37.4 98.06L34.89 98.73M37.4 85.94L34.89 85.27M43.45 75.45L41.62 73.62M53.94 69.4L53.27 66.89M66.06 69.4L66.73 66.89M76.55 75.45L78.38 73.62M82.6 85.94L85.11 85.27" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="compressor_windings">
+    <path class="tone-copper part-line" d="M76.08 90.03L81.73 88.56L81.73 95.44L76.08 93.97ZM74.91 98.33L80.54 99.88L77.1 105.85L72.94 101.75ZM69.75 104.94L73.85 109.1L67.88 112.54L66.33 106.91ZM61.97 108.08L63.44 113.73L56.56 113.73L58.03 108.08ZM53.67 106.91L52.12 112.54L46.15 109.1L50.25 104.94ZM47.06 101.75L42.9 105.85L39.46 99.88L45.09 98.33ZM43.92 93.97L38.27 95.44L38.27 88.56L43.92 90.03ZM45.09 85.67L39.46 84.12L42.9 78.15L47.06 82.25ZM50.25 79.06L46.15 74.9L52.12 71.46L53.67 77.09ZM58.03 75.92L56.56 70.27L63.44 70.27L61.97 75.92ZM66.33 77.09L67.88 71.46L73.85 74.9L69.75 79.06ZM72.94 82.25L77.1 78.15L80.54 84.12L74.91 85.67Z" stroke-linejoin="round" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="compressor_shaft" data-pivot="60 92">
+    <circle class="tone-wheel part-line" cx="60" cy="92" r="14.6" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M71 92L73.8 92M70.05 96.47L72.61 97.61M67.36 100.17L69.23 102.26M63.4 102.46L64.26 105.12M58.85 102.94L58.56 105.72M54.5 101.53L53.1 103.95M51.1 98.47L48.84 100.11M49.24 94.29L46.5 94.87M49.24 89.71L46.5 89.13M51.1 85.53L48.84 83.89M54.5 82.47L53.1 80.05M58.85 81.06L58.56 78.28M63.4 81.54L64.26 78.88M67.36 83.83L69.23 81.74M70.05 87.53L72.61 86.39" fill="none" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="tone-wheel part-line" d="M50.79 88.65L51.88 86.52L53.44 84.72L55.4 83.35L57.63 82.49L60 82.2L62.37 82.49L64.6 83.35L66.56 84.72L68.12 86.52L69.21 88.65L65.07 90.15L64.48 88.98L63.61 87.99L62.54 87.23L61.31 86.76L60 86.6L58.69 86.76L57.46 87.23L56.39 87.99L55.52 88.98L54.93 90.15Z" stroke-linejoin="round" fill="#a9bccb" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-wheel part-line" cx="60" cy="92" r="4.4" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M60 92V87.6" fill="none" stroke="#5b6b7a" stroke-width="1.4"/>
+  </g>
+  <g data-piece="compressor_scroll">
+    <circle class="tone-bare part-line" cx="60" cy="46.5" r="16" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M62 46.5L62.11 47.5L61.69 48.58L60.72 49.44L59.32 49.8L57.77 49.46L56.41 48.37L55.61 46.66L55.66 44.63L56.65 42.69L58.52 41.29L60.95 40.83L63.49 41.5L65.59 43.32L66.76 46L66.64 49.07L65.13 51.92L62.41 53.92L58.95 54.57L55.4 53.63L52.5 51.14L50.89 47.51L51.02 43.4L52.97 39.6L56.5 36.93L60.97 36.02L65.55 37.15L69.31 40.25L71.43 44.8L71.38 49.97L69.04 54.74L64.76 58.14L59.28 59.4L53.66 58.14L49 54.49" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.9"/>
+    <path class="part-line" d="M58 46.5L57.89 45.5L58.31 44.42L59.28 43.56L60.68 43.2L62.23 43.54L63.59 44.63L64.39 46.34L64.34 48.37L63.35 50.31L61.48 51.71L59.05 52.17L56.51 51.5L54.41 49.68L53.24 47L53.36 43.93L54.87 41.08L57.59 39.08L61.05 38.43L64.6 39.37L67.5 41.86L69.11 45.49L68.98 49.6L67.03 53.4L63.5 56.07L59.03 56.98L54.45 55.85L50.69 52.75L48.57 48.2L48.62 43.03L50.96 38.26L55.24 34.86L60.72 33.6L66.34 34.86L71 38.51" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+</svg>

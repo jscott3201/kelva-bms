@@ -81,7 +81,7 @@ Proposed as design-lead calls and accepted with the note.
 
 ## Changes the accepted notes would need
 
-- **Node lifecycle and security (AIO-177), interface roles:** on a box with more than one interface, first boot opens the HTTPS listener on none of them until roles are set at the console with `kelva setup` (or in `node.toml`). A one-interface box keeps today’s rule (both roles).
+- **Node lifecycle and security (AIO-177), interface roles:** on a box with more than one interface, first boot opens the HTTPS listener on none of them until roles are set at the console with `kelva setup` (or in `node.json`). A one-interface box keeps today’s rule (both roles).
 - **Configuration and identity (AIO-17), first boot:** the setup code is also shown by `kelva setup` on the console socket. A caller there already proved presence by holding operating-system rights to the socket, which is the same proof as reading the journal.
 - **Troubleshooting toolbox:** the “one small command over the console socket” becomes `kelva console`, with `kelva console --plain` as its text form.
 - **Engineering and commissioning (AIO-176), the kelva tool table:** add `kelva setup`, `kelva console` and later `kelva diag watch`, with the rules above.
@@ -106,14 +106,14 @@ are in [`certificate-tooling.md`](certificate-tooling.md); this section holds on
 
 | Milestone | What |
 | --- | --- |
-| v0.4 Serve | Interface roles (AIO-264): until `kelva setup` exists, a two-interface box takes its roles from `node.toml` |
+| v0.4 Serve | Interface roles (AIO-264): until `kelva setup` exists, a two-interface box takes its roles from `node.json` |
 | v0.7 Diagnose | The sanitiser and the screen test harness (AIO-389), after the generated client (AIO-262); `kelva diag watch` over the diagnostics operations (AIO-392) |
 | v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-266, AIO-391), moved there by the owner on 2026-12-20; the Version step, the Updates pane and the `kelva release` picker ([releases-and-channels.md](releases-and-channels.md)) |
 | Later | Nothing else unless a need shows up in the field |
 
 ## Open for AIO-264 and AIO-390: how `kelva setup` writes node settings
 
-`/etc/kelva/node.toml` is edited by the administrator and takes effect at restart ([configuration-identity.md](configuration-identity.md)). The service runs as `kelva`, sandboxed with read-only system directories ([node-lifecycle-security.md](node-lifecycle-security.md)), and the tool runs as a `kelva-admin` user. Still to settle before either is built: who writes the file and with which rights (the tool through a request on the console socket that the node writes to a writable settings path, or the administrator's own rights on the file), and how chosen roles take effect before the HTTPS listener opens without a restart.
+`/etc/kelva/node.json` is edited by the administrator and takes effect at restart ([configuration-identity.md](configuration-identity.md)). The service runs as `kelva`, sandboxed with read-only system directories ([node-lifecycle-security.md](node-lifecycle-security.md)), and the tool runs as a `kelva-admin` user. Still to settle before either is built: who writes the file and with which rights (the tool through a request on the console socket that the node writes to a writable settings path, or the administrator's own rights on the file), and how chosen roles take effect before the HTTPS listener opens without a restart. The file is JSON and its comments are `note` fields, so a tool can write one role and lose no `note` ([data-and-service-patterns.md](data-and-service-patterns.md), “File formats”).
 
 ## Owner question
 

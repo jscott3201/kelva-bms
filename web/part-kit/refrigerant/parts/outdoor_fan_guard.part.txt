@@ -1,0 +1,27 @@
+partdown 2
+part "Outdoor fan guard" {
+  // The wire guard over the propeller: rings on eight spokes, a little domed. The shaft is the Z axis and the deck is Z = 0.
+  // rough: each ring has straight sides, too short to see.
+  material "Steel wire" (density: 0.00785 g/mm3)
+  color "#3b4650"
+  sketch ring_plan_a on xy(11) { ring = ngon(32, across: 750) - ngon(32, across: 738) }
+  ring_a = extrude(ring_plan_a, 6)
+  sketch ring_plan_b on xy(22.7) { ring = ngon(32, across: 666) - ngon(32, across: 654) }
+  ring_b = extrude(ring_plan_b, 6)
+  sketch ring_plan_c on xy(30) { ring = ngon(32, across: 582) - ngon(32, across: 570) }
+  ring_c = extrude(ring_plan_c, 6)
+  sketch ring_plan_d on xy(36.3) { ring = ngon(24, across: 498) - ngon(24, across: 486) }
+  ring_d = extrude(ring_plan_d, 6)
+  sketch ring_plan_e on xy(41.6) { ring = ngon(24, across: 414) - ngon(24, across: 402) }
+  ring_e = extrude(ring_plan_e, 6)
+  sketch ring_plan_f on xy(45.8) { ring = ngon(24, across: 330) - ngon(24, across: 318) }
+  ring_f = extrude(ring_plan_f, 6)
+  sketch ring_plan_g on xy(48.9) { ring = ngon(24, across: 246) - ngon(24, across: 234) }
+  ring_g = extrude(ring_plan_g, 6)
+  // Each spoke is one bent wire that lies a hair under the rings, with its foot on the deck.
+  sketch spoke_plan on xz(-3) { spoke = polygon([[366, 0], [384, 0], [384, 4], [376, 4], [376, 10.6], [330, 22.3], [246, 35.9], [162, 45.4], [60, 51], [60, 45], [162, 39.4], [246, 29.9], [330, 16.3], [366, 7]]) }
+  spoke = extrude(spoke_plan, 6)
+  spokes = spin(spoke, count: 8, about: z)
+  sketch cap_plan on xy(46) { cap = circle(d: 156) }
+  cap = extrude(cap_plan, 10)
+}

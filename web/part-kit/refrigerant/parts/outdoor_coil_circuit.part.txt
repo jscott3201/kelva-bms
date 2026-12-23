@@ -1,0 +1,14 @@
+partdown 2
+part "Outdoor coil circuit" {
+  // One bent tube of the outdoor coil, from the gas header to the liquid header. The coil places it five times, 180 apart.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  param thick: length = 90 in 60..320 "Coil depth"
+  param wide: length = 1400 in 300..2400 "Width of the frame"
+  let near = -thick / 2 + 24
+  let far = thick / 2 - 24
+  let head = -wide / 2 - 76
+  let front = -wide / 2 - 34
+  let back = wide / 2 + 34
+  circuit = tube(along: [[far, head, 60], [far, back, 60], [far, back, 0], [far, front, 0], [far, front, -60], [far, back, -60], [near, back, -30], [near, front, -30], [near, front, 30], [near, back, 30], [near, back, 76], [near, head, 76]], d: 14, bend: 17)
+}

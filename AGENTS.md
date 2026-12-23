@@ -36,7 +36,8 @@ a pull request.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat, its states, and the fence behind which a part that ended or was given up can begin no further command. The site's time zone and the zone data that comes with the node (feature `time-zone`). For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), faults to put into a part that runs (feature `fault-injection`), and the check of each kind of journal entry against its checked-in schema (feature `journal-schemas`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port and the one answer to whether the time of day can be trusted, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat, its states, and the fence behind which a part that ended or was given up can begin no further command. The site's time zone and the zone data that comes with the node (feature `time-zone`). For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), faults to put into a part that runs (feature `fault-injection`), and the check of each kind of journal entry against its checked-in schema (feature `journal-schemas`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
+| `crates/kelva-kernel-clock` | One question to the Linux kernel: is its clock synchronised, and how far off can it be. The only crate with `unsafe` (rule 3). Only `kelva-node` uses it. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
@@ -186,7 +187,9 @@ design note; where they disagree, the note wins and the rule is corrected.
 2. **Hostile input is the default** for anything that parses or listens: bound memory and time,
    refuse with a typed error, never panic.
 3. No `unsafe`, no `todo!`, and no `unwrap`, `expect`, `panic!` or `unreachable!` outside tests;
-   tests may use them, and the root `clippy.toml` says how. A production site that must keep one
+   tests may use them, and the root `clippy.toml` says how. The one exception to `unsafe` is
+   `crates/kelva-kernel-clock`: one read-only system call that asks the kernel whether its clock is
+   synchronised, because no safe crate has it yet (owner, 2026-12-22). A production site that must keep one
    says why at the site with `#[expect(clippy::<lint>, reason = "...")]`. `missing_docs` is deny:
    every public item says what it is, its units, its invariants and when it fails.
 4. **The node works with AI off.** No behaviour may depend on an agent or a model being present.
@@ -205,7 +208,11 @@ design note; where they disagree, the note wins and the rule is corrected.
    The one exception is the footer that the design lead's environment adds to the description of its
    pull requests (owner, 2026-12-20); the squash body leaves it out.
    Generate identifiers in tests instead of pasting them.
-10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
+10. A file whose format this repository defines is JSON, but for the kinds that the table in
+    `docs/design/data-and-service-patterns.md`, "File formats", names; TOML and YAML are only for tools
+    that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml` are TOML until AIO-1126
+    and AIO-1128 (v0.3 Collect).
+    Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. One exception begins with the first build installed at a real site,
     planned as the `v0.12` pilot (the first release): from then the node store, the history store's
     SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and

@@ -1,0 +1,14 @@
+partdown 2
+part "Door hinge" {
+  // A hinge: one plate on the frame, one on the door, and the barrel with its pin between them. The pin is the Z axis.
+  material "Zinc die casting" (density: 0.0067 g/mm3)
+  color "#3b4650"
+  sketch leaf_plan on xz(-4) { leaf = polygon([[-32.24, -39], [32.24, -39], [38, -33.24], [38, 33.24], [32.24, 39], [-32.24, 39], [-38, 33.24], [-38, -33.24]]) }
+  leaf = extrude(leaf_plan, 10)
+  sketch barrel_plan on xy(-46) { barrel = ngon(8, across: 19, center: [0, -9]) }
+  barrel = extrude(barrel_plan, 92)
+  sketch pin_plan on xy(-52) { pin = ngon(6, across: 11, center: [0, -9]) }
+  pin = extrude(pin_plan, 104)
+  sketch screw_plan on xz(6) { screws = repeat(ngon(6, across: 11), at: [[-26, -24], [-26, 24], [26, -24], [26, 24]]) }
+  screws = extrude(screw_plan, 4)
+}

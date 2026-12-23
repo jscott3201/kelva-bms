@@ -40,7 +40,7 @@ every network the BMS routes to.
 | The node as a site SC hub is rejected for v1: it makes the node infrastructure, with failover, before the standby question is settled | [node-lifecycle-security.md](node-lifecycle-security.md), "Options rejected" |
 | The site authority's own BACnet/SC issuing CA, the node never signs for others, 90-day leaves, revocation lists, rollover of an issuing CA | [certificates-and-keys.md](certificates-and-keys.md) |
 | Standby pair after v0.12 First release; service-class parts restart in place; a restart loop ends in a restricted start | [supervision-recovery.md](supervision-recovery.md) |
-| Listeners and ports are node settings in `node.toml`, console only; adding a trust anchor is a looser change, local only (case 66) | [settings-and-rights.md](settings-and-rights.md) |
+| Listeners and ports are node settings in `node.json`, console only; adding a trust anchor is a looser change, local only (case 66) | [settings-and-rights.md](settings-and-rights.md) |
 | The node's own BACnet device refuses every write, DeviceCommunicationControl and ReinitializeDevice (F5); a served Load Control object is off by default (B7) | [threat-model.md](threat-model.md), [demand-response.md](demand-response.md) |
 | Routes are learned on the port and the write gate checks the router MAC it holds | [driver-binding.md](driver-binding.md) |
 | `kelva authority sign` batches, crypto profiles, the key register | [certificate-tooling.md](certificate-tooling.md) |
@@ -64,7 +64,7 @@ rusty-bacnet already has a standalone hub (`bacnet-transport`, `sc_hub`), read a
 1. **An SC network that hosts.** An Administrator adds an SC network of kind "hosts a hub": its
    BACnet network number, its crypto policy, its certificate path (below) and at least one
    enrolment. The node never routes between its networks.
-2. **Listener, in `node.toml`.** Whether the hub listens, and on which port, are node settings, like
+2. **Listener, in `node.json`.** Whether the hub listens, and on which port, are node settings, like
    every listener: console only, never a store setting. The interface must have the field role;
    management, service and remote roles are refused. Default port 443. On a one-interface box whose
    role is both field and management, 443 is the HTTPS listener's, so the console refuses 443 for the
@@ -162,7 +162,7 @@ server and client use. Two paths:
 
 | Item | Where | Right | Change from a remote session |
 | --- | --- | --- | --- |
-| Hub listens, port | `node.toml` | Console | Never (listeners are console only) |
+| Hub listens, port | `node.json` | Console | Never (listeners are console only) |
 | Add an enrolment, a digest, or a routed network to one | Store, Certificates and cryptography | Administrator, that group's Change settings right with a fresh sign-in, people only | Refused: `setting_remote_cannot_widen` (case 75) |
 | Remove an enrolment, a digest or a routed network | Store, Certificates and cryptography | Administrator, that group's Change settings right | Allowed with a fresh sign-in (case 76) |
 | Path A trust anchor | Store, Certificates and cryptography | Administrator, Manage certificates | Refused (case 66) |

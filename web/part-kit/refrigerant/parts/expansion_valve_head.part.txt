@@ -1,0 +1,9 @@
+partdown 2
+part "Expansion valve head" {
+  // The power head: two pressed discs with a thin plate between them. The gas in it pushes the valve open.
+  material "304 stainless"
+  color "#b9c3ca"
+  bought
+  sketch half_plan on xz { half = polygon([[0, 41], [16, 41], [19, 48], [33, 53], [40, 57], [40, 61], [33, 64], [20, 71], [10, 74], [8, 82], [0, 82]]) }
+  head = revolve(half_plan, axis: y)
+}
