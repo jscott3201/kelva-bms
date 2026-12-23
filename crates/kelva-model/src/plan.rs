@@ -455,7 +455,7 @@ pub(crate) fn to_publish_of(
 }
 
 /// By how much `found` is more than there may be.
-fn more_than(most: usize, found: usize) -> Option<usize> {
+pub(crate) fn more_than(most: usize, found: usize) -> Option<usize> {
     found.checked_sub(most).filter(|by| *by > 0)
 }
 
@@ -713,7 +713,7 @@ impl fmt::Display for PlanRefused {
 }
 
 /// So many bytes of memory, rounded up.
-fn megabytes(bytes: usize) -> String {
+pub(crate) fn megabytes(bytes: usize) -> String {
     format!("{:.1} MB", (bytes as f64 / 100_000.0).ceil() / 10.0)
 }
 
