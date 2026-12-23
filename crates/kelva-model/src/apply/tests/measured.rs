@@ -1,7 +1,8 @@
 //! How much memory a plan and a publish take beside subsystems that hang, each with a head of its own, and how long the
 //! rows of all subsystems keep everybody else from writing. It measures; `plan/tests/size.rs` says how the memory is read.
 //!
-//! The most of eight runs in MB, on Linux and on macOS, in the release build:
+//! The most of eight runs in MB, on Linux and on macOS, in the release build. Another day gave up to 6 MB more in every row
+//! on macOS, with the same code:
 //!
 //! | | Nobody hangs | One | Three |
 //! | --- | --- | --- | --- |
