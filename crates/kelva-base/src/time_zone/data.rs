@@ -85,7 +85,7 @@ pub enum Reason {
     /// The operating system's copy is newer, and its file for the zone is longer than any such file.
     FileTooLarge,
     /// The operating system's copy is newer, and its file for the zone is no zone file, or one that would give wrong
-    /// times: it has no rule for the time after its last change, or it counts leap seconds.
+    /// times: it has no rule for the time after its last change, its changes are not in order, or it counts leap seconds.
     FileDoesNotParse,
     /// The operating system does not give the zone's file or its release, something else stands in the place of one of
     /// them, or the release was another one each time that it was read.
@@ -298,28 +298,49 @@ impl NoSuchZone {
 
 impl fmt::Display for NoSuchZone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const SPELLING: &str = "a name is spelled exactly as there, capitals too";
         let Self { name, data, reason } = self;
-        let spelling = "a name is spelled exactly as there, capitals too";
-        let (copy, why) = match (data.source(), reason) {
-            // The reason is then why this copy is in use, and the name is all that can be wrong.
-            (Source::Bundled, _) => ("bundled with the node", spelling),
-            (Source::System, reason) => {
-                let why = match reason {
-                    Reason::FileMissing => spelling,
-                    Reason::FileTooLarge => "its file is longer than any zone file",
-                    Reason::FileDoesNotParse => "its file is no zone file that gives right times",
-                    // Any other one is about the whole copy, which is no longer the one that was chosen.
-                    _ => {
-                        "its file cannot be read, or the zone data was changed after the node started"
-                    }
-                };
-                ("of the operating system", why)
-            }
+        let (release, source) = (&data.release, data.source());
+        let copy = match source {
+            Source::System => "of the operating system",
+            Source::Bundled => "bundled with the node",
         };
-        let release = &data.release;
+        let (why, also) = match (source, reason) {
+            (Source::System, Reason::FileMissing) => {
+                ("it has no file for this zone, and ", SPELLING)
+            }
+            (Source::System, Reason::FileTooLarge) => ("its file is longer than any zone file", ""),
+            (Source::System, Reason::FileDoesNotParse) => {
+                ("its file is no zone file that gives right times", "")
+            }
+            (Source::System, Reason::Unreadable) => (
+                "its file cannot be read, or the copy was changed after the node started",
+                "; in the second case a restart of the node makes it choose again",
+            ),
+            // Any other one is about the whole copy, which was another one when it was chosen.
+            (Source::System, _) => (
+                "it was changed after the node started",
+                "; a restart of the node makes it choose again",
+            ),
+            // The reason is now why the bundled copy is in use. It can lack a new zone that the other one has.
+            (Source::Bundled, Reason::FileTooLarge) => (
+                SPELLING,
+                "; the operating system's copy is newer, but its file for the site's zone is longer than any zone file",
+            ),
+            (Source::Bundled, Reason::FileDoesNotParse) => (
+                SPELLING,
+                "; the operating system's copy is newer, but its file for the site's zone gives no right times",
+            ),
+            (Source::Bundled, Reason::Unreadable) => (
+                SPELLING,
+                "; the operating system's copy is not in use, because its release or its file for the site's zone \
+                 cannot be read",
+            ),
+            (Source::Bundled, _) => (SPELLING, ""),
+        };
         write!(
             f,
-            "the zone data in use, release {release} {copy}, gives no time zone {name}: {why}"
+            "the zone data in use, release {release} {copy}, gives no time zone {name}: {why}{also}"
         )
     }
 }

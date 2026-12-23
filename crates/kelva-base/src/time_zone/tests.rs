@@ -14,7 +14,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::system::{BEGINNING, LONGEST_FILE};
 use super::*;
+
+/// The tests make files that are as long as these bounds, so with another value they do not compile.
+const _: () = assert!(BEGINNING == 64 && LONGEST_FILE == 64 * 1024);
 
 /// Releases that are later and earlier than any bundled one.
 const LATER: &str = "9999a";
@@ -81,23 +85,31 @@ fn bundled_file(zone: &str) -> &'static [u8] {
     jiff_tzdb::get(zone).unwrap().1
 }
 
-/// A zone file that is made by hand, for clocks that show either UTC or two hours more. They begin with UTC. `changes`
-/// has the instants from which a new line holds, in seconds, and whether the two hours are added then, which is 1 or 0.
-/// After the last one they are added by the rule at the end, but for the first hour of 10 April. The block for readers of
-/// the first version of the format has the same changes as the other one, as on Debian, and none of the leap seconds.
-fn made_by_hand(changes: &[(i64, u8)], leap_seconds: &[i64]) -> Vec<u8> {
+/// A zone file that is made by hand. The clocks begin with the offset `first`, and `changes` has the instants of the
+/// changes and the offset from each on, all in seconds. `rule` is for the time after the last one and has to agree with
+/// it: two hours are `BBB` and summer time where the rule has that, and every other offset is `AAA`. The block for
+/// readers of the first version of the format has the same changes as the other one, as on Debian, and none of the leap
+/// seconds.
+fn made_by_hand(first: i32, changes: &[(i64, i32)], leap_seconds: &[i64], rule: &str) -> Vec<u8> {
+    let kinds = changes.len() + 1;
     let block = |unused: usize, leap_seconds: &[i64]| {
         let mut bytes = b"TZif2".to_vec();
         bytes.resize(20, 0);
-        for count in [2, 2, leap_seconds.len(), changes.len(), 2, 8] {
+        for count in [kinds, kinds, leap_seconds.len(), changes.len(), kinds, 8] {
             bytes.extend(u32::try_from(count).unwrap().to_be_bytes());
         }
         for (at, _) in changes {
             bytes.extend(&at.to_be_bytes()[unused..]);
         }
-        bytes.extend(changes.iter().map(|(_, added)| added));
-        for (offset, added, name_at) in [(0_i32, 0, 0), (2 * HOUR, 1, 4)] {
-            bytes.extend(offset.to_be_bytes().into_iter().chain([added, name_at]));
+        bytes.extend((1..).take(changes.len()));
+        for offset in iter::once(first).chain(changes.iter().map(|(_, offset)| *offset)) {
+            let is_summer = u8::from(offset == 2 * HOUR && rule.contains("BBB"));
+            bytes.extend(
+                offset
+                    .to_be_bytes()
+                    .into_iter()
+                    .chain([is_summer, 4 * is_summer]),
+            );
         }
         bytes.extend(b"AAA\0BBB\0");
         for (at, total) in leap_seconds.iter().zip(1_i32..) {
@@ -105,12 +117,15 @@ fn made_by_hand(changes: &[(i64, u8)], leap_seconds: &[i64]) -> Vec<u8> {
             bytes.extend(total.to_be_bytes());
         }
         // The marks for standard time and for UTC.
-        bytes.extend([0; 4]);
+        bytes.resize(bytes.len() + 2 * kinds, 0);
         bytes
     };
-    let rule = b"\nAAA0BBB-2,J100/1,J100/2\n".to_vec();
+    let rule = format!("\n{rule}\n").into_bytes();
     [block(4, &[]), block(0, leap_seconds), rule].concat()
 }
+
+/// Two hours more than UTC, but for the hour that begins on 10 April at 00:00 UTC.
+const ONE_WINTER_HOUR: &str = "AAA0BBB-2,J100/1,J100/2";
 
 fn name(raw: &str) -> ZoneName {
     ZoneName::new(raw).unwrap()

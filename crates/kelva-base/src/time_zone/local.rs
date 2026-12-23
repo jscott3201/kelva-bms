@@ -80,11 +80,12 @@ pub enum Instants {
         /// The first instant after it. What a schedule has at a skipped time takes effect here.
         first_after: SystemTime,
     },
-    /// Twice: they were put back, and went through it again.
+    /// Twice: they were put back, and went through it again. Clocks that are put back twice in a short time can show it
+    /// three times or more, and then these are the first and the last. No zone of the bundled copy has such changes.
     Twice {
         /// The first time.
         first: SystemTime,
-        /// The second time.
+        /// The second time, or the last one.
         second: SystemTime,
     },
 }

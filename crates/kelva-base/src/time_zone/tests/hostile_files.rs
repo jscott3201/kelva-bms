@@ -8,7 +8,7 @@ use std::process::Command;
 
 use proptest::prelude::*;
 
-use super::super::system::{BEGINNING, LONGEST_FILE, has_entry, rules_in};
+use super::super::system::{has_entry, rules_in};
 use super::*;
 
 /// Puts at `path` what is no file, one thing after the other, and calls `check` with each.
@@ -116,6 +116,14 @@ fn a_zone_file_that_would_give_wrong_times_is_not_used() {
     let without_its_end = chicago.strip_suffix(b"\n").unwrap();
     let rule_at = without_its_end.iter().rposition(|byte| *byte == b'\n');
     let without_a_rule = [&chicago[..rule_at.unwrap()], b"\n\n"].concat();
+    let by_hand_at = |[first, second]: [i64; 2]| {
+        made_by_hand(
+            2 * HOUR,
+            &[(first, 0), (second, 2 * HOUR)],
+            &[],
+            ONE_WINTER_HOUR,
+        )
+    };
     let copy = MadeUpCopy::of(LATER, &[]);
     for (file, offset, what) in [
         (of_the_first_version, 0, "of the first version"),
@@ -123,10 +131,12 @@ fn a_zone_file_that_would_give_wrong_times_is_not_used() {
         (without_a_rule, -5 * HOUR, "without a rule"),
         // Every change of the clocks is late by them.
         (
-            made_by_hand(&[], &[78_796_800]),
+            made_by_hand(0, &[], &[78_796_800], ONE_WINTER_HOUR),
             2 * HOUR,
             "with leap seconds",
         ),
+        (by_hand_at([200, 100]), 2 * HOUR, "not in order"),
+        (by_hand_at([200, 200]), 2 * HOUR, "two at once"),
     ] {
         let january = "2026-01-15T12:00:00Z".parse().unwrap();
         let rules = Rules::tzif(CHICAGO, &file).unwrap();
@@ -142,7 +152,8 @@ fn a_zone_file_that_gives_right_times_is_used() {
     for raw in jiff_tzdb::available() {
         assert!(is_used(bundled_file(raw)), "{raw}");
     }
-    assert!(is_used(&made_by_hand(&[(0, 1)], &[])));
+    let changes = [(-1, 0), (0, 2 * HOUR)];
+    assert!(is_used(&made_by_hand(0, &changes, &[], ONE_WINTER_HOUR)));
 }
 
 #[test]
@@ -180,12 +191,11 @@ fn ask(zone: &TimeZone) {
 #[test]
 fn of_a_file_that_says_the_release_only_the_beginning_is_read() {
     let copy = MadeUpCopy::empty();
-    let bound = usize::try_from(BEGINNING).unwrap();
     for file in ["tzdata.zi", "+VERSION"] {
-        for length in [bound - 1, bound, bound + 1] {
+        for (length, expected) in [(63, 63), (64, 64), (65, 64)] {
             copy.put(file, vec![b'#'; length]);
             let read = copy.zones().beginning(file).unwrap();
-            assert_eq!(read.len(), length.min(bound), "{file}");
+            assert_eq!(read.len(), expected, "{file}");
         }
     }
 }

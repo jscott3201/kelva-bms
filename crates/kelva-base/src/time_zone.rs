@@ -45,10 +45,11 @@ mod local;
 mod name;
 mod system;
 
+use std::iter;
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
-use jiff::tz::{AmbiguousOffset, Offset, TimeZone as Rules};
+use jiff::tz::{Offset, TimeZone as Rules};
 
 pub use data::{NoSuchZone, Reason, Release, Source, ZoneData, choose, choose_utc};
 pub use local::{Instants, LocalDateTime, LocalTime, NoSuchDateTime, OutOfRange};
@@ -91,35 +92,44 @@ impl TimeZone {
         })
     }
 
-    /// When the clocks in this zone show `local`: once, never or twice.
+    /// When the clocks in this zone show `local`: once, never or twice. Of more than two instants, which only changes
+    /// close to each other can give, these are the first and the last.
     ///
     /// # Errors
     ///
     /// [`OutOfRange`] when the answer needs an instant that is not in the range that it names.
     pub fn instants(&self, local: LocalDateTime) -> Result<Instants, OutOfRange> {
-        // The offsets that `jiff` gives are candidates, and one counts only when the clocks have it at its instant.
-        // `jiff` asks the rule for the time after the last recorded change about instants before that change too, and of
-        // two changes that are closer together than they move the clocks it looks at one alone.
-        let [larger, smaller] = match self.rules.to_ambiguous_timestamp(local.0).offset() {
-            AmbiguousOffset::Unambiguous { offset } => [offset, offset],
-            AmbiguousOffset::Fold { before, after } => [before, after],
-            AmbiguousOffset::Gap { before, after } => [after, before],
+        // `jiff` has an answer of its own, but that looks at one change alone and is wrong where two are close together.
+        // No offset lies outside of these two, so every instant at which the clocks show the time is between `start` and
+        // `end`, and so is the change that skips it: the search ends there.
+        let start = Offset::MAX.to_timestamp(local.0).unwrap_or(Timestamp::MIN);
+        let end = Offset::MIN.to_timestamp(local.0).unwrap_or(Timestamp::MAX);
+        let changes = || {
+            let later = self.rules.following(start);
+            later.take_while(|change| change.timestamp() <= end)
         };
-        let read_with = |offset: Offset| offset.to_timestamp(local.0).map_err(|_| OutOfRange);
-        let [earlier, later] = [read_with(larger)?, read_with(smaller)?];
-        let counts = |instant, offset| self.rules.to_offset(instant) == offset;
-        match (counts(earlier, larger), counts(later, smaller)) {
-            (true, true) if earlier != later => Ok(Instants::Twice {
-                first: system_time(earlier)?,
-                second: system_time(later)?,
+        let offsets = changes().map(|change| change.offset());
+        // Where the range ends inside the search, the clocks go on as they are there.
+        let edge = if end == Timestamp::MAX { end } else { start };
+        let mut shown = None;
+        for offset in iter::once(self.rules.to_offset(start)).chain(offsets) {
+            match offset.to_timestamp(local.0) {
+                Ok(instant) if self.rules.to_offset(instant) == offset => {
+                    let (first, last) = shown.unwrap_or((instant, instant));
+                    shown = Some((first.min(instant), last.max(instant)));
+                }
+                Err(_) if self.rules.to_offset(edge) == offset => return Err(OutOfRange),
+                _ => {}
+            }
+        }
+        match shown {
+            Some((only, last)) if only == last => Ok(Instants::One(system_time(only)?)),
+            Some((first, last)) => Ok(Instants::Twice {
+                first: system_time(first)?,
+                second: system_time(last)?,
             }),
-            (true, _) => Ok(Instants::One(system_time(earlier)?)),
-            (false, true) => Ok(Instants::One(system_time(later)?)),
-            (false, false) => {
-                // The larger offset is the one from the change on, so `earlier` is an instant before the change. There
-                // can be another change between the two, which does not bring the clocks past the time.
-                let mut changes = self.rules.following(earlier);
-                let change = changes
+            None => {
+                let change = changes()
                     .find(|change| change.offset().to_datetime(change.timestamp()) > local.0);
                 let first_after = system_time(change.ok_or(OutOfRange)?.timestamp())?;
                 let last_before = first_after.checked_sub(Duration::from_nanos(1));

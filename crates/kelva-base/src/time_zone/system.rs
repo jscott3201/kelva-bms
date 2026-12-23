@@ -122,25 +122,37 @@ pub(super) fn has_entry(folder: &Path, name: &str, most: usize) -> io::Result<bo
 
 /// The rules in the zone file `bytes`, when the clocks can go by them.
 ///
-/// `jiff` takes three kinds of file that would give wrong times and no error. One of the first version of the format
+/// `jiff` takes four kinds of file that would give wrong times and no error. One of the first version of the format
 /// has no rule for the time after its last change; no release that is later than the bundled one comes in that version.
-/// One of a later version can leave the rule out. And one that counts leap seconds has every change of the clocks later
-/// by those that were before it.
+/// One of a later version can leave the rule out. One with changes that are not in order breaks the search among them. And
+/// one that counts leap seconds has every change of the clocks later by those that were before it.
 pub(super) fn rules_in(name: &ZoneName, bytes: &[u8]) -> Option<Rules> {
     if bytes.get(VERSION_AT) == Some(&0) {
         return None;
     }
     let rules = Rules::tzif(name.as_str(), bytes).ok()?;
     // The first block is there for a reader of the first version of the format, and is passed over.
-    let (_, behind) = block(bytes, 4)?;
-    let (leap_seconds, rule) = block(behind, 8)?;
-    let has_rule = rule.strip_prefix(b"\n")?.first() != Some(&b'\n');
-    (leap_seconds == 0 && has_rule).then_some(rules)
+    let first = block(bytes, 4)?;
+    let block = block(first.behind, 8)?;
+    let (changes, _) = block.changes.as_chunks();
+    let changes = changes.iter().map(|at| i64::from_be_bytes(*at));
+    let is_in_order = changes.is_sorted_by(|earlier, later| earlier < later);
+    let has_rule = block.behind.strip_prefix(b"\n")?.first() != Some(&b'\n');
+    (block.leap_seconds == 0 && is_in_order && has_rule).then_some(rules)
 }
 
-/// How many leap seconds the block of a zone file counts that `bytes` begins with, and what stands behind this block.
-/// An instant has `time` bytes in it.
-fn block(bytes: &[u8], time: usize) -> Option<(usize, &[u8])> {
+/// What is looked at of a block in a zone file.
+struct Block<'a> {
+    /// How many leap seconds it counts.
+    leap_seconds: usize,
+    /// The instants of the changes, one after the other.
+    changes: &'a [u8],
+    /// What stands behind the block.
+    behind: &'a [u8],
+}
+
+/// The block that `bytes` begins with. An instant has `time` bytes in it.
+fn block(bytes: &[u8], time: usize) -> Option<Block<'_>> {
     let (header, behind) = bytes.split_at_checked(HEADER)?;
     let (counts, _) = header.get(COUNTS_AT..)?.as_chunks();
     // Of the marks for UTC and for standard time, the leap seconds, the changes, the offsets and the letters.
@@ -151,8 +163,12 @@ fn block(bytes: &[u8], time: usize) -> Option<(usize, &[u8])> {
         *number = usize::try_from(u32::from_be_bytes(*count)).ok()?;
         length = length.checked_add(number.checked_mul(size)?)?;
     }
-    let [_, _, leap_seconds, ..] = numbers;
-    Some((leap_seconds, behind.get(length..)?))
+    let [_, _, leap_seconds, changes, ..] = numbers;
+    Some(Block {
+        leap_seconds,
+        changes: behind.get(..changes.checked_mul(time)?)?,
+        behind: behind.get(length..)?,
+    })
 }
 
 /// At most `limit` bytes from the beginning of the regular file at `path`. A link is followed.
