@@ -36,7 +36,7 @@ a pull request.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat and its states. For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), and faults to put into a part that runs (feature `fault-injection`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat, its states, and the fence behind which a part that ended or was given up can begin no further command. The site's time zone and the zone data that comes with the node (feature `time-zone`). For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), faults to put into a part that runs (feature `fault-injection`), and the check of each kind of journal entry against its checked-in schema (feature `journal-schemas`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
@@ -47,7 +47,7 @@ a pull request.
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
 | `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
-| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by hand (`guide-pages.yml`). Meant to be served by the node at `/help/` too, which is not wired yet. |
+| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by `guide-pages.yml`: until v0.2.0 after each merge that changes the guide or what builds it, then with a release. Meant to be served by the node at `/help/` too, which is not wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |
