@@ -56,15 +56,18 @@ wins: tell the lead so this file is corrected.
   "Modbus"): write model "none", no write half; only the driver module names the stack, from an allowed
   list: its client core, registers and the five read requests of its codec, never its Tokio client. One
   function builds every request from a closed type; only function codes 1 to 4 and 43/14 leave the node.
-  The core runs strict, with one request in flight and its retries off. Transaction id, unit id, function
-  code and exact byte count are checked and a mismatch is never decoded. A timeout or a mismatch closes the
-  connection; an answer with an unknown transaction id is dropped and counted, and more than 16 since the last
-  good one close it too. The budget is the endpoint's wire time. The stack decodes types; write no decoder here. Word and byte order have no
-  default. A scale register is read in the same refresh as its point, or the point is bad. A multiplier other
-  than the accepted one makes the point bad until a person accepts it; a power of ten may move. The
-  not-available value is bad too. Exceptions 2 and 3 alone split a group, by halves, never point by point. No
-  retry inside a refresh; a silent unit backs off from 30 s to 5 minutes. A meter's counter is proven
-  by a sensor check against its display (`sk_`), never by a second mechanism.
+  The core runs strict, with one request in flight and its retries off. Transaction id, unit id,
+  function code and exact byte count are checked and a mismatch is never decoded. A timeout or a
+  mismatch closes the connection; an answer with an unknown transaction id is dropped and counted, and
+  more than 16 since the last good one close it too. Only a refused or lost connection lengthens the
+  back-off. The budget is the endpoint's wire time. The stack decodes types; write no decoder here. Word
+  and byte order have no default. A scale register is read in the same refresh as its point and after
+  it, or the point is bad. A multiplier other than the accepted one, or with none accepted yet, makes
+  the point bad until a person accepts it, never an agent; a power of ten may move. The not-available
+  value is bad too. Exceptions 2 and 3 alone split a group, by halves, never point by point, and the
+  split ends by itself; the plan counts whole groups. No retry inside a refresh; a silent unit backs off
+  from 30 s to 5 minutes. A meter's counter is proven by a sensor check against its display (`sk_`),
+  never by a second mechanism.
 - SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
   write model "none"; the stack's `set`, `set_many`, `send_trap`, `send_v1_trap`, `send_inform` and
   `pdu::RequestPdu::set` are disallowed methods, and only the driver module names `async_snmp`, never

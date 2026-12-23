@@ -270,7 +270,7 @@ A photo is an attachment that names the record, never a field of it, so either r
 
 Each check writes the journal kind `checkout.sensor_checked` in the same transaction, with the point, the verdict, whether it is late and whether it became current.
 
-A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. A sensor check also stops being current when the point’s accepted class or its scaling in the node changes, or, for a Modbus point, its data type, word order or byte order, or when a person accepts another multiplier from its scale register ([driver-binding.md](driver-binding.md), “Modbus”). It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
+A record stops being current when the device is replaced (decided), when a rescan shows the point’s object identifier, kind or unit changed, when its paired feedback point changes, or when a person revokes it. A sensor check also stops being current when the point’s accepted class or its scaling in the node changes, or, for a Modbus point, its data type, word order or byte order, or when a publish changes the accepted multiplier of its scale register ([driver-binding.md](driver-binding.md), “Modbus”). It does not expire with time: nothing physical ages on a calendar, and a time limit would only produce re-tests nobody needs (proposed).
 
 ### Who and where
 
