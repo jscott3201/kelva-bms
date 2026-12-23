@@ -1,0 +1,152 @@
+//! What somebody has changed since stays as it is, and is named with the revision that changed it last.
+
+use super::*;
+use crate::revision::tests::by_hand;
+
+/// The first revision has five points. The second one is what is rolled back: it changes the first four, takes the fifth
+/// away and brings a sixth and a role.
+fn changed() -> Vec<Value> {
+    let first = (1..6).map(|number| point(number, "Fan"));
+    let mut second: Vec<_> = (1..5).map(|number| point(number, "Blower")).collect();
+    second.extend([no_point(5), point(6, "Valve"), role("operator", "read")]);
+    vec![first.collect(), Value::Array(second)]
+}
+
+/// Every way in which a row can have gone on.
+#[test]
+fn a_row_that_was_changed_since_is_left_as_it_is_and_named_with_its_last_change() {
+    let mut revisions = changed();
+    revisions.extend([
+        // 3: one is changed, and one is as before again.
+        json!([point(1, "Fan 3"), point(3, "Fan")]),
+        // 4: one goes, and one comes back as something else.
+        json!([no_point(2), point(5, "Fan 4")]),
+        // 5: the first one once more, and the new one.
+        json!([point(1, "Fan 5"), point(6, "Valve 5")]),
+        // 6: a row that has nothing to do with it.
+        json!([point(9, "Sensor")]),
+    ]);
+    let mut node = Node::after(&revisions);
+    let RolledBack { draft, left_out } = node.rolls_back(2, 2).unwrap();
+    let expected = [(1, 5), (2, 4), (5, 4), (6, 5)];
+    assert_eq!(
+        left_out,
+        expected.map(|(number, at)| left("point", &pt(number), at))
+    );
+    let draft = draft.unwrap().id;
+    let goes_back = json!([["point", pt(4), named("Fan")], ["role", "operator", null]]);
+    assert_eq!(node.drafted(draft), goes_back);
+    node.publishes_draft(draft).unwrap();
+    let points = [
+        (1, "Fan 5"),
+        (3, "Fan"),
+        (4, "Fan"),
+        (5, "Fan 4"),
+        (6, "Valve 5"),
+        (9, "Sensor"),
+    ];
+    let points = points.map(|(number, name)| (pt(number), named(name)));
+    assert!(node.says(&json!({ "point": Value::Object(points.into_iter().collect()) })));
+}
+
+/// The names are in one order, whatever section the rows are in and whichever revision changed them.
+#[test]
+fn what_is_left_out_is_in_the_order_of_the_records_and_then_of_the_keys() {
+    let row = |name: &str| {
+        json!([
+            ["role", "operator", { "rights": [name] }],
+            point(2, name),
+            ["point_meaning", pt(1), { "class": name }],
+            point(1, name),
+        ])
+    };
+    let mut node = Node::after(&[row("a"), row("b"), row("c")]);
+    let RolledBack { draft, left_out } = node.rolls_back(2, 2).unwrap();
+    let expected = [
+        left("point", &pt(1), 3),
+        left("point", &pt(2), 3),
+        left("point_meaning", &pt(1), 3),
+        left("role", "operator", 3),
+    ];
+    assert_eq!((draft, left_out), (None, expected.into()));
+}
+
+/// The third revision gives the point its last name. The draft of the fourth one has a change of the point as well, which
+/// comes to nothing: somebody has put the row back in it, or has taken the change back, or the row was so already when it was
+/// published. The draft of the fifth one is of another point.
+#[test]
+fn a_change_that_comes_to_nothing_is_not_the_last_one_of_a_row() {
+    let does: [fn(&mut Node, DraftId); 3] = [
+        |node, draft| {
+            for name in ["Fan 4", "Fan 3"] {
+                let at = node.site.read(draft).unwrap().at;
+                node.site.change(at, &json!([point(1, name)]));
+            }
+        },
+        |node, draft| {
+            let at = node.site.read(draft).unwrap().at;
+            let at = node.site.change(at, &json!([point(1, "Fan 4")]));
+            node.site.take_back(at, 2);
+        },
+        |_, _| (),
+    ];
+    for (case, does) in does.into_iter().enumerate() {
+        let mut node = Node::after(&changed());
+        // Whoever makes the fourth one has read the second.
+        let early = case == 2;
+        let fourth = early.then(|| node.drafts(&json!([point(9, "Sensor"), point(1, "Fan 3")])));
+        node.publishes(&json!([point(1, "Fan 3")]));
+        let fourth = fourth.unwrap_or_else(|| node.drafts(&json!([point(9, "Sensor")])));
+        does(&mut node, fourth);
+        let changes = node.site.first_page(fourth).changes.into_iter();
+        assert!(
+            changes.filter(|it| it.row.key == pt(1)).count() > 0,
+            "{case}"
+        );
+        node.publishes_draft(fourth).unwrap();
+        node.publishes(&json!([point(9, "Sensor 5")]));
+        let left_out = node.rolls_back(2, 2).unwrap().left_out;
+        assert_eq!(left_out, [left("point", &pt(1), 3)], "{case}");
+    }
+}
+
+/// The draft of the third revision, which has changed the row last, is not what it was: nobody can hold it against its entry.
+/// The sections of the revisions say it then.
+#[test]
+fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
+    let of_the_third = "(SELECT id FROM model_draft WHERE site_revision = 3)";
+    for alters in [
+        format!("DELETE FROM model_draft_change WHERE draft = {of_the_third}"),
+        format!(
+            "UPDATE model_draft_change SET before = NULL, after = '{{\"name\":\"Blower\"}}' WHERE draft = {of_the_third}"
+        ),
+        format!(
+            "UPDATE model_draft_change SET key = CAST(x'ff' AS TEXT) WHERE draft = {of_the_third}"
+        ),
+        format!("DELETE FROM base_journal WHERE subject = {of_the_third}"),
+        "UPDATE model_draft SET title = 'a' || char(10) || 'b' WHERE site_revision = 3".to_owned(),
+        "UPDATE model_draft SET id = 'dr_none' WHERE site_revision = 3".to_owned(),
+        "UPDATE model_draft SET id = CAST(x'ff' AS TEXT) WHERE site_revision = 3".to_owned(),
+        "DELETE FROM model_draft WHERE site_revision = 3".to_owned(),
+    ] {
+        let mut revisions = changed();
+        revisions.push(json!([
+            point(1, "Fan 3"),
+            no_point(2),
+            ["role", "operator", null]
+        ]));
+        revisions.push(json!([point(9, "Sensor"), role("operator", "write")]));
+        let mut node = Node::after(&revisions);
+        by_hand(
+            &node.site.folder,
+            &format!("PRAGMA foreign_keys = OFF; {alters}"),
+        );
+        let left_out = node.rolls_back(2, 2).unwrap().left_out;
+        let expected = [
+            left("point", &pt(1), 3),
+            left("point", &pt(2), 3),
+            left("role", "operator", 4),
+        ];
+        assert_eq!(left_out, expected, "{alters}");
+    }
+}
