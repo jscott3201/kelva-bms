@@ -14,9 +14,9 @@ others such a file counts, and the numbers of its crate are not those of its own
 - a file that says #![cfg(test)] of itself.
 
 A file that a build has too passes, and a bench or an example is no build. What a feature can turn on passes
-as well, cfg(any(test, feature = "x")), and it counts: three files of kelva-base do, under simulated-clock. A
-`mod` line of the tests whose file is not found is refused, because nobody could say where it counts. It
-reads what git tracks and new files that git does not ignore.
+as well, cfg(any(test, feature = "x")), and it counts: four files of kelva-base do, three under
+simulated-clock and one under fault-injection. A `mod` line of the tests whose file is not found is refused,
+because nobody could say where it counts. It reads what git tracks and new files that git does not ignore.
 
 It does not see:
 

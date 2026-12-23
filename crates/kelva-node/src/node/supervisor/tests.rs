@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::store::Store;
+use kelva_base::supervision::faults::{Fault, Injected};
 use serde_json::{Value as Json, json};
 
 use super::*;
@@ -17,10 +18,39 @@ use crate::node::specs;
 use crate::node::tests::building::{Building, Folder, Log, SECOND, boot, until};
 use crate::node::tests::recording::{changes, last, runs_before};
 
+mod hanging;
 mod keeps_changing;
+mod told_later;
+
+const WITH_A_HEARTBEAT: [Part; 6] = [
+    Part::Scan,
+    Part::Recorder,
+    Part::Api,
+    Part::Commands,
+    Part::Collection,
+    Part::Driver,
+];
+
+impl Children {
+    fn child(&self, part: Part) -> &Child {
+        let mut children = self.list.iter();
+        children.find(|child| child.part == part).unwrap()
+    }
+
+    fn put_in(&self, part: Part, fault: Fault) -> Injected {
+        self.child(part).pulses[0].put_in(fault)
+    }
+}
+
+impl Supervisor {
+    /// Makes a part fail at its next mark. It is the first thread of one that has several.
+    pub fn put_in(&self, part: Part, fault: Fault) -> Injected {
+        lock(&self.children).put_in(part, fault)
+    }
+}
 
 /// Parts that only a test marks for, and the clock that their looks go by.
-struct Watched {
+pub struct Watched {
     children: Children,
     clock: SimulatedClock,
 }
@@ -62,8 +92,7 @@ impl Watched {
     }
 
     fn state(&self, part: Part) -> ChildState {
-        let mut children = self.children.list.iter();
-        children.find(|child| child.part == part).unwrap().state
+        self.children.child(part).state
     }
 }
 
@@ -197,7 +226,7 @@ async fn a_task_that_blocks_its_worker_and_one_that_waits_for_a_lock_for_good_ar
     drop(go_on);
 }
 
-/// An entry at each look, and a store that takes none of them. Each try would wait for the whole time of the store.
+/// A change at each look, and a store that takes no entry. Each try waits for the whole time of the store.
 #[test]
 fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let log = Log::new();
@@ -232,11 +261,12 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let last = journal::Stopped::of(journal::Cause::Asked, &[], None);
     assert!(entries.stop(last).is_err());
     let took = began.elapsed();
-    // Two tries, and what a busy machine needs. All of them would take ten seconds.
+    // Two tries, and what a busy machine needs. One for each change would take ten seconds.
     assert!(took < count / 2 * time_of_a_try, "{took:?}");
-    let told = log.with("misses the last changes");
-    let missing = format!("ERROR the journal misses the last changes of the parts missing={count}");
-    assert_eq!(told, [missing]);
+    assert_eq!(log.with("misses the last entries").len(), 1);
+    watched.children.tell_of_the_untold();
+    let untold = format!("have no entry in the journal part=driver count={count}");
+    assert_eq!(log.with(&untold).len(), 1);
 }
 
 /// It ends when it hears that nobody has it any more. A panic would end it as well.
@@ -318,18 +348,10 @@ fn silence(parts: &Parts, part: Part, passed: Duration) -> Duration {
 
 /// Each part that is there marks its own heartbeat, and nobody marks for those that are gone.
 async fn only_these_are_silent(parts: &Parts, gone: &[Part]) {
-    let all = [
-        Part::Scan,
-        Part::Recorder,
-        Part::Api,
-        Part::Commands,
-        Part::Collection,
-        Part::Driver,
-    ];
-    for part in all {
+    for part in WITH_A_HEARTBEAT {
         silence(parts, part, SECOND);
     }
-    let mut waiting = all.to_vec();
+    let mut waiting = WITH_A_HEARTBEAT.to_vec();
     waiting.retain(|part| !gone.contains(part));
     until("every part that is there marks", || {
         waiting.retain(|part| !silence(parts, *part, SECOND).is_zero());

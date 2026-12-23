@@ -1,4 +1,5 @@
-//! What a build of this crate offers for telling time, and what it tells, seen from outside the crate.
+//! What a build of this crate offers for telling time and for tests alone, and what time it tells, seen from outside
+//! the crate.
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
@@ -8,10 +9,10 @@ mod time_namespace;
 use std::path::Path;
 use std::process::Command;
 
-/// Documents the crate by itself with the given features, and says whether `SimulatedClock` and the
-/// module `cases` are in it. A build of its own is needed: in a build of the whole workspace's tests
-/// the feature is on as soon as one crate's tests ask for it.
-fn has_clock_and_cases(features: &str) -> [bool; 2] {
+/// Documents the crate by itself with the given features, and says whether `SimulatedClock`, the module
+/// `cases` and the module `supervision::faults` are in it. A build of its own is needed: in a build of the
+/// whole workspace's tests a feature is on as soon as one crate's tests ask for it.
+fn has_clock_cases_and_faults(features: &str) -> [bool; 3] {
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("clock-{features}"));
     let pages = target.join("doc/kelva_base");
     // Cargo leaves the pages of an earlier run in place.
@@ -33,11 +34,22 @@ fn has_clock_and_cases(features: &str) -> [bool; 2] {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(pages.join("clock/struct.Clock.html").exists());
-    ["clock/struct.SimulatedClock.html", "cases/index.html"].map(|page| pages.join(page).exists())
+    let for_tests = [
+        "clock/struct.SimulatedClock.html",
+        "cases/index.html",
+        "supervision/faults/index.html",
+    ];
+    for_tests.map(|page| pages.join(page).exists())
 }
 
 #[test]
-fn the_simulated_clock_and_the_cases_on_it_are_absent_without_their_feature() {
-    assert_eq!(has_clock_and_cases(""), [false, false]);
-    assert_eq!(has_clock_and_cases("simulated-clock"), [true, true]);
+fn what_is_for_tests_only_is_absent_without_its_feature() {
+    for (features, expected) in [
+        ("", [false, false, false]),
+        ("simulated-clock", [true, true, false]),
+        ("fault-injection", [false, false, true]),
+    ] {
+        let found = has_clock_cases_and_faults(features);
+        assert_eq!(found, expected, "with the features {features:?}");
+    }
 }

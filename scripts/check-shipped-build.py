@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Refuse a build of a binary that a site runs when the clock in it can be stepped.
+"""Refuse a build of a binary that a site runs when it has something that is for tests only.
 
     cargo build --release -p <crate> --message-format=json-render-diagnostics |
       python3 scripts/check-shipped-build.py <binary>       check that build (gate lint)
     python3 scripts/check-shipped-build.py --self-test      check the rules below against fixed cases
                                                             (gate hygiene)
 
-A site's node reads time through the production clock only. kelva-base's feature simulated-clock adds
-one that a test or the bench steps, and scripts/check-crate-graph.py refuses the feature in the manifests
-outside [dev-dependencies]. This looks at the result: cargo names every crate of a build, with the
-features that it was built with. It refuses a build of the binary that holds
+A site's node reads time through the production clock only, and no part of it fails on demand. kelva-base's
+feature simulated-clock adds a clock that a test or the bench steps, and fault-injection the faults that a
+test puts into a part. scripts/check-crate-graph.py refuses the two in the manifests outside
+[dev-dependencies]. This looks at the result: cargo names every crate of a build, with the features that it
+was built with. It refuses a build of the binary that holds
 
-- kelva-base with simulated-clock,
+- kelva-base with simulated-clock or with fault-injection,
 - tokio with test-util, which stops and steps the clock of every timer, or
-- a crate of the bench, which has what steps the two.
+- a crate of the bench, which has what steps the two clocks.
 
 A build of tests holds them all: cargo test --workspace and cargo build --all-targets give a crate every
 feature that the tests of any crate ask for. So nothing is ever packaged from one.
@@ -31,8 +32,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# What steps a clock: the target of a crate as cargo names it, and its feature.
-STEPS = {"kelva_base": "simulated-clock", "tokio": "test-util"}
+# What is for tests only: the target of a crate as cargo names it, and its features.
+FOR_TESTS = {"kelva_base": ("fault-injection", "simulated-clock"), "tokio": ("test-util",)}
 HINT = (
     "Nothing is packaged from a build of tests. Build the binary alone, with the features that its own "
     "dependencies turn on (docs/testing.md, Clock reads)."
@@ -60,9 +61,10 @@ def check(binary: str, account) -> None:
     if not any(name == "kelva_base" for name, _, _, _ in built):
         sys.exit(f"{unread}: it names no kelva_base")
     found = [
-        f"{name} is built with {STEPS[name]}"
+        f"{name} is built with {feature}"
         for name, _, _, features in built
-        if name in STEPS and STEPS[name] in features
+        for feature in FOR_TESTS.get(name, ())
+        if feature in features
     ]
     found += [
         f"{folder.name} is a crate of the bench"
@@ -70,9 +72,9 @@ def check(binary: str, account) -> None:
         if ROOT / "bench" in folder.resolve().parents
     ]
     if found:
-        head = f"FAIL: this build of {binary} is not one to ship, because its clock can be stepped:"
+        head = f"FAIL: this build of {binary} is not one to ship, because it has what only tests may have:"
         sys.exit("\n".join([head, *found, HINT]))
-    print(f"{binary} is built without a clock that can be stepped.")
+    print(f"{binary} is built without a clock that can be stepped and without faults to put in.")
 
 
 # What cargo prints of a build, as (target, its kind, the folder of its crate, its features), and what
@@ -80,6 +82,7 @@ def check(binary: str, account) -> None:
 NODE = ("kelva-node", "bin", "crates/kelva-node", [])
 BASE = ("kelva_base", "lib", "crates/kelva-base", ["store"])
 STEPPED = ("kelva_base", "lib", "crates/kelva-base", ["simulated-clock", "store"])
+FAILING = ("kelva_base", "lib", "crates/kelva-base", ["fault-injection", "store", "tokio"])
 TIMERS = ("tokio", "lib", "../registry/tokio-1.54.2", ["rt", "time"])
 STEPPED_TIMERS = ("tokio", "lib", "../registry/tokio-1.54.2", ["rt", "test-util", "time"])
 BENCH = ("kelva_bench_clock", "lib", "bench/crates/kelva-bench-clock", [])
@@ -87,6 +90,10 @@ CASES = {
     "a_node_built_alone": ([BASE, TIMERS, NODE], None),
     "a_node_with_the_clock_of_the_tests": ([STEPPED, TIMERS, NODE], "kelva_base is built with"),
     "a_build_that_holds_both_kelva_bases": ([BASE, STEPPED, NODE], "kelva_base is built with"),
+    "a_node_whose_parts_can_be_made_to_fail": (
+        [FAILING, TIMERS, NODE],
+        "kelva_base is built with fault-injection",
+    ),
     "a_node_whose_timers_can_be_stepped": ([BASE, STEPPED_TIMERS, NODE], "tokio is built with test-util"),
     "a_node_with_a_crate_of_the_bench": ([BASE, BENCH, NODE], "kelva-bench-clock is a crate of"),
     "a_feature_of_that_name_on_another_crate": (
