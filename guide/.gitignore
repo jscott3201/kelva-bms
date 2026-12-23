@@ -1,2 +1,5 @@
 dist/
 .astro/
+# scripts/reference.mjs writes these from the API's description, at each build.
+src/content/docs/reference/
+public/openapi.json

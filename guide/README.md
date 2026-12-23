@@ -43,7 +43,7 @@ what Kelva does now, not why it was designed that way.
    never the only one.
 7. **Concepts are explained once,** on their Product page, and linked from everywhere else.
 8. **Reference is generated.** API operations and settings come from the OpenAPI file and the
-   config schema, never retyped.
+   config schema, never retyped ("The reference of the API", below).
 9. **No internals, no history.** The guide says what Kelva does now.
 10. **Units and defaults always.** Every value names its unit, its default and its allowed range.
 11. **No site data.** A page is the same on every node: nothing from a site, its devices or its people
@@ -67,6 +67,18 @@ npm run dev
 ```
 
 The gate's web part checks and builds the guide (`bash .agents/gate.sh web`).
+
+## The reference of the API
+
+`scripts/reference.mjs` writes the pages under `/reference/` at each build, from
+`crates/kelva-api/openapi.json`: one for each operation, one with the error codes and one with the types. They are
+Markdown in `src/content/docs/reference/`, which git ignores and each build empties first, so keep nothing of your
+own there. To change a sentence, change it in `crates/kelva-api`, where the document comes from.
+
+The build stops at anything in the document that the script does not know, and names it. Then teach the script what
+to write for it, so that no page leaves out a part of the API unnoticed. `npm test` checks the script: it adds, changes and
+removes each part of the document, and a page has to show the difference or the build to stop. The document
+itself is in the guide too, as `/openapi.json`.
 
 ## The examples of the API are tested
 
