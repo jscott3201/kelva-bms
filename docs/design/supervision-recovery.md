@@ -60,7 +60,8 @@ The node stays one process and one binary (owner decision). Inside it:
 
 A panic of the node's own task, the one that starts the parts and runs the stop, is a core fault too: the process ends with
 exit code 3 and keeps its claims (AIO-758).
-A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody takes the rule out.
+A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody
+names another rule in the node file, which always has one.
 Nothing catches that before the restricted start (AIO-541, v0.6). That is accepted, because until v0.5.1 the only rules are
 those of the node file; the guide is to say what to do (design lead, 2026-12-23, AIO-539).
 
@@ -624,13 +625,13 @@ stops there and this section is settled anew. What it has to show:
   own time limit, while the new runtime may start a second one: that is the second place.
 - **Who may connect.** Only the node: the socket belongs to `kelva` with mode `0600`.
 - **Without the unit.** An installed node refuses the file with a typed error and never falls back by itself. The error
-  names the way out: a line in the node settings file, `parser.without_unit = true`, which only a person at the box can
+  names the way out: a key in the node settings file, `"parser": {"without_unit": true}`, which only a person at the box can
   write and which is off by default. The node then starts the child directly, with the first layer alone, and its status
   and node page say so for as long as it holds. Before v0.12 no package installs the unit, so a preview node needs that
-  line to import a file. The line only says what to do where there is no unit. Where the unit is there, the node uses it,
-  and the status says that the line is no longer needed. The gate's tests start the child the same way.
+  key to import a file. The key only says what to do where there is no unit. Where the unit is there, the node uses it,
+  and the status says that the key is no longer needed. The gate's tests start the child the same way.
 - **On a system that is not Linux** there is no system call filter and no Landlock, so the child is only a process of its
-  own with its limits. The same line allows it, and the status says that the child is not locked. Such a node is for
+  own with its limits. The same key allows it, and the status says that the child is not locked. Such a node is for
   development and is not supported at a site.
 
 Its tests run with Landlock turned off.

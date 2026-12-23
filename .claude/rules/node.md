@@ -20,7 +20,7 @@ lead moves the rules in when the release opens.
 ## The node
 
 - `kelva-node` is the only crate that wires the others together.
-- Four kinds of data: node settings (a small TOML file per box, only what the node needs before
+- Four kinds of data: node settings (a small JSON file per box, TOML until AIO-1126, only what the node needs before
   its store opens; console only), site configuration (revisioned,
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.

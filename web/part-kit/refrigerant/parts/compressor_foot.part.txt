@@ -1,0 +1,11 @@
+partdown 2
+part "Compressor foot" {
+  // One rubber foot with the bolt through it. The compressor stands on four.
+  material "Rubber" (density: 0.0012 g/mm3)
+  color "#3b4650"
+  bought
+  sketch foot_plan on xz { foot = polygon([[0, 0], [24, 0], [24, 5], [17, 9], [21, 14], [15, 18], [15, 26], [19, 29], [19, 34], [0, 34]]) }
+  foot = revolve(foot_plan, axis: y)
+  sketch bolt_plan on xy(33) { bolt = ngon(6, across: 18) }
+  bolt = extrude(bolt_plan, 9)
+}

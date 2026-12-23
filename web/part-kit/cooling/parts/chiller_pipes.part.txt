@@ -1,0 +1,19 @@
+partdown 2
+part "Chiller refrigerant pipes" {
+  // The wide pipe that brings gas from the vessel in front to the compressor, the one that takes hot gas to the vessel behind,
+  // and the small liquid pipe with its float box between the two. 0 is the middle of the impeller, as in the compressor.
+  material "1018 steel"
+  color "#7f8b95"
+  sketch suction_end on xy(-580) { end = ngon(20, across: 300, center: [-640, -400]) }
+  suction = sweep(suction_end, along: [[-640, -400, -580], [-640.0, -400.0, -152.207], [-640.0, -371.074, -82.374], [-640.0, -317.626, -28.926], [-640.0, -247.793, 0.0], [-640.0, -152.207, 0.0], [-611.074, -82.374, 0.0], [-557.626, -28.926, 0.0], [-487.793, 0.0, 0.0], [-240, 0, 0]], bend: 0)
+  sketch collar_plan on xy(-560) { collar = ngon(28, across: 370, center: [-640, -400]) }
+  collar = extrude(collar_plan, 40)
+  sketch flange_plan on yz(-282) { flange = ngon(28, across: 392) }
+  flange = extrude(flange_plan, 32)
+  sketch discharge_end on xz(-420) { end = ngon(20, across: 170, center: [0, -290]) }
+  discharge = sweep(discharge_end, along: [[0, 420, -290], [0.0, 479.891, -290.0], [0.0, 516.645, -305.224], [0.0, 544.776, -333.355], [0.0, 560.0, -370.109], [0, 560, -660]], bend: 0)
+  sketch liquid_end on xy(-1220) { end = ngon(16, across: 90, center: [500, 400]) }
+  liquid = sweep(liquid_end, along: [[500, 400, -1220], [500.0, 400.0, -1298.756], [500.0, 381.244, -1331.244], [500.0, 348.756, -1350.0], [500.0, -348.756, -1350.0], [500.0, -381.244, -1331.244], [500.0, -400.0, -1298.756], [500, -400, -1250]], bend: 0)
+  sketch float_plan on yz(410) { float = ngon(20, across: 200, center: [0, -1350]) }
+  float_box = extrude(float_plan, 180)
+}

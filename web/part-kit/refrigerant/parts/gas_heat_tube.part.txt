@@ -1,0 +1,18 @@
+partdown 2
+part "Gas heat tube" {
+  // One tube of the heat exchanger. Flames burn into its lower end, and the gas crosses the air four times. The section places it five times.
+  material "Aluminized steel" (density: 0.00785 g/mm3)
+  color "#b9c3ca"
+  param wide: length = 860 in 500..1500 "Width of the frame"
+  let near = -wide / 2 - 12
+  let front = -wide / 2 + 60
+  let back = wide / 2 - 50
+  pass = tube(along: [[0, near, -330], [0, back, -330], [0, back, -110], [0, front, -110], [0, front, 110], [0, back, 110], [0, back, 330], [0, near, 330]], d: 46, bend: 74)
+  // The rings where the tube is rolled into the wall, and the mouth that the flame comes in by.
+  let start = near + 6
+  sketch low_plan on xz(-start) { ring = circle(d: 58, center: [0, -330]) }
+  low_ring = extrude(low_plan, 12)
+  sketch top_plan on xz(-start) { ring = circle(d: 58, center: [0, 330]) }
+  top_ring = extrude(top_plan, 12)
+  mouth = hole(low_ring.end, at: [0, -330], d: 38, depth: 60)
+}

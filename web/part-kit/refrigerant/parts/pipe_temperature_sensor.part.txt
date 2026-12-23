@@ -1,0 +1,15 @@
+partdown 2
+part "Pipe temperature sensor" {
+  // A sensor strapped to a refrigerant pipe, under a pad that keeps the room's warmth away. The pipe is the X axis.
+  material "Nylon" (density: 0.00115 g/mm3)
+  color "#3b4650"
+  bought
+  sketch pad_plan on yz(-40) { pad = circle(d: 50) - circle(d: 34.4) }
+  pad = extrude(pad_plan, 62)
+  // The sensor pocket on top, the cable out of its end, and the plug.
+  sketch pocket_plan on yz(-54) { pocket = circle(d: 17, center: [-12, 25]) }
+  pocket = extrude(pocket_plan, 84)
+  cable = tube(along: [[-50, -12, 25], [-78, -12, 25], [-78, -12, 86], [-40, -12, 86]], d: 7, bend: 16)
+  sketch plug_plan on yz(-46) { plug = rect(20, 15, center: [-12, 86], corner: 3) }
+  plug = extrude(plug_plan, 34)
+}

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 120" width="92" height="120" role="img">
+  <title>Refrigerant pressure sensor</title>
+  <desc>A pressure sensor on a small branch of a refrigerant pipe, with its plug and cable on top.</desc>
+  <g data-piece="refrigerant_sensor_plug">
+    <path class="part-line" d="M43 24V12Q43 6 49 6H74" fill="none" stroke="#5b6b7a" stroke-width="3.8"/>
+  </g>
+  <g data-piece="pressure_tap">
+    <rect class="tone-copper part-line" x="39" y="78" width="8" height="14" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="pressure_tap">
+    <rect class="tone-copper part-line" x="4" y="93" width="78" height="18" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-copper part-line" x="74" y="91" width="14" height="22" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M8 97H72" fill="none" stroke="#5b6b7a" stroke-width="0.6"/>
+  </g>
+  <g data-piece="pressure_tap">
+    <path class="tone-copper part-line" d="M35 93Q35 89 39 89H47Q51 89 51 93Z" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="refrigerant_pressure_sensor">
+    <rect class="tone-bare part-line" x="37" y="66" width="12" height="6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-bare part-line" x="33.5" y="70" width="19" height="10" rx="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M39 70V80M47 70V80" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="tone-bare part-line" d="M34 48H52V64L50 67H36L34 64Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-bare part-line" x="32.6" y="60" width="20.8" height="3.2" rx="0.8" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M38 52V58M41 52V58" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+  </g>
+  <g data-piece="refrigerant_sensor_plug">
+    <rect class="tone-dark part-line" x="39" y="21" width="8" height="8" rx="1.2" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-dark part-line" x="35.5" y="28" width="15" height="20.5" rx="2" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-dark part-line" x="39.5" y="32" width="7" height="11" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="part-line" d="M41 34.5H45" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+</svg>

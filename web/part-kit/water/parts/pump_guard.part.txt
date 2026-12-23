@@ -1,0 +1,14 @@
+partdown 2
+part "Pump coupling guard" {
+  // The sheet guard over the coupling, with slots to look through. The shaft is the X axis.
+  material "1018 steel"
+  color "#c19a4b"
+  sketch arch_plan on yz(248) {
+    arch = path([-86, -240], line([-86, 0]), arc([86, 0], through: [0, 86]), line([86, -240]), line([80, -240]), line([80, 0]), arc([-80, 0], through: [0, 80]), line([-80, -240]))
+  }
+  arch = extrude(arch_plan, 134)
+  sketch slot_plan on xz { slots = repeat(slot(from: [0, -56], to: [0, 24], width: 13), at: row(from: [272, 0], to: [358, 0], count: 5)) }
+  slots = cut(slot_plan)
+  sketch foot_plan on xy(-244) { feet = repeat(rect(134, 34), at: [[315, -98], [315, 98]]) }
+  feet = extrude(foot_plan, 6)
+}

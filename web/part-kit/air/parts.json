@@ -115,7 +115,7 @@
     }
   },
   "electric_heater": {
-    "classes": ["brick:Heating_Coil"],
+    "classes": [],
     "pieces": {
       "electric_heater_frame": {
         "tone": "painted"

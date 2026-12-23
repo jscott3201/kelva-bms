@@ -1,0 +1,17 @@
+partdown 2
+part "Tower fan blade" {
+  // Six wide pitched blades on a hub. It turns toward positive angles around Z and pushes the air up.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#7d95a8"
+  frame root = place(origin: [150, 0, 0], z: [1, 0, 0], x: [0, 1, 0])
+  sketch blade_plan on root { blade = polygon([[-150, 78], [-60, 52], [60, 0], [150, -70], [150, -52], [60, 22], [-60, 74], [-150, 98]]) }
+  blade = extrude(blade_plan, 740)
+  sketch trim_plan on xy(200) { trim = circle(d: 2400) - circle(d: 1790) + spin(polygon([[180, -200], [440, -200], [180, -80]]), count: 6) }
+  blades = spin(blade, count: 6, about: z)
+  trim = cut(trim_plan)
+  sketch hub_plan on xz { hub = polygon([[0, -80], [150, -80], [190, -50], [190, 80], [150, 110], [60, 120], [0, 120]]) }
+  hub = revolve(hub_plan, axis: y)
+  sketch arm_plan on yz(120) { arm = circle(d: 70, center: [0, 14]) }
+  arm = extrude(arm_plan, 160)
+  arms = spin(arm, count: 6, about: z)
+}

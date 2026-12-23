@@ -1,0 +1,21 @@
+partdown 2
+part "Duct" {
+  // A length of rectangular duct of folded steel, open at both ends, with a bolted flange at each end and two pressed beads. Air flows along X. It
+  // stretches in all three directions.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#b9c3ca"
+  sketch wall_plan on yz(0) { wall = rect(200, 200, center: [100, 100]) - rect(194, 194, center: [100, 100]) }
+  wall = extrude(wall_plan, 240)
+  sketch flange_plan on yz(0) { flange = polygon([[-29.12, -32], [229.12, -32], [232, -29.12], [232, 229.12], [229.12, 232], [-29.12, 232], [-32, 229.12], [-32, -29.12]]) - rect(198, 198, center: [100, 100]) }
+  flange = extrude(flange_plan, 8)
+  sketch far_plan on yz(232) { far = polygon([[-29.12, -32], [229.12, -32], [232, -29.12], [232, 229.12], [229.12, 232], [-29.12, 232], [-32, 229.12], [-32, -29.12]]) - rect(198, 198, center: [100, 100]) }
+  far = extrude(far_plan, 8)
+  sketch bead_plan on yz(58) { bead = polygon([[-3.84, -6], [203.84, -6], [206, -3.84], [206, 203.84], [203.84, 206], [-3.84, 206], [-6, 203.84], [-6, -3.84]]) - rect(198, 198, center: [100, 100]) }
+  bead = extrude(bead_plan, 12)
+  sketch far_bead_plan on yz(170) { far_bead = polygon([[-3.84, -6], [203.84, -6], [206, -3.84], [206, 203.84], [203.84, 206], [-3.84, 206], [-6, 203.84], [-6, -3.84]]) - rect(198, 198, center: [100, 100]) }
+  far_bead = extrude(far_bead_plan, 12)
+  sketch bolt_plan on yz(-7) { bolts = repeat(ngon(6, across: 15), at: [[-16, -16], [216, -16], [-16, 216], [216, 216]]) }
+  bolts = extrude(bolt_plan, 22)
+  sketch far_bolt_plan on yz(225) { far_bolts = repeat(ngon(6, across: 15), at: [[-16, -16], [216, -16], [-16, 216], [216, 216]]) }
+  far_bolts = extrude(far_bolt_plan, 22)
+}

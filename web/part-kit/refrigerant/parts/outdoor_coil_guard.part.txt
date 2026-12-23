@@ -1,0 +1,18 @@
+partdown 2
+part "Outdoor coil guard" {
+  // A guard of steel wire on the side that air enters, X-. It keeps hail and hands off the fins.
+  material "Steel wire" (density: 0.00785 g/mm3)
+  color "#3b4650"
+  param thick: length = 90 in 60..320 "Coil depth"
+  param wide: length = 1400 in 300..2400 "Width of the frame"
+  param high: length = 1000 in 300..1800 "Height of the frame"
+  let at = -thick / 2 - 26
+  sketch wire_plan on yz(at) {
+    flat = repeat(rect(wide - 24, 5), at: row(from: [0, -high / 2 + 40], to: [0, high / 2 - 40], count: 12))
+    upright = repeat(rect(6, high - 60), at: row(from: [-wide / 2 + 14, 0], to: [wide / 2 - 14, 0], count: 7))
+  }
+  wires = extrude(wire_plan, 5)
+  // Standoffs that hold the guard to the frame.
+  sketch clip_plan on yz(at + 2) { clips = repeat(rect(16, 26, corner: 3), at: [[-wide / 2 + 14, -300], [-wide / 2 + 14, 300], [wide / 2 - 14, -300], [wide / 2 - 14, 300]]) }
+  clips = extrude(clip_plan, 30)
+}
