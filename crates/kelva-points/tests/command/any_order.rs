@@ -29,6 +29,7 @@ use kelva_points::sample::Value;
 use proptest::prelude::*;
 use tokio::task::JoinHandle;
 
+use crate::closed_handles::Part;
 use crate::log::Log;
 use crate::support::{
     FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, fan, lasting, set, setpoint, turn,
@@ -102,6 +103,8 @@ pub enum Event {
     Disk(bool),
     /// So many seconds of the boot clock are confirmed as lost.
     TimeLost(u16),
+    /// The part that asks for everything but releases ends or is given up, and is started again.
+    PartEnds,
     /// The node stops at this point, loses its power, and starts again after some seconds.
     Crash {
         halt: Option<Halt>,
@@ -178,6 +181,7 @@ fn any_event() -> impl Strategy<Value = Event> {
             .prop_map(|(is_right, forgets)| Event::Exchange { is_right, forgets }),
         1 => any::<bool>().prop_map(Event::Disk),
         1 => (0..60_u16).prop_map(Event::TimeLost),
+        1 => Just(Event::PartEnds),
         2 => (halt, any::<bool>(), 0..60_u16).prop_map(|(halt, is_same_boot, seconds)| {
             Event::Crash { halt, is_same_boot, seconds }
         }),
@@ -186,7 +190,8 @@ fn any_event() -> impl Strategy<Value = Event> {
 
 /// What the node has answered.
 enum Told {
-    Write(Answer),
+    /// With the start of the part that asked.
+    Write(usize, Answer),
     Release(Result<Claim, ReleaseRefused>),
 }
 
@@ -194,6 +199,7 @@ enum Told {
 struct World {
     site: Site,
     node: Option<Node>,
+    part: Part,
     boots: u32,
     requests: Vec<(Ask, u16)>,
     /// What was asked of the node and not answered yet. Each answer comes with its number in the order in which
@@ -226,6 +232,7 @@ impl World {
             log,
             crashes: 0,
             site,
+            part: Part::start(&node),
             node: Some(node),
             boots: 0,
             requests: Vec::new(),
@@ -250,8 +257,9 @@ impl World {
         let (ask, lasts) = self.requests[number];
         let length = Duration::from_secs(lasts.into());
         let request = lasting(length, ask.request(number));
-        let answer = self.node().commands.write(request);
-        self.call(async move { Told::Write(answer.await) });
+        let answer = self.part.commands.write(request);
+        let start = self.part.number;
+        self.call(async move { Told::Write(start, answer.await) });
     }
 
     fn release(&mut self, claim: &Claim) {
@@ -368,7 +376,13 @@ impl World {
                 self.site.pass(Duration::from_secs(seconds.into())).await;
                 self.boots += u32::from(!is_same_boot);
                 let boot = boot(&format!("boot-{}", self.boots), self.boots % 2 == 1);
-                self.node = Some(self.site.start_node(boot).await);
+                let node = self.site.start_node(boot).await;
+                self.part = Part::start(&node);
+                self.node = Some(node);
+            }
+            Event::PartEnds => {
+                self.part.end(self.site.now());
+                self.start_the_part();
             }
         }
     }
@@ -384,6 +398,16 @@ impl World {
             }
             Answers::Never => device.lose_answers(),
             Answers::Silent => device.stop_answering(),
+        }
+    }
+
+    /// It cannot be started while the disk is away.
+    fn start_the_part(&mut self) {
+        if let Some(node) = &self.node
+            && self.has_disk
+            && self.part.is_over()
+        {
+            self.part.start_again(node);
         }
     }
 
@@ -422,6 +446,7 @@ impl World {
         self.has_disk = works;
         if works {
             self.site.bring_file_back(self.node.as_ref()).await;
+            self.start_the_part();
         } else {
             self.site.take_file_away();
         }
@@ -458,7 +483,8 @@ impl World {
 
     fn take_answer(&mut self, answer: Told) {
         let claim = match answer {
-            Told::Write(answer) => {
+            Told::Write(start, answer) => {
+                self.part.check(start, &answer);
                 let Some(claim) = answer.claim else {
                     return;
                 };

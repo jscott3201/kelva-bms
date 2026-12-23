@@ -139,7 +139,7 @@ impl Ledger {
         let mut writer = store.command_writer(&[SHAPE])?;
         let (open, unreadable) = writer.read(open_claims)?;
         let view = View {
-            reader: Mutex::new(store.writer(&[SHAPE])?),
+            store: store.clone(),
             shown: Mutex::default(),
             unreadable,
         };
@@ -530,12 +530,11 @@ fn failed(error: rusqlite::Error) -> LedgerError {
     LedgerError::Store(error.into())
 }
 
-/// What others see of the ledger. Reading it waits for no device.
+/// What others see of the ledger without the disk. Reading it waits for nothing.
 #[derive(Debug)]
 pub(super) struct View {
-    /// A second connection, which only reads. So it takes no turn among those that write, and nobody who looks at the
-    /// ledger waits for a change of it.
-    reader: Mutex<Writer>,
+    /// Where the claims are that are not shown any more.
+    store: Store,
     shown: Mutex<Shown>,
     /// What the ledger held at the start. Nothing in the node changes such a row.
     unreadable: Vec<UnreadableClaim>,
@@ -569,15 +568,16 @@ impl View {
         }
     }
 
-    /// The claim with `id`. It blocks for as long as the disk takes, unless the claim is open.
-    pub(super) fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
-        // A claim leaves this list only once it is on the disk.
-        if let Some(claim) = self.shown(id) {
-            return Ok(Some(claim));
-        }
-        // Nothing of it is changed in between, so it is whole after a panic.
-        let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
-        reader.read(|moment| find(moment, row::SELECT_BY_ID, &id.to_string()))
+    /// Another reader of the whole ledger. It blocks for as long as the disk takes.
+    ///
+    /// # Errors
+    ///
+    /// The error of the store.
+    pub(super) fn reader(self: &Arc<Self>) -> Result<Reader, StoreError> {
+        Ok(Reader {
+            connection: Mutex::new(self.store.writer(&[SHAPE])?),
+            view: Arc::clone(self),
+        })
     }
 
     /// The claim with `id`, if it is open or its newest state is not on the disk.
@@ -634,6 +634,33 @@ impl View {
     fn lock(&self) -> MutexGuard<'_, Shown> {
         // Every change is one step, so the lists are whole after a panic.
         self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Reads the whole ledger for one handle of command authority.
+///
+/// Its connection is a second one beside the one that changes the ledger, and only reads. So it takes no turn among those
+/// that write, and nobody who looks at the ledger waits for a change of it. Those who share a reader wait for each other,
+/// and for nobody who has another.
+#[derive(Debug)]
+pub(super) struct Reader {
+    connection: Mutex<Writer>,
+    view: Arc<View>,
+}
+
+impl Reader {
+    /// The claim with `id`. It blocks for as long as the disk takes, unless the claim is open.
+    pub(super) fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+        // A claim leaves this list only once it is on the disk.
+        if let Some(claim) = self.view.shown(id) {
+            return Ok(Some(claim));
+        }
+        // Nothing of it is changed in between, so it is whole after a panic.
+        let mut connection = self
+            .connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        connection.read(|moment| find(moment, row::SELECT_BY_ID, &id.to_string()))
     }
 }
 

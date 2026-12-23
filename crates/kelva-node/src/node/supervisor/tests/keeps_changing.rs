@@ -26,7 +26,12 @@ impl Kept {
         let (entries, by_hand) = ByHand::start(journal.unwrap().1, watched.clock.clock());
         watched.children.entries = Some(entries);
         let driver = watched.watch(Part::Driver, specs::DRIVER);
-        let api = watched.watch(Part::Api, specs::API);
+        // As soon as the driver, so that a test can let them stall together.
+        let api = ChildSpec {
+            stall_limit: specs::DRIVER.stall_limit,
+            ..specs::API
+        };
+        let api = watched.watch(Part::Api, api);
         watched.look_after(Duration::ZERO);
         Self {
             watched,

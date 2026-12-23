@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use super::building::{Building, ON, SECOND, fan, on_each_line, tables, until};
 use super::counting::{after, ask};
-use crate::node::{NotLocked, Part, StartFailed, StepEnd};
+use crate::node::{ClaimsNotKnown, NotLocked, Part, StartFailed, StepEnd};
 use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
 use kelva_faults::store::StoreError as EventsError;
@@ -40,7 +40,8 @@ async fn nothing_is_sent_to_the_device_when_the_ledger_does_not_open() {
     sleep(60 * SECOND).await;
     assert_eq!(building.link.sent_by_node().len(), sent);
     assert!(not_started.stopped.parts_are_in_order());
-    assert_eq!(not_started.stopped.claims, None);
+    let not_opened = Err(ClaimsNotKnown::NotOpened);
+    assert_eq!(not_started.stopped.claims, not_opened);
 }
 
 /// Another program holds the store from when it is open until the recorder has given up its first try.

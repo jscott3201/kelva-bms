@@ -8,7 +8,7 @@ use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::store::Store;
 use kelva_base::supervision::{ChildSpec, Heartbeat, Pulse, ROUND};
 use kelva_points::command::{
-    ClaimState, CommandPath, CommandSettings, Commands, Outcome, WriteRequest,
+    ClaimState, CommandPath, CommandSettings, NodeCommands, Outcome, WriteRequest,
 };
 use kelva_points::point::Point;
 use rusqlite::Connection;
@@ -19,11 +19,11 @@ use crate::slow_disk::{COUNT, Slots};
 use crate::support::{Folder, SECOND, boot, end_of, id, set, setpoint, settings};
 
 /// A path that runs on a device which `takes` so long for each call, and may take `at_most`.
-fn open(folder: &Folder, takes: Duration, at_most: Duration) -> (Commands, Pulse) {
+fn open(folder: &Folder, takes: Duration, at_most: Duration) -> (NodeCommands, Pulse) {
     open_on(folder, Slots::slow(takes, at_most), Clock::system())
 }
 
-fn open_on(folder: &Folder, slots: Slots, clock: Clock) -> (Commands, Pulse) {
+fn open_on(folder: &Folder, slots: Slots, clock: Clock) -> (NodeCommands, Pulse) {
     let store = Store::open(&folder.file()).unwrap();
     let device = Box::new(slots);
     let points = (1..=COUNT).map(|number| Point {

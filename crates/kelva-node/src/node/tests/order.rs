@@ -13,10 +13,10 @@ use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, ON, SECOND, left, on_each_line, until};
 use super::recording::changes;
-use crate::node::{Part, StartFailed, StepEnd};
+use crate::node::{ClaimsNotKnown, Part, StartFailed, StepEnd};
 
 /// The order of a stop.
-const STOP: [Part; 9] = [
+pub const STOP: [Part; 9] = [
     Part::Api,
     Part::Scan,
     Part::Recorder,
@@ -102,9 +102,9 @@ async fn the_store_is_closed_for_good_when_its_step_is_over() {
 #[tokio::test(start_paused = true)]
 async fn what_the_rule_said_last_is_in_the_store_after_a_stop() {
     let (building, node) = Building::with_node().await;
-    let rule = node.node.parts.recording.as_ref().unwrap().monitor.clone();
     let no_frame = Now::Unknown(Unknown::NoFrameYet);
-    until("the rule has run", || rule.status().now != no_frame).await;
+    let has_run = || node.node.health().rule.now != no_frame;
+    until("the rule has run", has_run).await;
     let stopped = node.node.stop().await;
     assert_eq!(stopped.events, Some(Default::default()));
     drop(stopped);
@@ -122,8 +122,8 @@ async fn events_that_cannot_be_stored_make_the_stop_one_that_is_not_in_order() {
     let (building, node) = Building::with_node().await;
     building.take_store_away();
     building.device.stop_answering();
-    let rule = node.node.parts.recording.as_ref().unwrap().monitor.clone();
-    until("an event waits", || rule.status().events_waiting > 0).await;
+    let waits = || node.node.health().rule.events_waiting > 0;
+    until("an event waits", waits).await;
     let stopped = node.node.stop().await;
     let unstored = stopped.events.unwrap().unstored;
     assert!(unstored > 0);
@@ -154,6 +154,7 @@ async fn nobody_can_connect_to_the_api_before_everything_behind_it_is_up() {
             tell.send(is_open).unwrap();
             connect(settings, clock, heartbeat)
         },
+        exit: building.exits.door(),
     };
     let node = crate::node::Node::start(building.configuration(), outside, asked).await;
     assert!(!told.try_recv().unwrap(), "the port is open too early");
@@ -209,7 +210,8 @@ async fn a_stop_during_the_start_stops_what_was_started() {
     let not_started = node.await.err().unwrap();
     assert!(matches!(not_started.why, StartFailed::Asked));
     assert_eq!(not_started.stopped.steps, []);
-    assert_eq!(not_started.stopped.claims, None);
+    let not_opened = Err(ClaimsNotKnown::NotOpened);
+    assert_eq!(not_started.stopped.claims, not_opened);
     assert!(!building.store().exists(), "the store was opened");
 
     // While the driver is started: it ends, and the store is closed.

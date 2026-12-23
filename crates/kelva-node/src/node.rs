@@ -32,19 +32,25 @@
 //! | API | takes nothing new, and lets the requests that run end | 12 s |
 //! | Scan thread | finishes the frame that runs | 3 s |
 //! | Recorder | stores the events of the frames that wait | 15 s |
-//! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 182 s |
+//! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 184 s |
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
 //! | Loader | ends the engine that it makes, if it can soon | 1 s |
 //! | Journal | stores the changes of parts that wait, and says in the [journal](kelva_base::journal) that this start has stopped, and why, if the start was counted | 12 s |
 //! | Store | waits up to 3 s for a checkpoint that runs, closes, and empties its log into the file | 5 s |
 //!
-//! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes less than
-//! four minutes. The releases go on only as long as claims end: they are given up when none has ended for 20 seconds,
-//! and at once when the device is lost. So a stop takes about half a second for each claim with a device that answers.
+//! Each step has a limit of its own, so a slow one takes nothing from those after it, and the whole takes about four
+//! minutes at most. The releases go on only as long as claims end: they are given up when none has ended for 20 seconds,
+//! and at once when the driver says that the device is lost. So a stop takes about half a second for each claim with a
+//! device that answers.
 //!
 //! A step that takes too long is given up and the next one begins: what a claim left in a device matters more than a
 //! request that hangs. [`Stopped`] says how each one went.
+//!
+//! What was given up may still run, and may come free during the releases. So the API commands through a [handle of its
+//! own](kelva_points::command::NodeCommands::for_part), with a [fence](kelva_base::supervision::Fence) that the node
+//! closes when the step of the API is over, however that went, and before the next one begins. From then on command
+//! authority refuses what the API has asked for and what had not begun. The releases go through the node's own handle.
 //!
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
 //! that was given up may do so until the process ends, and that is the same as a loss of power at that moment.
@@ -52,24 +58,37 @@
 //! # A part that hangs
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
-//! them marks, except the store. One that was silent for ten seconds, and the loader for thirty, counts as stalled until
-//! it marks again. The log says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on
-//! again and again: that one has one entry a minute. When the store does not take an entry, there is another one a minute
-//! later. Nothing is stopped or started for that yet.
+//! them marks, except the store. One that was silent for ten seconds counts as stalled until it marks again. The
+//! recorder, the loader and the API have thirty seconds, because the node controls the equipment without them. The log
+//! says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and again: that
+//! one has one entry a minute. When the store does not take an entry, there is another one a minute later.
 //!
-//! When the supervisor itself ends, nobody would see that, so the node has to be stopped then as when a part ends.
+//! Nothing more happens to these three. Every other part is a core part, and the node cannot go on without
+//! it: the process [ends at once](CoreFault).
 //!
 //! # A part that ends by itself
 //!
-//! Nothing is started again in place. [`Node::until_it_is_to_stop`] tells of the first part that ended without
-//! being asked, and then the node has to be stopped like any other time. What is left of it would show old values,
-//! find no fault, or let a command stand for longer than it may.
+//! Nothing is started again in place. When a core part ends without being asked, the process ends as for one that hangs.
+//! When one of the other three does, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be stopped like
+//! any other time. What is left of it would show old values or find no fault. The fence of the API is closed as soon as
+//! the node learns that it has ended.
+//!
+//! # The end of the process at once
+//!
+//! The node releases nothing then, and [`Outside::exit`] ends the process with a code of its own. Every claim stays on the
+//! equipment and in the ledger, and the next start goes on with it. A release would need the very parts that failed. The
+//! same happens when the supervisor itself ends, because nobody would see a part that hangs. Whoever runs the node has to
+//! end the process in the same way when the task that does so panics.
+//!
+//! A stop that was asked for goes before that, and a stop that has begun is not cut short for a part that fails. It is
+//! only when it takes longer than all of its steps and ten seconds more.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), the supervision note,
 //! `docs/design/supervision-recovery.md` (AIO-537), and the command authority note,
 //! `docs/design/command-authority.md` (AIO-15). What the journal has of a start and a stop is in the data schema note,
 //! `docs/design/data-and-service-patterns.md` (AIO-446).
 
+mod aside;
 pub mod claims;
 mod entries;
 pub mod health;
@@ -97,19 +116,20 @@ use kelva_points::command::StartRefused;
 use kelva_points::table::InvalidPoint;
 use kelva_runtime::binding::BindingError;
 use tokio::net::TcpSocket;
+use tokio::runtime::Handle;
 use tokio::select;
 use tokio::sync::watch;
-use tracing::error;
-use tracing::field::display;
 
-pub use self::claims::{ClaimLeft, ClaimsLeft};
+pub use self::claims::{ClaimLeft, ClaimsLeft, ClaimsNotKnown};
 pub use self::health::Health;
 use self::health::Told;
 use self::journal::Cause;
 pub use self::journal::NotCounted;
 pub use self::lock::NotLocked;
 use self::parts::Parts;
+pub use self::specs::{LAST_LINES, LAST_WORK};
 use self::supervisor::Supervisor;
+pub use self::supervisor::{CoreFault, Exit};
 use crate::configuration::Configuration;
 
 /// What a node needs and its configuration does not say.
@@ -123,6 +143,8 @@ pub struct Outside<Connect> {
     pub port: TcpSocket,
     /// Starts the driver of the network, which marks the heartbeat that it gets. It is called once.
     pub connect: Connect,
+    /// Ends the process when the node cannot go on.
+    pub exit: Exit,
 }
 
 /// Takes the port of the API, so that a port which is in use is found before anything starts. Nobody can connect
@@ -225,10 +247,9 @@ impl fmt::Display for Ended {
 pub enum Why {
     /// Somebody asked for it.
     Asked,
-    /// A part ended without being asked.
+    /// A part ended without being asked. When it is a [core part](CoreFault), somebody has asked for the stop as well, at
+    /// the last moment.
     Ended(Ended),
-    /// What watches the parts ended without being asked, so nobody would see one that hangs.
-    Unwatched,
 }
 
 /// A node that runs: every part of it was started.
@@ -252,68 +273,72 @@ impl Node {
     ///
     /// The device need not be there. The node waits for it, as it does when the device is lost later.
     ///
+    /// Call it in the runtime that the node is to have. The supervisor keeps its timers going.
+    ///
     /// # Errors
     ///
     /// [`NotStarted`], when every part that had been started is stopped again.
     pub async fn start<Connect>(
         configuration: Configuration,
         outside: Outside<Connect>,
-        asked: watch::Receiver<bool>,
+        mut asked: watch::Receiver<bool>,
     ) -> Result<Self, NotStarted>
     where
         Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
         let clock = outside.clock.clone();
-        let supervisor = Supervisor::start(clock.clone()).map_err(|error| NotStarted {
+        let (runtime, exit) = (Handle::current(), outside.exit.clone());
+        let supervisor = Supervisor::start(clock.clone(), runtime, asked.clone(), exit);
+        let supervisor = supervisor.map_err(|error| NotStarted {
             why: StartFailed::Supervisor(error),
             stopped: Box::default(),
         })?;
         let mut parts = Parts::under(supervisor);
         match start::start(&configuration, outside, &asked, &mut parts).await {
-            Ok(sources) => Ok(Self {
-                parts,
-                health: Told::new(sources, clock),
-                asked,
-                cause: Cause::Asked,
-            }),
-            Err(why) => Err(NotStarted {
-                stopped: Box::new(parts.stop(Cause::from(&why)).await),
-                why,
-            }),
+            Ok(sources) => {
+                parts.supervisor.is_up();
+                Ok(Self {
+                    parts,
+                    health: Told::new(sources, clock),
+                    asked,
+                    cause: Cause::Asked,
+                })
+            }
+            Err(why) => Err(give_up(why, parts, &mut asked).await),
         }
     }
 
-    /// Waits until the node is to stop: somebody asks for it, or a part ends without being asked.
-    /// [Stop](Self::stop) it then in either case.
+    /// Waits until the node is to stop: somebody asks for it, or the recorder, the loader or the API ends without being
+    /// asked.
+    /// [Stop](Self::stop) it then in either case. It does not come back when the node cannot go on, because the process
+    /// [ends](CoreFault) then.
     ///
     /// The log says how the parts are doing while this runs.
     pub async fn until_it_is_to_stop(&mut self) -> Why {
-        let why = select! {
+        let is_unwatched = self.parts.supervisor.end();
+        let ended = select! {
+            // A stop that was asked for goes before anything that failed.
+            biased;
             // Without its sender nobody could ask for it any more.
             _ = self.asked.wait_for(|asked| *asked) => return Why::Asked,
-            why = self.parts.until_one_ends() => why,
+            ended = self.parts.until_one_ends() => ended,
+            () = is_unwatched => match self.parts.supervisor.is_gone() {},
             never = self.health.follow() => match never {},
         };
-        if let Why::Ended(ended) = &why {
-            let Ended { part, cause } = ended;
-            let before = self.parts.supervisor.ended(*part).map(display);
-            error!(%part, before, cause, "a part ended without being asked, and the node stops");
-            self.parts.ended = Some(ended.clone());
-            self.cause = Cause::PartEnded(*part);
-        } else {
-            error!("nobody watches the parts of the node any more, and the node stops");
-            self.cause = Cause::SupervisorEnded;
-        }
-        why
+        self.cause = Cause::PartEnded(ended.part);
+        self.parts.lost(ended.clone(), &mut self.asked).await;
+        Why::Ended(ended)
     }
 
-    /// How the parts are doing now.
+    /// How the parts are doing now. This waits for the lock of nearly every part, so do not call it where a part that
+    /// hangs may hold you up.
     #[must_use]
     pub fn health(&self) -> Health {
-        self.health.sources.health()
+        (self.health.ask)()
     }
 
-    /// Stops every part in [order](self), and says how that went. It takes less than four minutes.
+    /// Stops every part in [order](self), and says how that went. It takes about four minutes at most, and the supervisor
+    /// ends the process when it does not come back then.
     ///
     /// The store stays locked against another node until what this gives is dropped. Do that when nothing of this
     /// node can run any more: at the end of the process, after its runtime was shut down.
@@ -327,6 +352,22 @@ impl Node {
         // It holds the store, which closes only when nothing does any more.
         drop(health);
         parts.stop(cause).await
+    }
+}
+
+/// Stops the parts that a start which failed has started, unless it failed because a core part has ended. The process
+/// [ends](CoreFault) then, and this does not come back.
+async fn give_up(
+    why: StartFailed,
+    mut parts: Parts,
+    asked: &mut watch::Receiver<bool>,
+) -> NotStarted {
+    if let StartFailed::Ended(ended) = &why {
+        parts.lost(ended.clone(), asked).await;
+    }
+    NotStarted {
+        stopped: Box::new(parts.stop(Cause::from(&why)).await),
+        why,
     }
 }
 
@@ -350,6 +391,8 @@ pub enum StartFailed {
     Driver(InvalidSettings),
     /// Command authority did not start, because of the ledger of the claims.
     Commands(StartRefused),
+    /// The claims in the store cannot be opened for this part.
+    Claims(Part, StoreError),
     /// The table does not take a point.
     Point(InvalidPoint),
     /// The driver does not collect a point.
@@ -381,6 +424,12 @@ impl fmt::Display for StartFailed {
             }
             Self::Driver(error) => write!(f, "the driver does not start: {error}"),
             Self::Commands(error) => write!(f, "command authority does not start: {error}"),
+            Self::Claims(part, error) => {
+                write!(
+                    f,
+                    "the claims in the store cannot be opened for the {part}: {error}"
+                )
+            }
             Self::Point(error) => write!(f, "a point cannot be taken: {error}"),
             Self::Watch(error) => write!(f, "a point cannot be collected: {error}"),
             Self::Rule(error) => write!(f, "the fault rule cannot be bound: {error}"),
@@ -429,28 +478,62 @@ pub enum StepEnd {
 /// How a node was stopped.
 ///
 /// It holds the locks of the store until it is dropped, so keep it until nothing of the node can run any more.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 #[must_use]
 pub struct Stopped {
     /// Every part that was stopped, in the order in which that was done.
     pub steps: Vec<(Part, StepEnd)>,
-    /// What is left of the claims. `None` when the node did not get as far as its ledger. Then nobody knows how
-    /// many there are from before.
-    pub claims: Option<ClaimsLeft>,
+    /// What is left of the claims, or why nobody knows how many there are.
+    pub claims: Result<ClaimsLeft, ClaimsNotKnown>,
     /// What was lost of the fault events and that no event in the store tells of. `None` when the recorder did not
     /// say.
     pub events: Option<recorder::Stopped>,
     locks: Vec<lock::StoreLock>,
+    /// It counts the time until the process ends. `None` when nothing was started.
+    supervisor: Option<Supervisor>,
 }
 
+impl Default for Stopped {
+    /// The stop of a node of which nothing was started.
+    fn default() -> Self {
+        Self {
+            steps: Vec::new(),
+            claims: Err(ClaimsNotKnown::NotOpened),
+            events: None,
+            locks: Vec::new(),
+            supervisor: None,
+        }
+    }
+}
+
+/// Says that the supervisor does not end the process any more. So the last line of the log is for whoever has this.
+/// [`Stopped::process_ends`] gives it.
+#[derive(Debug)]
+#[must_use]
+pub struct LastLine(());
+
 impl Stopped {
+    /// Says that the process ends now, so that nobody ends it because the stop takes too long. Call it when nothing of the
+    /// node can run any more, and then end the process.
+    ///
+    /// It does not come back when the process is ending already, because the stop [took too long](CoreFault::StopTooLong).
+    /// So there is one end, with one last line and one exit code.
+    pub fn process_ends(&self) -> LastLine {
+        if let Some(supervisor) = &self.supervisor
+            && !supervisor.has_stopped()
+        {
+            supervisor.ends_the_process_without_a_runtime();
+        }
+        LastLine(())
+    }
+
     /// Whether every part ended as it was asked to, no claim of the node is left on the equipment, and the store
     /// knows that, what the rule said and that the node has stopped.
     ///
-    /// It is false when the node did not get as far as its ledger: a claim from before can be on the equipment then.
+    /// It is false when nobody knows how many claims are left: one can be on the equipment then.
     #[must_use]
     pub fn is_in_order(&self) -> bool {
-        self.parts_are_in_order() && self.claims.as_ref().is_some_and(ClaimsLeft::are_none)
+        self.parts_are_in_order() && self.claims.as_ref().is_ok_and(ClaimsLeft::are_none)
     }
 
     /// Whether every part ended as it was asked to, and the store has every fault event and the last entry of the

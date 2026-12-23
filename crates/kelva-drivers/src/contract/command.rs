@@ -120,8 +120,8 @@ pub trait WriteHalf: Send + Sync {
     /// Whoever waits for one of the three [marks its heartbeat](kelva_base::supervision::Heartbeat::while_calling) by it.
     /// So a driver ends each call itself at the limit that it gives here. Its wait for the turn at the device is told as a
     /// call too, with the longest time that those before it may take. Nothing ends that one at its limit: an order that
-    /// waits longer counts as one that never comes back. **What the driver does between two calls takes no time**: an order
-    /// that hangs there counts as the same.
+    /// waits longer counts as one that never comes back, and the node ends itself for it. **What the driver does between
+    /// two calls takes no time**: an order that hangs there counts as the same.
     ///
     /// It is for one order at a time, as command authority gives them. A driver that carries out orders for several devices
     /// or networks side by side needs a place for each of them, or the calls of one order hide that another one hangs.

@@ -105,10 +105,10 @@ fn while_a_call_does_not_come_back_nothing_waits_for_it_and_no_claim_is_made() {
             ledger.retry().await;
         }
         assert_eq!(
-            ledger.view().claim(claim(1, 1).id),
+            look_up(&ledger, claim(1, 1).id),
             Ok(Some(over(claim(1, 1))))
         );
-        assert_eq!(ledger.view().claim(claim(2, 2).id), Ok(None));
+        assert_eq!(look_up(&ledger, claim(2, 2).id), Ok(None));
         ledger.commit(vec![claim(2, 2)]).await.unwrap();
         // This one never does.
         std::mem::forget(hang(&mut ledger).await);
@@ -174,7 +174,7 @@ fn a_claim_that_comes_to_the_disk_too_late_is_put_right_there() {
         ledger.retry().await;
         assert_eq!(states(), ["pending", "over"]);
         assert!(ledger.view().shown(first.id).unwrap().is_recorded);
-        assert_eq!(ledger.view().claim(later.id), Ok(Some(not_made)));
+        assert_eq!(look_up(&ledger, later.id), Ok(Some(not_made)));
     });
 }
 

@@ -31,7 +31,7 @@ fn are(children: &Mutex<Children>, parts: &[Part], state: ChildState) -> bool {
 
 /// Waits without a runtime. While a task blocks its worker, it can be that nobody drives the timers of its runtime,
 /// however many workers there are.
-fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
     let began = Instant::now();
     while !is_so() {
         assert!(
@@ -64,7 +64,9 @@ fn child(is_a_task: bool, heartbeat: Heartbeat, ends: Arc<AtomicBool>) -> JoinHa
 /// Each child of the test has the name of some part. They fail at the same time, so that it takes as long as one.
 #[test]
 fn a_task_and_a_thread_that_end_or_panic_or_hang_are_seen_and_go_on_when_the_test_lets_go() {
-    let supervisor = Supervisor::start(Clock::system()).unwrap();
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let _entered = runtime.enter();
+    let supervisor = alone(Clock::system());
     let spec = ChildSpec {
         stall_limit: 2 * SECOND,
         ..specs::API
@@ -106,8 +108,10 @@ fn a_task_and_a_thread_that_end_or_panic_or_hang_are_seen_and_go_on_when_the_tes
     }
 }
 
-/// Makes `parts` of a node that holds the fan hang at the same time. The path of the commands has to ask the driver
-/// again and again for that.
+/// The parts that the node goes on without.
+const SERVICES: [Part; 3] = [Part::Recorder, Part::Loader, Part::Api];
+
+/// Makes `parts` of a node that holds the fan hang at the same time, for as long as the node may leave them alone.
 ///
 /// The test looks at the parts as the supervisor does, so that it need not wait for the real seconds between its looks.
 async fn hang_and_run_again(parts: &[Part], fault: Fault) {
@@ -128,17 +132,14 @@ async fn hang_and_run_again(parts: &[Part], fault: Fault) {
         building.clock.advance(time);
         lock(&children).look(building.clock.clock().now().monotonic());
     };
-    for child in &mut lock(&children).list {
-        child.spec.stall_limit = if parts.contains(&child.part) {
-            // The loader has more, and would need as many looks more.
-            specs::API.stall_limit
-        } else {
-            // It gets no time to mark between the looks.
-            Duration::MAX
-        };
+    // The others get no time to mark between the looks.
+    node.parts.supervisor.judge_only(parts);
+    // The first one finds the mark from before the fault, unless the supervisor has looked meanwhile.
+    for _ in 0..25 {
+        look_after(SECOND);
     }
-    // The first one finds the mark from before the fault.
-    for _ in 0..11 {
+    assert!(are(&children, parts, ChildState::Running));
+    for _ in 0..6 {
         look_after(SECOND);
     }
     assert!(are(&children, parts, ChildState::Stalled));
@@ -168,15 +169,15 @@ async fn hang_and_run_again(parts: &[Part], fault: Fault) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_node_goes_on_when_its_parts_stall_and_they_run_again() {
-    hang_and_run_again(&WITH_A_HEARTBEAT, Fault::Stall).await;
+async fn a_node_goes_on_when_its_services_stall_and_they_run_again() {
+    hang_and_run_again(&SERVICES, Fault::Stall).await;
 }
 
 /// Each part has a node of its own, because one that blocks can make the tasks of the other parts wait.
 #[test]
-fn a_node_goes_on_when_a_part_blocks_its_thread_and_it_runs_again() {
+fn a_node_goes_on_when_a_service_blocks_its_thread_and_it_runs_again() {
     thread::scope(|scope| {
-        for part in WITH_A_HEARTBEAT {
+        for part in SERVICES {
             let mut runtime = Builder::new_multi_thread();
             let runtime = runtime.worker_threads(2).enable_all().build().unwrap();
             scope.spawn(move || runtime.block_on(hang_and_run_again(&[part], Fault::Block)));
@@ -230,7 +231,7 @@ async fn a_stop_gives_up_a_thread_that_hangs_and_releases_the_claims() {
 /// Starts every part of a node, and puts `fault` into the loader before the rule orders its engine: the driver is started
 /// between the two. The loader has taken it.
 async fn start_with_the_loader_at(building: &Building, fault: Fault) -> (Parts, Injected) {
-    let supervisor = Supervisor::start(building.clock.clock()).unwrap();
+    let supervisor = alone(building.clock.clock());
     let children = Arc::clone(&supervisor.children);
     let (connect, (tell, told)) = (building.connect(), mpsc::channel());
     let outside = Outside {
@@ -243,6 +244,7 @@ async fn start_with_the_loader_at(building: &Building, fault: Fault) -> (Parts, 
             tell.send(fault).unwrap();
             connect(settings, clock, heartbeat)
         },
+        exit: building.exits.door(),
     };
     let mut parts = Parts::under(supervisor);
     let (_ask, asked) = watch::channel(false);
@@ -255,7 +257,8 @@ async fn start_with_the_loader_at(building: &Building, fault: Fault) -> (Parts, 
 /// Whether the rule says that it is loading. `None` before its first frame.
 fn is_loading(parts: &Parts) -> Option<bool> {
     let loading = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
-    match parts.recording.as_ref().unwrap().monitor.status().now {
+    let recorded = parts.recording.as_ref().unwrap();
+    match recorded.recording.monitor().status().now {
         Now::Says { answer, .. } => Some(answer == loading),
         Now::Unknown(_) => None,
     }

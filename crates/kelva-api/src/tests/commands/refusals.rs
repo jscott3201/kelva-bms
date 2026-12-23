@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::PropertyValue;
+use kelva_base::supervision::Fence;
 use kelva_bench_device::Instead;
 use kelva_points::command::{EndCause, LevelTable, Refusal, Sent};
 use serde_json::json;
@@ -14,7 +15,7 @@ use crate::problem::Code;
 
 /// The status of each rule, and which key to use after it. The rule that is not met here cannot be: JSON has no
 /// number that is none.
-const ANSWERS: [(Refusal, u16, &str); 27] = [
+const ANSWERS: [(Refusal, u16, &str); 28] = [
     (Refusal::KeyOfAnotherRequest, 422, "new_key"),
     (Refusal::LevelTableNotConfirmed, 409, "new_key"),
     (Refusal::PointNotAllowed, 403, "new_key"),
@@ -42,6 +43,7 @@ const ANSWERS: [(Refusal, u16, &str); 27] = [
     (Refusal::StorageFailed, 503, "same_key"),
     (Refusal::StorageNotKnown, 503, "same_key"),
     (Refusal::TooManyWaiting, 503, "same_key"),
+    (Refusal::PartEnded, 503, "same_key"),
 ];
 
 /// Checks that this is the answer for `rule`, and that the claim in it says the same. Nothing of the store is told.
@@ -435,6 +437,36 @@ async fn when_only_an_answer_of_the_device_is_missing_no_time_is_named() {
         "{detail}"
     );
     assert_eq!(answer.header("retry-after"), None);
+}
+
+/// The API that took the command was given up before the write began. The next one carries out the very same command.
+#[tokio::test(start_paused = true)]
+async fn a_command_of_an_api_that_is_over_is_sent_by_the_next_one_with_the_same_key() {
+    let (building, mut node) = Building::with_node().await;
+    let (one, next) = (Fence::default(), Fence::default());
+    node.serve_for(&one);
+    let claim = node.set("a", 21.0).await;
+    one.close();
+    let refused = node.command(FAN, "b", &turn(true)).await;
+    check(&refused, Refusal::PartEnded);
+    assert_eq!(refused.header("retry-after"), Some("1"));
+    assert_eq!(refused.json()["claim"]["state"]["is"], "refused");
+    // The first command has the key that this one asks with, and is in force. The refusal does not hide that.
+    let of_the_first = node.command(SETPOINT, "a", &to(22.0)).await;
+    check(&of_the_first, Refusal::PartEnded);
+    for answer in [&refused, &of_the_first] {
+        let detail = answer.json()["detail"].as_str().unwrap().to_owned();
+        let earlier = "An earlier request with the same key may have sent its value all the same.";
+        assert!(detail.ends_with(earlier), "{detail}");
+    }
+    assert_eq!(building.sent(), (1, 0));
+    // What it has written is let go through it all the same.
+    assert_eq!(node.release(&claim).await.json()["state"]["is"], "over");
+
+    node.serve_for(&next);
+    let sent = node.command(FAN, "b", &turn(true)).await;
+    assert_eq!(sent.status, 200, "{:?}", sent.json());
+    assert_eq!(building.sent(), (2, 1));
 }
 
 /// From here on the last step of every change of the claims fails, after which nobody can know whether it is

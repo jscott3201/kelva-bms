@@ -185,7 +185,8 @@ use crate::contract::{Driver, DriverTask};
 /// and the health of the network tells whether it did.
 ///
 /// `clock` gives every time that the driver reports. The task marks `heartbeat` while it reads, and while it waits: for
-/// the next poll, for an answer or until it opens the link again.
+/// the next poll, for an answer, until the link is open or until it opens it again. A link that does not open within ten
+/// seconds has failed.
 ///
 /// # Errors
 ///

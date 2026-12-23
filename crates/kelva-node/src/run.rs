@@ -1,6 +1,7 @@
 //! Runs the node in this process, until a signal or a part that fails ends it.
 
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process;
 use std::thread;
@@ -9,8 +10,11 @@ use std::time::Duration;
 use kelva_base::clock::Clock;
 use kelva_drivers::bacnet;
 use kelva_node::configuration::Configuration;
-use kelva_node::node::{Node, Outside, StartFailed, Stopped, Why, bind};
-use tokio::runtime::Builder;
+use kelva_node::node::{
+    ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, LastLine, Node, Outside, StartFailed, Stopped,
+    Why, bind,
+};
+use tokio::runtime::{Builder, Runtime};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout_at};
@@ -26,12 +30,8 @@ const ONE_SIGNAL: Duration = Duration::from_secs(1);
 /// The signal of a terminal that closes.
 const HANG_UP: &str = "SIGHUP";
 
-/// How long the last lines of the log have to get out.
-const LAST_LINES: Duration = Duration::from_secs(1);
-
-/// How long work has that was given up, such as a call to a disk that hangs. Nothing but such work is left after a
-/// stop, and it ends with the process.
-const LAST_WORK: Duration = Duration::from_secs(2);
+/// The exit code of a node that [could not go on](end_at_once).
+const CORE_FAULT: i32 = 3;
 
 /// Runs the node that `configuration` describes. Gives whether somebody stopped it, and it ended in
 /// [order](Stopped::is_in_order).
@@ -47,7 +47,7 @@ pub fn run(file: &Path, configuration: Configuration) -> Result<bool, String> {
 }
 
 fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
-    // With two of them the task that waits for a signal always gets its turn.
+    // With only one, a task that blocks it would keep the node from hearing a signal.
     let threads = thread::available_parallelism().map_or(2, |count| count.get().max(2));
     let mut runtime = Builder::new_multi_thread();
     let runtime = { runtime.enable_all().worker_threads(threads) }
@@ -57,14 +57,39 @@ fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
         Ok(runtime) => runtime,
         Err(error) => return refuse(&format!("there are no threads: {error}")),
     };
-    let stopped = runtime.block_on(run_to_the_end(file, configuration, log));
+    let stopped = run_on(&runtime, run_to_the_end(file, configuration, log), log);
     runtime.shutdown_timeout(LAST_WORK);
     // Only now nothing can write to the store any more, and the next node may have it.
     let Some((was_asked, stopped)) = stopped else {
         return false;
     };
-    tell_of_the_end(was_asked, &stopped);
+    // It does not come back when the stop took too long, and the supervisor ends the process.
+    let last = stopped.process_ends();
+    tell_of_the_end(last, was_asked, &stopped);
     ended_well(was_asked, &stopped)
+}
+
+/// Runs `node`, the task that runs the node, to its end on this thread.
+///
+/// When that task panics nobody sees a part that ends any more, and nobody stops the node. So the process ends at once, as
+/// for a [part that failed](kelva_node::node::CoreFault). It waits for nothing of the runtime: a runtime that is dropped
+/// waits for each of its threads that may block, and the node goes on with parts that hang in one.
+fn run_on<T>(runtime: &Runtime, node: impl Future<Output = T>, log: &Log) -> T {
+    // The task is gone after a panic, and the process ends without a look at anything that it has left.
+    let ended = catch_unwind(AssertUnwindSafe(|| runtime.block_on(node)));
+    ended.unwrap_or_else(|_| {
+        error!(
+            "the task that runs the node failed, so the node ends now and keeps the claims that are left; start it again"
+        );
+        end_at_once(log)
+    })
+}
+
+/// Ends the process of a node that could not go on. Its claims are on the equipment, and it wants to be started again. The
+/// log has why.
+fn end_at_once(log: &Log) -> ! {
+    log.finish(LAST_LINES);
+    process::exit(CORE_FAULT)
 }
 
 /// Whether the process ends with 0.
@@ -78,16 +103,26 @@ fn is_asked(why: &Why) -> bool {
 }
 
 /// The last line. It says which of the things that a stop has to leave in order is not.
-fn tell_of_the_end(was_asked: bool, stopped: &Stopped) {
+fn tell_of_the_end(_: LastLine, was_asked: bool, stopped: &Stopped) {
     let parts_in_order = stopped.parts_are_in_order();
-    let Some(left) = &stopped.claims else {
-        error!(
-            was_asked,
-            parts_in_order,
-            claims_left = "not known",
-            "the node has stopped before it read its ledger"
-        );
-        return;
+    let left = match &stopped.claims {
+        Ok(left) => left,
+        Err(why) => {
+            let claims_left = "not known";
+            match why {
+                ClaimsNotKnown::NotOpened => error!(
+                    was_asked,
+                    parts_in_order, claims_left, "the node has stopped before it read its ledger"
+                ),
+                ClaimsNotKnown::NotRead => error!(
+                    was_asked,
+                    parts_in_order,
+                    claims_left,
+                    "the node has stopped, and could not read its ledger at the end"
+                ),
+            }
+            return;
+        }
     };
     let (claims_left, unrecorded) = (left.on_the_equipment(), left.not_recorded());
     if ended_well(was_asked, stopped) {
@@ -153,6 +188,10 @@ async fn run_to_the_end(
         boot: boot.id,
         port,
         connect: move |settings, clock, heartbeat| bacnet::start(link, settings, clock, heartbeat),
+        exit: {
+            let log = log.clone();
+            Exit::new(move |_| end_at_once(&log))
+        },
     };
     let mut node = match Node::start(configuration, outside, asked).await {
         Ok(node) => node,
@@ -248,21 +287,121 @@ fn tell_of_the_start(file: &Path, configuration: &Configuration, boot: &Boot) {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::io::{Read, pipe};
+    use std::process::{Command, Stdio};
+    use std::sync::Arc;
+
     use kelva_node::node::{ClaimsLeft, Ended, Part};
+    use tokio::sync::oneshot;
+    use tokio::task::spawn_blocking;
 
     use super::*;
+
+    /// Tells the test below that it is the process that ends itself, which the test has started.
+    const IS_TO_END: &str = "KELVA_TEST_IS_TO_END";
+
+    /// Without a look at the panic it would wait for the thread for good. The last line is the one that says why it ends. It
+    /// waits behind more than a pipe takes in, and nobody reads that at first.
+    #[test]
+    fn a_panic_of_the_task_that_runs_the_node_ends_the_process_with_3_while_a_thread_hangs() {
+        if env::var_os(IS_TO_END).is_some() {
+            let log = Log::start().unwrap();
+            let runtime = Runtime::new().unwrap();
+            let fails = async {
+                let (tell, hangs) = oneshot::channel();
+                spawn_blocking(|| {
+                    tell.send(()).unwrap();
+                    loop {
+                        thread::park();
+                    }
+                });
+                hangs.await.unwrap();
+                let words = "a line before it ".repeat(12);
+                (0..1000).for_each(|_| info!("{words}"));
+                panic!("a bug")
+            };
+            run_on(&runtime, fails, &log)
+        }
+        let name =
+            "a_panic_of_the_task_that_runs_the_node_ends_the_process_with_3_while_a_thread_hangs";
+        let mut process = Command::new(env::current_exe().unwrap())
+            .args(["--exact", &format!("run::tests::{name}"), "--nocapture"])
+            .env(IS_TO_END, "")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = process.stderr.take().unwrap();
+        let reads = thread::spawn(move || {
+            let (mut first, mut log) = ([0], String::new());
+            stderr.read_exact(&mut first).unwrap();
+            thread::sleep(Duration::from_millis(300));
+            stderr.read_to_string(&mut log).unwrap();
+            log
+        });
+        let mut tries = 0..3000;
+        let status = loop {
+            if let Some(status) = process.try_wait().unwrap() {
+                break Some(status);
+            }
+            if tries.next().is_none() {
+                process.kill().unwrap();
+                break None;
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        let log = reads.join().unwrap();
+        let code = status.and_then(|status| status.code());
+        assert_eq!(code, Some(CORE_FAULT), "{log}");
+        let lines: Vec<_> = log.lines().filter(|line| line.contains("ERROR")).collect();
+        let [panic, end] = *lines else {
+            panic!("{log}");
+        };
+        assert!(
+            panic.contains("a panic") && panic.contains("a bug"),
+            "{log}"
+        );
+        let words = "the task that runs the node failed, so the node ends now and keeps the claims that are left";
+        assert!(end.contains(words), "{log}");
+    }
 
     /// Each of these stops is in order.
     #[test]
     fn a_node_that_nobody_asked_to_stop_does_not_end_with_0() {
         let mut stopped = Stopped::default();
-        stopped.claims = Some(ClaimsLeft::default());
+        stopped.claims = Ok(ClaimsLeft::default());
         let ended = Why::Ended(Ended {
             part: Part::Api,
             cause: "a bug".to_owned(),
         });
-        for (why, ends_with_0) in [(Why::Asked, true), (ended, false), (Why::Unwatched, false)] {
+        for (why, ends_with_0) in [(Why::Asked, true), (ended, false)] {
             assert_eq!(ended_well(is_asked(&why), &stopped), ends_with_0, "{why:?}");
+        }
+    }
+
+    /// Nobody knows of any claim then, which is not the same as that there is none.
+    #[test]
+    fn a_stop_that_could_not_read_its_ledger_says_so_and_does_not_end_with_0() {
+        for (why, words) in [
+            (ClaimsNotKnown::NotOpened, "before it read its ledger"),
+            (
+                ClaimsNotKnown::NotRead,
+                "and could not read its ledger at the end",
+            ),
+        ] {
+            let mut stopped = Stopped::default();
+            stopped.claims = Err(why);
+            assert!(!ended_well(true, &stopped));
+            let (mut told, log) = pipe().unwrap();
+            let log = tracing_subscriber::fmt().with_writer(Arc::new(log));
+            tracing::subscriber::with_default(log.finish(), || {
+                tell_of_the_end(stopped.process_ends(), true, &stopped);
+            });
+            let mut line = String::new();
+            told.read_to_string(&mut line).unwrap();
+            assert!(line.contains("ERROR") && line.contains(words), "{line}");
+            assert!(line.contains("claims_left=\"not known\""), "{line}");
         }
     }
 }
