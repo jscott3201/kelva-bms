@@ -360,7 +360,13 @@ fn watch_the_fan(
     let recorder = Recorder::open(&store, &rule, equipment(1)).unwrap();
     let bindings = INPUTS.map(|(input, number)| InputBinding::new(input, point(number)));
     let bound = rule.bind(bindings, &intake.latest_values()).unwrap();
-    let instance = Instance::start(bound, clock.clock().now());
+    let now = clock.clock().now();
+    let instance = Instance::start(bound, equipment(1), now);
+    // Nobody can choose the offset of an instance, so the clock goes on to its first instant instead. By the time of
+    // day it is as before then.
+    let wait = instance.next_due().checked_duration_since(now.monotonic());
+    clock.advance(wait.unwrap());
+    clock.set_civil(now.civil());
     let (queue, frames) = frame_queue(NonZeroUsize::new(1000).unwrap());
     let recording = recorder
         .start(frames, clock.clock(), Heartbeat::default())

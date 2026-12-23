@@ -61,7 +61,7 @@ fn a_fault_that_is_there_at_the_start_is_not_called_clear_while_two_delays_run_o
         .iter()
         .map(|&(id, name, _)| InputBinding::new(name, id));
     let bound = rule.bind(bindings, &latest).unwrap();
-    let mut instance = Instance::start(bound, clock.clock().now());
+    let mut instance = Instance::start_due(bound, clock.clock().now());
 
     for minute in 0..60 {
         for &(id, _, on) in &points {

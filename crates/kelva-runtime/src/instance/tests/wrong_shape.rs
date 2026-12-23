@@ -85,7 +85,7 @@ const MISFITS: &[(&[(&str, &str)], &str)] = &[
 ];
 
 fn start(table: &Table) -> Instance {
-    Instance::start(table.bound(), table.now())
+    Instance::start_due(table.bound(), table.now())
 }
 
 /// A new value of `x`, and the frame that is due.
