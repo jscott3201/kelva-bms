@@ -1,5 +1,6 @@
 //! What each subsystem runs after a start.
 
+use super::log::Log;
 use super::*;
 
 /// Every subsystem has said something about the revision that the node was stopped after, or none of them.
@@ -119,11 +120,14 @@ fn while_the_settings_file_has_made_the_head_a_start_is_refused_when_a_subsystem
             let hand = part(&site, "drivers");
             hand.does(head, Does::Refuses);
             let drivers = Arc::clone(&hand.part);
-            let refused = try_start(&site, hands(&site, hand), HeadBy::TheSettingsFile).err();
+            let refused = try_start(&site, hands(&site, hand), HeadBy::TheSettingsFile);
+            let refused = refused.err().unwrap();
+            let says = "the node cannot run what its settings file says:";
             assert_eq!(
-                refused.unwrap().to_string(),
-                "the node cannot run what its settings file says:\n  drivers: no \\u{202e}room"
+                refused.to_string(),
+                format!("{says}\n  drivers: no \\u{{202e}}room")
             );
+            assert_eq!(refused.for_the_log(), format!("{says} drivers=refused"));
             assert_eq!((drivers.runs(), drivers.given()), (None, vec![head]));
             let row = row(&site.folder.file(), "drivers").unwrap();
             assert_eq!((row.revision, row.goes_back_to), (None, before));
@@ -142,6 +146,81 @@ fn while_the_settings_file_has_made_the_head_a_start_is_refused_when_a_subsystem
         let next = documents(&fan(&format!("Blower {head}")));
         publish_on(&mut site.writer, Some(head), &next).unwrap();
     }
+}
+
+/// Its time ends in the middle of a step, which says that another one has taken the head.
+#[test]
+fn a_start_from_the_settings_file_never_goes_on_without_one_that_has_said_nothing() {
+    let site = site_with(1);
+    let clock = site.clock.clone();
+    let (_log, _guard) = Log::new(move |line| {
+        if line.contains("runs a site revision") {
+            clock.advance(LONGEST_SILENCE);
+        }
+    });
+    let drivers = part(&site, "drivers");
+    drivers.does(1, Does::Hangs);
+    let hands = vec![part(&site, "points"), drivers];
+    let refused = try_start(&site, hands, HeadBy::TheSettingsFile)
+        .err()
+        .unwrap();
+    assert!(
+        refused.for_the_log().ends_with(": drivers=no_answer"),
+        "{refused:?}"
+    );
+}
+
+/// One refuses the head in its last second and hangs with the one from before. The other says no to the head when nobody
+/// waits for it any more, and hangs as well.
+#[test]
+fn a_start_ends_after_two_times_60_s_whatever_the_subsystems_say_and_when() {
+    let mut site = site_with(1);
+    drop(node(
+        &site,
+        vec![part(&site, "points"), part(&site, "drivers")],
+    ));
+    publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
+    let begins = site.clock.clock().now().monotonic();
+    let advances = |seconds| {
+        let clock = site.clock.clone();
+        move || clock.advance(Duration::from_secs(seconds))
+    };
+    let (last, rest) = (advances(59), advances(2));
+    let points = with(
+        &site,
+        "points",
+        |_| {},
+        move |given| {
+            if given == 1 {
+                rest()
+            }
+        },
+    );
+    let says = points.lets_go.clone();
+    let late = move |given| {
+        last();
+        if given == 1 {
+            says.send(Err("no".to_owned())).unwrap();
+        }
+    };
+    let hands = vec![points, with(&site, "drivers", |_| {}, late)];
+    for (at, revision) in [(0, 2), (0, 1), (1, 1)] {
+        hands[at].does(revision, Does::Hangs);
+    }
+    hands[1].does(2, Does::Refuses);
+    let node = try_start(&site, hands, HeadBy::ADraft).unwrap();
+    let spent = site
+        .clock
+        .clock()
+        .now()
+        .monotonic()
+        .checked_duration_since(begins);
+    assert_eq!(spent, Some(LONGEST_SILENCE * 2));
+    assert_eq!([node.gap(0), node.gap(1)], [Some((2, "refused")); 2]);
+    assert_eq!(
+        [node.part(0).given(), node.part(1).given()],
+        [[2, 1], [2, 1]]
+    );
 }
 
 /// The start goes on without it after its time, and it goes back when it says no after that.
@@ -216,6 +295,24 @@ fn a_subsystem_that_is_no_more_loses_its_row_and_a_new_one_gets_one() {
     assert_eq!(rows, [runs(1), None, runs(1)]);
 }
 
+/// Somebody has altered the table: a row is no one's, and another names a revision that there never was.
+#[test]
+fn a_row_that_the_node_has_not_written_refuses_no_start_and_brings_no_revision() {
+    let site = site_with(1);
+    drop(node(&site, vec![part(&site, "points")]));
+    let sql = "\
+INSERT INTO model_applied (subsystem, since_utc_us) VALUES (CAST(x'ff' AS TEXT), 0);
+UPDATE model_applied SET revision = 7 WHERE subsystem = 'points'";
+    by_hand(&site.folder, sql);
+    let hand = part(&site, "points");
+    hand.does(1, Does::Refuses);
+    let node = node(&site, vec![hand]);
+    assert_eq!(
+        (node.part(0).given(), node.gap(0)),
+        (vec![1], Some((1, "refused")))
+    );
+}
+
 /// An older revision may allow what the head no longer does.
 #[test]
 fn a_head_that_cannot_be_read_refuses_the_start_and_an_older_one_only_leaves_its_subsystem_without()
@@ -247,4 +344,7 @@ fn a_head_that_cannot_be_read_refuses_the_start_and_an_older_one_only_leaves_its
         part: revision::Part::Section(crate::section::Section::Drivers),
     };
     assert_eq!(refused, Some(NotStarted::Unreadable(altered)));
+    // This can pass, and the same start is tried again.
+    let busy = NotStarted::from(Unreadable::Store(StoreError::Busy));
+    assert_eq!(busy, NotStarted::Store(StoreError::Busy));
 }

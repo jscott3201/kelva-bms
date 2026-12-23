@@ -33,8 +33,8 @@ struct Model {
     gap: Option<(u64, &'static str)>,
     /// What it says nothing of, and since when it should have.
     hangs: Option<(u64, u64)>,
-    /// Since when it should have said something of the head, while it hangs on another revision.
-    owes_head_since: Option<u64>,
+    /// The head, and since when it should have said something of it, while it hangs on another revision.
+    owes_head: Option<(u64, u64)>,
 }
 
 impl Model {
@@ -70,33 +70,36 @@ impl Model {
         match self.hangs {
             _ if self.runs == Some(head) => {}
             Some((on, _)) if on == head => {}
-            Some(_) => drop(self.owes_head_since.get_or_insert(since)),
+            Some(_) => {
+                let gap = self.gap.map(|gap| gap.0);
+                let first = self.owes_head.filter(|(before, _)| gap < Some(*before));
+                self.owes_head = Some((head, first.map_or(since, |(_, since)| since)));
+            }
             None => self.is_given(head, since),
         }
     }
 
-    fn says(&mut self, is_yes: bool, head: u64, now: u64) {
+    fn says(&mut self, is_yes: bool, now: u64) {
         let Some((revision, _)) = self.hangs.take() else {
             return;
         };
-        let owes = self.owes_head_since.take();
+        let owes = self.owes_head.take();
         match (is_yes, owes) {
             (true, _) => self.takes(revision),
             // It is given the head, and nothing older before that.
             (false, Some(_)) => self.does_not_take(revision, "refused"),
             (false, None) => self.refuses(revision, "refused", now),
         }
-        if let Some(since) = owes {
+        if let Some((head, since)) = owes {
             self.is_given(head, since);
         }
     }
 
     fn is_due(&mut self, now: u64) {
-        if let Some((revision, since)) = self.hangs
-            && now >= since + 60
-            && self.gap.is_none_or(|gap| gap.0 < revision)
-        {
-            self.gap = Some((revision, "no_answer"));
+        for (revision, since) in self.hangs.into_iter().chain(self.owes_head) {
+            if now >= since + 60 && self.gap.is_none_or(|gap| gap.0 < revision) {
+                self.gap = Some((revision, "no_answer"));
+            }
         }
     }
 
@@ -188,10 +191,11 @@ fn the_row_of_each_subsystem_says_what_it_really_runs_whatever_happens() {
                             hand.does(head, does);
                         }
                     }
-                    let is_refused = models.iter().any(|it| it.hangs.is_some());
-                    prop_assert_eq!(node.publishes(&mut site).is_err(), is_refused);
-                    if is_refused {
+                    // One that hangs would refuse it.
+                    if models.iter().any(|it| it.hangs.is_some()) {
                         prop_assert_eq!(node.publishes_past_them(&mut site), head);
+                    } else {
+                        prop_assert!(node.publishes(&mut site).is_ok());
                     }
                     let now = now(&site);
                     models.iter_mut().for_each(|it| it.is_to_take(head, now));
@@ -199,7 +203,7 @@ fn the_row_of_each_subsystem_says_what_it_really_runs_whatever_happens() {
                 Act::Says(at, is_yes) => {
                     if models[at].hangs.is_some() {
                         node.hands[at].says(if is_yes { Ok(()) } else { Err("no room") });
-                        models[at].says(is_yes, head, now(&site));
+                        models[at].says(is_yes, now(&site));
                     }
                 }
                 Act::PutsRight(at) => {
@@ -237,7 +241,7 @@ fn the_row_of_each_subsystem_says_what_it_really_runs_whatever_happens() {
                 count[0] += u32::from(model.hangs.is_some());
                 count[1] += u32::from(model.runs.is_none());
                 count[2] += u32::from(model.gap.is_some() && model.runs.is_some());
-                count[3] += u32::from(model.owes_head_since.is_some());
+                count[3] += u32::from(model.owes_head.is_some());
                 seen.set(count);
             }
         }

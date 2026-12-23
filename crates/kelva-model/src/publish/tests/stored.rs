@@ -63,15 +63,18 @@ fn a_publish_of_which_the_store_refuses_a_part_leaves_nothing() {
     }
 }
 
-/// Makes the last step of a publish fail, and SQLite does not say how far it came: a row leads to none, which is looked at
-/// only then. The second one puts that right.
-pub(crate) const NOBODY_KNOWS: [&str; 2] = [
-    "\
+/// Makes the last step of a change fail that writes a row into `table`, and SQLite does not say how far it came: a row
+/// leads to none, which is looked at only then. The second one puts that right.
+pub(crate) fn nobody_knows(table: &str) -> [String; 2] {
+    let fails = format!(
+        "\
 CREATE TABLE there (id INTEGER PRIMARY KEY);
 CREATE TABLE leads (id INTEGER REFERENCES there (id) DEFERRABLE INITIALLY DEFERRED);
-CREATE TRIGGER late AFTER INSERT ON model_revision BEGIN INSERT INTO leads VALUES (1); END",
-    "DROP TRIGGER late; DROP TABLE leads; DROP TABLE there",
-];
+CREATE TRIGGER late AFTER INSERT ON {table} BEGIN INSERT INTO leads VALUES (1); END"
+    );
+    let goes = "DROP TRIGGER late; DROP TABLE leads; DROP TABLE there";
+    [fails, goes.to_owned()]
+}
 
 #[test]
 fn a_publish_of_which_nobody_knows_says_so_and_is_not_tried_again() {
@@ -79,10 +82,11 @@ fn a_publish_of_which_nobody_knows_says_so_and_is_not_tried_again() {
     let publisher = willing(&site);
     let planned = publisher.plan(draft).unwrap();
     let before = site.everything();
-    by_hand(&site.folder, NOBODY_KNOWS[0]);
+    let [fails, goes] = nobody_knows("model_revision");
+    by_hand(&site.folder, &fails);
     let refused = publisher.publishes(&site, &planned);
     assert!(matches!(refused, Err(Refused::NotKnown(_))), "{refused:?}");
-    by_hand(&site.folder, NOBODY_KNOWS[1]);
+    by_hand(&site.folder, &goes);
     assert_eq!(site.everything(), before);
     // Whoever asks again gets it published, once.
     assert!(publisher.publishes(&site, &planned).is_ok());

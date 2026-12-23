@@ -7,12 +7,14 @@ use tracing::subscriber::{DefaultGuard, NoSubscriber, set_default};
 
 use super::*;
 
-/// What this thread logs until the guards are dropped. Everything that a step says is said on the thread that calls it.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+/// What this thread logs until the guards are dropped. Everything that a step says is said on the thread that calls it, so
+/// what is done with a line is done in the middle of that step.
+#[derive(Clone)]
+pub(super) struct Log(Arc<Mutex<Vec<u8>>>, Arc<dyn Fn(&str) + Send + Sync>);
 
 impl Write for Log {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        (self.1)(&String::from_utf8_lossy(bytes));
         lock(&self.0).write(bytes)
     }
 
@@ -24,8 +26,10 @@ impl Write for Log {
 impl Log {
     /// The second guard is a log that takes nothing. With only one log in the process, a line that another thread is the
     /// first to write, without a log of its own, counts as unwanted by every thread from then on.
-    fn new() -> (Self, (DefaultGuard, Dispatch)) {
-        let log = Self::default();
+    pub(super) fn new(
+        does: impl Fn(&str) + Send + Sync + 'static,
+    ) -> (Self, (DefaultGuard, Dispatch)) {
+        let log = Self(Arc::default(), Arc::new(does));
         let writer = log.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
@@ -47,7 +51,7 @@ impl Log {
 /// The reason can repeat what a device or a person wrote, so it is not there.
 #[test]
 fn a_gap_is_told_once_at_warn_for_each_revision_and_again_after_a_start() {
-    let (log, _guard) = Log::new();
+    let (log, _guard) = Log::new(|_| {});
     let mut site = site_with(1);
     let hand = |site: &Site| {
         let hand = part(site, "drivers");
@@ -104,7 +108,7 @@ fn a_gap_is_told_once_at_warn_for_each_revision_and_again_after_a_start() {
 /// Once for as long as it lasts, or a full disk would be a line every 10 s.
 #[test]
 fn a_store_that_refuses_is_told_once() {
-    let (log, _guard) = Log::new();
+    let (log, _guard) = Log::new(|_| {});
     let mut site = site_with(1);
     let node = node(&site, vec![part(&site, "points")]);
     node.publishes_past_them(&mut site);
@@ -121,4 +125,19 @@ fn a_store_that_refuses_is_told_once() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     let begins = "WARN a site revision cannot be read revision=2 error=";
     assert!(lines[0].starts_with(begins), "{lines:?}");
+}
+
+/// It answers its prepare after the step has passed it over, and nobody tells. A line of the log lies between.
+#[test]
+fn one_that_is_free_again_before_the_step_ends_is_given_the_head_all_the_same() {
+    let mut site = site_with(1);
+    let node = node(&site, vec![part(&site, "points")]);
+    let asked = &node.publisher.subsystems.as_ref().unwrap()[0];
+    let still = Mutex::new(asked.begins(publish::Work::Prepares).ok());
+    let (log, _guard) = Log::new(move |_| drop(lock(&still).take()));
+    node.publishes_past_them(&mut site);
+    site.clock.advance(LONGEST_SILENCE);
+    assert_eq!(node.applier.step(), Some(PREPARES));
+    assert_eq!((log.lines().len(), asked.is_at_work()), (1, false));
+    assert_eq!(node.part(0).given(), [1]);
 }

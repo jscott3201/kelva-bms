@@ -1,7 +1,7 @@
 //! The table of what each subsystem runs, and every statement on it.
 
 use kelva_base::store::{Shape, StoreError};
-use rusqlite::{Transaction, named_params};
+use rusqlite::{OptionalExtension, Transaction, named_params};
 
 use super::{Applied, Gap, NotTaken};
 use crate::revision::micros;
@@ -11,6 +11,9 @@ use crate::revision::micros;
 ///
 /// It is no part of the site configuration: no plan, digest or revision has any of it. Whoever removes an old revision one
 /// day leaves those that a row names here, with their sections.
+///
+/// None of the eight record kinds fits it whole. It is where each subsystem is in the stream of the revisions, so it is
+/// closest to the cursor of a queue: changed in place, in no journal, and it still means something after a restart.
 pub const SHAPE: Shape = Shape {
     name: "model_applied",
     table: "\
@@ -29,17 +32,12 @@ CREATE TABLE model_applied (
     indexes: &[],
 };
 
-/// The name of each subsystem of the last start, and the revision that it ran last.
-pub(super) fn ran_last(moment: &Transaction<'_>) -> Result<Vec<(String, Option<u64>)>, StoreError> {
-    let why = |error| SHAPE.why(moment, error);
-    let sql = "SELECT subsystem, ifnull(revision, goes_back_to) FROM model_applied";
-    let mut query = moment.prepare(sql).map_err(why)?;
-    let rows = query.query_map([], |row| Ok((row.get(0)?, row.get::<_, Option<i64>>(1)?)));
-    let rows = rows.map_err(why)?.map(|row| {
-        let (name, revision) = row.map_err(why)?;
-        Ok((name, revision.and_then(|it| u64::try_from(it).ok())))
-    });
-    rows.collect()
+/// The revision that the subsystem with this name ran last. Nobody reads the rows of others, whatever is in them.
+pub(super) fn ran_last(moment: &Transaction<'_>, name: &str) -> Result<Option<u64>, StoreError> {
+    let sql = "SELECT ifnull(revision, goes_back_to) FROM model_applied WHERE subsystem = ?";
+    let row = moment.query_row(sql, [name], |row| row.get::<_, Option<i64>>(0));
+    let row = row.optional().map_err(|error| SHAPE.why(moment, error))?;
+    Ok(row.flatten().and_then(|it| u64::try_from(it).ok()))
 }
 
 /// Takes every row away.

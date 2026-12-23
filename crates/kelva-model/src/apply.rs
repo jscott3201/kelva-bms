@@ -4,6 +4,12 @@
 //! [takes](crate::publish::Subsystem::apply) it at a boundary of its own. A [publish](crate::publish) does not wait for
 //! any of that: it is stored, and the applier hears of it.
 //!
+//! It is the next publish that can wait. A subsystem is not asked whether it can take a change while it takes the one
+//! before, so a publish waits for it as long as [it does for any answer](crate::publish::LONGEST_PREPARE), and is refused
+//! after that. **So one that hangs while it takes a revision keeps everything from being published until it goes on or the
+//! node starts again.** Only a revision that was on its way already, or that the node publishes while nothing runs, still
+//! comes.
+//!
 //! # While the node runs
 //!
 //! Each subsystem is given a revision on a thread of its own, and there is one of those at most for as long as it hangs.
@@ -13,6 +19,9 @@
 //! the head again with the next publish, at the next start and when [somebody asks for it](Applier::offer_again), and never
 //! by itself: nothing here runs in circles for a cause that only a person can put right. One that has said nothing
 //! [60 s](LONGEST_SILENCE) after a publish has a gap as well. What it says later still counts.
+//!
+//! What the node itself could not do is another matter, and is tried again every 10 s without anybody: to read a revision,
+//! to start a thread that gives it, and to store what is run.
 //!
 //! A gap is one line at WARN in the log, and a taken revision one at INFO. The reason that a subsystem has given is not in
 //! them, because it can repeat what a device or a person wrote. [`Applier::applied`] has it.
@@ -40,7 +49,6 @@ mod told;
 use std::error::Error;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -52,7 +60,7 @@ use self::part::Part;
 pub use self::table::SHAPE;
 pub(crate) use self::told::Told;
 use self::told::{Answered, News};
-use crate::publish::{Asked, LOOK_AGAIN, Publisher, Starts, cleaned, start};
+use crate::publish::{self, Asked, LOOK_AGAIN, Publisher, Starts, cleaned, start};
 use crate::revision::{self, Revision, Unreadable};
 
 /// How long a subsystem may say nothing after a publish. Then it has a gap.
@@ -76,8 +84,8 @@ pub struct Applied {
     pub runs: Option<u64>,
     /// Since when that is so, by the wall clock. It is there to be shown, and nothing is worked out from it.
     pub since: SystemTime,
-    /// The newest revision that it did not take. `None` when it runs that one or a later one by now, or when it still has
-    /// time to say so.
+    /// The newest revision that it did not take, once its time for that was over or it has said why. `None` when it runs
+    /// that one or a later one by now.
     pub gap: Option<Gap>,
 }
 
@@ -148,12 +156,34 @@ pub enum HeadBy {
 pub enum NotStarted {
     /// The publisher has no subsystem to give it to.
     NothingRuns,
-    /// The store refuses to note what is run. The same start can be tried again.
+    /// The store cannot be read, or refuses to note what is run. The same start can be tried again.
     Store(StoreError),
-    /// The head cannot be read. No older one is given in its place: that one may allow what the head no longer does.
+    /// The head is not as it was published. No older one is given in its place: that one may allow what the head no longer
+    /// does.
     Unreadable(Unreadable),
     /// The settings file of the node has made the head, and not every subsystem runs it. This is what each of them does.
+    ///
+    /// The text of this error has the words of the subsystems, for the person who has edited the file. They can repeat what
+    /// a device or a person wrote, so they do not go into the log: [`for_the_log`](NotStarted::for_the_log) is without them.
     NotTaken(Vec<Applied>),
+}
+
+impl NotStarted {
+    /// What this says, with the code of each reason in the place of the words that a subsystem gave for it.
+    #[must_use]
+    pub fn for_the_log(&self) -> String {
+        match self {
+            Self::NotTaken(all) => {
+                let gaps = all.iter().filter_map(|it| Some((it, it.gap.as_ref()?)));
+                let gaps = gaps.map(|(it, gap)| format!(" {}={}", it.subsystem, gap.why.code()));
+                format!(
+                    "the node cannot run what its settings file says:{}",
+                    gaps.collect::<String>()
+                )
+            }
+            _ => self.to_string(),
+        }
+    }
 }
 
 impl From<StoreError> for NotStarted {
@@ -164,7 +194,10 @@ impl From<StoreError> for NotStarted {
 
 impl From<Unreadable> for NotStarted {
     fn from(error: Unreadable) -> Self {
-        Self::Unreadable(error)
+        match error {
+            Unreadable::Store(error) => Self::Store(error),
+            error => Self::Unreadable(error),
+        }
     }
 }
 
@@ -172,7 +205,7 @@ impl fmt::Display for NotStarted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NothingRuns => f.write_str("there is no subsystem to take a site revision"),
-            Self::Store(error) => write!(f, "what the subsystems run cannot be stored: {error}"),
+            Self::Store(error) => write!(f, "what the subsystems run cannot be noted: {error}"),
             Self::Unreadable(error) => write!(f, "the site revision cannot be read: {error}"),
             Self::NotTaken(all) => {
                 f.write_str("the node cannot run what its settings file says:")?;
@@ -209,24 +242,39 @@ struct Work {
     parts: Vec<Part>,
     /// The revisions that somebody may still have in memory.
     given: Vec<Weak<Revision>>,
-    /// No revision is read and no thread started before that.
-    gives_from: Option<MonotonicTime>,
+    /// Nobody looks for that head before this.
+    looks_from: Option<MonotonicTime>,
     /// No row is written before that.
     stores_from: Option<MonotonicTime>,
     start_one: Starts,
 }
 
+/// What a step has found, all of it at one time.
+struct Step {
+    at: MonotonicTime,
+    /// When the next one is due.
+    next: Option<Duration>,
+    /// Whether every subsystem has said everything that it owes, or has a gap for its silence.
+    has_settled: bool,
+}
+
 impl Applier {
     /// Gives the head to the subsystems of `publisher` and waits until each has taken it, or one from before, or has a gap.
-    /// That takes [`LONGEST_SILENCE`] at most, and as long again for one that goes back. After that the applier hears of
-    /// each publish of this publisher.
+    /// After that the applier hears of each publish of this publisher.
+    ///
+    /// One that says nothing of the head has [`LONGEST_SILENCE`], and one that goes back has it once more. The whole start
+    /// ends after two times that, and only the store can add to it, which a step can wait for. When a subsystem says no
+    /// after its time, it is given the revision to go back to, and the start does not wait for that.
+    ///
+    /// It blocks for all of that time, so it belongs on a thread and not on a worker of an async runtime.
     ///
     /// It has a writer of its own in `store`, which is that of the publisher. Nothing else runs an applier on it. When
     /// nothing was published yet there is nothing to give.
     ///
     /// # Errors
     ///
-    /// [`NotStarted`]. What a subsystem has taken it still runs then, but the node is not to start.
+    /// [`NotStarted`]. What a subsystem has taken it still runs then, but the node is not to start. While the settings file
+    /// has made the head, that is so unless every subsystem runs it.
     pub fn start(
         publisher: &Publisher,
         store: &Store,
@@ -237,7 +285,10 @@ impl Applier {
         let mut store = store.writer(&SHAPES)?;
         let head = store.read(revision::head)?.map(Arc::new);
         let now = publisher.clock.now();
-        let parts = store.change(|change| nothing_runs(change, &these, head_by, now));
+        // They are asked before the change, or everybody who writes would wait for what they do.
+        let asked = these.iter().map(|it| &it.subsystem);
+        let these_are: Vec<_> = asked.map(|it| (it.name(), it.may_go_back())).collect();
+        let parts = store.change(|change| nothing_runs(change, &these_are, head_by, now));
         let parts = parts.map_err(|error| match error {
             ChangeError::NotStored(why) | ChangeError::NotKnown(why) => why,
         })?;
@@ -251,7 +302,7 @@ impl Applier {
             unsure_since: None,
             parts,
             given: Vec::new(),
-            gives_from: None,
+            looks_from: None,
             stores_from: None,
             start_one: start,
         };
@@ -276,42 +327,52 @@ impl Applier {
             work.given.push(Arc::downgrade(head));
             work.is_published(head.digests.revision(), now.monotonic());
         }
-        self.step();
+        let number = head.as_ref().map(|head| head.digests.revision());
+        let mut step = self.steps();
         // Only those who take it have it in memory from here on.
         drop(head);
-        while !self.has_settled() {
+        let ends = now.monotonic().saturating_add(LONGEST_SILENCE * 2);
+        while !step.has_settled && step.at < ends {
             self.wait(LOOK_AGAIN);
-            self.step();
+            step = self.steps();
         }
         let applied = self.applied();
-        if head_by == HeadBy::TheSettingsFile && applied.iter().any(|it| it.gap.is_some()) {
+        let is_refused = head_by == HeadBy::TheSettingsFile;
+        if is_refused && applied.iter().any(|it| it.runs < number) {
             return Err(NotStarted::NotTaken(applied));
         }
         Ok(self)
-    }
-
-    fn has_settled(&self) -> bool {
-        let now = self.clock.now().monotonic();
-        lock(&self.work).parts.iter().all(|it| it.has_settled(now))
     }
 
     /// Does what is due: it takes what the subsystems have said, gives them what was published, notes the gaps and stores
     /// what has changed. It waits for no subsystem.
     ///
     /// It says when it is to be called again at the latest, with nothing for "not before something is
-    /// [heard](Self::wait)".
+    /// [heard](Self::wait)". That time counts from the beginning of this step.
+    ///
+    /// It reads whole revisions, and can wait 5 s for a store in which somebody else writes. So it belongs on a thread and
+    /// not on a worker of an async runtime.
     pub fn step(&self) -> Option<Duration> {
+        self.steps().next
+    }
+
+    fn steps(&self) -> Step {
         let mut work = lock(&self.work);
         let now = self.clock.now();
         work.hears(self.told.take(), now);
         work.looks_for_the_head(now.monotonic());
         work.gives(&self.these, &self.told, now.monotonic());
         for (part, asked) in work.parts.iter_mut().zip(&*self.these) {
-            part.is_due(now.monotonic(), asked.is_thinking());
+            part.is_due(now.monotonic(), asked.is_at_work());
         }
         *lock(&self.applied) = work.applied();
         work.stores(now.monotonic());
-        work.next(&self.these, now.monotonic())
+        let at = now.monotonic();
+        Step {
+            at,
+            next: work.next(at),
+            has_settled: work.parts.iter().all(|it| it.has_settled(at)),
+        }
     }
 
     /// Waits until a subsystem has said something, something was published or somebody has asked, or until `most` is over.
@@ -340,21 +401,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Notes at a start that no subsystem runs anything, and what each can go back to. The rows of those that are no more go.
 fn nothing_runs(
     change: &rusqlite::Transaction<'_>,
-    these: &[Asked],
+    these: &[(&'static str, bool)],
     head_by: HeadBy,
     now: Moment,
 ) -> Result<Vec<Part>, StoreError> {
-    let before = table::ran_last(change)?;
-    table::clear(change)?;
     let mut parts = Vec::with_capacity(these.len());
-    for Asked { subsystem, .. } in these {
-        let mut ran = before.iter().filter(|(name, _)| name == subsystem.name());
-        let ran = ran.find_map(|(_, revision)| *revision);
-        let ran = ran.filter(|_| subsystem.may_go_back());
-        let part = Part::new(subsystem.name(), ran, head_by == HeadBy::ADraft, now);
-        table::put(change, &part.applied, part.goes_back_to)?;
-        parts.push(part);
+    for &(name, may_go_back) in these {
+        let ran = table::ran_last(change, name)?.filter(|_| may_go_back);
+        parts.push(Part::new(name, ran, head_by == HeadBy::ADraft, now));
     }
+    table::clear(change)?;
+    let mut rows = parts.iter();
+    rows.try_for_each(|part| table::put(change, &part.applied, part.goes_back_to))?;
     Ok(parts)
 }
 
@@ -377,7 +435,7 @@ impl Work {
         }
         if let Some(published) = news.published {
             // It is not to wait for what could not be read or stored before.
-            (self.gives_from, self.stores_from) = (None, None);
+            (self.looks_from, self.stores_from) = (None, None);
             if published.is_unsure {
                 self.unsure_since.get_or_insert(published.since);
             }
@@ -386,7 +444,6 @@ impl Work {
             }
         }
         if let Some(head) = self.head.filter(|_| news.asked_again) {
-            self.gives_from = None;
             let parts = self.parts.iter_mut();
             parts.for_each(|it| it.is_to_take(head, now.monotonic()));
         }
@@ -400,61 +457,63 @@ impl Work {
         }
     }
 
-    /// Looks whether there is a new head, when a publish has ended and nobody knows how.
+    /// Looks whether there is a new head, when a publish has ended and nobody knows how. That is a change, although it
+    /// changes nothing: a reading can still find what is in files that [nobody opens again](ChangeError::NotKnown).
     fn looks_for_the_head(&mut self, now: MonotonicTime) {
-        let Some(since) = self.unsure_since.filter(|_| is_time(self.gives_from, now)) else {
+        let Some(since) = self.unsure_since.filter(|_| is_time(self.looks_from, now)) else {
             return;
         };
-        match self.store.read(revision::head_record) {
+        let head = self.store.change(revision::head_record);
+        match head.map_err(|error| match error {
+            ChangeError::NotStored(error) => error,
+            ChangeError::NotKnown(error) => error.into(),
+        }) {
             Ok(head) => {
-                self.unsure_since = None;
+                (self.unsure_since, self.looks_from) = (None, None);
                 if let Some(head) = head {
                     self.is_published(head.digests.revision(), since);
                 }
             }
             Err(error) => {
-                if self.gives_from.is_none() {
+                if self.looks_from.is_none() {
                     warn!(%error, "the newest site revision cannot be looked up");
                 }
-                self.gives_from = Some(now.saturating_add(TRY_AGAIN));
+                self.looks_from = Some(now.saturating_add(TRY_AGAIN));
             }
         }
     }
 
-    /// Gives a revision to each subsystem that is to take one and is not at work on another.
+    /// Gives a revision to each subsystem that is to take one and is not at work on another. What cannot be read or given
+    /// keeps back only those who are to take it.
     fn gives(&mut self, these: &[Asked], told: &Arc<Told>, now: MonotonicTime) {
-        if !is_time(self.gives_from, now) {
-            return;
-        }
-        let is_first = self.gives_from.take().is_none();
         // Each of them only until everybody has it who is to take it.
-        let mut read: Vec<Arc<Revision>> = Vec::new();
+        let mut read: Vec<(u64, Result<Arc<Revision>, Unreadable>)> = Vec::new();
         for (at, asked) in these.iter().enumerate() {
-            let Some(number) = self.parts[at].next().filter(|_| !asked.is_thinking()) else {
+            let paused_until = self.parts[at].paused_until;
+            let next = self.parts[at].next().filter(|_| is_time(paused_until, now));
+            let Some(number) = next.filter(|_| !asked.is_at_work()) else {
                 continue;
             };
-            let revision = match self.read(number) {
-                Ok(revision) => revision,
-                Err(Unreadable::Store(error)) => {
-                    if is_first {
-                        warn!(revision = number, %error, "a site revision cannot be read");
-                    }
-                    self.gives_from = Some(now.saturating_add(TRY_AGAIN));
-                    return;
+            if !read.iter().any(|(it, _)| *it == number) {
+                let found = self.read(number);
+                if let Some(error) = found.as_ref().err().filter(|_| paused_until.is_none()) {
+                    warn!(revision = number, %error, "a site revision cannot be read");
+                }
+                read.push((number, found));
+            }
+            let found = read.iter().find(|(it, _)| *it == number);
+            let part = &mut self.parts[at];
+            match found.map(|(_, found)| found) {
+                Some(Ok(revision)) if give(at, asked, revision, told, self.start_one) => {
+                    part.is_given(now);
+                }
+                // Somebody has just asked it something.
+                Some(Ok(_)) if asked.is_at_work() => {}
+                Some(Ok(_) | Err(Unreadable::Store(_))) | None => {
+                    part.paused_until = Some(now.saturating_add(TRY_AGAIN));
                 }
                 // That does not pass by itself.
-                Err(error) => {
-                    warn!(revision = number, %error, "a site revision cannot be read");
-                    self.parts[at].cannot_be_given();
-                    continue;
-                }
-            };
-            read.push(Arc::clone(&revision));
-            if give(at, asked, revision, told, self.start_one) {
-                self.parts[at].is_given();
-            } else if !asked.is_thinking() {
-                self.gives_from = Some(now.saturating_add(TRY_AGAIN));
-                return;
+                Some(Err(_)) => part.cannot_be_given(),
             }
         }
     }
@@ -501,17 +560,14 @@ impl Work {
     }
 
     /// When there is something to do again.
-    fn next(&self, these: &[Asked], now: MonotonicTime) -> Option<Duration> {
-        let is_open =
-            self.unsure_since.is_some() || self.parts.iter().any(|it| it.next().is_some());
-        let prepares = self.parts.iter().zip(these);
-        let prepares =
-            prepares.filter(|(part, asked)| part.next().is_some() && asked.is_thinking());
-        let prepares = prepares.map(|_| now.saturating_add(PREPARES));
-        let gives = self.gives_from.filter(|_| is_open);
-        let stores = self.stores_from;
+    fn next(&self, now: MonotonicTime) -> Option<Duration> {
+        // One that this step has given nothing, and for no fault of the node, was at work. Whether it still is does not
+        // matter: when it is free by now, nobody tells.
+        let open = self.parts.iter().filter(|it| it.next().is_some());
+        let gives = open.map(|it| it.paused_until.unwrap_or(now.saturating_add(PREPARES)));
+        let looks = self.looks_from.filter(|_| self.unsure_since.is_some());
         let gaps = self.parts.iter().filter_map(Part::has_a_gap_at);
-        let all = prepares.chain(gives).chain(stores).chain(gaps);
+        let all = gives.chain(looks).chain(self.stores_from).chain(gaps);
         let first = all.min()?;
         Some(first.checked_duration_since(now).unwrap_or_default())
     }
@@ -526,15 +582,15 @@ fn is_time(from: Option<MonotonicTime>, now: MonotonicTime) -> bool {
 fn give(
     at: usize,
     asked: &Asked,
-    revision: Arc<Revision>,
+    revision: &Arc<Revision>,
     told: &Arc<Told>,
     start_one: Starts,
 ) -> bool {
-    if asked.is_thinking.swap(true, Ordering::AcqRel) {
+    let Ok(still) = asked.begins(publish::Work::Takes) else {
         return false;
-    }
+    };
     let name = format!("apply-{}", asked.subsystem.name());
-    let (subsystem, still) = (Arc::clone(&asked.subsystem), Arc::clone(&asked.is_thinking));
+    let (subsystem, revision) = (Arc::clone(&asked.subsystem), Arc::clone(revision));
     let told = Arc::clone(told);
     let takes = move || {
         let number = revision.digests.revision();
@@ -543,18 +599,14 @@ fn give(
             Err(_) => Err(NotTaken::Failed),
         };
         drop(revision);
-        still.store(false, Ordering::Release);
+        drop(still);
         told.answered(Answered {
             at,
             revision: number,
             answer,
         });
     };
-    let has_started = start_one(name, Box::new(takes));
-    if !has_started {
-        asked.is_thinking.store(false, Ordering::Release);
-    }
-    has_started
+    start_one(name, Box::new(takes))
 }
 
 #[cfg(test)]

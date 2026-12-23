@@ -54,7 +54,7 @@ use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 use self::place::{Place, Turn};
 use self::prepare::ask;
 pub use self::prepare::{Answer, NotReady, Subsystem, Subsystems};
-pub(crate) use self::prepare::{Asked, Starts, cleaned, start};
+pub(crate) use self::prepare::{Asked, Starts, Work, cleaned, start};
 use crate::apply::Told;
 use crate::draft::{self, DraftRefused};
 use crate::plan::{Plan, PlanRefused, PlanToken, Rules, ToPublish, plan_of, to_publish_of};

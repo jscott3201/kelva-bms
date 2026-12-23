@@ -14,7 +14,6 @@ use super::*;
 use crate::draft::DraftRef;
 use crate::plan::tests::size::{edited_points, edited_rows_with_the_longest_keys};
 use crate::publish::MOST_SUBSYSTEMS;
-use crate::section::Section;
 use crate::tests::lock_time::{shown, since};
 
 const MANY: [&str; 3] = ["a", "b", "c"];

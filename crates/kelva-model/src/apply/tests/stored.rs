@@ -69,39 +69,53 @@ fn a_kill_after_any_page_of_a_start_leaves_the_next_one_where_to_go_back_to() {
     after_each_page(&site, start).for_each(is_finished_by_the_next_start);
 }
 
-/// The disk is full or fails. The subsystems run what they run all the same.
-#[test]
-fn what_cannot_be_stored_is_known_all_the_same_and_stored_when_it_can_be() {
-    let mut site = site_with(1);
-    let node = node(&site, vec![part(&site, "points")]);
+/// What a full disk or one that fails does to a row: it is refused, or nobody knows whether it is stored.
+fn failures() -> [[String; 2]; 2] {
     let refuses = "\
 CREATE TRIGGER refuses BEFORE INSERT ON model_applied BEGIN SELECT RAISE(ABORT, 'no'); END";
-    by_hand(&site.folder, refuses);
-    node.publishes_past_them(&mut site);
-    while node.part(0).runs() != Some(2) || node.applier.applied()[0].runs != Some(2) {
-        node.applier.step();
-        node.applier.wait(MOMENT);
-    }
-    assert_eq!(row(&site.folder.file(), "points"), runs(1));
-    assert_eq!(node.applier.step(), Some(TRY_AGAIN));
-    by_hand(&site.folder, "DROP TRIGGER refuses");
-    site.clock.advance(TRY_AGAIN);
-    node.settles(&site);
-    assert_eq!(row(&site.folder.file(), "points"), runs(2));
+    let refused = [refuses, "DROP TRIGGER refuses"].map(str::to_owned);
+    [refused, nobody_knows("model_applied")]
 }
 
-/// Otherwise a crash after it would lose what a subsystem goes back to.
+/// The subsystems run what they run all the same.
+#[test]
+fn what_cannot_be_stored_is_known_all_the_same_and_stored_when_it_can_be() {
+    for [fails, goes] in failures() {
+        let mut site = site_with(1);
+        let node = node(&site, vec![part(&site, "points")]);
+        by_hand(&site.folder, &fails);
+        node.publishes_past_them(&mut site);
+        while node.applier.applied()[0].runs != Some(2) {
+            node.applier.step();
+            node.applier.wait(MOMENT);
+        }
+        assert_eq!(row(&site.folder.file(), "points"), runs(1));
+        assert_eq!(node.applier.step(), Some(TRY_AGAIN));
+        by_hand(&site.folder, &goes);
+        site.clock.advance(TRY_AGAIN);
+        node.settles(&site);
+        assert_eq!(row(&site.folder.file(), "points"), runs(2));
+    }
+}
+
+/// Otherwise a crash after it would lose what a subsystem goes back to. The store fails when it is open already: at the
+/// moment that the subsystem is asked what comes before the change.
 #[test]
 fn a_start_that_cannot_be_noted_is_refused_and_changes_nothing() {
-    let site = site_with(1);
-    drop(node(&site, vec![part(&site, "points")]));
-    let refuses = "\
-CREATE TRIGGER refuses BEFORE INSERT ON model_applied BEGIN SELECT RAISE(ABORT, 'no'); END";
-    by_hand(&site.folder, refuses);
-    let hand = part(&site, "points");
-    let points = Arc::clone(&hand.part);
-    let refused = try_start(&site, vec![hand], HeadBy::ADraft).err();
-    assert!(matches!(refused, Some(NotStarted::Store(_))), "{refused:?}");
-    assert!(points.given().is_empty());
-    assert_eq!(row(&site.folder.file(), "points"), runs(1));
+    for [fails, goes] in failures() {
+        let site = site_with(1);
+        drop(node(&site, vec![part(&site, "points")]));
+        let folder = Arc::new(site.folder.file());
+        let breaks = move || {
+            let other = Connection::open(&*folder).unwrap();
+            other.execute_batch(&fails).unwrap();
+        };
+        let hand = with(&site, "points", |it| it.declares = Box::new(breaks), |_| {});
+        let points = Arc::clone(&hand.part);
+        let refused = try_start(&site, vec![hand], HeadBy::ADraft).err();
+        assert!(matches!(refused, Some(NotStarted::Store(_))), "{refused:?}");
+        assert!(points.given().is_empty());
+        by_hand(&site.folder, &goes);
+        assert_eq!(row(&site.folder.file(), "points"), runs(1));
+    }
 }

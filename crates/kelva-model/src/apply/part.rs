@@ -19,6 +19,8 @@ pub(super) struct Part {
     owes_since: Option<MonotonicTime>,
     /// Since when it owes the next one, while it has another.
     owes_next_since: Option<MonotonicTime>,
+    /// Nobody tries before that to give it what is next: the store or the system has refused it.
+    pub(super) paused_until: Option<MonotonicTime>,
     /// Whether the store has it as it is here.
     pub(super) is_stored: bool,
 }
@@ -44,6 +46,7 @@ impl Part {
             next: None,
             owes_since: None,
             owes_next_since: None,
+            paused_until: None,
             is_stored: true,
         }
     }
@@ -55,21 +58,31 @@ impl Part {
 
     /// That it is to take the head with this number, and owes an answer since then. One that runs it or has it already is
     /// given nothing.
+    ///
+    /// The time counts from the first one that it has not answered, or many publishes would hide that it hangs. Once there
+    /// is a gap for that, the time begins anew.
     pub(super) fn is_to_take(&mut self, head: u64, since: MonotonicTime) {
+        self.paused_until = None;
         if [self.applied.runs, self.has, self.next].contains(&Some(head)) {
             return;
         }
+        let owes_one = self.next.is_some_and(|next| !self.is_known(next));
         self.next = Some(head);
-        if self.has.is_some() {
-            self.owes_next_since.get_or_insert(since);
+        let owes = if self.has.is_some() {
+            &mut self.owes_next_since
         } else {
-            self.owes_since.get_or_insert(since);
-        }
+            &mut self.owes_since
+        };
+        *owes = owes.filter(|_| owes_one).or(Some(since));
     }
 
     /// That it has what was next.
-    pub(super) const fn is_given(&mut self) {
+    pub(super) fn is_given(&mut self, now: MonotonicTime) {
         self.has = self.next.take();
+        // When it could not have it before, it has all of its time from now on.
+        if self.applied.gap.as_ref().map(|gap| gap.revision) == self.has {
+            self.owes_since = Some(now);
+        }
     }
 
     /// That nobody can give it what was next.
@@ -87,6 +100,10 @@ impl Part {
         answer: Result<(), NotTaken>,
         now: Moment,
     ) {
+        // Somebody else's: of an applier that is gone, or of a revision from before the start.
+        if self.has != Some(revision) {
+            return;
+        }
         self.has = None;
         match answer {
             Ok(()) => self.runs(revision, now),
@@ -117,14 +134,13 @@ impl Part {
     fn did_not_take(&mut self, revision: u64, why: NotTaken) {
         let (subsystem, runs, cause) = (self.applied.subsystem, self.applied.runs, why.code());
         match self.applied.gap.as_ref().map(|gap| gap.revision) {
-            Some(newer) if newer > revision => {
+            Some(newer) if newer > revision && self.goes_back_to == Some(revision) => {
                 warn!(
                     subsystem,
                     revision, cause, "a subsystem cannot go back to a site revision"
                 );
-                return;
             }
-            Some(same) if same == revision => {
+            Some(known) if known >= revision => {
                 info!(
                     subsystem,
                     revision, runs, cause, "a subsystem still does not take a site revision"
@@ -135,22 +151,45 @@ impl Part {
                 revision, runs, cause, "a subsystem does not take a site revision"
             ),
         }
-        self.applied.gap = Some(Gap { revision, why });
-        self.is_stored = false;
+        if self
+            .applied
+            .gap
+            .as_ref()
+            .is_none_or(|gap| gap.revision <= revision)
+        {
+            self.applied.gap = Some(Gap { revision, why });
+            self.is_stored = false;
+        }
     }
 
-    /// When it has a gap for its silence. Nothing when it owes no answer, or has a gap for that revision already.
+    /// Whether there is a gap that says all that is known of this revision. For one that it has, that is only its silence:
+    /// it could not have it before, or has it once more.
+    fn is_known(&self, revision: u64) -> bool {
+        self.applied.gap.as_ref().is_some_and(|gap| {
+            let is_all = self.has != Some(revision) || gap.why == NotTaken::NoAnswer;
+            gap.revision > revision || gap.revision == revision && is_all
+        })
+    }
+
+    /// The revisions of which it is to have a gap when it goes on saying nothing, each with the time for that. The newest
+    /// is the last one.
+    fn silences(&self) -> impl Iterator<Item = (u64, MonotonicTime)> {
+        let first = self.has.or(self.next).zip(self.owes_since);
+        let second = self.has.and(self.next).zip(self.owes_next_since);
+        let both = first.into_iter().chain(second);
+        let open = both.filter(|(revision, _)| !self.is_known(*revision));
+        open.map(|(revision, since)| (revision, since.saturating_add(LONGEST_SILENCE)))
+    }
+
+    /// When it has the next gap for its silence. Nothing when it owes no answer.
     pub(super) fn has_a_gap_at(&self) -> Option<MonotonicTime> {
-        let revision = self.has.or(self.next)?;
-        let gap = self.applied.gap.as_ref().map(|gap| gap.revision);
-        let since = self.owes_since.filter(|_| gap < Some(revision))?;
-        Some(since.saturating_add(LONGEST_SILENCE))
+        self.silences().map(|(_, at)| at).min()
     }
 
     /// Notes a gap when its time is over. `is_at_work` is whether it still thinks about something.
     pub(super) fn is_due(&mut self, now: MonotonicTime, is_at_work: bool) {
-        let is_over = self.has_a_gap_at().is_some_and(|at| at <= now);
-        if let Some(revision) = self.has.or(self.next).filter(|_| is_over) {
+        let over = self.silences().filter(|(_, at)| *at <= now).last();
+        if let Some((revision, _)) = over {
             let is_silent = self.has.is_some() || is_at_work;
             let why = if is_silent {
                 NotTaken::NoAnswer

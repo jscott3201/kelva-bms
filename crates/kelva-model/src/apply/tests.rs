@@ -8,7 +8,7 @@ mod stored;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use kelva_base::id::DraftId;
@@ -19,11 +19,12 @@ use super::*;
 use crate::draft::tests::Site;
 use crate::plan::ToPublish;
 use crate::plan::tests::{documents, pt};
-use crate::publish::tests::stored::NOBODY_KNOWS;
+use crate::publish::tests::stored::nobody_knows;
 use crate::publish::tests::{past_the_subsystems, publisher};
-use crate::publish::{Published, Refused, Request, Subsystem};
+use crate::publish::{LONGEST_PREPARE, Published, Refused, Request, Subsystem};
 use crate::record::{GRANT, Record};
 use crate::revision::tests::{by_hand, publish_on};
+use crate::section::Section;
 
 /// What a subsystem does with a revision. What it takes at once is the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +52,10 @@ struct Scripted {
     was_ahead: AtomicBool,
     /// What happens when it is given one.
     meanwhile: Box<dyn Fn(u64) + Send + Sync>,
+    /// What happens when it is asked whether it can take one.
+    prepares: Box<dyn Fn() + Send + Sync>,
+    /// What happens when it is asked whether it may go back.
+    declares: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Scripted {
@@ -73,6 +78,7 @@ impl Subsystem for Scripted {
     }
 
     fn prepare(&self, _: &ToPublish) -> Result<(), String> {
+        (self.prepares)();
         Ok(())
     }
 
@@ -106,6 +112,7 @@ impl Subsystem for Scripted {
     }
 
     fn may_go_back(&self) -> bool {
+        (self.declares)();
         self.may_go_back
     }
 
@@ -171,6 +178,8 @@ fn with(
         file: site.folder.file(),
         was_ahead: AtomicBool::new(false),
         meanwhile: Box::new(meanwhile),
+        prepares: Box::new(|| {}),
+        declares: Box::new(|| {}),
     };
     is(&mut part);
     let part = Arc::new(part);
@@ -255,13 +264,14 @@ fn node(site: &Site, hands: Vec<Hand>) -> Node {
 }
 
 impl Node {
-    /// Steps until nobody has anything to say who does not hang. Then what is known of each subsystem, and what the store
-    /// has of it, is what it really runs.
+    /// Steps until nobody has anything to say who does not hang or wait for the store. Then what is known of each
+    /// subsystem, and what the store has of it, is what it really runs.
     fn settles(&self, site: &Site) {
         for _ in 0..10_000 {
             self.applier.step();
             let is_open = |(part, hand): (&Part, &Hand)| {
-                (part.next().is_some() || part.has.is_some()) && !hand.part.is_hanging()
+                let is_next = part.next().is_some() && part.paused_until.is_none();
+                (is_next || part.has.is_some()) && !hand.part.is_hanging()
             };
             let work = lock(&self.applier.work);
             if !work.parts.iter().zip(&self.hands).any(is_open) {
@@ -364,6 +374,8 @@ fn a_subsystem_that_cannot_take_a_revision_stays_and_takes_the_next_but_one_and_
     assert_eq!([node.gap(0), node.gap(1)], [None, Some((2, "refused"))]);
     let gap = node.applier.applied().swap_remove(1).gap.unwrap();
     assert_eq!(gap.why.to_string(), "no \\u{202e}room");
+    // The debug form goes into the log.
+    assert!(!format!("{gap:?}").contains("room"), "{gap:?}");
 
     assert!(node.publishes(&mut site).is_ok());
     node.settles(&site);
@@ -417,16 +429,25 @@ fn one_that_hangs_leaves_out_what_is_published_meanwhile_but_for_the_newest() {
     assert!(node.publishes(&mut site).is_ok());
     node.settles(&site);
     site.clock.advance(Duration::from_secs(20));
-    for number in [3, 4, 5] {
+    node.hands[1].does(5, Does::Hangs);
+    for (number, are_held) in [(3, vec![2]), (4, vec![2]), (5, vec![2, 5])] {
         site.clock.advance(Duration::from_secs(10));
         assert_eq!(node.publishes_past_them(&mut site), number);
         node.settles(&site);
-        assert_eq!(node.part(1).runs(), Some(number));
+        assert_eq!(node.part(1).given().last(), Some(&number));
         let given = lock(&node.applier.work).given.clone();
-        let held = given.iter().filter_map(Weak::upgrade);
-        let held: Vec<_> = held.map(|it| it.digests.revision()).collect();
-        assert_eq!(held, [2]);
+        // It forgets those that nobody has any more.
+        assert_eq!(given.len(), 2);
+        let held: Vec<_> = given.iter().filter_map(Weak::upgrade).collect();
+        let numbers: Vec<_> = held.iter().map(|it| it.digests.revision()).collect();
+        assert_eq!(numbers, are_held);
+        // What two of them have in common is there once.
+        let mut access = held.iter().map(|it| it.document(Section::Access));
+        let first = access.next().unwrap();
+        assert!(access.all(|it| std::ptr::eq(it, first)));
     }
+    node.hands[1].says(Ok(()));
+    node.settles(&site);
     assert_eq!(node.part(0).given(), [1, 2]);
     // The time counts from the first that it has not answered, or many publishes would hide that it hangs.
     site.clock.advance(Duration::from_secs(10));
@@ -442,6 +463,46 @@ fn one_that_hangs_leaves_out_what_is_published_meanwhile_but_for_the_newest() {
     site.clock.advance(Duration::from_secs(20));
     node.applier.step();
     assert_eq!(node.gap(0), Some((5, "no_answer")));
+}
+
+/// Whoever reads it sees how far behind it is, and each of them is a line in the log.
+#[test]
+fn the_gap_of_one_that_hangs_names_the_newest_revision_that_had_its_time() {
+    let mut site = site_with(1);
+    let node = node(&site, vec![part(&site, "points")]);
+    node.hands[0].does(2, Does::Hangs);
+    let publishes = |site: &mut Site| {
+        node.publishes_past_them(site);
+        node.settles(site);
+    };
+    let clock = site.clock.clone();
+    let after = |seconds, gap| {
+        clock.advance(Duration::from_secs(seconds));
+        let next = node.applier.step();
+        assert_eq!(node.gap(0), Some((gap, "no_answer")));
+        next
+    };
+    publishes(&mut site);
+    after(60, 2);
+    publishes(&mut site);
+    after(30, 2);
+    publishes(&mut site);
+    // The first of the two was published 60 s ago, and both are one.
+    assert_eq!(after(30, 4), None);
+    publishes(&mut site);
+    assert_eq!(after(59, 4), Some(Duration::from_secs(1)));
+    assert_eq!(after(1, 5), None);
+    // That it cannot take the 2 is no news of the 5.
+    node.hands[0].does(5, Does::Hangs);
+    node.hands[0].says(Err("no room"));
+    node.settles(&site);
+    assert_eq!(
+        (node.part(0).given(), node.gap(0)),
+        (vec![1, 2, 5], Some((5, "no_answer")))
+    );
+    node.hands[0].says(Ok(()));
+    node.settles(&site);
+    assert_eq!((node.part(0).runs(), node.gap(0)), (Some(5), None));
 }
 
 /// It has no way to say what it runs then, and goes on with the one before as far as anybody knows.
@@ -485,23 +546,43 @@ fn a_gap_is_tried_again_when_somebody_asks_and_never_by_itself() {
     assert_eq!(node.part(1).given(), [1, 2]);
 }
 
-/// One of the two would change what the other looks at.
+/// One of the two would change what the other looks at. A second one, which is asked meanwhile, lets the time go on that
+/// both have.
 #[test]
-fn a_subsystem_that_still_takes_a_revision_is_asked_nothing_and_its_silence_refuses_the_next_publish()
- {
+fn a_subsystem_that_hangs_with_a_revision_is_asked_nothing_and_refuses_every_publish_after_5_s() {
     let mut site = site_with(1);
-    let node = node(&site, vec![part(&site, "points")]);
+    let clock = site.clock.clone();
+    let slow = |it: &mut Scripted| it.prepares = Box::new(move || clock.advance(LONGEST_PREPARE));
+    let hands = vec![part(&site, "points"), with(&site, "drivers", slow, |_| {})];
+    let node = node(&site, hands);
     node.hands[0].does(2, Does::Hangs);
-    assert!(node.publishes(&mut site).is_ok());
+    node.publishes_past_them(&mut site);
     node.settles(&site);
-    let refused = node.publishes(&mut site).unwrap_err();
     assert_eq!(
-        refused.to_string(),
-        "the node cannot take the change:\n  points: it is still at work on what it was asked or given before"
+        node.publishes(&mut site).unwrap_err().to_string(),
+        "the node cannot take the change:
+  points: it is still at work on what it was asked or given before
+  drivers: it has not answered in time"
     );
-    node.hands[0].says(Ok(()));
+}
+
+/// Somebody publishes twice in a row, and it comes to its boundary while the second one waits.
+#[test]
+fn a_publish_waits_for_a_subsystem_that_still_takes_the_one_before() {
+    let mut site = site_with(1);
+    let points = part(&site, "points");
+    let lets_go = points.lets_go.clone();
+    // The first one was found at work by the time that the second one is asked.
+    let goes_on = |it: &mut Scripted| {
+        it.prepares = Box::new(move || lets_go.send(Ok(())).unwrap());
+    };
+    let node = node(&site, vec![points, with(&site, "drivers", goes_on, |_| {})]);
+    node.hands[0].does(2, Does::Hangs);
+    node.publishes_past_them(&mut site);
     node.settles(&site);
     assert!(node.publishes(&mut site).is_ok());
+    node.settles(&site);
+    assert_eq!(node.part(0).given(), [1, 2, 3]);
 }
 
 /// Its silence of 60 s is a gap all the same, also when something is published meanwhile.
@@ -510,7 +591,7 @@ fn a_subsystem_that_still_prepares_is_given_a_revision_when_it_has_answered() {
     let mut site = site_with(1);
     let node = node(&site, vec![part(&site, "points")]);
     let asked = &node.publisher.subsystems.as_ref().unwrap()[0];
-    asked.is_thinking.store(true, Ordering::SeqCst);
+    let still = asked.begins(publish::Work::Prepares);
     node.publishes_past_them(&mut site);
     assert_eq!(node.applier.step(), Some(PREPARES));
     site.clock.advance(LONGEST_SILENCE / 2);
@@ -520,7 +601,7 @@ fn a_subsystem_that_still_prepares_is_given_a_revision_when_it_has_answered() {
     assert_eq!(node.applier.step(), Some(PREPARES));
     assert_eq!(node.gap(0), Some((3, "no_answer")));
     assert_eq!(node.part(0).given(), [1]);
-    asked.is_thinking.store(false, Ordering::SeqCst);
+    drop(still);
     node.settles(&site);
     assert_eq!((node.part(0).runs(), node.gap(0)), (Some(3), None));
 }
@@ -559,9 +640,75 @@ fn what_could_not_be_given_is_tried_again_and_is_a_gap_after_60_s() {
         node.applier.step();
         assert_eq!(node.part(0).given(), [1]);
         site.clock.advance(TRY_AGAIN);
+        // It has it now, and all of the time for it.
+        node.hands[0].does(2, Does::Hangs);
+        node.settles(&site);
+        assert_eq!(node.applier.step(), Some(LONGEST_SILENCE));
+        assert_eq!(node.gap(0), Some((2, "not_offered")));
+        site.clock.advance(LONGEST_SILENCE);
+        node.applier.step();
+        assert_eq!(node.gap(0), Some((2, "no_answer")));
+        node.hands[0].says(Ok(()));
         node.settles(&site);
         assert_eq!((node.part(0).runs(), node.gap(0)), (Some(2), None));
     }
+}
+
+#[test]
+fn nobody_waits_for_the_next_try_of_the_node_after_a_publish_or_when_they_ask() {
+    let publishes: fn(&Node, &mut Site) = |node, site| {
+        node.publishes_past_them(site);
+    };
+    let asks: fn(&Node, &mut Site) = |node, _| node.applier.offer_again();
+    for (does, runs) in [(publishes, 3), (asks, 2)] {
+        let mut site = site_with(1);
+        let node = node(&site, vec![part(&site, "points")]);
+        node.publishes_past_them(&mut site);
+        let starts = |it: Starts| lock(&node.applier.work).start_one = it;
+        starts(|_, _| false);
+        assert_eq!(node.applier.step(), Some(TRY_AGAIN));
+        starts(start);
+        assert_eq!(node.applier.step(), Some(TRY_AGAIN));
+        does(&node, &mut site);
+        node.settles(&site);
+        assert_eq!(node.part(0).runs(), Some(runs));
+    }
+}
+
+/// The store cannot read the one that the first goes back to. The others go back to theirs.
+#[test]
+fn a_revision_that_cannot_be_read_keeps_back_only_those_who_are_to_take_it() {
+    let mut site = site_with(1);
+    let first = node(&site, vec![part(&site, "points"), part(&site, "drivers")]);
+    first.hands[0].does(2, Does::Refuses);
+    assert!(first.publishes(&mut site).is_ok());
+    first.settles(&site);
+    drop(first);
+    publish_on(&mut site.writer, Some(2), &documents(&fan("Blower"))).unwrap();
+    // Neither takes anything at first, and each knows where to go back to.
+    let hands = ["points", "drivers"].map(|name| {
+        let hand = part(&site, name);
+        (1..4).for_each(|it| hand.does(it, Does::Refuses));
+        hand
+    });
+    let node = node(&site, hands.into());
+    let cannot_read = "\
+ALTER TABLE model_section_document RENAME TO elsewhere;
+CREATE VIEW model_section_document AS SELECT digest,
+    CASE WHEN document LIKE '%Fan 0%' THEN json('{') ELSE document END AS document FROM elsewhere";
+    by_hand(&site.folder, cannot_read);
+    for (hand, before) in node.hands.iter().zip([1, 2]) {
+        hand.does(3, Does::Hangs);
+        hand.takes(before);
+    }
+    node.applier.offer_again();
+    node.settles(&site);
+    node.hands[0].says(Err("no"));
+    node.settles(&site);
+    assert_eq!(node.applier.step(), Some(TRY_AGAIN));
+    node.hands[1].says(Err("no"));
+    node.settles(&site);
+    assert_eq!([node.part(0).runs(), node.part(1).runs()], [None, Some(2)]);
 }
 
 /// That does not pass by itself, so nothing waits for it.
@@ -589,10 +736,11 @@ fn a_publish_of_which_nobody_knows_is_applied_when_it_is_stored() {
     let mut site = site_with(1);
     let node = node(&site, vec![part(&site, "points")]);
     let unsure = |site: &mut Site| {
-        by_hand(&site.folder, NOBODY_KNOWS[0]);
+        let [fails, goes] = nobody_knows("model_revision");
+        by_hand(&site.folder, &fails);
         let refused = node.publishes(site);
         assert!(matches!(refused, Err(Refused::NotKnown(_))), "{refused:?}");
-        by_hand(&site.folder, NOBODY_KNOWS[1]);
+        by_hand(&site.folder, &goes);
     };
     unsure(&mut site);
     assert_eq!(node.applier.step(), None);
@@ -613,6 +761,64 @@ fn a_publish_of_which_nobody_knows_is_applied_when_it_is_stored() {
     site.clock.advance(TRY_AGAIN);
     node.settles(&site);
     assert_eq!((node.part(0).runs(), node.gap(0)), (Some(2), None));
+}
+
+/// The files are gone when the commit ends. What the applier has open still has the head that nobody opens again.
+#[test]
+fn a_publish_into_files_that_are_gone_is_applied_to_nobody_until_they_are_back() {
+    let mut site = site_with(1);
+    let node = node(&site, vec![part(&site, "points")]);
+    publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
+    let file = site.folder.file().display().to_string();
+    let moves = |from: &str, to: &str| {
+        for end in ["", "-wal", "-shm"] {
+            std::fs::rename(format!("{file}{from}{end}"), format!("{file}{to}{end}")).unwrap();
+        }
+    };
+    moves("", ".away");
+    let now = || site.clock.clock().now().monotonic();
+    node.applier.told.published(None, now());
+    assert_eq!(node.applier.step(), Some(TRY_AGAIN));
+    assert_eq!(node.part(0).given(), [1]);
+    moves(".away", "");
+    site.clock.advance(TRY_AGAIN);
+    node.settles(&site);
+    assert_eq!(node.part(0).runs(), Some(2));
+}
+
+/// Neither changes what is known: a publish that is not stored for sure, news of an older revision, and an answer of a
+/// thread that an applier has left behind that is gone.
+#[test]
+fn nothing_comes_of_what_is_no_news() {
+    let mut site = site_with(2);
+    let node = node(&site, vec![part(&site, "points")]);
+    let refuses = "\
+CREATE TRIGGER refuses BEFORE INSERT ON model_revision BEGIN SELECT RAISE(ABORT, 'no'); END";
+    by_hand(&site.folder, refuses);
+    assert!(node.publishes(&mut site).is_err());
+    assert!(node.applier.told.take().published.is_none());
+    by_hand(&site.folder, "DROP TRIGGER refuses");
+
+    let now = site.clock.clock().now().monotonic();
+    node.applier.told.published(Some(1), now);
+    node.settles(&site);
+    assert_eq!(node.part(0).given(), [2]);
+
+    node.hands[0].does(3, Does::Hangs);
+    node.publishes_past_them(&mut site);
+    node.settles(&site);
+    let (at, revision) = (0, 2);
+    let answer = Err(NotTaken::Failed);
+    node.applier.told.answered(Answered {
+        at,
+        revision,
+        answer,
+    });
+    node.applier.step();
+    assert_eq!(
+        (node.gap(0), lock(&node.applier.work).parts[0].has),
+        (None, Some(3))
+    );
 }
 
 /// Nothing in the node reads it yet, so this is all that there is to hold.
