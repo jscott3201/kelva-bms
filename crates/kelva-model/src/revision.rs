@@ -53,6 +53,7 @@ mod row;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use kelva_base::clock::Moment;
@@ -62,7 +63,7 @@ use kelva_base::store::{Shape, StoreError};
 use rusqlite::Transaction;
 
 use self::row::Row;
-pub(crate) use self::row::{document, time_from_micros};
+pub(crate) use self::row::{document, micros, time_from_micros};
 use crate::document::SectionDocument;
 use crate::section::Section;
 
@@ -257,6 +258,8 @@ impl fmt::Debug for RevisionRecord {
 }
 
 /// A published revision, as it was published. Its debug form shows no more than that of a [`RevisionRecord`].
+///
+/// A copy shares the text of every section with this one.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Revision {
     /// What names it and its sections.
@@ -270,7 +273,7 @@ pub struct Revision {
     /// The build that checked it.
     pub checked_by: Build,
     /// In the order of [`Section::ALL`].
-    documents: [SectionDocument; Section::ALL.len()],
+    documents: [Arc<SectionDocument>; Section::ALL.len()],
 }
 
 /// Without the publisher, what they wrote and what the sections say, because this goes into the log.
@@ -287,7 +290,7 @@ impl fmt::Debug for Revision {
 impl Revision {
     /// What it says in `section`.
     #[must_use]
-    pub const fn document(&self, section: Section) -> &SectionDocument {
+    pub fn document(&self, section: Section) -> &SectionDocument {
         &self.documents[section as usize]
     }
 }
@@ -396,7 +399,7 @@ fn next(publication: &Publication<'_>) -> Result<Row, NotPublished> {
 /// what can tell then.
 pub fn head(moment: &Transaction<'_>) -> Result<Option<Revision>, Unreadable> {
     let row = row::head(moment)?;
-    row.map(|row| row.revision(moment)).transpose()
+    row.map(|row| row.revision(moment, &[])).transpose()
 }
 
 /// The revision with this number.
@@ -406,7 +409,17 @@ pub fn head(moment: &Transaction<'_>) -> Result<Option<Revision>, Unreadable> {
 /// [`Unreadable`], which tells a revision that was never published from one that is gone, as far as
 /// [`head`] can.
 pub fn read(moment: &Transaction<'_>, revision: u64) -> Result<Revision, Unreadable> {
-    found(moment, revision)?.revision(moment)
+    read_beside(moment, revision, &[])
+}
+
+/// Like [`read`](fn@read), for somebody who has these revisions in memory. A section that one of them has as well is not
+/// read again, and is in memory once for all of them.
+pub(crate) fn read_beside(
+    moment: &Transaction<'_>,
+    revision: u64,
+    these: &[Arc<Revision>],
+) -> Result<Revision, Unreadable> {
+    found(moment, revision)?.revision(moment, these)
 }
 
 /// The record of the newest revision, without its documents. `None` when nothing was published.
