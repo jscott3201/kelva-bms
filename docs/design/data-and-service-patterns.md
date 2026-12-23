@@ -410,7 +410,7 @@ The tables are the truth and the ontology is how the node describes them to othe
 
 | Node record | Term | Module | State at 5c10c32 |
 | --- | --- | --- | --- |
-| `site`, `building`, `space` | `rec:Site`, `rec:Building`, `rec:Level`, `rec:Room`, `rec:Zone`, `brick:HVAC_Zone` | Brick 1.5.0 with REC 4.0 | Released |
+| `site`, `building`, `space` | `rec:Site`, `rec:Building`, `rec:Level`, `rec:Room`, `rec:Zone`, `rec:HVACZone` | Brick 1.5.0 with REC 4.0 | Released |
 | `equipment`, `point_meaning` class | Brick subclasses and the 51 `oco:` classes | Brick, `oco:` core | Released; scheduled occupancy and time to next occupancy join core (#45) |
 | `equip_group` | `brick:Loop`, `brick:System`, a subclass of `brick:Automation_Collection` for a set | Brick; demand group in operations part 2 (#37) | Loop and system released |
 | Point unit and quantity | QUDT 3.3.0 unit and quantity kind | QUDT | Released |
