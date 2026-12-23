@@ -1,7 +1,7 @@
 ---
-name: kelva-lead description: "The build lead's procedure for Kelva: start a session, brief and start
-a specialist, have a branch reviewed, merge, and close a session. Use in the lead session in the main
-checkout. A specialist or a reviewer never uses it." ---
+name: kelva-lead
+description: "The build lead's procedure for Kelva: start a session, brief and start a specialist, have a branch reviewed, merge, and close a session. Use in the lead session in the main checkout. A specialist or a reviewer never uses it."
+---
 
 # Leading the build
 
