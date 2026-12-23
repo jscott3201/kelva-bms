@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 90" width="60" height="90" role="img">
+  <title>Room sensor</title>
+  <desc>A wall sensor from the front, with a small screen, two buttons and the vents that let room air in.</desc>
+  <g data-piece="room_sensor">
+    <rect class="tone-light part-line" x="5" y="4" width="50" height="82" rx="7" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="part-line" x="8" y="7" width="44" height="76" rx="5" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-painted part-line" x="12.5" y="13" width="35" height="25" rx="2.5" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-bare part-line" x="15.5" y="16" width="29" height="19" rx="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-bare part-line" cx="20.5" cy="49.5" r="5.4" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M18 48.3L23 48.3L20.5 51.5Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="39.5" cy="49.5" r="5.4" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M37 50.7L42 50.7L39.5 47.5Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <path class="part-line" d="M16 62.5H44M16 67.5H44M16 72.5H44M16 77.5H44" stroke-linecap="round" fill="none" stroke="#5b6b7a" stroke-width="1.7"/>
+  </g>
+</svg>
