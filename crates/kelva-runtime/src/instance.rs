@@ -56,7 +56,7 @@
 //!
 //! # A panic
 //!
-//! Everything that works for this one instance is [inside a boundary](crate::boundary): its gate and trackers, making
+//! Everything that works for this one instance is inside a boundary: its gate and trackers, making
 //! its engine, the frame, reading the outputs, dropping the engine. A panic there ends neither the thread nor another
 //! instance. Its instant has passed, and the frame has a record with the inputs that were read by then. What the panic may
 //! have left halfway is made new: the engine, the tracker and the values. Which inputs have passed the gate is kept.

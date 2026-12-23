@@ -29,7 +29,7 @@
 //!
 //! # A panic
 //!
-//! One while an engine is made is [caught](crate::boundary). The instance is told, and counts it as its own.
+//! One while an engine is made is caught. The instance is told, and counts it as its own.
 //!
 //! # A loader that hangs
 //!
