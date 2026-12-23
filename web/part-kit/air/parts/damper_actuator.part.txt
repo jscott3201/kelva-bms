@@ -1,22 +1,36 @@
 partdown 2
 part "Damper actuator" {
-  // Sits on the axle: the axle is the Y axis, and the back of the box lies on y = 0.
+  // Sits on the axle: the axle is the Y axis, and the back of the box lies on y = 0. The box hangs below the axle.
   material "ABS"
   color "#3b4650"
   bought
-  sketch box_plan on xz { body = rect(92, 196, center: [0, 56], corner: 16) }
-  body = extrude(box_plan, 62)
-  soft = fillet(edges(body.end, body.sides), 7)
-  // The clamp that grips the axle, with its pointer.
-  sketch hub_plan on xz(58) { hub = circle(d: 58) }
-  hub = extrude(hub_plan, 18)
-  sketch pointer_plan on xz(60) { pointer = polygon([[-9, 0], [9, 0], [3, 52], [-3, 52]]) }
-  pointer = extrude(pointer_plan, 11)
-  sketch axle_plan on xz(-6) { axle = circle(d: 16) }
-  axle = extrude(axle_plan, 98)
-  // Hand release and cable gland.
-  sketch release_plan on xz(58) { release = circle(d: 22, center: [24, 124]) }
-  release = extrude(release_plan, 9)
-  sketch gland_plan on xy(148) { gland = circle(d: 24, center: [0, -31]) }
-  gland = extrude(gland_plan, 26)
+  param tall: length = 200 in 130..260 "Height of the box"
+  let foot = 44 - tall
+  sketch base_plan on xz { base = rect(92, tall, center: [0, 44 - tall / 2], corner: 14) }
+  base = extrude(base_plan, 30)
+  sketch cover_plan on xz(28) { cover = rect(84, tall - 8, center: [0, 44 - tall / 2], corner: 12) }
+  cover = extrude(cover_plan, 34)
+  soft = chamfer(edges(cover.end, cover.sides), 7)
+  // The round boss that turns with the axle, its V clamp and the two nuts that tighten it.
+  sketch hub_plan on xz(58) { hub = circle(d: 62) }
+  hub = extrude(hub_plan, 9)
+  sketch clamp_plan on xz(64) { clamp = rect(50, 18, center: [0, -14], corner: 3) + rect(50, 13, center: [0, 15], corner: 3) }
+  clamp = extrude(clamp_plan, 20)
+  sketch bolt_plan on xy(-30) { bolts = repeat(circle(d: 8), at: [[-19, -74], [19, -74]]) }
+  bolts = extrude(bolt_plan, 58)
+  sketch nut_plan on xy(21) { nuts = repeat(ngon(6, across: 14), at: [[-19, -74], [19, -74]]) }
+  nuts = extrude(nut_plan, 7)
+  sketch axle_plan on xz(-6) { axle = ngon(6, across: 14) }
+  axle = extrude(axle_plan, 104)
+  // A raised scale round the boss, the hand release, and screws in the corners of the cover.
+  sketch scale_plan on xz(60) { marks = spin(rect(10, 4, center: [38, 0]), count: 5, step: 45 deg) }
+  marks = extrude(scale_plan, 4)
+  sketch release_plan on xz(60) { release = circle(d: 20, center: [22, foot + 50]) }
+  release = extrude(release_plan, 8)
+  sketch label_plan on xz(60) { label = rect(38, 34, center: [-13, foot + 44], corner: 2) }
+  label = extrude(label_plan, 3)
+  sketch gland_plan on xy(foot - 26) { gland = ngon(6, across: 24, center: [0, -24]) }
+  gland = extrude(gland_plan, 28)
+  sketch cable_plan on xy(foot - 50) { cable = circle(d: 11, center: [0, -24]) }
+  cable = extrude(cable_plan, 30)
 }

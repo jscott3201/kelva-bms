@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 160" width="60" height="160" role="img">
+  <title>Electric heater</title>
+  <desc>An electric duct heater from the side, cut open: rows of coiled heating wire between insulators, with the control box below them.</desc>
+  <g data-piece="electric_heater_frame">
+    <rect class="tone-painted part-line" x="13" y="20" width="34" height="120" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-bare part-line" x="16.5" y="26" width="27" height="108" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M16.5 20V26M43.5 20V26M16.5 134V140M43.5 134V140" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-dark" cx="14.85" cy="38" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="14.85" cy="66" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="14.85" cy="94" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="14.85" cy="122" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="38" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="66" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="94" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="122" r="0.8" fill="#4a5661"/>
+  </g>
+  <g data-piece="electric_heater_wire">
+    <path class="tone-bare part-pipe" d="M18 30.3L20 35.7L22 30.3L24 35.7L26 30.3L28 35.7L30 30.3L32 35.7L34 30.3L36 35.7L38 30.3L40 35.7L42 30.3" fill="none" stroke="#e9edf0" stroke-width="2.3"/>
+    <path class="part-line" d="M18 30.3L20 35.7L22 30.3L24 35.7L26 30.3L28 35.7L30 30.3L32 35.7L34 30.3L36 35.7L38 30.3L40 35.7L42 30.3" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-light part-line" x="16.8" y="30" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-light part-line" x="40.2" y="30" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-bare part-pipe" d="M18 41.9L20 47.3L22 41.9L24 47.3L26 41.9L28 47.3L30 41.9L32 47.3L34 41.9L36 47.3L38 41.9L40 47.3L42 41.9" fill="none" stroke="#e9edf0" stroke-width="2.3"/>
+    <path class="part-line" d="M18 41.9L20 47.3L22 41.9L24 47.3L26 41.9L28 47.3L30 41.9L32 47.3L34 41.9L36 47.3L38 41.9L40 47.3L42 41.9" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-light part-line" x="16.8" y="41.6" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-light part-line" x="40.2" y="41.6" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-bare part-pipe" d="M18 53.5L20 58.9L22 53.5L24 58.9L26 53.5L28 58.9L30 53.5L32 58.9L34 53.5L36 58.9L38 53.5L40 58.9L42 53.5" fill="none" stroke="#e9edf0" stroke-width="2.3"/>
+    <path class="part-line" d="M18 53.5L20 58.9L22 53.5L24 58.9L26 53.5L28 58.9L30 53.5L32 58.9L34 53.5L36 58.9L38 53.5L40 58.9L42 53.5" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-light part-line" x="16.8" y="53.2" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-light part-line" x="40.2" y="53.2" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-bare part-pipe" d="M18 65.1L20 70.5L22 65.1L24 70.5L26 65.1L28 70.5L30 65.1L32 70.5L34 65.1L36 70.5L38 65.1L40 70.5L42 65.1" fill="none" stroke="#e9edf0" stroke-width="2.3"/>
+    <path class="part-line" d="M18 65.1L20 70.5L22 65.1L24 70.5L26 65.1L28 70.5L30 65.1L32 70.5L34 65.1L36 70.5L38 65.1L40 70.5L42 65.1" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-light part-line" x="16.8" y="64.8" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-light part-line" x="40.2" y="64.8" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-bare part-pipe" d="M18 76.7L20 82.1L22 76.7L24 82.1L26 76.7L28 82.1L30 76.7L32 82.1L34 76.7L36 82.1L38 76.7L40 82.1L42 76.7" fill="none" stroke="#e9edf0" stroke-width="2.3"/>
+    <path class="part-line" d="M18 76.7L20 82.1L22 76.7L24 82.1L26 76.7L28 82.1L30 76.7L32 82.1L34 76.7L36 82.1L38 76.7L40 82.1L42 76.7" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-light part-line" x="16.8" y="76.4" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-light part-line" x="40.2" y="76.4" width="3" height="6" rx="1" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="part-tint" data-tint="air" x="13" y="20" width="34" height="120" fill="#5b6b7a" fill-opacity="0"/>
+  </g>
+  <g data-piece="electric_heater_frame">
+    <rect class="tone-painted part-line" x="8" y="89" width="44" height="42" rx="1.5" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="part-line" x="11" y="92" width="38" height="36" rx="1" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-dark" x="6.5" y="95" width="3" height="7" rx="0.8" fill="#4a5661"/>
+    <rect class="tone-dark" x="6.5" y="118" width="3" height="7" rx="0.8" fill="#4a5661"/>
+    <circle class="tone-motor part-line" cx="44" cy="110" r="2.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="part-line" d="M44 107.8V112.2" fill="none" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="tone-light part-line" d="M28 99L21.5 111.5L26.5 111.5L24 121.5L33.5 107.5L28 107.5L31.5 99Z" stroke-linejoin="round" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark" x="16" y="131" width="6" height="5" rx="1" fill="#4a5661"/>
+    <rect class="tone-dark" x="26" y="131" width="6" height="5" rx="1" fill="#4a5661"/>
+  </g>
+  <circle class="part-heating" cx="30" cy="9.5" r="7.5" fill="#c4552d"/>
+  <path class="part-sign" d="M26 9.5H34M30 5.5V13.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+</svg>

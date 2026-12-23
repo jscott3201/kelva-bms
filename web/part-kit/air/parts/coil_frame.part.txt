@@ -6,10 +6,19 @@ part "Coil frame" {
   param thick: length = 100 in 60..320 "Coil depth"
   param wide: length = 860 in 300..1500 "Width"
   param high: length = 1100 in 300..1500 "Height"
+  let side = wide / 2 - 16
+  let top = high / 2 - 16
   sketch web_plan on yz(-thick / 2) { web = rect(wide, high) - rect(wide - 12, high - 12) }
   web = extrude(web_plan, thick)
-  sketch entering_plan on yz(-thick / 2) { flange = rect(wide, high) - rect(wide - 66, high - 66) }
+  // Flanges with slots for the bolts that join one casing to the next.
+  sketch entering_plan on yz(-thick / 2) { flange = rect(wide, high) - rect(wide - 66, high - 66) - repeat(rect(10, 26), at: mirrored([[side, 160], [side, 420]], across: both)) - repeat(rect(26, 10), at: mirrored([[110, top], [330, top]], across: both)) }
   entering_flange = extrude(entering_plan, 5)
   sketch leaving_plan on yz(thick / 2 - 5) { flange = rect(wide, high) - rect(wide - 66, high - 66) }
   leaving_flange = extrude(leaving_plan, 5)
+  // The turned edge that keeps a flange stiff.
+  sketch edge_plan on yz(-thick / 2) { edge = rect(wide - 60, high - 60) - rect(wide - 68, high - 68) }
+  entering_edge = extrude(edge_plan, 14)
+  // A plate in the middle that keeps the tubes from sagging.
+  sketch middle_plan on yz(-thick / 2) { middle = rect(14, high - 40) }
+  middle = extrude(middle_plan, thick)
 }

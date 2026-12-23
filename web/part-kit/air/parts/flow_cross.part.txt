@@ -5,15 +5,25 @@ part "Flow pickup" {
   color "#3b4650"
   bought
   param across: length = 242 in 90..390 "Reach"
-  sketch arm_plan on yz(-6) { up = slot(from: [0, -across / 2 + 6], to: [0, across / 2 - 6], width: 12)
-    over = slot(from: [-across / 2 + 6, 0], to: [across / 2 - 6, 0], width: 12) }
-  arms = extrude(arm_plan, 12)
-  sketch hub_plan on yz(-11) { hub = circle(d: 34) }
-  hub = extrude(hub_plan, 22)
+  // Each arm has a sharp front and back, so that air slips past it.
+  sketch up_plan on xy(-across / 2) { up = polygon([[-13, 0], [-5, 7], [5, 7], [13, 0], [5, -7], [-5, -7]]) }
+  up_arm = extrude(up_plan, across)
+  sketch over_plan on xz(-across / 2) { over = polygon([[-13, 0], [-5, 7], [5, 7], [13, 0], [5, -7], [-5, -7]]) }
+  over_arm = extrude(over_plan, across)
+  // The chamber in the middle, where the pickups are averaged.
+  sketch hub_plan on yz(-18) { hub = rect(38, 38, turn: 45 deg, corner: 4) }
+  hub = extrude(hub_plan, 36)
+  sketch cap_plan on yz(-24) { cap = circle(d: 20) }
+  cap = extrude(cap_plan, 48)
   // Pickup holes, drawn as raised eyes so they read from a distance.
-  sketch eye_plan on yz(-9) { ring = repeat(circle(d: 9), at: [[0, 50], [0, 92], [0, -50], [0, -92], [50, 0], [92, 0], [-50, 0], [-92, 0]]) }
-  eyes = extrude(eye_plan, 6)
-  // The two sensing lines leave through the wall.
-  high_line = tube(along: [[-14, 0, 0], [-14, 0, across / 2 + 34]], d: 8)
-  low_line = tube(along: [[14, 0, 0], [14, 0, across / 2 + 34]], d: 8)
+  sketch eye_plan on yz(-14.5) { eyes = repeat(ngon(6, across: 8), at: [[0, 46], [0, 74], [0, 102], [0, -46], [0, -74], [0, -102], [46, 0], [74, 0], [102, 0], [-46, 0], [-74, 0], [-102, 0]]) }
+  eyes = extrude(eye_plan, 8)
+  // Feet on the wall of the inlet.
+  sketch foot_plan on xz(across / 2 - 5) { foot = rect(34, 26, corner: 3) }
+  near_foot = extrude(foot_plan, 5)
+  sketch far_foot_plan on xz(-across / 2) { foot = rect(34, 26, corner: 3) }
+  far_foot = extrude(far_foot_plan, 5)
+  // The two sensing lines leave through the top of the wall.
+  high_line = tube(along: [[-20, 0, 12], [-20, 0, across / 2 + 34]], d: 8)
+  low_line = tube(along: [[20, 0, 12], [20, 0, across / 2 + 34]], d: 8)
 }

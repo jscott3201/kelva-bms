@@ -1,0 +1,29 @@
+partdown 2
+part "Duct pressure sensor" {
+  // Its flange lies on z = 0 and its bent tube looks into the air, which flows along X.
+  material "ABS"
+  color "#3b4650"
+  bought
+  param reach: length = 170 in 80..400 "Depth of the tube"
+  sketch flange_plan on xy { flange = circle(d: 78) - repeat(circle(d: 8), at: [[-30, 0], [30, 0]]) }
+  flange = extrude(flange_plan, 7)
+  sketch neck_plan on xy(4) { neck = circle(d: 34) }
+  neck = extrude(neck_plan, 12)
+  sketch case_plan on xz(-34) { case = rect(132, 112, center: [0, 64], corner: 14) }
+  case = extrude(case_plan, 56)
+  sketch cover_plan on xz(20) { cover = rect(138, 118, center: [0, 64], corner: 17) }
+  cover = extrude(cover_plan, 14)
+  soft = chamfer(edges(cover.end, cover.sides), 5)
+  sketch screw_plan on xz(32) { screws = repeat(ngon(6, across: 10), at: grid(center: [0, 64], count: [2, 2], step: [112, 92])) }
+  screws = extrude(screw_plan, 5)
+  sketch panel_plan on xz(32) { panel = rect(74, 58, center: [0, 64], corner: 5) - rect(64, 48, center: [0, 64], corner: 3) }
+  panel = extrude(panel_plan, 4)
+  sketch gland_plan on yz(60) { gland = ngon(6, across: 25, center: [6, 64]) }
+  gland = extrude(gland_plan, 24)
+  sketch nut_plan on yz(82) { nut = circle(d: 18, center: [6, 64]) }
+  gland_nut = extrude(nut_plan, 14)
+  pickup = tube(along: [[0, 0, 6], [0, 0, -reach], [-118, 0, -reach]], d: 12, bend: 28)
+  // The nose that faces the air, with its ring of small openings drawn as a groove.
+  sketch nose_plan on xz { nose = polygon([[-126, -reach], [-116, -reach + 8], [-98, -reach + 8], [-96, -reach + 6], [-92, -reach + 6], [-90, -reach + 8], [-80, -reach + 8], [-76, -reach + 5], [-76, -reach]]) }
+  nose = revolve(nose_plan, axis: x, at: -reach)
+}

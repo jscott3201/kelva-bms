@@ -1,0 +1,33 @@
+partdown 2
+part "Coil headers" {
+  // The two headers of a coil, on its -Y side. Water enters low on the leaving side, X+, and leaves high on the entering side.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b07a55"
+  param thick: length = 100 in 60..320 "Coil depth"
+  param wide: length = 860 in 300..1500 "Width of the frame"
+  param high: length = 1100 in 300..1500 "Height of the frame"
+  let head = -wide / 2 - 74
+  let out = -wide / 2 - 230
+  let near = -thick / 2 + 24
+  let far = thick / 2 - 24
+  let low = -high / 2 + 90
+  let top = high / 2 - 90
+  supply = tube(along: [[far, out, low - 30], [far, head, low - 30], [far, head, top - 20]], d: 40, bend: 46)
+  back_leg = tube(along: [[near, head, low + 20], [near, head, top + 30], [near, out, top + 30]], d: 40, bend: 46)
+  // The caps that close them, and a union where each pipe is joined.
+  sketch top_cap_plan on xy(top - 26) { cap = circle(d: 46, center: [far, head]) }
+  top_cap = extrude(top_cap_plan, 14)
+  sketch low_cap_plan on xy(low + 12) { cap = circle(d: 46, center: [near, head]) }
+  low_cap = extrude(low_cap_plan, 14)
+  sketch union_plan on xz(-out - 22) { rings = repeat(ngon(8, across: 58), at: [[far, low - 30], [near, top + 30]]) }
+  unions = extrude(union_plan, 22)
+  // A vent at the highest point and a drain at the lowest, each with a small valve.
+  sketch vent_plan on xy(top + 20) { vent = ngon(8, across: 13, center: [near, head - 70]) }
+  vent = extrude(vent_plan, 56)
+  sketch vent_cap_plan on xy(top + 60) { cap = ngon(6, across: 24, center: [near, head - 70]) }
+  vent_cap = extrude(vent_cap_plan, 16)
+  sketch drain_plan on xy(low - 76) { drain = ngon(8, across: 13, center: [far, head - 70]) }
+  drain = extrude(drain_plan, 56)
+  sketch drain_cap_plan on xy(low - 82) { cap = ngon(6, across: 24, center: [far, head - 70]) }
+  drain_cap = extrude(drain_cap_plan, 16)
+}

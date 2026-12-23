@@ -5,15 +5,19 @@ part "Fan inlet wall" {
   color "#a9b4bc"
   param wide: length = 1000 in 600..1600 "Width"
   param high: length = 1100 in 600..1600 "Height"
-  sketch plan on yz(0) {
-    sheet = rect(wide, high)
-    mouth = circle(d: 566)
-    outline = sheet - mouth
-  }
-  sheet = extrude(plan, 6)
+  sketch plan on yz(0) { sheet = rect(wide, high) - circle(d: 566) }
+  sheet = extrude(plan, 5)
+  // The sheet is turned over at its edges, and two posts stiffen it from behind.
+  sketch edge_plan on yz(0) { edge = rect(wide, high) - rect(wide - 10, high - 10) }
+  edge = extrude(edge_plan, 38)
+  sketch post_plan on xy(-high / 2 + 4) { posts = repeat(polygon([[3, -20], [34, -20], [34, 20], [3, 20]]), at: [[0, -390], [0, 390]]) }
+  posts = extrude(post_plan, high - 8)
   // Bell mouth that leads air into the wheel.
-  sketch bell_plan on xz { bell = stroke([2, 292], arc([192, 206], radius: 205, way: ccw), width: 5) }
+  sketch bell_plan on xz { bell = polygon([[3.9, 293.6], [32.5, 260.9], [67.1, 235.3], [106.4, 217.5], [148.6, 208.4], [192.0, 208.5], [192.0, 203.5], [148.0, 203.4], [104.8, 212.7], [64.5, 230.9], [29.1, 257.3], [0.1, 290.4]]) }
   bell = revolve(bell_plan, axis: x)
-  sketch ring_plan on yz(-9) { ring = circle(d: 640) - circle(d: 574) }
-  ring = extrude(ring_plan, 10)
+  // The ring that holds the bell mouth, with its bolts.
+  sketch ring_plan on yz(-8) { ring = circle(d: 650) - circle(d: 574) }
+  ring = extrude(ring_plan, 9)
+  sketch bolt_plan on yz(-15) { bolts = repeat(ngon(6, across: 15), at: ring(center: [0, 0], d: 614, count: 12, start: 15 deg)) }
+  bolts = extrude(bolt_plan, 8)
 }

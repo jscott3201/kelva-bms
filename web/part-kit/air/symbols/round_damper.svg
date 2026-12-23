@@ -1,22 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 160" width="120" height="160" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img">
   <title>Round damper</title>
-  <desc>The round inlet of a terminal unit from the side, cut open: one blade on an axle, drawn half open, with its actuator on top.</desc>
+  <desc>The round inlet of a terminal unit from the side, cut open: one round blade on an axle, seen on its edge and drawn half way, with its actuator on top.</desc>
   <g data-piece="round_inlet">
-    <rect class="tone-bare part-line" x="4" y="44" width="98" height="72" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
-    <rect class="tone-painted part-line" x="4" y="44" width="98" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
-    <rect class="tone-painted part-line" x="4" y="112" width="98" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
-    <rect class="tone-bare part-line" x="15" y="40" width="6" height="80" rx="3" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
-    <rect class="tone-painted part-line" x="102" y="32" width="6" height="96" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-bare part-line" x="6" y="20" width="136" height="120" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-painted part-line" x="6" y="20" width="136" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-painted part-line" x="6" y="136" width="136" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M6 38H16M24 38H142M6 122H16M24 122H142" fill="none" stroke="#5b6b7a" stroke-width="0.5"/>
+    <rect class="tone-painted part-line" x="16" y="17" width="8" height="126" rx="3.5" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-painted part-line" x="142" y="11" width="7" height="138" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-motor part-line" cx="145.5" cy="17" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-motor part-line" cx="145.5" cy="52" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-motor part-line" cx="145.5" cy="108" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-motor part-line" cx="145.5" cy="143" r="1.4" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="75" y="15" width="10" height="9" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-painted part-line" x="75" y="136" width="10" height="7" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
   </g>
-  <g data-piece="round_blade" data-pivot="62 80" transform="rotate(-45 62 80)">
-    <rect class="tone-wheel part-line" x="31" y="78.2" width="62" height="3.6" rx="1.8" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.3"/>
-    <rect class="tone-wheel part-line" x="53" y="76" width="18" height="8" rx="2" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.3"/>
-    <circle class="tone-dark" cx="62" cy="80" r="2.2" fill="#4a5661"/>
+  <g data-piece="round_blade" data-pivot="80 80" transform="rotate(45 80 80)">
+    <rect class="tone-wheel part-line" x="24.5" y="78.9" width="111" height="2.2" rx="1.1" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-wheel part-line" x="28" y="77" width="104" height="6" rx="1.5" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M28 80H132" fill="none" stroke="#5b6b7a" stroke-width="0.6"/>
+    <rect class="tone-wheel part-line" x="44" y="75.4" width="6" height="9.2" rx="1" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-wheel part-line" x="110" y="75.4" width="6" height="9.2" rx="1" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="tone-wheel part-line" d="M65 76L72 73.5L88 73.5L95 76L95 84L88 86.5L72 86.5L65 84Z" stroke-linejoin="round" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-motor part-line" cx="69" cy="80" r="1.3" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-motor part-line" cx="91" cy="80" r="1.3" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-dark part-line" cx="80" cy="80" r="4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
   </g>
-  <path class="tone-bare part-line" d="M59 44V34H65V44" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.3"/>
-  <g data-piece="damper_actuator">
-    <rect class="tone-dark part-line" x="49" y="15" width="26" height="20" rx="2.5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
-    <circle class="tone-motor part-line" cx="62" cy="25" r="4.2" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
-    <path class="part-line" d="M62 25L64.8 22.2" fill="none" stroke="#5b6b7a" stroke-width="1.2"/>
+  <g data-piece="small_damper_actuator">
+    <rect class="tone-dark part-line" x="63" y="1" width="34" height="17" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="part-line" x="65.2" y="3.2" width="29.6" height="12.6" rx="1.8" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-motor part-line" cx="80" cy="9.5" r="4.6" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-bare part-line" x="74.5" y="8.1" width="11" height="2.8" rx="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-bare" cx="68" cy="6" r="0.9" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="92" cy="6" r="0.9" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="68" cy="13" r="0.9" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="92" cy="13" r="0.9" fill="#e9edf0"/>
   </g>
 </svg>

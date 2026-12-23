@@ -2,30 +2,51 @@
   <title>Plenum fan</title>
   <desc>A plug fan: the wall with its bell mouth at the left, the wheel drawn face on so that it can be seen turning, and its motor on a sprung stand.</desc>
   <g data-piece="fan_wall">
-    <path class="tone-painted part-line" d="M14 20H20V42Q22 48 32 50V53H26Q14 50 14 42Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
-    <path class="tone-painted part-line" d="M14 140H20V118Q22 112 32 110V107H26Q14 110 14 118Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="tone-painted part-line" d="M11 20H19V41Q20.5 49 32 51V54H27Q15 52 14 42V26H11Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-bare part-line" d="M19 20V38H23.5V20Z" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark" x="8.5" y="37" width="3" height="4" rx="0.6" fill="#4a5661"/>
+    <rect class="tone-painted part-line" x="11" y="33.5" width="3" height="11" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-painted part-line" d="M11 140H19V119Q20.5 111 32 109V106H27Q15 108 14 118V134H11Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-bare part-line" d="M19 140V122H23.5V140Z" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark" x="8.5" y="119" width="3" height="4" rx="0.6" fill="#4a5661"/>
+    <rect class="tone-painted part-line" x="11" y="115.5" width="3" height="11" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
   </g>
   <g data-piece="fan_stand">
-    <path class="tone-dark part-line" d="M112 100H148V104H112ZM114 104V126M146 104V126M114 126L146 104" fill="#4a5661" stroke="#5b6b7a" stroke-width="2.4"/>
-    <rect class="tone-dark part-line" x="108" y="126" width="44" height="5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
-    <path class="part-line" d="M111 131L119 133L111 135.5L119 138" fill="none" stroke="#5b6b7a" stroke-width="1.4"/>
-    <path class="part-line" d="M141 131L149 133L141 135.5L149 138" fill="none" stroke="#5b6b7a" stroke-width="1.4"/>
-    <path class="part-line" d="M106 140H154" fill="none" stroke="#5b6b7a" stroke-width="2"/>
+    <rect class="tone-dark part-line" x="110" y="99" width="40" height="4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="tone-dark part-line" d="M113 103H147L152 126H108ZM119 107L116 122H144L141 107Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark part-line" x="104" y="126" width="52" height="5" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M108 131L116 132.6L108 134.4L116 136.2L108 138" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-dark" x="105" y="138" width="14" height="2.6" rx="0.6" fill="#4a5661"/>
+    <path class="part-line" d="M144 131L152 132.6L144 134.4L152 136.2L144 138" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-dark" x="141" y="138" width="14" height="2.6" rx="0.6" fill="#4a5661"/>
   </g>
   <g data-piece="fan_motor">
-    <rect class="tone-motor part-line" x="100" y="75" width="14" height="10" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
-    <rect class="tone-motor part-line" x="112" y="62" width="32" height="36" rx="2" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
-    <path class="part-line" d="M115 68H141M115 74H141M115 80H141M115 86H141M115 92H141" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
-    <path class="tone-motor part-line" d="M144 64Q153 66 153 80Q153 94 144 96Z" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
-    <rect class="tone-motor part-line" x="119" y="53" width="18" height="9" rx="1.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
-    <rect class="tone-motor part-line" x="116" y="98" width="24" height="3" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="115" y="63" width="27" height="34" rx="1.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M117.5 67.2H139.5M117.5 71.4H139.5M117.5 75.6H139.5M117.5 79.8H139.5M117.5 84H139.5M117.5 88.2H139.5M117.5 92.4H139.5" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-bare part-line" x="100" y="76.5" width="12" height="7" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-motor part-line" x="110.5" y="61" width="6" height="38" rx="1.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M142 62H149Q155 64 155 70V90Q155 96 149 98H142Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M151 70V90M147.5 67V93" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-motor part-line" x="119" y="53.5" width="17" height="9.5" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor part-line" x="117.5" y="50.5" width="20" height="3.6" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <circle class="tone-dark part-line" cx="124" cy="58.7" r="1.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-dark part-line" cx="131" cy="58.7" r="1.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="part-line" d="M139.5 63V60.2A2 2 0 0 1 143.5 60.2V63" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-motor part-line" x="117" y="97" width="24" height="3" fill="#74879a" stroke="#5b6b7a" stroke-width="0.9"/>
   </g>
   <g data-piece="fan_wheel" data-pivot="70 80">
-    <circle class="tone-wheel part-line" cx="70" cy="80" r="42" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.5"/>
-    <circle class="tone-bare part-line" cx="70" cy="80" r="18" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
-    <path class="part-line" d="M90 80Q101.66 86.41 94.93 111.91M85.32 92.86Q90.13 105.26 68.59 120.48M73.47 99.7Q69.19 112.29 42.9 110.1M60 97.32Q48.62 104.21 29.89 85.64M51.21 86.84Q38.06 84.81 35.65 58.54M51.21 73.16Q42.44 63.15 57.48 41.48M60 62.68Q59.72 49.38 85.17 42.45M73.47 60.3Q81.81 49.94 105.76 60.99M85.32 67.14Q98.37 64.56 109.61 88.42" stroke-linecap="round" fill="none" stroke="#5b6b7a" stroke-width="2"/>
-    <circle class="tone-motor part-line" cx="70" cy="80" r="8" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
-    <circle class="tone-light part-line" cx="70" cy="80" r="2" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
-    <path class="part-line" d="M70 78L70 72" fill="none" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-wheel part-line" cx="70" cy="80" r="41.5" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="part-line" cx="70" cy="80" r="39.3" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="tone-light part-line" d="M90.42 78.21Q100.17 83.73 95.76 108.61Q99.55 87.12 90.42 81.79ZM86.79 91.76Q90.71 102.25 71.34 118.48Q88.06 104.45 84.5 94.5ZM75.31 99.8Q71.56 110.36 46.3 110.34Q68.12 110.34 71.79 100.42ZM61.34 98.58Q51.68 104.26 32.34 88Q49.05 102.03 58.24 96.79ZM51.42 88.66Q40.37 86.81 36.01 61.93Q39.79 83.42 50.2 85.31ZM50.2 74.69Q42.93 66.18 55.58 44.3Q44.66 63.2 51.42 71.34ZM58.24 63.21Q58.15 52.01 81.9 43.38Q61.39 50.84 61.34 61.42ZM71.79 59.58Q78.91 50.94 102.65 59.6Q82.15 52.13 75.31 60.2ZM84.5 65.5Q95.51 63.47 108.13 85.36Q97.22 66.46 86.79 68.24Z" stroke-linejoin="round" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.1"/>
+    <circle class="tone-bare part-line" cx="70" cy="80" r="18.5" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-motor part-line" cx="70" cy="80" r="9" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-motor part-line" cx="81.91" cy="86.88" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="70" cy="93.75" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="58.09" cy="86.88" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="58.09" cy="73.12" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="70" cy="66.25" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="81.91" cy="73.12" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-light part-line" cx="70" cy="80" r="3.42" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M70 76.58L70 71" fill="none" stroke="#5b6b7a" stroke-width="1.6"/>
   </g>
 </svg>

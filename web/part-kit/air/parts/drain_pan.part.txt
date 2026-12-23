@@ -10,6 +10,12 @@ part "Drain pan" {
   hollow = shell(open: pan.top, wall: 5)
   sketch rim_plan on xy(-6) { rim = rect(deep + 24, wide + 24, corner: 20) - rect(deep - 8, wide - 8, corner: 11) }
   rim = extrude(rim_plan, 6)
+  // Two rails across the pan that the coil stands on.
+  sketch rail_plan on xy(-56) { rails = repeat(rect(deep - 6, 24), at: [[0, -wide / 2 + 160], [0, wide / 2 - 160]]) }
+  rails = extrude(rail_plan, 50)
+  // The drain, with a six sided union.
   sketch drain_plan on xz(wide / 2 - 3) { drain = circle(d: 34, center: [0, -38]) - circle(d: 24, center: [0, -38]) }
-  drain = extrude(drain_plan, 52)
+  drain = extrude(drain_plan, 60)
+  sketch union_plan on xz(wide / 2 + 16) { ring = ngon(6, across: 46, center: [0, -38]) - circle(d: 30, center: [0, -38]) }
+  union = extrude(union_plan, 20)
 }

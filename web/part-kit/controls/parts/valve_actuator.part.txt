@@ -1,0 +1,28 @@
+partdown 2
+part "Valve actuator" {
+  // Stands on a valve body: the stem is the Z axis, and its foot lies on z = 74.
+  material "ABS"
+  color "#3b4650"
+  bought
+  // The bracket that clips it to the valve.
+  sketch bracket_plan on xy(74) { bracket = rect(58, 58, corner: 8) + rect(74, 24, corner: 5) }
+  bracket = extrude(bracket_plan, 24)
+  sketch base_plan on xy(92) { base = rect(98, 138, center: [0, 12], corner: 20) }
+  base = extrude(base_plan, 34)
+  sketch cover_plan on xy(124) { cover = rect(90, 130, center: [0, 12], corner: 18) }
+  cover = extrude(cover_plan, 50)
+  soft = chamfer(edges(cover.end, cover.sides), 9)
+  // The handle on top that shows and turns the stem, in a raised scale with two end marks.
+  sketch scale_plan on xy(172) { scale = circle(d: 70, center: [0, -10]) - circle(d: 58, center: [0, -10]) }
+  scale = extrude(scale_plan, 5)
+  sketch dial_plan on xy(170) { dial = circle(d: 44, center: [0, -10]) }
+  dial = extrude(dial_plan, 14)
+  sketch grip_plan on xy(182) { grip = polygon([[-6, -30], [6, -30], [7, -2], [4, 16], [-4, 16], [-7, -2]]) }
+  grip = extrude(grip_plan, 14)
+  sketch button_plan on xy(172) { button = circle(d: 17, center: [24, 56]) }
+  button = extrude(button_plan, 7)
+  sketch screw_plan on xy(172) { screws = repeat(ngon(6, across: 9), at: [[-33, 64], [-33, -40], [33, -40]]) }
+  screws = extrude(screw_plan, 4)
+  sketch gland_plan on xz(-104) { gland = ngon(6, across: 24, center: [0, 109]) }
+  gland = extrude(gland_plan, 30)
+}

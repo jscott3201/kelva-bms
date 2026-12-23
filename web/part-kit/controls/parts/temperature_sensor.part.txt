@@ -1,0 +1,32 @@
+partdown 2
+part "Duct temperature sensor" {
+  // Stands on a duct or casing: its flange lies on z = 0 and its probe reaches down into the air.
+  material "ABS"
+  color "#3b4650"
+  bought
+  param reach: length = 300 in 80..600 "Probe length"
+  sketch flange_plan on xy { flange = rect(116, 62, corner: 10) - repeat(circle(d: 9), at: [[-48, 0], [48, 0]]) }
+  flange = extrude(flange_plan, 6)
+  sketch neck_plan on xy { neck = circle(d: 40) }
+  neck = extrude(neck_plan, 26)
+  sketch box_plan on xy(20) { box = rect(90, 72, corner: 13) }
+  box = extrude(box_plan, 44)
+  sketch lid_plan on xy(62) { lid = rect(98, 80, corner: 16) }
+  lid = extrude(lid_plan, 13)
+  soft = chamfer(edges(lid.end, lid.sides), 4)
+  sketch screw_plan on xy(73) { screws = repeat(ngon(6, across: 11), at: grid(center: [0, 0], count: [2, 2], step: [72, 54])) }
+  screws = extrude(screw_plan, 5)
+  sketch gland_plan on yz(40) { gland = ngon(6, across: 25, center: [0, 42]) }
+  gland = extrude(gland_plan, 22)
+  sketch nut_plan on yz(60) { nut = circle(d: 18, center: [0, 42]) }
+  gland_nut = extrude(nut_plan, 14)
+  // The probe, with the fitting that seals it in the wall and a slotted guard round its tip.
+  sketch rod_plan on xy(-reach) { rod = circle(d: 10) }
+  probe = extrude(rod_plan, reach + 10)
+  sketch fitting_plan on xy(-22) { fitting = ngon(6, across: 26) }
+  fitting = extrude(fitting_plan, 24)
+  sketch tip_plan on xy(-reach - 6) { tip = circle(d: 18) }
+  tip = extrude(tip_plan, 62)
+  sketch slot_plan on xz { slots = repeat(rect(5, 34), at: [[0, -reach + 26]]) }
+  slots = cut(slot_plan)
+}

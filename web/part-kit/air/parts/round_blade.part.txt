@@ -1,17 +1,20 @@
 partdown 2
 part "Round damper blade" {
-  // One disc on an axle along Y. It stands across the air, which is shut.
+  // One disc on an axle along Y. It lies flat, along the air, which is open. A quarter turn shuts it.
   material "1018 steel"
   color "#9fb0bd"
   param across: length = 240 in 90..390 "Diameter"
-  sketch disc_plan on yz(-3) { disc = circle(d: across) }
-  disc = extrude(disc_plan, 6)
-  sketch rim_plan on yz(-6) { seal = circle(d: across) - circle(d: across - 14) }
-  seal = extrude(rim_plan, 12)
-  sketch axle_plan on xz { axle = circle(d: 14) }
+  // Two plates with a soft seal between them that stands out all round.
+  sketch disc_plan on xy(-5) { disc = circle(d: across - 14) }
+  disc = extrude(disc_plan, 10)
+  sketch seal_plan on xy(-1.5) { seal = circle(d: across) }
+  seal = extrude(seal_plan, 3)
+  sketch rib_plan on xy(-7.5) { rib = circle(d: across * 0.62) - circle(d: across * 0.62 - 12) }
+  rib = extrude(rib_plan, 15)
+  sketch axle_plan on xz { axle = ngon(6, across: 14) }
   axle = extrude(axle_plan, across + 72, both: true)
-  // Two straps that hold the disc to the axle.
-  sketch strap_plan on xz { strap = rect(20, 34, corner: 4) }
+  // Two straps with a bolt on each side hold the plates to the axle.
+  sketch strap_plan on xz { strap = polygon([[-30, -8], [-14, -12], [14, -12], [30, -8], [30, 8], [14, 12], [-14, 12], [-30, 8]]) }
   near_strap = extrude(strap_plan, 24, from: 46)
   far_strap = extrude(strap_plan, 24, from: -70)
 }

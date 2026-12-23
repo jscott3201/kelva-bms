@@ -6,8 +6,8 @@ part "Coil fins" {
   param thick: length = 100 in 60..320 "Coil depth"
   param wide: length = 860 in 300..1500 "Width of the frame"
   param high: length = 1100 in 300..1500 "Height of the frame"
-  param fins: count = 46 in 10..80 "Fins drawn"
+  param fins: count = 54 in 10..90 "Fins drawn"
   // rough: far fewer fins than a real coil, enough to read as one.
-  sketch plan on xy(-high / 2 + 14) { fins = repeat(rect(thick - 14, 3), at: row(from: [0, -wide / 2 + 20], to: [0, wide / 2 - 20], count: fins)) }
+  sketch plan on xy(-high / 2 + 14) { fins = repeat(rect(thick - 24, 2.4), at: row(from: [0, -wide / 2 + 20], to: [0, wide / 2 - 20], count: fins)) }
   fin_pack = extrude(plan, high - 28)
 }

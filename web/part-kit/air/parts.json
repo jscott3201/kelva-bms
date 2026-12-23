@@ -6,7 +6,7 @@
         "tone": "painted"
       },
       "damper_blade": {
-        "tone": "bare",
+        "tone": "wheel",
         "at_mm": [
           [0, 0, -387.5],
           [0, 0, -232.5],
@@ -29,9 +29,9 @@
         "tone": "bare"
       },
       "round_blade": {
-        "tone": "bare"
+        "tone": "wheel"
       },
-      "damper_actuator": {
+      "small_damper_actuator": {
         "tone": "dark",
         "at_mm": [[0, -151, 0]]
       }
@@ -52,19 +52,13 @@
         "tone": "painted"
       },
       "filter_media": {
-        "tone": "paper"
-      },
-      "filter_gauge": {
-        "tone": "dark",
-        "at_mm": [[0, -500, 250]]
-      },
-      "gauge_dial": {
-        "tone": "light",
-        "at_mm": [[0, -500, 250]]
-      },
-      "gauge_needle": {
-        "tone": "dark",
-        "at_mm": [[0, -500, 250]]
+        "tone": "paper",
+        "at_mm": [
+          [0, -247, -272],
+          [0, 247, -272],
+          [0, -247, 272],
+          [0, 247, 272]
+        ]
       }
     }
   },
@@ -77,8 +71,18 @@
       "coil_fins": {
         "tone": "bare"
       },
-      "coil_pipes": {
+      "coil_headers": {
         "tone": "copper"
+      },
+      "coil_circuit": {
+        "tone": "copper",
+        "at_mm": [
+          [0, 0, -425],
+          [0, 0, -225],
+          [0, 0, -25],
+          [0, 0, 175],
+          [0, 0, 375]
+        ]
       }
     }
   },
@@ -91,8 +95,18 @@
       "deep_coil_fins": {
         "tone": "bare"
       },
-      "deep_coil_pipes": {
+      "deep_coil_headers": {
         "tone": "copper"
+      },
+      "deep_coil_circuit": {
+        "tone": "copper",
+        "at_mm": [
+          [0, 0, -425],
+          [0, 0, -225],
+          [0, 0, -25],
+          [0, 0, 175],
+          [0, 0, 375]
+        ]
       },
       "drain_pan": {
         "tone": "bare",
@@ -100,11 +114,30 @@
       }
     }
   },
+  "electric_heater": {
+    "classes": ["brick:Heating_Coil"],
+    "pieces": {
+      "electric_heater_frame": {
+        "tone": "painted"
+      },
+      "electric_heater_wire": {
+        "tone": "bare",
+        "at_mm": [
+          [0, 0, -470],
+          [0, 0, -282],
+          [0, 0, -94],
+          [0, 0, 94],
+          [0, 0, 282],
+          [0, 0, 470]
+        ]
+      }
+    }
+  },
   "fan": {
     "classes": ["brick:Fan"],
     "pieces": {
       "fan_wall": {
-        "tone": "bare"
+        "tone": "painted"
       },
       "fan_wheel": {
         "tone": "wheel"
@@ -137,8 +170,14 @@
       "exhaust_curb": {
         "tone": "bare"
       },
+      "exhaust_screen": {
+        "tone": "dark"
+      },
       "exhaust_wheel": {
         "tone": "wheel"
+      },
+      "exhaust_motor": {
+        "tone": "motor"
       },
       "exhaust_hood": {
         "tone": "light"
@@ -152,6 +191,9 @@
         "tone": "painted"
       },
       "heat_wheel": {
+        "tone": "wheel"
+      },
+      "heat_wheel_media": {
         "tone": "bare"
       }
     }
@@ -161,49 +203,6 @@
     "pieces": {
       "plate_exchanger": {
         "tone": "bare"
-      }
-    }
-  },
-  "valve": {
-    "classes": ["brick:Valve"],
-    "pieces": {
-      "valve_body": {
-        "tone": "brass"
-      },
-      "valve_actuator": {
-        "tone": "dark"
-      }
-    }
-  },
-  "temperature_sensor": {
-    "classes": ["brick:Air_Temperature_Sensor"],
-    "pieces": {
-      "temperature_sensor": {
-        "tone": "dark"
-      }
-    }
-  },
-  "pressure_sensor": {
-    "classes": ["brick:Static_Pressure_Sensor"],
-    "pieces": {
-      "pressure_sensor": {
-        "tone": "dark"
-      }
-    }
-  },
-  "room_sensor": {
-    "classes": ["brick:Zone_Air_Temperature_Sensor"],
-    "pieces": {
-      "room_sensor": {
-        "tone": "light"
-      }
-    }
-  },
-  "drive": {
-    "classes": ["brick:Variable_Frequency_Drive"],
-    "pieces": {
-      "drive": {
-        "tone": "motor"
       }
     }
   }

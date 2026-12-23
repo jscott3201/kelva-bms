@@ -1,18 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 160" width="40" height="160" role="img">
   <title>Airflow cross</title>
-  <desc>An averaging cross from the side: a bar of pickups across the air, with two sensing tubes that leave at the top.</desc>
+  <desc>An averaging cross from the side: a bar of pickups across the round inlet, with two sensing lines that leave at the top.</desc>
   <g data-piece="flow_cross">
-    <path class="part-line" d="M17 50V26M23 50V26" fill="none" stroke="#5b6b7a" stroke-width="2.6"/>
-    <rect class="tone-dark part-line" x="14.5" y="20" width="5" height="7" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
-    <rect class="tone-dark part-line" x="20.5" y="20" width="5" height="7" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
-    <rect class="tone-dark part-line" x="14.5" y="47" width="11" height="66" rx="4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
-    <circle class="tone-dark part-line" cx="20" cy="80" r="8.5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
-    <circle class="tone-light" cx="20" cy="80" r="2.2" fill="#f7f9fa"/>
-    <circle class="tone-light" cx="18" cy="55" r="1.9" fill="#f7f9fa"/>
-    <circle class="tone-light" cx="18" cy="63" r="1.9" fill="#f7f9fa"/>
-    <circle class="tone-light" cx="18" cy="71" r="1.9" fill="#f7f9fa"/>
-    <circle class="tone-light" cx="18" cy="89" r="1.9" fill="#f7f9fa"/>
-    <circle class="tone-light" cx="18" cy="97" r="1.9" fill="#f7f9fa"/>
-    <circle class="tone-light" cx="18" cy="105" r="1.9" fill="#f7f9fa"/>
+    <rect class="tone-dark part-line" x="15" y="24" width="10" height="112" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="tone-motor part-pipe" d="M16 34V8M24 34V8" fill="none" stroke="#74879a" stroke-width="3"/>
+    <path class="part-line" d="M14.5 34V8M17.5 34V8M22.5 34V8M25.5 34V8" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-motor part-line" x="13" y="3" width="6" height="6" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="21" y="3" width="6" height="6" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark part-line" x="9" y="20" width="22" height="4.5" rx="1.5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-dark part-line" x="9" y="135.5" width="22" height="4.5" rx="1.5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M20 26V66M20 94V134" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="tone-dark part-line" d="M20 65L30 72L30 88L20 95L10 88L10 72Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-motor part-line" cx="20" cy="80" r="5.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-light" cx="20" cy="80" r="2" fill="#f7f9fa"/>
+    <circle class="tone-light" cx="17.6" cy="40" r="1.7" fill="#f7f9fa"/>
+    <circle class="tone-light" cx="17.6" cy="48.5" r="1.7" fill="#f7f9fa"/>
+    <circle class="tone-light" cx="17.6" cy="57" r="1.7" fill="#f7f9fa"/>
+    <circle class="tone-light" cx="17.6" cy="103" r="1.7" fill="#f7f9fa"/>
+    <circle class="tone-light" cx="17.6" cy="111.5" r="1.7" fill="#f7f9fa"/>
+    <circle class="tone-light" cx="17.6" cy="120" r="1.7" fill="#f7f9fa"/>
   </g>
 </svg>

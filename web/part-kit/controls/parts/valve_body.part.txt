@@ -1,0 +1,29 @@
+partdown 2
+part "Valve body" {
+  // A threaded control valve. The pipe is the Y axis; the stem points up along Z.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#b8954c"
+  bought
+  sketch half_plan on xy { half = path([0, -74], line([27, -74]), line([27, -48]), arc([33, -40], through: [28, -43]), line([33, -30]), arc([33, 30], through: [42, 0]), line([33, 40]), arc([27, 48], through: [28, 43]), line([27, 74]), line([0, 74])) }
+  body = revolve(half_plan, axis: y)
+  // Six sided ends for a wrench, each with a round lip.
+  sketch nut_plan on xz(-70) { nut = ngon(6, across: 64) }
+  back_nut = extrude(nut_plan, 22)
+  sketch front_nut_plan on xz(48) { nut = ngon(6, across: 64) }
+  front_nut = extrude(front_nut_plan, 22)
+  sketch back_lip_plan on xz(-76) { lip = circle(d: 56) }
+  back_lip = extrude(back_lip_plan, 8)
+  sketch front_lip_plan on xz(68) { lip = circle(d: 56) }
+  front_lip = extrude(front_lip_plan, 8)
+  front_bore = hole(front_lip.front, at: [0, 0], d: 40, depth: 42)
+  back_bore = hole(back_lip.back, at: [0, 0], d: 40, depth: 42)
+  // Neck, bonnet and the square plate that the actuator is screwed to.
+  sketch neck_plan on xy { neck = circle(d: 44) }
+  neck = extrude(neck_plan, 54)
+  sketch bonnet_plan on xy(46) { bonnet = ngon(6, across: 54) }
+  bonnet = extrude(bonnet_plan, 14)
+  sketch plate_plan on xy(66) { plate = rect(54, 54, corner: 8) }
+  plate = extrude(plate_plan, 8)
+  sketch stem_plan on xy(58) { stem = circle(d: 24) }
+  stem = extrude(stem_plan, 26)
+}

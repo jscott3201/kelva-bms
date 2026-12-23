@@ -1,6 +1,6 @@
 partdown 2
 part "Damper frame" {
-  // A channel frame, 1000 x 1000. Air flows along X through its middle, and six blades turn between its sides.
+  // A hat channel frame, 1000 x 1000. Air flows along X through its middle, and six blades turn between its sides.
   material "6061-T6"
   color "#7f8b95"
   param across: length = 1000 in 400..1600 "Width and height"
@@ -8,19 +8,28 @@ part "Damper frame" {
   param blades: count = 6 in 2..10 "Blades"
   let open = across - 70
   let pitch = open / blades
-  sketch web_plan on yz(-deep / 2) { web = rect(across, across) - rect(across - 14, across - 14) }
+  let edge = across / 2 - 17
+  // The web stands back from the flanges, so the frame reads as a channel from outside.
+  sketch web_plan on yz(-deep / 2) { web = rect(across - 24, across - 24) - rect(across - 38, across - 38) }
   web = extrude(web_plan, deep)
-  sketch entering_plan on yz(-deep / 2) { flange = rect(across, across) - rect(open, open) }
+  sketch entering_plan on yz(-deep / 2) { flange = rect(across, across) - rect(open, open) - repeat(circle(d: 13), at: [[-edge, -300], [-edge, 0], [-edge, 300], [edge, -300], [edge, 0], [edge, 300], [-300, edge], [0, edge], [300, edge], [-300, -edge], [0, -edge], [300, -edge]]) }
   entering_flange = extrude(entering_plan, 7)
   sketch leaving_plan on yz(deep / 2 - 7) { flange = rect(across, across) - rect(open, open) }
   leaving_flange = extrude(leaving_plan, 7)
+  // Corner plates that tie the four channels together.
+  let c = across / 2 - 4
+  sketch corner_plan on yz(-deep / 2 - 4) { plates = repeat(polygon([[-c, -c], [-c + 108, -c], [-c + 108, -c + 28], [-c + 28, -c + 28], [-c + 28, -c + 108], [-c, -c + 108]]), at: [[0, 0]]) + spin(polygon([[-c, -c], [-c + 108, -c], [-c + 108, -c + 28], [-c + 28, -c + 28], [-c + 28, -c + 108], [-c, -c + 108]]), count: 4) }
+  corners = extrude(corner_plan, 6)
   // Stops that the first and the last blade close against.
-  sketch stop_plan on xz { low = rect(12, 26, center: [18, -open / 2 - 6])
-    high = rect(12, 26, center: [-18, open / 2 + 6]) }
-  stops = extrude(stop_plan, across - 8, both: true)
-  // One bearing for each end of each axle.
-  sketch right_plan on xz(across / 2 - 8) { seats = repeat(circle(d: 38), at: row(from: [0, -open / 2 + pitch / 2], to: [0, open / 2 - pitch / 2], count: blades)) }
-  right_bearings = extrude(right_plan, 20)
-  sketch left_plan on xz(-across / 2 - 12) { seats = repeat(circle(d: 38), at: row(from: [0, -open / 2 + pitch / 2], to: [0, open / 2 - pitch / 2], count: blades)) }
-  left_bearings = extrude(left_plan, 20)
+  sketch stop_plan on xz { low = polygon([[8, -open / 2 - 12], [34, -open / 2 - 12], [20, -open / 2 + 9], [14, -open / 2 + 9]])
+    high = polygon([[-8, open / 2 + 12], [-34, open / 2 + 12], [-20, open / 2 - 9], [-14, open / 2 - 9]]) }
+  stops = extrude(stop_plan, across - 30, both: true)
+  // One six sided bearing for each end of each axle.
+  sketch right_plan on xz(across / 2 - 20) { seats = repeat(ngon(6, across: 34), at: row(from: [0, -open / 2 + pitch / 2], to: [0, open / 2 - pitch / 2], count: blades)) }
+  right_bearings = extrude(right_plan, 26)
+  sketch left_plan on xz(-across / 2 - 6) { seats = repeat(ngon(6, across: 34), at: row(from: [0, -open / 2 + pitch / 2], to: [0, open / 2 - pitch / 2], count: blades)) }
+  left_bearings = extrude(left_plan, 26)
+  // The plate on the side that the actuator is screwed to.
+  sketch plate_plan on xz(across / 2 - 13) { plate = rect(112, 236, center: [0, pitch / 2 - 58]) }
+  plate = extrude(plate_plan, 9)
 }

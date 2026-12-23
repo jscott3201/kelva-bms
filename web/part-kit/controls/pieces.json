@@ -1,0 +1,48 @@
+{
+  "licence": "MIT OR Apache-2.0",
+  "symbols_drawn_by": "design lead",
+  "limits": {
+    "stray_mm": 2,
+    "stray_share": 0.004,
+    "piece_triangles": 3000,
+    "kit_triangles": 60000,
+    "kit_kb": 300
+  },
+  "pieces": {
+    "valve_body": {
+      "source": "valve_body",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [84, 152, 126]
+    },
+    "valve_actuator": {
+      "source": "valve_actuator",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [98, 161, 122]
+    },
+    "temperature_sensor": {
+      "source": "temperature_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [132, 80, 384]
+    },
+    "pressure_sensor": {
+      "source": "pressure_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [222, 78, 301]
+    },
+    "pressure_drop_sensor": {
+      "source": "pressure_drop_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [124, 50, 120]
+    },
+    "room_sensor": {
+      "source": "room_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [86, 30, 126]
+    },
+    "drive": {
+      "source": "drive",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [230, 228, 530]
+    }
+  }
+}

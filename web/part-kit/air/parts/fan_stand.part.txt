@@ -3,17 +3,34 @@ part "Fan stand" {
   // Carries the motor. The shaft is the X axis; the top lies on z = -160 and the springs stand on z = -550.
   material "1018 steel"
   color "#4d5964"
-  sketch top_plan on xy(-176) { top = rect(330, 300, center: [595, 0], corner: 6) - rect(170, 130, center: [595, 0], corner: 6) }
+  sketch top_plan on xy(-176) { top = rect(340, 300, center: [595, 0], corner: 6) - rect(170, 130, center: [595, 0], corner: 6) }
   top = extrude(top_plan, 16)
-  sketch leg_plan on xy(-476) { legs = repeat(rect(44, 44), at: [[452, -128], [738, -128], [452, 128], [738, 128]]) }
-  legs = extrude(leg_plan, 304)
-  sketch rail_plan on xy(-484) { rails = rect(470, 56, center: [595, -128]) + rect(470, 56, center: [595, 128]) + rect(44, 260, center: [452, 0]) + rect(44, 260, center: [738, 0]) }
-  rails = extrude(rail_plan, 40)
-  front_brace = tube(along: [[452, -128, -440], [738, -128, -200]], d: 20)
-  back_brace = tube(along: [[738, 128, -440], [452, 128, -200]], d: 20)
-  // Spring mounts under the four corners.
-  sketch spring_plan on xy(-540) { springs = repeat(circle(d: 40), at: [[385, -128], [805, -128], [385, 128], [805, 128]]) }
-  springs = extrude(spring_plan, 60)
-  sketch foot_plan on xy(-550) { feet = repeat(rect(90, 70, corner: 8), at: [[385, -128], [805, -128], [385, 128], [805, 128]]) }
-  feet = extrude(foot_plan, 12)
+  // Two folded side plates, wider at the foot, each with a window.
+  sketch side_plan on xz(118) { side = polygon([[430, -164], [760, -164], [806, -446], [384, -446]]) - polygon([[486, -214], [704, -214], [728, -396], [462, -396]], corner: 22) }
+  near_side = extrude(side_plan, 12)
+  far_side = mirror(near_side, across: xz)
+  sketch end_plan on yz(434) { cross = rect(250, 90, center: [0, -216]) }
+  front_cross = extrude(end_plan, 8)
+  sketch back_plan on yz(748) { cross = rect(250, 90, center: [0, -216]) }
+  back_cross = extrude(back_plan, 8)
+  // Two channel rails under the plates, tied by two cross pieces.
+  sketch rail_plan on yz(330) { near_rail = polygon([[-158, -442], [-98, -442], [-98, -450], [-150, -450], [-150, -480], [-98, -480], [-98, -488], [-158, -488]])
+    far_rail = polygon([[158, -442], [98, -442], [98, -450], [150, -450], [150, -480], [98, -480], [98, -488], [158, -488]]) }
+  rails = extrude(rail_plan, 530)
+  sketch tie_plan on xy(-486) { ties = repeat(rect(40, 290), at: [[410, 0], [780, 0]]) }
+  ties = extrude(tie_plan, 40)
+  // Spring mounts under the four corners: a cup, a coiled spring drawn as stacked rings, and a foot.
+  let corners = [[362, -128], [828, -128], [362, 128], [828, 128]]
+  sketch cup_plan on xy(-498) { cups = repeat(ngon(8, across: 52), at: corners) }
+  cups = extrude(cup_plan, 14)
+  sketch core_plan on xy(-544) { cores = repeat(circle(d: 24), at: corners) }
+  cores = extrude(core_plan, 50)
+  sketch low_turn_plan on xy(-536) { turns = repeat(ngon(8, across: 44), at: corners) }
+  low_turns = extrude(low_turn_plan, 7)
+  sketch mid_turn_plan on xy(-523) { turns = repeat(ngon(8, across: 44), at: corners) }
+  mid_turns = extrude(mid_turn_plan, 7)
+  sketch top_turn_plan on xy(-510) { turns = repeat(ngon(8, across: 44), at: corners) }
+  top_turns = extrude(top_turn_plan, 7)
+  sketch foot_plan on xy(-550) { feet = repeat(rect(96, 72, corner: 8), at: corners) }
+  feet = extrude(foot_plan, 9)
 }
