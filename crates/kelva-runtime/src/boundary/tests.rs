@@ -1,8 +1,10 @@
-//! What is caught, what is dropped when, and which panics count together.
+//! What is caught, what is dropped when, and when an hour begins. Which panics count together, on which clock, is tested
+//! with an instance.
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::cell::Cell;
+use std::panic::panic_any;
 
 use super::*;
 
@@ -39,34 +41,24 @@ fn a_panic_in_a_drop_is_caught_like_any_other() {
     assert_eq!((drop_inside(7), drops.get()), (Ok(()), 1));
 }
 
-#[test]
-fn a_panic_counts_with_the_first_one_for_an_hour_and_the_hour_does_not_move() {
-    // When there is a panic, in seconds and nanoseconds since the first, and whether it is the second one.
-    let nanos_before = |seconds: u64| Duration::from_secs(seconds) - Duration::from_nanos(1);
-    let seconds = Duration::from_secs;
-    let rows: [&[(Duration, bool)]; 4] = [
-        &[(seconds(0), false), (seconds(0), true)],
-        &[(seconds(0), false), (nanos_before(3600), true)],
-        // Exactly an hour later it is a first one again, and its own hour begins.
-        &[
-            (seconds(0), false),
-            (seconds(3600), false),
-            (nanos_before(7200), true),
-        ],
-        &[
-            (seconds(0), false),
-            (seconds(4000), false),
-            (seconds(7599), true),
-        ],
-    ];
-    for row in rows {
-        let mut panics = Panics::default();
-        let began = MonotonicTime::from_origin(seconds(12));
-        for (after, is_second) in row {
-            let at = began.saturating_add(*after);
-            assert_eq!(panics.is_second(at), *is_second, "{row:?} at {after:?}");
-        }
+/// Panics with another of itself when it is dropped, and so on.
+struct Endless;
+
+impl Drop for Endless {
+    fn drop(&mut self) {
+        panic_any(Self);
     }
+}
+
+#[test]
+fn a_panic_that_carries_what_panics_when_it_is_dropped_does_not_leave_the_boundary() {
+    assert_eq!(contain::<()>(|| panic_any(Endless)), Err(Caught));
+    assert_eq!(drop_inside(Endless), Err(Caught));
+    // The one that goes on, and the one from the drop of what was kept.
+    let kept = contain(|| {
+        keep(Endless, |_| panic_any(Endless));
+    });
+    assert_eq!(kept, Err(Caught));
 }
 
 /// The instance is parked at the second one, so nothing asks again. A rule that ends its parking may one day.

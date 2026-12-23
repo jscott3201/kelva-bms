@@ -13,8 +13,11 @@
 //! # The text of a panic
 //!
 //! It is in the log and nowhere else: the panic hook of the binary writes it before anything is caught. [`Caught`] only
-//! says that there was one.
+//! says that there was one. What the panic carried is dropped in a boundary as well ([`let_go`]), because it can be
+//! anything.
 
+use std::any::Any;
+use std::mem::forget;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
 
@@ -29,7 +32,17 @@ pub(crate) struct Caught;
 
 /// Does `work` for one instance. Whoever calls this makes new whatever `work` may have left halfway when it panicked.
 pub(crate) fn contain<T>(work: impl FnOnce() -> T) -> Result<T, Caught> {
-    catch_unwind(AssertUnwindSafe(work)).map_err(|_| Caught)
+    catch_unwind(AssertUnwindSafe(work)).map_err(let_go)
+}
+
+/// Drops what a caught panic carried, also that of a thread that died of one.
+///
+/// When that panics, what the second panic carries is never dropped: it may panic too, and so on without an end.
+pub(crate) fn let_go(carried: Box<dyn Any + Send>) -> Caught {
+    if let Err(another) = catch_unwind(AssertUnwindSafe(|| drop(carried))) {
+        forget(another);
+    }
+    Caught
 }
 
 /// Drops `what`, and whatever is in it.

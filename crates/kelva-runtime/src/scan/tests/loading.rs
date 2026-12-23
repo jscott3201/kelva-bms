@@ -87,6 +87,32 @@ fn an_engine_that_is_on_its_way_to_a_thread_that_stops_is_dropped_with_its_insta
 }
 
 #[test]
+fn an_instance_that_is_parked_stays_so_when_it_is_taken_back_and_added_again() {
+    let table = table();
+    let mut pool = threads(1, &table);
+    let book = OrderBook::default();
+    let (handle, frames, faults) = add_without_engine(&mut pool, &table, &book, 1);
+    assert_eq!(next(&frames).number, 0);
+    faults.refuse_engines(1);
+    book.work_off();
+    pass(&pool, &table, &[0]);
+    let parked = next(&frames).answer;
+    assert_eq!(InstanceState::after(&parked), InstanceState::Parked);
+
+    let instance = handle.take_back().unwrap().wait().unwrap();
+    assert_eq!(instance.state(), InstanceState::Parked);
+    let (queue, frames) = frame_queue(some(16));
+    let handle = pool.add(equipment(2), instance, queue).unwrap();
+    book.work_off();
+    for _ in 0..2 {
+        pass(&pool, &table, &[0]);
+        assert_eq!(next(&frames).answer, parked);
+    }
+    assert_eq!(handle.state(), InstanceState::Parked);
+    assert_eq!(pool.stop(), Ok(()));
+}
+
+#[test]
 fn an_instance_that_is_taken_back_keeps_its_order_and_finds_the_engine_when_it_is_added_again() {
     // Whether the engine is made while the instance is away, or once it is back.
     for is_made_away in [true, false] {

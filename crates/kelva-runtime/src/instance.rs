@@ -43,23 +43,24 @@
 //! can take [together](crate::rule::FaultRule::settling), the answer is
 //! [`Restarted`](NotEvaluated::Restarted) and never clear. The outputs are in the record all the same.
 //!
-//! The engine of a new run is made from the program's seed, on the scan thread and in the frame that needs it. That
-//! takes microseconds.
+//! The engine of a run that begins after such a gap is made from the program's seed, on the scan thread and in the frame
+//! that needs it. That takes microseconds. The first engine and the one after a panic come from the
+//! [loader](crate::loader).
 //!
 //! # States
 //!
-//! An instance starts [loading](InstanceState::Loading). It has ordered its first engine from a
-//! [loader](crate::loader), and nobody waits for it. Meanwhile the gate reads its inputs, and an input that passes has
-//! passed. When the engine is there the instance is warming until each input has passed once, and from then on it is
-//! running, or holding after a frame that was refused. A frame finds the engine that was handed over since the one before
-//! it.
+//! An instance starts [loading](InstanceState::Loading). It has ordered its first engine from the loader, and nobody
+//! waits for it. Meanwhile the gate reads its inputs, and an input that passes has passed. When the engine is there the
+//! instance is warming until each input has passed once, and from then on it is running, or holding after a frame that
+//! was refused. A frame finds the engine that was handed over since the one before it.
 //!
 //! # A panic
 //!
-//! Everything that works for this one instance is inside a boundary: its gate and trackers, making
-//! its engine, the frame, reading the outputs, dropping the engine. A panic there ends neither the thread nor another
-//! instance. Its instant has passed, and the frame has a record with the inputs that were read by then. What the panic may
-//! have left halfway is made new: the engine, the tracker and the values. Which inputs have passed the gate is kept.
+//! Everything that a frame does for this one instance is inside a boundary: its gate and trackers, making its engine,
+//! the frame, reading the outputs, dropping the engine. A panic there ends neither the thread nor another instance. Its
+//! instant has passed, and the frame has a record with the inputs that were read by then. What the panic may have left
+//! halfway is made new: the engine, the tracker and the values. Which inputs have passed the gate is kept. When making
+//! the tracker panics too, that is the second panic.
 //!
 //! After the first panic another engine is ordered, and the instance is loading until it is there. The run that begins
 //! then says [why](RunStart::Panicked). After a second one within an hour the instance is parked. The hour is on the boot
@@ -75,6 +76,7 @@ use std::time::Duration;
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_points::table::LatestValues;
+use oce_cadence::CadenceError;
 use tracing::error;
 
 use crate::binding::BoundRule;
@@ -273,8 +275,9 @@ impl Instance {
 
         let Running { run, first, .. } = self.program;
         let number = instant - first;
-        // The run may have begun in this frame. A panic here is one that the place of the frame had before.
-        let placed = contain(|| self.rule.grid.place(number, late_by).ok());
+        // The run may have begun in this frame, or the frame got no place before. A panic here only costs the record the
+        // exact time, and it does not count: the frame has its answer already.
+        let placed = contain(|| self.find(number, late_by).ok());
         let placed = placed.unwrap_or_default();
         let engine_time = placed.map_or_else(
             || self.rule.grid.reading(number, late_by),
@@ -341,7 +344,9 @@ impl Instance {
             "a fault rule has panicked, and starts fresh with a new engine"
         );
         self.program.drop_engines(RunStart::Panicked);
-        self.program.continuity = Continuity::new(self.rule.grid);
+        if contain(|| self.program.continuity = self.new_tracker()).is_err() {
+            return self.park(Parked::Panicked);
+        }
         self.program.is_late = false;
         self.values.clear();
         if self.ticket.is_none() {
@@ -448,9 +453,22 @@ impl Instance {
     /// What the frame says when the engine has no place for it. The clock or the first instant of the run is wrong then,
     /// and so is every time that the program would be told, so the instance is parked.
     fn place(&mut self, instant: u64, late_by: Duration) -> Result<Placed, NotEvaluated> {
-        let number = instant - self.program.first;
-        let placed = self.rule.grid.place(number, late_by);
+        let placed = self.find(instant - self.program.first, late_by);
         placed.map_err(|error| self.park(Parked::ClockOutOfRange(error.to_string())))
+    }
+
+    /// Asks the engine's cadence where a frame lies that ran `late_by` after instant `number` of its run.
+    fn find(&self, number: u64, late_by: Duration) -> Result<Placed, CadenceError> {
+        #[cfg(test)]
+        self.rule.program.faults.meet(Place::Time);
+        self.rule.grid.place(number, late_by)
+    }
+
+    /// A tracker for an engine that has run no frame.
+    fn new_tracker(&self) -> Continuity {
+        #[cfg(test)]
+        self.rule.program.faults.meet(Place::Tracker);
+        Continuity::new(self.rule.grid)
     }
 
     /// Runs the program once on `self.values`, in a new run when it cannot go on from its state.
@@ -534,8 +552,8 @@ impl Instance {
             began: read_at,
         };
         program.first = instant;
-        program.continuity = Continuity::new(self.rule.grid);
         program.is_late = false;
+        self.program.continuity = self.new_tracker();
         let placed = self.place(instant, late_by)?;
         if let Some(made) = self.program.next.take() {
             return Ok((placed, made));
@@ -646,7 +664,7 @@ impl Instance {
         } = &mut self.program;
         let own = own.as_mut().or(next.as_mut()).unwrap();
         let last = own.engine.last_frame_time();
-        (own.engine, own.slots) = (engine, slots);
+        (*own.engine, own.slots) = (engine, slots);
         if let Some(last) = last {
             let x = [oce_api::Value::Real(x)];
             own.engine.execute_slots(&own.slots, last, &x).unwrap();

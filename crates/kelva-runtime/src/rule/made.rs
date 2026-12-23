@@ -1,5 +1,6 @@
 //! An engine that was made from a program, and whether it is the program's.
 
+use std::ops::{Deref, DerefMut};
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -7,22 +8,42 @@ use kelva_points::point::Kind;
 use oce_api::{Engine, FrameSlots, OcError, ValueType};
 
 use super::{Port, Program, kind_of};
-use crate::boundary;
+use crate::boundary::keep;
 #[cfg(test)]
 use crate::tests::faults::{Faults, Place};
 
-/// An engine with the state of one run, and the order of its inputs and outputs.
-///
-/// Its drop is work for its instance and can panic, so it has to be [inside](crate::boundary).
+/// An engine that is the program's, and the order of its inputs and outputs.
 pub(crate) struct Made {
-    pub(crate) engine: Engine,
+    pub(crate) engine: RunEngine,
     pub(crate) slots: FrameSlots,
+}
+
+/// An engine with the state of one run.
+///
+/// Its drop is work for its instance and can panic, so it has to be [inside](crate::boundary). A test can make it panic
+/// from the moment that there is an engine.
+pub(crate) struct RunEngine {
+    engine: Engine,
     #[cfg(test)]
-    pub(super) faults: Arc<Faults>,
+    faults: Arc<Faults>,
+}
+
+impl Deref for RunEngine {
+    type Target = Engine;
+
+    fn deref(&self) -> &Engine {
+        &self.engine
+    }
+}
+
+impl DerefMut for RunEngine {
+    fn deref_mut(&mut self) -> &mut Engine {
+        &mut self.engine
+    }
 }
 
 #[cfg(test)]
-impl Drop for Made {
+impl Drop for RunEngine {
     fn drop(&mut self) {
         self.faults.meet(Place::Drop);
     }
@@ -58,28 +79,25 @@ impl Program {
     pub(crate) fn make(&self) -> Result<Made, NoEngine> {
         #[cfg(test)]
         self.faults.meet(Place::Make);
-        let (engine, slots) = self.fresh_engine()?;
-        Ok(Made {
-            engine,
-            slots,
-            #[cfg(test)]
-            faults: Arc::clone(&self.faults),
-        })
-    }
-
-    /// A new engine for this program, and the order of its inputs and outputs.
-    pub(crate) fn fresh_engine(&self) -> Result<(Engine, FrameSlots), NoEngine> {
         #[cfg(test)]
         self.faults.refuse().map_err(NoEngine::Refused)?;
-        let engine = self.seed.fresh_engine().map_err(NoEngine::Refused)?;
-        let (engine, slots) = boundary::keep(engine, |engine| {
+        let engine = RunEngine {
+            engine: self.seed.fresh_engine().map_err(NoEngine::Refused)?,
+            #[cfg(test)]
+            faults: Arc::clone(&self.faults),
+        };
+        // From here on there is an engine, and no panic may drop it while it unwinds.
+        let (engine, slots) = keep(engine, |engine| {
             let slots = engine.frame_slots().map_err(NoEngine::Refused)?;
+            #[cfg(test)]
+            self.faults.meet(Place::Compare);
             match self.other_output(&slots) {
                 Some(difference) => Err(NoEngine::OtherOutputs(difference)),
                 None => Ok(slots),
             }
         });
-        Ok((engine, slots?))
+        let slots = slots?;
+        Ok(Made { engine, slots })
     }
 
     /// The first output of `slots` that is not this program's in name, type or place, or `None` when all are.

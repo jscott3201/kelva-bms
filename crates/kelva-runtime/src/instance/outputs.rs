@@ -2,7 +2,7 @@
 //!
 //! The engine promises one value for each output of the program, in the order of its slots, each of the
 //! type that the output had at load. The instance does not take that on trust: an answer of another shape
-//! would otherwise be read in part, or panic, and a panic ends the scan thread and every frame after it.
+//! would otherwise be read in part, or panic, and a second panic within an hour parks the rule.
 //! So the answer is checked whole before anything of it is read. One that does not fit is refused like a
 //! frame that the engine refused.
 

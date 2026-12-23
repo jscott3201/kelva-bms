@@ -7,6 +7,7 @@
 mod loading;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::panic_any;
 use std::sync::mpsc::{Sender, TrySendError, channel};
 use std::time::{Instant, UNIX_EPOCH};
 
@@ -124,6 +125,15 @@ impl FrameSink for Tells {
     }
 }
 
+/// What a thread dies of in these tests. Whoever learns of that drops it, and that panics as well.
+struct DiesAgain;
+
+impl Drop for DiesAgain {
+    fn drop(&mut self) {
+        panic!("a test wanted this panic, in what the first one carried");
+    }
+}
+
 /// Holds its thread up in each frame until the test lets go of it.
 struct Holds {
     began: Sender<()>,
@@ -163,7 +173,9 @@ impl FrameSink for Holds {
     fn deliver(&mut self, _: Frame) {
         let _ = self.began.send(());
         let _ = self.until.recv();
-        assert!(!self.dies, "this test lets the scan thread die");
+        if self.dies {
+            panic_any(DiesAgain);
+        }
     }
 }
 

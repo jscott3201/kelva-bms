@@ -9,9 +9,9 @@
 //!
 //! # Nobody waits for a loader
 //!
-//! An instance puts its order into a queue of the standard library that takes any number, and looks for its engine without
-//! waiting. The book has a lock, and only loaders take it. None holds it while it makes an engine, and one that waits for
-//! an order lets go of it when another starts.
+//! An instance puts its order into a queue of the standard library that takes any number, and looks for its engine
+//! without waiting. The book has a lock, and only loaders take it. None holds it while it makes an engine, and one that
+//! waits for an order lets go of it when another starts.
 //!
 //! # A loader that ends
 //!
@@ -21,7 +21,8 @@
 //! it, a program that hangs one would hang the next one too. It holds until the node starts again. The instances of the
 //! program that run go on.
 //!
-//! One loader works at a time, and it is the last one that was started. What an earlier one still makes is dropped.
+//! One loader works at a time, and it is the last one that was started. What an earlier one still makes is dropped. An
+//! order that an earlier one hears of only then stays in the book, as the first that the next one takes.
 //! Nothing starts a second one in the node yet (AIO-756).
 //!
 //! An order comes with its program read and checked, so it is marked when it is taken. Whatever a loader reads for an
@@ -44,7 +45,7 @@ use std::time::Duration;
 
 use kelva_base::supervision::Heartbeat;
 
-use crate::boundary::{contain, drop_inside};
+use crate::boundary::{contain, drop_inside, let_go};
 #[cfg(doc)]
 use crate::frame::Parked;
 use crate::rule::{Made, Program, ProgramKey};
@@ -114,6 +115,8 @@ pub(crate) enum Handed {
 #[derive(Debug)]
 struct Book {
     asked: Receiver<Asked>,
+    /// An order that a loader heard of when it was over already. It comes before those that are asked.
+    left: Option<Order>,
     /// The one that the loader is at.
     under_way: Option<Order>,
     /// The revisions of programs that a loader ended with. No engine of them is made any more.
@@ -125,6 +128,7 @@ impl Default for OrderBook {
         let (orders, asked) = channel();
         let book = Book {
             asked,
+            left: None,
             under_way: None,
             stalled: Vec::new(),
         };
@@ -254,16 +258,20 @@ impl Turn {
         let Some(mut book) = self.open() else {
             return Next::Over;
         };
-        let asked = if wait.is_zero() {
-            book.asked.try_recv().ok()
-        } else {
-            book.asked.recv_timeout(wait).ok()
-        };
-        let order = match asked {
-            Some(Asked::For(order)) => order,
-            Some(Asked::Nothing) => return Next::Another,
-            None => return Next::Nothing,
-        };
+        match book.hear(wait) {
+            Some(Asked::For(order)) => self.take(&mut book, order),
+            Some(Asked::Nothing) => Next::Another,
+            None => Next::Nothing,
+        }
+    }
+
+    /// Takes this order, and marks it when there is an engine to make for it.
+    fn take(&self, book: &mut Book, order: Order) -> Next {
+        // Another may have begun during the wait. It would find the mark, and take a good program for one that hangs.
+        if self.is_over() {
+            book.left = Some(order);
+            return Next::Over;
+        }
         if order.ticket.strong_count() == 0 {
             return Next::Another;
         }
@@ -294,6 +302,20 @@ impl Turn {
         match order {
             Some(order) => order.hand_over(handed),
             None => Some(handed),
+        }
+    }
+}
+
+impl Book {
+    /// What there is next, and waits for it for this long. The one that was left is the first.
+    fn hear(&mut self, wait: Duration) -> Option<Asked> {
+        if let Some(order) = self.left.take() {
+            return Some(Asked::For(order));
+        }
+        if wait.is_zero() {
+            self.asked.try_recv().ok()
+        } else {
+            self.asked.recv_timeout(wait).ok()
         }
     }
 }
@@ -376,7 +398,10 @@ impl Loader {
     pub fn stop(self) -> Result<(), LoaderDied> {
         let Self { running, ends } = self;
         drop(ends);
-        running.join().map_err(|_| LoaderDied)
+        running.join().map_err(|carried| {
+            let_go(carried);
+            LoaderDied
+        })
     }
 }
 

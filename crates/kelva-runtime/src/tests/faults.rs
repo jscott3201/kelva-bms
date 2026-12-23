@@ -11,10 +11,16 @@ use oce_api::{Engine, OcError};
 /// Where an instance works with its program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
-    /// Where its engine is made, on the loader or on the scan thread.
+    /// Where its engine is made, on the loader or on the scan thread. There is none yet.
     Make,
+    /// Where the outputs of an engine that was just made are compared with the program's.
+    Compare,
     /// In the gate, at the first input.
     Gate,
+    /// Where the engine's cadence says where a frame lies in its run.
+    Time,
+    /// Where a tracker is made for a new engine.
+    Tracker,
     /// In the engine, once the frame has begun.
     Frame,
     /// Where an engine is dropped.

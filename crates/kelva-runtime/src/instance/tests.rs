@@ -379,7 +379,7 @@ fn a_refused_frame_leaves_the_engine_as_it_was() {
     // promise, and why a refusal needs no repair.
     let program = Table::new().bound().program;
     let run = |frames: &[(f64, f64)]| {
-        let (mut engine, slots) = program.fresh_engine().unwrap();
+        let Made { mut engine, slots } = program.make().unwrap();
         let mut last = None;
         for &(time, x) in frames {
             let outputs = engine
@@ -401,7 +401,7 @@ fn a_program_that_went_on_across_a_gap_would_report_a_fault_from_two_samples() {
     // status off at 5 s, then nothing for ten minutes, then the same again.
     let bundle = open_control_library::bundle("AHU-0039").unwrap();
     let rule = crate::rule::FaultRule::load(bundle).unwrap();
-    let (mut engine, slots) = rule.program().fresh_engine().unwrap();
+    let Made { mut engine, slots } = rule.program().make().unwrap();
     let mut outputs = |time: f64, status: bool, command: bool| -> Vec<bool> {
         let inputs = [status, command].map(oce_api::Value::Boolean);
         let frame = engine.execute_slots(&slots, time, &inputs).unwrap();

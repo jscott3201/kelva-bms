@@ -63,7 +63,15 @@ impl Panicking {
     }
 }
 
-const PLACES: [Place; 4] = [Place::Make, Place::Gate, Place::Frame, Place::Drop];
+const PLACES: [Place; 7] = [
+    Place::Make,
+    Place::Compare,
+    Place::Gate,
+    Place::Time,
+    Place::Tracker,
+    Place::Frame,
+    Place::Drop,
+];
 
 #[test]
 fn a_first_panic_costs_one_frame_and_a_second_within_the_hour_parks_the_rule() {
@@ -105,13 +113,17 @@ fn a_first_panic_costs_one_frame_and_a_second_within_the_hour_parks_the_rule() {
             assert_eq!(again.answer, PARKED, "{row}");
             assert_eq!(again.inputs.len(), 1, "{row}");
             assert_eq!(it.instance.state(), InstanceState::Parked, "{row}");
-            it.instance.rule.program.faults.panic_at(&PLACES);
+            // Where its frames lie is all that its records still ask.
+            let works = PLACES.into_iter().filter(|place| *place != Place::Time);
+            let works: Vec<_> = works.collect();
+            it.instance.rule.program.faults.panic_at(&works);
             it.book.work_off();
             for _ in 0..3 {
                 let later = it.frame(HIGH);
                 assert_eq!((later.answer, later.inputs.len()), (PARKED, 0), "{row}");
             }
-            assert_eq!(it.instance.rule.program.faults.panics_left(), 4, "{row}");
+            let left = it.instance.rule.program.faults.panics_left();
+            assert_eq!(left, works.len(), "{row}");
             let lines = log.lines();
             let [panicked, parked] = &lines[..] else {
                 panic!("{row}: {lines:?}");
@@ -171,6 +183,64 @@ fn an_engine_that_panics_again_when_it_is_dropped_after_a_panic_is_one_panic() {
         it.book.work_off();
         assert_eq!(it.frame(HIGH).run.cause, RunStart::Panicked, "{place:?}");
     }
+}
+
+/// The same for one that was only just made, on the loader and in the frame that needs it.
+#[test]
+fn an_engine_whose_outputs_cannot_be_compared_and_that_panics_when_it_is_dropped_is_one_panic() {
+    let places = [Place::Compare, Place::Drop];
+    let mut it = Panicking::new();
+    let faults = Arc::clone(&it.instance.rule.program.faults);
+    faults.panic_at(&places);
+    it.book.work_off();
+    assert_eq!(faults.panics_left(), 0);
+    assert_eq!(it.frame(HIGH).answer, LOADING);
+    it.book.work_off();
+    assert_eq!(it.frame(HIGH).run.cause, RunStart::Panicked);
+
+    // A frame without its inputs has dropped the engine before it, so the one that is dropped is the new one.
+    let mut it = Panicking::running();
+    it.frame(f64::NAN);
+    let faults = Arc::clone(&it.instance.rule.program.faults);
+    faults.panic_at(&places);
+    assert_eq!(it.frame(HIGH).answer, LOADING);
+    assert_eq!(faults.panics_left(), 0);
+    it.book.work_off();
+    assert_eq!(it.frame(HIGH).run.cause, RunStart::Panicked);
+}
+
+/// Each frame looks for its place once more for the record, whatever has become of it.
+#[test]
+fn a_frame_has_its_record_when_looking_for_its_place_panics_there_and_that_does_not_count() {
+    let mut it = Panicking::running();
+    let faults = Arc::clone(&it.instance.rule.program.faults);
+    // After a panic of the gate nothing has looked for the place before.
+    faults.panic_at(&[Place::Gate, Place::Time]);
+    let panicked = it.frame(HIGH);
+    assert_eq!((panicked.answer, faults.panics_left()), (LOADING, 0));
+    assert_eq!((panicked.number, panicked.engine_time), (4, PERIOD * 4));
+    assert_eq!(panicked.inputs.len(), 1);
+
+    // Nor has anything in a parked instance.
+    faults.panic_at(&[Place::Gate]);
+    assert_eq!(it.frame(HIGH).answer, PARKED);
+    faults.panic_at(&[Place::Time]);
+    let parked = it.frame(HIGH);
+    assert_eq!((parked.answer, faults.panics_left()), (PARKED, 0));
+    assert_eq!((parked.number, parked.engine_time), (6, PERIOD * 6));
+}
+
+/// There is no tracker that anything could go on from then.
+#[test]
+fn a_tracker_that_cannot_be_made_new_after_a_panic_is_the_second_panic() {
+    let log = Log::new();
+    let mut it = Panicking::running();
+    let faults = Arc::clone(&it.instance.rule.program.faults);
+    faults.panic_at(&[Place::Frame, Place::Tracker]);
+    let frame = it.frame(HIGH);
+    assert_eq!((frame.answer, faults.panics_left()), (PARKED, 0));
+    assert_eq!((frame.inputs.len(), log.lines().len()), (1, 2));
+    assert_eq!(it.frame(HIGH).answer, PARKED);
 }
 
 #[test]

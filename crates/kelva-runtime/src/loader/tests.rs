@@ -182,6 +182,53 @@ fn a_loader_that_waits_for_an_order_makes_way_for_one_that_starts() {
     assert_eq!((first.stop(), second.stop()), (Ok(()), Ok(())));
 }
 
+/// The turn is raised here by hand, at the moment between the end of the wait and the mark.
+#[test]
+fn an_order_that_a_loader_hears_of_after_its_turn_is_the_first_one_of_the_next_and_condemns_no_program()
+ {
+    let book = OrderBook::default();
+    let (heard, behind) = (program(), another_revision());
+    let first = Turn::begin(&book);
+    let ticket = book.orders().order(&heard);
+    let mut open = first.open().unwrap();
+    // The beginning of a turn wakes whoever waits, so that is the first thing that it hears.
+    assert!(matches!(open.hear(Duration::ZERO), Some(Asked::Nothing)));
+    let Some(Asked::For(order)) = open.hear(Duration::ZERO) else {
+        panic!("it is an order");
+    };
+    book.shared.turn.fetch_add(1, Ordering::AcqRel);
+    assert!(matches!(first.take(&mut open, order), Next::Over));
+    drop(open);
+
+    // The one behind it hangs, so the first can only be done before it.
+    let hangs = behind.faults.hang();
+    let waits = book.orders().order(&behind);
+    let next = start(&book);
+    assert_eq!(comes(&ticket), "engine");
+    hangs.until_it_hangs();
+    drop(hangs);
+    assert_eq!(comes(&waits), "engine");
+    assert_eq!(next.stop(), Ok(()));
+}
+
+/// The loader hangs, so nobody takes one of them.
+#[test]
+fn hundreds_of_orders_wait_beside_a_loader_that_hangs_and_none_of_those_who_order_does() {
+    let it = stuck();
+    let orders = it.book.orders();
+    let program = another_revision();
+    let ordering = thread::spawn(move || {
+        let tickets = (0..500).map(|_| orders.order(&program));
+        tickets.collect::<Vec<_>>()
+    });
+    wait_until("they have ordered", || ordering.is_finished());
+    let tickets = ordering.join().unwrap();
+    assert!(tickets.iter().all(|it| it.look().is_none()));
+    drop(it.hangs);
+    assert!(tickets.iter().all(|it| comes(it) == "engine"));
+    assert_eq!(it.loader.stop(), Ok(()));
+}
+
 #[test]
 fn an_order_of_which_nobody_has_the_ticket_is_not_done() {
     let book = OrderBook::default();

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use super::*;
-use crate::rule::FaultRule;
+use crate::rule::{FaultRule, Made};
 use crate::tests::made_up_rule::{Block, VECTORS, load, program};
 
 const HIGH: Block = ("high", "Reals.GreaterThreshold", &[("t", 0.1)]);
@@ -20,7 +20,7 @@ fn rule(blocks: &[Block], wires: &[(&str, &str)]) -> Result<FaultRule, RuleError
 /// the second frame: by default a delay lets through what is there in the first.
 fn time_to_fault(rule: &FaultRule) -> u64 {
     let program = rule.program();
-    let (mut engine, slots) = program.fresh_engine().unwrap();
+    let Made { mut engine, slots } = program.make().unwrap();
     let step = rule.period().seconds();
     for frame in 0..1000 {
         let x = if frame == 0 { 0.0 } else { 1.0 };

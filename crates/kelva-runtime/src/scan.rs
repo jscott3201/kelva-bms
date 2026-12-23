@@ -75,6 +75,7 @@ use kelva_base::id::EquipmentId;
 use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
 
+use crate::boundary::{Caught, let_go};
 use crate::instance::{Instance, InstanceState, Shown};
 use crate::sink::FrameSink;
 
@@ -210,9 +211,10 @@ impl ScanPool {
         let threads = self.threads.into_iter();
         // All are told before the first is waited for.
         let running: Vec<_> = threads.map(|thread| thread.running).collect();
-        let ended: Vec<_> = running.into_iter().map(JoinHandle::join).collect();
-        let ended: Result<(), _> = ended.into_iter().collect();
-        ended.map_err(|_| ScanThreadDied)
+        let end = |thread: JoinHandle<()>| thread.join().map_err(let_go);
+        let ended: Vec<_> = running.into_iter().map(end).collect();
+        let ended: Result<(), Caught> = ended.into_iter().collect();
+        ended.map_err(|Caught| ScanThreadDied)
     }
 }
 
