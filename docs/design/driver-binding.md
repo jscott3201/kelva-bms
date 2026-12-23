@@ -540,7 +540,7 @@ These were filed on 2026-12-19 after the owner’s answers. Issues in `RB`, `OCE
 | rusty-bacnet | Read who holds each priority slot (Value\_Source\_Array, Current\_Command\_Priority) through `bacnet-ops`, with guidance on releasing only one’s own value | Filed: RB-3123 |
 | rusty-bacnet | An optional periodic read of subscribed points in the watch hub, reported as its own kind of sample | RB-3124, merged on its dev on 2026-12-21; reaches the node with the pin move of AIO-766 |
 | rusty-bacnet | A cap on subscriptions taken per device, and a client COV increment for property subscriptions | RB-3125, merged on its dev on 2026-12-21; reaches the node with the pin move of AIO-766 |
-| rusty-bacnet | One object that never answers, or a request too large for a device, must not stop the watch hub’s values for the other points of that request | Asked on 2026-12-23, no number yet; AIO-767 waits on it |
+| rusty-bacnet | One object that never answers, or a request too large for a device, must not stop the watch hub’s values for the other points of that request | Filed as #3188 (RB-3170); AIO-767 waits on it |
 | rusty-bacnet | Keep a host that supplies the I/O as a named user of the client core and COV upkeep | Comment on RB-2995 |
 | rusty-modbus | Everything Modbus | “What Kelva needs from rusty-modbus” below is the one list |
 | rusty-haystack | Confirm `pointWrite` and write-array reads in the client; a client that takes a host-supplied transport; an ARM Linux test run | Noted on AIO-60; the repository is not reachable from this project |
