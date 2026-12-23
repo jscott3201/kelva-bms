@@ -33,7 +33,7 @@ impl Site {
     /// Plans a draft by these rules.
     fn plan_by(&mut self, rules: Rules, draft: DraftRef) -> Result<PlanToken, PlanRefused> {
         let plan = self.writer.read(|moment| plan_of(&rules, moment, draft.id));
-        plan.map(|plan| plan.token)
+        plan.map(|(plan, _)| plan.token)
     }
 
     /// Works out what is published for a plan by these rules.

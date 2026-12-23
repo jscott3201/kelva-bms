@@ -55,7 +55,7 @@ fn an_id_and_a_word_that_nobody_can_check_are_listed() {
     let plan = site
         .writer
         .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
-    let plan = plan.unwrap();
+    let (plan, _) = plan.unwrap();
     assert!(plan.findings.is_empty(), "{plan}");
     let places = plan.not_checked.first().iter().map(ToString::to_string);
     let of = |number, fields: &[&str]| {
@@ -248,7 +248,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_is_not_published() {
     let plan = site
         .writer
         .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
-    let plan = plan.unwrap();
+    let (plan, _) = plan.unwrap();
     assert_eq!(
         codes(&plan.findings),
         [format!("point \"{}\" no_such_record", pt(1))]
@@ -278,7 +278,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
     let plan = site
         .writer
         .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
-    let plan = plan.unwrap();
+    let (plan, _) = plan.unwrap();
     let rows: String = plan.rows.iter().map(ToString::to_string).collect();
     let expected = format!(
         "~ changed point \"{}\", \"Fan\"\n    name: \"Fan\" -> \"Blower\"\n\

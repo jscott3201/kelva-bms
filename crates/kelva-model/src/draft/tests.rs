@@ -35,8 +35,8 @@ const PERSON: &str = "Ada Example";
 pub(crate) struct Site {
     pub(crate) folder: Folder,
     pub(crate) writer: Writer,
-    clock: SimulatedClock,
-    stamps: Stamps,
+    pub(crate) clock: SimulatedClock,
+    pub(crate) stamps: Stamps,
 }
 
 fn tables() -> [Shape; 6] {
@@ -148,7 +148,11 @@ impl Site {
 
     /// The same site with a file of its own, as it is now.
     pub(crate) fn copy(&self) -> Self {
-        let folder = self.folder.as_after_a_kill(self.folder.length_of_log());
+        self.on(self.folder.as_after_a_kill(self.folder.length_of_log()))
+    }
+
+    /// The same site, as it is in another folder.
+    pub(crate) fn on(&self, folder: Folder) -> Self {
         Self {
             writer: writer(&folder),
             folder,
@@ -230,7 +234,15 @@ impl Site {
     /// The changes of a draft after the one with this number.
     fn page(&mut self, id: DraftId, after: u64) -> Result<Vec<DraftChange>, DraftRefused> {
         let writer = &mut self.writer;
-        writer.read(|moment| changes_of(declared::RECORDS, moment, id, after))
+        let page = writer.read(|moment| changes_of(declared::RECORDS, moment, id, after));
+        page.map(|page| page.changes)
+    }
+
+    /// The first page of a draft, with records of all kinds in it.
+    pub(crate) fn first_page(&mut self, id: DraftId) -> Page {
+        let declared = crate::plan::tests::ALL;
+        let page = |moment: &Transaction<'_>| changes_of(declared, moment, id, 0);
+        self.writer.read(page).unwrap()
     }
 
     /// Every change of a draft, page by page.
@@ -249,7 +261,7 @@ impl Site {
     }
 
     /// The kind, the subject and the body of every entry of the journal.
-    fn entries(&self) -> Vec<(String, String, Value)> {
+    pub(crate) fn entries(&self) -> Vec<(String, String, Value)> {
         let reader = Connection::open(self.folder.file()).unwrap();
         let sql = "SELECT kind, subject, body FROM base_journal ORDER BY sequence";
         let mut query = reader.prepare(sql).unwrap();

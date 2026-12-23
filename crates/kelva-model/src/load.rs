@@ -25,6 +25,9 @@ use crate::draft::{LARGEST_CALL, MOST_IN_A_CALL};
 /// | The heaviest two heads that a publish compares | 200 |
 /// | The heaviest head with the most edits beside it | 230 |
 /// | The heaviest edited rows, as many as there can be | 240 |
+/// | Edited rows with the longest keys, on a head that moves while the subsystems are asked | 250 |
+///
+/// The last one is the closest to the limit: 247.5 MB at most in 72 runs.
 ///
 /// Rows that are not right can be heavier for their length, and nothing is published of them:
 ///
