@@ -84,9 +84,9 @@ fn bundled_file(zone: &str) -> &'static [u8] {
 /// A zone file that is made by hand, for clocks that show either UTC or two hours more. They begin with UTC. `changes`
 /// has the instants from which a new line holds, in seconds, and whether the two hours are added then, which is 1 or 0.
 /// After the last one they are added by the rule at the end, but for the first hour of 10 April. The block for readers of
-/// the first version of the format says the same as the other one, as it does on Debian.
+/// the first version of the format has the same changes as the other one, as on Debian, and none of the leap seconds.
 fn made_by_hand(changes: &[(i64, u8)], leap_seconds: &[i64]) -> Vec<u8> {
-    let block = |unused: usize| {
+    let block = |unused: usize, leap_seconds: &[i64]| {
         let mut bytes = b"TZif2".to_vec();
         bytes.resize(20, 0);
         for count in [2, 2, leap_seconds.len(), changes.len(), 2, 8] {
@@ -109,7 +109,7 @@ fn made_by_hand(changes: &[(i64, u8)], leap_seconds: &[i64]) -> Vec<u8> {
         bytes
     };
     let rule = b"\nAAA0BBB-2,J100/1,J100/2\n".to_vec();
-    [block(4), block(0), rule].concat()
+    [block(4, &[]), block(0, leap_seconds), rule].concat()
 }
 
 fn name(raw: &str) -> ZoneName {
