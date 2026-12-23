@@ -513,22 +513,24 @@ fn the_gap_of_one_that_hangs_names_the_newest_revision_that_had_its_time() {
         assert_eq!(node.gap(0), Some((gap, "no_answer")));
         next
     };
+    // Both had their time by the next step.
     node.takes_past_them(&mut site);
-    after(60, 2);
     node.takes_past_them(&mut site);
-    after(30, 2);
+    after(60, 3);
+    node.takes_past_them(&mut site);
+    after(30, 3);
     node.takes_past_them(&mut site);
     // The first of the two was published 60 s ago, and both are one.
-    assert_eq!(after(30, 4), None);
+    assert_eq!(after(30, 5), None);
     node.takes_past_them(&mut site);
-    assert_eq!(after(59, 4), Some(Duration::from_secs(1)));
-    assert_eq!(after(1, 5), None);
-    // That it cannot take the 2 is no news of the 5.
-    node.hands[0].does(5, Does::Hangs);
+    assert_eq!(after(59, 5), Some(Duration::from_secs(1)));
+    assert_eq!(after(1, 6), None);
+    // That it cannot take the 2 is no news of the 6.
+    node.hands[0].does(6, Does::Hangs);
     node.hears(0, Err("no room"), &site);
-    assert_eq!(node.state(0), (Some(1), Some((5, "no_answer"))));
+    assert_eq!(node.state(0), (Some(1), Some((6, "no_answer"))));
     node.hears(0, Ok(()), &site);
-    assert_eq!(node.state(0), (Some(5), None));
+    assert_eq!(node.state(0), (Some(6), None));
 }
 
 /// It has no way to say what it runs then, and goes on with the one before as far as anybody knows.
