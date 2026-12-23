@@ -164,10 +164,6 @@ fn one_that_hangs_at_a_start_has_a_gap_and_what_it_says_later_counts() {
         );
         assert_eq!(after.gap(1), Some((2, "no_answer")));
         after.hands[1].says(says);
-        while after.part(1).runs().is_none() {
-            after.applier.wait(MOMENT);
-            after.applier.step();
-        }
         after.settles(&site);
         assert_eq!(
             (after.part(1).given(), after.part(1).runs()),
@@ -190,9 +186,6 @@ fn one_that_hangs_while_it_goes_back_runs_none_until_it_has_answered() {
         (None, Some((2, "refused")))
     );
     after.hands[0].says(Ok(()));
-    while after.part(0).runs().is_none() {
-        std::thread::yield_now();
-    }
     after.settles(&site);
     assert_eq!(
         (after.part(0).runs(), after.gap(0)),

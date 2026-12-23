@@ -1,7 +1,7 @@
 //! That every subsystem is given what was published, and that what is said of it is what it really runs.
 
 mod log;
-mod memory;
+mod measured;
 mod random;
 mod start;
 mod stored;
@@ -122,7 +122,11 @@ impl Hand {
 
     /// One that hangs says this now.
     fn says(&self, said: Result<(), &str>) {
+        self.until_it_hangs();
         self.lets_go.send(said.map_err(str::to_owned)).unwrap();
+        while self.part.is_hanging() {
+            std::thread::yield_now();
+        }
     }
 
     fn until_it_hangs(&self) {
@@ -369,7 +373,6 @@ fn one_that_hangs_is_a_gap_after_60_s_and_what_it_says_later_still_counts() {
         node.hands[1].does(2, Does::Hangs);
         assert!(node.publishes(&mut site).is_ok());
         node.settles(&site);
-        node.hands[1].until_it_hangs();
         assert_eq!(node.applier.step(), Some(LONGEST_SILENCE));
         site.clock.advance(LONGEST_SILENCE - MOMENT);
         assert_eq!(node.applier.step(), Some(MOMENT));
@@ -385,10 +388,6 @@ fn one_that_hangs_is_a_gap_after_60_s_and_what_it_says_later_still_counts() {
 
         site.clock.advance(Duration::from_secs(3600));
         node.hands[1].says(says);
-        while lock(&node.applier.work).parts[1].has.is_some() {
-            node.applier.wait(MOMENT);
-            node.applier.step();
-        }
         node.settles(&site);
         assert_eq!((node.part(1).runs(), node.gap(1)), (runs, gap));
         assert_eq!(node.part(1).given(), [1, 2]);
@@ -403,7 +402,6 @@ fn one_that_hangs_leaves_out_what_is_published_meanwhile_but_for_the_newest() {
     node.hands[0].does(2, Does::Hangs);
     assert!(node.publishes(&mut site).is_ok());
     node.settles(&site);
-    node.hands[0].until_it_hangs();
     site.clock.advance(Duration::from_secs(30));
     for number in [3, 4, 5] {
         assert_eq!(node.publishes_past_them(&mut site), number);
@@ -418,11 +416,7 @@ fn one_that_hangs_leaves_out_what_is_published_meanwhile_but_for_the_newest() {
     site.clock.advance(Duration::from_secs(20));
     node.hands[0].does(5, Does::Hangs);
     node.hands[0].says(Ok(()));
-    while node.part(0).given().len() < 3 {
-        node.applier.wait(MOMENT);
-        node.applier.step();
-    }
-    node.hands[0].until_it_hangs();
+    node.settles(&site);
     assert_eq!((node.part(0).given(), node.gap(0)), (vec![1, 2, 5], None));
     assert_eq!(node.applier.step(), Some(Duration::from_secs(10)));
     site.clock.advance(Duration::from_secs(10));
@@ -480,18 +474,13 @@ fn a_subsystem_that_still_takes_a_revision_is_asked_nothing_and_its_silence_refu
     node.hands[0].does(2, Does::Hangs);
     assert!(node.publishes(&mut site).is_ok());
     node.settles(&site);
-    node.hands[0].until_it_hangs();
     let refused = node.publishes(&mut site).unwrap_err();
     assert_eq!(
         refused.to_string(),
         "the node cannot take the change:\n  points: it is still at work on what it was asked or given before"
     );
     node.hands[0].says(Ok(()));
-    while node.part(0).runs() != Some(2)
-        || node.publisher.subsystems.as_ref().unwrap()[0].is_thinking()
-    {
-        std::thread::yield_now();
-    }
+    node.settles(&site);
     assert!(node.publishes(&mut site).is_ok());
 }
 
