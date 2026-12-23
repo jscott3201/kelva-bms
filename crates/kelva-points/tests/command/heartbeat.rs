@@ -2,9 +2,9 @@
 //! takes its time, and not when an order never comes back.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use kelva_base::clock::Clock;
+use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::store::Store;
 use kelva_base::supervision::{ChildSpec, Heartbeat, Pulse, ROUND};
 use kelva_points::command::{
@@ -20,8 +20,12 @@ use crate::support::{Folder, SECOND, boot, end_of, id, set, setpoint, settings};
 
 /// A path that runs on a device whose orders take `takes`, and may take `at_most`.
 fn open(folder: &Folder, takes: Duration, at_most: Duration) -> (Commands, Pulse) {
+    open_on(folder, Slots::slow(takes, at_most), Clock::system())
+}
+
+fn open_on(folder: &Folder, slots: Slots, clock: Clock) -> (Commands, Pulse) {
     let store = Store::open(&folder.file()).unwrap();
-    let device = Box::new(Slots::slow(takes, at_most));
+    let device = Box::new(slots);
     let points = (1..=COUNT).map(|number| Point {
         id: id(number),
         ..setpoint()
@@ -30,7 +34,6 @@ fn open(folder: &Folder, takes: Duration, at_most: Duration) -> (Commands, Pulse
         allowed: points.collect(),
         ..settings(boot("first", false))
     };
-    let clock = Clock::system();
     let heartbeat = Heartbeat::default();
     let pulse = heartbeat.pulse();
     let opened = CommandPath::open(settings, device, &store, clock, heartbeat);
@@ -109,11 +112,15 @@ const SLOW: &str = "\
 /// meanwhile. It marks after each, before the next one is taken.
 ///
 /// Tokio's clock stands still while a call to the disk runs. So the path waits for each call, however slow the machine is,
-/// and does not give one up after a second.
+/// and does not give one up after a second. The clock of the node stands still all the time: the releases would go on
+/// without the disk once they had waited for it for a second together.
 #[tokio::test(start_paused = true)]
 async fn releases_that_keep_coming_on_a_slow_disk_leave_no_silence() {
     let folder = Folder::new();
-    let (commands, mut pulse) = open(&folder, Duration::ZERO, SECOND);
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH).clock();
+    let mut slots = Slots::slow(Duration::ZERO, SECOND);
+    slots.clock = Some(clock.clone());
+    let (commands, mut pulse) = open_on(&folder, slots, clock);
     let mut claims = Vec::new();
     for number in 1..=COUNT {
         let request = WriteRequest {

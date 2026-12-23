@@ -317,7 +317,7 @@
             "type": "string"
           },
           "is_recorded": {
-            "description": "Whether the disk has the claim as it is here. While the disk takes nothing a claim ends all the same, and this\nis false until that is stored. A restart before that can forget a release: read the claim after it, and\nrelease it again if it has not ended.",
+            "description": "Whether the disk has the claim as it is here. While the disk takes nothing or is slow a claim ends all the same,\nand this is false until that is stored. A restart before that can forget a release: read the claim after it, and\nrelease it again if it has not ended.",
             "type": "boolean"
           },
           "level": {

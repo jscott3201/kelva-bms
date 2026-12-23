@@ -4,8 +4,13 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod change;
+pub(super) mod checkpoint;
+mod disk_errors;
 mod files;
+mod measures;
+mod queue;
 mod start;
+mod turns;
 
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
@@ -135,6 +140,39 @@ fn notes_of(connection: &Connection) -> Result<Vec<String>, StoreError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Marks the connection of `writer`. The mark is gone with the connection.
+fn mark(writer: &mut Writer) {
+    let marks = |moment: &Transaction<'_>| Ok(moment.pragma_update(None, "cache_size", MARK)?);
+    writer
+        .read(marks)
+        .unwrap_or_else(|error: StoreError| panic!("{error}"));
+}
+
+fn is_marked(writer: &mut Writer) -> bool {
+    writer
+        .read(|moment| Ok::<_, StoreError>(has_mark(moment)))
+        .unwrap()
+}
+
+/// A size of the cache that no connection has by itself.
+const MARK: i64 = 777;
+
+fn has_mark(connection: &Connection) -> bool {
+    check(connection, "cache_size", MARK).is_ok()
+}
+
+/// How long a test waits for what is to come within milliseconds. A build machine can stand still for seconds.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Waits until `is_so`, and fails when that never comes.
+fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let wait = Wait::of(PATIENCE);
+    while !is_so() {
+        assert!(!wait.left().is_zero(), "it never came to this: {what}");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn what_one_writer_stores_is_there_for_the_next() {
     let folder = Folder::new();
@@ -190,11 +228,13 @@ fn every_connection_has_the_settings_that_keep_what_was_stored() {
             ("synchronous", 2),
             ("foreign_keys", 1),
             ("busy_timeout", 5000),
+            ("wal_autocheckpoint", 0),
         ] {
             assert_eq!(check(connection, name, value), Ok(()));
             let another = check(connection, name, value + 7);
             assert_eq!(another, Err(StoreError::Setting(name)));
         }
+        assert_guarded(connection);
         Ok(())
     }
     let folder = Folder::new();
@@ -202,6 +242,22 @@ fn every_connection_has_the_settings_that_keep_what_was_stored() {
     writer.read(|moment| assert_set(moment)).unwrap();
     // With this one the store moves the log into the database at the end.
     assert_set(&store.0.connection.lock().unwrap()).unwrap();
+    assert_guarded(&open_to_read(&folder.file(), &[NOTES]).unwrap());
+}
+
+/// Holds that a schema which somebody else has written can do no harm on `connection`, and neither can a statement to
+/// what SQLite keeps for itself.
+fn assert_guarded(connection: &Connection) {
+    assert_eq!(check(connection, "trusted_schema", 0), Ok(()));
+    let is_defensive = connection.db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE);
+    assert_eq!(is_defensive, Ok(true));
+}
+
+/// Until 3.51.3 two connections that write and move the log at the same moment can damage the database.
+#[test]
+fn this_sqlite_is_new_enough_to_move_the_log_beside_a_writer() {
+    let found = rusqlite::version();
+    assert!(rusqlite::version_number() >= 3_051_003, "it is {found}");
 }
 
 /// A database in memory has no write-ahead log, and what is stored in it is nowhere.
@@ -209,7 +265,7 @@ fn every_connection_has_the_settings_that_keep_what_was_stored() {
 fn a_database_that_cannot_have_a_write_ahead_log_is_refused() {
     let connection = Connection::open_in_memory().unwrap();
     assert_eq!(
-        settle(&connection),
+        settle(&connection, &Wait::of(BUSY_TIMEOUT)),
         Err(StoreError::Setting("journal_mode"))
     );
 }
@@ -612,12 +668,15 @@ fn an_error_says_what_is_wrong_in_words_of_its_own_on_one_short_line() {
         StoreError::OtherShape("base_note"),
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
+        StoreError::NotOpen(Box::new(StoreError::NoTable)),
         StoreError::Sqlite("disk I/O error".to_owned()),
     ];
     let words: std::collections::BTreeSet<_> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(words.len(), errors.len());
     let other_shape = StoreError::OtherShape("base_note").to_string();
     assert!(other_shape.contains(" base_note "), "{other_shape}");
+    let not_open = StoreError::NotOpen(Box::new(StoreError::NoTable)).to_string();
+    assert!(not_open.ends_with(&StoreError::NoTable.to_string()));
     let long = StoreError::from(io::Error::other("a\n\u{1b}b".repeat(200)));
     let StoreError::Sqlite(text) = long else {
         panic!("{long:?}");

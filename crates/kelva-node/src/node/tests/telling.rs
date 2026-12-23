@@ -8,6 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use kelva_base::cases::{Failure, UnderTest, after, at_once, run};
 use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{DeviceId, PointId};
+use kelva_base::store::{Checkpoints, Shape, Store, StoreError};
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_drivers::contract::{
@@ -15,12 +16,13 @@ use kelva_drivers::contract::{
     NetworkHealth, NetworkState, Pending, PointSource, ReadHalf, Sample, ScanScope, Updates,
     WatchRefused,
 };
+use kelva_points::command::Orphans;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
 use super::building::{Building, DEVICE, Log, Running, SECOND};
 use crate::node::Why;
-use crate::node::health::{Pace, held_back, tell_device};
+use crate::node::health::{Ledger, Pace, held_back, tell_checkpoints, tell_device, tell_ledger};
 
 impl Running {
     /// Lets the node run for a while.
@@ -56,6 +58,123 @@ async fn an_hour_in_which_nothing_changes_has_one_line_for_each_part() {
     told.dedup();
     assert_eq!(told.len(), lines, "{told:?}");
     node.end().await;
+}
+
+#[test]
+fn a_checkpoint_that_fails_or_takes_long_has_one_line_until_one_succeeds_again() {
+    let well = Checkpoints {
+        last: Some(SECOND),
+        longest: SECOND,
+        ..Checkpoints::default()
+    };
+    let fails = Checkpoints {
+        failed: Some(StoreError::Full),
+        ..well.clone()
+    };
+    let runs_after_it = Checkpoints {
+        running: Some(SECOND),
+        ..fails.clone()
+    };
+    let is_long = Checkpoints {
+        running: Some(61 * SECOND),
+        ..well.clone()
+    };
+    let was_long = Checkpoints {
+        last: Some(300 * SECOND),
+        ..well.clone()
+    };
+    const FAILS: &str = "ERROR the store cannot move its log into the database, and the log grows \
+                         last_s=1 error=\"the disk with the node store is full\"";
+    const LONG: &str =
+        "WARN the store takes long to move its log into the database last_s=1 running_s=61";
+    const AGAIN: &str = "INFO the store moves its log into the database again last_s=1";
+    let looks = [
+        (&Checkpoints::default(), None),
+        (&well, None),
+        (&fails, Some(FAILS)),
+        (&fails, None),
+        (&runs_after_it, None),
+        (&well, Some(AGAIN)),
+        (&is_long, Some(LONG)),
+        (&was_long, None),
+        (&well, Some(AGAIN)),
+        (&well, None),
+        (&is_long, Some(LONG)),
+        (&fails, Some(FAILS)),
+    ];
+    let mut before = None;
+    for (number, (now, line)) in looks.into_iter().enumerate() {
+        let log = Log::new();
+        tell_checkpoints(before, now);
+        let line: Vec<_> = line.into_iter().map(str::to_owned).collect();
+        assert_eq!(log.with(""), line, "look {number}");
+        before = Some(now);
+    }
+}
+
+/// The guide tells people to go by the error.
+#[test]
+fn a_ledger_that_cannot_store_has_a_line_for_each_reason_and_none_while_that_stays() {
+    let ledger = |storage_error| Ledger {
+        open: 1,
+        unrecorded: 1,
+        storage_error,
+        orphans: Orphans::default(),
+    };
+    let well = ledger(None);
+    let busy = ledger(Some(StoreError::Busy));
+    let full = ledger(Some(StoreError::Full));
+    let again = "INFO ledger open=1 orphans=0 not_read=0";
+    let cannot = |error: &StoreError| {
+        format!(
+            "ERROR the ledger cannot store open=1 unrecorded=1 orphans=0 not_read=0 error=\"{error}\""
+        )
+    };
+    let looks = [
+        (&well, Some(again.to_owned())),
+        (&well, None),
+        (&busy, Some(cannot(&StoreError::Busy))),
+        (&busy, None),
+        (&full, Some(cannot(&StoreError::Full))),
+        (&full, None),
+        (&busy, Some(cannot(&StoreError::Busy))),
+        (&well, Some(again.to_owned())),
+    ];
+    let mut before = None;
+    for (number, (now, line)) in looks.into_iter().enumerate() {
+        let log = Log::new();
+        tell_ledger(before, now);
+        assert_eq!(log.with(""), Vec::from_iter(line), "look {number}");
+        before = Some(now);
+    }
+}
+
+/// The health has what the store tells, and its thread is gone when the node has stopped.
+#[tokio::test(start_paused = true)]
+async fn the_health_of_a_node_has_the_checkpoints_of_its_store() {
+    let (building, node) = Building::with_node().await;
+    assert_eq!(node.node.health().checkpoints, Checkpoints::default());
+    // The store of the node: a process has one for each file.
+    let store = Store::open(&building.store()).unwrap();
+    let shape = Shape {
+        name: "node_filler",
+        table: "CREATE TABLE node_filler (x BLOB) STRICT",
+        indexes: &[],
+    };
+    let mut writer = store.writer(&[shape]).unwrap();
+    let fills = "INSERT INTO node_filler VALUES (zeroblob(5000000))";
+    let filled = writer.change(|change| Ok::<_, StoreError>(change.execute_batch(fills)?));
+    filled.unwrap();
+    let began = std::time::Instant::now();
+    while node.node.health().checkpoints.last.is_none() {
+        assert!(began.elapsed() < 30 * SECOND, "none has run");
+        std::thread::sleep(SECOND / 1000);
+    }
+    assert_eq!(node.node.health().checkpoints.failed, None);
+    drop((writer, store));
+    node.end().await;
+    let log = building.store().with_extension("db-wal");
+    assert!(!log.exists(), "somebody still has the store open");
 }
 
 #[tokio::test(start_paused = true)]

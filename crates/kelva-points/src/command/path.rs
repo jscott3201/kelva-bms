@@ -308,6 +308,15 @@ impl CommandPath {
                 self.step().await;
             }
             if let Some(order) = order.or_else(|| self.orders.try_recv().ok()) {
+                // Each write waits long for a store that is busy or slow. So the ends that are due go before it, for as
+                // long as the ledger rests now: a second and a step at most. A step may begin another rest, which is for
+                // the ends after this write.
+                let rest = self.ledger.rests_until();
+                while rest.is_some_and(|until| self.clock.now().monotonic() < until)
+                    && self.is_an_end_due()
+                {
+                    self.step().await;
+                }
                 self.carry_out(order).await;
             }
             self.step().await;
@@ -319,6 +328,10 @@ impl CommandPath {
         let now = self.clock.now();
         self.notice_losses(now).await;
         self.end_what_is_over(now).await;
+        // Not before that: what a write has just waited for the store, an end that came meanwhile has waited too.
+        if !self.is_an_end_due() {
+            self.ledger.no_end_waits();
+        }
         self.ledger.retry().await;
         self.decide_releases().await;
         if let Some((had, point)) = self.due(self.clock.now().monotonic()) {
@@ -370,6 +383,12 @@ impl CommandPath {
         };
         let longest = due.filter(|(_, point)| can_be_asked(*point)).min();
         longest.map(|(_, point)| point)
+    }
+
+    /// Whether the slot of a claim that is to end can be released now, or somebody waits for the first try of that.
+    fn is_an_end_due(&self) -> bool {
+        let now = self.clock.now().monotonic();
+        self.first.is_some() || self.longest_due(true, now).is_some()
     }
 
     fn reach(&self, point: PointId) -> Reach {
@@ -469,6 +488,9 @@ impl CommandPath {
 
     async fn record(&mut self, claims: Vec<Claim>) {
         if !claims.is_empty() {
+            if self.is_an_end_due() {
+                self.ledger.ends_wait();
+            }
             self.ledger.record(claims).await;
         }
     }
@@ -554,7 +576,7 @@ impl CommandPath {
             ours: held.ours(),
         };
         let claim = held.claim.clone();
-        self.ledger.record(vec![claim]).await;
+        self.record(vec![claim]).await;
         self.decide_releases().await;
         let result = self.answer(self.device.release(order)).await;
 

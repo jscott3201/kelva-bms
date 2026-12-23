@@ -95,7 +95,7 @@ pub(crate) fn bounded(text: &str) -> String {
 /// Why something could not be stored or read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
-    /// Another connection was writing for longer than five seconds. It may pass.
+    /// Other changes of the store kept this one waiting for longer than five seconds. It may pass.
     Busy,
     /// The disk is full. It passes when there is room again.
     Full,
@@ -116,6 +116,9 @@ pub enum StoreError {
     NoTable,
     /// The file does not take this setting, without which an event could be lost with the power.
     Setting(&'static str),
+    /// The disk had an error, and the file could not be opened again after it, for this reason. It is tried again
+    /// after a while.
+    NotOpen(Box<Self>),
     /// This event has something in this column that the node does not write, and nobody has altered the table. It is
     /// not left out silently, and nothing is put in its place.
     Unreadable {
@@ -139,6 +142,7 @@ impl From<store::StoreError> for StoreError {
             store::StoreError::OtherShape(table) => Self::OtherShape(table),
             store::StoreError::NoTable => Self::NoTable,
             store::StoreError::Setting(name) => Self::Setting(name),
+            store::StoreError::NotOpen(why) => Self::NotOpen(Box::new((*why).into())),
             store::StoreError::Sqlite(text) => Self::Sqlite(bounded(&text)),
         }
     }
@@ -170,6 +174,10 @@ impl fmt::Display for StoreError {
             Self::Setting(name) => {
                 write!(f, "the file of the events does not take the setting {name}")
             }
+            Self::NotOpen(why) => write!(
+                f,
+                "the disk had an error and the file of the events could not be opened again: {why}"
+            ),
             Self::Unreadable { sequence, column } => {
                 write!(f, "the event {sequence} cannot be read: {column}")
             }

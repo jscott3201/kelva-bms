@@ -27,6 +27,7 @@ mod slow_disk;
 mod storage;
 mod stuck_releases;
 mod support;
+mod time_of_the_disk;
 mod turns;
 mod waiting_releases;
 mod wire;
