@@ -37,7 +37,7 @@ These are settled and are not reopened here.
 | Decision | Where | What it means here |
 | --- | --- | --- |
 | One shape: network, device, point; read half and write half; write half held only by command authority | [Driver binding (AIO-8)](driver-binding.md) | The model widens this contract; it does not replace it |
-| Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow. The loader has no date and starts on demand after the pilot (owner, 2026-12-23) | AIO-8, owner decision 6; [driver-plugins.md](driver-plugins.md) | Every rule here must hold for a plugin too |
+| Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow. The loader has no date and starts on demand after the first release (owner, 2026-12-23) | AIO-8, owner decision 6; [driver-plugins.md](driver-plugins.md) | Every rule here must hold for a plugin too |
 | BACnet first, Haystack in the first release, Modbus TCP reads in the first release (owner, 2026-12-21), oBIX dropped | Owner | Modbus is the second implementation. It waits for its stack refresh, and v0.11.1 takes the read half only |
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, start counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |

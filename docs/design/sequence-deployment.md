@@ -254,7 +254,7 @@ Also decided there: each level is mirrored to its own slot of the priority array
 
 ## The flow on the reference site
 
-The reference site is the pilot target the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No building is chosen yet. The deployment flow is sized for that site, in this order:
+The reference site is the kind of building the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No real building is part of the release plan. The deployment flow is sized for that site, in this order:
 
 | Stage | What is deployed | Writes to equipment? | What it proves |
 | --- | --- | --- | --- |
@@ -355,7 +355,7 @@ All eight are filed as of 2026-12-19. The four platform issues are AIO-61 to AIO
 
 1. **Engine (OCE):** state the leverage crates a host may link, and the stability to expect before 1.0.
 2. **Engine (OCE):** output decisions in the binder.
-3. **Library (OCL):** confirm tentative fault input mappings, by family, in the order pilot sites need them.
+3. **Library (OCL):** confirm tentative fault input mappings, by family, in the order the first sites need them.
 4. **Library (OCL):** confirmed point classes for the two routines’ inputs.
 5. **Platform (AIO):** the binder request generator from the site model, as part of the semantic model note (AIO-9). Filed as AIO-61.
 6. **Platform (AIO):** history to replay frames, as part of the histories note (AIO-55). Filed as AIO-62.
@@ -395,7 +395,7 @@ Made on 2026-12-19 from the engine lead’s review and three owner decisions tak
 
 ### Amendments after the Open Control status of 19 December
 
-- **Library routines on a live building** (owner, 2026-12-19, card). The node may run a library `reference` routine on a real building. It runs in shadow first and writes only after this note’s promotion gate: the site’s shadow period, the divergence report, the accepted evidence level and promotion by a named person, recorded per deployment. The library keeps `reference`. Shadow results, from the bench and then the first site, go back to the library to define what “deployable” requires. This confirms decisions 1 and 6; it changes neither.
+- **Library routines on a live building** (owner, 2026-12-19, card). The node may run a library `reference` routine on a real building. It runs in shadow first and writes only after this note’s promotion gate: the site’s shadow period, the divergence report, the accepted evidence level and promotion by a named person, recorded per deployment. The library keeps `reference`. Shadow results, from the bench and then the first site, go back to the library to define what “deployable” requires. This confirms decisions 1 and 6; it changes neither. Since 2026-12-23 no site is part of the release plan (AIO-1137): until a first real site runs shadow, the bench is the only source, and its results alone make no routine “deployable”.
 - **The first library routines** are the Guideline 36 section 5.16 supply air temperature and duct static pressure resets (library #311, not started; supply air temperature first). They output setpoints only. The air handler controller keeps its own supply air temperature and fan speed loops, so these are setpoint claims, which decision 6 of the command authority note does not limit. Where terminal units publish no reset requests, the node counts them from zone data with the library’s per-zone request routine (#214), one instance per zone (AIO-216).
 
 * **No promotion on a partial request count.** Both resets move toward warmer supply air and lower duct pressure when they see few requests, so uncounted zones are the ones starved. A reset whose request count is partial (a zone not counted: a unit type the request routine does not cover yet, or a missing cooling loop output) may run in shadow, but its results are labelled partial and are not evidence for promotion. Promotion is refused while the count is partial. A zone that drops out at run time marks the count incomplete, and the routine’s own rule for an incomplete count applies (library #311). Agreed with the library side, 18:05 UTC.

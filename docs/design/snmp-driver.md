@@ -6,7 +6,7 @@ lead's review of the same day (stack source read at 0.19.1) is taken in: the SET
 guards, strict stack policies, the node's own engine for informs, flood limits, restart detection,
 sensor tables and request sizing. Design only: nothing here is built, and every count and timing is
 a starting value for the bench to confirm. It changes nothing before v0.12 First release: SNMP comes
-after the first release (owner, 2026-12-20). Modbus reads moved before the pilot on 2026-12-21 (AIO-317);
+after the first release (owner, 2026-12-20). Modbus reads moved before the first release on 2026-12-21 (AIO-317);
 SNMP did not move with them.
 
 Uninterruptible power supplies (UPS), power distribution units (PDU) and liquid cooling units often

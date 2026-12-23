@@ -38,7 +38,7 @@ This note adds to the accepted notes and does not reopen them.
 | A sequence commands equipment only after a shadow run with a divergence report and promotion by a named person | [Sequence deployment](sequence-deployment.md) (AIO-31) |
 | Site model facts are proposed, then accepted by people; changes go through drafts and published revisions | [Site model](site-model.md) (AIO-9) |
 | The Haystack driver uses rusty-haystack core and client | Owner, 2026-12-19 |
-| The pilot building is needed only for the final run; earlier milestones run on simulators and bench gear | First release (AIO-20) |
+| No real building is needed for a release, v0.12 included: every milestone runs on simulators and bench gear | First release (AIO-20), as the owner changed it on 2026-12-23 (AIO-1137) |
 
 ## How the two systems connect
 

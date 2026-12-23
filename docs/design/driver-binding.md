@@ -89,7 +89,7 @@ A driver plugin is a driver that somebody else writes and a site installs. Its d
 - It runs in a separate locked process beside the node, not inside the node binary as this note first said.
 - The node owns every channel and checks each frame in a gate before it leaves. A plugin only reads at first.
 - BACnet and Modbus stay compiled in, on the base they share ([driver-model.md](driver-model.md), “The shared driver base”).
-- The loader has no date. It starts after the pilot when three organisations need it, one of which has to keep its driver private (owner, 2026-12-23), and ships when its exit tests pass.
+- The loader has no date. It starts after the first release when three organisations need it, one of which has to keep its driver private (owner, 2026-12-23), and ships when its exit tests pass.
 
 ### The acceptance suite
 
@@ -185,7 +185,7 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | `point` | Accepted point | stable point id, device, name, kind, unit, direction, poll class, stale-after, enabled, lifecycle state |
 | `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read, and the Trend Log object that logs it where one does (set by hand at review until the stack's inventory reports what each Trend Log logs, then proposed from it; read by device log backfill, [histories.md](histories.md)) |
 | `point_haystack` | Haystack point | record id on the server, `cur`, `writable` and `his` markers as read |
-| `point_modbus` | Modbus point | unit id, table, address, length (text only), data type, word order, byte order, scale, offset, scale register (kind, table, address, data type, both orders, not-available value, plausible range), accepted multiplier (empty until a person accepts one), not-available value, bit mask, plausible range (in the point’s unit, after scale and offset). Complete for reading; new at v0.11.1, before the pilot, so it is part of the first frozen layout, and the columns a write needs come with a layout conversion at the minor version that adds writes |
+| `point_modbus` | Modbus point | unit id, table, address, length (text only), data type, word order, byte order, scale, offset, scale register (kind, table, address, data type, both orders, not-available value, plausible range), accepted multiplier (empty until a person accepts one), not-available value, bit mask, plausible range (in the point’s unit, after scale and offset). Complete for reading; new at v0.11.1, before the first release, so it is part of the first frozen layout, and the columns a write needs come with a layout conversion at the minor version that adds writes |
 | `discovery_record` | Scan of one device | scope asked, time, who started it, state (complete, or not read with the reason: scan stopped, device lost, budget spent, time over, device changed during the inventory), how many objects it had read of how many, rows offered, rows refused, rows failed; a record that is not complete offers no rows, so a device is complete or absent ([device-onboarding.md](device-onboarding.md)) |
 | `device_fact` | Fact read from a device | point or device, property, value as read, the scan it came from |
 | `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold; for a sequence’s input also last good with a limit, or a fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it, for a sequence as for a fault rule), what out of service does (pass by default, or hold), how the binding was made, by whom |
@@ -383,7 +383,7 @@ Where a field schedule or another writer holds the Operator level’s slot on th
 
 ## Beside an existing BMS on the same BACnet network
 
-At the target pilot site a BMS is already the BACnet client of every controller. The node arrives second and must not degrade what works. These rules are defaults a site can relax per network, never silently.
+At the site this design aims at, a BMS is already the BACnet client of every controller. The node arrives second and must not degrade what works. These rules are defaults a site can relax per network, never silently.
 
 ### Joining the network
 
@@ -633,7 +633,7 @@ Not checked:
 - How a real Haystack server answers a write, and a read of the write array.
 - Foreign device registration from `bacnet-ops` end to end; the codec and core support it.
 - How a BMS assigns and changes object identifiers in its BACnet export. The note’s caution comes from field experience and should be confirmed on a real BMS.
-- Subscription table sizes of real field controllers. The default of 16 is a guess to be replaced by measurements at the pilot site.
+- Subscription table sizes of real field controllers. The default of 16 is a guess to be replaced by measurements at real sites.
 - The poll class defaults (5 s, 30 s, 5 min) against a real site’s request budget.
 - The text of the BACnet standard. Clause numbers quoted in the stack’s comments were not compared with it.
 - For driver plugins: what was measured and what was not is in [driver-plugins.md](driver-plugins.md). The details of a BMS’s driver framework were not checked beyond what the earlier product study recorded.

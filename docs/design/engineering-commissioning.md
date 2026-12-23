@@ -14,7 +14,7 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered (a 
 
 **Amended: sensor checks (AIO-929, owner, 2026-12-21).** Point checkout at v0.7.1 also covers the sensors in the job's scope. A person on site records an instrument's reading beside the node's, the node judges the difference by a tolerance per class, and readiness counts it. Before this, the list held only the points the node may write, so equipment could be signed off with no sensor ever compared with an instrument ("Sensor checks").
 
-**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.15; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.15 Integrate, after the pilot (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
+**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.15; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.15 Integrate, after the first release (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
 
 **Amended on 2026-12-23 (owner, AIO-864).** A device profile travels alone as one file from v0.11.1, before the packs ([driver-binding.md](driver-binding.md), “Device profiles”).
 
@@ -170,7 +170,7 @@ Decided (owner, 2026-12-21): checkout proves sensors as well as outputs, at v0.7
 
 **Where it is recorded from.** The origin of a check is the origin of the session that delivers it to the node, decided by the node ([remote-administration.md](remote-administration.md)). Nothing in the request states an origin, and a field that claims one is ignored. So a reading typed in a plant room and sent over a cellular connection comes from a remote session and is refused. It stays on the phone with that reason, and is accepted when the same person sends it from a local session.
 
-**Tolerances.** They are data in the vocabulary pack, one per class, and a site may change them per class. A tolerance is a difference in the sense of [units-locale-time.md](units-locale-time.md), so it converts without an offset. One given as a percentage is of the instrument's reading and carries a floor, so a reading near zero can still be judged. A smaller tolerance is the safer direction. The site may set one from zero up to twice the shipped default and no further, and a larger one is a looser change ([settings-and-rights.md](settings-and-rights.md)). Each check keeps the tolerance it was judged by, and a later change judges nothing again. A class with no shipped tolerance and no states to match, such as a power reading, is not on the list until the site sets one, from which point it is judged. Until then the board counts those points apart as “no tolerance set”, and they do not hold the stage open. The defaults below are guesses, not measurements, to be set at the pilot like the feedback bands.
+**Tolerances.** They are data in the vocabulary pack, one per class, and a site may change them per class. A tolerance is a difference in the sense of [units-locale-time.md](units-locale-time.md), so it converts without an offset. One given as a percentage is of the instrument's reading and carries a floor, so a reading near zero can still be judged. A smaller tolerance is the safer direction. The site may set one from zero up to twice the shipped default and no further, and a larger one is a looser change ([settings-and-rights.md](settings-and-rights.md)). Each check keeps the tolerance it was judged by, and a later change judges nothing again. A class with no shipped tolerance and no states to match, such as a power reading, is not on the list until the site sets one, from which point it is judged. Until then the board counts those points apart as “no tolerance set”, and they do not hold the stage open. The defaults below are guesses, not measurements, to be set on the bench and corrected at real sites, like the feedback bands.
 
 | Class of reading | Default tolerance |
 | --- | --- |
@@ -666,7 +666,7 @@ Read for this note on 2026-12-19:
 
 Not checked:
 
-- Nothing was built, run or measured. The feedback bands and settle times, the sensor tolerances, the batch size of 10 and the test value defaults are guesses to be set on the bench (Simulation bench) and at the pilot.
+- Nothing was built, run or measured. The feedback bands and settle times, the sensor tolerances, the batch size of 10 and the test value defaults are guesses to be set on the bench (Simulation bench) and corrected at real sites.
 - The list of Brick classes that count as direct outputs, and the lists of classes that need a sensor check with their tolerances and floors, are not written.
 - Whether a phone browser on a site network accepts the node’s certificate depends on AIO-177’s node authority, which waits on that note’s owner question 2.
 - The operator workspace note (AIO-175) confirmed on 2026-12-19 that the shared pieces named here fit its draft (one mark slot on the point display, the phone sheet, the report view, the proposals inbox at v0.11); that note is not yet accepted.

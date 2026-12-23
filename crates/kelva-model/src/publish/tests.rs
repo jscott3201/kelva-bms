@@ -7,6 +7,7 @@ mod moving;
 mod place;
 mod prepare;
 mod random;
+mod rolled_back;
 pub(crate) mod stored;
 
 use std::path::PathBuf;
