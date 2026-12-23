@@ -115,6 +115,9 @@ request opens only after its review, so that CI and the lead see a head that is 
    specialist's account of the change. One reviewer per change per round. For
    concurrency, protocol state machines, parsers of hostile input, persistence, security code or the
    write path, the lead runs the reviewer on Opus.
+   For command code the reviewer also plants a fault in every changed line
+   ([`docs/testing.md`](../testing.md), "Planted faults in command code"), and the branch does not merge
+   while one goes unnoticed and unexplained.
 3. **Fix and open.** The lead sends the findings to the specialist, which fixes or answers each one,
    updates from `development`, runs the gate again, pushes and opens the pull request. When a
    must-fix changes behaviour, or a fix went beyond its finding, the specialist reports before it

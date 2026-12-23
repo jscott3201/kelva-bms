@@ -236,6 +236,49 @@ To read the table:
     command above says nothing about it. The daily numbers are those of x86_64 Linux.
 - **The bench has rows too,** and is part of the total.
 
+## Planted faults in command code
+
+A line that a test reaches is not yet a line whose result a test checks. For the code that decides whether a
+value may go to equipment, the review asks that too. [cargo-mutants](https://mutants.rs/) plants one fault at a
+time in the lines that a branch changes, such as a check that is always true, `<` for `<=`, or a function that
+answers `Ok` at once, and runs the tests each time. A fault that turns no test red has survived (owner,
+2026-12-23).
+
+**When.** For a change to `crates/kelva-points/src/command/`, or to another place that decides whether a value
+may go to equipment. It is a step of the review, not a job of CI, and no other change waits for it.
+
+**How.** In a worktree at the branch's head, with version 27.1.0
+(`cargo install --locked cargo-mutants --version 27.1.0`). `<out>` is a folder outside the checkout.
+
+```bash
+git diff origin/development...HEAD > <out>/change.diff
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
+  cargo mutants --in-diff <out>/change.diff --package kelva-points --test-tool nextest --jobs 2 \
+  --output <out> -- --lib --test command
+```
+
+- **It works in a copy** in the system's temporary folder, and the checkout stays as it is. `--in-place` would
+  plant the faults in the checkout itself: never use it.
+- **What makes it fast enough** is the build without debug information and only the tests that can notice the
+  fault: after `--` stand the crate's own unit tests and its `command` tests. Another place needs its own
+  package and its own tests there.
+- **Jobs.** Each one builds and tests in a copy of its own. Two fit in 16 GB beside other work. There the ten
+  faults of one changed check took three to four minutes, the first build included (23 December 2026).
+
+| Exit code | What it says |
+| --- | --- |
+| 0 | A test caught every planted fault, **or there was nothing to plant.** Read the number of faults: an empty diff, one that changes only tests or documents, and a file that is no diff all end with 0. |
+| 2 | At least one fault survived. `<out>/mutants.out/missed.txt` names each by file and line. |
+| 3 | A test ran out of time, for instance in a loop that a fault made endless. Read which one: it is neither caught nor missed. |
+| 4 | The tests were red, or hung, before any fault was planted. |
+| 5 | The diff does not fit the files in the checkout. |
+
+A fault that does not compile is listed as unviable and says nothing about the tests.
+
+**Each survivor gets an answer:** a test that catches it, or one sentence that says why it cannot matter, such as a
+wording that only the log shows. An exclusion, in a settings file of the tool or in the code, has its reason
+beside it.
+
 ## CI
 
 The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts as parallel jobs.
