@@ -1,0 +1,234 @@
+{
+  "kit": "ea3003ec4f2851a296ef0380ae73ae80a79cd5f65fd15305e4523048ffce8069",
+  "tool": {
+    "name": "3D Builds command line",
+    "sha256": "6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8",
+    "taken": "2026-12-23"
+  },
+  "licence": "MIT OR Apache-2.0",
+  "files": {
+    "parts.json": "bf6c7326189bf293",
+    "pieces.json": "15eff7eac3284c7b",
+    "tool.json": "9d21c87ef9c398d4"
+  },
+  "symbols": {
+    "basin_heater": {
+      "drawn_by": "design lead",
+      "digest": "c8252eb55fe0f4e5"
+    },
+    "chiller": {
+      "drawn_by": "design lead",
+      "digest": "77077b0f712c2092"
+    },
+    "cooling_tower": {
+      "drawn_by": "design lead",
+      "digest": "1957eb054293e322"
+    },
+    "tower_fan": {
+      "drawn_by": "design lead",
+      "digest": "6e4be657d97cd629"
+    }
+  },
+  "pieces": {
+    "basin_heater_element": {
+      "source": "basin_heater_element",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "05d40c9c2d4b4a4f",
+      "export": "60591cbad9471503",
+      "step": "c5f29c8ad9067653",
+      "size_mm": [914.1, 178.1, 148.2],
+      "triangles": 372,
+      "drawn_triangles": 372,
+      "off_mm": 0.04
+    },
+    "basin_heater_head": {
+      "source": "basin_heater_head",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "6946f19775d2094f",
+      "export": "f87616ac4bd54de2",
+      "step": "78ad555e4a7facbe",
+      "size_mm": [856, 290, 295],
+      "triangles": 812,
+      "drawn_triangles": 3152,
+      "off_mm": 1.95
+    },
+    "chiller_compressor": {
+      "source": "chiller_compressor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "3fbd74a2b7ce7c67",
+      "export": "9e97a87eed75bcec",
+      "step": "24d95c8b4fbf9c39",
+      "size_mm": [1206, 773.1, 960],
+      "triangles": 2624,
+      "drawn_triangles": 5338,
+      "off_mm": 1.32
+    },
+    "chiller_impeller": {
+      "source": "chiller_impeller",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "f05904e698517ba5",
+      "export": "2aa3609012ad11bb",
+      "step": "33cea6f4afa5eb4f",
+      "size_mm": [144, 501.6, 501.6],
+      "triangles": 860,
+      "drawn_triangles": 4088,
+      "off_mm": 1.99,
+      "centre_mm": [16.88, 0, 0]
+    },
+    "chiller_panel": {
+      "source": "chiller_panel",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "fe5166480f89a756",
+      "export": "b15c66519e6c8631",
+      "step": "f2b843ce5751c0a7",
+      "size_mm": [620, 396, 860],
+      "triangles": 732,
+      "drawn_triangles": 3102,
+      "off_mm": 1.73
+    },
+    "chiller_pipes": {
+      "source": "chiller_pipes",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "c0c0e5ebd13f12ff",
+      "export": "ff407084932170e3",
+      "step": "bd0aa3fb5e3881ff",
+      "size_mm": [1416.2, 1232.2, 1648.5],
+      "triangles": 1400,
+      "drawn_triangles": 1428,
+      "off_mm": 1.42
+    },
+    "chiller_shells": {
+      "source": "chiller_shells",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "2a746b705a6a0dd1",
+      "export": "f21c6b87a6989c57",
+      "step": "16e59ab3712fc793",
+      "size_mm": [2860, 1573.3, 867.6],
+      "triangles": 1902,
+      "drawn_triangles": 2324,
+      "off_mm": 1.87
+    },
+    "chiller_tubes": {
+      "source": "chiller_tubes",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "05bef5dc5fe1f9e0",
+      "export": "8b4f44b0ef8f1919",
+      "step": "40719c182186bda5",
+      "size_mm": [1500, 523.9, 454],
+      "triangles": 980,
+      "drawn_triangles": 980,
+      "off_mm": 0.04
+    },
+    "chiller_water_boxes": {
+      "source": "chiller_water_boxes",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "3ea9b723f8de55fd",
+      "export": "f0a815a7922e2a39",
+      "step": "5f90a3967a8d6e43",
+      "size_mm": [3440, 1576.7, 806.9],
+      "triangles": 2096,
+      "drawn_triangles": 2128,
+      "off_mm": 0.05
+    },
+    "tower_basin": {
+      "source": "tower_basin",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "6dbfcfed925eaa19",
+      "export": "ec1c827ba026b3b6",
+      "step": "9039ee52e0a41839",
+      "size_mm": [3700, 2472, 584],
+      "triangles": 658,
+      "drawn_triangles": 960,
+      "off_mm": 1.48
+    },
+    "tower_casing": {
+      "source": "tower_casing",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "563ffc79fc5beaa1",
+      "export": "020808a2f57d51f4",
+      "step": "77924a71cc916f50",
+      "size_mm": [3640, 2255, 2580],
+      "triangles": 636,
+      "drawn_triangles": 636,
+      "off_mm": 0.04
+    },
+    "tower_fan_blade": {
+      "source": "tower_fan_blade",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "8be01988015d54bd",
+      "export": "f72a73bb40ef7f39",
+      "step": "df4a603cdfbaee0a",
+      "size_mm": [1780, 1678.2, 200],
+      "triangles": 1312,
+      "drawn_triangles": 4204,
+      "off_mm": 1.4,
+      "centre_mm": [0, 0, 24.71]
+    },
+    "tower_fan_drive": {
+      "source": "tower_fan_drive",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "7f55d162229d66f5",
+      "export": "73e5d9ff35dfd0fd",
+      "step": "2e31cd64e4ab1ed4",
+      "size_mm": [1800, 560.1, 850],
+      "triangles": 732,
+      "drawn_triangles": 1232,
+      "off_mm": 1.51
+    },
+    "tower_fan_ring": {
+      "source": "tower_fan_ring",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "00f86068876a12a2",
+      "export": "927724efb330dea4",
+      "step": "6ecce9bb85104973",
+      "size_mm": [2199.7, 2199.8, 550],
+      "triangles": 2722,
+      "drawn_triangles": 7034,
+      "off_mm": 1.65
+    },
+    "tower_fill": {
+      "source": "tower_fill",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "11b6c7bb704102aa",
+      "export": "4ca3b4ca8fa132e5",
+      "step": "7070489c76165b6b",
+      "size_mm": [3460, 1930, 2260],
+      "triangles": 2264,
+      "drawn_triangles": 2448,
+      "off_mm": 1.45
+    },
+    "tower_louvres": {
+      "source": "tower_louvres",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "81b15b38b18e2742",
+      "export": "7b0554a5a471c751",
+      "step": "f9ddc5d81b8a8a24",
+      "size_mm": [3538, 2040, 2280],
+      "triangles": 1608,
+      "drawn_triangles": 1608,
+      "off_mm": 0.04
+    },
+    "tower_rail": {
+      "source": "tower_rail",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "dcd4d7a4406925cb",
+      "export": "db46ac0d00ed70c4",
+      "step": "0b3cc7fb5f4ac209",
+      "size_mm": [3650, 2385, 4010],
+      "triangles": 880,
+      "drawn_triangles": 896,
+      "off_mm": 1.97
+    },
+    "tower_water_pipe": {
+      "source": "tower_water_pipe",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "848d4039e80e7ac2",
+      "export": "49c856fbefff0290",
+      "step": "5a2f24ffd0767e39",
+      "size_mm": [2758.1, 832.3, 2949],
+      "triangles": 1092,
+      "drawn_triangles": 1092,
+      "off_mm": 0.04
+    }
+  }
+}

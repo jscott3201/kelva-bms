@@ -1,0 +1,13 @@
+partdown 2
+part "Exchanger plates" {
+  // The thin plates that the two waters flow between, every second gap for the one and the others for the other.
+  // why: the pack is opened a little next to the follower, so that the wavy face of a plate can be seen.
+  // rough: a real pack has many more plates.
+  material "316 stainless"
+  color "#b9c3ca"
+  sketch plate_plan on yz(-378) { plate = polygon([[-200, 160], [200, 160], [240, 200], [240, 1390], [200, 1430], [-200, 1430], [-240, 1390], [-240, 200]]) - rect(66, 70, center: [0, 1430]) - rect(56, 40, center: [0, 160]) }
+  plate = extrude(plate_plan, 7)
+  plates = repeat(plate, count: 21, by: [20, 0, 0])
+  sketch gasket_plan on yz(-374) { gasket = polygon([[-190, 180], [190, 180], [226, 214], [226, 1376], [190, 1410], [-190, 1410], [-226, 1376], [-226, 214]]) - rect(66, 70, center: [0, 1410]) - rect(56, 40, center: [0, 180]) }
+  gaskets = extrude(gasket_plan, 410)
+}

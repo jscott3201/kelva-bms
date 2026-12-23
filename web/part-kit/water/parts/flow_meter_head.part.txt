@@ -1,0 +1,21 @@
+partdown 2
+part "Flow meter head" {
+  // The electronics on a neck above the pipe, with a blank screen that faces -Y and two cable glands.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#3b4650"
+  bought
+  sketch neck_plan on xy(140) { neck = circle(d: 58) }
+  neck = extrude(neck_plan, 70)
+  sketch collar_plan on xy(196) { collar = ngon(8, across: 84) }
+  collar = extrude(collar_plan, 18)
+  sketch drum_plan on xz(-78) { drum = circle(d: 168, center: [0, 290]) }
+  drum = extrude(drum_plan, 150)
+  sketch cap_plan on xz(70) { cap = circle(d: 182, center: [0, 290]) - circle(d: 126, center: [0, 290]) }
+  cap = extrude(cap_plan, 24)
+  sketch back_plan on xz(-94) { back = circle(d: 182, center: [0, 290]) }
+  back = extrude(back_plan, 24)
+  sketch screen_plan on xz(70) { bezel = rect(96, 58, center: [0, 296], corner: 6) - rect(82, 44, center: [0, 296], corner: 3) }
+  bezel = extrude(screen_plan, 8)
+  sketch gland_plan on yz(76) { glands = repeat(ngon(6, across: 32), at: [[-26, 262], [26, 262]]) }
+  glands = extrude(gland_plan, 34)
+}

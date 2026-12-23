@@ -1,0 +1,13 @@
+partdown 2
+part "Water pipe with a well" {
+  // A short piece of pipe with the socket for a temperature sensor. The pipe is the X axis.
+  // why: a piece is cut away toward -Y, so that the tip of the sensor in the water can be seen.
+  material "1018 steel"
+  color "#8b97a1"
+  sketch wall_plan on yz(-190) { wall = circle(d: 168) - circle(d: 150) }
+  wall = extrude(wall_plan, 380)
+  sketch window_plan on xz(90) { window = rect(210, 92, center: [0, 4], corner: 40) }
+  window = cut(window_plan, depth: 84)
+  sketch socket_plan on xy(78) { socket = circle(d: 48) - circle(d: 20) }
+  socket = extrude(socket_plan, 32)
+}

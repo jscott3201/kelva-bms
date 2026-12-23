@@ -1,0 +1,20 @@
+partdown 2
+part "Boiler blower" {
+  // The blower that mixes air and gas and pushes the mix into the burner, with its motor. Its shaft points at -Y.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#566879"
+  bought
+  sketch scroll_plan on xz(-70) { scroll = polygon([[110, 1456], [110, 1600], [104, 1650], [76, 1694], [30, 1722], [-24, 1728], [-76, 1708], [-112, 1668], [-126, 1616], [-118, 1562], [-86, 1520], [-30, 1494], [-30, 1456]]) }
+  scroll = extrude(scroll_plan, 130)
+  sketch lip_plan on xz(56) { lip = ngon(28, across: 214, center: [-6, 1610]) }
+  lip = extrude(lip_plan, 14)
+  sketch flange_plan on xy(1454) { flange = rect(190, 190, center: [38, 5], corner: 12) }
+  flange = extrude(flange_plan, 14)
+  sketch motor_plan on xz(68) { motor = ngon(28, across: 150, center: [-6, 1610]) }
+  motor = extrude(motor_plan, 96)
+  sketch cap_plan on xz(162) { cap = ngon(28, across: 130, center: [-6, 1610]) }
+  cap = extrude(cap_plan, 16)
+  // The intake at the back, bent up to the lid.
+  sketch intake_end on xz(-60) { end = ngon(16, across: 120, center: [-6, 1610]) }
+  intake = sweep(intake_end, along: [[-6, 60, 1610], [-6.0, 227.902, 1610.0], [-19.702, 260.981, 1610.0], [-45.019, 286.298, 1610.0], [-78.098, 300.0, 1610.0], [-177.902, 300.0, 1610.0], [-210.981, 300.0, 1623.702], [-236.298, 300.0, 1649.019], [-250.0, 300.0, 1682.098], [-250, 300, 1790]], bend: 0)
+}

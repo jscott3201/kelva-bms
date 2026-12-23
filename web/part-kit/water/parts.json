@@ -1,0 +1,135 @@
+{
+  "pump": {
+    "classes": ["brick:Water_Pump"],
+    "pieces": {
+      "pump_casing": {
+        "tone": "motor"
+      },
+      "pump_impeller": {
+        "tone": "brass"
+      },
+      "pump_shaft": {
+        "tone": "bare"
+      },
+      "pump_bearing": {
+        "tone": "motor"
+      },
+      "pump_guard": {
+        "tone": "brass"
+      },
+      "pump_motor": {
+        "tone": "motor"
+      },
+      "pump_base": {
+        "tone": "dark"
+      }
+    }
+  },
+  "boiler": {
+    "classes": ["brick:Condensing_Natural_Gas_Boiler"],
+    "pieces": {
+      "boiler_cabinet": {
+        "tone": "painted",
+        "at_mm": [[0, 0, 950]]
+      },
+      "boiler_vessel": {
+        "tone": "motor",
+        "at_mm": [[0, 0, 950]]
+      },
+      "boiler_tubes": {
+        "tone": "bare",
+        "at_mm": [[0, 0, 950]]
+      },
+      "boiler_burner": {
+        "tone": "brass",
+        "at_mm": [[0, 0, 950]]
+      },
+      "boiler_blower": {
+        "tone": "motor",
+        "at_mm": [[0, 0, 950]]
+      },
+      "boiler_gas_train": {
+        "tone": "brass",
+        "at_mm": [[0, 0, 1610]]
+      },
+      "boiler_pipes": {
+        "tone": "bare",
+        "at_mm": [[0, 0, 950]]
+      },
+      "boiler_controls": {
+        "tone": "dark",
+        "at_mm": [[0, 0, 950]]
+      }
+    }
+  },
+  "water_exchanger": {
+    "classes": ["brick:Plate_Heat_Exchanger"],
+    "pieces": {
+      "water_exchanger_frame": {
+        "tone": "painted"
+      },
+      "water_exchanger_plates": {
+        "tone": "bare"
+      },
+      "water_exchanger_bolts": {
+        "tone": "dark"
+      },
+      "water_exchanger_ports": {
+        "tone": "bare"
+      }
+    }
+  },
+  "isolation_valve": {
+    "classes": ["brick:Isolation_Valve"],
+    "pieces": {
+      "isolation_valve_body": {
+        "tone": "motor"
+      },
+      "isolation_valve_disc": {
+        "tone": "bare"
+      },
+      "isolation_valve_actuator": {
+        "tone": "dark"
+      }
+    }
+  },
+  "flow_meter": {
+    "classes": ["brick:Water_Flow_Sensor"],
+    "pieces": {
+      "flow_meter_pipe": {
+        "tone": "painted"
+      },
+      "flow_meter_head": {
+        "tone": "dark"
+      }
+    }
+  },
+  "water_temperature_sensor": {
+    "classes": ["brick:Water_Temperature_Sensor"],
+    "pieces": {
+      "well_pipe": {
+        "tone": "painted"
+      },
+      "thermowell": {
+        "tone": "brass"
+      },
+      "water_temperature_sensor": {
+        "tone": "dark"
+      }
+    }
+  },
+  "water_pressure_sensor": {
+    "classes": ["brick:Water_Differential_Pressure_Sensor"],
+    "pieces": {
+      "water_pressure_sensor": {
+        "tone": "dark"
+      },
+      "water_pressure_valves": {
+        "tone": "brass"
+      },
+      "water_pressure_tubes": {
+        "tone": "copper"
+      }
+    }
+  }
+}

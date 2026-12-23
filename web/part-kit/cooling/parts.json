@@ -1,0 +1,80 @@
+{
+  "chiller": {
+    "classes": ["brick:Water_Cooled_Chiller"],
+    "pieces": {
+      "chiller_shells": {
+        "tone": "painted"
+      },
+      "chiller_tubes": {
+        "tone": "copper"
+      },
+      "chiller_water_boxes": {
+        "tone": "motor"
+      },
+      "chiller_compressor": {
+        "tone": "motor",
+        "at_mm": [[0, 0, 550]]
+      },
+      "chiller_impeller": {
+        "tone": "wheel",
+        "at_mm": [[0, 0, 550]]
+      },
+      "chiller_pipes": {
+        "tone": "painted",
+        "at_mm": [[0, 0, 550]]
+      },
+      "chiller_panel": {
+        "tone": "dark",
+        "at_mm": [[900, -100, 120]]
+      }
+    }
+  },
+  "cooling_tower": {
+    "classes": ["brick:Cooling_Tower"],
+    "pieces": {
+      "tower_basin": {
+        "tone": "painted"
+      },
+      "tower_casing": {
+        "tone": "painted"
+      },
+      "tower_fill": {
+        "tone": "dark"
+      },
+      "tower_louvres": {
+        "tone": "bare"
+      },
+      "tower_water_pipe": {
+        "tone": "light"
+      },
+      "tower_rail": {
+        "tone": "brass"
+      }
+    }
+  },
+  "tower_fan": {
+    "classes": ["brick:Cooling_Tower_Fan"],
+    "pieces": {
+      "tower_fan_ring": {
+        "tone": "painted"
+      },
+      "tower_fan_blade": {
+        "tone": "wheel"
+      },
+      "tower_fan_drive": {
+        "tone": "motor"
+      }
+    }
+  },
+  "basin_heater": {
+    "classes": ["brick:Collection_Basin_Water_Heater"],
+    "pieces": {
+      "basin_heater_element": {
+        "tone": "copper"
+      },
+      "basin_heater_head": {
+        "tone": "dark"
+      }
+    }
+  }
+}

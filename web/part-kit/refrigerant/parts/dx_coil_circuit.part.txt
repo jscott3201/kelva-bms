@@ -1,0 +1,15 @@
+partdown 2
+part "Refrigerant coil circuit" {
+  // One bent tube of a refrigerant coil, from its thin feed tube to the suction header. The coil places it five times, 200 apart.
+  // Cold refrigerant comes in on the leaving side, X+, and crosses the coil six times on its way to the entering side.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  param thick: length = 130 in 60..320 "Coil depth"
+  param wide: length = 860 in 300..1500 "Width of the frame"
+  let near = -thick / 2 + 24
+  let far = thick / 2 - 24
+  let head = -wide / 2 - 74
+  let front = -wide / 2 - 34
+  let back = wide / 2 + 34
+  circuit = tube(along: [[far, front - 14, 80], [far, back, 80], [far, back, 20], [far, front, 20], [0, front, 50], [0, back, 50], [0, back, -20], [0, front, -20], [near, front, 10], [near, back, 10], [near, back, -50], [near, head, -50]], d: 14, bend: 18)
+}

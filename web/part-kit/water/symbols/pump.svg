@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160" role="img">
+  <title>Pump</title>
+  <desc>A water pump with its motor on one base. Water comes in at the left and leaves at the top. The casing is cut open, and its wheel is drawn face on so that it can be seen turning.</desc>
+  <g data-piece="pump_base">
+    <path class="tone-dark part-line" d="M8 140H194V145H190V152H184V146H18V152H12V145H8Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.3"/>
+    <circle class="tone-dark part-line" cx="16" cy="138.6" r="1.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-dark part-line" cx="98" cy="138.6" r="1.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-dark part-line" cx="188" cy="138.6" r="1.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-dark part-line" x="140" y="124" width="10" height="16" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-dark part-line" x="172" y="124" width="10" height="16" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="pump_bearing">
+    <path class="tone-motor part-line" d="M103 104H111L115 136H119V140H98V136H101Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor part-line" x="96" y="72" width="26" height="32" rx="2" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-motor part-line" x="94" y="64" width="6" height="48" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M104 78H118M104 98H118" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="107" y="65" width="7" height="7.4" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="105.4" y="62.4" width="10.2" height="3.4" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+  <g data-piece="pump_casing">
+    <rect class="tone-motor part-line" x="4" y="66" width="6" height="44" rx="0.8" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor part-line" x="2.4" y="67.7" width="9.2" height="3" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="2.4" y="86.5" width="9.2" height="3" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="2.4" y="105.3" width="9.2" height="3" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="10" y="74" width="20" height="28" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-motor part-line" d="M44 118L36 136H32V140H74V136H70L64 118Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M73 30V58C89 64 97 75 97 89C97 110 80 126 59 126C38 126 22 110 22 89C22 68 36 54 50 51V30Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="tone-light part-line" d="M69 34V61C84 66 92 76 92 89C92 107 77 121 59 121C41 121 27 107 27 89C27 71 40 58 54 55V34Z" stroke-linejoin="round" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-motor part-line" x="40" y="23" width="43" height="6.5" rx="0.8" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor part-line" x="41.7" y="21.4" width="3" height="9.7" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="60" y="21.4" width="3" height="9.7" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="78.3" y="21.4" width="3" height="9.7" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-bare part-line" cx="91.08" cy="101.96" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="77.34" cy="118.34" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="56.59" cy="123.52" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="36.76" cy="115.51" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="25.43" cy="97.37" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="26.92" cy="76.04" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="81.24" cy="62.49" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="92.57" cy="80.63" r="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+  </g>
+  <g data-piece="pump_impeller" data-pivot="59 89">
+    <circle class="tone-brass part-line" cx="59" cy="89" r="27" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.4"/>
+    <path class="tone-light part-line" d="M69.86 87.28Q77.51 91.63 69.17 111.84Q76.59 95.33 69.86 90.72ZM65.92 97.55Q65.97 106.35 44.31 109.23Q62.31 107.4 62.94 99.27ZM55.06 99.27Q47.46 103.72 34.14 86.39Q44.72 101.07 52.08 97.55ZM48.14 90.72Q40.49 86.37 48.83 66.16Q41.41 82.67 48.14 87.28ZM52.08 80.45Q52.03 71.65 73.69 68.77Q55.69 70.6 55.06 78.73ZM62.94 78.73Q70.54 74.28 83.86 91.61Q73.28 76.93 65.92 80.45Z" stroke-linejoin="round" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.1"/>
+    <circle class="tone-brass part-line" cx="59" cy="89" r="10.4" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="pump_shaft" data-pivot="59 89">
+    <circle class="tone-bare part-line" cx="59" cy="89" r="5.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M57.2 83.8V86.4H60.8V83.8" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-bare part-line" cx="59" cy="89" r="2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="pump_guard">
+    <path class="tone-brass part-line" d="M120 66Q120 62 124 62H134Q138 62 138 66V136H141V140H117V136H120Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M124.5 78V100M129 78V100M133.5 78V100" fill="none" stroke="#5b6b7a" stroke-width="1.8"/>
+  </g>
+  <g data-piece="pump_motor">
+    <rect class="tone-motor part-line" x="138" y="64" width="44" height="50" rx="1.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M140.5 68.4H179.5M140.5 72.8H179.5M140.5 77.2H179.5M140.5 81.6H179.5M140.5 86H179.5M140.5 90.4H179.5M140.5 94.8H179.5M140.5 99.2H179.5M140.5 103.6H179.5M140.5 108H179.5M140.5 112.4H179.5" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-motor part-line" d="M142 114L139 124H152L149 114ZM172 114L169 124H183L180 114Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-motor part-line" d="M182 63H188Q195 66 195 74V104Q195 112 188 115H182Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M190 74V104M186.4 70V108" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-motor part-line" x="148" y="52" width="24" height="12" rx="1.2" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor part-line" x="146" y="48.4" width="28" height="4.4" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <circle class="tone-dark part-line" cx="160" cy="58.4" r="2.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+</svg>

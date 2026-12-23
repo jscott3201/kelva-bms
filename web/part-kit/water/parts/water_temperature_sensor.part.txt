@@ -1,0 +1,21 @@
+partdown 2
+part "Water temperature sensor" {
+  // The connection head on top of the well, with a screwed lid and a cable gland.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#3b4650"
+  bought
+  sketch neck_plan on xy(160) { neck = ngon(6, across: 38) }
+  neck = extrude(neck_plan, 20)
+  sketch head_plan on xy(176) { head = circle(d: 92) }
+  head = extrude(head_plan, 46)
+  sketch lid_plan on xy(220) { lid = circle(d: 102) + spin(rect(8, 10, center: [51, 0]), count: 16) }
+  lid = extrude(lid_plan, 22)
+  sketch top_plan on xy(240) { top = circle(d: 78) }
+  top = extrude(top_plan, 8)
+  sketch gland_plan on yz(40) { gland = circle(d: 36, center: [0, 198]) }
+  gland = extrude(gland_plan, 20)
+  sketch nut_plan on yz(58) { nut = ngon(6, across: 34, center: [0, 198]) }
+  nut = extrude(nut_plan, 22)
+  sketch cable_end on yz(78) { end = ngon(8, across: 13, center: [0, 198]) }
+  cable = sweep(cable_end, along: [[78, 0, 198], [95.895, 0.0, 198.0], [106.105, 0.0, 192.105], [112.0, 0.0, 181.895], [112, 0, 130]], bend: 0)
+}

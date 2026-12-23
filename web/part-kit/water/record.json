@@ -1,0 +1,379 @@
+{
+  "kit": "772359de9c2611cf25b31823e2cbc103a58ec34e278c662a1d80cdf7e3456bca",
+  "tool": {
+    "name": "3D Builds command line",
+    "sha256": "6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8",
+    "taken": "2026-12-23"
+  },
+  "licence": "MIT OR Apache-2.0",
+  "files": {
+    "parts.json": "e57262cc6ea32e62",
+    "pieces.json": "cb54c7273bd9d5a1",
+    "tool.json": "9d21c87ef9c398d4"
+  },
+  "symbols": {
+    "boiler": {
+      "drawn_by": "design lead",
+      "digest": "c4d8546a09a40c00"
+    },
+    "flow_meter": {
+      "drawn_by": "design lead",
+      "digest": "9b8615c5f9774011"
+    },
+    "isolation_valve": {
+      "drawn_by": "design lead",
+      "digest": "ea0313a9e81e1cbe"
+    },
+    "pump": {
+      "drawn_by": "design lead",
+      "digest": "fab2233a2bdb87f2"
+    },
+    "water_exchanger": {
+      "drawn_by": "design lead",
+      "digest": "c8f5b014f8e7b90d"
+    },
+    "water_pressure_sensor": {
+      "drawn_by": "design lead",
+      "digest": "954b9550c4161000"
+    },
+    "water_temperature_sensor": {
+      "drawn_by": "design lead",
+      "digest": "594671a133d4d89c"
+    }
+  },
+  "pieces": {
+    "boiler_blower": {
+      "source": "boiler_blower",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "c0e73d6d0acbcdb5",
+      "export": "c5a69eb2d2d64e77",
+      "step": "74cd7d9979872ab1",
+      "size_mm": [444.1, 539.1, 336],
+      "triangles": 748,
+      "drawn_triangles": 976,
+      "off_mm": 1.85
+    },
+    "boiler_burner": {
+      "source": "boiler_burner",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "034c5f30b730855a",
+      "export": "66be4a7b75c98367",
+      "step": "b0c7c0b18a3d01dd",
+      "size_mm": [321.5, 321.5, 454],
+      "triangles": 1820,
+      "drawn_triangles": 1852,
+      "off_mm": 1.54
+    },
+    "boiler_cabinet": {
+      "source": "boiler_cabinet",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "a031a534deab9742",
+      "export": "c5f9a893eb9ef59d",
+      "step": "dbf1930223567142",
+      "size_mm": [984, 1064, 1790],
+      "triangles": 1262,
+      "drawn_triangles": 3236,
+      "off_mm": 1.72
+    },
+    "boiler_controls": {
+      "source": "boiler_controls",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "bbb130f620f570a1",
+      "export": "2612448d8aad1b0d",
+      "step": "7f1b534417750d89",
+      "size_mm": [80, 559.9, 544.9],
+      "triangles": 470,
+      "drawn_triangles": 1940,
+      "off_mm": 1.82
+    },
+    "boiler_gas_train": {
+      "source": "boiler_gas_train",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "d2dbaadc68a561ec",
+      "export": "9a0c6a4d6308065e",
+      "step": "708c25c3b4d0d5a3",
+      "size_mm": [410, 120, 168.9],
+      "triangles": 360,
+      "drawn_triangles": 1176,
+      "off_mm": 1.12
+    },
+    "boiler_pipes": {
+      "source": "boiler_pipes",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "3beefb977a475796",
+      "export": "38e4cf4bc8639822",
+      "step": "a8303718d695dc65",
+      "size_mm": [678.9, 676.8, 1297.9],
+      "triangles": 1036,
+      "drawn_triangles": 1068,
+      "off_mm": 0.41
+    },
+    "boiler_tubes": {
+      "source": "boiler_tubes",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "fdc35cbf9e4c6757",
+      "export": "dfbc861417617c3d",
+      "step": "9e29e39d403005ad",
+      "size_mm": [483, 475.6, 518],
+      "triangles": 1812,
+      "drawn_triangles": 1812,
+      "off_mm": 0.04
+    },
+    "boiler_vessel": {
+      "source": "boiler_vessel",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "77bcd307571cfd90",
+      "export": "9a9a9e15c921b15c",
+      "step": "d2216c4c0a8b5d2b",
+      "size_mm": [680.1, 644.1, 1338],
+      "triangles": 1654,
+      "drawn_triangles": 6076,
+      "off_mm": 1.84
+    },
+    "flow_meter_head": {
+      "source": "flow_meter_head",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "3c58b42604f1f61b",
+      "export": "3108db226c9ed008",
+      "step": "a71b25128a1dc46d",
+      "size_mm": [201, 188, 241],
+      "triangles": 1038,
+      "drawn_triangles": 4656,
+      "off_mm": 0.81
+    },
+    "flow_meter_pipe": {
+      "source": "flow_meter_pipe",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "338f98ae9ca85a08",
+      "export": "eb4039c41a921b94",
+      "step": "0a19d8c389720d59",
+      "size_mm": [432, 319.9, 319.9],
+      "triangles": 1700,
+      "drawn_triangles": 6360,
+      "off_mm": 1.57
+    },
+    "isolation_valve_actuator": {
+      "source": "isolation_valve_actuator",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "a5ecfb76c02cdbce",
+      "export": "b225c43623d3d697",
+      "step": "6bb99917fa8f56f3",
+      "size_mm": [317, 219, 200],
+      "triangles": 876,
+      "drawn_triangles": 3760,
+      "off_mm": 0.8
+    },
+    "isolation_valve_body": {
+      "source": "isolation_valve_body",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "e2ed9758fee2530d",
+      "export": "311db6d2777a050a",
+      "step": "3a4cf9c93631f3d4",
+      "size_mm": [500, 317.5, 416.7],
+      "triangles": 2252,
+      "drawn_triangles": 2928,
+      "off_mm": 1.16
+    },
+    "isolation_valve_disc": {
+      "source": "isolation_valve_disc",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "dabe29826db9c0be",
+      "export": "ca0552ff1614f9c0",
+      "step": "dcadb5d11266ffde",
+      "size_mm": [198, 30, 198],
+      "triangles": 558,
+      "drawn_triangles": 2372,
+      "off_mm": 0.66,
+      "centre_mm": [0, 0, 0]
+    },
+    "pump_base": {
+      "source": "pump_base",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "4df4257749b2ee03",
+      "export": "8dd15e0ce9aedacd",
+      "step": "0104f84a088abb06",
+      "size_mm": [900, 380, 186],
+      "triangles": 260,
+      "drawn_triangles": 260,
+      "off_mm": 0.05
+    },
+    "pump_bearing": {
+      "source": "pump_bearing",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "9527a6e2702e8c9a",
+      "export": "f39becfc43f73541",
+      "step": "9b3e7bf2d1cd91aa",
+      "size_mm": [186, 300, 411.7],
+      "triangles": 1102,
+      "drawn_triangles": 7466,
+      "off_mm": 1.59
+    },
+    "pump_casing": {
+      "source": "pump_casing",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "d2417b80d68a5425",
+      "export": "f85d63ed00f30058",
+      "step": "aabe580351b06f46",
+      "size_mm": [302.9, 421.2, 574],
+      "triangles": 2584,
+      "drawn_triangles": 4658,
+      "off_mm": 0.28
+    },
+    "pump_guard": {
+      "source": "pump_guard",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "4b662d2961aa7940",
+      "export": "d66463a0688ad3d5",
+      "step": "bf3c6c12f3ee2589",
+      "size_mm": [134, 230, 330],
+      "triangles": 806,
+      "drawn_triangles": 5004,
+      "off_mm": 1.06
+    },
+    "pump_impeller": {
+      "source": "pump_impeller",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "dae99853f0d258f8",
+      "export": "0f576ef0815a80d8",
+      "step": "69209ebb2bef9a1b",
+      "size_mm": [71, 272, 272],
+      "triangles": 604,
+      "drawn_triangles": 2006,
+      "off_mm": 1,
+      "centre_mm": [11.5, 0, 0]
+    },
+    "pump_motor": {
+      "source": "pump_motor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "d34166b737d688e5",
+      "export": "5e54048659c8f139",
+      "step": "e0c9167888204f2d",
+      "size_mm": [394, 276, 344],
+      "triangles": 2268,
+      "drawn_triangles": 10030,
+      "off_mm": 1.29
+    },
+    "pump_shaft": {
+      "source": "pump_shaft",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "3e458504b768145c",
+      "export": "f5fb3bb05cf98f67",
+      "step": "622562ff99135968",
+      "size_mm": [380, 106, 104],
+      "triangles": 650,
+      "drawn_triangles": 3580,
+      "off_mm": 1.06,
+      "centre_mm": [274.89, 0, 0]
+    },
+    "thermowell": {
+      "source": "thermowell",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "1e960a0a0a287a83",
+      "export": "d05898b092f1c2f9",
+      "step": "74940613ed37854e",
+      "size_mm": [46.1, 40, 212],
+      "triangles": 164,
+      "drawn_triangles": 866,
+      "off_mm": 0.63
+    },
+    "water_exchanger_bolts": {
+      "source": "water_exchanger_bolts",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "474239197b7f19ea",
+      "export": "5625d6a1db6df774",
+      "step": "7b1c78fc087c2dff",
+      "size_mm": [860, 579.5, 1128],
+      "triangles": 1160,
+      "drawn_triangles": 1160,
+      "off_mm": 0.05
+    },
+    "water_exchanger_frame": {
+      "source": "water_exchanger_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "53ff7780fa35155c",
+      "export": "749e83a9d78afa7d",
+      "step": "8b14f375ad40bc39",
+      "size_mm": [1409.9, 560.1, 1540],
+      "triangles": 862,
+      "drawn_triangles": 2576,
+      "off_mm": 1.57
+    },
+    "water_exchanger_plates": {
+      "source": "water_exchanger_plates",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "110c930ad065fcaf",
+      "export": "230179b2ad1d580e",
+      "step": "eb09725dffb1a364",
+      "size_mm": [414, 480, 1270],
+      "triangles": 2520,
+      "drawn_triangles": 2544,
+      "off_mm": 0.04
+    },
+    "water_exchanger_ports": {
+      "source": "water_exchanger_ports",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "36e88d6148d648c7",
+      "export": "cb17c2e973c4a9e6",
+      "step": "85fa893c0cc2953b",
+      "size_mm": [234, 553.1, 1193.1],
+      "triangles": 1536,
+      "drawn_triangles": 1536,
+      "off_mm": 0.04
+    },
+    "water_pressure_sensor": {
+      "source": "water_pressure_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "df4d7e212fd9e67f",
+      "export": "399333294c355d38",
+      "step": "e0ccd3ed13c8d5e8",
+      "size_mm": [210, 104, 189.9],
+      "triangles": 670,
+      "drawn_triangles": 3278,
+      "off_mm": 0.78
+    },
+    "water_pressure_tubes": {
+      "source": "water_pressure_tubes",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "329faa1413b6e280",
+      "export": "d76380b1a20a56ac",
+      "step": "02f397d12742fc6d",
+      "size_mm": [270, 26, 202],
+      "triangles": 296,
+      "drawn_triangles": 296,
+      "off_mm": 0.04
+    },
+    "water_pressure_valves": {
+      "source": "water_pressure_valves",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "0745ab1ca0e18206",
+      "export": "4d89d08d89251d31",
+      "step": "e18cad615cc6cad9",
+      "size_mm": [169.9, 84, 84],
+      "triangles": 344,
+      "drawn_triangles": 548,
+      "off_mm": 0.62
+    },
+    "water_temperature_sensor": {
+      "source": "water_temperature_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "9ebcf2a459aee9be",
+      "export": "23ea3af611cbb063",
+      "step": "0055096ce196bbc7",
+      "size_mm": [174, 110, 118],
+      "triangles": 766,
+      "drawn_triangles": 2568,
+      "off_mm": 0.65
+    },
+    "well_pipe": {
+      "source": "well_pipe",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "cdee4ca2f5499528",
+      "export": "7530b1bdb01b41e1",
+      "step": "88ad65774af3d67c",
+      "size_mm": [380, 167.8, 193.8],
+      "triangles": 556,
+      "drawn_triangles": 3740,
+      "off_mm": 1.29
+    }
+  }
+}
