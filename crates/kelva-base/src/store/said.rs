@@ -2,7 +2,7 @@
 //!
 //! An I/O error ends a connection, also one that the closure of a change passes over. SQLite does not tell of it
 //! afterwards: it keeps the code of the last call alone, and `rusqlite` does not give that. It only shows that a
-//! transaction is over, and a full disk ends one as well. So each error of SQLite is counted when it becomes a
+//! transaction is over, and a full disk or an interrupt ends one as well. So each error of SQLite is counted when it becomes a
 //! [`StoreError`](super::StoreError), which is what every crate makes of it.
 
 use std::cell::Cell;
@@ -12,7 +12,7 @@ use rusqlite::ffi;
 use super::plain_code;
 
 thread_local! {
-    static SAID: Cell<Said> = const { Cell::new(Said { io_errors: 0, full: 0 }) };
+    static SAID: Cell<Said> = const { Cell::new(Said { io_errors: 0, full: 0, interrupted: 0 }) };
 }
 
 /// How many errors of each kind there were on this thread. They are only counted up, so whoever compares two counts is
@@ -21,6 +21,7 @@ thread_local! {
 pub(super) struct Said {
     io_errors: u64,
     full: u64,
+    interrupted: u64,
 }
 
 impl Said {
@@ -32,6 +33,7 @@ impl Said {
         let mut said = SAID.get();
         said.io_errors += u64::from(is_io_error(error));
         said.full += u64::from(is(error, ffi::SQLITE_FULL));
+        said.interrupted += u64::from(is(error, ffi::SQLITE_INTERRUPT));
         SAID.set(said);
     }
 
@@ -43,6 +45,11 @@ impl Said {
     /// Whether the disk was full since.
     pub(super) fn was_full(self) -> bool {
         SAID.get().full > self.full
+    }
+
+    /// Whether a statement was ended from outside since. Only the [guard](super::guard) does that.
+    pub(super) fn was_interrupted(self) -> bool {
+        SAID.get().interrupted > self.interrupted
     }
 }
 

@@ -2,6 +2,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kelva_base::store::{Prepared, Statement};
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
@@ -9,8 +10,8 @@ use kelva_runtime::frame::{
     Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked, RunStart,
 };
 use kelva_runtime::rule::{ProgramIdentity, ProgramKey};
-use rusqlite::types::FromSql;
-use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
+use rusqlite::types::{FromSql, Value as Sql};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::code::Code;
@@ -29,59 +30,78 @@ pub(crate) fn answer_code(answer: &Answer) -> &'static str {
     Said::from(answer).answer
 }
 
-/// Stores one event, and gives the number that it gets from SQLite.
-pub(crate) fn insert(connection: &Connection, event: &AnswerEvent) -> Result<u64, StoreError> {
-    let said = Said::from(&event.answer);
-    let inputs: Vec<StoredInput> = event.inputs.iter().map(StoredInput::from).collect();
-    let outputs: Vec<StoredOutput> = event.outputs.iter().map(StoredOutput::from).collect();
-    let stored = connection.execute(
+/// The change that stores one event, unless it is the newest one of its rule and equipment already. So it can be tried
+/// again when nobody knows whether it was stored. It gives the number that the event gets from SQLite.
+pub(crate) fn insertion(event: &AnswerEvent) -> Result<Prepared, StoreError> {
+    const INSERT: &str =
         "INSERT INTO faults_event (
             session, rule, equipment, program_key, content_id, engine_version, answer, reason,
             not_running, held_input, held_cause, engine_message, run_number, run_cause,
             run_offset_ms, run_origin_ns, frame_number, engine_time_ns, due_ns, read_utc_us,
             continuous, out_of_service_input, inputs, outputs, last_evaluated_utc_us,
             not_evaluated_since_utc_us, frames_refused, frames_lost, events_lost
-        ) VALUES (
+        ) SELECT
             :session, :rule, :equipment, :program_key, :content_id, :engine_version, :answer, :reason,
             :not_running, :held_input, :held_cause, :engine_message, :run_number, :run_cause,
             :run_offset_ms, :run_origin_ns, :frame_number, :engine_time_ns, :due_ns, :read_utc_us,
             :continuous, :out_of_service_input, :inputs, :outputs, :last_evaluated_utc_us,
             :not_evaluated_since_utc_us, :frames_refused, :frames_lost, :events_lost
-        )",
-        named_params! {
-            ":session": count(event.session),
-            ":rule": event.subject.rule,
-            ":equipment": event.subject.equipment.to_string(),
-            ":program_key": event.subject.program.key.as_bytes(),
-            ":content_id": event.subject.program.content_id,
-            ":engine_version": event.subject.program.engine_version,
-            ":answer": said.answer,
-            ":reason": said.reason,
-            ":not_running": said.not_running,
-            ":held_input": said.held_input,
-            ":held_cause": said.held_cause,
-            ":engine_message": said.engine_message,
-            ":run_number": count(event.run.number),
-            ":run_cause": event.run.cause.code(),
-            ":run_offset_ms": millis(event.run.offset),
-            ":run_origin_ns": nanos(event.run.origin),
-            ":frame_number": count(event.frame),
-            ":engine_time_ns": nanos(event.engine_time),
-            ":due_ns": nanos(event.due),
-            ":read_utc_us": micros(event.read_at),
-            ":continuous": event.continuous,
-            ":out_of_service_input": event.out_of_service_input,
-            ":inputs": json(&inputs)?,
-            ":outputs": json(&outputs)?,
-            ":last_evaluated_utc_us": event.evaluated.last.map(micros),
-            ":not_evaluated_since_utc_us": event.evaluated.not_since.map(micros),
-            ":frames_refused": count(event.refused),
-            ":frames_lost": count(event.lost.frames),
-            ":events_lost": count(event.lost.events),
-        },
-    );
-    stored.map_err(|error| why(connection, error))?;
-    Ok(connection.last_insert_rowid().unsigned_abs())
+        WHERE (
+            SELECT session = :session AND due_ns = :due_ns FROM faults_event
+            WHERE rule = :rule AND equipment = :equipment ORDER BY sequence DESC LIMIT 1
+        ) IS NOT TRUE RETURNING sequence";
+    let text = |words: &str| Sql::from(words.to_owned());
+    let said = Said::from(&event.answer);
+    let inputs: Vec<StoredInput> = event.inputs.iter().map(StoredInput::from).collect();
+    let outputs: Vec<StoredOutput> = event.outputs.iter().map(StoredOutput::from).collect();
+    let values = vec![
+        (":session", count(event.session).into()),
+        (":rule", event.subject.rule.clone().into()),
+        (":equipment", event.subject.equipment.to_string().into()),
+        (
+            ":program_key",
+            event.subject.program.key.as_bytes().to_vec().into(),
+        ),
+        (
+            ":content_id",
+            event.subject.program.content_id.clone().into(),
+        ),
+        (
+            ":engine_version",
+            event.subject.program.engine_version.clone().into(),
+        ),
+        (":answer", text(said.answer)),
+        (":reason", said.reason.map(text).into()),
+        (":not_running", said.not_running.map(text).into()),
+        (":held_input", said.held_input.map(text).into()),
+        (":held_cause", said.held_cause.map(text).into()),
+        (":engine_message", said.engine_message.map(text).into()),
+        (":run_number", count(event.run.number).into()),
+        (":run_cause", text(event.run.cause.code())),
+        (":run_offset_ms", millis(event.run.offset).into()),
+        (":run_origin_ns", nanos(event.run.origin).into()),
+        (":frame_number", count(event.frame).into()),
+        (":engine_time_ns", nanos(event.engine_time).into()),
+        (":due_ns", nanos(event.due).into()),
+        (":read_utc_us", micros(event.read_at).into()),
+        (":continuous", event.continuous.into()),
+        (":out_of_service_input", event.out_of_service_input.into()),
+        (":inputs", json(&inputs)?.into()),
+        (":outputs", json(&outputs)?.into()),
+        (
+            ":last_evaluated_utc_us",
+            event.evaluated.last.map(micros).into(),
+        ),
+        (
+            ":not_evaluated_since_utc_us",
+            event.evaluated.not_since.map(micros).into(),
+        ),
+        (":frames_refused", count(event.refused).into()),
+        (":frames_lost", count(event.lost.frames).into()),
+        (":events_lost", count(event.lost.events).into()),
+    ];
+    let insert = Statement::new(INSERT, values);
+    Ok(Prepared::of(Some(insert), Vec::new())?)
 }
 
 /// The number of this event, if it is the last one of its rule and equipment. No two events of a session were due at

@@ -289,8 +289,9 @@ pub(crate) struct RuleAnswer {
     rule: String,
     /// The id of the equipment that the rule watches.
     equipment: String,
-    /// Which start of the recording runs. An event of another session says nothing about now.
-    session: u64,
+    /// Which start of the recording runs. An event of another session says nothing about now. Null until the recording
+    /// has been able to use the store since the node started.
+    session: Option<u64>,
     now: NowAnswer,
     /// The last time known at which the rule said `fault` or `clear`. Null when none is known.
     last_evaluated_at: Option<Utc>,

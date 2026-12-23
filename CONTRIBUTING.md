@@ -68,11 +68,16 @@ tests are laid out and kept fast.
 A maintainer reviews it and merges it once the check named `CI OK` is green. The first time you
 contribute, the checks may wait until a maintainer starts them.
 
-## Standards
+## Standards and manuals
 
 ASHRAE standards and guidelines (BACnet, Guideline 36, Standard 231, 223P) and IEC and ISO standards
 are copyrighted. Describe what a standard asks for in your own words and name the clause. Never paste
 its text, tables or figures into code, documents, issues or pull requests.
+
+The same holds for a manufacturer's manual, data sheet, register list or MIB file. State the facts
+about a device in your own form. Numbers, units, register addresses, fault codes and the names that
+the device reports or its MIB file defines are written as they are. Write any description in your
+own words.
 
 ## Licence
 

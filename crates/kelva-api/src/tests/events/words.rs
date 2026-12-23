@@ -1,6 +1,7 @@
 //! Everything that a rule can say, in the words of the API.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use kelva_faults::event::{Evaluated, StoredEvent};
 use kelva_faults::recorder::{Now, Status, Unknown, WriteError};
@@ -233,7 +234,7 @@ fn an_input_without_a_value_says_what_was_wrong_with_its_point() {
 #[test]
 fn a_rule_tells_how_its_recording_goes() {
     let mut status = Status {
-        session: 7,
+        session: Some(7),
         now: Now::Unknown(Unknown::Ended),
         evaluated: Evaluated {
             last: Some(start()),
@@ -265,6 +266,24 @@ fn a_rule_tells_how_its_recording_goes() {
             "gone",
             None,
         ),
+        // Why the store has not taken the generation, also when that is a connection that could not be opened.
+        (
+            StoreError::NoGeneration(Box::new(StoreError::Busy)),
+            "busy",
+            None,
+        ),
+        (
+            StoreError::NoGeneration(Box::new(StoreError::NotOpen(Box::new(StoreError::Full)))),
+            "disk_full",
+            None,
+        ),
+        (
+            StoreError::HeldTooLong(Duration::from_secs(2)),
+            "took_too_long",
+            None,
+        ),
+        (StoreError::TooMuch, "failed", None),
+        (StoreError::Replaced, "failed", None),
         (
             StoreError::Unreadable {
                 sequence: 5,
@@ -314,7 +333,7 @@ fn a_rule_tells_how_its_recording_goes() {
 /// A rule that runs, and whose events all reach the disk.
 fn all_is_well() -> Status {
     Status {
-        session: 1,
+        session: Some(1),
         now: Now::Says {
             answer: Answer::Clear,
             out_of_service_input: false,
@@ -353,7 +372,7 @@ fn whatever_changes_of_a_rule_or_its_recording_is_news_but_for_the_time_of_its_f
     let failed = |error, at| Some(WriteError { error, at });
     type Change = fn(&mut Status);
     let changes: [(&str, Change); 10] = [
-        ("session", |status| status.session = 2),
+        ("session", |status| status.session = Some(2)),
         ("now", |status| {
             status.now = Now::Unknown(Unknown::Ended);
         }),

@@ -410,7 +410,7 @@ mod tests {
         }
         for (part, limit) in [
             (Part::Scan, 3),
-            (Part::Recorder, 12),
+            (Part::Recorder, 15),
             (Part::Loader, 1),
             (Part::Store, 5),
         ] {

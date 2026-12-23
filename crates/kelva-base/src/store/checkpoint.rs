@@ -22,7 +22,7 @@ use rusqlite::{Connection, MAIN_DB};
 
 use super::files::Files;
 use super::said::is_io_error;
-use super::wait::{Reopening, Wait, now};
+use super::wait::{Retry, Wait, now};
 use super::{BUSY_TIMEOUT, PAUSE, StoreError, another};
 
 /// How many pages the log has when it is moved into the database. SQLite takes as many for its own.
@@ -117,7 +117,7 @@ impl Checkpointer {
         // It goes last, after the connection.
         let _end = End(self);
         let mut connection = None;
-        let mut reopening = Reopening::default();
+        let mut reopening = Retry::default();
         while self.is_next() {
             let ended = self.once(files, &mut connection, &mut reopening);
             let mut state = self.lock();
@@ -146,7 +146,7 @@ impl Checkpointer {
         &self,
         files: &Files,
         connection: &mut Option<Connection>,
-        reopening: &mut Reopening,
+        reopening: &mut Retry,
     ) -> Result<(), StoreError> {
         let open = || another(files, &[], &Wait::of(BUSY_TIMEOUT)).map(|(opened, _)| opened);
         let open = connection

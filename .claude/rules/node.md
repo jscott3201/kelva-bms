@@ -36,7 +36,7 @@ lead moves the rules in when the release opens.
   The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: each is a box
   setting with bounds, listed in the note's "Settings" table, read at each decision. The stall and stop limits
   of the core parts are constants. A child marks progress on its heartbeat; a silent child is
-  stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s. The store has no heartbeat.
+  stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s, a service's 30 s. The store has no heartbeat.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
   store cannot take is logged and counted in the next one; a minute later one with the state of then is tried
   (AIO-745). At most one entry a minute for each
@@ -52,8 +52,16 @@ lead moves the rules in when the release opens.
   them. The supervisor's own thread takes that exit (code 3) and sends the watchdog ping: no lock of a part, no wait
   for the store without a limit. The tasks that wait for a stop or run it take no lock of a part either: such a read runs where it can
   be given up at a limit. Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
-  only when the whole stop passes four minutes. A service fault restarts the service in place; past its limit, or at its second trip of the
-  store guard inside the window, it is parked and the core runs on. A job is cancelled at its deadline. Never release claims on a self-restart.
+  only when the whole stop passes its limit (all steps and 10 s, about four minutes). A service fault restarts the service in place; past its limit, or at its second own trip of the
+  store guard inside the window, it is parked and the core runs on. The API is never parked, by anybody: back-off
+  to 60 s, and the node keeps its socket. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
+  A service runtime silent for 30 s is given up and built anew, three hanging at most; the process goes on. A frozen
+  service never stops automation: such ends do not count toward the restricted start (owner);
+  a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log
+  writer, schedule evaluator) is not touched. Each start of the API or of a service that commands gets its own handle to command
+  authority, closed as soon as it has ended or is given up, also when it is parked: only a release and the trip of a stop
+  switch pass, the rest is refused, a reset too, and its key is free again. What waits for a service
+  outlives its thread (AIO-756). A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
   update. A return stop releases this start's claims; a restore or rollback stop releases all. A stop signal is always a
@@ -68,8 +76,8 @@ lead moves the rules in when the release opens.
 - Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
   while every core child shows progress, or a stop is inside its four minutes.
 - The node heartbeat object advances only when the watchdog ping goes out.
-- The log writer is never parked or stopped by a person (`part_not_stoppable`); after three abandoned
-  threads it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
+- The API and the log writer are never parked or stopped by a person (`part_not_stoppable`). The log writer: after three abandoned
+  threads that hang at one time it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
 
 ## Later releases, in their notes
 
@@ -79,6 +87,7 @@ lead moves the rules in when the release opens.
 | v0.4 Serve | The one decision function with Cedar behind it | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) |
 | v0.4 Serve | The one crypto policy, the key register and the data key | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
 | v0.4 Serve | `kelva-updater`, the one root helper: its units, request channel and limits act; installs at v0.12 | [`node-updater.md`](../../docs/design/node-updater.md) |
+| v0.4 Serve | The parser child for untrusted files: its two locks, its own unit and user (AIO-544 tries the unit first) | [`supervision-recovery.md`](../../docs/design/supervision-recovery.md), "Untrusted heavy work" |
 | v0.9 Notify | The one outbox, and what may leave the node | [`notifications-escalation.md`](../../docs/design/notifications-escalation.md), [`site-link.md`](../../docs/design/site-link.md) |
 | v0.11 Agents | The assistant beside the node: its socket, group and unit | [`assistant-process.md`](../../docs/design/assistant-process.md) |
 | v0.11.2 Harden | The node authority and the signing key pair; certificates from a site CA | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |

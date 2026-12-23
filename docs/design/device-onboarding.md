@@ -162,7 +162,8 @@ seeded site model.
 At v0.5.1 a naming rule enters a site as schema-checked text on the Model tab, or through the API
 operation behind it, into a draft; it is kept in the site configuration's `model` section with the
 templates in use ([configuration-identity.md](configuration-identity.md)). `kelva site apply` carries
-it from v0.7.1, and file packs carry rules to the next site from v0.15.
+it from v0.7.1, and file packs carry rules to the next site from v0.15. A device profile enters the same way, on the
+Drivers pages and into a `drivers` draft ([driver-binding.md](driver-binding.md), "Device profiles").
 
 ## Point tagging with AI off and AI on
 
@@ -219,7 +220,7 @@ granted level 4 writes drafts itself.
 
 The MCP prompt `onboard_device` strings them together, beside the toolbox's `investigate_point`. The
 output that matters most is the naming rules and profiles a person saves: they keep working with AI
-off and carry to the next site in a file pack.
+off and carry to the next site in a file pack, and a single profile as one file from v0.11.1 (AIO-864).
 
 The agent's limits on the whole path: it proposes a scan plan, sent as a proposal (`kelva_propose`) that a person allowed to
 start that scan approves in the workspace (surveys need a person, [troubleshooting-toolbox.md](troubleshooting-toolbox.md), question 2). At level 4 with the

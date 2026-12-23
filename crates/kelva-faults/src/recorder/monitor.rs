@@ -24,13 +24,13 @@ struct Shared {
     /// Read straight from the queue, so it counts on when the thread is stuck on a disk.
     queue: QueueStatus,
     clock: Clock,
-    session: u64,
     /// How old the last frame may be.
     silent_after: Duration,
 }
 
 #[derive(Clone, Debug)]
 struct State {
+    session: Option<u64>,
     last: Option<Last>,
     evaluated: Evaluated,
     frames_refused: u64,
@@ -52,8 +52,9 @@ struct Last {
 /// How a rule and its recording stand at one moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
-    /// Which start of the recorder this is. An event of another session says nothing about now.
-    pub session: u64,
+    /// Which start of the recorder this is. An event of another session says nothing about now. `None` until the recorder
+    /// can read the events of the ones before.
+    pub session: Option<u64>,
     /// What the rule says now.
     pub now: Now,
     /// When the rule last gave an answer.
@@ -124,7 +125,6 @@ impl Monitor {
         let Shared {
             queue,
             clock,
-            session,
             silent_after,
             ..
         } = &*self.0;
@@ -146,7 +146,7 @@ impl Monitor {
             },
         };
         Status {
-            session: *session,
+            session: state.session,
             now,
             evaluated: state.evaluated,
             frames_dropped: queue.dropped(),
@@ -174,6 +174,7 @@ impl Live {
     pub(super) fn new(changes: &Changes, queue: QueueStatus, clock: Clock) -> Self {
         Self(Arc::new(Shared {
             state: Mutex::new(State {
+                session: changes.session(),
                 last: None,
                 evaluated: changes.evaluated(),
                 frames_refused: 0,
@@ -185,7 +186,6 @@ impl Live {
             }),
             queue,
             clock,
-            session: changes.session(),
             silent_after: changes.period() * 3,
         }))
     }
@@ -205,6 +205,7 @@ impl Live {
 
     pub(super) fn show(&self, recorder: &Recorder, is_closed: bool) {
         let mut state = self.0.lock();
+        state.session = recorder.changes.session();
         state.evaluated = recorder.changes.evaluated();
         state.frames_refused = recorder.changes.all_refused();
         state.events_waiting = recorder.waiting.len();

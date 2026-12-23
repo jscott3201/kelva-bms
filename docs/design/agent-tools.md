@@ -179,6 +179,10 @@ to it. What bounds that:
   person ([driver-model.md](driver-model.md)).
 - An enabled point is read only. Commanding it still needs the allow list and a test write, both a
   person's.
+- A Modbus point whose multiplier stands in a register is enabled with its accepted multiplier empty,
+  and stays bad until a person accepts one. A draft that sets or changes that value, also on a new
+  point, is a person's to publish ([driver-binding.md](driver-binding.md), "Modbus"; design lead,
+  2026-12-23).
 - Starting the scan that finds a device, and accepting a class, stay with people.
 
 A company record, and which company a person or an agent belongs to, decide what a reader sees. They are

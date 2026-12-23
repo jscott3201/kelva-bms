@@ -3,8 +3,10 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kelva_base::store::Done;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_runtime::frame::{
@@ -19,7 +21,9 @@ use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, Subject
 use crate::reader::EventReader;
 use crate::tests::fan::{Folder, equipment, held, rule, start};
 
+/// Each is due at a time of its own, as in the node. Else it would be there already.
 fn event(answer: Answer) -> AnswerEvent {
+    static MADE: AtomicU64 = AtomicU64::new(0);
     AnswerEvent {
         subject: Subject {
             rule: "AHU-0039".to_owned(),
@@ -36,7 +40,7 @@ fn event(answer: Answer) -> AnswerEvent {
         },
         frame: 7,
         engine_time: Duration::from_secs(35),
-        due: Duration::from_secs(40),
+        due: Duration::from_secs(40 + MADE.fetch_add(1, Ordering::Relaxed)),
         read_at: start(),
         continuous: true,
         out_of_service_input: false,
@@ -52,8 +56,8 @@ fn event(answer: Answer) -> AnswerEvent {
 fn by_hand(folder: &Folder, events: &[AnswerEvent]) -> Connection {
     let mut writer = open_to_record(&folder.store()).unwrap();
     for (number, event) in (1..).zip(events) {
-        let stored = writer.change(|transaction| insert(transaction, event));
-        assert_eq!(stored, Ok(number));
+        let stored = writer.change(&insertion(event).unwrap());
+        assert_eq!(stored, Ok(Done::Stored(Some(number))));
     }
     Connection::open(folder.file()).unwrap()
 }
@@ -290,6 +294,8 @@ proptest! {
 
     #[test]
     fn whatever_is_stored_comes_back_as_it_was(events in prop::collection::vec(any_event(), 1..4)) {
+        let sessions = (1..).zip(events);
+        let events: Vec<_> = sessions.map(|(session, event)| AnswerEvent { session, ..event }).collect();
         prop_assert_eq!(there_and_back(&events), events);
     }
 
@@ -530,8 +536,8 @@ fn a_reader_changes_nothing_and_finds_no_table_where_nobody_recorded() {
     assert_eq!(missing, Err(StoreError::NoTable));
     drop(open_to_record(&store).unwrap());
     let reader = open_to_read(&folder.file()).unwrap();
-    let refused = insert(&reader, &event(Answer::Clear));
-    assert_eq!(refused, Err(StoreError::ReadOnly));
+    let refused = reader.execute("UPDATE faults_event SET session = 2", []);
+    assert_eq!(refused.map_err(StoreError::from), Err(StoreError::ReadOnly));
 }
 
 #[test]
@@ -562,6 +568,10 @@ fn an_error_says_what_is_wrong_in_words() {
         StoreError::NoTable,
         StoreError::Setting("synchronous"),
         StoreError::NotOpen(Box::new(StoreError::NoTable)),
+        StoreError::HeldTooLong(Duration::from_millis(1_500)),
+        StoreError::TooMuch,
+        StoreError::NoGeneration(Box::new(StoreError::NoTable)),
+        StoreError::Replaced,
         StoreError::Unreadable {
             sequence: 7,
             column: "answer",
@@ -570,13 +580,23 @@ fn an_error_says_what_is_wrong_in_words() {
     ];
     let words: std::collections::BTreeSet<_> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(words.len(), errors.len());
+    let too_long = StoreError::HeldTooLong(Duration::from_millis(1_500)).to_string();
+    assert!(too_long.contains(" longer than 1.5 s "), "{too_long}");
     // The reason of the node's store is the reason here.
-    let not_open = store::StoreError::NotOpen(Box::new(store::StoreError::Gone));
-    let not_open = StoreError::from(not_open);
-    assert_eq!(not_open, StoreError::NotOpen(Box::new(StoreError::Gone)));
-    assert!(
-        not_open
-            .to_string()
-            .ends_with(&StoreError::Gone.to_string())
-    );
+    let gone = || Box::new(store::StoreError::Gone);
+    for (error, expected) in [
+        (
+            store::StoreError::NotOpen(gone()),
+            StoreError::NotOpen(Box::new(StoreError::Gone)),
+        ),
+        (
+            store::StoreError::NoGeneration(gone()),
+            StoreError::NoGeneration(Box::new(StoreError::Gone)),
+        ),
+    ] {
+        let error = StoreError::from(error);
+        assert_eq!(error, expected);
+        let words = error.to_string();
+        assert!(words.ends_with(&StoreError::Gone.to_string()), "{words}");
+    }
 }

@@ -12,6 +12,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::StoreError;
+use super::holding::Holding;
 use super::wait::Wait;
 
 /// How many changes of the command lane go ahead in a row of one that waits in the other lane.
@@ -42,6 +43,8 @@ pub(super) struct Queue {
     line: Mutex<Line>,
     /// Told whenever the turn goes to somebody else.
     moved: Condvar,
+    /// Who holds the lock. Never locked together with the line.
+    holding: Mutex<Holding>,
 }
 
 /// Who writes, and who waits. While nobody has the turn, nobody waits.
@@ -102,24 +105,39 @@ impl Line {
 }
 
 impl Queue {
-    /// Waits until it is this one's turn.
+    /// Waits until it is the turn of this change, which `by` makes.
     ///
     /// # Errors
     ///
     /// [`StoreError::Busy`] when nothing is left of `wait`, also when the one in front never ends. It waits no more then.
-    pub(super) fn turn(&self, lane: Lane, wait: &Wait) -> Result<Turn<'_>, StoreError> {
+    pub(super) fn turn(
+        &self,
+        lane: Lane,
+        by: &'static str,
+        wait: &Wait,
+    ) -> Result<Turn<'_>, StoreError> {
         let mut line = self.lock();
         let number = line.arrive(lane);
         while !line.has_turn(number) {
             let left = wait.left();
             if left.is_zero() {
                 line.leave(lane, number);
+                drop(line);
+                self.holding().has_kept_one_out();
                 return Err(StoreError::Busy);
             }
             let woken = self.moved.wait_timeout(line, left);
             line = woken.unwrap_or_else(PoisonError::into_inner).0;
         }
+        drop(line);
+        self.holding().begins(by);
         Ok(Turn(self))
+    }
+
+    /// What is known of the lock.
+    pub(super) fn holding(&self) -> MutexGuard<'_, Holding> {
+        // Nothing that changes it panics halfway.
+        self.holding.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Notes that a change has waited for this long.
@@ -150,6 +168,7 @@ pub(super) struct Turn<'queue>(&'queue Queue);
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
+        self.0.holding().ends();
         self.0.lock().pass_on();
         self.0.moved.notify_all();
     }

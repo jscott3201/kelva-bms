@@ -46,7 +46,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 
 | Decision | What it means here |
 | --- | --- |
-| One binary for the node; drivers compiled in (owner, 2026-12-18) | The updater is a second binary of the package, not of the node. Nothing of the running node moves out of its process except the parser child (AIO-537) |
+| One binary for the node; drivers compiled in (owner, 2026-12-18) | The updater is a second binary of the package, not of the node. Nothing of the running node moves out of its process except the parser child (AIO-537) and, if a loader ships, driver plugin runners ([driver-plugins.md](driver-plugins.md)) |
 | Releases signed keylessly in CI; no older version installs (AIO-177, question 4) | The updater does the check that counts, on its own copy of the file |
 | A failed update returns by itself only inside a 15-minute window (question 5) | The updater runs the window and the return |
 | Planned restarts and updates keep claims; a planned shutdown releases them, paced (command authority) | The updater names the stop it asks for (below) |
@@ -261,7 +261,7 @@ kept until the next update is staged, for a rollback.
   joins the updater's list of failed versions, and the previous build starts. An unattended update window never
   stages a failed version again; a person may, with `retry_failed`.
 - The returned build runs a **return window** of 15 minutes. It has nowhere further to return to: an unclean end in
-  it counts toward restricted start (supervision note), and the updater stays out of the way.
+  it counts toward restricted start, but for one that a frozen service caused (supervision note), and the updater stays out of the way.
 - Audit and journal records of the failed window are exported from the failed store by a `kelva` step, and one record
   naming that file and its hash is appended to the restored chain (lifecycle note, step 10). The step also compares the
   access and the role tables of the two stores and carries over security notices not yet sent, as a rollback does.
@@ -517,7 +517,7 @@ One lock, `updater/lock`, is held by every run of the request, recovery and wind
 
 An unclean end inside the window belongs to the updater: it returns to the previous build, and that end does not
 count toward restricted start. The count of three unclean ends in 30 minutes runs only on a committed build and
-starts afresh after a return. An unclean end in the return window counts (supervision note, "Restarting the
+starts afresh after a return. An unclean end in the return window counts, but for one that a frozen service caused (supervision note, "Restarting the
 process").
 
 ## Who may ask
