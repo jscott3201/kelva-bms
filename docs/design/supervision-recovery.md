@@ -32,7 +32,7 @@ The node stays one process and one binary (owner decision). Inside it:
 
 | Decision | What it means here |
 | --- | --- |
-| One Rust binary; drivers are Tokio tasks, the engine runs on scan threads (platform outline, AIO-7) | The supervisor works inside one process. Separate processes are kept for the parsers of question 4 only |
+| One Rust binary; drivers are Tokio tasks, the engine runs on scan threads (platform outline, AIO-7) | The supervisor works inside one process. Separate processes are kept for the parsers of question 4 and, once a loader exists, for driver plugins (owner, 2026-12-23) |
 | On failure the node lets go; the field controller's own logic is the fail-safe (AIO-7, AIO-15) | Every recovery step ends in "claims lapse", never in a value the node chooses |
 | The bar to stop is low and the bar to restart is high; a reboot never re-enables writes (AIO-15) | The restricted start trips Stop all automation and a person clears it |
 | Administrator operations are people only and never offered to an agent (AIO-18) | Part control is an administer operation |
@@ -446,7 +446,19 @@ Parsing an imported BMS export, decoding an uploaded image (a photo or a floor p
 [`file-store.md`](file-store.md)) and, from v0.12, reading the advisories of a release file
 ([`releases-and-channels.md`](releases-and-channels.md)) meet hostile input that a bound in code does not always catch. They run in a short-lived child process of the same binary, with a memory and time limit, no network
 and no access to the data directory (it gets its input over a pipe and answers over one),
-from v0.4 Serve (owner, 2026-12-20, question 4). Nothing else leaves the process.
+from v0.4 Serve (owner, 2026-12-20, question 4).
+
+**The lock needs two layers** (design lead, 2026-12-23). The kernel that the Raspberry Pi project ships for the base box
+has no Landlock (its 6.12 and 6.18 configurations), and a child of the same user can there still read the node's memory
+or lower its limits. So the child locks itself before it reads the first byte (no new privileges, an address space
+limit, a system call filter, and Landlock where the kernel has it), and it runs as a system user of its own, which the
+unit of AIO-544 has to supply. Its test runs with Landlock turned off.
+
+**One other thing leaves the process, later: a driver plugin** (owner, 2026-12-23). Its runner lives as long as its
+network and has the same two layers ([`driver-plugins.md`](driver-plugins.md)). It is a service of its network: its loss
+takes that network down, it starts again with the driver's back-off, it is parked past the restart limit, and it is
+ended before the node when memory runs short. It is never a core fault and is not counted as an unclean end of the
+node. Nothing else leaves the process.
 
 ## Settings
 

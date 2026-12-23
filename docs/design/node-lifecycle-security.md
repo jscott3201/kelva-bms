@@ -330,7 +330,7 @@ With keyless signing the release workflow is the root of trust, so the design pr
 | Replayed old releases, frozen mirrors | The node refuses a version older than its own; the update check compares with the newest release the server lists |
 | A site that wants the last word | A site approval key is not in the first release. It can be added later without changing how releases are signed |
 
-Driver plugins (AIO-8) will be signed the same way when they arrive, with each publisher’s workflow identity checked against a list the site approves. Not checked: offline verification of a Sigstore bundle with the `sigstore` crate (0.16.0) was not tried.
+Driver plugins ([driver-plugins.md](driver-plugins.md), AIO-8) will be signed the same way when they arrive, with each publisher’s workflow identity checked against a list the site approves. A site’s Administrator may also accept a private publisher’s own key; its plugins are shown as not reviewed by Kelva and only read at first (owner, 2026-12-23). Not checked: offline verification of a Sigstore bundle with the `sigstore` crate (0.16.0) was not tried.
 
 ### The update path
 

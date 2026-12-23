@@ -16,6 +16,8 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered (a 
 
 **Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.15; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.15 Integrate, after the pilot (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
 
+**Amended on 2026-12-23 (owner, AIO-864).** A device profile travels alone as one file from v0.11.1, before the packs ([driver-binding.md](driver-binding.md), “Device profiles”).
+
 ## Summary and recommendation
 
 Commissioning on a Kelva node is one job per site that ends in a handover the owner accepts in the node. Every step it uses is already designed in an accepted note; this note ties them into one job and adds four things: a point checkout that records the physical effect as well as the read-back, functional tests, a readiness board per piece of equipment, and the handover package. The recommended design, in seven points:
@@ -364,7 +366,7 @@ The first templates are generated from the library’s point dictionaries and ar
 - **Copy and change.** Copying a generated template records what it was derived from, so a later library change can be compared with it.
 - **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends. A failed check names the line.
 - **Applied as proposals.** Applying a template to devices or groups of points proposes classes, owners and relations; it accepts nothing. Re-applying a changed template proposes only the difference; equipment already made from it does not change by itself.
-- **Carried between sites.** From v0.15 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). There is no registry or market for them at v0.15; one may come later. A pack can also carry fault rule choices, below.
+- **Carried between sites.** From v0.15 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). A single device profile already travels as one file from v0.11.1 (owner, 2026-12-23, AIO-864), and a pack carries that same file. There is no registry or market for them at v0.15; one may come later. A pack can also carry fault rule choices, below.
 
 #### Fault rule choices in a pack
 
@@ -505,7 +507,7 @@ The accepted notes name about a dozen commands across two binaries. This note ma
 | Identity | `kelva id new <prefix>` | Offline | AIO-17 |
 | Site configuration | `kelva site export`, `plan`, `apply`, `diff`, `fmt`; `--csv` for the points and equipment tables | Both | AIO-17, this note |
 | Import | `kelva scan`, `kelva devices`, `kelva points enable` | Online | AIO-8 |
-| Model content | `kelva template check`, `kelva naming check`, `kelva profile check`, `kelva pack export` and `import` | Check offline; import online | This note |
+| Model content | `kelva template check`, `kelva naming check`, `kelva profile check`, `export` and `import`, `kelva pack export` and `import` | Check offline; import online | This note |
 | Sequences | `kelva seq fmt`, `check`, `emit` (oce-author at the node’s engine pin); `kelva program admit`; `kelva bind`; `kelva deploy`; `kelva promote` | fmt, check and emit offline; the rest online | AIO-31 |
 | Checkout | `kelva checkout list`, `kelva checkout run`, `kelva checkout sensor` | Online, local session for run and sensor | This note |
 | Functional tests | `kelva test check` (offline), `kelva test run`, `kelva test results` | Both | This note |

@@ -61,6 +61,7 @@ Path rule: [`drivers.md`](../../.claude/rules/drivers.md).
 | Note | Issue | What it settles |
 | --- | --- | --- |
 | [Driver binding](driver-binding.md) | AIO-8 | Finding devices, importing their points, keeping a value and a quality for each point, and carrying out the writes command authority approves |
+| [Driver plugins](driver-plugins.md) | AIO-8 | Most additions are data or API clients; a driver by an outside author is one signed WebAssembly file with one step function, in a locked process beside the node, behind a frame gate in the node, read only at first; the loader has no date and ships on exit tests |
 | [Common driver model and data paths](driver-model.md) | none | One intake for every value, one command path for every change to equipment and one outbox for every delivery the node pushes, beside served reads and the two cursor exporters, so a new protocol follows the same driver contract |
 | [Running beside an existing building management system](bms-coexistence.md) | AIO-19 | How the node arrives second beside a BACnet or Haystack compatible BMS: another client on the same controllers, never a module inside it, in stages from survey to handover unit by unit |
 | [Integrator troubleshooting toolbox](troubleshooting-toolbox.md) | none | Diagnostics built into the node on the drivers it already runs, instead of a second BACnet tool on the same box |

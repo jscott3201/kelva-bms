@@ -588,12 +588,12 @@ The node is extended at four seams. None of them puts another party’s applicat
 | --- | --- | --- | --- |
 | API client | Apps, dashboards, tenant apps, analytics, maintenance links, a portfolio service | A service principal with grants; HTTP, the stream and webhooks | From v0.4 |
 | Content | Sequences and fault rules from the library, equipment templates, device profiles, request types, report templates | Schema-checked data with a digest, imported through the API | As each service lands |
-| Driver | A new protocol or device family | A compiled-in Rust crate now; a sandboxed component later (AIO-8) | Loader after three drivers exist |
+| Driver | A new protocol or device family | A compiled-in Rust crate now; later a signed WebAssembly file in a locked process beside the node ([driver-plugins.md](driver-plugins.md), AIO-8) | Loader on demand after the pilot, no date (owner, 2026-12-23) |
 | Agent | Model-driven work | The agent interface | v0.11 |
 
 A commercial product, a hosted or portfolio service included, uses the public API only. If it needs something the API lacks, the operation is added to the catalog for everyone. There are no private routes. This is what keeps the open core honest and the fork unnecessary.
 
-Not offered: plugins that run inside the node, scripts stored and run by the node, and routes mounted by a third party. Each would widen the safety case of a process that commands equipment. If in-process extensions are wanted later, they follow the driver loader and use the same sandbox.
+Not offered: plugins that run inside the node, scripts stored and run by the node, and routes mounted by a third party. Each would widen the safety case of a process that commands equipment. A driver plugin does not change this: it runs in its own locked process, decodes a protocol and calls no operation of this API ([driver-plugins.md](driver-plugins.md)). A later kind of extension would follow it and stay outside the node process too.
 
 Clients are generated from the OpenAPI document. The TypeScript client is the one the workspace uses, so it is exercised every day. A Python SDK for notebooks and data work follows at v0.12. A command line client is one more API client.
 
