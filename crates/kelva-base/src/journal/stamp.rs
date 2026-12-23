@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::clock::trust::ClockTrust;
+use crate::clock::trust::{ClockTrust, Reading};
 use crate::clock::{BootId, Clock, MonotonicTime};
 
 /// Stamps the acts of one start of the node.
@@ -49,11 +49,11 @@ impl Stamps {
     /// The stamp of an act that happens now.
     #[must_use]
     pub fn now(&self) -> Stamp {
-        let now = self.clock.now();
-        let since_origin = now.monotonic().since_origin();
+        let Reading { moment, is_trusted } = self.trust.read(&self.clock);
+        let since_origin = moment.monotonic().since_origin();
         Stamp {
-            at_utc_us: micros(now.civil()),
-            clock_trusted: self.trust.now().is_trusted(),
+            at_utc_us: micros(moment.civil()),
+            clock_trusted: is_trusted,
             start: self.start,
             boot: self.boot.clone(),
             // The column holds 292 years.

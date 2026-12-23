@@ -2,6 +2,7 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
+use kelva_base::clock::trust::Reading;
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::{ChangeError, StoreError};
@@ -32,7 +33,8 @@ struct Target {
 impl CommandPath {
     /// Carries out one request to its end.
     pub(super) async fn write(&mut self, request: WriteRequest) -> Answer {
-        let now = self.clock.now();
+        // The one answer for this write. The clock may be synchronised while it waits.
+        let now = self.boot.clock.read(&self.clock);
         let (known, unreadable) = match self.ledger.by_key(&request.key).await {
             Ok(known) => (known, None),
             Err(LedgerError::Unreadable { sequence, .. }) => (None, Some(sequence)),
@@ -77,7 +79,13 @@ impl CommandPath {
         let on_loopback = device.map_or(Ok(()), |device| {
             loopback::check(request.point, self.device.address_of(device).as_ref())
         });
-        let checked = check(&request, &self.table, allowed, now.civil(), on_loopback);
+        let checked = check(
+            &request,
+            &self.table,
+            allowed,
+            now.moment.civil(),
+            on_loopback,
+        );
         let made = match checked {
             Ok(length) => match self.unreadable(request.point) {
                 None => {
@@ -89,7 +97,7 @@ impl CommandPath {
             Err(why) => Err(why),
         };
         match made {
-            Ok((target, length)) => self.make(claim, target, length, now).await,
+            Ok((target, length)) => self.make(claim, target, length, now.moment).await,
             Err(why) => self.not_made(claim, None, why).await,
         }
     }
@@ -99,7 +107,7 @@ impl CommandPath {
     /// Nothing is looked up for it, not even its key: whoever asks again finds what an earlier request with the key came
     /// to. The claim is recorded without the key, so the same request can be made through the next handle of the part.
     pub(super) async fn part_has_ended(&mut self, request: &WriteRequest) -> Answer {
-        let Some(mut claim) = self.draft(request, self.clock.now()) else {
+        let Some(mut claim) = self.draft(request, self.boot.clock.read(&self.clock)) else {
             return no_id(request);
         };
         claim.key = None;
@@ -109,7 +117,12 @@ impl CommandPath {
     }
 
     /// What `request` becomes if nothing speaks against it. `None` when it cannot be given an id.
-    fn draft(&self, request: &WriteRequest, now: Moment) -> Option<Claim> {
+    fn draft(&self, request: &WriteRequest, now: Reading) -> Option<Claim> {
+        let Reading {
+            moment: now,
+            is_trusted,
+            ..
+        } = now;
         let mut random = [0; 10];
         getrandom::fill(&mut random).ok()?;
         // A clock that was never set may be before the first time that an id can hold.
@@ -131,7 +144,7 @@ impl CommandPath {
                 at: to_the_microsecond(now.civil()),
                 on_boot_clock: now.monotonic(),
                 boot: self.boot.id.clone(),
-                clock_was_trusted: self.boot.clock.now().is_trusted(),
+                clock_was_trusted: is_trusted,
             },
             hold: None,
             replaces: None,

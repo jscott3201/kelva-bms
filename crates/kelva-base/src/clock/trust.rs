@@ -2,7 +2,8 @@
 //!
 //! There is one answer for the whole node. `kelva-node` works it out once a second and gives it to a [`ClockDecider`].
 //! Everybody else has a [`ClockTrust`] and asks it [now](ClockTrust::now), at the moment of the act that hangs on it. Keep
-//! the handle and never the answer, and decide nothing of this on your own.
+//! the handle and never the answer, and decide nothing of this on your own. Whoever records a time along with the answer
+//! takes both from one [reading](ClockTrust::read).
 //!
 //! Whoever has to act on a change [follows](ClockTrust::follow) the steps of the clock and the changes of the answer.
 //!
@@ -18,6 +19,8 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+use super::{Clock, Moment};
 
 /// How many events are kept for those who follow. More than the clock of a healthy machine makes in years.
 const KEPT: usize = 64;
@@ -35,6 +38,9 @@ pub enum TrustReason {
     CannotSay,
     /// The system says that its clock is not synchronised, and could not say it before. What was so before does not count.
     NotSynchronised,
+    /// The system says that its clock is synchronised, and how far off it can be is too much. No clock chip speaks for it
+    /// either.
+    ErrorTooLarge,
     /// It was not synchronised in this boot, and the system did not take the time from a clock chip.
     NoBatteryBackedClock,
     /// The same, and the clock chip cannot be read.
@@ -57,12 +63,13 @@ pub enum TrustReason {
 
 impl TrustReason {
     /// Every reason.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Synchronised,
         Self::Kept,
         Self::BatteryBackedClock,
         Self::CannotSay,
         Self::NotSynchronised,
+        Self::ErrorTooLarge,
         Self::NoBatteryBackedClock,
         Self::ChipUnreadable,
         Self::ChipDiffers,
@@ -92,6 +99,7 @@ impl TrustReason {
             Self::BatteryBackedClock => "battery_backed_clock",
             Self::CannotSay => "cannot_say",
             Self::NotSynchronised => "not_synchronised",
+            Self::ErrorTooLarge => "error_too_large",
             Self::NoBatteryBackedClock => "no_battery_backed_clock",
             Self::ChipUnreadable => "chip_unreadable",
             Self::ChipDiffers => "chip_differs",
@@ -177,6 +185,17 @@ pub enum ClockEvent {
     },
 }
 
+/// Both times of a clock, and whether the time of day was trusted when they were read. Only [`ClockTrust::read`] makes one,
+/// so nobody puts a time beside an answer that is not its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Reading {
+    /// Both times.
+    pub moment: Moment,
+    /// Whether [`civil`](Moment::civil) of it is trusted.
+    pub is_trusted: bool,
+}
+
 /// Says whether the time of day can be trusted. Clone it freely: every clone gives the same answer.
 #[derive(Clone, Debug)]
 pub struct ClockTrust(Arc<Mutex<Known>>);
@@ -197,7 +216,26 @@ impl ClockTrust {
         self.lock().state
     }
 
-    /// Follows what happens from now on.
+    /// Reads `clock`, and says whether its time of day is trusted. Carry the two on together, and do not ask again for the
+    /// same act.
+    ///
+    /// The answer comes first and the time after it, because the order decides. A clock is set right before it is trusted.
+    /// So a time that is read after a yes is from after that. Read the other way round, a time from before the first
+    /// synchronisation, which can be years off, could get the yes that came after it. In this order a right time can get a
+    /// no, and that is harmless.
+    ///
+    /// No order helps when somebody sets a clock that is trusted: the node sees that at its next look, a second later.
+    #[must_use]
+    pub fn read(&self, clock: &Clock) -> Reading {
+        let is_trusted = self.now().is_trusted();
+        Reading {
+            moment: clock.now(),
+            is_trusted,
+        }
+    }
+
+    /// Follows what happens from now on. Whoever wants the state too follows first and asks for it after that: a change
+    /// between the two is then told twice, and the other way round it would be missed.
     #[must_use]
     pub fn follow(&self) -> ClockEvents {
         ClockEvents {

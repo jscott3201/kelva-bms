@@ -147,7 +147,7 @@ fn a_claim_that_is_to_end_stays_open_until_its_write_cannot_land_any_more() {
 fn a_node_that_starts_after_it_may_have_sent_something_gives_that_the_time_to_land() {
     let start = after(11 * MINUTE);
     let until = 11 * MINUTE + IN_FLIGHT;
-    let resumed = |claim| Held::resumed(claim, None, &boot("first", true), IN_FLIGHT, start);
+    let resumed = |claim| resumed(claim, None, &boot("first", true), start);
     for answer in [None, Some(Answered::Nothing), Some(Answered::Accepted)] {
         let mut claim = claim(1);
         claim.write.answer = answer;
@@ -350,7 +350,7 @@ fn an_earlier_claim_that_somebody_ended_comes_back_only_to_be_released() {
     // An end that a start without a clock has decided is not in the ledger before somebody asks for it.
     for (kept, is_stored) in [(earlier.clone(), false), (row.clone(), true)] {
         let boot = boot("second", false);
-        let mut held = Held::resumed(held.claim.clone(), Some(kept), &boot, IN_FLIGHT, now);
+        let mut held = resumed(held.claim.clone(), Some(kept), &boot, now);
         let (ending, row) = held.end_earlier(earlier.id, person(), None, now).unwrap();
         assert_eq!(row.is_none(), is_stored);
         assert!(row.is_none_or(|row| row.ending == ending.ending));
@@ -359,13 +359,7 @@ fn an_earlier_claim_that_somebody_ended_comes_back_only_to_be_released() {
     }
 
     let before = levels(&[(SLOT, Some(18.0))]);
-    let restarted = Held::resumed(
-        held.claim.clone(),
-        Some(row),
-        &boot("first", false),
-        IN_FLIGHT,
-        now,
-    );
+    let restarted = resumed(held.claim.clone(), Some(row), &boot("first", false), now);
     let day = 24 * 60 * MINUTE;
     for held in [held, restarted] {
         let (back, _) = held.looked(&before, after(20 * MINUTE));

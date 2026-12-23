@@ -30,11 +30,18 @@ pub struct KernelClock {
 /// What the operating system says when it does not answer, such as a filter of system calls that keeps this one out. On
 /// another system than Linux it is always [`Unsupported`](io::ErrorKind::Unsupported).
 #[cfg(target_os = "linux")]
+pub fn read() -> io::Result<KernelClock> {
+    let (state, answer) = ask()?;
+    Ok(of_timex(state, &answer))
+}
+
+/// The return value of the call, and what it has written.
+#[cfg(target_os = "linux")]
 #[expect(
     unsafe_code,
     reason = "nothing safe asks this of the kernel yet (AGENTS.md, rule 3)"
 )]
-pub fn read() -> io::Result<KernelClock> {
+fn ask() -> io::Result<(i32, libc::timex)> {
     // All zero. With `modes` 0 the call only asks.
     let mut asked = std::mem::MaybeUninit::<libc::timex>::zeroed();
     // SAFETY: the pointer is to a whole `timex` of our own, which nothing else has and which outlives the call. The kernel
@@ -44,10 +51,24 @@ pub fn read() -> io::Result<KernelClock> {
     if state < 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(KernelClock {
-        is_synchronised: state != libc::TIME_ERROR,
-        max_error: micros(answer.maxerror),
-    })
+    Ok((state, answer))
+}
+
+/// The largest error counts, and not `esterror`, which is what the time service guesses.
+#[cfg(target_os = "linux")]
+fn of_timex(state: i32, answer: &libc::timex) -> KernelClock {
+    of_answer(state, answer.maxerror)
+}
+
+/// What the return value of the call says, with the largest error in microseconds. The kernel gives 0 to 4 for a
+/// synchronised clock, where 1 to 4 have to do with a leap second, and 5 for any other. A number that it does not have yet
+/// speaks for nothing.
+#[cfg(any(target_os = "linux", test))]
+fn of_answer(state: i32, max_error: impl TryInto<u64>) -> KernelClock {
+    KernelClock {
+        is_synchronised: (0..=4).contains(&state),
+        max_error: micros(max_error),
+    }
 }
 
 /// Asks nobody: only Linux has an answer.
@@ -76,6 +97,27 @@ mod tests {
     fn an_error_that_is_no_number_of_microseconds_is_the_largest_one() {
         assert_eq!(micros(1_100_000), Duration::from_millis(1100));
         assert_eq!(micros(-1), Duration::MAX);
+    }
+
+    #[test]
+    fn a_clock_is_synchronised_in_the_states_0_to_4_and_in_no_other() {
+        for state in -1..=6 {
+            let clock = of_answer(state, 7);
+            assert_eq!(clock.is_synchronised, (0..5).contains(&state), "{state}");
+            assert_eq!(clock.max_error, Duration::from_micros(7));
+        }
+    }
+
+    /// Only the kernel makes such an answer here. Where it is kept from that, the test below says so.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn of_the_two_errors_the_largest_one_counts_and_the_states_are_those_of_linux() {
+        let Ok((_, mut answer)) = ask() else { return };
+        (answer.maxerror, answer.esterror) = (3, 4);
+        let said = of_timex(libc::TIME_OK, &answer);
+        assert_eq!(said.max_error, Duration::from_micros(3));
+        assert!(said.is_synchronised && of_timex(libc::TIME_WAIT, &answer).is_synchronised);
+        assert!(!of_timex(libc::TIME_ERROR, &answer).is_synchronised);
     }
 
     /// A container may keep the call out. A machine of CI does not, so there it has to answer.

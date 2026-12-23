@@ -13,7 +13,8 @@ use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
 
 use crate::support::{
-    FAN, MINUTE, SECOND, SETPOINT, Site, ada, boot, end_of, lasting, set, setpoint, settings, turn,
+    FAN, MINUTE, SECOND, SETPOINT, Site, ada, boot, end_of, lasting, set, setpoint, settings,
+    synchronise_after, turn,
 };
 
 fn holds(number: f64) -> Option<Slot> {
@@ -86,6 +87,33 @@ async fn each_write_has_the_trust_in_the_clock_of_its_own_moment() {
         .map(|it| (it.made.clock_was_trusted, has_an_end(it)))
         .collect();
     assert_eq!(found, [(false, false), (true, true)]);
+}
+
+/// The clock is 20 minutes fast at the beginning. Each round it is put right one reading later.
+#[tokio::test(start_paused = true)]
+async fn a_synchronisation_anywhere_in_a_write_gives_a_time_from_before_it_no_trust() {
+    let mut found = Vec::new();
+    for readings in 1.. {
+        let (site, trust) = (Site::new().await, SimulatedTrust::untrusted());
+        let clock = trust.trust();
+        let node = site.start_node(Boot {
+            clock: clock.clone(),
+            ..boot("first", false)
+        });
+        let node = node.await;
+        let begins = site.clock.clock().now().civil();
+        synchronise_after(&site, readings, &trust);
+        let claim = site.claim(&node, set("a", 21.0)).await;
+        if !clock.now().is_trusted() {
+            break;
+        }
+        let made = &claim.made;
+        let ends_at = claim.hold.as_ref().unwrap().ends_at;
+        assert_eq!(ends_at.is_some(), made.clock_was_trusted, "{readings}");
+        assert_eq!(made.at < begins, made.clock_was_trusted, "{readings}");
+        found.push(made.clock_was_trusted);
+    }
+    assert!(found.contains(&false), "it came in the middle of a write");
 }
 
 #[tokio::test(start_paused = true)]
