@@ -77,6 +77,20 @@ fn a_revision_keeps_what_it_does_not_touch_and_the_older_ones_stay_as_they_were(
     assert_eq!(documents, Ok(4));
 }
 
+/// Whoever hangs with an older revision in memory costs only what is other in it.
+#[test]
+fn a_section_that_two_revisions_have_is_in_memory_once_for_whoever_reads_one_beside_the_other() {
+    let (_folder, mut writer) = site();
+    let two = Arc::new(read_of(&mut writer, 2).unwrap());
+    let these = [Arc::clone(&two)];
+    let three = writer.read(|moment| read_beside(moment, 3, &these));
+    let three = three.unwrap();
+    assert_eq!(Ok(&three), read_of(&mut writer, 3).as_ref());
+    let is_one = Section::ALL.map(|it| std::ptr::eq(two.document(it), three.document(it)));
+    let is_other = Section::ALL.map(|it| it == Section::Drivers);
+    assert_eq!(is_one, is_other.map(|it| !it));
+}
+
 #[test]
 fn a_revision_says_who_published_it_when_and_what_checked_it() {
     let folder = Folder::new();

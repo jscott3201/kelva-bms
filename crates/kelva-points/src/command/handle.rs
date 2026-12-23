@@ -2,17 +2,19 @@
 
 use std::error::Error;
 use std::fmt;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::StoreError;
+use kelva_base::supervision::Pass;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::spawn_blocking;
 
 use super::check::refused;
 use super::claim::{Claim, Orphans, Outcome, Refusal, Refused, Sent, UnreadableClaim};
-use super::ledger::{View, is_same_request};
+use super::ledger::{Reader, View, is_same_request};
 use super::level::Level;
 use super::request::{ReleaseRequest, WriteRequest};
 use super::settings::LedgerError;
@@ -24,19 +26,40 @@ use super::told::tell_of_unrecorded;
 /// It cannot write by itself: it hands each request on, and the command path alone decides. A request is
 /// taken when the method is called, so two writes keep their order, and a [release](Self::release) overtakes the
 /// writes that wait. Whoever does not wait for the answer takes nothing back: the request is carried out to its
-/// end, and the ledger says how that was.
+/// end, and the ledger says how that was. The one exception is a part of the node that is over.
+///
+/// # The handle of a part
+///
+/// Each start of a part that commands has a [handle of its own](NodeCommands::for_part), with the [`Pass`] of that
+/// start. A clone is the same handle. **Once the part has ended or was given up, nothing begins through its handle but
+/// a release.** The command path looks at the pass once, when it begins to carry an order out, so what still waits in
+/// the line then is [refused](Refusal::PartEnded), and what it had begun runs to its end. A [release](Self::release)
+/// passes always: it takes away what the part has left, and names the one claim that it is for.
+///
+/// Reading is no command, and goes on as before. The claims belong to whoever asked for them and not to the handle, so
+/// the next start of the part goes on with them.
 #[derive(Clone, Debug)]
 pub struct Commands {
     orders: mpsc::Sender<Order>,
     releases: mpsc::Sender<Release>,
     view: Arc<View>,
+    reader: Arc<Reader>,
+    /// Of the start of the part that this is for. `None` for the node itself.
+    pass: Option<Pass>,
 }
 
-/// What the command path is asked to do.
+/// What the command path is asked to do in its turn, and for whom.
 #[derive(Debug)]
-pub(super) enum Order {
+pub(super) struct Order {
+    pub(super) what: Asked,
+    /// Of the start of the part that asks. `None` for the node itself.
+    pub(super) pass: Option<Pass>,
+}
+
+#[derive(Debug)]
+pub(super) enum Asked {
     Write(Box<WriteRequest>, oneshot::Sender<Answer>),
-    TimeWasLost(Duration, oneshot::Sender<()>),
+    TimeWasLost(Duration, oneshot::Sender<Result<(), LossRefused>>),
 }
 
 /// A release that was asked for.
@@ -82,27 +105,94 @@ impl Answer {
     }
 }
 
-impl Commands {
+/// The node's own handle, which [`CommandPath::open`](super::CommandPath::open) gives. It does what [`Commands`] do. It
+/// has no pass, and nothing closes it, so the node can stop with it. The same holds for the [`Commands`] that it leads
+/// to. So a part gets neither of them.
+///
+/// This alone makes the [handle of a part](Self::for_part). What is left of a part that is over cannot get a good pass
+/// in the place of its own:
+///
+/// ```compile_fail,E0599
+/// # use kelva_base::{store::StoreError, supervision::Pass};
+/// # use kelva_points::command::{Commands, NodeCommands};
+/// fn command_again(of_the_part: &Commands, pass: Pass) -> Result<Commands, StoreError> {
+///     of_the_part.for_part(pass)
+/// }
+/// ```
+///
+/// Whoever starts the part again can:
+///
+/// ```
+/// # use kelva_base::{store::StoreError, supervision::Pass};
+/// # use kelva_points::command::{Commands, NodeCommands};
+/// fn start_again(of_the_node: &NodeCommands, pass: Pass) -> Result<Commands, StoreError> {
+///     of_the_node.for_part(pass)
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct NodeCommands(Commands);
+
+impl NodeCommands {
     pub(super) const fn new(
         orders: mpsc::Sender<Order>,
         releases: mpsc::Sender<Release>,
         view: Arc<View>,
+        reader: Arc<Reader>,
     ) -> Self {
-        Self {
+        Self(Commands {
             orders,
             releases,
             view,
+            reader,
+            pass: None,
+        })
+    }
+
+    /// The handle of one start of a part of the node, which commands for as long as `pass` is good. It is for the same
+    /// command path, and what is in memory is the same for both.
+    ///
+    /// It has a connection to the store of its own for the [claims that are over](Commands::claim). So when a read of
+    /// one start hangs at the disk, those of the next one and of the node itself do not wait for it. **This opens the
+    /// connection, and blocks for as long as the disk takes.** Nobody else waits for that.
+    ///
+    /// # Errors
+    ///
+    /// The error of the store.
+    pub fn for_part(&self, pass: Pass) -> Result<Commands, StoreError> {
+        Ok(Commands {
+            reader: Arc::new(self.view.reader()?),
+            pass: Some(pass),
+            ..self.0.clone()
+        })
+    }
+}
+
+impl Deref for NodeCommands {
+    type Target = Commands;
+
+    fn deref(&self) -> &Commands {
+        &self.0
+    }
+}
+
+impl Commands {
+    fn order(&self, what: Asked) -> Order {
+        Order {
+            what,
+            pass: self.pass.clone(),
         }
     }
 
     /// Asks for a write, and waits for what came of it: as long as the requests before it take, and then
     /// for as long as the device may take to answer.
+    ///
+    /// Through the handle of a part that is over it is refused by [`Refusal::PartEnded`], as soon as its turn comes.
     pub fn write(&self, request: WriteRequest) -> impl Future<Output = Answer> + Send + use<> {
         let (answer, answered) = oneshot::channel();
         let (point, level) = (request.point, request.level);
         let taken = self
             .orders
-            .try_send(Order::Write(Box::new(request), answer));
+            .try_send(self.order(Asked::Write(Box::new(request), answer)));
         async move {
             let unknown = Answer {
                 outcome: Outcome::Unknown,
@@ -150,6 +240,11 @@ impl Commands {
     /// carried out to its end. A release of the claim that it takes the place of is stored before its value goes
     /// out, and a release of its own claim is decided right after.
     ///
+    /// # For a part that is over
+    ///
+    /// It is decided like any other. It may have waited for long until then, and somebody may have placed another claim
+    /// on the point since: that one has an id of its own, so this does not end it.
+    ///
     /// # What else it may name
     ///
     /// A claim that a later one took the place of can be ended too, while it is not known whether the later one
@@ -188,22 +283,23 @@ impl Commands {
     ///
     /// # Errors
     ///
-    /// [`Stopped`] when the command path ended. It is taken off when this is `Ok`.
-    pub async fn time_was_lost(&self, length: Duration) -> Result<(), Stopped> {
+    /// [`LossRefused`]. It is taken off when this is `Ok`.
+    pub async fn time_was_lost(&self, length: Duration) -> Result<(), LossRefused> {
         let (answer, answered) = oneshot::channel();
-        let order = Order::TimeWasLost(length, answer);
-        self.orders.send(order).await.map_err(|_| Stopped)?;
-        answered.await.map_err(|_| Stopped)
+        let order = self.order(Asked::TimeWasLost(length, answer));
+        let taken = self.orders.send(order).await;
+        taken.map_err(|_| LossRefused::Stopped)?;
+        answered.await.unwrap_or(Err(LossRefused::Stopped))
     }
 
     /// The claim with `id`, or `None` when there is none. It waits for no device, and for the disk only when
-    /// the claim is over.
+    /// the claim is over. Then it waits as well for what others read through this same handle.
     ///
     /// # Errors
     ///
     /// [`LedgerError`] when the ledger cannot be read. A claim that is open is always found.
     pub async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
-        look_up(Arc::clone(&self.view), id).await
+        look_up(Arc::clone(&self.reader), id).await
     }
 
     /// What the command path answers when `request` is asked for again while its claim is open: the claim as it
@@ -218,7 +314,8 @@ impl Commands {
     /// It reads what is in memory and nothing else. It waits for no device and no disk, sends nothing and records
     /// nothing. So a repeat of a request whose device takes long to answer can be told its claim at once. From the
     /// moment the claim is stored until it is over, [`write`](Self::write) would answer from the same claim, only
-    /// later, and as the claim stands by then.
+    /// later, and as the claim stands by then. The [handle of a part](NodeCommands::for_part) that is over still gives
+    /// this answer, as it still gives a claim, although `write` is refused there.
     #[must_use]
     pub fn repeat_of_open(&self, request: &WriteRequest) -> Option<Answer> {
         if self.orders.is_closed() {
@@ -271,8 +368,8 @@ impl Commands {
 }
 
 /// The claim with `id`. It waits for the disk only when the claim is over.
-async fn look_up(view: Arc<View>, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
-    let found = spawn_blocking(move || view.claim(id)).await;
+async fn look_up(reader: Arc<Reader>, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+    let found = spawn_blocking(move || reader.claim(id)).await;
     found.unwrap_or_else(|error| Err(LedgerError::Store(StoreError::Sqlite(error.to_string()))))
 }
 
@@ -294,21 +391,31 @@ impl fmt::Display for ReleaseRefused {
         match self {
             Self::NotOpen(id) => write!(f, "the node has no open claim {id}"),
             Self::TooManyWaiting => f.write_str("too many releases wait already"),
-            Self::Stopped => Stopped.fmt(f),
+            Self::Stopped => f.write_str(PATH_ENDED),
         }
     }
 }
 
 impl Error for ReleaseRefused {}
 
-/// The command path has ended.
+/// Why lost time was not taken off the claims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stopped;
+pub enum LossRefused {
+    /// The command path ended before it answered.
+    Stopped,
+    /// The [part](NodeCommands::for_part) that asked had ended or was given up.
+    PartEnded,
+}
 
-impl fmt::Display for Stopped {
+impl fmt::Display for LossRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the command path has ended")
+        f.write_str(match self {
+            Self::Stopped => PATH_ENDED,
+            Self::PartEnded => "the part of the node that asked has ended or was given up",
+        })
     }
 }
 
-impl Error for Stopped {}
+impl Error for LossRefused {}
+
+const PATH_ENDED: &str = "the command path has ended";

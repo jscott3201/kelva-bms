@@ -26,7 +26,7 @@
 //! Each entry has a SHA-256 over all of its columns, over its rows in the side table and over the hash of the entry
 //! before it. The first one has 32 zero bytes there. So a row that somebody alters or takes away in the middle can
 //! be found. The bytes are those of the note, "What the hash covers", and one entry with its bytes is held in a test.
-//! [`check_chain`] names the first number where the chain is broken, and [`export`] writes a range of the entries in a
+//! [`check_chain`] names every number at which the chain is broken, and [`export`] writes a range of the entries in a
 //! form from which somebody outside of the node can work out the hashes again.
 //!
 //! # Reading it
@@ -53,6 +53,7 @@ mod check;
 mod entry;
 mod export;
 mod identity;
+mod numbers;
 mod reader;
 mod service;
 mod stamp;
@@ -64,7 +65,10 @@ use std::fmt;
 use rusqlite::{OptionalExtension, Transaction, params_from_iter};
 
 pub use self::actor::{Actor, ActorWords, Mark, Name, NotAnActor, NotKept, Who};
-pub use self::check::{Broken, Checked, Damage, Head, check_chain};
+pub use self::check::{
+    Before, Break, Broken, ChainPlace, Checked, Damage, Hashes, Head, MOST_BREAKS, NotAPlace,
+    OpenBreak, Stopped, check_chain,
+};
 pub use self::entry::{
     Act, Cap, Entry, LONGEST_BODY, MOST_OTHERS, NotAnEntry, Outcome, PartKind, Subject,
 };

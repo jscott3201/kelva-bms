@@ -4,7 +4,8 @@ caches of the workflows to the build profiles.
 
 The build a site runs is the release profile of the root Cargo.toml, and the tests run in the dev
 profile. An integer overflow panics in the tests, so it must panic in the shipped build too, never
-wrap into a wrong value in the field (docs/testing.md, "Build profiles").
+wrap into a wrong value in the field (docs/testing.md, "Build profiles"). A panic of one part of the
+node is contained and handled there, so no build may turn it into an abort of the whole process.
 
     python3 scripts/check-profiles.py               check this repository's Cargo.toml and
                                                     workflows (gate hygiene)
@@ -20,6 +21,10 @@ key it refuses:
 - No `profile.release.package.<name>` turns them off, `"*"` included.
 - `profile.release.build-override` does not turn them off: build scripts and procedural macros
   write code that the shipped binary is built from, so a value one of them wraps ends up there.
+- No profile at all sets `panic = "abort"`: any of them can become the build of a site, and one that
+  inherits from another passes it on. A setting that is not "unwind" is refused with it. What Cargo's
+  configuration, the environment or `RUSTFLAGS` say is not read here: `kelva-node` does not compile
+  when it would abort.
 
 A manifest that cannot be read is a failure.
 
@@ -48,6 +53,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WHY = "it must stay true, so that an overflow that fails a test does not wrap in the field"
+UNWINDS = 'it must stay "unwind", so that a panic ends one part of the node and not the process'
 
 
 def shown(value: object) -> str:
@@ -117,10 +123,27 @@ def build_override_keeps_overflow_checks(manifest: dict) -> list[str]:
     return kept_on(override, "profile", "release", "build-override")
 
 
+def no_profile_aborts_on_panic(manifest: dict) -> list[str]:
+    """Every profile leaves `panic` at Cargo's default, which unwinds, or says so itself."""
+    profiles = table(manifest, "profile")
+    if isinstance(profiles, str):
+        return [profiles]
+    failures = []
+    for name in sorted(profiles):
+        profile = table(manifest, "profile", name)
+        if isinstance(profile, str):
+            failures.append(profile)
+        elif profile.get("panic", "unwind") != "unwind":
+            value = shown(profile["panic"])
+            failures.append(f"{key('profile', name, 'panic')} is {value} in Cargo.toml: {UNWINDS}")
+    return failures
+
+
 RULES = (
     release_keeps_overflow_checks,
     no_package_turns_overflow_checks_off,
     build_override_keeps_overflow_checks,
+    no_profile_aborts_on_panic,
 )
 
 
@@ -210,6 +233,7 @@ def cache_failures_in(root: Path) -> list[str]:
 GOOD = '[profile.release]\noverflow-checks = true\npanic = "unwind"\ndebug-assertions = false\n'
 WORKSPACE = '[workspace]\nmembers = ["crates/*"]\n'
 OFF = "overflow-checks = false\n"
+ABORT = 'panic = "abort"\n'
 ON = "profile.release.overflow-checks"
 # Each case is a manifest and the keys it is refused for, in the order the rules give them.
 CASES: dict[str, tuple[str, list[str]]] = {
@@ -271,6 +295,27 @@ CASES: dict[str, tuple[str, list[str]]] = {
             "profile.release.build-override.overflow-checks",
         ],
     ),
+    "a_release_profile_that_aborts_on_a_panic": (
+        "[profile.release]\noverflow-checks = true\n" + ABORT,
+        ["profile.release.panic"],
+    ),
+    "a_dev_profile_that_aborts_on_a_panic": (
+        GOOD + "[profile.dev]\n" + ABORT,
+        ["profile.dev.panic"],
+    ),
+    "a_profile_of_our_own_that_aborts_on_a_panic": (
+        GOOD + '[profile.site]\ninherits = "release"\n' + ABORT,
+        ["profile.site.panic"],
+    ),
+    "a_profile_of_our_own_that_unwinds": (
+        GOOD + '[profile.site]\ninherits = "release"\npanic = "unwind"\n',
+        [],
+    ),
+    "a_panic_setting_that_cargo_does_not_know": (
+        GOOD + "[profile.site]\npanic = false\n",
+        ["profile.site.panic"],
+    ),
+    "a_profile_of_our_own_that_is_no_table": (GOOD + "[profile]\nsite = 1\n", ["profile.site"]),
     "a_release_profile_that_is_no_table": ("[profile]\nrelease = 1\n", ["profile.release"]),
     "a_package_override_that_is_no_table": (
         GOOD + "[profile.release.package]\ntokio = false\n",
@@ -425,6 +470,8 @@ def self_test() -> None:
         run("a_good_manifest_passes", GOOD.encode(), 0, kept)
         named = f"FAIL: {ON} is false in Cargo.toml: it must stay true"
         run("a_bad_manifest_names_the_key", ("[profile.release]\n" + OFF).encode(), 1, named)
+        named = "FAIL: profile.dev.panic is 'abort' in Cargo.toml: it must stay \"unwind\""
+        run("a_profile_that_aborts", (GOOD + "[profile.dev]\n" + ABORT).encode(), 1, named)
         unread = "FAIL: Cargo.toml cannot be read, so its profiles were not checked"
         run("a_manifest_that_is_no_toml", b"[profile.release\n", 1, unread)
         run("a_manifest_that_is_no_text", b"\xff\xfe", 1, unread)
@@ -469,6 +516,7 @@ def check() -> None:
     if failures:
         sys.exit("\n".join(failures))
     print("The release profile keeps overflow checks on.")
+    print("No profile turns a panic into an abort.")
     print("The build profiles name every Rust cache.")
 
 

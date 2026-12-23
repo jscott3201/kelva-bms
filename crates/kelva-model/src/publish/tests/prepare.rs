@@ -101,7 +101,7 @@ fn a_subsystem_that_does_not_answer_is_a_refusal_and_the_next_plan_goes_on() {
 
     // The answer to the first question comes while the next one is open.
     gate.answer.send(Ok(())).unwrap();
-    while publisher.subsystems.as_ref().unwrap()[0].is_thinking() {
+    while publisher.subsystems.as_ref().unwrap()[0].is_at_work() {
         thread::yield_now();
     }
     let no = "no room".to_owned();

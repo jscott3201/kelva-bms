@@ -18,10 +18,10 @@ use bacnet_types::error::Error;
 use kelva_base::id::PointId;
 use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
-use tokio::time::{Instant, sleep, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::board::{AllTurns, Blame, Board, InLine, Round, Target, Verdict, Wants, Which};
-use super::connection::{Answer, Connection, Failed, Why, own_text};
+use super::connection::{Answer, Connection, Failed, OPENING, Why, own_text};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
 
@@ -240,9 +240,14 @@ where
             Err(error) => return own_text(&error),
         };
         let limits = Arc::clone(&network.limits);
-        let connection = match Connection::open(transport, &board.settings, limits).await {
-            Ok(connection) => Arc::new(connection),
-            Err(error) => return own_text(&error),
+        let opens = timeout(
+            OPENING,
+            Connection::open(transport, &board.settings, limits),
+        );
+        let connection = match board.heartbeat.while_asking(OPENING, opens).await {
+            Ok(Ok(connection)) => Arc::new(connection),
+            Ok(Err(error)) => return own_text(&error),
+            Err(_) => return String::from("the link did not open in time"),
         };
         if !network.put(Arc::clone(&connection)) {
             return String::new();
@@ -519,10 +524,12 @@ async fn ask<T: TransportPort + 'static>(
     }
 }
 
-/// Waits until it is the turn of `place`, for no longer than an order before it may take.
+/// Waits until it is the turn of `place`. Nobody but an order is ever before it: a read goes beside the others that
+/// read, and the network is alone only while nobody has a [turn](Board::turns) to read. So the calls of that order say
+/// whether this wait goes on.
 async fn turn(board: &Board, place: &InLine) {
-    let limit = board.settings.limits.longest_order();
-    board.heartbeat.while_asking(limit, place.turn()).await;
+    let turn = place.turn();
+    board.heartbeat.while_calling(&board.calls, turn).await;
 }
 
 /// Makes one call for `part`.
@@ -557,14 +564,23 @@ mod tests {
 
     const SECOND: Duration = Duration::from_secs(1);
 
-    /// An order hangs in its turn, so the network's own read behind it never gets one.
+    /// An order hangs in its turn after some calls, so the network's own read behind it never gets one.
     #[tokio::test(start_paused = true)]
-    async fn a_network_that_waits_behind_an_order_for_good_is_silent_once_the_order_is_overdue() {
+    async fn a_network_that_waits_behind_an_order_is_silent_once_a_call_of_that_is_overdue() {
         let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
         let _order = board.line.stand(Wants::ToBeAlone);
         let place = board.line.stand(Wants::ToRead);
         let mut pulse = board.heartbeat.pulse();
-        let limit = board.settings.limits.longest_order();
+        let longest = board.settings.limits.longest_call;
+        let order = async {
+            for _ in 0..20 {
+                let _call = board.calls.begin(longest);
+                sleep(longest - SECOND).await;
+            }
+            let _hangs = board.calls.begin(longest);
+            pending::<()>().await;
+        };
+        let limit = 20 * (longest - SECOND) + longest;
         let silence_after = async |time: Duration, pulse: &mut Pulse| {
             let mut longest = Duration::ZERO;
             for _ in 0..time.as_secs() {
@@ -579,9 +595,10 @@ mod tests {
         };
         let (before, after) = tokio::select! {
             () = turn(&board, &place) => unreachable!("nobody gave the turn up"),
+            () = order => unreachable!("the order hangs"),
             silences = looks => silences,
         };
-        assert!(before <= ROUND, "{before:?}");
+        assert!(before <= 2 * ROUND, "{before:?}");
         assert!(after >= 10 * SECOND - ROUND, "{after:?}");
     }
 }

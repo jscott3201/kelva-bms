@@ -23,6 +23,8 @@
 //! }
 //! ```
 
+mod from_outside;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -30,16 +32,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
+use self::from_outside::FromOutside;
 use super::Pulse;
+
+pub use from_outside::FROM_OUTSIDE;
 
 /// What goes wrong in a part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// The next mark panics, on the thread or the task of the part.
     Panic,
-    /// A task falls silent and keeps no worker: its next `while_idle` or `while_asking` waits, and does not even look at
-    /// what it is for. A mark of a task that is in neither of the two leaves the fault for them. A thread has nothing to
-    /// wait in, so there it is the same as [`Block`](Self::Block).
+    /// A task falls silent and keeps no worker: its next `while_idle`, `while_asking` or `while_calling` waits, and does
+    /// not even look at what it is for. A mark of a task that is in none of the three leaves the fault for them. A thread
+    /// has nothing to wait in, so there it is the same as [`Block`](Self::Block).
     Stall,
     /// The next mark blocks its thread. Under a task this keeps a worker of the runtime. Until the test lets go it can be
     /// that nobody drives the timers of that runtime, however many workers it has, so the test waits outside of it.
@@ -62,7 +67,7 @@ impl Pulse {
             blocked,
             stalled,
         };
-        *lock(&self.marks.faults) = Some(held);
+        *lock(&self.marks.faults.held) = Some(held);
         Injected {
             is_taken,
             _blocks: blocks,
@@ -100,11 +105,14 @@ struct Held {
 
 /// The fault that waits for a mark of one heartbeat.
 #[derive(Debug, Default)]
-pub(super) struct Faults(Mutex<Option<Held>>);
+pub(super) struct Faults {
+    held: Mutex<Option<Held>>,
+    from_outside: FromOutside,
+}
 
 /// Nothing panics while this is held.
-fn lock(faults: &Faults) -> MutexGuard<'_, Option<Held>> {
-    faults.0.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(held: &Mutex<Option<Held>>) -> MutexGuard<'_, Option<Held>> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Faults {
@@ -114,6 +122,9 @@ impl Faults {
         reason = "the test that put the fault in wants the part to panic here, and no build that a site runs has this"
     )]
     pub(super) fn strike(&self) {
+        if self.from_outside.strike() {
+            panic!("the environment wanted this panic");
+        }
         // Whoever is in a runtime can wait in a task.
         let is_a_task = || Handle::try_current().is_ok();
         let Some(held) = self.take(|fault| fault != Fault::Stall || !is_a_task()) else {
@@ -134,7 +145,7 @@ impl Faults {
 
     /// The fault, if `can_have` says so of it and the test has not let go before.
     fn take(&self, can_have: impl FnOnce(Fault) -> bool) -> Option<Held> {
-        let mut held = lock(self).take_if(|held| can_have(held.fault))?;
+        let mut held = lock(&self.held).take_if(|held| can_have(held.fault))?;
         let is_let_go = held.stalled.try_recv() == Err(oneshot::error::TryRecvError::Closed);
         held.is_taken.store(!is_let_go, Ordering::Release);
         (!is_let_go).then_some(held)

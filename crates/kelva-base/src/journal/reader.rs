@@ -53,8 +53,9 @@ use std::path::Path;
 
 use rusqlite::Transaction;
 
-use super::check::{Broken, Damage, Entries, NEXT_ENTRY, NotRead, first_from, why};
+use super::check::{Broken, Damage, Entries, NotRead, why};
 use super::identity::{SHAPE as IDENTITY_SHAPE, found as id_of};
+use super::numbers::{Behind, behind, newest};
 use super::stored::StoredEntry;
 use super::{SHAPE, SUBJECT_SHAPE};
 use crate::id::JournalId;
@@ -70,36 +71,6 @@ const LARGEST_PAGE: usize = 1024 * 1024;
 /// smallest entries, so it takes three of them in a row, or that many steps of the command line tool, until none is
 /// found. It has a bound because each number costs as much as an entry of the page.
 const LOOK_BACK: usize = 64;
-
-/// How many rows, or numbers, are looked at one after the other where those of a page of the file can be out of order: at
-/// the end of the table, and after a damaged entry. That is three pages of the smallest entries.
-const OUT_OF_ORDER: u8 = 64;
-
-/// The highest numbers of the table, from its end. When each is not higher than the one after it here, the rows are out
-/// of order.
-const LAST_ROWS: &str = "SELECT sequence FROM base_journal ORDER BY sequence DESC LIMIT ?";
-
-/// The highest number out of the index by the kinds, for a table whose end cannot be trusted. It takes one step for each
-/// different kind: about 10 ms for 20,000 of them, at each page, for as long as the end of the table is damaged.
-///
-/// Each step asks for a higher kind than the last. SQLite compares every kind that it gives here with that one, so none
-/// comes a second time while each record of the index is whole, in whatever order they are. It compares a damaged record
-/// by other bytes than those that it gives back, so then one kind can come again and again. `UNION` ends that, and
-/// `UNION ALL` would go on for ever.
-const NEWEST_BY_KIND: &str = "\
-WITH RECURSIVE each (kind) AS (
-    SELECT min(kind) FROM base_journal
-    UNION
-    SELECT (SELECT min(kind) FROM base_journal WHERE kind > each.kind) FROM each WHERE kind IS NOT NULL
-)
-SELECT max((SELECT max(sequence) FROM base_journal WHERE kind = each.kind)) FROM each";
-
-/// This number, when an entry has it.
-const ENTRY: &str = "SELECT sequence FROM base_journal WHERE sequence = ?";
-
-/// The nearest entry before a number.
-const ENTRY_BEFORE: &str =
-    "SELECT sequence FROM base_journal WHERE sequence < ? ORDER BY sequence DESC LIMIT 1";
 
 /// A place in one journal: right after the entry that was read last.
 ///
@@ -299,64 +270,11 @@ fn start_up_to(entries: &mut Entries<'_>, last: i64) -> Option<u64> {
 /// The last number before the next entry, from `damaged` on, itself included. It is a lower one when it is not known where
 /// the next entry is.
 fn last_without_an_entry(moment: &Transaction<'_>, damaged: i64, newest: i64) -> u64 {
-    let mut last = damaged;
-    // SQLite finds a row by its number also where it does not say which one is next.
-    for number in (damaged..newest).take(OUT_OF_ORDER.into()) {
-        let number = number + 1;
-        if !matches!(first_from(moment, ENTRY, number), Ok(None)) {
-            return last.unsigned_abs();
-        }
-        last = number;
-    }
-    let next = first_from(moment, NEXT_ENTRY, last.saturating_add(1));
-    // A table whose rows are out of order can answer with any number. Whoever went on from a lower one would come here
-    // again, and from one after the newest entry nobody can go on.
-    let next = next.ok().flatten();
-    let next = next.filter(|next| *next > last && *next <= newest);
-    // The way back from it has to lead to before `last`, which no entry has. Otherwise there is an entry between the two,
-    // or the rows are out of order.
-    let is_next = |next: &i64| {
-        let before = first_from(moment, ENTRY_BEFORE, *next);
-        before.is_ok_and(|before| before.is_none_or(|before| before < last))
+    let last = match behind(moment, damaged, newest) {
+        (_, Behind::Entry(next)) => next - 1,
+        (last, _) => last,
     };
-    next.filter(is_next)
-        .map_or(last, |next| next - 1)
-        .unsigned_abs()
-}
-
-/// The highest number of any entry, and 0 when there is none.
-fn newest(moment: &Transaction<'_>) -> Result<i64, StoreError> {
-    let mut numbers: Vec<i64> = Vec::new();
-    let mut read_all = || -> rusqlite::Result<()> {
-        let mut last_rows = moment.prepare(LAST_ROWS)?;
-        for number in last_rows.query_map([OUT_OF_ORDER], |row| row.get(0))? {
-            numbers.push(number?);
-        }
-        Ok(())
-    };
-    // The rows come from the end, so an error cuts off older ones only. One row alone cannot show that it is in order.
-    let are_enough = read_all().is_ok() || numbers.len() > 1;
-    let last = numbers.first().copied();
-    if are_enough
-        && last.is_none_or(|last| last > 0)
-        && numbers.is_sorted_by(|last, before| last > before)
-    {
-        return Ok(last.unwrap_or(0));
-    }
-    // The end of the table cannot be read, or it has another number than it had. What is before it can be read, and the
-    // index says where to stop.
-    match moment.query_row(NEWEST_BY_KIND, [], |row| row.get::<_, Option<i64>>(0)) {
-        // Somebody can have written a row with a number that no entry has.
-        Ok(newest) => Ok(newest.unwrap_or(0).max(0)),
-        // Then only the rows are left. While the last one is the highest, another one can be out of its place. When
-        // another one is higher, either that one was raised or the last one was lowered, and nothing says which. The
-        // newest entry could be left out without a word, so it stays an error.
-        Err(error) => {
-            let is_highest = |last: &i64| numbers[1..].iter().all(|other| other < last);
-            let last = last.filter(|last| are_enough && *last > 0 && is_highest(last));
-            last.ok_or_else(|| why(moment, error))
-        }
-    }
+    last.unsigned_abs()
 }
 
 /// Why there is no page.

@@ -54,6 +54,7 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
+use kelva_base::supervision::Heartbeat;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction};
 
 use self::disk::{Disk, Done};
@@ -93,6 +94,8 @@ pub const SHAPE: Shape = Shape {
 /// The claims, as the command path writes them.
 #[derive(Debug)]
 pub(super) struct Ledger {
+    /// The heartbeat of the path that has the ledger. Each try at the disk marks it when that is over.
+    pub(super) heartbeat: Heartbeat,
     /// What changes the table, and nothing else does.
     disk: Disk,
     clock: Clock,
@@ -123,16 +126,20 @@ impl Ledger {
     /// Takes the ledger in `store`, and reads the claims that are not over. Each comes with the claim that it
     /// took the place of, unless its own value was seen in the slot. The [view](Self::view) has the rows that
     /// cannot be read. The table is made when it is not there. It blocks for as long as the disk takes, and up
-    /// to five seconds for another connection.
+    /// to five seconds for another connection. From then on each try at the disk marks `heartbeat`.
     ///
     /// # Errors
     ///
     /// The error of the store. A row that cannot be read is none.
-    pub(super) fn open(store: &Store, clock: Clock) -> Result<(Self, Vec<Opened>), LedgerError> {
+    pub(super) fn open(
+        store: &Store,
+        clock: Clock,
+        heartbeat: Heartbeat,
+    ) -> Result<(Self, Vec<Opened>), LedgerError> {
         let mut writer = store.command_writer(&[SHAPE])?;
         let (open, unreadable) = writer.read(open_claims)?;
         let view = View {
-            reader: Mutex::new(store.writer(&[SHAPE])?),
+            store: store.clone(),
             shown: Mutex::default(),
             unreadable,
         };
@@ -141,6 +148,7 @@ impl Ledger {
         let earlier = open.iter().filter_map(|(_, earlier)| earlier.as_ref());
         let ledger = Self {
             told: Told::found(claims.chain(earlier)),
+            heartbeat,
             disk: Disk::new(writer),
             unsaved: BTreeMap::new(),
             changed: BTreeSet::new(),
@@ -306,13 +314,15 @@ impl Ledger {
         }
     }
 
-    /// Asks the disk for something, and counts how long that takes unless it is [quick](QUICK).
+    /// Asks the disk for something, and counts how long that takes unless it is [quick](QUICK). A turn of the path can have
+    /// several of these in a row, each up to a second long, so each is a piece of work of its own that marks.
     async fn call(
         &mut self,
         work: impl FnOnce(&mut Writer) -> Done + Send + 'static,
     ) -> Option<Done> {
         let asked = self.clock.now().monotonic();
         let done = self.disk.call(work).await;
+        self.heartbeat.mark();
         let took = self.clock.now().monotonic().checked_duration_since(asked);
         if let Some(took) = took.filter(|took| *took > QUICK) {
             self.waited = self.waited.saturating_add(took);
@@ -520,12 +530,11 @@ fn failed(error: rusqlite::Error) -> LedgerError {
     LedgerError::Store(error.into())
 }
 
-/// What others see of the ledger. Reading it waits for no device.
+/// What others see of the ledger without the disk. Reading it waits for nothing.
 #[derive(Debug)]
 pub(super) struct View {
-    /// A second connection, which only reads. So it takes no turn among those that write, and nobody who looks at the
-    /// ledger waits for a change of it.
-    reader: Mutex<Writer>,
+    /// Where the claims are that are not shown any more.
+    store: Store,
     shown: Mutex<Shown>,
     /// What the ledger held at the start. Nothing in the node changes such a row.
     unreadable: Vec<UnreadableClaim>,
@@ -559,15 +568,16 @@ impl View {
         }
     }
 
-    /// The claim with `id`. It blocks for as long as the disk takes, unless the claim is open.
-    pub(super) fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
-        // A claim leaves this list only once it is on the disk.
-        if let Some(claim) = self.shown(id) {
-            return Ok(Some(claim));
-        }
-        // Nothing of it is changed in between, so it is whole after a panic.
-        let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
-        reader.read(|moment| find(moment, row::SELECT_BY_ID, &id.to_string()))
+    /// Another reader of the whole ledger. It blocks for as long as the disk takes.
+    ///
+    /// # Errors
+    ///
+    /// The error of the store.
+    pub(super) fn reader(self: &Arc<Self>) -> Result<Reader, StoreError> {
+        Ok(Reader {
+            connection: Mutex::new(self.store.writer(&[SHAPE])?),
+            view: Arc::clone(self),
+        })
     }
 
     /// The claim with `id`, if it is open or its newest state is not on the disk.
@@ -624,6 +634,33 @@ impl View {
     fn lock(&self) -> MutexGuard<'_, Shown> {
         // Every change is one step, so the lists are whole after a panic.
         self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Reads the whole ledger for one handle of command authority.
+///
+/// Its connection is a second one beside the one that changes the ledger, and only reads. So it takes no turn among those
+/// that write, and nobody who looks at the ledger waits for a change of it. Those who share a reader wait for each other,
+/// and for nobody who has another.
+#[derive(Debug)]
+pub(super) struct Reader {
+    connection: Mutex<Writer>,
+    view: Arc<View>,
+}
+
+impl Reader {
+    /// The claim with `id`. It blocks for as long as the disk takes, unless the claim is open.
+    pub(super) fn claim(&self, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+        // A claim leaves this list only once it is on the disk.
+        if let Some(claim) = self.view.shown(id) {
+            return Ok(Some(claim));
+        }
+        // Nothing of it is changed in between, so it is whole after a panic.
+        let mut connection = self
+            .connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        connection.read(|moment| find(moment, row::SELECT_BY_ID, &id.to_string()))
     }
 }
 

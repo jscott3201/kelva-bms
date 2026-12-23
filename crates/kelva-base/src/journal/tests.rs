@@ -11,7 +11,7 @@ mod known;
 mod reading;
 mod trying_again;
 
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::types::ValueRef;
@@ -19,6 +19,7 @@ use rusqlite::{Connection, Row, ToSql};
 use serde_json::{Value as Json, json};
 
 use super::bytes::{COVERED, Value};
+use super::check::Entries;
 use super::*;
 use crate::clock::{BootId, SimulatedClock};
 use crate::id::{AgentId, DeviceId, EquipmentId, Id, Kind, PersonId, PointId, ServiceId};
@@ -106,6 +107,18 @@ fn store_both(writer: &mut Writer, words: &str) -> Result<u64, ChangeError<NotAp
 fn note(change: &Transaction<'_>, words: &str) -> Result<(), StoreError> {
     change.execute("INSERT INTO base_note (words) VALUES (?)", [words])?;
     Ok(())
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+
+/// A check from the beginning to the end, for which no time passes.
+fn check(folder: &Folder) -> Checked {
+    check_by(&read(folder))
+}
+
+fn check_by(reader: &Connection) -> Checked {
+    let clock = stamps().0.clock();
+    check_chain(reader, ChainPlace::BEGINNING, SECOND, &clock)
 }
 
 /// Every entry of the journal: its number and its body, after its hash and that of the one before it were worked out
@@ -250,17 +263,16 @@ const PAGE: usize = 4096;
 /// The page of the file with the entry that says `<number>`, and the numbers of all that are on it.
 fn page_with(folder: &Folder, number: i64) -> (usize, Vec<i64>) {
     let file = fs::read(folder.file()).unwrap();
-    let page_of = |number: i64| {
+    let has = |page: &[u8], number: i64| {
         let words = format!("<{number}>");
-        // The page that was the whole table once still has what was on it.
-        let has_rows = |page: &[u8]| page[0] == 13;
-        let has_it = |page: &[u8]| page.windows(words.len()).any(|it| it == words.as_bytes());
-        let mut pages = file.chunks(PAGE);
-        pages.position(|page| has_rows(page) && has_it(page))
+        page.windows(words.len()).any(|it| it == words.as_bytes())
     };
-    let page = page_of(number);
-    let on_it = (1..=100).filter(|it| page_of(*it) == page).collect();
-    (page.unwrap(), on_it)
+    // The page that was the whole table once still has what was on it.
+    let mut pages = file.chunks(PAGE);
+    let page = pages.position(|page| page[0] == 13 && has(page, number));
+    let page = page.unwrap();
+    let on_it = (1..=500).filter(|it| has(&file[page * PAGE..][..PAGE], *it));
+    (page, on_it.collect())
 }
 
 /// Damages the page with the entry that says `<number>`, and gives the number of the first entry on it.
@@ -275,6 +287,87 @@ fn damage_page(folder: &Folder, page: usize) {
     let mut file = fs::read(folder.file()).unwrap();
     file[page * PAGE..][..PAGE].fill(0xEE);
     fs::write(folder.file(), file).unwrap();
+}
+
+/// The page of the file from which all the others of a table or an index are found.
+fn root_of(folder: &Folder, name: &str) -> usize {
+    let root = format!("SELECT CAST(rootpage AS TEXT) FROM sqlite_schema WHERE name = '{name}'");
+    ask(folder, &root)[0].parse::<usize>().unwrap() - 1
+}
+
+/// Damages the page of the index by the kinds from which all the others are found.
+fn damage_the_index_by_kind(folder: &Folder) {
+    damage_page(folder, root_of(folder, "base_journal_by_kind"));
+}
+
+/// So many entries on one page. Each says its number as `<number>`.
+fn so_many(count: u8) -> Folder {
+    let entries: Vec<Entry> = (1..=count).map(|it| entry(&format!("<{it}>"))).collect();
+    stored(&entries)
+}
+
+/// Gives the row at this place of a page of the table another number, as the disk would. The first has the place 1.
+fn renumber(folder: &Folder, page: usize, place: u8, number: u8) {
+    let mut file = fs::read(folder.file()).unwrap();
+    let page = &mut file[page * PAGE..][..PAGE];
+    // The places of the rows are after the eight bytes of the head, and a row begins with two bytes for its length.
+    let at = 6 + 2 * usize::from(place);
+    let row = usize::from(page[at]) * 256 + usize::from(page[at + 1]);
+    // A number above that takes two bytes.
+    assert!(page[row + 2].max(number) < 128);
+    page[row + 2] = number;
+    fs::write(folder.file(), file).unwrap();
+}
+
+/// The numbers for which SQLite finds a row with the right hash.
+fn that_can_be_found(folder: &Folder) -> Vec<u64> {
+    let raw = read(folder);
+    let moment = raw.unchecked_transaction().unwrap();
+    let mut entries = Entries::of(&moment).unwrap();
+    let mut can_be = |it: &i64| matches!(entries.read(*it, |_| ()), Ok(Some(())));
+    let found = (1..=130).filter(|it| can_be(it));
+    found.map(i64::unsigned_abs).collect()
+}
+
+/// The entries 1 to 4 and 85 to 100 on one page, with its number and theirs.
+fn with_a_wide_hole() -> (Folder, usize, Vec<i64>) {
+    let folder = a_hundred();
+    let hole = "DELETE FROM base_journal WHERE sequence BETWEEN 5 AND 84; VACUUM";
+    drop(tamper(&folder, hole));
+    let (page, on_it) = page_with(&folder, 90);
+    assert_eq!(on_it.len(), 20);
+    (folder, page, on_it)
+}
+
+/// What `opens` opens to read, of which the disk gives an error for the page with the entry `number` and for no other.
+fn with_a_bad_page<R>(
+    folder: &Folder,
+    number: i64,
+    opens: impl FnOnce(&Folder) -> R,
+) -> (R, Writer, Store) {
+    let write = "UPDATE base_journal SET at_utc_us = at_utc_us + 1 WHERE sequence =";
+    with_a_bad_page_after(folder, &format!("{write} {number}"), opens)
+}
+
+/// The same for the one page that `write` alters. The log has only this page, and is cut short under a reader that is open.
+/// SQLite does not say that the file is damaged. The writer has the page in its memory. Whoever opens the store later finds
+/// the page as it was before.
+fn with_a_bad_page_after<R>(
+    folder: &Folder,
+    write: &str,
+    opens: impl FnOnce(&Folder) -> R,
+) -> (R, Writer, Store) {
+    let (store, mut writer) = open(folder);
+    does_with(&mut writer, write);
+    let reader = opens(folder);
+    let log = OpenOptions::new().write(true).open(folder.log()).unwrap();
+    log.set_len(log.metadata().unwrap().len() - 1).unwrap();
+    (reader, writer, store)
+}
+
+fn does_with(writer: &mut Writer, does: &str) {
+    let done = writer.change(|change| Ok::<_, StoreError>(change.execute_batch(does)?));
+    done.unwrap();
 }
 
 /// Does something to the store that no node does.

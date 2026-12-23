@@ -1,4 +1,4 @@
-//! What makes a node stop that runs.
+//! What makes a node stop that runs. A core part that ends does not: [`failing`](super::failing).
 
 use std::num::NonZeroUsize;
 use std::time::Duration;
@@ -6,7 +6,7 @@ use std::time::Duration;
 use kelva_base::supervision::Heartbeat;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
-use kelva_faults::recorder::{Now, Recorder, Unknown};
+use kelva_faults::recorder::Recorder;
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
@@ -16,7 +16,7 @@ use kelva_runtime::sink::{FrameSink, frame_queue};
 use serde_json::json;
 use tokio::time::timeout;
 
-use super::building::{Building, Log, ON, Running, SECOND, left, until};
+use super::building::{Building, Log, Running, SECOND, left, until};
 use super::recording::{changes, last};
 use crate::node::parts::{Parts, Recorded};
 use crate::node::{Ended, Part, StepEnd, Stopped, Why};
@@ -48,10 +48,10 @@ async fn a_node_is_to_stop_when_whoever_could_ask_for_it_is_gone() {
 }
 
 /// How a part ends that nobody asked to: by itself, or by a panic.
-const WAYS: [Option<Fault>; 2] = [None, Some(Fault::Panic)];
+pub const WAYS: [Option<Fault>; 2] = [None, Some(Fault::Panic)];
 
 /// Ends `part` by itself. No mark can do that, so each part has its own means.
-fn end(part: Part, building: &Building, parts: &mut Parts) {
+pub fn end(part: Part, building: &Building, parts: &mut Parts) {
     match part {
         Part::Api => parts.api.as_ref().unwrap().task.cut_off(),
         Part::Commands => {
@@ -73,16 +73,28 @@ fn end(part: Part, building: &Building, parts: &mut Parts) {
 }
 
 /// Whether nothing of `part` runs any more. A task needs no look, because its end wakes the node.
-fn is_gone(part: Part, parts: &Parts) -> bool {
+pub fn is_gone(part: Part, parts: &Parts) -> bool {
     match part {
         Part::Scan => parts.scan.as_ref().unwrap().has_ended(),
         Part::Loader => parts.loader.as_ref().unwrap().has_ended(),
-        Part::Recorder => {
-            let monitor = &parts.recording.as_ref().unwrap().monitor;
-            monitor.status().now == Now::Unknown(Unknown::Ended)
-        }
+        Part::Recorder => (parts.recording.as_ref().unwrap().has_ended)(),
         _ => true,
     }
+}
+
+/// Takes `part` away from a node, in one of [these ways](WAYS).
+pub async fn take_away(part: Part, way: Option<Fault>, building: &Building, parts: &mut Parts) {
+    if let Some(fault) = way {
+        // The driver opens its link again after the first panic, and the second one comes while it waits for that.
+        for _ in 0..if part == Part::Driver { 2 } else { 1 } {
+            let fault = parts.supervisor.put_in(part, fault);
+            until("the part takes the fault", || fault.is_taken()).await;
+        }
+    } else {
+        end(part, building, parts);
+    }
+    // A thread ends in real time, and the seconds in which the node is to notice that are not real.
+    until("the part is gone", || is_gone(part, parts)).await;
 }
 
 /// Takes `part` away from a node that holds the fan, and stops the node when it notices. Gives the building and how
@@ -92,17 +104,7 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     let (building, node) = Building::with_node().await;
     node.turn_on_the_fan().await;
     let Running { mut node, api, ask } = node;
-    if let Some(fault) = way {
-        // The driver opens its link again after the first panic, and the second one comes while it waits for that.
-        for _ in 0..if part == Part::Driver { 2 } else { 1 } {
-            let fault = node.parts.supervisor.put_in(part, fault);
-            until("the part takes the fault", || fault.is_taken()).await;
-        }
-    } else {
-        end(part, &building, &mut node.parts);
-    }
-    // A thread ends in real time, and the seconds in which the node is to notice that are not real.
-    until("the part is gone", || is_gone(part, &node.parts)).await;
+    take_away(part, way, &building, &mut node.parts).await;
 
     let why = timeout(SOON, node.until_it_is_to_stop()).await;
     let Ok(Why::Ended(ended)) = why else {
@@ -110,10 +112,9 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     };
     assert_eq!(ended.part, part);
     let Ended { cause, .. } = ended;
-    // The driver says only that it ended, and a thread that it is gone.
-    let is_a_task = matches!(part, Part::Api | Part::Commands | Part::Collection);
+    // A thread says only that it is gone.
     let is_quoted = cause.contains("a test wanted this panic");
-    assert_eq!(is_quoted, is_a_task && way.is_some(), "{cause}");
+    assert_eq!(is_quoted, part == Part::Api && way.is_some(), "{cause}");
     let told = log.with("ended without being asked");
     assert_eq!(told.len(), 1, "{told:?}");
     let words = format!("part={part} before=running cause={cause:?}");
@@ -151,36 +152,15 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     (building, stopped)
 }
 
-/// Nothing that the releases need is gone.
+/// They are services, and nothing starts one again yet.
 #[tokio::test(start_paused = true)]
-async fn a_node_that_loses_neither_its_driver_nor_its_command_path_stops_and_releases_its_claims() {
-    for part in [
-        Part::Api,
-        Part::Collection,
-        Part::Scan,
-        Part::Recorder,
-        Part::Loader,
-    ] {
+async fn a_node_that_loses_a_service_stops_and_releases_its_claims() {
+    for part in [Part::Api, Part::Recorder, Part::Loader] {
         for way in WAYS {
             let (building, stopped) = lose(part, way).await;
             assert_eq!(left(&stopped), [], "{part}");
             assert_eq!(building.slot(FAN).await, None, "{part}");
         }
-    }
-}
-
-/// Only the command path releases anything, so the claim is left and the next start finds it in the ledger.
-#[tokio::test(start_paused = true)]
-async fn a_node_whose_command_path_is_gone_stops_and_lists_its_claims() {
-    for way in WAYS {
-        let (building, stopped) = lose(Part::Commands, way).await;
-        assert_eq!(left(&stopped).len(), 1);
-        assert_eq!(building.slot(FAN).await, Some(ON));
-        drop(stopped);
-
-        let node = building.start("second").await;
-        building.until_slot(FAN, None).await;
-        assert!(node.node.stop().await.is_in_order());
     }
 }
 
@@ -207,23 +187,6 @@ async fn a_driver_that_had_ended_is_told_as_that_by_a_stop_that_was_asked_for() 
     assert_eq!(changes[0]["part"], "driver");
     // The stop had begun with this part when it was found.
     assert_eq!(changes[0]["before"], "running");
-}
-
-/// Nothing reaches the device any more. The end of the claim is recorded, and the next start releases it.
-#[tokio::test(start_paused = true)]
-async fn a_node_whose_driver_is_gone_stops_and_records_its_claims() {
-    for way in WAYS {
-        let (building, stopped) = lose(Part::Driver, way).await;
-        assert_eq!(building.slot(FAN).await, Some(ON));
-        let recorded: Vec<_> = left(&stopped).iter().map(|it| it.is_recorded).collect();
-        assert_eq!(recorded, [true]);
-        drop(stopped);
-        assert_eq!(building.ledger(), ["ending released kelva-node -"]);
-
-        let node = building.start("first").await;
-        building.until_slot(FAN, None).await;
-        assert!(node.node.stop().await.is_in_order());
-    }
 }
 
 /// A frame that comes here ends its thread.
@@ -262,11 +225,14 @@ fn end_the_recorder(building: &Building, parts: &mut Parts) {
     let other = other
         .unwrap()
         .start(frames, building.clock.clock(), Heartbeat::default());
-    let Recorded { recording, monitor } = parts.recording.take().unwrap();
+    let Recorded {
+        recording,
+        has_ended,
+    } = parts.recording.take().unwrap();
     let _ = recording.stop().unwrap();
     parts.recording = Some(Recorded {
         recording: other.unwrap(),
-        monitor,
+        has_ended,
     });
     drop(queue);
 }

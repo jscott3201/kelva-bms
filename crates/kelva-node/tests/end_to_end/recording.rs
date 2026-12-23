@@ -27,10 +27,34 @@ fn ask(site: &Site, question: &str) -> Vec<String> {
 }
 
 /// Each entry: the start in which it was, what it is, and how the run before ended or why this one does.
-fn journal(site: &Site) -> Vec<String> {
+pub fn journal(site: &Site) -> Vec<String> {
     let entries = "SELECT concat_ws(' ', start, kind, body ->> 'run_before', body ->> 'cause') \
                    FROM base_journal ORDER BY sequence";
     ask(site, entries)
+}
+
+/// The recorder waits for the store meanwhile, and may do so for longer than a part without which the node cannot go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_that_is_held_for_fifteen_seconds_is_told_and_no_part_counts_as_hanging() {
+    let site = Site::new().await;
+    let mut node = site.launch();
+    node.until_line("part=store before=starting after=running");
+    let other = Connection::open(site.store()).unwrap();
+    other.busy_timeout(LONG).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    thread::sleep(Duration::from_secs(15));
+    other.execute_batch("ROLLBACK").unwrap();
+    node.until_line("a program outside of the node held the store for long");
+    node.until_line("a fault event is stored");
+    let changes = node.lines_with("a part has changed");
+    assert!(
+        changes
+            .iter()
+            .all(|line| line.contains("cause=\"started\"")),
+        "{changes:?}"
+    );
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
 }
 
 /// Starts a node that is killed as soon as it is counted.

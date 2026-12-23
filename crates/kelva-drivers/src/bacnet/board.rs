@@ -40,7 +40,7 @@ use std::time::Duration;
 use bacnet_ops::limits::TokenBucket;
 use kelva_base::clock::Clock;
 use kelva_base::id::{DeviceId, PointId};
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat};
 use tokio::sync::Notify;
 
 pub(super) use self::call::{AllTurns, Call, Turn, Turns};
@@ -61,6 +61,8 @@ pub(super) struct Board {
     pub(super) clock: Clock,
     /// Where the task of the network marks that it goes on. Nobody else does.
     pub(super) heartbeat: Heartbeat,
+    /// The calls of the orders, for whoever waits for an order or for its turn behind one.
+    pub(super) calls: Calls,
     pub(super) settings: Checked,
     pub(super) log: ExchangeLog,
     /// Tells the network's task that points are new.
@@ -102,6 +104,7 @@ impl Board {
             settings,
             clock,
             heartbeat,
+            calls: Calls::default(),
         }
     }
 

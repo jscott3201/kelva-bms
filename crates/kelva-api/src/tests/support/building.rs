@@ -21,7 +21,7 @@ use bacnet_types::primitives::PropertyValue;
 use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits as DriverLimits, NetworkSettings, start_on};
 use kelva_drivers::contract::{Driver, DriverTask, PointAddress, PointSource, StationAddress};
@@ -29,8 +29,8 @@ use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Recorder;
 use kelva_points::collection::Collector;
 use kelva_points::command::{
-    AskedEnd, Boot, CommandPath, CommandSettings, Commands, Level, LevelTable, PersonName,
-    ReleaseRequest, RequestKey, WriteRequest, Writer,
+    AskedEnd, Boot, CommandPath, CommandSettings, Commands, Level, LevelTable, NodeCommands,
+    PersonName, ReleaseRequest, RequestKey, WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
@@ -222,18 +222,18 @@ impl Building {
         });
         // The driver hears of the device, and a second later the command path looks at it.
         sleep(2 * SECOND).await;
-        let state = move |commands_per_minute| State {
+        let state = move |commands: Commands, commands_per_minute| State {
             clock: clock.clone(),
             points: points.clone(),
             events: EventReader::open(&file).unwrap(),
             rules: Vec::new(),
-            commands: commands.clone(),
+            commands,
             boot: boot.clone(),
             commands_per_minute,
         };
-        let first = state(COMMANDS_PER_MINUTE);
+        let first = state(Commands::clone(&commands), COMMANDS_PER_MINUTE);
         Node {
-            commands: first.commands.clone(),
+            commands,
             api: Api::of(first, Limits::default()),
             state: Box::new(state),
             path: path.abort_handle(),
@@ -349,8 +349,8 @@ fn written_by(frame: &Bytes) -> Option<PropertyValue> {
 /// A node that runs.
 pub struct Node {
     pub api: Api,
-    pub commands: Commands,
-    state: Box<dyn Fn(NonZeroU32) -> State>,
+    pub commands: NodeCommands,
+    state: Box<dyn Fn(Commands, NonZeroU32) -> State>,
     path: AbortHandle,
     is_hanging: Arc<AtomicBool>,
     driver: Option<DriverTask>,
@@ -359,8 +359,16 @@ pub struct Node {
 impl Node {
     /// Serves anew with other bounds. What was served before goes on.
     pub fn serve_with(&mut self, limits: Limits, commands_per_minute: u32) {
-        let state = (self.state)(NonZeroU32::new(commands_per_minute).unwrap());
+        let commands_per_minute = NonZeroU32::new(commands_per_minute).unwrap();
+        let state = (self.state)(Commands::clone(&self.commands), commands_per_minute);
         self.api = Api::of(state, limits);
+    }
+
+    /// Serves anew, as the start of the API that has this fence.
+    pub fn serve_for(&mut self, fence: &Fence) {
+        let commands = self.commands.for_part(fence.pass()).unwrap();
+        let state = (self.state)(commands, COMMANDS_PER_MINUTE);
+        self.api = Api::of(state, Limits::default());
     }
 
     /// Sends a command, and checks that the answer is one that the OpenAPI document allows.

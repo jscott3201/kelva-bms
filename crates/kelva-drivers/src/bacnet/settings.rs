@@ -11,7 +11,7 @@ use bacnet_types::enums::ObjectType;
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::id::{DeviceId, NetworkId};
 
-use super::connection::CLOSING;
+use super::connection::{CLOSING, OPENING};
 use crate::contract::StationAddress;
 
 /// The largest instance a device can have. The one above it stands for any device.
@@ -205,20 +205,12 @@ impl Limits {
         NonZeroUsize::new(self.exchanges_kept).ok_or(InvalidSettings::Limit("exchanges_kept"))
     }
 
-    /// How long an order may take at most, with the wait for its turn. Nobody waits longer for a turn behind one
-    /// either.
+    /// How long an order may wait for its turn at the device.
     ///
-    /// An order has four steps: the slot is read, written and read back, and then the flags are read. The first two
-    /// are done once more when what was read is too old by then. Before it are the reads that are under way, side by
-    /// side, or a link that is closed for a new one. Each step and each read ends after the
-    /// [longest call](Self::longest_call).
-    ///
-    /// Whoever waits for an order marks its heartbeat for this long, so one that hangs is hidden until then: for 106
-    /// seconds with the default limits, and for 70 minutes with the longest call that they allow. To mark at each step
-    /// would show it sooner, and the driver would have to tell of its steps.
-    pub(super) fn longest_order(&self) -> Duration {
-        const STEPS: u32 = 4 + 2;
-        self.longest_call.saturating_mul(1 + STEPS) + CLOSING
+    /// Before it are the reads that are under way, side by side, and each of them ends after the
+    /// [longest call](Self::longest_call). Or the network is before it, while it closes its link and opens a new one.
+    pub(super) fn longest_turn(&self) -> Duration {
+        self.longest_call.max(OPENING) + CLOSING
     }
 }
 
@@ -307,16 +299,18 @@ mod tests {
         assert_eq!(checked.identity.instance_number(), 1001);
     }
 
-    /// The guide says the first of these figures, and that a stall shows ten seconds later.
+    /// The guide says these figures: a call may take 15 seconds, and one that hangs shows ten seconds later.
     #[test]
-    fn an_order_has_seven_calls_and_a_second_and_no_more() {
+    fn a_call_has_fifteen_seconds_and_the_wait_for_a_turn_a_second_more() {
         let default = Limits::default();
-        let longest = Limits {
-            longest_call: TEN_MINUTES,
+        assert_eq!(default.longest_call, Duration::from_secs(15));
+        assert_eq!(default.longest_turn(), Duration::from_secs(16));
+        // The network may open its link before an order, also where the calls are short.
+        let short = Limits {
+            longest_call: Duration::from_secs(3),
             ..default
         };
-        assert_eq!(default.longest_order(), Duration::from_secs(106));
-        assert_eq!(longest.longest_order(), Duration::from_secs(70 * 60 + 1));
+        assert_eq!(short.longest_turn(), Duration::from_secs(11));
     }
 
     #[test]

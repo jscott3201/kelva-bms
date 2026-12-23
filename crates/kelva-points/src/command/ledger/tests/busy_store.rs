@@ -37,7 +37,7 @@ async fn a_claim_that_finds_the_store_busy_is_not_stored_and_the_next_one_is_tri
     ledger.commit(vec![claim(3, 3)]).await.unwrap();
     assert_eq!(view.storage_error(), None);
     for (number, is_there) in [(1, false), (2, false), (3, true)] {
-        let found = view.claim(claim(number, number).id).unwrap();
+        let found = look_up(&ledger, claim(number, number).id).unwrap();
         assert_eq!(found.is_some(), is_there, "{number}");
     }
 }
@@ -118,9 +118,9 @@ async fn after_a_panic_in_a_call_the_next_claim_after_the_pause_is_stored() {
     folder.1.advance(FIRST_PAUSE);
     ledger.commit(vec![claim(3, 3)]).await.unwrap();
     assert_eq!(view.storage_error(), None);
-    assert_eq!(view.claim(claim(2, 2).id), Ok(None));
+    assert_eq!(look_up(&ledger, claim(2, 2).id), Ok(None));
     assert_eq!(
-        view.claim(claim(3, 3).id).unwrap().unwrap().id,
+        look_up(&ledger, claim(3, 3).id).unwrap().unwrap().id,
         claim(3, 3).id
     );
     // The turn of the one that panicked is free for the other crates too.

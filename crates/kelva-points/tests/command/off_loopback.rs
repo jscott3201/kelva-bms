@@ -13,8 +13,8 @@ use kelva_base::store::Store;
 use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{DeviceState, StationAddress, WriteHalf};
 use kelva_points::command::{
-    Claim, ClaimState, CommandPath, CommandSettings, Commands, EndCause, Outcome, Refusal, Refused,
-    Sent, WriteRequest,
+    Claim, ClaimState, CommandPath, CommandSettings, EndCause, NodeCommands, Outcome, Refusal,
+    Refused, Sent, WriteRequest,
 };
 use kelva_points::point::Point;
 use tokio::task::JoinHandle;
@@ -212,7 +212,7 @@ async fn a_slot_that_holds_a_value_without_a_claim_is_found_off_loopback_and_lef
 }
 
 /// Opens the path on a device that does at once what it is asked.
-fn open(folder: &Folder, slots: &Slots) -> (JoinHandle<()>, Commands, Vec<(ClaimId, PointId)>) {
+fn open(folder: &Folder, slots: &Slots) -> (JoinHandle<()>, NodeCommands, Vec<(ClaimId, PointId)>) {
     let store = Store::open(&folder.file()).unwrap();
     let points = (1..=3).map(|number| Point {
         id: id(number),

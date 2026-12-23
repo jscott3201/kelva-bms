@@ -1,7 +1,8 @@
 //! The node end to end, against the simulated BACnet device.
 //!
 //! - As a process of its own, on loopback UDP, in real time: the signals, the exit codes, the log on stderr, and what
-//!   one process leaves for the next ([`site`]). [`slice`] walks the thin slice from the device to the API and back.
+//!   one process leaves for the next ([`site`]). [`slice`] walks the thin slice from the device to the API and back,
+//!   and in [`core_fault`] a part fails without which the node cannot go on.
 //! - In this process, on a simulated clock and a link in memory ([`building`]): [`story`] tells the whole story of
 //!   one fan, the same way every time.
 //! - Started as root, the node refuses ([`as_root`]). A test that runs as root starts every other node as another user
@@ -21,6 +22,7 @@
 
 mod as_root;
 mod building;
+mod core_fault;
 mod ending;
 mod failure_outlasts_delay;
 #[path = "../node_user/mod.rs"]

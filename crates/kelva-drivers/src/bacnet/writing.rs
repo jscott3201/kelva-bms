@@ -41,12 +41,13 @@ use bacnet_transport::port::TransportPort;
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::clock::MonotonicTime;
 use kelva_base::id::{DeviceId, PointId};
+use kelva_base::supervision::Calls;
 use tokio::runtime::Handle;
 use tokio::time::timeout;
 
 use self::levels::{Unread, levels};
 use self::spot::{Spot, encoded};
-use super::board::{Call, Place, Wants};
+use super::board::{Board, Call, Place, Wants};
 use super::connection::Connection;
 use super::gate::Passage;
 use super::network::{End, Network};
@@ -85,7 +86,9 @@ impl<T: TransportPort + 'static> Writer<T> {
         F: Future<Output = Result<V, NotSent>> + Send + 'static,
     {
         let network = Arc::clone(&self.network);
-        let place = network.board.line.stand(Wants::ToBeAlone);
+        let board = &network.board;
+        let place = board.line.stand(Wants::ToBeAlone);
+        let waits = board.calls.begin(board.settings.limits.longest_turn());
         let task = self.runtime.spawn(async move {
             let stopped = || NotSent::Blocked(WriteBlocked::NotRunning);
             let mut end = network.end_of_calls();
@@ -94,6 +97,9 @@ impl<T: TransportPort + 'static> Writer<T> {
                 () = end.came() => return Err(stopped()),
                 () = place.turn() => {}
             }
+            // From here to its first call the order waits for nothing. Only a lock that never comes free could hold it up,
+            // and then no call is under way that would speak for it.
+            drop(waits);
             let connection = network.connection().ok_or_else(stopped)?;
             let done = work(Run {
                 network,
@@ -135,8 +141,8 @@ impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
         self.network.board.settings.limits.request_timeout * 2
     }
 
-    fn longest_order(&self) -> Duration {
-        self.network.board.settings.limits.longest_order()
+    fn calls(&self) -> Calls {
+        self.network.board.calls.clone()
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
@@ -322,8 +328,7 @@ impl<T: TransportPort + 'static> Run<T> {
             }
         };
         let opening = connection.gate.open(allowed, Box::new(question));
-        let longest = board.settings.limits.longest_call;
-        let sent = in_time(longest, call.charge(send(connection, work)), end).await;
+        let sent = in_time(board, call.charge(send(connection, work)), end).await;
         let taken = match opening.close() {
             Passage::Handed { taken } => taken,
             Passage::Stopped(why) => return Err(why),
@@ -389,12 +394,11 @@ fn may_go<T: TransportPort + 'static>(
     }
 }
 
-/// What `step` gives, unless the driver is stopped or `longest` is over before.
-async fn in_time<F: Future>(
-    longest: Duration,
-    step: F,
-    end: &mut End,
-) -> Result<F::Output, CallError> {
+/// What `step` gives, unless the driver is stopped or the longest time for a call is over before. Every step of an order
+/// goes through here, so whoever waits for the order sees each of them begin and end.
+async fn in_time<F: Future>(board: &Board, step: F, end: &mut End) -> Result<F::Output, CallError> {
+    let longest = board.settings.limits.longest_call;
+    let _call = board.calls.begin(longest);
     tokio::select! {
         biased;
         () = end.came() => Err(CallError::NotRunning),
@@ -467,7 +471,7 @@ const fn outcome_of_report(report: &Report) -> Outcome {
     }
 }
 
-const fn outcome_of_call(error: &CallError) -> Outcome {
+pub(super) const fn outcome_of_call(error: &CallError) -> Outcome {
     match error {
         CallError::NoAnswer => Outcome::NoAnswer,
         CallError::NoRoute => Outcome::NoRoute,
@@ -485,9 +489,41 @@ mod tests {
 
     use std::time::UNIX_EPOCH;
 
+    use bacnet_transport::any::AnyTransport;
     use kelva_base::clock::SimulatedClock;
+    use kelva_base::supervision::Heartbeat;
+    use tokio::time::sleep;
 
     use super::*;
+    use crate::bacnet::board::tests::board;
+
+    /// Whoever is before the order keeps its place for longer than anybody may. Nothing ends the wait of the order for
+    /// that, so it has to show.
+    #[tokio::test(start_paused = true)]
+    async fn an_order_whose_turn_does_not_come_in_the_longest_time_is_silent_from_there_on() {
+        let second = Duration::from_secs(1);
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let _before = board.line.stand(Wants::ToRead);
+        let writer = Writer::new(Arc::new(Network::<AnyTransport>::new(board)));
+        let calls = writer.calls();
+        let order = writer.in_line(|_| async { Ok(()) });
+        let heartbeat = Heartbeat::default();
+        let mut pulse = heartbeat.pulse();
+        let shows = async {
+            let mut passed = 0;
+            while passed < 60 && pulse.look(second) < 10 * second {
+                sleep(second).await;
+                passed += 1;
+            }
+            passed
+        };
+        let shows = tokio::select! {
+            _ = heartbeat.while_calling(&calls, order) => panic!("its turn does not come"),
+            after = shows => after,
+        };
+        // The longest call of a read, a second to close the link, and ten seconds of silence.
+        assert!((23..=26).contains(&shows), "{shows}");
+    }
 
     #[test]
     fn the_log_says_what_the_device_answered_to_the_write_also_when_the_read_after_it_failed() {

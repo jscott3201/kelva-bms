@@ -1,24 +1,24 @@
-//! Finds what ended without being asked: a part, or what watches them.
+//! Finds a part that ended without being asked.
 
 use std::future::pending;
+use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_faults::recorder::{Now, Unknown};
 use tokio::select;
+use tokio::sync::watch;
+use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 
 use super::parts::{ENDED, Parts, Task};
-use super::{Ended, Part, Why};
+use super::{Ended, Part};
 
 /// How often the threads are looked at. Tasks tell at once when they end, and threads do not.
 const LOOK: Duration = Duration::from_secs(1);
 
 impl Parts {
-    /// Waits until a part ends that nobody stopped, or the supervisor does. Nothing is lost when this is dropped, and it
-    /// can be asked again.
-    pub(super) async fn until_one_ends(&mut self) -> Why {
+    /// Waits until a part ends that nobody stopped. Nothing is lost when this is dropped, and it can be asked again.
+    pub(super) async fn until_one_ends(&mut self) -> Ended {
         let Self {
-            supervisor,
             authority,
             collection,
             recording,
@@ -28,24 +28,37 @@ impl Parts {
             ..
         } = self;
         let path = authority.as_mut().and_then(|it| it.path.as_mut());
-        let a_thread = async {
-            let scan_ended = || scan.as_ref().is_some_and(|scan| scan.has_ended());
-            let recorder_ended = || {
-                let status = recording.as_ref().map(|it| it.monitor.status().now);
-                status == Some(Now::Unknown(Unknown::Ended))
-            };
-            let loader_ended = || loader.as_ref().is_some_and(|loader| loader.has_ended());
-            while !scan_ended() && !recorder_ended() && !loader_ended() {
+        // These two take no lock.
+        let scan_ended = || scan.as_ref().is_some_and(|scan| scan.has_ended());
+        let loader_ended = || loader.as_ref().is_some_and(|loader| loader.has_ended());
+        let the_scan = async {
+            while !scan_ended() {
                 sleep(LOOK).await;
             }
-            // The recorder also says that it ended when the scan thread did, a moment before that thread is gone.
-            sleep(LOOK).await;
-            if scan_ended() {
-                Part::Scan
-            } else if recorder_ended() {
-                Part::Recorder
-            } else {
-                Part::Loader
+        };
+        let the_loader = async {
+            while !loader_ended() {
+                sleep(LOOK).await;
+            }
+        };
+        let the_recorder = async {
+            let Some(recorded) = recording else {
+                return pending().await;
+            };
+            loop {
+                let has_ended = Arc::clone(&recorded.has_ended);
+                // The lock may never come free. Then this waits here for good and asks no second time, and every other
+                // part is looked at all the same.
+                let has_ended = spawn_blocking(move || has_ended()).await;
+                sleep(LOOK).await;
+                if has_ended.unwrap_or_default() {
+                    // The recorder also says so when the scan thread has ended, a moment before that thread is gone.
+                    return if scan_ended() {
+                        Part::Scan
+                    } else {
+                        Part::Recorder
+                    };
+                }
             }
         };
         let (part, ended) = select! {
@@ -56,13 +69,36 @@ impl Parts {
                 Ok(()) => (Part::Driver, ended),
                 Err(_) => (Part::Collection, ended),
             },
-            part = a_thread => (part, Ok(())),
-            () = supervisor.end() => return Why::Unwatched,
+            () = the_scan => (Part::Scan, Ok(())),
+            () = the_loader => (Part::Loader, Ok(())),
+            part = the_recorder => (part, Ok(())),
         };
-        Why::Ended(Ended {
+        Ended {
             part,
             cause: ended.err().unwrap_or_else(|| ENDED.to_owned()),
-        })
+        }
+    }
+
+    /// Takes over that this part has ended without being asked. For a service the node has to stop now. For a core part
+    /// the supervisor ends the process, and this never comes back, unless a stop was `asked` for at the last moment. That
+    /// one goes on then, without the part.
+    pub(super) async fn lost(&mut self, ended: Ended, asked: &mut watch::Receiver<bool>) {
+        if ended.part == Part::Api
+            && let Some(api) = &self.api
+        {
+            // The stop may come much later, and something of it may still run.
+            api.fence.close();
+        }
+        let is_core = self.supervisor.ended_unasked(&ended);
+        self.ended = Some(ended);
+        if is_core {
+            select! {
+                // A stop goes before the end of the process.
+                biased;
+                _ = asked.wait_for(|asked| *asked) => {}
+                never = self.supervisor.ends_the_process() => match never {},
+            }
+        }
     }
 }
 

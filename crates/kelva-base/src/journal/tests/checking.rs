@@ -1,32 +1,154 @@
-//! That a check finds whatever was altered, removed or added, and names the first number of it.
+//! That a check finds whatever was altered, removed or added, and names the numbers of it and no other.
+
+mod disk;
+mod index;
+mod numbers;
+mod parts;
+mod past;
+mod place;
+mod several;
+mod sides;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use proptest::prelude::*;
-use rusqlite::types::Value as Sql;
-
-use super::super::check::{COLUMNS, Holds};
+use super::super::check::{COLUMNS, Holds, walk};
 use super::super::entry::LONGEST_SUBJECT;
 use super::*;
 use crate::id::{EntityId, EntityKind};
 
 const PLACES: [i64; 3] = [1, 3, 5];
 
-fn check(folder: &Folder) -> Checked {
-    check_chain(&read(folder)).unwrap()
+/// The first and the last number of a break, and what is wrong.
+type Named = (i64, Option<i64>, Damage);
+
+fn named(breaks: &[Break]) -> Vec<Named> {
+    let named = breaks.iter().map(|it| (it.first, it.last, it.how));
+    named.collect()
 }
 
-/// The first number that a check of `folder` names after somebody `does` this to a copy.
-fn broken_after(folder: &Folder, does: &str) -> Option<Broken> {
+/// All that a check of `folder` names after somebody `does` this to a copy.
+fn named_after(folder: &Folder, does: &str) -> Vec<Named> {
     let folder = folder.as_after_a_kill();
     drop(tamper(&folder, does));
-    check(&folder).broken
+    let checked = check(&folder);
+    assert_eq!(checked.stopped, Stopped::End, "{does}");
+    named(&checked.breaks)
 }
 
-fn broken(sequence: i64, how: Damage) -> Option<Broken> {
-    Some(Broken { sequence, how })
+/// A break of one number, and nothing else.
+fn one(number: i64, how: Damage) -> Vec<Named> {
+    vec![(number, Some(number), how)]
+}
+
+/// All breaks of the calls that it takes to the end of the journal, and how many calls those are. `is_over` says after each
+/// number whether a call ends. Between two calls the place is taken apart and put together again.
+fn in_calls(
+    reader: &Connection,
+    most_tries: u32,
+    mut is_over: impl FnMut() -> bool,
+) -> (Vec<Break>, usize) {
+    let (mut breaks, mut place) = (Vec::new(), ChainPlace::BEGINNING);
+    for calls in 1..10_000 {
+        let checked = walk(reader, place, most_tries, &mut is_over);
+        breaks.extend(checked.breaks);
+        place = ChainPlace::new(checked.place.next(), checked.place.before()).unwrap();
+        match checked.stopped {
+            Stopped::End => return (breaks, calls),
+            Stopped::Time | Stopped::Breaks => (),
+            Stopped::Store(error) => panic!("at {place:?}: {error}"),
+        }
+    }
+    panic!("no end at {place:?}");
+}
+
+/// What somebody does to entries.
+const ALTER: &str = "UPDATE base_journal SET at_utc_us = at_utc_us + 1 WHERE sequence";
+const GARBLE: &str = "UPDATE base_journal SET kind = CAST(x'ff' AS TEXT) WHERE sequence";
+const REMOVE: &str = "DELETE FROM base_journal WHERE sequence";
+
+/// Appends an entry with this number, the hash of `previous` before it and its right hash, as nobody's `append` would.
+fn append_by_hand(folder: &Folder, sequence: i64, previous: [u8; 32]) -> [u8; 32] {
+    let entry = bare();
+    let columns = entry.columns(sequence, &previous, false);
+    let hash = Digest::of(&bytes::of(&columns, entry.others()));
+    let row = columns.into_iter().chain([hash.as_bytes().into()]);
+    let other = tamper(folder, "");
+    other.execute(INSERT, params_from_iter(row)).unwrap();
+    *hash.as_bytes()
+}
+
+fn append_some(folder: &Folder, count: usize) {
+    let (_store, mut writer) = open(folder);
+    for _ in 0..count {
+        writer.change(|change| append(change, &bare())).unwrap();
+    }
+}
+
+/// As `base_journal` has them, with the numbers from -60 to -1, which fill some pages before that of the number 1.
+fn with_rows_below_the_first() -> Folder {
+    let folder = a_hundred();
+    let columns: Vec<&str> = COLUMNS.iter().skip(1).map(|(name, _)| *name).collect();
+    let columns = columns
+        .join(", ")
+        .replace("body", "replace(body, '<', '(')");
+    let copy = format!(
+        "INSERT INTO base_journal SELECT -sequence, {columns}, hash FROM base_journal WHERE sequence <= 60; VACUUM"
+    );
+    drop(tamper(&folder, &copy));
+    folder
+}
+
+/// A hundred entries, each with side rows, of which the last page cannot be read.
+fn with_a_damaged_last_page_of_the_side_rows() -> Folder {
+    let folder = stored(&vec![full(); 100]);
+    let root = root_of(&folder, "base_journal_subject");
+    let file = fs::read(folder.file()).unwrap();
+    let head = &file[root * PAGE..][..12];
+    // A page with others below it, and the number of the last of these.
+    assert_eq!((head[0], &head[8..10]), (2, &[0, 0][..]));
+    let last = usize::from(head[10]) * 256 + usize::from(head[11]);
+    damage_page(&folder, last - 1);
+    folder
+}
+
+const MISSING: Damage = Damage::Missing;
+const UNREADABLE: Damage = Damage::Unreadable;
+
+/// The breaks, and at how many numbers one call has looked for them. Calls of one number or of seven find the same.
+fn found_in_steps(reader: &Connection, most_tries: u32) -> (Vec<Named>, usize) {
+    let mut steps = 0;
+    let count = || {
+        steps += 1;
+        false
+    };
+    let (breaks, _) = in_calls(reader, most_tries, count);
+    for size in [1, 7] {
+        let mut looked_at = 0;
+        let (in_parts, _) = in_calls(reader, most_tries, || {
+            looked_at += 1;
+            looked_at % size == 0
+        });
+        assert_eq!(in_parts, breaks);
+    }
+    (named(&breaks), steps)
+}
+
+fn move_last_to(folder: &Folder, number: i64) {
+    let moves = format!("UPDATE base_journal SET sequence = {number} WHERE sequence = 100");
+    drop(tamper(folder, &moves));
+}
+
+/// Whether one of the breaks has this number. One that begins below 1 is of nothing else.
+fn has(breaks: &[Named], number: i64) -> bool {
+    let mut breaks = breaks.iter().filter(|(first, ..)| *first > 0);
+    breaks.any(|(first, last, _)| *first <= number && last.is_none_or(|last| number <= last))
+}
+
+/// The number of the newest entry that a check has reached.
+fn reached(checked: &Checked) -> Option<u64> {
+    checked.reached.map(|head| head.sequence)
 }
 
 #[test]
@@ -34,7 +156,10 @@ fn a_chain_that_holds_is_reached_to_its_newest_entry() {
     for entries in [vec![], vec![full()], vec![bare(), full(), full()]] {
         let folder = stored(&entries);
         let checked = check(&folder);
-        assert_eq!(checked.broken, None);
+        assert_eq!(
+            (&*checked.breaks, &checked.stopped),
+            (&[][..], &Stopped::End)
+        );
         let newest = "SELECT concat(sequence, ' ', lower(hex(hash))) FROM base_journal \
                       ORDER BY sequence DESC LIMIT 1";
         let reached = checked
@@ -47,9 +172,10 @@ fn a_chain_that_holds_is_reached_to_its_newest_entry() {
     }
 }
 
-/// Each column of the table, the hash as well, in the first entry, one in the middle and the last.
+/// Each column of the table, the hash as well, in the first entry, one in the middle and the last. The entry after it has
+/// the hash that it had before, and is no second break.
 #[test]
-fn an_altered_column_names_its_entry() {
+fn an_altered_column_names_its_entry_and_no_other() {
     let folder = five();
     let hash = ("hash", Holds::Digest);
     for (column, holds) in COLUMNS.into_iter().skip(1).chain([hash]) {
@@ -64,27 +190,33 @@ fn an_altered_column_names_its_entry() {
             for sequence in PLACES {
                 let set = format!("UPDATE base_journal SET {column} = {value}");
                 let does = format!("{set} WHERE sequence = {sequence}");
-                let found = broken_after(&folder, &does);
-                assert_eq!(found, broken(sequence, Damage::Altered), "{does}");
+                let found = named_after(&folder, &does);
+                assert_eq!(found, one(sequence, Damage::Altered), "{does}");
             }
         }
     }
 }
 
 #[test]
-fn a_removed_entry_is_missing_at_its_number() {
+fn removed_entries_are_missing_and_those_in_a_row_are_one_break() {
     let folder = five();
-    for (gone, first) in [("= 1", 1), ("= 3", 3), ("< 4", 1), ("IN (2, 4)", 2)] {
+    let missing = |first, last| (first, Some(last), Damage::Missing);
+    for (gone, expected) in [
+        ("= 1", vec![missing(1, 1)]),
+        ("= 3", vec![missing(3, 3)]),
+        ("< 4", vec![missing(1, 3)]),
+        ("IN (2, 4)", vec![missing(2, 2), missing(4, 4)]),
+    ] {
         let entries = format!("DELETE FROM base_journal WHERE sequence {gone}");
         let both = format!("{entries}; DELETE FROM base_journal_subject WHERE sequence {gone}");
         for does in [entries, both] {
-            let found = broken_after(&folder, &does);
-            assert_eq!(found, broken(first, Damage::Missing), "{does}");
+            assert_eq!(named_after(&folder, &does), expected, "{does}");
         }
     }
     // Of the last one only what it left behind can be found.
     let does = "DELETE FROM base_journal WHERE sequence = 5";
-    assert_eq!(broken_after(&folder, does), broken(5, Damage::WithoutEntry));
+    let expected = [(5, None, Damage::WithoutEntry)];
+    assert_eq!(named_after(&folder, does), expected);
 }
 
 #[test]
@@ -106,13 +238,13 @@ fn a_side_row_that_is_added_altered_or_taken_out_names_its_entry() {
             set("subject = subject || 'x'"),
             set("subject_kind = 'point'"),
         ] {
-            let found = broken_after(&folder, &does);
-            assert_eq!(found, broken(sequence, Damage::Altered), "{does}");
+            let found = named_after(&folder, &does);
+            assert_eq!(found, one(sequence, Damage::Altered), "{does}");
         }
     }
     // One that had none.
     let does = "INSERT INTO base_journal_subject VALUES (2, 'zz', 'point')";
-    assert_eq!(broken_after(&folder, does), broken(2, Damage::Altered));
+    assert_eq!(named_after(&folder, does), one(2, Damage::Altered));
 }
 
 /// Side rows for a number that no entry has, on both sides of the journal and where there is none. After the last entry
@@ -131,15 +263,15 @@ fn side_rows_without_an_entry_name_the_first_that_is_not_there() {
         ] {
             let does =
                 format!("INSERT INTO base_journal_subject VALUES ({sequence}, 'x', 'point')");
-            let found = broken_after(folder, &does);
-            assert_eq!(found, broken(first, Damage::WithoutEntry), "{does}");
+            let expected = [(first, None, Damage::WithoutEntry)];
+            assert_eq!(named_after(folder, &does), expected, "{does}");
         }
     }
     // Of the last two only the last had side rows.
     for (gone, first) in [(">= 4", 4), (">= 1", 1)] {
         let does = format!("DELETE FROM base_journal WHERE sequence {gone}");
-        let found = broken_after(&folder, &does);
-        assert_eq!(found, broken(first, Damage::WithoutEntry), "{does}");
+        let expected = [(first, None, Damage::WithoutEntry)];
+        assert_eq!(named_after(&folder, &does), expected, "{does}");
     }
 }
 
@@ -150,20 +282,20 @@ fn an_entry_that_was_written_anew_with_a_right_hash_is_found_at_the_next() {
         let folder = five();
         rewrite(&folder, sequence, "subject_kind", "boiler");
         let checked = check(&folder);
-        assert_eq!(checked.broken, broken(sequence + 1, Damage::NotNext));
-        let reached = checked.reached.map(|head| head.sequence);
-        assert_eq!(reached, Some(sequence.unsigned_abs()));
+        assert_eq!(named(&checked.breaks), one(sequence + 1, Damage::NotNext));
+        assert_eq!(reached(&checked), Some(5));
     }
 }
 
-/// The first entry follows 32 zero bytes, and nothing else.
+/// The first entry follows 32 zero bytes, and nothing else. It has another hash then, and that the second does not follow
+/// it either is the same break.
 #[test]
 fn a_first_entry_that_follows_another_one_is_found_at_its_own_number() {
     let folder = five();
     rewrite(&folder, 1, "previous_hash", [7; 32]);
     let checked = check(&folder);
-    assert_eq!(checked.broken, broken(1, Damage::NotNext));
-    assert_eq!(checked.reached, None);
+    assert_eq!(named(&checked.breaks), one(1, Damage::NotNext));
+    assert_eq!(reached(&checked), Some(5));
 }
 
 /// The two things that a chain does not show. What it holds to is another entry then than before.
@@ -178,8 +310,8 @@ fn only_a_head_from_outside_shows_a_newest_entry_that_was_cut_off_or_written_ane
     rewrite(&folder, 5, "subject_kind", "boiler");
     for (folder, sequence) in [(cut, 4), (folder, 5)] {
         let checked = check(&folder);
-        assert_eq!(checked.broken, None);
-        assert_eq!(checked.reached.map(|head| head.sequence), Some(sequence));
+        assert_eq!(checked.breaks, []);
+        assert_eq!(reached(&checked), Some(sequence));
         assert_ne!(checked.reached, head);
     }
 }
@@ -195,32 +327,36 @@ fn an_entry_that_cannot_be_read_is_named() {
     // Two bytes for each letter.
     let long_in_bytes = format!("replace({}, 'x', 'é')", longer(LONGEST_BODY / 2));
     let many = "WITH RECURSIVE n (i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 1025) \
-                INSERT INTO base_journal_subject SELECT 4, 'x' || i, 'point' FROM n";
-    for (does, sequence) in [
-        (format!("{entry} body = {no_text} WHERE sequence = 3"), 3),
-        (format!("{entry} body = {long} WHERE sequence = 1"), 1),
+                INSERT INTO base_journal_subject SELECT 3, 'x' || i, 'point' FROM n";
+    let sizes = [
+        format!("{entry} body = {no_text} WHERE sequence = 3"),
+        format!("{entry} body = {long} WHERE sequence = 3"),
+        format!("{entry} body = {long_in_bytes} WHERE sequence = 3"),
+        format!("{entry} operation = '' WHERE sequence = 3"),
+        format!("{entry} previous_hash = x'' WHERE sequence = 3"),
+        format!("{side} subject_kind = {no_text} WHERE sequence = 3"),
+        format!("{side} subject_kind = {long_id} WHERE sequence = 3"),
+        format!("{side} subject_kind = '' WHERE sequence = 3"),
+        format!("INSERT INTO base_journal_subject VALUES (3, {long_id}, 'point')"),
+        many.to_owned(),
+    ];
+    for does in sizes {
+        let found = named_after(&folder, &does);
+        assert_eq!(found, one(3, Damage::Unreadable), "{does}");
+    }
+    // Rows below the first number, of which the lowest is named, and what they have left behind.
+    let below = |number| (number, None, Damage::Unreadable);
+    for (does, expected) in [
         (
-            format!("{entry} body = {long_in_bytes} WHERE sequence = 2"),
-            2,
+            format!("{entry} sequence = 0 WHERE sequence = 3"),
+            vec![below(0), (3, Some(3), Damage::Missing)],
         ),
-        (format!("{entry} operation = '' WHERE sequence = 3"), 3),
-        (format!("{entry} previous_hash = x'' WHERE sequence = 3"), 3),
         (
-            format!("{side} subject_kind = {no_text} WHERE sequence = 5"),
-            5,
+            format!("{entry} sequence = -sequence"),
+            vec![below(-5), (1, None, Damage::WithoutEntry)],
         ),
-        (format!("{side} subject_kind = {long_id}"), 1),
-        (format!("{side} subject_kind = '' WHERE sequence = 3"), 3),
-        (
-            format!("INSERT INTO base_journal_subject VALUES (4, {long_id}, 'point')"),
-            4,
-        ),
-        (many.to_owned(), 4),
-        (format!("{entry} sequence = 0 WHERE sequence = 3"), 0),
-        (format!("{entry} sequence = -sequence"), -5),
     ] {
-        let found = broken_after(&folder, &does);
-        assert_eq!(found, broken(sequence, Damage::Unreadable), "{does}");
+        assert_eq!(named_after(&folder, &does), expected, "{does}");
     }
 }
 
@@ -233,8 +369,8 @@ fn the_largest_entry_that_a_node_can_append_is_checked_and_exported() {
     assert_eq!(ask(&folder, sizes), [expected]);
 
     let checked = check(&folder);
-    assert_eq!(checked.broken, None);
-    assert_eq!(checked.reached.map(|head| head.sequence), Some(1));
+    assert_eq!(checked.breaks, []);
+    assert_eq!(reached(&checked), Some(1));
     for format in [Format::JsonLines, Format::Csv] {
         let done = export(&read(&folder), &Filter::default(), format, &mut Vec::new());
         assert_eq!(done.unwrap(), 1);
@@ -283,23 +419,27 @@ fn a_value_that_only_changed_its_type_is_found() {
             Ok(row.get_ref("hash")? == ValueRef::Blob(hash.as_bytes()))
         });
         assert_eq!(has_its_hash, Ok(true), "{alters}");
-        let found = check_chain(&reader).unwrap().broken;
-        assert_eq!(found, broken(sequence, Damage::Unreadable), "{alters}");
+        let found = named(&check_by(&reader).breaks);
+        assert_eq!(found, one(sequence, Damage::Unreadable), "{alters}");
     }
 }
 
 /// The disk gives other bytes back than were written to it.
 #[test]
-fn a_damaged_page_of_the_file_names_the_first_entry_on_it() {
+fn a_damaged_page_of_the_file_names_the_entries_on_it() {
     let whole = a_hundred();
     for damaged in [1, 50, 100] {
         let folder = whole.as_after_a_kill();
+        let on_it = page_with(&folder, damaged).1;
         let first = damage_page_of(&folder, damaged);
-        let expected = broken(first, Damage::Unreadable);
         let checked = check(&folder);
-        assert_eq!(checked.broken, expected);
+        let expected = [(first, on_it.last().copied(), Damage::Unreadable)];
+        assert_eq!(named(&checked.breaks), expected);
         let before = first.unsigned_abs() - 1;
-        assert_eq!(checked.reached.map_or(0, |head| head.sequence), before);
+        let newest = if damaged == 100 { before } else { 100 };
+        assert_eq!(reached(&checked), Some(newest));
+        let (sequence, how) = (first, Damage::Unreadable);
+        let expected = Some(Broken { sequence, how });
 
         let mut to = Vec::new();
         let done = export(
@@ -335,9 +475,13 @@ fn a_damaged_page_of_the_file_names_the_first_entry_on_it() {
 #[test]
 fn a_table_of_another_shape_is_named_and_no_entry_is() {
     let another_hash = "RENAME COLUMN hash TO old; ALTER TABLE base_journal ADD COLUMN hash TEXT";
+    // With this one no entry can be read.
+    let another_boot = "RENAME COLUMN boot TO old; \
+                        ALTER TABLE base_journal ADD COLUMN boot BLOB DEFAULT x'07'";
     for (table, does) in [
         ("base_journal", "RENAME COLUMN body TO words"),
         ("base_journal", another_hash),
+        ("base_journal", another_boot),
         ("base_journal_subject", "RENAME COLUMN subject TO id"),
     ] {
         let folder = five();
@@ -345,7 +489,13 @@ fn a_table_of_another_shape_is_named_and_no_entry_is() {
         let reader = read(&folder);
         drop(tamper(&folder, &format!("ALTER TABLE {table} {does}")));
         let expected = StoreError::OtherShape(table);
-        assert_eq!(check_chain(&reader), Err(expected.clone()), "{does}");
+        // Also when the time is up while a break is open.
+        for is_over in [false, true] {
+            let checked = walk(&reader, ChainPlace::BEGINNING, 9, || is_over);
+            assert_eq!(checked.stopped, Stopped::Store(expected.clone()), "{does}");
+            assert_eq!(checked.breaks, [], "{does}");
+            assert_eq!(checked.place, ChainPlace::BEGINNING, "{does}");
+        }
         let exported = export(&reader, &Filter::default(), Format::Csv, &mut Vec::new());
         assert!(
             matches!(exported, Err(NotExported::Store(error)) if error == expected),
@@ -372,8 +522,8 @@ fn an_entry_that_is_appended_during_a_check_is_there_as_a_whole_or_not_at_all() 
             false
         };
         reader.progress_handler(1, Some(append_then)).unwrap();
-        let checked = check_chain(&reader).unwrap();
-        assert_eq!(checked.broken, None, "appended at the step {step}");
+        let checked = check_by(&reader);
+        assert_eq!(checked.breaks, [], "appended at the step {step}");
         reached.extend(checked.reached.map(|head| head.sequence));
         if taken.load(Ordering::Relaxed) < step {
             break;
@@ -402,8 +552,7 @@ fn a_check_does_not_keep_the_log_from_being_moved_into_the_database() {
         false
     };
     reader.progress_handler(200, Some(between)).unwrap();
-    let checked = check_chain(&reader).unwrap();
-    assert_eq!(checked.reached.map(|head| head.sequence), Some(50));
+    assert_eq!(reached(&check_by(&reader)), Some(50));
     let moved = moved.lock().unwrap();
     // The first one was before the first change.
     let later = moved.iter().skip(1).filter(|is_all| **is_all).count();
@@ -451,55 +600,5 @@ fn each_damage_says_what_is_wrong_and_where() {
         ),
     ] {
         assert_eq!(Broken { sequence, how }.to_string(), says);
-    }
-}
-
-/// What a column can be altered to, whatever its rules are.
-fn any_value(holds: Holds) -> BoxedStrategy<Sql> {
-    match holds {
-        Holds::Integer => prop_oneof![(-9..9_i64), any::<i64>()]
-            .prop_map(Sql::Integer)
-            .boxed(),
-        Holds::Text => any::<String>().prop_map(Sql::Text).boxed(),
-        Holds::Digest => proptest::collection::vec(any::<u8>(), 0..40)
-            .prop_map(Sql::Blob)
-            .boxed(),
-    }
-}
-
-proptest! {
-    /// One column of one entry becomes something else, or a side row does.
-    #[test]
-    fn whatever_is_altered_the_check_names_the_first_number_of_it(
-        sequence in 1..=5_i64,
-        (column, value) in (0..COVERED + 3).prop_flat_map(|column| {
-            let holds = COLUMNS.get(column).map_or(Holds::Text, |(_, holds)| *holds);
-            let holds = if column == COVERED { Holds::Digest } else { holds };
-            (Just(column), any_value(holds))
-        }),
-    ) {
-        let folder = five();
-        let other = tamper(&folder, "");
-        let (table, name) = match column {
-            COVERED => ("base_journal", "hash"),
-            column if column < COVERED => ("base_journal", COLUMNS[column].0),
-            column if column == COVERED + 1 => ("base_journal_subject", "subject"),
-            _ => ("base_journal_subject", "subject_kind"),
-        };
-        // One row, and none when it has this value or the table has another with it already.
-        let one = "1 = (SELECT count(*) FROM base_journal_subject AS one WHERE one.sequence = it.sequence \
-                   AND one.subject <= it.subject)";
-        let one = if table == "base_journal" { "true" } else { one };
-        let does = format!(
-            "UPDATE OR IGNORE {table} AS it SET {name} = ?1 WHERE sequence = ?2 AND {name} IS NOT ?1 AND {one}"
-        );
-        let altered = other.execute(&does, (&value, sequence)).unwrap();
-        drop(other);
-        let expected = match value {
-            _ if altered == 0 => None,
-            Sql::Integer(moved) if name == "sequence" => Some(sequence.min(moved)),
-            _ => Some(sequence),
-        };
-        prop_assert_eq!(check(&folder).broken.map(|broken| broken.sequence), expected);
     }
 }

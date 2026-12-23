@@ -4,6 +4,9 @@
 //! [`kelva_node::node`]: the [signals](run), the [log] and the name of the machine's [boot](boot) are here, and the
 //! parts of the node and their order are there.
 
+#[cfg(not(panic = "unwind"))]
+compile_error!("this build aborts on a panic. The library beside it says why no node may do that");
+
 mod boot;
 mod log;
 mod run;
@@ -26,7 +29,12 @@ const USAGE: &str = "Usage:
 device. That takes half a second for each value when the device answers, and about 4 minutes at most.
 A second SIGTERM or SIGINT, more than a second after the first signal, ends the node at once. The log
 goes to stderr. The node ends with 0 when you stopped it and no value is left on the equipment, with 2
-when there was no file to read, and with 1 in every other case. Do not run it as root.
+when there was no file to read, and with 1 in every other case but one. Do not run it as root.
+
+It ends with 3 when it cannot go on, because a part of it has failed, or when a stop does not come to its
+end. Every value stays on the equipment then, and nobody ends it in time, so start the node again at
+once. On Linux it goes on with these values. After a restart of the machine, and on every other system,
+it releases them.
 
 --check opens no store and no network. It ends with 0 when the file is accepted, with 1 when it is
 refused, and with 2 when there was no file to check.";

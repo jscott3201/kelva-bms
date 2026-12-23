@@ -11,13 +11,13 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use kelva_base::clock::Clock;
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::{Shape, Store, StoreError};
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat};
 use kelva_drivers::contract::{
     DeviceIdentity, Levels, NotSent, Pending, PointAddress, ReleaseOrder, Report, StationAddress,
     Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
 };
 use kelva_points::command::{
-    AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, Outcome,
+    AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, NodeCommands, Outcome,
     ReleaseRefused, WriteRequest,
 };
 use kelva_points::point::Point;
@@ -39,18 +39,23 @@ pub struct Slots {
     pub elsewhere: Option<(PointId, Option<StationAddress>)>,
     /// Whether that point has moved to the device of the others since. What it left stays where it was.
     pub has_moved_since: bool,
-    /// How long it takes for each order, on Tokio's clock.
+    /// How long it takes for each call of an order, on Tokio's clock.
     takes: Duration,
     /// How long it takes for a release beside that.
     release_takes: Duration,
-    /// How long the driver says that an order may take.
+    /// How long the driver says that a call may take.
     at_most: Duration,
+    /// How many calls the driver makes for an order beside the first.
+    pub more_calls: u32,
+    /// How long the driver does nothing after the last of them, before it says what came of the order.
+    pub hangs: Duration,
+    calls: Calls,
     /// The clock of the node, when that is not the one of the system.
     pub clock: Option<Clock>,
 }
 
 impl Slots {
-    /// The same on a device that `takes` so long for each order, and may take `at_most`.
+    /// The same on a device that `takes` so long for each call, and may take `at_most`.
     pub fn slow(takes: Duration, at_most: Duration) -> Self {
         Self {
             takes,
@@ -78,8 +83,9 @@ impl Slots {
         let before = self.levels(place);
         change(&mut self.held.lock().unwrap());
         let after = Ok(self.levels(place));
+        let calls = self.make_calls(takes);
         Box::pin(async move {
-            pass(takes).await;
+            calls.await;
             Ok(Report {
                 before,
                 taken: true,
@@ -87,6 +93,19 @@ impl Slots {
                 after,
             })
         })
+    }
+
+    /// Makes the calls of an order one after the other, and says when each begins.
+    fn make_calls(&self, takes: Duration) -> impl Future<Output = ()> + Send + 'static {
+        let (calls, number) = (self.calls.clone(), 1 + self.more_calls);
+        let (at_most, hangs) = (self.at_most, self.hangs);
+        async move {
+            for _ in 0..number {
+                let _call = calls.begin(at_most);
+                pass(takes).await;
+            }
+            pass(hangs).await;
+        }
     }
 
     fn released(&self) -> Vec<Instant> {
@@ -118,8 +137,8 @@ impl WriteHalf for Slots {
         6 * SECOND
     }
 
-    fn longest_order(&self) -> Duration {
-        self.at_most
+    fn calls(&self) -> Calls {
+        self.calls.clone()
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
@@ -171,9 +190,9 @@ impl WriteHalf for Slots {
     }
 
     fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
-        let (levels, takes) = (self.levels(&place), self.takes);
+        let (levels, calls) = (self.levels(&place), self.make_calls(self.takes));
         Box::pin(async move {
-            pass(takes).await;
+            calls.await;
             Ok(levels)
         })
     }
@@ -184,7 +203,7 @@ fn device(is_elsewhere: bool) -> DeviceId {
 }
 
 /// Starts a node on `slots`.
-pub fn start(folder: &Folder, slots: &Slots) -> Commands {
+pub fn start(folder: &Folder, slots: &Slots) -> NodeCommands {
     let store = Store::open(&folder.file()).unwrap();
     let points = (1..=COUNT + 1).map(|number| Point {
         id: id(number),
@@ -205,7 +224,7 @@ pub fn start(folder: &Folder, slots: &Slots) -> Commands {
 
 /// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end at the instant that this
 /// gives.
-async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, Instant) {
+async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (NodeCommands, Instant) {
     let commands = start(folder, slots);
     let end = Instant::now() + 3 * SECOND;
     for number in 1..=COUNT {
@@ -452,16 +471,16 @@ fn claims_that_end_together_are_released_in_seconds_while_another_connection_kee
 
 /// A runtime that waits for no thread when it goes, also when an assertion fails. A thread that never comes back
 /// ends with the process.
-struct Unwaited(Option<Runtime>);
+pub struct Unwaited(Option<Runtime>);
 
 impl Unwaited {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self(Some(
             Builder::new_current_thread().enable_time().build().unwrap(),
         ))
     }
 
-    fn block_on(&self, test: impl Future<Output = ()>) {
+    pub fn block_on(&self, test: impl Future<Output = ()>) {
         self.0.as_ref().unwrap().block_on(test);
     }
 }
@@ -510,11 +529,19 @@ fn claims_end_also_while_a_call_to_the_disk_never_returns() {
 }
 
 /// From here on a read of a claim never ends.
-const NEVER_READ: &str = "\
+pub const NEVER_READ: &str = "\
     ALTER TABLE points_claim RENAME TO claims; \
     CREATE VIEW points_claim AS SELECT * FROM claims WHERE ( \
         WITH RECURSIVE number (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM number) \
         SELECT count(*) FROM number) > 0";
+
+/// From here on it ends again, but for one that has begun, and the table is the one of the node to the letter.
+pub const READ_AGAIN: &str = "\
+    DROP VIEW points_claim; \
+    ALTER TABLE claims RENAME TO points_claim; \
+    PRAGMA writable_schema = ON; \
+    UPDATE sqlite_schema SET sql = replace(sql, '\"points_claim\"', 'points_claim'); \
+    PRAGMA writable_schema = RESET";
 
 #[test]
 fn a_release_is_answered_also_while_a_read_of_the_disk_never_returns() {

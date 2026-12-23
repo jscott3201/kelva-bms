@@ -7,12 +7,13 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::convert::Infallible;
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat, Pass};
 use kelva_drivers::contract::{
     Levels, NotSent, Pending, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace,
 };
@@ -21,7 +22,7 @@ use tokio::time::sleep;
 
 use self::releasing::First;
 use super::claim::{Claim, Hold, Orphan, Outcome, Sent};
-use super::handle::{Commands, Order, Release};
+use super::handle::{Asked, LossRefused, NodeCommands, Order, Release};
 use super::held::{Held, Step};
 use super::ledger::{Ledger, to_the_microsecond};
 use super::level::LevelTable;
@@ -64,15 +65,16 @@ const MOST_WAITING: usize = 64;
 /// The one path by which the node changes anything on a device.
 ///
 /// It takes the write half of a driver **by value**. A driver has one, and nothing leads from any other
-/// half to it, so nobody else can write. What others have are [`Commands`].
+/// half to it, so nobody else can write. What others have are [`Commands`](super::Commands).
 ///
 /// It does one thing at a time: a request, or one read or release that is due. So two writes to one point
 /// keep their order, and nothing else of the node touches a slot between the read and the write of it. The
 /// regular reads of the driver go on beside it.
 ///
-/// Writes are carried out in the order in which they were asked for. A release does not wait for them: its end is
-/// decided and stored before the device is asked for anything new. [`Commands::release`] says what that means for
-/// a write to the same point.
+/// Writes are carried out in the order in which they were asked for, unless the part of the node that asked is over by
+/// then: [`Commands`](super::Commands) says what that is. A release does not wait for them: its end is
+/// decided and stored before the device is asked for anything new. [`release`](super::Commands::release) says what that
+/// means for a write to the same point.
 ///
 /// [`run`](Self::run) has to run for as long as the node does. **Without it no write ends in time**: treat
 /// its end as a failure of the node.
@@ -84,7 +86,6 @@ const MOST_WAITING: usize = 64;
 pub struct CommandPath {
     device: Box<dyn WriteHalf>,
     clock: Clock,
-    heartbeat: Heartbeat,
     table: LevelTable,
     boot: Boot,
     /// The points that may be written, and those that have a claim from before.
@@ -92,8 +93,8 @@ pub struct CommandPath {
     ledger: Ledger,
     /// How long a write without an answer may still land, as the driver says.
     in_flight: Duration,
-    /// How long the driver takes for an order at most, as it says.
-    longest_order: Duration,
+    /// The calls that the driver makes for an order.
+    calls: Calls,
     /// How often the driver had lost a device when that was last looked at.
     losses: u64,
     orders: mpsc::Receiver<Order>,
@@ -213,7 +214,9 @@ fn is_writable(point: &Point) -> bool {
 
 impl CommandPath {
     /// Opens the ledger in the node's `store`, and takes up every claim in it that is not over. The table is
-    /// made when it is not there. Nothing is sent before [`run`](Self::run), which marks `heartbeat`.
+    /// made when it is not there. Nothing is sent before [`run`](Self::run), which marks `heartbeat`. The
+    /// [`NodeCommands`] are the node's own, and each part that commands has [its own](NodeCommands::for_part) from
+    /// them.
     ///
     /// It waits for the disk, and up to five seconds for another connection. Open one only for a store, and no
     /// second one after it in the same process.
@@ -221,14 +224,14 @@ impl CommandPath {
     /// # Errors
     ///
     /// [`StartRefused`]. A claim that cannot be read is no reason: every other one has to end in time. It is
-    /// [listed](Commands::unreadable_claims), and nothing is written to its point.
+    /// [listed](super::Commands::unreadable_claims), and nothing is written to its point.
     pub fn open(
         settings: CommandSettings,
         device: Box<dyn WriteHalf>,
         store: &Store,
         clock: Clock,
         heartbeat: Heartbeat,
-    ) -> Result<(Self, Commands), StartRefused> {
+    ) -> Result<(Self, NodeCommands), StartRefused> {
         let now = clock.now();
         let mut spots = BTreeMap::new();
         for point in settings.allowed {
@@ -243,7 +246,7 @@ impl CommandPath {
             }
         }
         let (mut ledger, open) =
-            Ledger::open(store, clock.clone()).map_err(StartRefused::Ledger)?;
+            Ledger::open(store, clock.clone(), heartbeat).map_err(StartRefused::Ledger)?;
         let in_flight = device.in_flight();
         for (claim, earlier) in open {
             let point = claim.point;
@@ -253,17 +256,19 @@ impl CommandPath {
             let spot = spot.or_insert_with(|| Spot::new(None, None, now.monotonic()));
             spot.held = Some(held);
         }
-        ledger.view().expect_orphans(spots.keys().copied());
+        let view = ledger.view();
+        view.expect_orphans(spots.keys().copied());
+        let reader = view.reader();
+        let reader = reader.map_err(|error| StartRefused::Ledger(error.into()))?;
         let (sender, orders) = mpsc::channel(MOST_WAITING);
         let (releaser, releases) = mpsc::channel(MOST_WAITING);
-        let commands = Commands::new(sender, releaser, ledger.view());
+        let commands = NodeCommands::new(sender, releaser, view, Arc::new(reader));
         let path = Self {
             losses: device.losses(),
             in_flight,
-            longest_order: device.longest_order(),
+            calls: device.calls(),
             device,
             clock,
-            heartbeat,
             table: settings.table,
             boot: settings.boot,
             spots,
@@ -278,7 +283,7 @@ impl CommandPath {
     }
 
     /// Works until it is dropped: it ends what is due, looks at what is in force, and carries out what
-    /// [`Commands`] ask for.
+    /// [`Commands`](super::Commands) ask for.
     pub async fn run(mut self) -> Infallible {
         // Nobody can ask any more when a line is closed. What is in force still has to end.
         let (mut are_orders_open, mut are_releases_open) = (true, true);
@@ -593,10 +598,11 @@ impl CommandPath {
         self.take(point, step, levels.as_ref(), now).await;
     }
 
-    /// Waits for what the driver says to an order, or to a look. It shows that the path is alive for as long as the
-    /// driver may take for one.
+    /// Waits for what the driver says to an order, or to a look. It shows that the path is alive for as long as each call
+    /// that the driver makes for that keeps to its limit.
     async fn answer<T>(&mut self, order: Pending<'static, T>) -> T {
-        self.heartbeat.while_asking(self.longest_order, order).await
+        let heartbeat = &self.ledger.heartbeat;
+        heartbeat.while_calling(&self.calls, order).await
     }
 
     /// Takes the claim on `point` out, for what the device has just said of it.
@@ -669,15 +675,31 @@ impl CommandPath {
         orphans.collect()
     }
 
+    /// Carries out one order to its end, unless the part of the node that asked is over.
+    ///
+    /// **Here and nowhere else is that looked at**, once for each order and before anything of it is looked up. An order
+    /// may have waited for long, so the look does not come when it is asked for or taken from the line. What passes here
+    /// has begun, and nothing refuses it half way because the part ends meanwhile. A release does not come here.
     async fn carry_out(&mut self, order: Order) {
+        let may_begin = order.pass.as_ref().is_none_or(Pass::is_good);
         // Whoever asked may be gone. What was asked is done all the same.
-        match order {
-            Order::Write(request, answer) => {
-                let _ = answer.send(self.write(*request).await);
+        match order.what {
+            Asked::Write(request, answer) => {
+                let told = if may_begin {
+                    self.write(*request).await
+                } else {
+                    self.part_has_ended(&request).await
+                };
+                let _ = answer.send(told);
             }
-            Order::TimeWasLost(length, answer) => {
-                self.shorten(length).await;
-                let _ = answer.send(());
+            Asked::TimeWasLost(length, answer) => {
+                let told = if may_begin {
+                    self.shorten(length).await;
+                    Ok(())
+                } else {
+                    Err(LossRefused::PartEnded)
+                };
+                let _ = answer.send(told);
             }
         }
     }

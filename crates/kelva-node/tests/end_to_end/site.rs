@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
+use kelva_base::supervision::faults::FROM_OUTSIDE;
 use kelva_bench_device::{DeviceOptions, Point, SimulatedDevice};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value as Json, json};
@@ -53,6 +54,8 @@ pub struct Site {
     /// Which folder this made at `folder`.
     pub made: Identity,
     pub device: SimulatedDevice,
+    /// What its nodes have in the variable that makes [a part fail](FROM_OUTSIDE).
+    pub fault: Option<String>,
     own_port: u16,
 }
 
@@ -80,6 +83,7 @@ impl Site {
             folder,
             made,
             device: device.unwrap(),
+            fault: None,
             own_port: free_udp_port(),
         }
     }
@@ -249,6 +253,7 @@ address = "{API}"
     pub fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
         command.arg("--config").arg(self.path_of_the_file());
+        command.envs(self.fault.iter().map(|fault| (FROM_OUTSIDE, fault)));
         command
     }
 

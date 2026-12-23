@@ -51,12 +51,7 @@ impl CommandPath {
             known => known.is_some(),
         };
         let Some(mut claim) = self.draft(&request, now) else {
-            let text = "the operating system gives no random numbers for an id";
-            return Answer::unrecorded(
-                request.point,
-                request.level,
-                refused(Refusal::StorageFailed, text),
-            );
+            return no_id(&request);
         };
         let why = if let Some(row) = unreadable {
             let text = format!(
@@ -97,6 +92,20 @@ impl CommandPath {
             Ok((target, length)) => self.make(claim, target, length, now).await,
             Err(why) => self.not_made(claim, None, why).await,
         }
+    }
+
+    /// Refuses `request` because the part of the node that asked for it has ended or was given up.
+    ///
+    /// Nothing is looked up for it, not even its key: whoever asks again finds what an earlier request with the key came
+    /// to. The claim is recorded without the key, so the same request can be made through the next handle of the part.
+    pub(super) async fn part_has_ended(&mut self, request: &WriteRequest) -> Answer {
+        let Some(mut claim) = self.draft(request, self.clock.now()) else {
+            return no_id(request);
+        };
+        claim.key = None;
+        let text = "the part of the node that asked for this had ended or was given up before the write began";
+        let why = refused(Refusal::PartEnded, text);
+        self.not_made(claim, None, why).await
     }
 
     /// What `request` becomes if nothing speaks against it. `None` when it cannot be given an id.
@@ -345,6 +354,13 @@ impl CommandPath {
         }
         claim.into()
     }
+}
+
+/// Refuses a request that cannot be recorded, because its claim would have no id.
+fn no_id(request: &WriteRequest) -> Answer {
+    let text = "the operating system gives no random numbers for an id";
+    let why = refused(Refusal::StorageFailed, text);
+    Answer::unrecorded(request.point, request.level, why)
 }
 
 /// Refuses a write for which the store did not do its part.

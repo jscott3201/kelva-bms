@@ -41,7 +41,9 @@ hide: timing, ordering or a shared resource is wrong.
   in release codegen.
 - **Hygiene keeps the overflow checks on.** It refuses a root manifest whose release profile does
   not turn them on, or that turns them off for any package or for build scripts and procedural
-  macros, whose output is shipped code.
+  macros, whose output is shipped code. It refuses `panic = "abort"` in every profile as well. Cargo's
+  configuration, its environment variables and `RUSTFLAGS` can ask for the same, and there the node
+  itself does not compile.
 
 ## Keeping tests fast and independent
 
@@ -61,6 +63,7 @@ hide: timing, ordering or a shared resource is wrong.
   whoever holds its `Pulse` puts a `Fault` in (`kelva_base::supervision::faults`), and the part takes it
   where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
   needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
+  A node that a test runs as a process of its own gets its fault by the environment (`FROM_OUTSIDE` there).
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
@@ -213,9 +216,9 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has four of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  on for a build too. `kelva-base` has five of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
   and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, and `src/supervision/faults.rs`
-  is under `feature = "fault-injection"`.
+  and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.

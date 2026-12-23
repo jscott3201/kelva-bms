@@ -18,7 +18,8 @@ fn on_the_real_clock() -> Runtime {
 }
 
 fn opened(folder: &Folder) -> Ledger {
-    Ledger::open(&folder.store(), Clock::system()).unwrap().0
+    let opened = Ledger::open(&folder.store(), Clock::system(), Heartbeat::default());
+    opened.unwrap().0
 }
 
 /// Keeps the connection of `ledger` busy until something comes, as a disk does that does not answer.
@@ -37,6 +38,38 @@ async fn hang(ledger: &mut Ledger) -> mpsc::Sender<()> {
         began.elapsed()
     );
     end
+}
+
+/// A turn of the path can make several tries, one after the other. Each may take a second, so each marks when it is over,
+/// also when it was given up.
+#[test]
+fn each_try_at_the_disk_marks_when_it_is_over() {
+    const SECOND: Duration = Duration::from_secs(1);
+    on_the_real_clock().block_on(async {
+        let folder = Folder::new();
+        let mut ledger = opened(&folder);
+        let mut pulse = ledger.heartbeat.pulse();
+        let mut has_marked = || pulse.look(SECOND).is_zero();
+        assert!(!has_marked());
+        ledger.commit(vec![claim(1, 1)]).await.unwrap();
+        assert!(has_marked());
+        ledger.by_key(&claim(3, 3).key.unwrap()).await.unwrap();
+        assert!(has_marked());
+        ledger.record(vec![over(claim(1, 1))]).await;
+        assert!(has_marked());
+
+        let (end, ended) = mpsc::channel::<()>();
+        let given_up = ledger.call(move |_| {
+            let _ = ended.recv();
+            Done::Failed
+        });
+        assert!(given_up.await.is_none());
+        assert!(has_marked());
+        // Nobody asks the disk while that one is out.
+        ledger.record(vec![over(claim(1, 1))]).await;
+        assert!(!has_marked());
+        drop(end);
+    });
 }
 
 #[test]
@@ -72,10 +105,10 @@ fn while_a_call_does_not_come_back_nothing_waits_for_it_and_no_claim_is_made() {
             ledger.retry().await;
         }
         assert_eq!(
-            ledger.view().claim(claim(1, 1).id),
+            look_up(&ledger, claim(1, 1).id),
             Ok(Some(over(claim(1, 1))))
         );
-        assert_eq!(ledger.view().claim(claim(2, 2).id), Ok(None));
+        assert_eq!(look_up(&ledger, claim(2, 2).id), Ok(None));
         ledger.commit(vec![claim(2, 2)]).await.unwrap();
         // This one never does.
         std::mem::forget(hang(&mut ledger).await);
@@ -141,7 +174,7 @@ fn a_claim_that_comes_to_the_disk_too_late_is_put_right_there() {
         ledger.retry().await;
         assert_eq!(states(), ["pending", "over"]);
         assert!(ledger.view().shown(first.id).unwrap().is_recorded);
-        assert_eq!(ledger.view().claim(later.id), Ok(Some(not_made)));
+        assert_eq!(look_up(&ledger, later.id), Ok(Some(not_made)));
     });
 }
 

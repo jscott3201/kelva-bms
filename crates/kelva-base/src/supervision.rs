@@ -14,8 +14,9 @@
 //! A wait that can be longer than [`ROUND`] marks meanwhile. `Heartbeat::while_idle` is for one that may go on for
 //! ever: for news, or for the next poll. `Heartbeat::while_asking` is for the answer of a device. It marks for as long
 //! as the call may take by its own limit and no longer, because a call that outlives its limit is a defect of the node
-//! and has to show. Work is never done in either. A computation, a lock or a call that blocks and is marked from beside
-//! hides the very thing that a heartbeat is to show.
+//! and has to show. `Heartbeat::while_calling` is for an order of several such calls. Whoever makes them says when each
+//! one begins, and it marks by that. Work is never done in any of them. A computation, a lock or a call that blocks and
+//! is marked from beside hides the very thing that a heartbeat is to show.
 //!
 //! # What a heartbeat does not show
 //!
@@ -24,9 +25,14 @@
 //! - Not whether what the part does is right.
 //! - Nothing of a task beside that loop. The API marks where it accepts connections, so a reader of the points that
 //!   hangs beside that is not seen.
-//! - Nothing of another part that this one waits for, until the wait is over its limit. When an order hangs in the
-//!   driver, command authority falls silent first, because it began to wait first. The task of the network follows once
-//!   it has waited as long for its turn behind that order.
+//! - Nothing of another part that this one waits for, until the call that is under way there is over its limit. When an
+//!   order hangs in the driver, command authority falls silent, and the task of the network that waits for its turn
+//!   behind that order does so within the same [`ROUND`].
+//!
+//! # A part that has ended or was given up
+//!
+//! It may still act: a request that hung comes free hours later. So each start of a part that commands has a [`Fence`],
+//! which the node closes when that start is over, and whoever carries out what the part asks for looks at its [`Pass`].
 //!
 //! # Parts that a test makes fail
 //!
@@ -34,15 +40,23 @@
 //! `[dev-dependencies]` only. With it a test makes a part panic, stall or block where it marks. The gate refuses the
 //! feature anywhere else, and in the build of each binary that a site runs.
 //!
-//! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor".
+//! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor" and "Fencing a
+//! given-up commander".
 
+#[cfg(feature = "tokio")]
+mod calls;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
+mod fence;
 
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+#[cfg(feature = "tokio")]
+pub use calls::{Call, Calls};
+pub use fence::{Fence, Pass};
 
 /// The longest that an idle part goes without a mark.
 pub const ROUND: Duration = Duration::from_secs(2);

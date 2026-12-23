@@ -12,7 +12,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::clock::{BootId, Clock, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Calls, Heartbeat};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
@@ -22,7 +22,8 @@ use kelva_drivers::contract::{
 };
 use kelva_points::command::{
     Answer, AskedEnd, Boot, Claim, CommandPath, CommandSettings, Commands, Level, LevelTable,
-    PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused, WriteRequest, Writer,
+    NodeCommands, PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused,
+    WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
@@ -323,13 +324,13 @@ impl Site {
         self.wire.read_ledger(&file);
         let told = Arc::clone(&read_backs.lock().unwrap().told);
         self.wire.node_is_told(told);
-        turns.node_runs(commands.clone(), points);
+        turns.node_runs(Commands::clone(&commands), points);
         let path = tokio::spawn(async move {
             path.run().await;
         });
         let node = Node {
             releaser: Releaser {
-                commands: commands.clone(),
+                commands: Commands::clone(&commands),
                 released,
                 turns,
             },
@@ -525,7 +526,7 @@ async fn start_device(link: &InMemoryLink, instance: u32) -> SimulatedDevice {
 
 /// A running node.
 pub struct Node {
-    pub commands: Commands,
+    pub commands: NodeCommands,
     /// The driver's other half.
     pub read: Arc<dyn ReadHalf>,
     more_losses: Arc<AtomicU64>,
@@ -546,6 +547,14 @@ pub struct Releaser {
 }
 
 impl Releaser {
+    /// The same through another handle of the node.
+    pub fn through(&self, commands: Commands) -> Self {
+        Self {
+            commands,
+            ..self.clone()
+        }
+    }
+
     /// Asks for the release of `claim`. From now on its end is in the ledger before the device is asked for
     /// anything new, and it has its turn.
     pub fn release(
@@ -741,8 +750,8 @@ impl WriteHalf for Halting {
         self.device.in_flight()
     }
 
-    fn longest_order(&self) -> Duration {
-        self.device.longest_order()
+    fn calls(&self) -> Calls {
+        self.device.calls()
     }
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
