@@ -14,7 +14,7 @@ use kelva_points::sample::Value;
 use oce_api::ValueType;
 
 use crate::frame::Output;
-use crate::rule::Port;
+use crate::rule::{Port, kind_word, type_word};
 
 /// The outputs of an accepted frame, by the program's names and in its order, and the value of `yFault`.
 #[derive(Debug, PartialEq)]
@@ -148,8 +148,8 @@ impl fmt::Display for Misfit {
             } => write!(
                 f,
                 "{output} came as {}, and it was {} at load",
-                value_type(*came),
-                kind(*declared)
+                type_word(*came),
+                kind_word(*declared)
             ),
             Self::NoFault => f.write_str("no yFault came that is on or off"),
         }
@@ -164,25 +164,6 @@ impl fmt::Display for Count {
         let Self(count, word) = *self;
         let plural = if count == 1 { "" } else { "s" };
         write!(f, "{count} {word}{plural}")
-    }
-}
-
-fn value_type(value_type: ValueType) -> &'static str {
-    match value_type {
-        ValueType::Real => "a number",
-        ValueType::Integer => "an integer",
-        ValueType::Boolean => "on or off",
-        ValueType::String => "text",
-        ValueType::Enum(_) => "one of several states",
-    }
-}
-
-fn kind(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Number => "a number",
-        Kind::Boolean => "on or off",
-        Kind::Multistate => "one of several states",
-        Kind::Text => "text",
     }
 }
 

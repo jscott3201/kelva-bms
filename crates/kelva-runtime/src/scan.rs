@@ -13,8 +13,13 @@
 //! - The latest-value table has one for each point. A reader holds it while it copies one pointer, and a
 //!   writer while it swaps one ([`kelva_points::table`], "How readers and writers share it").
 //! - A queue of the standard library has one inside, for the list of those who wait at the queue. It is held to
-//!   put a thread on that list, and to wake one. The requests come through such a queue, and the records and
-//!   the lines of the log leave through others.
+//!   put a thread on that list, and to wake one. The requests come through such a queue, and the records, the
+//!   [orders](crate::loader) for engines and the lines of the log leave through others.
+//!
+//! # A thread outlives a panic of an instance
+//!
+//! It ends where it began, [in the instance](crate::instance), and the thread and its other instances go on. A panic in
+//! what they share ends the thread: in the list of what is due, in the counts, in a sink.
 //!
 //! # Which thread
 //!
@@ -70,7 +75,7 @@ use kelva_base::id::EquipmentId;
 use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
 
-use crate::instance::Instance;
+use crate::instance::{Instance, InstanceState, Shown};
 use crate::sink::FrameSink;
 
 pub use meter::ThreadMeter;
@@ -162,6 +167,7 @@ impl ScanPool {
         let (thread, place) = self.placement.place(equipment, instance.period());
         let number = self.next;
         self.next += 1;
+        let state = instance.shown();
         let requests = &self.threads[thread].requests.queue;
         let entry = Entry {
             number,
@@ -175,6 +181,7 @@ impl ScanPool {
         Ok(InstanceHandle {
             thread,
             number,
+            state,
             requests: Arc::downgrade(requests),
         })
     }
@@ -256,6 +263,7 @@ fn hear(requests: &Receiver<Request>, wait: Duration) -> Heard {
 pub struct InstanceHandle {
     thread: usize,
     number: u64,
+    state: Shown,
     /// Those of its thread. The pool alone keeps them open, so that a handle does not keep a thread.
     requests: Weak<SyncSender<Request>>,
 }
@@ -265,6 +273,12 @@ impl InstanceHandle {
     #[must_use]
     pub const fn thread(&self) -> usize {
         self.thread
+    }
+
+    /// The state of the instance: what its last frame left, or that it is gone. It does not wait for the thread.
+    #[must_use]
+    pub fn state(&self) -> InstanceState {
+        self.state.get()
     }
 
     /// Asks the thread to give the instance back. It does so before its next frame, and does not wait for

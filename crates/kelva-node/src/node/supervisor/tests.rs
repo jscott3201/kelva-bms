@@ -22,8 +22,9 @@ mod hanging;
 mod keeps_changing;
 mod told_later;
 
-const WITH_A_HEARTBEAT: [Part; 6] = [
+const WITH_A_HEARTBEAT: [Part; 7] = [
     Part::Scan,
+    Part::Loader,
     Part::Recorder,
     Part::Api,
     Part::Commands,
@@ -291,7 +292,7 @@ async fn a_node_whose_supervisor_is_gone_stops_in_order_and_its_last_entry_says_
 
     let stopped = node.stop().await;
     assert!(stopped.is_in_order());
-    assert_eq!(stopped.steps.len(), 8);
+    assert_eq!(stopped.steps.len(), 9);
     let entry = last(&building);
     assert_eq!(
         (&entry["cause"], &entry["part"]),
@@ -379,6 +380,9 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     parts.scan.take().unwrap().stop().unwrap();
     let mut gone = vec![Part::Recorder, Part::Scan];
     only_these_are_silent(parts, &gone).await;
+    parts.loader.take().unwrap().stop().unwrap();
+    gone.push(Part::Loader);
+    only_these_are_silent(parts, &gone).await;
 
     let path = parts.authority.as_mut().unwrap().path.as_mut().unwrap();
     path.cut_off();
@@ -408,9 +412,9 @@ async fn a_node_whose_every_task_hangs_behind_the_lock_of_a_part_is_still_watche
     let building = Building::new().await;
     let (of_the_driver, told) = (Arc::default(), Arc::default());
     let mut running = building.start_flapping(&of_the_driver, &told).await;
-    // So that the test does not take ten seconds. The two threads go on in real time, and keep their limit.
+    // So that the test does not take ten seconds. The threads go on in real time, and keep their limit.
     for child in &mut lock(&running.node.parts.supervisor.children).list {
-        if !matches!(child.part, Part::Scan | Part::Recorder) {
+        if !matches!(child.part, Part::Scan | Part::Recorder | Part::Loader) {
             child.spec.stall_limit = 3 * SECOND;
         }
     }

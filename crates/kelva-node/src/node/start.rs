@@ -20,6 +20,7 @@ use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER
 use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
+use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
@@ -118,6 +119,13 @@ where
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
 
     go_on(asked)?;
+    let engines = OrderBook::default();
+    let heartbeat = supervisor.watch(Part::Loader, specs::LOADER);
+    let loader = Loader::start(&engines, heartbeat);
+    parts.loader = Some(loader.map_err(|error| StartFailed::Thread(Part::Loader, error))?);
+    supervisor.runs(Part::Loader);
+
+    go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Driver, specs::DRIVER);
     let driver = connect(configuration.network().clone(), clock.clone(), heartbeat);
     let driver = driver.map_err(StartFailed::Driver)?;
@@ -200,7 +208,7 @@ where
     let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, heartbeat);
     let scan = scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?;
     let scan = parts.scan.insert(scan);
-    let instance = Instance::start(bound, equipment, clock.now());
+    let instance = Instance::start(bound, equipment, clock.now(), &engines);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
     added.map_err(|died| ended(Part::Scan, died.to_string()))?;

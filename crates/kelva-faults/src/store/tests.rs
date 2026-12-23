@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_runtime::frame::{
-    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
+    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked, RunStart,
 };
 use proptest::prelude::*;
 use rusqlite::ErrorCode;
@@ -80,7 +80,15 @@ fn every_answer() -> Vec<Answer> {
         Answer::Clear,
         Answer::NotEvaluated(NotEvaluated::Restarted),
         Answer::NotEvaluated(NotEvaluated::EngineRefused("too big".to_owned())),
-        not_running(NotRunning::Loading("no such block".to_owned())),
+        not_running(NotRunning::Loading),
+        not_running(NotRunning::Parked(Parked::ClockOutOfRange(
+            "too late".to_owned(),
+        ))),
+        not_running(NotRunning::Parked(Parked::Panicked)),
+        not_running(NotRunning::Parked(Parked::EngineNotBuilt(
+            "no such block".to_owned(),
+        ))),
+        not_running(NotRunning::Parked(Parked::EngineBuildStalled)),
     ];
     for &cause in HoldCause::ALL {
         answers.push(held("x", cause));
@@ -102,6 +110,28 @@ fn every_answer() -> Vec<Answer> {
 fn every_answer_comes_back_as_it_was() {
     let events: Vec<_> = every_answer().into_iter().map(event).collect();
     assert_eq!(there_and_back(&events), events);
+}
+
+/// The column had no list of its words then, and nothing else was different.
+#[test]
+fn a_store_of_a_build_that_parked_no_rule_is_refused_and_left_as_it_is() {
+    let folder = Folder::new();
+    let connection = by_hand(&folder, &[event(Answer::Clear)]);
+    let (before, list) = TABLE.split_once("    not_running TEXT CHECK").unwrap();
+    let (_, after) = list.split_once(")),\n").unwrap();
+    let old = format!("{before}    not_running TEXT,\n{after}");
+    let rows = "SELECT count(*) FROM faults_event";
+    connection
+        .execute_batch(&format!(
+            "ALTER TABLE faults_event RENAME TO moved; DROP INDEX faults_event_by_subject; {old}; {INDEX};
+             INSERT INTO faults_event SELECT * FROM moved; DROP TABLE moved"
+        ))
+        .unwrap();
+    let other = Some(StoreError::OtherShape("faults_event"));
+    assert_eq!(open_to_record(&folder.store()).err(), other);
+    assert_eq!(read_all(&folder.file()).err(), other);
+    let kept: i64 = connection.query_row(rows, [], |row| row.get(0)).unwrap();
+    assert_eq!(kept, 1);
 }
 
 #[test]

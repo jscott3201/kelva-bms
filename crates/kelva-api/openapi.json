@@ -1244,19 +1244,15 @@
         "description": "Why a rule could not judge.",
         "oneOf": [
           {
-            "description": "The engine could not be built. The node tries again.",
+            "description": "The engine is being built, for the first time or after a panic.",
             "properties": {
               "code": {
                 "const": "loading",
                 "type": "string"
-              },
-              "engine_message": {
-                "$ref": "#/components/schemas/UntrustedText"
               }
             },
             "required": [
-              "code",
-              "engine_message"
+              "code"
             ],
             "type": "object"
           },
@@ -1291,6 +1287,35 @@
             "required": [
               "code",
               "waiting_for"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The rule does not run any more until the node starts again.",
+            "properties": {
+              "because": {
+                "$ref": "#/components/schemas/ParkedReason"
+              },
+              "code": {
+                "const": "parked",
+                "type": "string"
+              },
+              "engine_message": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What the engine said. It is there for `clock_out_of_range` and `engine_not_built`."
+              }
+            },
+            "required": [
+              "code",
+              "because",
+              "engine_message"
             ],
             "type": "object"
           },
@@ -1500,6 +1525,31 @@
           "value"
         ],
         "type": "object"
+      },
+      "ParkedReason": {
+        "description": "Why a rule is parked.",
+        "oneOf": [
+          {
+            "const": "clock_out_of_range",
+            "description": "The clock of the node is wrong, or the first instant of the rule is.",
+            "type": "string"
+          },
+          {
+            "const": "panicked",
+            "description": "The rule panicked twice within an hour. The log has the texts.",
+            "type": "string"
+          },
+          {
+            "const": "engine_not_built",
+            "description": "The engine cannot be built from the program.",
+            "type": "string"
+          },
+          {
+            "const": "engine_build_stalled",
+            "description": "Building an engine of the program had not ended when what builds them did.",
+            "type": "string"
+          }
+        ]
       },
       "Point": {
         "description": "A point as it stood at one moment.",
@@ -2266,6 +2316,7 @@
           "frame_missed",
           "frame_late",
           "clock_step",
+          "panicked",
           "not_continuous"
         ],
         "type": "string"

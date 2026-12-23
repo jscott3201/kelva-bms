@@ -8,6 +8,7 @@
 
 mod asking;
 mod overrunning;
+mod panicking;
 
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
@@ -16,7 +17,7 @@ use kelva_base::clock::SimulatedClock;
 use kelva_base::id::EquipmentId;
 
 use super::*;
-use crate::frame::{Answer, NotEvaluated, RunStart};
+use crate::frame::{Answer, NotEvaluated, NotRunning, RunStart};
 use crate::scan::placement::Placement;
 use crate::tests::made_up_rule::{Table, engine_of, program};
 
@@ -241,23 +242,21 @@ fn a_machine_that_slept_through_frames_makes_none_up_and_starts_fresh_on_the_nex
 }
 
 #[test]
-fn an_instance_that_has_stopped_does_not_end_the_scan() {
+fn an_instance_that_is_parked_does_not_end_the_scan() {
     // The clock jumps ahead by more than the cadence has instants for.
     let century = Duration::from_secs(101 * 366 * 24 * 3600);
     let frames = frames(
         5 * 6,
         |number, asked| if number == 7 { century } else { asked },
     );
-    let is_refused = |frame: &Frame| {
+    let is_parked = |frame: &Frame| {
         matches!(
             frame.answer,
-            Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
+            Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Parked(_)))
         )
     };
-    let refused: Vec<bool> = frames.iter().map(is_refused).collect();
-    let (ran, stopped) = refused.split_at(2);
-    assert_eq!(ran, [false; 2]);
-    assert_eq!(stopped, [true; 5]);
+    let parked: Vec<bool> = frames.iter().map(is_parked).collect();
+    assert_eq!(parked, [false, false, true, true, true, true, true]);
 }
 
 #[test]

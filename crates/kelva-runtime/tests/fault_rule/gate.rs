@@ -5,6 +5,7 @@ use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
 use kelva_runtime::binding::{DeviceFault, InputBinding, OutOfService};
 use kelva_runtime::frame::{Answer, Frame, HoldCause, InputRecord, RunStart};
+use kelva_runtime::instance::InstanceState;
 
 use crate::support::{COMMAND, Fan, PERIOD, RESTARTED, STALE_AFTER, STATUS, held, point, warming};
 
@@ -111,7 +112,9 @@ fn an_input_that_was_never_ok_keeps_the_rule_warming_with_its_own_reason() {
 fn warming_ends_when_every_input_has_been_ok_once() {
     let mut fan = Fan::new();
     let for_the_status = warming(STATUS, HoldCause::NeverRead, false);
+    assert_eq!(fan.instance.state(), InstanceState::Loading);
     assert_eq!(fan.frame_as_is().answer, for_the_status);
+    assert_eq!(fan.instance.state(), InstanceState::Warming);
 
     // The status has been ok once, and is lost again while the command has not come yet.
     fan.take(STATUS, true);
@@ -119,15 +122,18 @@ fn warming_ends_when_every_input_has_been_ok_once() {
     assert_eq!(fan.frame_as_is().answer, for_the_command);
     fan.set_enabled(STATUS, false);
     assert_eq!(fan.frame_as_is().answer, for_the_command);
+    assert_eq!(fan.instance.state(), InstanceState::Warming);
 
     // Both have been ok once, though never in the same frame. From now on it is a hold.
     fan.take(COMMAND, true);
     assert_eq!(fan.frame_as_is().answer, held(STATUS, HoldCause::Disabled));
+    assert_eq!(fan.instance.state(), InstanceState::Holding);
 
     fan.set_enabled(STATUS, true);
     let first = fan.frame(true, true);
     assert_eq!((first.number, first.run.cause), (0, RunStart::InputsBack));
     assert_eq!(first.answer, RESTARTED);
+    assert_eq!(fan.instance.state(), InstanceState::Running);
 }
 
 #[test]

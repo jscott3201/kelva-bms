@@ -50,7 +50,8 @@ pub struct Frame {
     /// Whether the program ran on a value that the device says is out of service, and that may have
     /// been set by hand. False when the program did not run.
     pub out_of_service_input: bool,
-    /// Every input as the frame saw it, in the order of the program.
+    /// Every input as the frame saw it, in the order of the program. When the gate panicked these are the ones that it had
+    /// read by then, and a parked instance reads none.
     pub inputs: Vec<InputRecord>,
     /// Every output the program gave, `yFault` among them. Empty when the program did not run, and when
     /// its answer did not fit the program: no frame has only some of them.
@@ -111,6 +112,9 @@ pub enum RunStart {
     /// The clock that the frames are due on lost time, as when the machine under the node was paused. It
     /// was reported, and is given here also when an input was held since.
     ClockStep,
+    /// The run before it ended in a panic, or an engine did while it was made. It is given here also when an input was
+    /// held since. The text of the panic is in the log.
+    Panicked,
     /// Something else was lost, which has no word of its own here.
     NotContinuous,
 }
@@ -143,18 +147,15 @@ pub enum NotEvaluated {
     /// had at load. Nothing of such an answer is read. Either way the frame was not accepted: the instance
     /// is holding, and starts fresh at the next frame that has its inputs. The text is the engine's error,
     /// or it names the output that did not fit and what came.
-    ///
-    /// Every frame of an instance that has [stopped](crate::instance#stopped) says this too: the engine has
-    /// no place for its time. The text says so.
     EngineRefused(String),
 }
 
 /// Why an instance does not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotRunning {
-    /// There is no engine: it could not be built. It is tried again at the next frame. The text is the
-    /// engine's.
-    Loading(String),
+    /// Its engine is not there yet, the first one or the one after a panic. The [loader](crate::loader) makes it.
+    /// The frame that panicked says this too.
+    Loading,
     /// Not every input has passed the gate once since the instance started.
     Warming {
         /// The first input that has not.
@@ -163,6 +164,26 @@ pub enum NotRunning {
         /// to start. It keeps trying.
         overdue: bool,
     },
+    /// It is parked, and runs nothing.
+    Parked(Parked),
+}
+
+/// Why an instance is parked.
+///
+/// None of these ends by itself: the instance runs again when the node starts again, and then as a new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Parked {
+    /// The engine has no place for the time of a frame, so the clock is wrong or the first instant of the run is. The
+    /// text is the engine's.
+    ClockOutOfRange(String),
+    /// It panicked for a second time within an hour. The texts of the panics are in the log.
+    Panicked,
+    /// The engine refuses to be made from the program, which had been checked, or its outputs are not the program's. The
+    /// text is the engine's, or it names the first output that is another.
+    EngineNotBuilt(String),
+    /// The loader ended while it made an engine of this revision of the program, for this instance or for another, and it
+    /// makes none of it any more.
+    EngineBuildStalled,
 }
 
 /// The input that held a frame.
@@ -232,9 +253,8 @@ pub struct Output {
 impl fmt::Display for NotEvaluated {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotRunning(NotRunning::Loading(error)) => {
-                write!(f, "not running: the engine could not be built: {error}")
-            }
+            Self::NotRunning(NotRunning::Loading) => write!(f, "not running: loading"),
+            Self::NotRunning(NotRunning::Parked(why)) => write!(f, "not running: parked, {why}"),
             Self::NotRunning(NotRunning::Warming {
                 waiting_for,
                 overdue,
@@ -249,6 +269,21 @@ impl fmt::Display for NotEvaluated {
             Self::InputHeld(held) => write!(f, "input held: {held}"),
             Self::Restarted => write!(f, "restarted"),
             Self::EngineRefused(error) => write!(f, "the engine refused the frame: {error}"),
+        }
+    }
+}
+
+impl fmt::Display for Parked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ClockOutOfRange(error) => {
+                write!(f, "the engine has no place for its time: {error}")
+            }
+            Self::Panicked => write!(f, "it panicked twice within an hour"),
+            Self::EngineNotBuilt(error) => write!(f, "its engine cannot be made: {error}"),
+            Self::EngineBuildStalled => {
+                write!(f, "the loader ended while it made an engine of its program")
+            }
         }
     }
 }

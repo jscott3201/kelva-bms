@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod loading;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Sender, TrySendError, channel};
 use std::time::{Instant, UNIX_EPOCH};
@@ -233,7 +235,7 @@ fn two_instances_of_a_period_on_one_thread_run_at_instants_of_their_own() {
     let now = table.now();
     let mut added = [1, 2].map(|number| {
         let (queue, frames) = frame_queue(some(16));
-        let instance = Instance::start(table.bound(), equipment(number), now);
+        let instance = Instance::start_made(table.bound(), equipment(number), now);
         let due = instance.next_due();
         let handle = pool.add(equipment(number), instance, queue).unwrap();
         (due, frames, handle)

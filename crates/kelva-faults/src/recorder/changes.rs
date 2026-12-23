@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
 use kelva_runtime::frame::{
-    Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Run,
+    Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Parked, Run,
 };
 
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, Subject};
@@ -121,10 +121,11 @@ impl Changes {
             origin,
             ..
         } = frame.run;
-        // While the engine refuses its frames, or cannot be built, each frame begins another run.
+        // While the engine refuses its frames each one begins another run. A rule that is loading or parked is in none.
         let run = match answer {
             Answer::NotEvaluated(
-                NotEvaluated::EngineRefused(_) | NotEvaluated::NotRunning(NotRunning::Loading(_)),
+                NotEvaluated::EngineRefused(_)
+                | NotEvaluated::NotRunning(NotRunning::Loading | NotRunning::Parked(_)),
             ) => None,
             _ => Some(number),
         };
@@ -202,8 +203,16 @@ fn bounded_answer(answer: &Answer) -> Answer {
         Answer::NotEvaluated(reason) => reason,
     };
     Answer::NotEvaluated(match reason {
-        NotEvaluated::NotRunning(NotRunning::Loading(message)) => {
-            NotEvaluated::NotRunning(NotRunning::Loading(bounded(message)))
+        NotEvaluated::NotRunning(NotRunning::Loading) => {
+            NotEvaluated::NotRunning(NotRunning::Loading)
+        }
+        NotEvaluated::NotRunning(NotRunning::Parked(why)) => {
+            NotEvaluated::NotRunning(NotRunning::Parked(match why {
+                Parked::ClockOutOfRange(message) => Parked::ClockOutOfRange(bounded(message)),
+                Parked::EngineNotBuilt(message) => Parked::EngineNotBuilt(bounded(message)),
+                Parked::Panicked => Parked::Panicked,
+                Parked::EngineBuildStalled => Parked::EngineBuildStalled,
+            }))
         }
         NotEvaluated::NotRunning(NotRunning::Warming {
             waiting_for,

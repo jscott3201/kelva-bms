@@ -19,6 +19,7 @@ use kelva_points::text::FieldText;
 use kelva_runtime::binding::InputBinding;
 use kelva_runtime::frame::{Answer, Frame, HeldInput, HoldCause, NotEvaluated, NotRunning};
 use kelva_runtime::instance::Instance;
+use kelva_runtime::loader::OrderBook;
 use kelva_runtime::rule::FaultRule;
 
 pub const PERIOD: Duration = Duration::from_secs(5);
@@ -54,7 +55,9 @@ impl Fan {
         let bindings = [COMMAND, STATUS].map(|input| InputBinding::new(input, point(input)));
         let bound = rule().bind(bindings, &latest).unwrap();
         let now = clock.clock().now();
-        let instance = Instance::start(bound, equipment(1), now);
+        let book = OrderBook::default();
+        let instance = Instance::start(bound, equipment(1), now, &book);
+        book.work_off();
         // Nobody can choose the offset of an instance, so the clock goes on to its first instant instead, where it
         // is `start` by the time of day.
         let wait = instance.next_due().checked_duration_since(now.monotonic());

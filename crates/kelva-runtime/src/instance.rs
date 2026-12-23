@@ -43,52 +43,86 @@
 //! can take [together](crate::rule::FaultRule::settling), the answer is
 //! [`Restarted`](NotEvaluated::Restarted) and never clear. The outputs are in the record all the same.
 //!
-//! # Stopped
+//! The engine of a new run is made from the program's seed, on the scan thread and in the frame that needs it. That
+//! takes microseconds.
 //!
-//! The engine finds the place of each frame among the instants of its run. When there is none, the clock or
-//! the first instant is wrong, and so is every time that the program would be told. The instance stops for
-//! good: only a new one runs the rule again, which a start of the node makes. The log says so once, and each
-//! frame from then on says that the engine [refused](NotEvaluated::EngineRefused) it. The records go on, so
-//! whoever takes them sees a rule that is refused and not one that is silent.
+//! # States
+//!
+//! An instance starts [loading](InstanceState::Loading). It has ordered its first engine from a
+//! [loader](crate::loader), and nobody waits for it. Meanwhile the gate reads its inputs, and an input that passes has
+//! passed. When the engine is there the instance is warming until each input has passed once, and from then on it is
+//! running, or holding after a frame that was refused. A frame finds the engine that was handed over since the one before
+//! it.
+//!
+//! # A panic
+//!
+//! Everything that works for this one instance is [inside a boundary](crate::boundary): its gate and trackers, making
+//! its engine, the frame, reading the outputs, dropping the engine. A panic there ends neither the thread nor another
+//! instance. Its instant has passed, and the frame has a record with the inputs that were read by then. What the panic may
+//! have left halfway is made new: the engine, the tracker and the values. Which inputs have passed the gate is kept.
+//!
+//! After the first panic another engine is ordered, and the instance is loading until it is there. The run that begins
+//! then says [why](RunStart::Panicked). After a second one within an hour the instance is parked. The hour is on the boot
+//! clock, and begins with the first of the two.
+//!
+//! # Parked
+//!
+//! A parked instance runs nothing, its gate neither, and only a start of the node ends that. The log says once
+//! [why](Parked). The records go on, so whoever takes them sees a rule that is parked and not one that is silent.
 
-use std::mem;
 use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_points::table::LatestValues;
-use oce_api::{Engine, FrameSlots};
-use oce_cadence::CadenceError;
 use tracing::error;
 
 use crate::binding::BoundRule;
+use crate::boundary::{Panics, contain, drop_inside};
 use crate::continuity::{Break, Continuity, Judged, Placed};
 use crate::frame::{
-    Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Run, RunStart,
+    Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Parked, Run, RunStart,
 };
+use crate::loader::{Handed, OrderBook, Orders, Ticket};
 use crate::offset::Offset;
 use crate::period::Period;
+use crate::rule::Made;
+#[cfg(test)]
+use crate::rule::faults::Place;
+#[cfg(test)]
+use oce_api::{Engine, FrameSlots};
 
 mod outputs;
+mod state;
+
+pub use state::InstanceState;
+pub(crate) use state::Shown;
 
 /// How long warming may take before it is reported as unable to start. It counts from the first
 /// instant: nothing looks for the inputs before it.
 const WARMING_LIMIT: Duration = Duration::from_secs(5 * 60);
 
 /// A bound rule with an engine of its own and the state it has reached.
+///
+/// Dropping it retires it.
 pub struct Instance {
     rule: BoundRule,
     /// When the first frame is due: instant 0 of the grid.
     first_due: MonotonicTime,
     /// The last instant of the grid that was looked at.
     last_seen: Option<u64>,
-    /// For each input, whether it has passed the gate since the instance started.
+    /// For each input, whether it has passed the gate since the instance started. No panic changes that.
     was_ok: Vec<bool>,
     program: Running,
     /// The values for one frame. It is empty between frames: no value is kept from one to the next.
     values: Vec<oce_api::Value>,
-    /// Why the instance has stopped for good, if it has.
-    stopped: Option<String>,
+    orders: Orders,
+    /// The order that is open. Without an engine the instance is loading while there is one.
+    ticket: Option<Ticket>,
+    panics: Panics,
+    /// Why the instance is parked, if it is.
+    parked: Option<Parked>,
+    shown: Shown,
 }
 
 /// One run of the program.
@@ -99,22 +133,30 @@ struct Running {
     continuity: Continuity,
     /// Whether its last frame was late. Then it was its only one, and the next frame begins another run.
     is_late: bool,
-    /// Without one there is no state to go on from, and the next run begins because of this.
-    engine: Result<(Engine, FrameSlots), RunStart>,
+    /// Without one there is no state to go on from, and the next frame that runs begins another run.
+    engine: Option<Made>,
+    /// Why the next run begins, while there is no engine.
+    begins: RunStart,
+    /// The engine for the next run, when the loader has made it. It has run no frame.
+    next: Option<Made>,
 }
 
 impl Instance {
     /// Starts an instance of `rule` on `equipment`. Its first frame is due at the first instant of its
     /// [offset](Offset::of) from `now` on, less than a period later.
+    ///
+    /// It orders its engine in `book` and does not wait for it. An instance that is stepped before a
+    /// [`Loader`](crate::loader::Loader) has done the order says that it is loading.
     #[must_use]
-    pub fn start(rule: BoundRule, equipment: EquipmentId, now: Moment) -> Self {
+    pub fn start(rule: BoundRule, equipment: EquipmentId, now: Moment, book: &OrderBook) -> Self {
         let offset = Offset::of(&rule.id, equipment, rule.grid.period());
-        Self::start_with(rule, offset, now)
+        Self::start_with(rule, offset, now, book)
     }
 
-    fn start_with(rule: BoundRule, offset: Offset, now: Moment) -> Self {
+    fn start_with(rule: BoundRule, offset: Offset, now: Moment, book: &OrderBook) -> Self {
         let inputs = rule.inputs.len();
         let first_due = offset.first_instant(now.monotonic());
+        let orders = book.orders();
         Self {
             program: Running {
                 run: Run {
@@ -127,19 +169,32 @@ impl Instance {
                 first: 0,
                 continuity: Continuity::new(rule.grid),
                 is_late: false,
-                // When it fails the first frame tries again, and reports it.
-                engine: rule
-                    .program
-                    .fresh_engine()
-                    .map_err(|_| RunStart::InputsBack),
+                engine: None,
+                begins: RunStart::Load,
+                next: None,
             },
+            ticket: Some(orders.order(&rule.program)),
+            orders,
             rule,
             first_due,
             last_seen: None,
             was_ok: vec![false; inputs],
             values: Vec::with_capacity(inputs),
-            stopped: None,
+            panics: Panics::default(),
+            parked: None,
+            shown: Shown::new(InstanceState::Loading),
         }
+    }
+
+    /// The state that its last frame left.
+    #[must_use]
+    pub fn state(&self) -> InstanceState {
+        self.shown.get()
+    }
+
+    /// The same for whoever does not have the instance.
+    pub(crate) fn shown(&self) -> Shown {
+        self.shown.clone()
     }
 
     /// When the next frame is due. Before that, [`step`](Self::step) does nothing.
@@ -169,41 +224,58 @@ impl Instance {
     /// due, and once more when the inputs have been copied. The second reading says how late the frame
     /// is: the thread can be held up between the two, and the inputs then show a later time than the
     /// first reading does.
+    ///
+    /// A panic in what works for this instance does not leave this. One in `now` does.
     pub fn step(
         &mut self,
         mut now: impl FnMut() -> Moment,
         latest: &LatestValues,
     ) -> Option<Frame> {
+        let looked = now().monotonic();
         // `None` is a time from before the first instant.
-        let since_first = now().monotonic().checked_duration_since(self.first_due)?;
+        let since_first = looked.checked_duration_since(self.first_due)?;
         let instant = self.rule.grid.last_due(since_first);
         if self.last_seen.is_some_and(|seen| instant <= seen) {
             return None;
         }
+        let is_first = self.last_seen.is_none();
         let skipped = self.last_seen.map_or(instant, |seen| instant - seen - 1);
+        // The instant has passed, whatever comes. An instance that panicked would be due at once again otherwise.
         self.last_seen = Some(instant);
 
-        let (inputs, passed) = self.pass_gate(latest, instant);
+        let mut inputs = Vec::new();
+        let passed = self.inside(looked, |it| Ok(it.pass_gate(latest, instant, &mut inputs)));
         let due = self.due(instant);
         let read_at = now();
         // The clock never goes back, and it was past this instant at the first reading.
         let late_by = read_at.monotonic().checked_duration_since(due);
         let late_by = late_by.unwrap_or_default();
-        let ran = match (self.place(instant, late_by), passed) {
-            (Err(stopped), _) => Err(stopped),
-            (Ok(placed), Ok(())) => self.run(instant, late_by, placed, skipped, read_at),
-            (Ok(_), Err(reason)) => {
-                // What the program remembers is no longer gone on from.
-                self.program.engine = Err(RunStart::InputsBack);
-                Err(reason)
-            }
-        };
+        let ran = passed.and_then(|passed| {
+            self.inside(looked, |it| {
+                it.take_what_was_handed_over(looked)?;
+                let placed = it.place(instant, late_by)?;
+                if passed.is_err() {
+                    it.program.hold();
+                }
+                // While there is no engine it is not the inputs that the instance waits for.
+                if it.ticket.is_some() {
+                    return Err(NotEvaluated::NotRunning(NotRunning::Loading));
+                }
+                passed?;
+                if is_first {
+                    // The first run began with the instance, and goes on here.
+                    it.program.engine = it.program.next.take();
+                }
+                it.run(instant, late_by, placed, skipped, read_at)
+            })
+        });
         self.values.clear();
 
         let Running { run, first, .. } = self.program;
         let number = instant - first;
-        // The run may have begun in this frame.
-        let placed = self.rule.grid.place(number, late_by).ok();
+        // The run may have begun in this frame. A panic here is one that the place of the frame had before.
+        let placed = contain(|| self.rule.grid.place(number, late_by).ok());
+        let placed = placed.unwrap_or_default();
         let engine_time = placed.map_or_else(
             || self.rule.grid.reading(number, late_by),
             |placed| placed.engine_time,
@@ -228,6 +300,7 @@ impl Instance {
                 (answer, continuous, outputs)
             }
         };
+        self.shown.set(InstanceState::after(&answer));
         Some(Frame {
             run,
             number,
@@ -243,20 +316,95 @@ impl Instance {
         })
     }
 
+    /// Does `work` for this instance, and nothing when it is parked. A panic ends here and counts, at `looked` on the
+    /// boot clock.
+    fn inside<T>(
+        &mut self,
+        looked: MonotonicTime,
+        work: impl FnOnce(&mut Self) -> Result<T, NotEvaluated>,
+    ) -> Result<T, NotEvaluated> {
+        if let Some(why) = &self.parked {
+            return Err(NotEvaluated::NotRunning(NotRunning::Parked(why.clone())));
+        }
+        contain(|| work(self)).unwrap_or_else(|_| Err(self.has_panicked(looked)))
+    }
+
+    /// Makes new what the panic may have left halfway, and orders another engine, or parks the instance when it is the
+    /// second panic within an hour. Gives what the frame says.
+    fn has_panicked(&mut self, looked: MonotonicTime) -> NotEvaluated {
+        if self.panics.is_second(looked) {
+            return self.park(Parked::Panicked);
+        }
+        error!(
+            rule = self.rule.id,
+            run = self.program.run.number,
+            "a fault rule has panicked, and starts fresh with a new engine"
+        );
+        self.program.drop_engines(RunStart::Panicked);
+        self.program.continuity = Continuity::new(self.rule.grid);
+        self.program.is_late = false;
+        self.values.clear();
+        if self.ticket.is_none() {
+            self.ticket = Some(self.orders.order(&self.rule.program));
+        }
+        NotEvaluated::NotRunning(NotRunning::Loading)
+    }
+
+    /// Parks the instance, and says so in the log. Gives what each frame says from now on.
+    fn park(&mut self, why: Parked) -> NotEvaluated {
+        error!(
+            rule = self.rule.id,
+            run = self.program.run.number,
+            %why,
+            "a fault rule is parked until the node starts again"
+        );
+        // Nothing is counted any more.
+        self.program.drop_engines(RunStart::Load);
+        let _ = drop_inside(self.ticket.take());
+        NotEvaluated::NotRunning(NotRunning::Parked(self.parked.insert(why).clone()))
+    }
+
+    /// Looks whether the order was done, and takes the engine for the next run.
+    ///
+    /// # Errors
+    ///
+    /// What the frame says when no engine comes of the order.
+    fn take_what_was_handed_over(&mut self, looked: MonotonicTime) -> Result<(), NotEvaluated> {
+        let Some(handed) = self.ticket.as_ref().and_then(Ticket::look) else {
+            return Ok(());
+        };
+        self.ticket = None;
+        match handed {
+            Handed::Engine(made) => {
+                self.program.next = Some(*made);
+                Ok(())
+            }
+            Handed::NoEngine(why) => Err(self.park(Parked::EngineNotBuilt(why))),
+            Handed::Panicked => Err(self.has_panicked(looked)),
+            Handed::Stalled => Err(self.park(Parked::EngineBuildStalled)),
+        }
+    }
+
     fn due(&self, instant: u64) -> MonotonicTime {
         self.first_due
             .saturating_add(self.rule.grid.instant(instant))
     }
 
-    /// Copies the inputs and checks each of them. When all pass, their values are in `self.values`.
+    /// Copies the inputs and checks each of them. When all pass, their values are in `self.values`. Each one is added to
+    /// `records` before it is checked.
+    ///
+    /// # Errors
+    ///
+    /// Why the frame is refused, when one does not pass.
     fn pass_gate(
         &mut self,
         latest: &LatestValues,
         instant: u64,
-    ) -> (Vec<InputRecord>, Result<(), NotEvaluated>) {
+        records: &mut Vec<InputRecord>,
+    ) -> Result<(), NotEvaluated> {
         let points = self.rule.inputs.iter().map(|input| input.binding.point);
         let readings = latest.read_many(points.collect::<Vec<PointId>>());
-        let mut records = Vec::with_capacity(readings.len());
+        records.reserve_exact(readings.len());
         let mut held = None;
         let mut waiting_for = None;
         self.values.clear();
@@ -264,6 +412,8 @@ impl Instance {
             self.rule.inputs.iter().zip(&mut self.was_ok).zip(&readings)
         {
             records.push(input.record(reading));
+            #[cfg(test)]
+            self.rule.program.faults.meet(Place::Gate);
             match input.check(reading) {
                 Ok(value) => {
                     *was_ok = true;
@@ -281,51 +431,26 @@ impl Instance {
                 }
             }
         }
-        let passed = match (waiting_for, held) {
+        match (waiting_for, held) {
             (Some(waiting_for), _) => Err(NotEvaluated::NotRunning(NotRunning::Warming {
                 waiting_for,
                 overdue: self.rule.grid.instant(instant) >= WARMING_LIMIT,
             })),
             (None, Some(held)) => Err(NotEvaluated::InputHeld(held)),
             (None, None) => Ok(()),
-        };
-        (records, passed)
+        }
     }
 
     /// Where the frame of `instant` lies in the current run.
     ///
     /// # Errors
     ///
-    /// What the frame says when the instance has stopped. It stops here when the engine has no place for the
-    /// frame.
+    /// What the frame says when the engine has no place for it. The clock or the first instant of the run is wrong then,
+    /// and so is every time that the program would be told, so the instance is parked.
     fn place(&mut self, instant: u64, late_by: Duration) -> Result<Placed, NotEvaluated> {
-        if let Some(why) = &self.stopped {
-            return Err(NotEvaluated::EngineRefused(why.clone()));
-        }
         let number = instant - self.program.first;
         let placed = self.rule.grid.place(number, late_by);
-        placed.map_err(|error| {
-            let since_first = self.rule.grid.reading(number, late_by);
-            NotEvaluated::EngineRefused(self.stop(error, since_first))
-        })
-    }
-
-    /// Stops the instance for good, and says so in the log. `since_first` is how long after the first instant
-    /// of its run the frame lies. Gives why, for a person to read.
-    fn stop(&mut self, error: CadenceError, since_first: Duration) -> String {
-        let (rule, run) = (&self.rule.id, self.program.run.number);
-        error!(
-            rule,
-            run,
-            seconds_since_first_instant = since_first.as_secs_f64(),
-            %error,
-            "a fault rule has stopped until the node starts again: its clock or the first instant of its run \
-             is wrong"
-        );
-        let why = format!(
-            "the rule has stopped until the node starts again: its cadence has no place for the frame: {error}"
-        );
-        self.stopped.insert(why).clone()
+        placed.map_err(|error| self.park(Parked::ClockOutOfRange(error.to_string())))
     }
 
     /// Runs the program once on `self.values`, in a new run when it cannot go on from its state.
@@ -339,103 +464,171 @@ impl Instance {
         skipped: u64,
         read_at: Moment,
     ) -> Result<Ran, NotEvaluated> {
-        let (state, mut judged) = self.program.go_on(&placed, skipped);
-        let (mut engine, slots) = match state {
-            Ok(state) => state,
-            Err(cause) => {
-                self.program.run = Run {
-                    number: self.program.run.number.saturating_add(1),
-                    cause,
-                    offset: self.program.run.offset,
-                    origin: self.due(instant),
-                    began: read_at,
-                };
-                self.program.first = instant;
-                self.program.continuity = Continuity::new(self.rule.grid);
-                self.program.is_late = false;
-                placed = self.place(instant, late_by)?;
-                let fresh = self.rule.program.fresh_engine().map_err(|error| {
-                    NotEvaluated::NotRunning(NotRunning::Loading(error.to_string()))
-                })?;
+        let mut judged = self.program.judge(&placed, skipped);
+        let made = match &mut self.program.engine {
+            Some(made) => made,
+            None => {
+                let made;
+                (placed, made) = self.begin_run(instant, late_by, read_at)?;
+                let made = self.program.engine.insert(made);
                 // Nothing came before this frame in its run, so it only has to be on time.
-                let last = fresh.0.last_frame_time();
+                let last = made.engine.last_frame_time();
                 judged = self.program.continuity.judge(&placed, last);
-                fresh
+                made
             }
         };
 
-        let accepted = match engine.execute_slots(&slots, placed.seconds, &self.values) {
+        #[cfg(test)]
+        self.rule.program.faults.meet(Place::Frame);
+        let ran = made
+            .engine
+            .execute_slots(&made.slots, placed.seconds, &self.values);
+        let accepted = match ran {
             Ok(accepted) => accepted,
-            Err(error) => {
-                let refused = NotEvaluated::EngineRefused(error.to_string());
-                // It is as it was, and the tracker finds the instant without a frame.
-                self.program.engine = Ok((engine, slots));
-                return Err(refused);
-            }
+            // The engine is as it was, and the tracker finds the instant without a frame.
+            Err(error) => return Err(NotEvaluated::EngineRefused(error.to_string())),
         };
         let program = &self.rule.program;
-        let read = outputs::read(
-            &program.outputs,
-            program.fault,
-            accepted.output_count(),
-            |slot| accepted.output(slot),
-        )
-        .map_err(|misfit| {
+        let count = accepted.output_count();
+        let read = outputs::read(&program.outputs, program.fault, count, |slot| {
+            accepted.output(slot)
+        });
+        let read = match read {
+            Ok(read) => read,
             // It is refused as the engine's own refusals are. But the engine has gone on, to a state that
             // nobody may go on from.
-            self.program.engine = Err(RunStart::FrameMissed);
-            NotEvaluated::EngineRefused(misfit.to_string())
-        })?;
+            Err(misfit) => {
+                self.program.lose(RunStart::FrameMissed);
+                return Err(NotEvaluated::EngineRefused(misfit.to_string()));
+            }
+        };
         let continuous = judged.continuous;
         self.program.continuity.accept(judged);
         self.program.is_late = !placed.is_on_time();
-        self.program.engine = Ok((engine, slots));
         Ok(Ran {
             outputs: read.outputs,
             fault: read.fault,
             continuous,
         })
     }
+
+    /// Begins another run in the frame of `instant`. Gives where the frame lies in it, and its engine: the loader's when
+    /// there is one, and otherwise one that is made here.
+    ///
+    /// # Errors
+    ///
+    /// What the frame says when the instance is parked over it.
+    fn begin_run(
+        &mut self,
+        instant: u64,
+        late_by: Duration,
+        read_at: Moment,
+    ) -> Result<(Placed, Made), NotEvaluated> {
+        let origin = self.due(instant);
+        let program = &mut self.program;
+        program.run = Run {
+            number: program.run.number.saturating_add(1),
+            cause: program.begins,
+            offset: program.run.offset,
+            origin,
+            began: read_at,
+        };
+        program.first = instant;
+        program.continuity = Continuity::new(self.rule.grid);
+        program.is_late = false;
+        let placed = self.place(instant, late_by)?;
+        if let Some(made) = self.program.next.take() {
+            return Ok((placed, made));
+        }
+        match self.rule.program.make() {
+            Ok(made) => Ok((placed, made)),
+            Err(why) => Err(self.park(Parked::EngineNotBuilt(why.to_string()))),
+        }
+    }
 }
 
 impl Running {
-    /// Takes the engine out, to run the frame that lies there on it. The error is why the frame has to
-    /// begin a new run instead. `skipped` is how many frames were missed since the last.
-    fn go_on(
-        &mut self,
-        placed: &Placed,
-        skipped: u64,
-    ) -> (Result<(Engine, FrameSlots), RunStart>, Judged) {
-        let mut state = mem::replace(&mut self.engine, Err(RunStart::InputsBack));
+    /// Judges the frame that lies there. It drops the engine when the frame may not go on from it, and so has to begin
+    /// another run. `skipped` is how many frames were missed since the last.
+    fn judge(&mut self, placed: &Placed, skipped: u64) -> Judged {
         // The host's own fresh start, because the tracker finds nothing lost after a late frame. It comes
         // before the tracker is asked: a late frame can have run past this one's instant, and an engine takes
         // no time before its last.
-        if self.is_late && state.is_ok() {
-            state = Err(if skipped == 0 {
+        if self.is_late && self.engine.is_some() {
+            self.lose(if skipped == 0 {
                 RunStart::FrameLate
             } else {
                 RunStart::FrameMissed
             });
         }
-        let last = state.as_ref().ok();
-        let last = last.and_then(|(engine, _)| engine.last_frame_time());
-        // Without an engine this still tells of a loss that was reported before a hold, or in it.
+        let last = self.engine.as_ref();
+        let last = last.and_then(|made| made.engine.last_frame_time());
         let judged = self.continuity.judge(placed, last);
-        let state = match judged.lost {
-            Some(RunStart::ClockStep) => Err(RunStart::ClockStep),
-            lost => state.and_then(|state| lost.map_or(Ok(state), Err)),
-        };
-        (state, judged)
+        match judged.lost {
+            Some(lost) if self.engine.is_some() => self.lose(lost),
+            // It was reported before a hold, or in it. Only a panic is more to tell.
+            Some(RunStart::ClockStep) if self.begins != RunStart::Panicked => {
+                self.begins = RunStart::ClockStep;
+            }
+            _ => {}
+        }
+        judged
+    }
+
+    /// Drops the engine, and the state in it. The next run begins because of `cause`.
+    fn lose(&mut self, cause: RunStart) {
+        self.begins = cause;
+        self.engine = None;
+    }
+
+    /// The inputs of a frame did not pass, so what the program remembers is no longer gone on from.
+    fn hold(&mut self) {
+        // A panic has to be told, however long the inputs stay away.
+        if self.engine.is_some() || self.begins != RunStart::Panicked {
+            self.lose(RunStart::InputsBack);
+        }
+    }
+
+    /// Drops every engine, each in a boundary of its own. The next run begins because of `cause`.
+    fn drop_engines(&mut self, cause: RunStart) {
+        self.begins = cause;
+        let _ = drop_inside(self.engine.take());
+        let _ = drop_inside(self.next.take());
+    }
+}
+
+/// It is gone from its thread for good. A panic in here counts for nobody any more.
+impl Drop for Instance {
+    fn drop(&mut self) {
+        self.program.drop_engines(RunStart::Load);
+        let _ = drop_inside(self.ticket.take());
+        self.shown.set(InstanceState::Retired);
     }
 }
 
 #[cfg(test)]
 impl Instance {
+    /// [Starts](Self::start) an instance whose engine is made already, unless that panics.
+    pub(crate) fn start_made(rule: BoundRule, equipment: EquipmentId, now: Moment) -> Self {
+        let book = OrderBook::default();
+        let instance = Self::start(rule, equipment, now, &book);
+        book.work_off();
+        instance
+    }
+
     /// Starts an instance whose first frame is due at `now`, whatever its equipment. The tests of this crate that
-    /// need frames at known instants start theirs here.
+    /// need frames at known instants start theirs here. Its engine is made already, as above.
     pub(crate) fn start_due(rule: BoundRule, now: Moment) -> Self {
+        let book = OrderBook::default();
+        let instance = Self::start_due_in(&book, rule, now);
+        book.work_off();
+        instance
+    }
+
+    /// The same without an engine yet. Its orders are in `book`.
+    pub(crate) fn start_due_in(book: &OrderBook, rule: BoundRule, now: Moment) -> Self {
         let offset = Offset::due_at(now.monotonic(), rule.grid.period());
-        Self::start_with(rule, offset, now)
+        Self::start_with(rule, offset, now, book)
     }
 
     /// Gives the frames of the current run, from the next one on, to `engine` in place of the instance's
@@ -444,14 +637,20 @@ impl Instance {
     ///
     /// The tracker compares the engine's last frame with the one that it was told of. So the stand-in runs a
     /// frame at the time of the last one first, on `x`, its one input.
-    pub(crate) fn answer_with(&mut self, mut engine: (Engine, FrameSlots), x: f64) {
-        let last = self.program.engine.as_ref().unwrap().0.last_frame_time();
+    pub(crate) fn answer_with(&mut self, (engine, slots): (Engine, FrameSlots), x: f64) {
+        let looked = self.first_due;
+        self.take_what_was_handed_over(looked).unwrap();
+        // Before the first frame it is the engine for that one.
+        let Running {
+            engine: own, next, ..
+        } = &mut self.program;
+        let own = own.as_mut().or(next.as_mut()).unwrap();
+        let last = own.engine.last_frame_time();
+        (own.engine, own.slots) = (engine, slots);
         if let Some(last) = last {
-            let (engine, slots) = &mut engine;
             let x = [oce_api::Value::Real(x)];
-            engine.execute_slots(slots, last, &x).unwrap();
+            own.engine.execute_slots(&own.slots, last, &x).unwrap();
         }
-        self.program.engine = Ok(engine);
     }
 }
 

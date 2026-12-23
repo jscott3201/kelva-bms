@@ -71,5 +71,6 @@ codes!(RunStart {
     "frame_missed" = (RunStart::FrameMissed),
     "frame_late" = (RunStart::FrameLate),
     "clock_step" = (RunStart::ClockStep),
+    "panicked" = (RunStart::Panicked),
     "not_continuous" = (RunStart::NotContinuous),
 });

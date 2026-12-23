@@ -16,13 +16,14 @@ use crate::node::untold::Untold;
 use crate::node::{journal, supervisor};
 
 /// Every part, so that the changes of a test can be told apart.
-const PARTS: [Part; 7] = [
+const PARTS: [Part; 8] = [
     Part::Store,
     Part::Driver,
     Part::Commands,
     Part::Collection,
     Part::Recorder,
     Part::Scan,
+    Part::Loader,
     Part::Api,
 ];
 
