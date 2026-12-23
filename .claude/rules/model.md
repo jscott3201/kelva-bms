@@ -43,6 +43,16 @@ wins: tell the lead so this file is corrected.
   limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). A plan
   names the class of each row. An edit compares stored rows as text and never builds a section: 8 MB with what the call
   brings, two at a time; a published draft is held against its entry once for each reading (AIO-1096).
+- A draft with a reachability change holds nothing else, except in a revision of the node file, which waits for nothing.
+  One is unconfirmed at a time; meanwhile every publish is also checked with the reverse change on top, one that
+  changes its rows is refused, and so is one that gives the reverse change a finding it had not; no update runs. What
+  was taken away since stays out of the reverse change. It is
+  confirmed only once every subsystem that takes the changed rows runs it. A start undoes one that it finds: in memory
+  first, then stored; no finding and no limit stops it. When the rows from before cannot come back, a new window begins
+  and at its end the change stays (`model.revision.kept`). Adding or removing a provider, its mark, the
+  remote ranges and removing an ACME server are of the class authority and never wait (AIO-733).
+- A subsystem that cannot take a revision stays on the one before and says so; at a start it may go back to it. One that
+  decides who may do what never goes back: it stays without a revision and gives nobody anything (AIO-733).
 - From v0.4 an act that only takes authority away waits for no place, neither of a publish nor of an edit; no refusal of
   prepare and no damaged part refuses it. It counts in memory first (AIO-1091).
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in

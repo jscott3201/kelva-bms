@@ -321,7 +321,7 @@ export declare function LiveAnnouncer(props: { message?: string }): React.ReactE
    PointDisplay: outcome, outcomeLevel, outcomeDetail, marks, loading, onOpen, showControl (live=false always shows age)
    PriorityTag: compact · AttentionList: stacked, groups (Simple view folds acknowledged rows) · AppHeader: narrow, nodeReachable, lastHeard
    StopSwitch: short · ProposalDiff: proposerKind, role, issuedBy, state · ReadinessBoard: narrow · AppShell: narrow, view, showViewSwitch
-   DraftBar states: applying, confirm (confirmBy), reverted (revertedAt) · SettingsLayout: pattern · TrendChart: clock '24' | '12'
+   DraftBar states: applying, confirm (confirmBy), reverted (revertedAt, revertReason 'not_confirmed' | 'restarted' | 'asked') · SettingsLayout: pattern · TrendChart: clock '24' | '12'
    ReportView column type 'point' */
 
 // ---- remaining review parts and workspaces ----

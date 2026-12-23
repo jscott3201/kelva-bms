@@ -423,7 +423,7 @@ Claims and their end times are in the ledger, so they survive a restart. On star
 
 The boot clock, always (decided 2026-12-19, design lead; AIO-71, AIO-405). It is the monotonic clock of the runtime host note. A lease or a timed override has a deadline on it, and within a run only that deadline ends it.
 
-- **The claim record** holds the boot deadline, the boot id, whether the clock was trusted when the claim was made, and, only if it was, the wall-clock end. The wall-clock end is used for one thing: step 2 above.
+- **The claim record** holds, for the clock, the boot deadline, the boot id, whether the clock was trusted when the claim was made, and, only if it was, the wall-clock end. The wall-clock end is used for one thing: step 2 above.
 - **A confirmed loss of time,** as after a pause of the virtual machine that no clock inside it counted, takes its length off what every lease and timed override has left, down to zero. From then on none runs longer than it was granted. A possible loss shortens nothing, so the first time sync after a cold boot ends no claim. The runtime host note defines both.
 - **An operator’s end date** (“until 17:00”) becomes a boot deadline when it is set. If the clock is not trusted then, it is stored as a duration and shown as one.
 
@@ -448,6 +448,8 @@ The node’s fail-safe is to let go. Field controllers keep their own loops, so 
 ### Behaviour on loss, set per point
 
 Each point on the allow list has one of three settings. It applies to automation claims (Demand, Request, Sequence, Schedule) when their source stops renewing, and it is also what a stop switch does to the point: there is one behaviour-on-loss field, not a second hold flag. A schedule that gives up after its 60 minute hold lets its lease lapse rather than releasing, so this setting decides. A writable node-held point always falls to its next claim or its default.
+
+The ledger keeps with each claim the setting of its point, with its safe value and hold limit, and for a virtual array the write model and the relinquish default, and brings them up to date when command authority takes a revision that changes them. They count when a start has no allow list or level table that it can use ([configuration-identity.md](configuration-identity.md), “When apply fails part way”): the site may have said Hold for good reason, and a missing list must not release it. Where they cannot be read either, the value is held and the claim is listed for a person (design lead, 2026-12-23, AIO-733).
 
 | Setting | What happens | When to use it |
 | --- | --- | --- |
