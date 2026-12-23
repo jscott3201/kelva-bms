@@ -1,5 +1,6 @@
 //! That a plan says what would come of a draft, and that nothing else is published.
 
+mod being_filled;
 mod compared;
 mod content;
 mod limits;
@@ -126,6 +127,19 @@ impl Site {
 /// The place and the code of each finding.
 fn codes(findings: &Listed<Finding>) -> Vec<String> {
     let findings = findings.first().iter();
-    let findings = findings.map(|it| format!("{} {}", it.place, it.problem.code()));
+    let findings = findings.map(|it| match it {
+        Finding::Row(row) => format!("{} {}", row.place, it.code()),
+        Finding::BeingFilled { .. } => it.code().to_owned(),
+    });
     findings.collect()
+}
+
+/// Whether the draft changes the row of each finding.
+fn are_drafted(findings: &Listed<Finding>) -> Vec<bool> {
+    let rows = findings.first().iter();
+    let rows = rows.filter_map(|it| match it {
+        Finding::Row(row) => Some(row.is_drafted),
+        Finding::BeingFilled { .. } => None,
+    });
+    rows.collect()
 }

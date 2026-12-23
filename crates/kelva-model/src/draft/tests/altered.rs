@@ -29,6 +29,13 @@ fn person(from: &str, to: &str) -> String {
 
 const LENGTH: &str = "the length of a text";
 
+/// The mark of a draft that is being filled, with these in the place of what the node writes.
+fn mark(code: &str, [first, last, changes]: [&str; 3]) -> String {
+    format!(
+        "filling = {code}, filling_first = {first}, filling_last = {last}, filling_changes = {changes}"
+    )
+}
+
 #[test]
 fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
     let author = |from, to| format!("author = '{}'", person(from, to));
@@ -98,6 +105,27 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         (long("author", ActorWords::LONGEST_STORED + 1), LENGTH),
         (format!("author = '{PERSON}'"), "author"),
         (author(r#""kind":"person""#, r#""kind":"ghost""#), "author"),
+        // The mark of a draft that is being filled is there whole or not at all.
+        ("filling = 'rollback'".to_owned(), "filling"),
+        (mark("NULL", ["1", "2", "3"]), "filling"),
+        (mark("'rollback'", ["NULL", "2", "3"]), "filling"),
+        (mark("'rollback'", ["1", "NULL", "3"]), "filling"),
+        (mark("'rollback'", ["1", "2", "NULL"]), "filling"),
+        (mark("'Ada'", ["1", "2", "3"]), "filling"),
+        (mark("CAST(x'ff' AS TEXT)", ["1", "2", "3"]), "filling"),
+        (mark("'rollback'", ["2", "1", "3"]), "filling"),
+        (mark("'rollback'", ["0", "2", "3"]), "filling_first"),
+        (mark("'rollback'", ["1", "-2", "3"]), "filling_last"),
+        (mark("'rollback'", ["1", "2", "0"]), "filling_changes"),
+        (mark("'rollback'", ["1", "2", "60001"]), "filling"),
+        (long("filling", LONGEST_TEXT + 1), LENGTH),
+        (
+            format!(
+                "state = 'published', site_revision = 1, {}",
+                mark("'rollback'", ["1", "2", "1"])
+            ),
+            "filling",
+        ),
         (author(PERSON, "Ada\\nExample"), "author"),
         (author(PERSON, ""), "author"),
         ("author = CAST(x'ff' AS TEXT)".to_owned(), "author"),
@@ -290,6 +318,20 @@ fn the_store_itself_takes_no_draft_that_contradicts_itself() {
         "discarded_utc_us = 1, discarded_by = 'x'",
         "state = 'published'",
         "site_revision = 3",
+        "filling = 'rollback'",
+        "filling_first = 1",
+        "filling_last = 1",
+        "filling_changes = 1",
+        &mark("'Ada'", ["1", "2", "3"]),
+        &mark("'rollback'", ["NULL", "2", "3"]),
+        &mark("'rollback'", ["2", "1", "3"]),
+        &mark("'rollback'", ["0", "2", "3"]),
+        &mark("'rollback'", ["1", "2", "0"]),
+        // Nobody publishes one that is not whole.
+        &format!(
+            "state = 'published', site_revision = 3, {}",
+            mark("'rollback'", ["1", "2", "3"])
+        ),
         // The other one is that already.
         "state = 'published', site_revision = 2",
     ] {
