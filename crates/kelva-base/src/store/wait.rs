@@ -1,11 +1,10 @@
-//! How long a change may wait, and how long an ended connection is left alone.
+//! How long a change may wait, and how long the store is left alone after it did not take something.
 
 use std::time::{Duration, Instant};
 
 use super::StoreError;
 
-/// How long nobody tries to open a connection again after that failed for the first time. Each pause is twice the one
-/// before.
+/// How long nobody tries again after the first time that it failed. Each pause is twice the one before.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
@@ -49,9 +48,9 @@ impl Wait {
     }
 }
 
-/// When the connection after one that has ended is opened: at once, and after a pause that grows when that failed.
+/// When something is tried again that the store did not take: at once, and after a pause that grows when it failed.
 #[derive(Debug, Default)]
-pub(super) struct Reopening {
+pub(super) struct Retry {
     /// The last try, since the last one that succeeded.
     failed: Option<Failed>,
 }
@@ -63,8 +62,35 @@ struct Failed {
     why: StoreError,
 }
 
-impl Reopening {
-    /// Tries to `open`, unless the last try failed a short while ago. `now` reads the clock.
+impl Retry {
+    /// Does `what`, unless the last try failed a short while ago. `now` reads the clock.
+    ///
+    /// # Errors
+    ///
+    /// The error of the last try.
+    pub(super) fn again<T>(
+        &mut self,
+        now: impl Fn() -> Instant,
+        what: impl FnOnce() -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let pause = match &self.failed {
+            None => FIRST_PAUSE,
+            Some(last) if now().saturating_duration_since(last.at) < last.pause => {
+                return Err(last.why.clone());
+            }
+            Some(last) => (last.pause * 2).min(LONGEST_PAUSE),
+        };
+        let done = what();
+        self.failed = done.as_ref().err().map(|why| Failed {
+            // The pause begins at the end of the try, which may have taken long.
+            at: now(),
+            pause,
+            why: why.clone(),
+        });
+        done
+    }
+
+    /// The same for a connection in the place of one that has ended.
     ///
     /// # Errors
     ///
@@ -74,26 +100,12 @@ impl Reopening {
         now: impl Fn() -> Instant,
         open: impl FnOnce() -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let not_open = |why: &StoreError| StoreError::NotOpen(Box::new(why.clone()));
-        let pause = match &self.failed {
-            None => FIRST_PAUSE,
-            Some(last) if now().saturating_duration_since(last.at) < last.pause => {
-                return Err(not_open(&last.why));
-            }
-            Some(last) => (last.pause * 2).min(LONGEST_PAUSE),
-        };
-        match open() {
-            Ok(opened) => {
-                self.failed = None;
-                Ok(opened)
-            }
-            Err(why) => {
-                let error = not_open(&why);
-                // The pause begins at the end of the try, which may have taken long.
-                let at = now();
-                self.failed = Some(Failed { at, pause, why });
-                Err(error)
-            }
-        }
+        let opened = self.again(now, open);
+        opened.map_err(|why| StoreError::NotOpen(Box::new(why)))
+    }
+
+    /// Why the last try failed. `None` when it did not.
+    pub(super) fn why(&self) -> Option<&StoreError> {
+        self.failed.as_ref().map(|failed| &failed.why)
     }
 }

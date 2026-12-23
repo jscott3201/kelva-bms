@@ -7,7 +7,11 @@ mod change;
 pub(super) mod checkpoint;
 mod disk_errors;
 mod files;
+mod generations;
+mod guard;
+mod holding;
 mod measures;
+mod prepared;
 mod queue;
 mod start;
 mod turns;
@@ -582,7 +586,9 @@ fn what_another_connection_made_in_the_meantime_is_taken() {
     let (_store, mut writer) = open(&folder);
     write(&mut writer, "one").unwrap();
     assert_eq!(make_it_the_nodes(&mut late), Ok(()));
-    assert_eq!(make_tables(&mut late, &[NOTES]), Ok(()));
+    let made = late.transaction().unwrap();
+    assert_eq!(make_tables(&made, &[NOTES]), Ok(()));
+    made.commit().unwrap();
     insert(&late, "two").unwrap();
     assert_eq!(notes(&folder), ["one", "two"]);
 }

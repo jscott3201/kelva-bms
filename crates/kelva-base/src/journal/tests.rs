@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod appending;
+mod by_a_service;
 mod checking;
 mod entries;
 mod exporting;

@@ -8,14 +8,14 @@ use std::env;
 use std::process::Command;
 use std::time::Instant;
 
-use super::super::wait::Reopening;
+use super::super::wait::Retry;
 use super::*;
 
 /// The log, cut short so that nothing can be read from it, until this is dropped.
-struct Cut(PathBuf, Vec<u8>);
+pub(super) struct Cut(PathBuf, Vec<u8>);
 
 impl Cut {
-    fn of(folder: &Folder) -> Self {
+    pub(super) fn of(folder: &Folder) -> Self {
         let whole = fs::read(folder.log()).unwrap();
         let log = fs::OpenOptions::new().write(true).open(folder.log());
         log.unwrap().set_len(32).unwrap();
@@ -30,7 +30,7 @@ impl Drop for Cut {
     }
 }
 
-fn is_io_error(error: &StoreError) -> bool {
+pub(super) fn is_io_error(error: &StoreError) -> bool {
     matches!(error, StoreError::Sqlite(why) if why.contains("disk I/O error"))
 }
 
@@ -232,7 +232,7 @@ fn each_try_to_open_a_connection_is_twice_as_far_from_the_one_before_up_to_a_min
     let begin = super::super::wait::now();
     let time = Cell::new(begin);
     let now = || time.get();
-    let mut reopening = Reopening::default();
+    let mut reopening = Retry::default();
     let is_gone = Err(StoreError::NotOpen(Box::new(StoreError::Gone)));
     let mut tries: Vec<Instant> = Vec::new();
     // It is asked four times in a second.
