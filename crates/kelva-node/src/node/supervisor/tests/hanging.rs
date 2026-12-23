@@ -25,7 +25,7 @@ fn are(children: &Mutex<Children>, parts: &[Part], state: ChildState) -> bool {
 
 /// Waits without a runtime. While a task blocks its worker, it can be that nobody drives the timers of its runtime,
 /// however many workers there are.
-fn wait_until(what: &str, is_so: impl Fn() -> bool) {
+fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
     let began = Instant::now();
     while !is_so() {
         assert!(
@@ -80,6 +80,7 @@ fn a_task_and_a_thread_that_end_or_panic_or_hang_are_seen_and_go_on_when_the_tes
     let panic = [Part::Collection, Part::Store];
     for (part, child) in panic.into_iter().enumerate().map(start) {
         let _panic = supervisor.put_in(part, Fault::Panic);
+        wait_until("it panics", || child.is_finished());
         let died = child.join().unwrap_err();
         assert_eq!(died.downcast_ref(), Some(&"a test wanted this panic"));
         assert_eq!(supervisor.ended(part), Some(ChildState::Running));
@@ -101,43 +102,59 @@ fn a_task_and_a_thread_that_end_or_panic_or_hang_are_seen_and_go_on_when_the_tes
 
 /// Makes `parts` of a node that holds the fan hang at the same time. The path of the commands has to ask the driver
 /// again and again for that.
+///
+/// The test looks at the parts as the supervisor does, so that it need not wait for the real seconds between its looks.
 async fn hang_and_run_again(parts: &[Part], fault: Fault) {
     let (building, node) = Building::with_node().await;
     node.turn_on_the_fan().await;
     let mut node = node.node;
     let children = Arc::clone(&node.parts.supervisor.children);
-    for child in &mut lock(&children).list {
-        // A little more than what a part that has nothing to do waits between two marks.
-        child.spec.stall_limit = 4 * SECOND;
-    }
     let put_in = |part: &Part| node.parts.supervisor.put_in(*part, fault);
     let faults: Vec<_> = parts.iter().map(put_in).collect();
-    let are_stalled = || are(&children, parts, ChildState::Stalled);
+    let are_taken = || faults.iter().all(Injected::is_taken);
     if fault == Fault::Block {
-        wait_until("it is stalled", || {
-            // The task that does this may wait as well.
-            building.clock.advance(SECOND / 1000);
-            are_stalled()
-        });
+        wait_until("the fault is taken", are_taken);
     } else {
-        until("they are stalled", are_stalled).await;
+        until("the faults are taken", are_taken).await;
     }
-    assert!(faults.iter().all(Injected::is_taken), "{faults:?}");
+
+    let look_after = |time: Duration| {
+        building.clock.advance(time);
+        lock(&children).look(building.clock.clock().now().monotonic());
+    };
+    for child in &mut lock(&children).list {
+        if !parts.contains(&child.part) {
+            // It gets no time to mark between the looks.
+            child.spec.stall_limit = Duration::MAX;
+        }
+    }
+    // The first one finds the mark from before the fault.
+    for _ in 0..11 {
+        look_after(SECOND);
+    }
+    assert!(are(&children, parts, ChildState::Stalled));
     drop(faults);
+    let run_again = until("they run again", || {
+        look_after(Duration::ZERO);
+        are(&children, parts, ChildState::Running)
+    });
     select! {
         biased;
         why = node.until_it_is_to_stop() => panic!("{why:?}, and every part is there"),
-        () = until("they run again", || are(&children, parts, ChildState::Running)) => {}
+        () = run_again => {}
     }
 
     let stopped = node.stop().await;
     assert!(stopped.is_in_order(), "{:?}", stopped.steps);
     assert_eq!(building.slot(FAN).await, None);
     let changes = changes(&building);
-    for part in parts {
-        let mut of_it = changes.iter().filter(|it| it["part"] == part.code());
-        let first = of_it.next().unwrap();
-        assert_eq!([&first["before"], &first["after"]], ["running", "stalled"]);
+    assert_eq!(changes.len(), parts.len(), "{changes:?}");
+    for change in changes {
+        assert!(parts.iter().any(|part| change["part"] == part.code()));
+        assert_eq!(
+            [&change["before"], &change["after"]],
+            ["running", "stalled"]
+        );
     }
 }
 
@@ -158,7 +175,28 @@ fn a_node_goes_on_when_a_part_blocks_its_thread_and_it_runs_again() {
     });
 }
 
-/// The other parts stop in order. Only the path of the commands releases anything, so it leaves the claim when it hangs.
+/// Stops a node that holds the fan while `part` hangs. The other parts stop in order, and `claims` are left. The next
+/// start releases them.
+async fn stop_while_it_hangs(part: Part, is_given_up: bool, claims: usize) {
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let hangs = node.node.parts.supervisor.put_in(part, Fault::Stall);
+    until("the part hangs", || hangs.is_taken()).await;
+    let stopped = node.node.stop().await;
+    let steps = stopped.steps.iter();
+    let ends = steps.filter(|(_, end)| *end != StepEnd::InOrder);
+    let given_up = is_given_up.then_some((part, StepEnd::TookTooLong));
+    assert!(ends.eq(&given_up), "{:?}", stopped.steps);
+    assert_eq!(left(&stopped).len(), claims, "{part}");
+    assert_eq!(building.slot(FAN).await, (claims > 0).then_some(ON));
+    drop((stopped, hangs));
+
+    let next = building.start("second").await;
+    building.until_slot(FAN, None).await;
+    assert!(next.node.stop().await.is_in_order());
+}
+
+/// Only the path of the commands releases anything, so it leaves the claim when it hangs.
 #[tokio::test(start_paused = true)]
 async fn a_stop_gives_up_a_part_that_hangs_and_the_next_start_releases_what_it_left() {
     for (part, is_given_up, claims) in [
@@ -167,21 +205,13 @@ async fn a_stop_gives_up_a_part_that_hangs_and_the_next_start_releases_what_it_l
         (Part::Driver, false, 0),
         (Part::Collection, true, 0),
     ] {
-        let (building, node) = Building::with_node().await;
-        node.turn_on_the_fan().await;
-        let hangs = node.node.parts.supervisor.put_in(part, Fault::Stall);
-        until("the part hangs", || hangs.is_taken()).await;
-        let stopped = node.node.stop().await;
-        let steps = stopped.steps.iter();
-        let ends = steps.filter(|(_, end)| *end != StepEnd::InOrder);
-        let given_up = is_given_up.then_some((part, StepEnd::TookTooLong));
-        assert!(ends.eq(&given_up), "{:?}", stopped.steps);
-        assert_eq!(left(&stopped).len(), claims, "{part}");
-        assert_eq!(building.slot(FAN).await, (claims > 0).then_some(ON));
-        drop((stopped, hangs));
-
-        let next = building.start("second").await;
-        building.until_slot(FAN, None).await;
-        assert!(next.node.stop().await.is_in_order());
+        stop_while_it_hangs(part, is_given_up, claims).await;
     }
+}
+
+/// The time of the stop is real here, because a clock that is paused stands still while the stop waits for a thread. The
+/// recorder is the other thread. It is left out, because it would take the twelve seconds that a stop gives it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_gives_up_a_scan_thread_that_hangs_and_releases_the_claims() {
+    stop_while_it_hangs(Part::Scan, true, 0).await;
 }

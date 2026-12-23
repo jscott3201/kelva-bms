@@ -11,9 +11,9 @@ use kelva_base::supervision::ChildState;
 use serde_json::{Value as Json, json};
 
 use super::*;
-use crate::node::supervisor::Change;
 use crate::node::tests::building::{Folder, Log, boot, on_each_line};
-use crate::node::{Part, journal, supervisor};
+use crate::node::untold::Untold;
+use crate::node::{journal, supervisor};
 
 /// Every part, so that the changes of a test can be told apart.
 const PARTS: [Part; 7] = [
@@ -62,10 +62,15 @@ pub fn last() -> Stopped {
 pub fn without_room(folder: &Folder) -> Entries {
     let mut all = Entries::start(Clock::system()).unwrap();
     all.stamps = Some(journal(folder).stamps());
-    for _ in 0..ROOM {
+    fill(&mut all, 0);
+    all
+}
+
+/// Fills a queue in which so many entries wait.
+pub fn fill(all: &mut Entries, waiting: usize) {
+    for _ in waiting..ROOM {
         all.put(message(Part::Scan));
     }
-    all
 }
 
 /// The thread that stores, for a test that does its work itself: when it wants to, and with the log of its own thread.
@@ -85,6 +90,7 @@ impl ByHand {
             stamps: Some(journal.stamps()),
             queue,
             no_room: 0,
+            without_keeper: Vec::new(),
             stop: Arc::new(Stop {
                 clock,
                 called: OnceLock::new(),
@@ -109,6 +115,11 @@ impl ByHand {
         let next = self.waiting.try_recv().ok()?;
         let (part, at) = (next.message.untold().change.part, next.stamp.at_utc_us());
         Some((part, at, self.keeper.as_mut()?.store(next)))
+    }
+
+    /// Ends as the thread does when it panics. What waits is gone with it.
+    pub fn die(&mut self) {
+        self.waiting = sync_channel(0).1;
     }
 
     /// The writer of the journal, to do something to its connection.

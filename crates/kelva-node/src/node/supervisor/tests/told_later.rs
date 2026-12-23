@@ -11,7 +11,7 @@ use tokio::time::sleep;
 
 use super::keeps_changing::Kept;
 use super::*;
-use crate::node::entries::tests::entries;
+use crate::node::entries::tests::{entries, fill};
 
 const MISSED: &str = "the journal misses a change of a part";
 const AGAIN: &str = "the journal has the state of a part again";
@@ -139,27 +139,168 @@ fn an_entry_is_tried_again_each_minute_until_a_store_that_was_full_or_gone_takes
     }
 }
 
-/// The entry of the end does not wait to hear of the one before it. Both are refused after all, and a minute later there
-/// is another one: a stop can take three.
-#[test]
-fn the_entry_after_a_refused_end_has_what_each_refused_one_was_to_tell() {
-    let mut kept = Kept::new();
-    let locker = locker(&mut kept);
+/// The driver hangs, and nobody stores the entry of that yet.
+fn hang(kept: &mut Kept) {
     for _ in 0..10 {
         kept.api.mark();
         kept.watched.look_after(SECOND);
     }
+    assert_eq!(kept.watched.state(Part::Driver), ChildState::Stalled);
+}
+
+fn end(kept: &mut Kept) {
+    let now = kept.watched.clock.clock().now().monotonic();
+    let before = kept.watched.children.ended(Part::Driver, now);
+    assert_eq!(before, Some(ChildState::Stalled));
+}
+
+/// The entry of the end does not wait to hear of the one before it, and that one is refused. When its own is refused too,
+/// there is another one a minute later: a stop can take three. The end does not count itself in either.
+#[test]
+fn the_entry_of_an_end_has_what_each_refused_one_before_it_was_to_tell() {
+    for is_refused in [false, true] {
+        let mut kept = Kept::new();
+        let locker = locker(&mut kept);
+        hang(&mut kept);
+        end(&mut kept);
+        for is_locked in [true, is_refused] {
+            set_locked(&locker, is_locked);
+            let (.., is_stored) = kept.by_hand.store_next().unwrap();
+            assert_eq!(is_stored, !is_locked);
+        }
+        set_locked(&locker, false);
+        kept.run(200, |_| true, 0..0);
+        let refused = 1 + u64::from(is_refused);
+        let change = ["running", "stopping", "ended_unasked"];
+        assert_eq!(stored(&kept.folder), [body("driver", change, 1, refused)]);
+        assert_eq!(kept.log.with(MISSED).len(), 1);
+        let again =
+            format!("INFO {AGAIN} part=driver after=stopping held_back=1 refused={refused}");
+        assert_eq!(kept.log.with(AGAIN), [again]);
+        assert_eq!(kept.close(), Vec::<String>::new());
+    }
+}
+
+/// An end alone has no change before it, whether the store took it at once or a minute later.
+#[test]
+fn an_end_that_is_told_later_does_not_count_itself() {
+    let mut kept = Kept::new();
+    let locker = locker(&mut kept);
     let now = kept.watched.clock.clock().now().monotonic();
     kept.watched.children.ended(Part::Driver, now);
     set_locked(&locker, true);
-    for _ in 0..2 {
-        assert!(matches!(kept.by_hand.store_next(), Some((_, _, false))));
-    }
+    assert!(matches!(kept.by_hand.store_next(), Some((.., false))));
     set_locked(&locker, false);
     kept.run(100, |_| true, 0..0);
     let change = ["running", "stopping", "ended_unasked"];
-    assert_eq!(stored(&kept.folder), [body("driver", change, 2, 2)]);
+    assert_eq!(stored(&kept.folder), [body("driver", change, 0, 1)]);
     assert_eq!(kept.close(), Vec::<String>::new());
+}
+
+/// The log would promise a try each minute otherwise. The thread goes with an entry in the queue, or after the disk
+/// refused one.
+#[test]
+fn that_nobody_stores_the_changes_any_more_is_said_once_for_each_part_whatever_was_refused_before()
+{
+    for is_refused in [false, true] {
+        let mut kept = Kept::new();
+        let locker = locker(&mut kept);
+        hang(&mut kept);
+        if is_refused {
+            set_locked(&locker, true);
+            assert!(matches!(kept.by_hand.store_next(), Some((.., false))));
+        }
+        kept.by_hand.die();
+        set_locked(&locker, false);
+        kept.run(400, |_| false, 100..500);
+        assert_eq!(kept.log.with(MISSED).len(), usize::from(is_refused));
+        let line = "ERROR nobody stores the changes any more, and the journal misses this one";
+        let lines = ["driver", "API"].map(|part| format!("{line} part={part} after=stalled"));
+        assert_eq!(kept.log.with("nobody stores"), lines);
+        let untold = ["driver", "API"].map(|part| {
+            format!(
+                "INFO the last changes of a part have no entry in the journal part={part} count=1"
+            )
+        });
+        assert_eq!(kept.close(), untold);
+    }
+}
+
+/// The store takes the entry before that one after all, also when it has what was refused before. Without the line the log
+/// would say of the end that the journal has it again, and never that it missed it.
+#[test]
+fn an_end_without_room_is_said_while_the_entry_before_it_is_on_its_way() {
+    for is_refused in [false, true] {
+        let mut kept = Kept::new();
+        let locker = locker(&mut kept);
+        hang(&mut kept);
+        if is_refused {
+            set_locked(&locker, true);
+            assert!(matches!(kept.by_hand.store_next(), Some((.., false))));
+            set_locked(&locker, false);
+            for _ in 0..60 {
+                kept.api.mark();
+                kept.watched.look_after(SECOND);
+            }
+        }
+        let entries = kept.watched.children.entries.as_mut().unwrap();
+        fill(entries, 1);
+        end(&mut kept);
+        let line = "ERROR too many changes wait, and the journal misses this one";
+        assert_eq!(
+            kept.log.with("too many changes wait"),
+            [format!("{line} part=driver after=stopping")]
+        );
+        kept.run(200, |_| true, 0..0);
+        let mut again = vec!["stopping held_back=0 refused=1"];
+        if is_refused {
+            again.insert(0, "stalled held_back=1 refused=1");
+        }
+        let again = again.into_iter();
+        let again: Vec<_> = again
+            .map(|words| format!("INFO {AGAIN} part=driver after={words}"))
+            .collect();
+        assert_eq!(kept.log.with(AGAIN), again);
+        assert_eq!(kept.close(), Vec::<String>::new());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_that_stops_without_its_store_says_how_many_changes_of_a_part_have_no_entry() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    let mut node = node.node;
+    building.take_store_away();
+    node.parts.collection.as_ref().unwrap().cut_off();
+    assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
+    let _ = node.stop().await;
+    let told =
+        "INFO the last changes of a part have no entry in the journal part=collection count=1";
+    assert_eq!(log.with("have no entry"), [told]);
+}
+
+/// The other program lets go of the store when the stop waits for the first time, which is in the step of the journal:
+/// nothing else is there to be stopped.
+#[tokio::test(start_paused = true)]
+async fn a_change_that_the_store_takes_while_the_journal_is_stopped_is_not_among_those_without_an_entry()
+ {
+    let log = Log::new();
+    let folder = Folder::new();
+    let store = Store::open(&folder.store()).unwrap();
+    let clock = SimulatedClock::starting_at(std::time::UNIX_EPOCH).clock();
+    let supervisor = Supervisor::start(clock.clone()).unwrap();
+    supervisor.keep(Journal::start(&store, clock, boot("first")).unwrap().1);
+    let _heartbeat = supervisor.watch(Part::Collection, specs::COLLECTION);
+    supervisor.runs(Part::Collection);
+    let locker = Connection::open(folder.store()).unwrap();
+    set_locked(&locker, true);
+    supervisor.ended(Part::Collection);
+    tokio::spawn(async move { set_locked(&locker, false) });
+    let stopped = Parts::under(supervisor).stop(journal::Cause::Asked).await;
+    assert!(stopped.parts_are_in_order(), "{:?}", stopped.steps);
+    let change = ["running", "stopping", "ended_unasked"];
+    assert_eq!(stored(&folder), [body("collection", change, 0, 0)]);
+    assert_eq!(log.with("have no entry"), Vec::<String>::new());
 }
 
 /// How many seconds pass until a look at the two parts, which of them have marked before it, which one ends a second
@@ -246,7 +387,8 @@ impl Did {
             let told = std::iter::from_fn(|| changes.next_if(|(_, when, ..)| *when <= at));
             let told: Vec<_> = told.collect();
             let (_, when, _, after) = told.last().expect("there is nothing to tell");
-            let held_back = told.len() - usize::from(*when == at);
+            let is_an_end = *after == ChildState::Stopping;
+            let held_back = told.len() - usize::from(*when == at || is_an_end);
             let body = stored.next().unwrap();
             assert_eq!(body["before"], state.code(), "{body}");
             assert_eq!(body["after"], after.code(), "{body}");
@@ -272,6 +414,8 @@ impl Did {
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
     /// Some of the stories end with a store that is free, and nothing is left to tell then.
     #[test]
     fn each_change_of_a_part_is_counted_once_whatever_the_store_refuses(

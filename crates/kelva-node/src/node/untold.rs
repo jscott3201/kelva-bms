@@ -10,7 +10,7 @@
 
 use tokio::sync::watch;
 
-use super::supervisor::Change;
+use super::supervisor::{Cause, Change};
 
 /// The changes of a part since its newest entry that is stored. There is one at least.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,9 +36,11 @@ impl Untold {
         }
     }
 
-    /// How many of them have waited. An entry says so.
+    /// How many of them have waited. An entry says so. An end is never one of them, also when it has: its states would
+    /// not tell that from a change before it that has.
     pub(super) fn held_back(&self) -> u64 {
-        self.count - u64::from(self.is_new)
+        let is_an_end = self.change.cause == Cause::EndedUnasked;
+        self.count - u64::from(self.is_new || is_an_end)
     }
 
     /// These and what came after them. What was before, if anything, is in `earlier`.
@@ -86,6 +88,12 @@ impl Message {
     /// is for this one when it was refused.
     pub(super) fn untold(&self) -> Untold {
         self.own.after(refused_of(&self.earlier))
+    }
+
+    /// How many entries of what this one is to tell were known to be refused when it was made. One that was on its way
+    /// then is none of them.
+    pub(super) const fn known_refused(&self) -> u64 {
+        self.own.refused
     }
 
     /// Says that the store has it.

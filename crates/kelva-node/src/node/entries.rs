@@ -4,7 +4,8 @@
 //! the store does not take, or that found no room in the queue, is gone, and the next entry that is stored says how many
 //! before it are missing. The supervisor sees that it was refused, and [a minute later](super::supervisor) there is another
 //! one of the same part. The log has a line when an entry of a part is refused and one when the store has the next one of
-//! it, and none for those in between.
+//! it, and none for those in between. When the thread is gone, there is one more line for each part that changes, and none
+//! for the tries after it.
 //!
 //! The last entry of the node is that of its stop, so the thread gives the journal back then. It goes on for as long as
 //! the store takes what waits, and begins no try later than [a second](LAST_TRY) after the stop was called. A try that
@@ -21,8 +22,10 @@ use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::journal::{Stamp, Stamps};
 use tracing::{error, info};
 
+use super::Part;
 use super::journal::{Journal, Stopped};
-use super::untold::{Message, Untold};
+use super::supervisor::Change;
+use super::untold::Message;
 
 /// How many entries wait for the store. A part has one on its way, and one more when it ends without being asked. So
 /// there is room for every part.
@@ -73,6 +76,8 @@ pub(super) struct Entries {
     queue: SyncSender<Waiting>,
     /// How many found no room since the last one that did.
     no_room: u64,
+    /// The parts of which the log says that nobody stores their changes. Nobody will again, so it says that once.
+    without_keeper: Vec<Part>,
     stop: Arc<Stop>,
     keeper: JoinHandle<Option<Keeper>>,
 }
@@ -105,6 +110,7 @@ impl Entries {
             stamps: None,
             queue,
             no_room: 0,
+            without_keeper: Vec::new(),
             stop,
             keeper: thread::Builder::new().name(name).spawn(keeps)?,
         })
@@ -132,25 +138,22 @@ impl Entries {
             message,
             no_room_before: self.no_room,
         };
-        let (refused, is_full) = match self.queue.try_send(waiting) {
+        let (message, is_full) = match self.queue.try_send(waiting) {
             Ok(()) => {
                 self.no_room = 0;
                 return;
             }
-            Err(TrySendError::Full(refused)) => (refused, true),
-            Err(TrySendError::Disconnected(refused)) => (refused, false),
+            Err(TrySendError::Full(refused)) => (refused.message, true),
+            Err(TrySendError::Disconnected(refused)) => (refused.message, false),
         };
         self.no_room += 1;
-        let Untold {
-            change, refused, ..
-        } = refused.message.untold();
-        if refused > 0 {
-            return;
-        }
-        let (part, after) = (change.part, change.after);
+        let Change { part, after, .. } = message.untold().change;
         if is_full {
-            error!(%part, %after, "too many changes wait, and the journal misses this one");
-        } else {
+            if message.known_refused() == 0 {
+                error!(%part, %after, "too many changes wait, and the journal misses this one");
+            }
+        } else if !self.without_keeper.contains(&part) {
+            self.without_keeper.push(part);
             error!(%part, %after, "nobody stores the changes any more, and the journal misses this one");
         }
     }

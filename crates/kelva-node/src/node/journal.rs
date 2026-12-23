@@ -225,8 +225,8 @@ struct PartChanged {
     cause: &'static str,
     /// How many changes of this part since its entry before this one have waited for an entry: because the part [keeps
     /// changing](super::supervisor), or because the store refused the entry that was to have them. The one that this
-    /// entry tells of counts too when it has, so each change of a part is counted once. The states say whether it has,
-    /// because a part hangs and goes on in turn. For an end nothing says it.
+    /// entry tells of counts too when it has, and the states say whether it has, because a part hangs and goes on in
+    /// turn. An end never counts itself, because they would not say it.
     ///
     /// Nobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next
     /// one of the part has the same `before` and counts its changes again.
