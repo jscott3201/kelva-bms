@@ -111,8 +111,8 @@ lead moves the rules in when the release opens.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
   after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
-- Shedding order under load: shadows, then fault rules, never an active sequence; report what was
-  shed.
+- Shedding (v0.5.1): shadows, then fault rules, never an active sequence; by the thread's own
+  processor time, five minutes over its share; report what was shed.
 
 ## Supervision
 
