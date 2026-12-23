@@ -154,7 +154,9 @@ other way does nothing while the setting is off, and:
 
 - a publish that puts the flag on an outside grant while the setting is off is refused
   (`access_standing_remote_off`), whether the draft came from a person, a site directory or a profile;
-- a restored bundle comes back with the setting off and no flag on any outside grant;
+- a restored bundle, or a build that was rolled back, comes back with the setting off and no flag on any outside grant;
+  after an automatic return both hold only where both stores have them ([node-updater.md](node-updater.md), "Ended access
+  stays ended");
 - marking a person, application, service or standalone agent as an outside party, or disabling one,
   takes the flag off its grants in the same change, so turning it back on never brings remote access back.
 
@@ -561,7 +563,9 @@ is an entry of the audit trail, and a bundle neither carries the switch nor rest
 **No store that takes another's place opens it** (design lead, 2026-12-22, AIO-915). When one store
 replaces another of the same site on a box, by an update, a restore, a return or a rollback, it takes
 over the switch as the replaced store had it, written before the store is moved into place, and closed
-if the replaced store cannot be read ([node-updater.md](node-updater.md), "Remote access stays closed").
+if the replaced store cannot be read ([node-updater.md](node-updater.md), "Remote access stays closed"). Until what was
+ended has been carried over too, the switch counts as closed whatever the store says ("The carry-over file" there), and the
+console command has that done before it opens the switch.
 A restore on a clean box, a copy included, starts with the switch closed, whatever the site had before,
 and the restore screen says so; [configuration-identity.md](configuration-identity.md), "Restore", says
 what counts as clean. Only the console command opens it. A first install is no restore and starts with

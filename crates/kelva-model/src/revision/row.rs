@@ -286,6 +286,21 @@ SELECT document FROM model_section_document WHERE digest = ?1 AND octet_length(d
     found.ok_or_else(|| altered(number, part))
 }
 
+/// Whether the document of `section` is still there. It does not read what the document says.
+pub(super) fn expect(
+    change: &Transaction<'_>,
+    digests: &Digests,
+    section: Section,
+) -> Result<(), Unreadable> {
+    let digest = digests.cite(section).section_digest;
+    let sql = "SELECT EXISTS (SELECT 1 FROM model_section_document WHERE digest = ?)";
+    let is_there = change.query_row(sql, [digest.as_bytes()], |row| row.get(0))?;
+    if is_there {
+        return Ok(());
+    }
+    Err(altered(digests.revision as i64, Part::Section(section)))
+}
+
 /// The list of the section digests, of which the digest of the revision is made: the canonical text of an object
 /// with a digest under the name of each section.
 fn list(sections: &[Digest; Section::ALL.len()]) -> String {

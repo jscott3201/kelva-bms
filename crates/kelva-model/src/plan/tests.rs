@@ -2,7 +2,9 @@
 
 mod compared;
 mod content;
+mod limits;
 mod moving;
+mod named;
 mod others;
 mod random;
 mod saying;
@@ -21,6 +23,12 @@ use crate::tests::declared::{DEVICE, MEANING, POINT};
 
 /// Those of the node and those for the tests.
 const ALL: &[Record] = &[POINT, DEVICE, MEANING, ALLOW_LIST_ENTRY, GRANT, ROLE];
+
+/// The rules of the node for all of them.
+const RULES: Rules = Rules {
+    declared: ALL,
+    ..Rules::OF_THE_NODE
+};
 
 fn pt(number: u8) -> String {
     text_id::<kind::Point>(number)
@@ -96,11 +104,12 @@ impl Site {
     }
 
     fn planned(&mut self, draft: DraftRef) -> Result<Plan, PlanRefused> {
-        self.writer.read(|moment| plan_of(ALL, moment, draft.id))
+        self.writer.read(|moment| plan_of(&RULES, moment, draft.id))
     }
 
     fn sections_for(&mut self, plan: &PlanToken) -> Result<ToPublish, PlanRefused> {
-        self.writer.read(|moment| to_publish_of(ALL, moment, plan))
+        self.writer
+            .read(|moment| to_publish_of(&RULES, moment, plan))
     }
 }
 

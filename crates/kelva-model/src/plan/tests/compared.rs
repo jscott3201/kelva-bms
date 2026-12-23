@@ -43,6 +43,7 @@ fn lines(read: &Value, before: &Value, after: &Value) -> String {
         read: of(read),
         before: of(before),
         after: of(after),
+        classes: Classes::default(),
     };
     let text = row.to_string();
     let lines = text.lines().filter(|line| line.contains("note: "));

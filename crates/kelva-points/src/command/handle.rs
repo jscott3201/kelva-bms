@@ -130,7 +130,7 @@ impl Commands {
     /// Before the device is asked for anything new, and it is stored then too. So it waits for the one call that is
     /// running, however many writes and releases wait, and a node that stops after that goes on with the release
     /// when it starts again. While the [storage fails](Self::storage_error) the end is only in memory, and
-    /// [`Claim::is_recorded`] says so.
+    /// [`Claim::is_recorded`] says so. The same is so for about a second when the store is slow.
     ///
     /// # When it answers
     ///
@@ -262,8 +262,8 @@ impl Commands {
     }
 
     /// Why the ledger could not store something, until it can again. No new write is taken meanwhile, and
-    /// claims end all the same. When nothing is to be stored, the node looks every half a minute whether the
-    /// file is still there.
+    /// claims end all the same. When the store was only busy, each new write is still tried. When nothing is to
+    /// be stored, the node looks every half a minute whether the file is still there.
     #[must_use]
     pub fn storage_error(&self) -> Option<StoreError> {
         self.view.storage_error()

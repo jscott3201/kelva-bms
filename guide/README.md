@@ -39,6 +39,11 @@ what Kelva does now, not why it was designed that way.
    config schema, never retyped.
 9. **No internals, no history.** The guide says what Kelva does now.
 10. **Units and defaults always.** Every value names its unit, its default and its allowed range.
+11. **No site data.** A page is the same on every node: nothing from a site, its devices or its people
+    gets onto it, and no script of it reads the API. The guide shares its address with the workspace,
+    so this is a security rule (`docs/design/node-lifecycle-security.md`, "The guide's own content
+    security policy"). For the same reason a page has no `<style>`, no frame, no video, and nothing
+    loaded from another address. The build will refuse them once the node serves the guide (AIO-362).
 
 A page is written when its feature lands, in the same pull request, never ahead of it.
 
@@ -95,8 +100,10 @@ workspace it explains. The fonts in `src/fonts/` are under the SIL Open Font Lic
 
 The logo is three blocks, the controllers a building already has, and a blue chevron beside them, Kelva.
 `src/assets/` has it for a light and a dark ground, and an icon for each section in the sidebar. The icons
-for the browser's tab are `public/favicon.svg` and `public/favicon.ico`, and the banners of the
-repository's README are in `docs/images/`.
+for the browser's tab are `public/favicon.svg` and `public/favicon.ico`; `web/public/` has the same two
+for the workspace, whose header draws the logo itself (`web/src/Logo.tsx`). `docs/images/` has the banners of
+the repository's README and `link-preview.png`, the picture for a shared link, which is set by hand in the
+repository's settings on GitHub once the repository is public.
 
 - Keep the space of one block clear around the logo, and show it at least 20 px high. The minimum does not
   apply inside a picture that scales as a whole, such as the README's banner.

@@ -4,20 +4,50 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use rusqlite::{Connection, DEFAULT_NAME, Transaction, TransactionBehavior, TransactionState};
+use rusqlite::{
+    Connection, DEFAULT_NAME, DropBehavior, Transaction, TransactionBehavior, TransactionState,
+};
 
-use super::{Store, StoreError};
+use super::checkpoint::Checkpointer;
+use super::files::Files;
+use super::queue::Lane;
+use super::said::Said;
+use super::wait::{Reopening, Wait, now};
+use super::{Shape, Store, StoreError, another};
 
 /// The connection of one crate to the [`Store`], with which it reads and changes its own tables.
 ///
 /// The store stays open for as long as there is one.
+///
+/// # When the disk fails
+///
+/// An I/O error ends the connection, wherever it comes: nobody can say what SQLite still has in memory then. This opens
+/// the next one by itself, at the next change or reading, with every setting and with the tables compared again. When
+/// that fails it is tried again after a second, and each pause after that is twice the one before, up to a minute.
+/// Until then changes and readings are refused with [`StoreError::NotOpen`]. A full disk does not end the connection,
+/// because SQLite has taken the change back and all is well otherwise.
+///
+/// A closure that panics ends the connection too.
 #[derive(Debug)]
 pub struct Writer {
-    connection: Connection,
-    ends: Arc<Ends>,
+    /// `None` after what ended it, until the next one is opened. It is also out while it is in use, so that a panic
+    /// leaves none.
+    open: Option<Open>,
+    reopening: Reopening,
+    shapes: Vec<Shape>,
+    lane: Lane,
+    limit: Duration,
     /// Below the connection, so that it closes after it.
     store: Store,
+}
+
+/// A connection that stores nothing but changes.
+#[derive(Debug)]
+struct Open {
+    connection: Connection,
+    ends: Arc<Ends>,
 }
 
 /// How the transaction of a closure ends: not before the closure does, and stored only by [`Writer`].
@@ -46,25 +76,37 @@ impl Ends {
         Ok(ends)
     }
 
-    /// Runs `closure` with a transaction that has just begun.
+    /// Runs `closure` with a transaction that has just begun. True beside its answer when the connection is as it was
+    /// before.
     ///
     /// # Errors
     ///
     /// That of the closure. When the closure says that all is well and the transaction is not the one that
-    /// it was given any more, an error that says so.
+    /// it was given any more, or the disk failed meanwhile, an error that says so.
     fn run<T, E: From<StoreError>>(
         &self,
-        transaction: &Transaction<'_>,
+        transaction: &mut Transaction<'_>,
         closure: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
-    ) -> Result<T, E> {
+    ) -> (Result<T, E>, bool) {
         self.rolled_back.store(false, Ordering::Relaxed);
-        let done = closure(transaction)?;
+        let said = Said::so_far();
+        let done = closure(transaction);
         // The end of one that has written nothing is not told.
-        if self.rolled_back.load(Ordering::Relaxed) || transaction.is_autocommit() {
-            let ended = "the transaction ended before everything in it was done";
-            return Err(StoreError::Sqlite(ended.to_owned()).into());
+        let has_ended = self.rolled_back.load(Ordering::Relaxed) || transaction.is_autocommit();
+        // Which error has ended it is not told either. Unless the closure has met a full disk, it may be one of the
+        // disk that it passed over.
+        let is_sound = !said.had_io_error() && (!has_ended || said.was_full());
+        if !is_sound {
+            // Nothing more is done with this connection, and SQLite rolls back what is left when it closes.
+            transaction.set_drop_behavior(DropBehavior::Ignore);
         }
-        Ok(done)
+        let failed = |why: &str| Err(StoreError::Sqlite(why.to_owned()).into());
+        let done = match done {
+            Ok(_) if has_ended => failed("the transaction ended before everything in it was done"),
+            Ok(_) if !is_sound => failed("the disk failed before everything was done"),
+            done => done,
+        };
+        (done, is_sound)
     }
 
     /// The last step of a change.
@@ -76,52 +118,178 @@ impl Ends {
     }
 }
 
-impl Writer {
-    /// `connection` has its settings and its tables: from here on it stores nothing but changes.
-    pub(super) fn new(mut connection: Connection, store: Store) -> Result<Self, StoreError> {
+impl Drop for Open {
+    /// Takes the hook of a rollback away before the connection closes.
+    ///
+    /// A connection that has ended can still have its transaction, which SQLite rolls back while it closes. `rusqlite`
+    /// 0.44 has freed the hook by then, and SQLite would call it all the same (`rusqlite` issue 2043).
+    fn drop(&mut self) {
+        // It needs no memory, so it does not fail.
+        let _ = self.connection.rollback_hook(None::<fn()>);
+    }
+}
+
+impl Open {
+    /// `connection` has its settings and its tables. From here on it stores nothing but changes, and each of them may
+    /// ask for a checkpoint.
+    fn new(
+        mut connection: Connection,
+        checkpointer: &Arc<Checkpointer>,
+    ) -> Result<Self, StoreError> {
         let ends = Ends::of(&mut connection)?;
+        let checkpointer = Arc::clone(checkpointer);
+        // It takes the place of the checkpoint that SQLite would run here. An error of it would be one of the commit.
+        connection.wal_hook(Some(move |_: &mut _, pages| {
+            checkpointer.committed(pages);
+            Ok(())
+        }))?;
+        Ok(Self { connection, ends })
+    }
+
+    /// Whether its last transaction is over. With one that SQLite could not roll back no other would ever begin.
+    fn is_idle(&self) -> bool {
+        self.connection.is_autocommit()
+    }
+
+    /// Makes one change. True beside what came of it when the connection can be used again.
+    fn change<T, E: From<StoreError>>(
+        &mut self,
+        files: &Files,
+        wait: &Wait,
+        has_begun: impl FnOnce(),
+        change: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> (Result<T, ChangeError<E>>, bool) {
+        let said = Said::so_far();
+        // Not the usual kind, which begins to write with its first change: when somebody else has written
+        // since its first reading, SQLite answers "busy" at once.
+        let begun = self.connection.busy_timeout(wait.left_for_sqlite());
+        let begun = begun.and_then(|()| {
+            self.connection
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+        });
+        has_begun();
+        let mut transaction = match begun.map_err(StoreError::from) {
+            Ok(transaction) => transaction,
+            Err(error) => {
+                return (
+                    Err(ChangeError::NotStored(error.into())),
+                    !said.had_io_error(),
+                );
+            }
+        };
+        let (changed, is_sound) = self.ends.run(&mut transaction, change);
+        let changed = match changed {
+            Ok(changed) => changed,
+            Err(error) => return (Err(ChangeError::NotStored(error)), is_sound),
+        };
+        let stored = self.ends.store(transaction).map_err(StoreError::from);
+        // It went into the files that the connection has open, wherever they are now.
+        let is_at_the_path = stored.and_then(|()| files.check());
+        let done = is_at_the_path.map(|()| changed);
+        (done.map_err(ChangeError::NotKnown), !said.had_io_error())
+    }
+
+    /// Reads at one moment. True beside what came of it when the connection can be used again.
+    fn read<T, E: From<StoreError>>(
+        &mut self,
+        limit: Duration,
+        read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> (Result<T, E>, bool) {
+        let said = Said::so_far();
+        let begun = self.connection.busy_timeout(limit);
+        let begun = begun.and_then(|()| self.connection.transaction());
+        let mut moment = match begun.map_err(StoreError::from) {
+            Ok(moment) => moment,
+            Err(error) => return (Err(error.into()), !said.had_io_error()),
+        };
+        let (found, is_sound) = self.ends.run(&mut moment, read);
+        let found = found.and_then(|found| {
+            let state = moment.transaction_state(DEFAULT_NAME);
+            if state.map_err(StoreError::from)? == TransactionState::Write {
+                return Err(StoreError::ReadOnly.into());
+            }
+            Ok(found)
+        });
+        (found, is_sound)
+    }
+}
+
+impl Writer {
+    /// `connection` has its settings and the tables of `shapes`.
+    pub(super) fn new(
+        connection: Connection,
+        shapes: &[Shape],
+        lane: Lane,
+        limit: Duration,
+        store: Store,
+    ) -> Result<Self, StoreError> {
+        let open = Open::new(connection, &store.0.checkpointer)?;
         Ok(Self {
-            connection,
-            ends,
+            open: Some(open),
+            reopening: Reopening::default(),
+            shapes: shapes.to_vec(),
+            lane,
+            limit,
             store,
         })
+    }
+
+    /// Makes every change from now on wait for `limit` at most, for its turn and for the lock together. It is never
+    /// more than what the lane of this writer has.
+    ///
+    /// For a writer that would rather be refused at once than wait.
+    pub fn wait_at_most(&mut self, limit: Duration) {
+        self.limit = self.limit.min(limit);
     }
 
     /// Makes everything that `change` does with the transaction one change, which is stored as a whole or
     /// not at all. Nobody else writes meanwhile, so what it reads stays so until the end.
     ///
     /// `Ok` is the only answer after which the change is stored. It is on the disk then, in the file at the
-    /// path, and the next start finds it. Waits up to five seconds for another connection that is writing.
+    /// path, and the next start finds it.
+    ///
+    /// The change takes its [turn](Store#turns) among the writers of this store and then the lock of SQLite, for which
+    /// it waits when another process writes. One limit holds for both together: five seconds, or
+    /// [less](super::COMMAND_LIMIT) in the command lane. Do not make a change of another writer inside `change`: it
+    /// would wait for this one to end.
     ///
     /// SQLite can end the transaction while `change` runs, as it does when the disk is full. Nothing of the
     /// change is stored then, whatever `change` does after that and also when it gives `Ok`.
     ///
     /// # Errors
     ///
-    /// [`ChangeError`], which says whether the change can turn up all the same.
+    /// [`ChangeError`], which says whether the change can turn up all the same. After too long a wait it is
+    /// [`StoreError::Busy`], and nothing of the change was done.
     pub fn change<T, E: From<StoreError>>(
         &mut self,
         change: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, ChangeError<E>> {
         let not_begun = |error: StoreError| ChangeError::NotStored(error.into());
+        let wait = Wait::of(self.limit);
         self.store.0.files.check().map_err(not_begun)?;
-        // Not the usual kind, which begins to write with its first change: when somebody else has written
-        // since its first reading, SQLite answers "busy" at once.
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|error| not_begun(error.into()))?;
-        let changed = self.ends.run(&transaction, change);
-        let changed = changed.map_err(ChangeError::NotStored)?;
-        let stored = self.ends.store(transaction).map_err(StoreError::from);
-        // It went into the files that the connection has open, wherever they are now.
-        let is_at_the_path = stored.and_then(|()| self.store.0.files.check());
-        is_at_the_path.map_err(ChangeError::NotKnown)?;
-        Ok(changed)
+        // Opening one takes no lock, so it needs no turn.
+        let open = self.connection(&wait).map_err(not_begun)?;
+        let queue = &self.store.0.queue;
+        let has_waited = || queue.has_waited(self.lane, wait.passed());
+        let turn = match queue.turn(self.lane, &wait) {
+            Ok(turn) => turn,
+            Err(busy) => {
+                has_waited();
+                self.open = Some(open);
+                return Err(not_begun(busy));
+            }
+        };
+        // Below the turn, so that a panic closes the connection before the next one has its turn.
+        let mut open = open;
+        let (changed, is_sound) = open.change(&self.store.0.files, &wait, has_waited, change);
+        let open = is_sound.then_some(open).filter(Open::is_idle);
+        drop(turn);
+        self.open = open;
+        changed
     }
 
     /// Gives `read` a transaction that sees the tables as they are at one moment, with everything that was
-    /// stored with this writer. It keeps nobody from writing.
+    /// stored with this writer. It keeps nobody from writing, and takes no turn.
     ///
     /// It also works when the files are gone, and finds what this connection still has.
     ///
@@ -132,13 +300,10 @@ impl Writer {
         &mut self,
         read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let moment = self.connection.transaction().map_err(StoreError::from)?;
-        let found = self.ends.run(&moment, read)?;
-        let state = moment.transaction_state(DEFAULT_NAME);
-        if state.map_err(StoreError::from)? == TransactionState::Write {
-            return Err(StoreError::ReadOnly.into());
-        }
-        Ok(found)
+        let mut open = self.connection(&Wait::of(self.limit))?;
+        let (found, is_sound) = open.read(self.limit, read);
+        self.open = is_sound.then_some(open).filter(Open::is_idle);
+        found
     }
 
     /// Whether the files of the store are still at their paths. While they are not, every
@@ -148,6 +313,26 @@ impl Writer {
     #[must_use]
     pub fn has_its_files(&self) -> bool {
         self.store.0.files.are_there()
+    }
+
+    /// Takes the connection out, or opens the next one when it has ended.
+    fn connection(&mut self, wait: &Wait) -> Result<Open, StoreError> {
+        if let Some(open) = self.open.take() {
+            return Ok(open);
+        }
+        let Self {
+            reopening,
+            shapes,
+            store,
+            ..
+        } = self;
+        reopening.open(now, || {
+            // A table that is gone is not made again. Everything in it is lost, and that is not to pass unseen.
+            match another(&store.0.files, shapes, wait)? {
+                (connection, true) => Open::new(connection, &store.0.checkpointer),
+                (_, false) => Err(StoreError::NoTable),
+            }
+        })
     }
 }
 

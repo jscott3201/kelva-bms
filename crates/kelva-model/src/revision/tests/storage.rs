@@ -28,8 +28,9 @@ fn a_kill_leaves_the_old_head_or_the_new_one_and_it_is_whole() {
         let old = head_of(&mut writer).unwrap();
         let before = folder.length_of_log();
         let checked_by = build();
+        let base = base_of(&mut writer, Some(3)).unwrap();
         let publication = Publication {
-            base: Some(3),
+            base: &base,
             at: Clock::system().now(),
             publisher: "J. Meyer",
             summary: "Another fan",
@@ -74,8 +75,9 @@ fn a_disk_without_room_leaves_the_head_as_it_was() {
     let before = head_of(&mut writer).unwrap();
     let document = large();
     let checked_by = build();
+    let base = base_of(&mut writer, Some(3)).unwrap();
     let publication = Publication {
-        base: Some(3),
+        base: &base,
         at: Clock::system().now(),
         publisher: "J. Meyer",
         summary: "Many points",
@@ -121,8 +123,9 @@ fn a_publication_of_which_nobody_knows_is_found_out_by_its_revision() {
         let away = folder.0.join("away");
         let checked_by = build();
         let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
+        let base = base_of(&mut writer, Some(3)).unwrap();
         let publication = Publication {
-            base: Some(3),
+            base: &base,
             at: clock.clock().now(),
             publisher: "J. Meyer",
             summary: "A grant",

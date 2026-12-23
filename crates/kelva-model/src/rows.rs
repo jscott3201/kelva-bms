@@ -63,10 +63,21 @@ impl<'a, 'c> Rows<'a, 'c> {
         }
     }
 
-    /// Whether the section of `record` has the same content here and there. It reads no document.
-    pub(crate) fn has_the_section_of(&self, other: &Self, record: &Record) -> bool {
-        let digest = |of: &Digests| of.cite(record.section).section_digest;
+    /// Whether `section` has the same content here and there. It reads no document.
+    pub(crate) fn has_the_same(&self, other: &Self, section: Section) -> bool {
+        let digest = |of: &Digests| of.cite(section).section_digest;
         self.of.map(digest) == other.of.map(digest)
+    }
+
+    /// What these sections take in memory. It reads one document at a time, and keeps none.
+    pub(crate) fn weight_of(&self, sections: &[Section]) -> Result<usize, Unreadable> {
+        let Some(revision) = self.of else {
+            return Ok(0);
+        };
+        let documents = sections.iter();
+        let documents =
+            documents.map(|section| revision::document(self.moment, revision, *section));
+        documents.map(|document| Ok(document?.weight())).sum()
     }
 
     /// The row of `record` that is found by `key`.
@@ -79,17 +90,17 @@ impl<'a, 'c> Rows<'a, 'c> {
         Ok(records.get(record.name).and_then(|rows| rows.get(key)))
     }
 
-    /// The row that is found by `key`, of a record that nobody has declared here. It can be in any section.
-    pub(crate) fn row_anywhere(
+    /// The row, of a record that nobody has declared here. It can be in any of these sections.
+    pub(crate) fn row_in(
         &mut self,
-        record: &str,
-        key: &str,
+        sections: &[Section],
+        row: &RowId,
     ) -> Result<Option<&Fields>, Unreadable> {
-        for section in Section::ALL {
-            self.section(section)?;
+        for section in sections {
+            self.section(*section)?;
         }
-        let mut sections = self.sections.values();
-        Ok(sections.find_map(|records| records.get(record)?.get(key)))
+        let mut sections = sections.iter().filter_map(|it| self.sections.get(it));
+        Ok(sections.find_map(|records| records.get(&row.record)?.get(&row.key)))
     }
 
     /// Every section, also one without a row. They belong to the caller then.

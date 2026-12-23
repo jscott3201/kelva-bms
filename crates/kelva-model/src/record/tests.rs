@@ -96,3 +96,48 @@ fn a_name_is_declared_once() {
         assert_eq!(fields.len(), record.fields.len(), "{}", record.name);
     }
 }
+
+/// From the rows alone, also for a record and a field that an older node has published and this one does not know.
+#[test]
+fn the_classes_of_a_row_are_those_of_what_changes_in_it() {
+    let row = |row: serde_json::Value| row.as_object().unwrap().clone();
+    let fan = row(serde_json::json!({ "name": "Fan", "unit": "K", "colour": "red" }));
+    let (mut renamed, mut both, mut unknown) = (fan.clone(), fan.clone(), fan.clone());
+    renamed["name"] = "Blower".into();
+    both.remove("unit");
+    both["name"] = "Blower".into();
+    unknown["colour"] = "blue".into();
+    let of = |record, before, after| {
+        let classes = Classes::of(record, before, after);
+        format!("{classes:?}")
+    };
+    for (after, codes) in [
+        (Some(&fan), "{}"),
+        (Some(&renamed), r#"{"label"}"#),
+        (Some(&both), r#"{"label", "read_behaviour"}"#),
+        (Some(&unknown), r#"{"authority"}"#),
+        (None, r#"{"binding_basis"}"#),
+    ] {
+        assert_eq!(of(Some(&POINT), Some(&fan), after), codes);
+    }
+    assert_eq!(of(Some(&POINT), None, Some(&fan)), r#"{"additive"}"#);
+    assert_eq!(of(Some(&POINT), None, None), "{}");
+    assert_eq!(of(None, None, Some(&fan)), r#"{"authority"}"#);
+    let rows = [&renamed, &both].map(|after| Classes::of(Some(&POINT), Some(&fan), Some(after)));
+    let counts: Vec<_> = rows.into_iter().collect::<ClassCounts>().iter().collect();
+    assert_eq!(
+        counts,
+        [(ChangeClass::Label, 2), (ChangeClass::ReadBehaviour, 1)]
+    );
+    for (rows, text) in [
+        (&[][..], "[]"),
+        (&rows, r#"[["label"],["label","read_behaviour"]]"#),
+        (
+            &[rows[1], Classes::default()],
+            r#"[["label","read_behaviour"],[]]"#,
+        ),
+    ] {
+        let digest = digest_of_classes(rows.iter().copied());
+        assert_eq!(digest, kelva_base::digest::Digest::of(text.as_bytes()));
+    }
+}
