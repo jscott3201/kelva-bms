@@ -374,6 +374,11 @@ Decided by the owner on 2026-12-19: two switches, both on every local page.
 
 The bar to stop is low on purpose and the bar to restart is high. The state survives a restart: a reboot never re-enables writes. It also survives a return, a rollback and a restore, which put an older store in place ([node-updater.md](node-updater.md), “A tripped stop switch stays tripped”; AIO-1093). While such a return, rollback or restore has a step to do, its carry-over file is there and a reset of either switch is refused with `stop_carry_over_pending`; the refusal says that the step comes first. Releases are paced, and their progress is saved. A point whose behaviour on loss is Hold keeps its value on a stop, as on any other loss; there is no separate hold-on-stop flag. Resetting Stop automation first shows a dry-run plan of the claims it will re-assert, and the node re-asserts them paced, within a write budget per network. Request claims are never among them: the requests behind them ended with the stop (“Two writers at one level”).
 
+**A late reset and a late trip** (design lead, 2026-12-23, AIO-183). A request can hang and come free long after somebody has given it up.
+
+- A reset names the trip that the person saw. It is refused when the switch was tripped again since, whatever way it comes. Otherwise automation would start again after somebody had stopped it.
+- A late trip always counts, also after a reset, because a check could drop a stop that nobody else saw. It is recorded with the time it was asked for and the time it came, which explain a second stop. It takes a key: one whose key was taken already is the same trip and does nothing.
+
 **A stop that the store did not take** (design lead, 2026-12-22, AIO-1094). A stop holds from memory and never waits for the store, so a crash before the store has it would lose it, and automation would run again with no reset. So the node also keeps the state of both switches in `health.json` in its run directory, which outlives the process.
 
 - A trip is written to the file before the person gets the answer, a reset only after the store has it. If the file cannot be written, it is removed. The trip never waits for the file and is never refused because of it.
@@ -447,7 +452,7 @@ The node’s fail-safe is to let go. Field controllers keep their own loops, so 
 
 ### Behaviour on loss, set per point
 
-Each point on the allow list has one of three settings. It applies to automation claims (Demand, Request, Sequence, Schedule) when their source stops renewing, and it is also what a stop switch does to the point: there is one behaviour-on-loss field, not a second hold flag. A schedule that gives up after its 60 minute hold lets its lease lapse rather than releasing, so this setting decides. A writable node-held point always falls to its next claim or its default.
+Each point on the allow list has one of three settings. It applies to automation claims (Demand, Request, Sequence, Schedule) when their source stops renewing, and it is also what a stop switch does to the point: there is one behaviour-on-loss field, not a second hold flag. A schedule's claim that is let go after its limit ends like a lease that ran out, so this setting decides. A writable node-held point always falls to its next claim or its default.
 
 The ledger keeps with each claim the setting of its point, with its safe value and hold limit, and for a virtual array the write model and the relinquish default, and brings them up to date when command authority takes a revision that changes them. They count when a start has no allow list or level table that it can use ([configuration-identity.md](configuration-identity.md), “When apply fails part way”): the site may have said Hold for good reason, and a missing list must not release it. Where they cannot be read either, the value is held and the claim is listed for a person (design lead, 2026-12-23, AIO-733).
 
@@ -465,7 +470,7 @@ Agent claims always release. An agent has no hold setting.
 | --- | --- |
 | An input to a sequence goes stale | The runtime holds the frame (AIO-7). The sequence’s claims stop renewing. When their leases run out, each point follows its setting |
 | An agent, its model or its network | The agent’s leases run out and its claims are released to the level beneath |
-| The API, or a service that commands, is given up | Its handle is closed, so a write, a renewal or a publish that it still sends is refused; a release passes. Its replacement goes on with the claims. While there is none, a schedule's claims are held for the schedule's limit and the others end at their leases ([supervision-recovery.md](supervision-recovery.md), “The supervisor”; AIO-756) |
+| The API, or a service that commands, has ended or is given up | Its handle is closed at once, so whatever it still sends, or has waiting, is refused, the reset of a stop switch included. Only a release and the trip of a stop switch pass. The key of a refused order is free again. Its replacement goes on with the claims. While there is none, a schedule's claims are held for the schedule's limit and the others end at their leases ([supervision-recovery.md](supervision-recovery.md), “The supervisor”; AIO-756) |
 | An operator signs out or loses the connection | Nothing. The override belongs to the person and runs to its expiry |
 | A person, agent, application or service is disabled, or its grant ends ([settings-and-rights.md](settings-and-rights.md), “Ending access”) | Cutting access never changes equipment by itself. A person's overrides run to their end; one held until released stays, and its review date becomes now. The register lists all of them as “access ended” until somebody with Write on the point releases or takes over each one. Claims on a lease, an agent's included, are not renewed and lapse. The Request claim behind an app's occupant requests is held by the request service, not the app, so the requests keep their times, running and waiting; they are listed for staff, who may end any of them (owner, 2026-12-21, AIO-159; [after-hours-requests.md](after-hours-requests.md), “Cancelling and ending”) |
 | A device cannot be reached | The claim stays in the ledger marked unconfirmed. When the device answers, the node checks the slot and then applies or releases what is due |
@@ -660,7 +665,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 3. Physical effect before automation or an agent drives a direct output with a feedback point; commissioning evidence where none exists (owner decision 2026-12-19, G7; AIO-185).
 4. One rights register owned by the permission issue (G4; AIO-113).
 5. Stop agents also removes agent-made schedule one-offs at once and lists them (owner decision 2026-12-19, G6; AIO-183). Resetting Stop automation shows a dry-run plan and paces the re-assertion (G5).
-6. One behaviour-on-loss field replaces the separate hold-on-stop flag; a schedule that gives up lets its lease lapse (G12; AIO-104, AIO-180).
+6. One behaviour-on-loss field replaces the separate hold-on-stop flag; a schedule's claim that is let go after its limit ends like a lease that ran out (G12; AIO-104, AIO-180).
 7. Untrusted clock at restart: one clock trust gate; Schedule claims are exempt from the boot release and follow the decided 60 minute hold (C2; AIO-83, AIO-184).
 8. A refused or failed sequence write is a recorded outcome, not a state change; repeated refusals park (C1). The start-up grace lasts until Warming ends (C8). Both follow the runtime host note.
 9. Sequence write requests cite the program key (SHA-256 of the CXF source) and a minted bn\_ binding revision, with the frame’s engine time, number and UTC reading (DF1, DF2, DF10; amended 2026-12-19).
