@@ -142,8 +142,8 @@ impl ZoneData {
 
     /// Another zone from the same copy, and never from the other one.
     ///
-    /// When the operating system's copy is in use this reads its files. After an update of the operating system it finds
-    /// none until the node starts again, because the files are then of another release than the one in use.
+    /// When the operating system's copy is in use this reads its files. After an upgrade of these it finds none until the
+    /// node starts again, because they are then of another release than the one in use.
     ///
     /// # Errors
     ///
@@ -220,10 +220,10 @@ pub fn choose_utc(system: &SystemZones) -> TimeZone {
     })
 }
 
-/// Reads the release, then the rules, and then the release once more: an update of the operating system can run
+/// Reads the release, then the rules, and then the release once more: an upgrade of the operating system can run
 /// meanwhile, and rules of one release would go by the name of another. When it did, this begins again, once.
 ///
-/// An update that has put the zone's file there and not yet the one that says the release is not seen. The rules are
+/// An upgrade that has put the zone's file there and not yet the one that says the release is not seen. The rules are
 /// then the later ones already, and the next start says so.
 pub(super) fn settled<T: PartialEq, R>(
     mut release: impl FnMut() -> Result<T, Reason>,
