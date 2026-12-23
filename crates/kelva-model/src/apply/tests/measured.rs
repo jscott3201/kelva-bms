@@ -29,9 +29,10 @@ fn measure((mut site, draft): (Site, DraftRef), hanging: usize) {
     let publisher = past_the_subsystems(&node.publisher, &site);
     let clock = Clock::system();
     let start = clock.now();
-    let planned = publisher.plan(draft.id).unwrap();
+    // Nobody keeps the plan itself for that: its rows would count twice.
+    let plan = publisher.plan(draft.id).unwrap().plan.token;
     let published = publisher.publish(&Request {
-        plan: planned.plan.token,
+        plan,
         by: &site.by().actor,
         summary: "Fans renamed",
         operation: None,
