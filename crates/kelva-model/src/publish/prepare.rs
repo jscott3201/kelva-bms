@@ -14,6 +14,7 @@ use kelva_base::text::can_be_seen;
 use super::LOOK_AGAIN;
 use crate::draft::LONGEST_REASON;
 use crate::plan::ToPublish;
+use crate::revision::Revision;
 use crate::value::spelled_out;
 
 /// A part of the node that runs by the site configuration.
@@ -35,6 +36,29 @@ pub trait Subsystem: Send + Sync {
     ///
     /// Why it cannot, in one line of at most [`LONGEST_REASON`] bytes. A longer one is cut.
     fn prepare(&self, what: &ToPublish) -> Result<(), String>;
+
+    /// Takes this revision and runs by it from now on.
+    ///
+    /// It returns once it runs by it and not before, because what it says is stored as what it runs. Until then it can take
+    /// the time that it needs to come to a boundary of its own. It is called on a thread of its own, once at a time and
+    /// never while it [prepares](Self::prepare). One that has not returned [for a while](crate::apply::LONGEST_SILENCE) is
+    /// a gap, and what it says after that still counts.
+    ///
+    /// The revision need not be the next one after the one that it runs: whatever was published meanwhile is left out. At a
+    /// start it is the head, and then an older one when it cannot take the head and [may go back](Self::may_go_back).
+    ///
+    /// Whoever keeps something of the revision keeps it in memory, and nothing asks for it back.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot, as in [`prepare`](Self::prepare). It goes on with the one that it ran before then, with all of it.
+    fn apply(&self, revision: &Revision) -> Result<(), String>;
+
+    /// Whether it may run by the revision from before when it cannot take the head at a start.
+    ///
+    /// No for one that decides who may do what, by grants, the allow list or the level table: an older revision could give
+    /// back what somebody has taken away. It stays without a revision then, and gives nobody anything.
+    fn may_go_back(&self) -> bool;
 }
 
 /// Who is asked.
@@ -63,7 +87,8 @@ pub enum NotReady {
     Refused(String),
     /// It has not answered in time.
     Silent,
-    /// It has still not answered what it was asked for an earlier plan or publish, and is asked nothing else until then.
+    /// It has still not answered what it was asked for an earlier plan or publish, or still takes the
+    /// [revision](Subsystem::apply) that it was given. It is asked nothing else until then.
     StillSilent,
     /// It has panicked.
     Failed,
@@ -89,7 +114,7 @@ impl fmt::Display for NotReady {
         f.write_str(match self {
             Self::Refused(reason) => reason,
             Self::Silent => "it has not answered in time",
-            Self::StillSilent => "it has still not answered what it was asked before",
+            Self::StillSilent => "it is still at work on what it was asked or given before",
             Self::Failed => "it has failed while it looked at the change",
             Self::NotAsked => "the node could not ask it",
         })
@@ -105,31 +130,30 @@ impl fmt::Display for Answer {
     }
 }
 
-/// A subsystem, and whether it still thinks about what it was asked.
+/// A subsystem, and whether it still thinks about what it was asked, or still takes what it was given.
 ///
 /// A thread that hangs cannot be ended. So there is at most one for each subsystem, for as long as it hangs: with what it
-/// was asked about in memory, which is the sections of one publication.
-pub(super) struct Asked {
-    pub(super) subsystem: Arc<dyn Subsystem>,
-    is_thinking: Arc<AtomicBool>,
+/// was asked about in memory, which is the sections of one publication, or the revision that it was given.
+pub(crate) struct Asked {
+    pub(crate) subsystem: Arc<dyn Subsystem>,
+    pub(crate) is_thinking: Arc<AtomicBool>,
 }
 
 impl Asked {
-    pub(super) fn of(subsystem: Arc<dyn Subsystem>) -> Self {
+    pub(crate) fn of(subsystem: Arc<dyn Subsystem>) -> Self {
         Self {
             subsystem,
             is_thinking: Arc::default(),
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn is_thinking(&self) -> bool {
+    pub(crate) fn is_thinking(&self) -> bool {
         self.is_thinking.load(Ordering::Acquire)
     }
 }
 
 /// The reason of a subsystem as one line. It can repeat what a device or a person wrote.
-pub(super) fn cleaned(reason: &str) -> String {
+pub(crate) fn cleaned(reason: &str) -> String {
     let start = &reason[..reason.floor_char_boundary(LONGEST_REASON)];
     if can_be_seen(start) {
         spelled_out(start, &[])
@@ -138,8 +162,11 @@ pub(super) fn cleaned(reason: &str) -> String {
     }
 }
 
+/// What starts a thread, and says whether there is one.
+pub(crate) type Starts = fn(String, Box<dyn FnOnce() + Send>) -> bool;
+
 /// Starts a thread with this name for this work, and says whether there is one.
-pub(super) fn start(name: String, work: Box<dyn FnOnce() + Send>) -> bool {
+pub(crate) fn start(name: String, work: Box<dyn FnOnce() + Send>) -> bool {
     thread::Builder::new().name(name).spawn(work).is_ok()
 }
 
@@ -150,7 +177,7 @@ pub(super) fn ask(
     what: &Arc<ToPublish>,
     clock: &Clock,
     left: &mut Duration,
-    start_one: fn(String, Box<dyn FnOnce() + Send>) -> bool,
+    start_one: Starts,
 ) -> Vec<Answer> {
     let start = clock.now().monotonic();
     // There is room for every answer, so nobody waits to give one.

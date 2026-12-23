@@ -1,7 +1,7 @@
 //! The site model: typed tables, drafts, published revisions and the generated graph.
 //!
-//! So far there is the stream that all site configuration is published into, and the way to its next revision. Nothing
-//! applies one to the running node yet:
+//! So far there is the stream that all site configuration is published into, the way to its next revision, and the way of
+//! that one into the running node:
 //!
 //! 1. [`section`]: the seven parts of the site configuration.
 //! 2. [`record`] and [`value`]: what a section is made of, what stands in each field, and whether it is configured or
@@ -12,14 +12,16 @@
 //! 6. [`check`] and [`plan`]: what would come of a draft, what is wrong with it, and what is published of it.
 //! 7. [`load`]: how much of all this one plan has in memory, and how large a site configuration can be.
 //! 8. [`publish`]: the one door for a plan and a publish, which asks every part of the node first.
+//! 9. [`apply`]: every part of the node is given what was published, and which one runs which revision.
 //!
-//! The tables `model_revision` and `model_section_document` are of the record kind content revision, and `model_draft`
-//! with its `model_draft_change` is a ledger record.
+//! The tables `model_revision` and `model_section_document` are of the record kind content revision, `model_draft` with its
+//! `model_draft_change` is a ledger record, and `model_applied` is runtime.
 //!
 //! The designs are the site model note, `docs/design/site-model.md` (AIO-9), and for the revisions the
 //! configuration and identity note, `docs/design/configuration-identity.md` (AIO-17). Nothing here is a stable
 //! surface before 1.0.
 
+pub mod apply;
 pub mod canonical;
 pub mod check;
 pub mod document;

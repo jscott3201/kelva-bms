@@ -17,11 +17,13 @@ serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # The digest of the changes of a draft, which are never all in memory at a time.
 sha2 = "0.10.9"
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 kelva-base = { path = "../kelva-base", features = ["simulated-clock"] }
 # Without the default features: they add process forking, which no test here uses.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 
 [lints]
 workspace = true

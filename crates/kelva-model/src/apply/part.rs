@@ -1,0 +1,169 @@
+//! What is known of one subsystem, and what comes of what it says. Nothing here reads the store or the clock.
+
+use kelva_base::clock::{Moment, MonotonicTime};
+use tracing::{info, warn};
+
+use super::{Applied, Gap, LONGEST_SILENCE, NotTaken};
+
+pub(super) struct Part {
+    pub(super) applied: Applied,
+    /// What it ran before the start, while it runs nothing. Nothing for one that may not go back.
+    pub(super) goes_back_to: Option<u64>,
+    /// Whether it is given that when it cannot take the head.
+    can_go_back: bool,
+    /// What it was given and has not answered.
+    pub(super) has: Option<u64>,
+    /// What it is given as soon as it can be.
+    next: Option<u64>,
+    /// Since when it owes an answer, to what it has or else to what is next.
+    owes_since: Option<MonotonicTime>,
+    /// Since when it owes the next one, while it has another.
+    owes_next_since: Option<MonotonicTime>,
+    /// Whether the store has it as it is here.
+    pub(super) is_stored: bool,
+}
+
+impl Part {
+    /// One that runs nothing yet, and ran this before the start.
+    pub(super) const fn new(
+        subsystem: &'static str,
+        ran: Option<u64>,
+        can_go_back: bool,
+        now: Moment,
+    ) -> Self {
+        Self {
+            applied: Applied {
+                subsystem,
+                runs: None,
+                since: now.civil(),
+                gap: None,
+            },
+            goes_back_to: ran,
+            can_go_back,
+            has: None,
+            next: None,
+            owes_since: None,
+            owes_next_since: None,
+            is_stored: true,
+        }
+    }
+
+    /// The number of the revision that it is given as soon as it can be. Nothing while it has one.
+    pub(super) const fn next(&self) -> Option<u64> {
+        if self.has.is_some() { None } else { self.next }
+    }
+
+    /// That it is to take the head with this number, and owes an answer since then. One that runs it or has it already is
+    /// given nothing.
+    pub(super) fn is_to_take(&mut self, head: u64, since: MonotonicTime) {
+        if [self.applied.runs, self.has, self.next].contains(&Some(head)) {
+            return;
+        }
+        self.next = Some(head);
+        if self.has.is_some() {
+            self.owes_next_since.get_or_insert(since);
+        } else {
+            self.owes_since.get_or_insert(since);
+        }
+    }
+
+    /// That it has what was next.
+    pub(super) const fn is_given(&mut self) {
+        self.has = self.next.take();
+    }
+
+    /// That nobody can give it what was next.
+    pub(super) fn cannot_be_given(&mut self) {
+        if let Some(revision) = self.next.take() {
+            self.owes_since = None;
+            self.did_not_take(revision, NotTaken::NotOffered);
+        }
+    }
+
+    /// What it says of a revision that it was given, however late that is.
+    pub(super) fn has_answered(
+        &mut self,
+        revision: u64,
+        answer: Result<(), NotTaken>,
+        now: Moment,
+    ) {
+        self.has = None;
+        match answer {
+            Ok(()) => self.runs(revision, now),
+            Err(why) => {
+                self.did_not_take(revision, why);
+                // It is without one since the start, and there is none newer to try first.
+                let is_without = self.applied.runs.is_none() && self.can_go_back;
+                if is_without && self.next.is_none() {
+                    self.next = self.goes_back_to.filter(|before| *before < revision);
+                }
+            }
+        }
+        let since = self.owes_next_since.take();
+        self.owes_since = self.next.map(|_| since.unwrap_or(now.monotonic()));
+    }
+
+    fn runs(&mut self, revision: u64, now: Moment) {
+        let subsystem = self.applied.subsystem;
+        info!(subsystem, revision, "a subsystem runs a site revision");
+        self.applied.runs = Some(revision);
+        self.applied.since = now.civil();
+        self.applied.gap.take_if(|gap| gap.revision <= revision);
+        self.goes_back_to = None;
+        self.is_stored = false;
+    }
+
+    /// Notes a gap. It is told once at WARN for each revision.
+    fn did_not_take(&mut self, revision: u64, why: NotTaken) {
+        let (subsystem, runs, cause) = (self.applied.subsystem, self.applied.runs, why.code());
+        match self.applied.gap.as_ref().map(|gap| gap.revision) {
+            Some(newer) if newer > revision => {
+                warn!(
+                    subsystem,
+                    revision, cause, "a subsystem cannot go back to a site revision"
+                );
+                return;
+            }
+            Some(same) if same == revision => {
+                info!(
+                    subsystem,
+                    revision, runs, cause, "a subsystem still does not take a site revision"
+                );
+            }
+            _ => warn!(
+                subsystem,
+                revision, runs, cause, "a subsystem does not take a site revision"
+            ),
+        }
+        self.applied.gap = Some(Gap { revision, why });
+        self.is_stored = false;
+    }
+
+    /// When it has a gap for its silence. Nothing when it owes no answer, or has a gap for that revision already.
+    pub(super) fn has_a_gap_at(&self) -> Option<MonotonicTime> {
+        let revision = self.has.or(self.next)?;
+        let gap = self.applied.gap.as_ref().map(|gap| gap.revision);
+        let since = self.owes_since.filter(|_| gap < Some(revision))?;
+        Some(since.saturating_add(LONGEST_SILENCE))
+    }
+
+    /// Notes a gap when its time is over. `is_at_work` is whether it still thinks about something.
+    pub(super) fn is_due(&mut self, now: MonotonicTime, is_at_work: bool) {
+        let is_over = self.has_a_gap_at().is_some_and(|at| at <= now);
+        if let Some(revision) = self.has.or(self.next).filter(|_| is_over) {
+            let is_silent = self.has.is_some() || is_at_work;
+            let why = if is_silent {
+                NotTaken::NoAnswer
+            } else {
+                NotTaken::NotOffered
+            };
+            self.did_not_take(revision, why);
+        }
+    }
+
+    /// Whether it has said everything that it owes, or had its time for it.
+    pub(super) fn has_settled(&self, now: MonotonicTime) -> bool {
+        let ends = self.owes_since.map(|it| it.saturating_add(LONGEST_SILENCE));
+        self.has.or(self.next).is_none() || ends.is_some_and(|ends| ends <= now)
+    }
+}

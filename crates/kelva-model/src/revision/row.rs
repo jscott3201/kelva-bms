@@ -1,6 +1,7 @@
 //! The two tables, their rows, and what holds a row against its digests.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::digest::Digest;
@@ -243,8 +244,12 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
         })
     }
 
-    /// The revision with its documents, when all of it is as it was written.
-    pub(super) fn revision(self, moment: &Transaction<'_>) -> Result<Revision, Unreadable> {
+    /// The revision with its documents, when all of it is as it was written. What one of `these` has is taken from there.
+    pub(super) fn revision(
+        self,
+        moment: &Transaction<'_>,
+        these: &[Arc<Revision>],
+    ) -> Result<Revision, Unreadable> {
         let RevisionRecord {
             digests,
             published_at,
@@ -252,9 +257,14 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
             summary,
             checked_by,
         } = self.record()?;
-        let mut documents = Section::ALL.map(SectionDocument::empty);
-        for document in &mut documents {
-            *document = self::document(moment, &digests, document.section())?;
+        let mut documents = Section::ALL.map(|section| Arc::new(SectionDocument::empty(section)));
+        for (section, document) in Section::ALL.into_iter().zip(&mut documents) {
+            let digest = digests.cite(section).section_digest;
+            let mut there = these.iter().map(|it| &it.documents[section as usize]);
+            *document = match there.find(|it| it.digest() == digest) {
+                Some(there) => Arc::clone(there),
+                None => Arc::new(self::document(moment, &digests, section)?),
+            };
         }
         Ok(Revision {
             digests,
@@ -342,7 +352,7 @@ fn unreadable(error: Error, number: i64, part: Part) -> Unreadable {
 
 /// The microsecond since 1970 that `time` is in. It is negative before that: a clock that somebody has set can be
 /// anywhere. A time that does not fit becomes the nearest one that does.
-fn micros(time: SystemTime) -> i64 {
+pub(crate) fn micros(time: SystemTime) -> i64 {
     match time.duration_since(UNIX_EPOCH) {
         Ok(since) => i64::try_from(since.as_micros()).unwrap_or(i64::MAX),
         Err(before) => {

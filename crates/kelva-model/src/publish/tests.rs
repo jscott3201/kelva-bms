@@ -33,6 +33,15 @@ impl Subsystem for Part {
     fn prepare(&self, what: &ToPublish) -> Result<(), String> {
         self.1(what)
     }
+
+    /// Nothing is applied in these tests.
+    fn apply(&self, _: &revision::Revision) -> Result<(), String> {
+        Err("it only prepares".to_owned())
+    }
+
+    fn may_go_back(&self) -> bool {
+        false
+    }
 }
 
 fn part(
@@ -74,7 +83,7 @@ fn publishes(site: &Site, records: Value) -> Does {
     })
 }
 
-fn publisher(site: &Site, parts: Vec<Arc<dyn Subsystem>>) -> Publisher {
+pub(crate) fn publisher(site: &Site, parts: Vec<Arc<dyn Subsystem>>) -> Publisher {
     let store = Store::open(&site.folder.file()).unwrap();
     let running = Subsystems::Running(parts);
     let (clock, stamps) = (site.clock.clock(), site.stamps.clone());
@@ -82,6 +91,15 @@ fn publisher(site: &Site, parts: Vec<Arc<dyn Subsystem>>) -> Publisher {
     Publisher {
         rules: RULES,
         ..publisher.unwrap()
+    }
+}
+
+/// The same one, for a publish that asks none of the subsystems. Whoever applies what it publishes hears of it.
+pub(crate) fn past_the_subsystems(publisher: &Publisher, site: &Site) -> Publisher {
+    Publisher {
+        subsystems: None,
+        told: Arc::clone(&publisher.told),
+        ..willing(site)
     }
 }
 
