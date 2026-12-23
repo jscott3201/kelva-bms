@@ -328,8 +328,8 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
   No clock decides.
   - An end counts when it was made after that entry and still holds in the replaced store. What a closed state (below)
     took away is no end.
-  - In the `access` section, and in the allow list of the `command` section, a row is ended when a revision after that entry took it out, as the removal of a provider
-    does with its rows: the section at that entry is compared with the head. An act that still waits for its revision
+  - In the `access` section, and in the allow list of the `command` section, a row is ended when a revision after that
+    entry took it out, as the removal of a provider does with its rows: the section at that entry is compared with the head. An act that still waits for its revision
     counts as well (AIO-1091). The step reads the waiting rows by themselves, so it has them also when the section is
     damaged, which is when acts wait longest. A row that was not there at that entry is
     no end, and neither is a person who is only missing. So somebody who was made after a bundle keeps their access when
@@ -342,7 +342,8 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
   - each point that was taken off the allow list. Nothing else of the `command` section is carried over;
   - a remote flag that was taken off, for staff too, and the mark as an outside party;
   - that the site is owner-held;
-  - who made each end and when, with the ids of the grants and group rows that were taken out, because who may give the access back depends on it
+  - who made each end and when, with the ids of the grants and group rows that were taken out, because who may give the
+    access back depends on it
     ([settings-and-rights.md](settings-and-rights.md), "Ending access");
   - a password or second factor that was set since, in the form that both builds know. Where the incoming build cannot
     take one, the old one stops working and the person sets it anew. Every session ends.
@@ -375,8 +376,11 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
   ended something. Then the step writes the **closed state** in place of the ends: the remote access switch closed,
   standing access off, the remote flag off every grant, staff included, and every window ended. It also writes the
   journal's new id where one is due, and a notice that nothing could be compared.
-  - The console command that opens the switch and the review of that start list every live person, grant, token and allowed point,
-    whoever's they are, because nobody can tell which of them had been ended. An Administrator goes through the list, on an
+  - When the store and its journal can be read but one of the two sections cannot, the ends that are found without it are
+    carried over: the operated ones, the waiting rows and the acts in the journal. The closed state is written as well,
+    because an ordinary publish may have taken away more.
+  - The console command that opens the switch and the review of that start list every live person, grant, token and
+    allowed point, whoever's they are, because nobody can tell which of them had been ended. An Administrator goes through the list, on an
     owner-held site an owner administrator, and nobody passes their own line. Where only one is left, a code from
     `kelva-node recover` passes theirs.
   - Until then access that was ended works again **on site**, and so do old passwords, and who had ended it is lost. The

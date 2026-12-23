@@ -66,7 +66,8 @@ wins: tell the lead so this file is corrected.
   then on a publish waits for it as before during its first 60 s of silence, in prepare or while it takes a revision. After
   that it has a gap and is neither asked nor waited for; the plan and the answer name it. Only a change of a record that it
   decides rights by is then still refused, at once.
-- A rollback is a draft against the head: rows changed since are left out and named. A draft that is still being filled has a
+- A rollback is a draft against the head: rows changed since are left out and named, and so is what only gives authority
+  back. An older draft that would give it back has a finding (AIO-1091). A draft that is still being filled has a
   mark, a finding until the last call takes it away; a failed call discards it (AIO-734, AIO-468). The entry that opens a
   rollback names the revisions that it reverses.
 - From v0.4 an act that only takes authority away (AIO-1091) is checked in memory, counts, is stored as a waiting row, then
@@ -74,6 +75,7 @@ wins: tell the lead so this file is corrected.
   out rows or the remote flag. Each record and field declares whether that only takes away; there is no default. No rule of
   the whole site may turn such an act into a finding. Each head is given out with the waiting acts on top.
   The list in memory (`kelva-base`) counts against every revision until the act is published, then against older ones.
+  A start that can read neither the waiting rows nor their journal entries gives nobody anything.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.

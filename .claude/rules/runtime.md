@@ -43,8 +43,10 @@ lead moves the rules in when the release opens.
   again (owner, 2026-12-20). The run of a fault rule that counts begins at that next frame on a
   fresh engine, never in the late one. Wall time is recorded beside engine time, never turned into
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
-- Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
-  Replay needs them, and they cannot be added later.
+- Journal every reported break once, with cause and time, and every fresh start and restore: replay
+  needs them.
+- An input whose stale-after is longer than the period has a gap tracker. After a report each input
+  concerned holds the frame until a new reading. Order: `panicked`, `clock_step`, `input_gap`.
 - Within one process, first report every known loss of time to the old engine's trackers, then seed
   a new input tracker only from the old engine's tracker for that input (`last_sighting()`, moved
   to the new engine's time, given with `sighted`); with `None`, no seed. Never seed from the
@@ -112,7 +114,7 @@ lead moves the rules in when the release opens.
   after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
 - Shedding (v0.5.1): a rule that overloads by itself, shadows, fault rules, never an active
-  sequence; by processor time over five minutes; report it.
+  sequence; by processor time over five minutes.
 
 ## Supervision
 

@@ -167,7 +167,8 @@ other way does nothing while the setting is off, and:
   after an automatic return both hold only where both stores have them ([node-updater.md](node-updater.md), "Ended access
   stays ended");
 - marking a person, application, service or standalone agent as an outside party, or disabling one,
-  takes the flag off its grants in the same change, so turning it back on never brings remote access back.
+  takes the flag off its grants in the same change, so turning it back on never brings remote access back. Neither does a rollback or an older draft
+  ([configuration-identity.md](configuration-identity.md), “Rollback”).
 
 **Acts kept for an owner administrator.** Each needs a fresh sign-in and a reason. Anyone else is
 refused, an outside Administrator included (`access_needs_owner_administrator`,
