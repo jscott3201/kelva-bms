@@ -82,7 +82,7 @@ The answer is the new attachment and is the same whether or not the node already
 
 ## Images
 
-An upload is PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side: the floor plan limits, now shared. The type is told from the first bytes, never from a name or a header. The child process of [supervision-recovery.md](supervision-recovery.md) (“Untrusted heavy work”, AIO-544) gets the bytes and the type over a pipe and answers over another. It has no access to the data directory, since every Technician's phone can now reach it. It then:
+An upload is PNG, JPEG or WebP, at most 8 MB and 8,000 pixels a side: the floor plan limits, now shared. The type is told from the first bytes, never from a name or a header. The child process of [supervision-recovery.md](supervision-recovery.md) (“Untrusted heavy work”, AIO-544) gets the bytes and the type over a local connection and answers over the same one. It has no access to the data directory, since every Technician's phone can now reach it. It then:
 
 1. reads the size from the header and refuses one over the limits before it decodes a pixel. The decoded picture may take at most 200 MB: 8,000 by 8,000 pixels in plain colour, about 7,000 by 7,000 with transparency, and half as many pixels where each has 16 bits a channel. Turning a picture needs a second copy, and both must fit the child's 512 MB;
 2. decodes one still picture, as the type the node told it and no other (an animation is refused), and turns it upright, as the metadata says. Phones store the turn there, so dropping it first would leave photos on their side;

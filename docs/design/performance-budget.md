@@ -126,6 +126,10 @@ The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux
 | Peak extras: two edits of a draft, and one act that only takes authority away | 24 MB | 8 MB each ([configuration-identity.md](configuration-identity.md), “The steps”). To be measured by AIO-1096 |
 | Total of the peak extras | 691 MB, budget 0.75 GB |  |
 
+The parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”) is in neither sum, because it is a process of its own: up to 512 MB by default and for at most 60 s, one at a time, and for a short while two when a service runtime was given up, beside the node on the same box.
+
+**Not in the sums: a service runtime that was given up.** Its tasks are not dropped, so it keeps its memory until its threads end: at most the API's 128 MB and what the other services on it held. Three may hang at one time, and no new one is built after the third, so that is up to three times the API's row, 256 MB above the table. `MemoryMax` is not raised for it. When it kills the node, that end is not counted toward the restricted start ([supervision-recovery.md](supervision-recovery.md), “Restarting the process”; design lead, 2026-12-23, AIO-756).
+
 **What a plan may load** (design lead, 2026-12-22, AIO-725). The length of the text is no bound for memory, and neither is a number of values: an object with one member takes about 650 bytes and a number in a list 32 to 64, because a list grows by doubling. So the limit is on what the values take in memory, worked out in one pass over the stored text before anything is built from it. It is 210 MB for the head and the changes together, which leaves room inside the 250 MB for the rest of the work:
 
 - A head has a limit of its own, lower than the whole by at least what one full call of changes needs. So a site at its limit can still be changed, and made smaller. A publish that would make a head past it is refused, never the next plan.
@@ -218,14 +222,14 @@ An instance stays in Warming until every required input has been good once, for 
 
 ### 5. Frame timing after a restart (engine PR #1256, 19 December)
 
-- Every restart starts a new continuity tracker, so the first frame reads not continuous: a restart costs one frame of fault-rule evidence. A node in a restart loop hides faults, so three restarts in an hour raise a node alarm.
+- Every restart starts a new continuity tracker, so the first frame reads not continuous: a restart costs one frame of fault-rule evidence. A node in a restart loop hides faults, so three restarts in an hour raise a node alarm. Restarts over a reboot are compared by the time of day only when it was trusted both times. Otherwise the length of the runs between them counts, so the alarm can come too early but never too late: a run ends with its last journal entry, so a quiet week before a power cut can count as minutes (design lead, 2026-12-23, AIO-1100).
 - The frame clock must keep counting while the machine is suspended. Rust’s standard `Instant` does not on Linux; the clock port (AIO-244) uses the boot-time clock.
 - After a detected clock loss, the host reads the time again before using it.
 - Polls that drift inside the allowed window are told “can’t be sure” in 7 to 60 % of frames in the drifting modes; on-time polls in fixed-schedule mode, which Kelva uses, get none. The 5 % lateness budget is what keeps Kelva on the safe side of that.
 
 ### 6. Flash health must be a node point
 
-The node reads the eMMC life estimates and pre-end-of-life flag from the kernel’s attributes for the device (`life_time` and `pre_eol_info` in sysfs), with no subprocess, or an NVMe drive’s percentage used from its health log. It publishes them as node health points (AIO-266) and alarms at the pre-end-of-life warning, when 80 % of spare blocks are used. Each writer above also keeps a bytes-written counter, so the node can say which part is wearing the flash.
+The node reads the eMMC life estimates and pre-end-of-life flag from the kernel’s attributes for the device (`life_time` and `pre_eol_info` in sysfs), with no subprocess, or an NVMe drive’s percentage used from its health log. The kernel gives that log only to a process with administrative rights, which neither the node nor its updater has, so the reading is “unknown” (`needs_privilege`) until AIO-1101 settles who reads it (design lead, 2026-12-23). It publishes them as node health points (AIO-266) and alarms at the pre-end-of-life warning, when 80 % of spare blocks are used. Each writer above also keeps a bytes-written counter, so the node can say which part is wearing the flash.
 
 ### 7. The generated graph is the largest unknown in memory
 

@@ -220,10 +220,16 @@ design note; where they disagree, the note wins and the rule is corrected.
     "building management system (BMS)", with "BACnet or Haystack compatible" where that matters, then
     "the BMS". Do not turn a fact about one product into a fact about every BMS: say "the studied
     BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.
+    A device profile for one maker's model names both: no general term states that, so this rule
+    allows those names there, and only as the name of the device (owner, 2026-12-22, AIO-1107). A
+    profile is never presented as made or approved by the maker.
 14. Never paste text, tables or figures from a licensed standard: ASHRAE standards and guidelines
     (BACnet, Guideline 36, Standard 231, 223P), IEC and ISO standards. Cite the clause and write the
     requirement in your own words. Names that a protocol defines, such as object types, properties
-    and enumerations, are fine in code and text.
+    and enumerations, are fine in code and text. Never paste text, tables or figures from a
+    manufacturer's manual, data sheet, register list or MIB file either. State the facts about a
+    device in your own form. Numbers, units, addresses, codes and the names that the device reports
+    or its MIB file defines are written as they are; write any description yourself.
 15. A source file (Rust, TypeScript, JavaScript, CSS, Python, shell) has at most 700 lines of code, tests
     included. Blank lines, comments, doc comments and docstrings do not count, so never thin out
     documentation to fit. Split a file by subject before it gets there, and move the tests of a subject
