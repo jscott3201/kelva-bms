@@ -46,7 +46,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 
 | Decision | What it means here |
 | --- | --- |
-| One binary for the node; drivers compiled in (owner, 2026-12-18) | The updater is a second binary of the package, not of the node. Nothing of the running node moves out of its process except the parser child (AIO-537) |
+| One binary for the node; drivers compiled in (owner, 2026-12-18) | The updater is a second binary of the package, not of the node. Nothing of the running node moves out of its process except the parser child (AIO-537) and, if a loader ships, driver plugin runners ([driver-plugins.md](driver-plugins.md)) |
 | Releases signed keylessly in CI; no older version installs (AIO-177, question 4) | The updater does the check that counts, on its own copy of the file |
 | A failed update returns by itself only inside a 15-minute window (question 5) | The updater runs the window and the return |
 | Planned restarts and updates keep claims; a planned shutdown releases them, paced (command authority) | The updater names the stop it asks for (below) |

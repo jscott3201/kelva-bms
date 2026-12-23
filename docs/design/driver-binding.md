@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with “Many devices on one BACnet network” (AIO-585), which also states how moved devices are handled until AIO-768. Amended on 2026-12-20 by the priority array pass (AIO-780: the write models), and on 2026-12-21 after its cross-note pass: the on-site test write passes when the release reaches what the array resolves to, and is not offered where another holder has the Operator slot (AIO-817). Amended on 2026-12-21 (owner, AIO-317): the first release reads Modbus over TCP and writes nothing to it; “Modbus” states what makes it read only, how answers are checked and how a wrong decode is caught.
+Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with “Many devices on one BACnet network” (AIO-585), which also states how moved devices are handled until AIO-768. Amended on 2026-12-20 by the priority array pass (AIO-780: the write models), and on 2026-12-21 after its cross-note pass: the on-site test write passes when the release reaches what the array resolves to, and is not offered where another holder has the Operator slot (AIO-817). Amended on 2026-12-21 (owner, AIO-317): the first release reads Modbus over TCP and writes nothing to it; “Modbus” states what makes it read only, how answers are checked and how a wrong decode is caught. Amended on 2026-12-23 (owner, AIO-8, AIO-312, AIO-864): driver plugins run in a separate locked process and have their own note, [driver-plugins.md](driver-plugins.md); BACnet and Modbus stay compiled in on a shared base; a device profile can be shared as one file at v0.11.1.
 
 ## Summary and recommendation
 
@@ -19,7 +19,7 @@ The recommended design, in eight points:
 7. **Drivers cannot write on their own.** Only command authority holds the write half of a driver. The hot path for values never touches the semantic model.
 8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration except by a person's device action or engineering write that is enabled for that device, and stays off MS/TP trunks in the first release.
 
-The owner answered the note’s six questions on 2026-12-19, each as recommended at the time; the fourth was changed that evening. The sixth answer also asks that the node’s own drivers be designed around sandboxed plugins, which is the section on driver plugins.
+The owner answered the note’s six questions on 2026-12-19, each as recommended at the time; the fourth was changed that evening. The sixth answer also asks that the node’s own drivers be designed around sandboxed plugins, which “Driver plugins” and [driver-plugins.md](driver-plugins.md) carry on.
 
 ## Decisions this note respects, and its scope
 
@@ -71,75 +71,25 @@ A driver never decides whether a write is allowed, never retries a write that ti
 | --- | --- | --- |
 | BACnet | `bacnet-ops` 0.16.0: Who-Is by scope, router discovery, `Device::inventory`, the watch hub, request limits, `write`, `relinquish`, `priority_array`, `preview_write` | Mapping to point ids, poll classes, the check read, health roll-up |
 | Haystack | `rusty-haystack-core` and `rusty-haystack-client` 0.10.1: reads, watches (per its review; point writes were not checked), `pointWrite`, SCRAM, HTTP Basic and mTLS | Reconnect, watch renewal and retry, which the client leaves to its caller |
-| Modbus | `rusty-modbus-client` (`dev` at 70c8e50, whose crate version is still 0.1.1) and `rusty-modbus-pool`: typed function codes, pipelining, pooled connections with idle health checks | Register maps, typed decoding, poll grouping. None of these exist in the library today |
+| Modbus | The codec and types of rusty-modbus, and the I/O-free client core asked for in rusty-modbus #153, at the commit that AIO-862 takes in. Read at `dev` 70c8e50 the client and its pool are Tokio crates; the driver uses neither | Register maps, poll grouping, the connection through the shared base. Typed decoding is asked of the stack (rusty-modbus #152) |
 
 ### Adding a driver
 
-In the first release a driver is a Rust crate compiled into the node. It implements the trait, registers its address columns and ships a simulator. There is no plugin loader. A protocol that cannot be written in Rust reaches the node from outside through the API as a writer and a point source with its own identity. The owner decided this on 2026-12-19 and asked that the node’s own drivers be designed around a sandboxed plugin model, as some BMS products let others add drivers as modules. The next section is that design pass.
+In the first release a driver is a Rust crate compiled into the node. It implements the trait and ships a simulator. A driver that this project writes has a typed table for its addresses; a contributed one uses the checked document that its manifest describes, as a plugin would. There is no plugin loader. A protocol that cannot be written in Rust reaches the node from outside through the API as a writer and a point source with its own identity. The owner decided this on 2026-12-19 and asked that the node’s own drivers be designed around a sandboxed plugin model, as some BMS products let others add drivers as modules. The next section says where that stands.
 
 Every driver ships with a simulator that runs in the node’s test suite. `rusty-bacnet` has an in-repo server and an MS/TP simulator, and `rusty-modbus` has `rusty-modbus-sim`. A driver without a simulator is not accepted.
 
-## Driver plugins: a design pass
+A driver from outside that can be public joins the repository as a crate of its own, once the contract is open to one (AIO-1108); [driver-plugins.md](driver-plugins.md), “Upstream first”, says what that asks and what the author gets for it.
 
-Communication drivers are where other people add the most value to the platform, so the driver contract is shaped now as if every driver were a plugin. The first release compiles its drivers in. A plugin loader follows once three drivers have proved the contract. This section is a design pass, not a build plan.
+## Driver plugins
 
-### The idea
+A driver plugin is a driver that somebody else writes and a site installs. Its design has its own note, [driver-plugins.md](driver-plugins.md) (owner, 2026-12-23), which replaces the design pass that stood here. In short:
 
-A driver is a protocol brain with no hands. It knows how to speak a protocol and how to turn bytes into samples. It owns no socket, no serial port, no clock, no file and no database handle. The node owns all of those and lends the driver exactly what its manifest declares.
-
-This is the shape `rusty-bacnet` already uses for its sans-IO cores and `rusty-modbus` uses for its codec, so the two stacks fit it without a redesign.
-
-### What a plugin is
-
-A plugin is one WebAssembly component with a manifest, run by wasmtime inside the node binary. WebAssembly is chosen over native libraries and over separate processes for three reasons: a plugin cannot touch memory or system calls it was not given, one file runs on x86 and ARM nodes alike, and it keeps the one-binary, no-bus shape already decided. Authors can use any language that compiles to a component; Rust is the supported path first.
-
-| Part | What it holds |
-| --- | --- |
-| Manifest | Name, version, publisher, protocol, the transports it asks for, its point address schema, its settings schema, the contract version it was built for |
-| Component | The driver logic, exporting the contract’s calls |
-| Simulator | A second component or a recorded exchange that plays a device, required for acceptance |
-| Signature | The publisher’s signature over all three |
-
-### What the node lends a plugin
-
-A plugin receives only these capabilities, each scoped by its manifest and by the network row a person configured.
-
-| Capability | Scope |
-| --- | --- |
-| Datagram channel | One UDP port on one interface, with or without broadcast, as configured |
-| Stream channel | TCP or TLS to the hosts and ports on the network row, opened by the node |
-| Serial channel | One named serial port with its settings |
-| HTTP channel | Requests to the one server on the network row, with credentials injected by the node and never shown to the plugin |
-| Timer | Wake me at a deadline. No wall clock that can be set |
-| Sample sink | Publish a sample for a point the plugin owns |
-| Health and log sinks | Report status and write log lines, both rate limited |
-
-The node, not the plugin, enforces the request budget on every channel. A plugin that tries to flood a network is slowed by the same pacing a built-in driver gets, which is what keeps the rules for sharing a site with a BMS true for code nobody on the project wrote.
-
-A plugin gets no filesystem, no general network, no access to the point table beyond its own points, no access to other drivers and no way to call command authority.
-
-### The contract, one definition
-
-The contract in the driver model above is written once as an interface description (WIT, the component model’s interface language). The Rust trait the built-in drivers implement is generated from the same file. A built-in driver and a plugin therefore answer the same calls with the same types: scan, inventory, watch, unwatch, read now, health on the read half; apply, release and inspect on the write half.
-
-The write half stays with command authority. For a plugin this means the node calls its `apply` only with a committed claim, and the plugin can do nothing with it except send frames on its own channel. The node cannot prove that a plugin’s write does what it says, so three existing gates carry the trust: a plugin’s points start off the allow list, each needs the on-site test write, and the read back after every write is checked by command authority against the claim.
-
-### Points from a plugin
-
-A plugin declares its point address as a schema in its manifest. Its points are stored in one table, `point_plugin`, with the address as a document checked against that schema on every write. This is the one place a typed column gives way to a checked document, and it is confined to plugin drivers. Kind, unit, direction, poll class and everything else stay in the typed `point` table, so consumers never see the difference.
-
-### Limits and failure
-
-- **CPU and memory.** Each plugin instance has a memory ceiling and a time slice per call. A call that overruns is interrupted and counted.
-- **Crash.** A trap ends the instance. The supervisor restarts it with a backoff, as it does a built-in driver task, and its points go stale by time.
-- **Misbehaviour.** A plugin that publishes samples for points it does not own, exceeds its log or sample rate, or keeps trapping is disabled and reported. Its claims are handed to command authority as a device loss.
-- **Upgrade.** A new plugin version is a new revision. It is checked against the simulator and the acceptance suite before it replaces the running one.
-
-### Trust and signing
-
-A site installs a plugin deliberately. The node runs signed plugins from publishers the site has accepted and refuses the rest; an unsigned plugin runs only in a development mode that is visible on every status page. At least one BMS platform is making module signing mandatory, so integrators will expect it.
-
-The sandbox limits what a plugin can reach. It does not make a plugin correct, which is why a plugin’s points pass the same gates as any other before they are commanded.
+- A plugin is one signed WebAssembly file with one step function: an event goes in, actions come out. It owns no socket, no address and no clock.
+- It runs in a separate locked process beside the node, not inside the node binary as this note first said.
+- The node owns every channel and checks each frame in a gate before it leaves. A plugin only reads at first.
+- BACnet and Modbus stay compiled in, on the base they share ([driver-model.md](driver-model.md), “The shared driver base”).
+- The loader has no date. It starts after the pilot when three organisations need it, one of which has to keep its driver private (owner, 2026-12-23), and ships when its exit tests pass.
 
 ### The acceptance suite
 
@@ -157,31 +107,27 @@ The suite, the simulator harness and a template driver are the developer kit. Th
 
 ### How the built-in drivers follow this
 
-The owner maintains all three protocol stacks, so they can be shaped to fit this contract instead of being worked around. The three first drivers are compiled in and written against the generated trait, and each stack moves toward node-owned I/O on its own schedule.
+The owner maintains all three protocol stacks, so they can be shaped to fit instead of being worked around. The first three drivers are compiled in, and each stack moves toward I/O that the node owns on its own schedule.
 
-| Stack | Where it stands | Path to the plugin shape |
+| Stack | Where it stands | What the node's driver does |
 | --- | --- | --- |
-| BACnet | The most mature. Its codecs, the MS/TP master, the B/IP node, the router and the device core are already free of I/O. The client’s timers, retries, segmentation and COV renewal, and `bacnet-ops`, still live in tokio crates | The stack’s own track for I/O-free cores (RB-2995, in progress) plans a client core for 0.18.0 and names WebAssembly with host-supplied sockets as a target. The node’s driver uses `bacnet-ops` over tokio now and moves onto the cores as they land |
-| Modbus | Codec and types are free of I/O and need no allocator. Client, pool and transports are tokio | The smallest step to a full plugin-shaped driver, and the proposed first proof of the contract. Needs register maps and typed decoding first |
-| Haystack | An HTTP client | Fits the HTTP channel directly once the client can take a host-supplied transport |
+| BACnet | The most mature. Its codecs, the MS/TP master, the B/IP node, the router and the device core are already free of I/O. The client’s timers, retries, segmentation and COV renewal, and `bacnet-ops`, still live in tokio crates | Uses `bacnet-ops` over tokio and stays compiled in. It moves onto the I/O-free cores (RB-2995) as they land, for the tests' sake and not to become a plugin |
+| Modbus | Codec and types are free of I/O and need no allocator. Client, pool and transports are tokio; an I/O-free client core is asked for (rusty-modbus #153) | Written on that core as a step function at v0.11.1 (design lead, 2026-12-23), compiled in, and later the first driver tried in the loader (owner, 2026-12-23) |
+| Haystack | An HTTP client | Compiled in, over a transport the node supplies once the client can take one |
 
-So the rule for a built-in driver in the first release is the contract and the acceptance suite, with no access to the database, the point table or command authority except through the contract. Node-owned I/O is required of plugins from the start and is adopted by the built-in drivers as their stacks allow. The node’s channel interfaces are written with RB-2995’s adapter rules in mind, so the BACnet cores and the node’s channels meet without a translation layer.
+So the rule for a built-in driver is the contract, the shared base and the acceptance suite, with no access to the database, the point table or command authority except through the contract.
 
 ### Compared with drivers inside a BMS
 
 |  | The studied BMS, as the [coexistence note](bms-coexistence.md) calls it | Kelva |
 | --- | --- | --- |
-| Unit | A module inside the BMS’s own process | WebAssembly component in the node |
-| Reach | The BMS’s object model and, with granted permissions, the host | Only the channels and sinks in its manifest |
+| Unit | A module inside the BMS’s own process | A crate in the node, or later a WebAssembly file in a locked process beside it |
+| Reach | The BMS’s object model and, with granted permissions, the host | Only the devices on its network row, through a gate in the node |
 | Framework | Base classes for networks, devices, points, tuning and polling | One contract: network, device, point, with pacing, polling and health supplied by the node |
-| Signing | Required, or becoming so | Required outside development mode |
+| Signing | Required, or becoming so | Required for a plugin outside development mode |
 | Writes | The driver writes when its own copy of a point changes | The driver writes only when command authority calls it |
 
 The biggest differences are reach and writes. The author of such a module has to get polling, tuning and write behaviour right. Here the node supplies them, so a new driver is mostly a codec and a register of what its device offers.
-
-### Open for a later note
-
-These are deliberately left open and are not owner questions today: the contract’s first frozen version, whether plugins may serve a protocol as well as speak one, how plugins are distributed, and whether the stream and datagram channels are the standard WASI socket interfaces or node-defined ones.
 
 ## Device discovery and point import
 
@@ -201,6 +147,20 @@ Import has four steps, and each one leaves a record. Nothing is read on a cycle 
 A device profile is a schema-checked text file that names a kind of device and says how its points are selected, named and typed. For Modbus it is the register map and is required, since the protocol describes nothing. For BACnet and Haystack it is optional and saves repeated review: thirty identical VAV controllers are imported with one profile and an exception list.
 
 Profiles are data in the site’s configuration, shareable between sites. A profile proposes; the import still shows what will be created before it is accepted.
+
+**One profile, one file** (owner, 2026-12-23, AIO-864). From v0.11.1 a person exports a profile as one file and imports it at another site, without waiting for the file packs of v0.15 (AIO-260). The file is the profile’s own text under the head that every exchange file has, its layout number and the node version ([configuration-identity.md](configuration-identity.md)). It holds no address, no site name and no credential. The import reads it as hostile input under the profile limits, in the parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”), checks it against the schema, shows its digest, which covers the profile and not the head of the file, and puts it in a draft. Export needs the Export site configuration right and import the Edit drafts right ([settings-and-rights.md](settings-and-rights.md)). A profile of the same name with other content is shown as a difference and replaces nothing until a person accepts it. It creates no point. It carries no signature, so the screen shows who imported it and claims nothing about who wrote it. A pack carries the same file unchanged, so there is one format and one reader. The repository’s public folder of profiles, from v0.5.1, holds the same text (owner, 2026-12-23, AIO-1107; [driver-plugins.md](driver-plugins.md), “Upstream first”).
+
+**How a profile enters a site before v0.11.1** (design lead, 2026-12-23). From v0.5.1 a profile enters a site as a naming rule does: as text on the Drivers pages (AIO-232), or through the operation behind them (AIO-887), into a `drivers` draft. That text is read in the parser child too (AIO-544). Until then the node file is the only way in (AIO-452).
+
+**What a profile can set, and what it cannot** (design lead, 2026-12-23). The schema is a closed list, and a file with any other field is refused whole.
+
+- It may set what it is for (the maker, the model and how such a device is recognised), which objects to enable and, for each point, its name, kind, direction, unit, state texts, plausible range, poll class, stale-after time and COV increment. For a protocol that describes nothing, an entry also has the fields that the protocol’s own section names: for Modbus the columns of `point_modbus` and the largest gap that a read may span, for SNMP those of its note ([snmp-driver.md](snmp-driver.md), “Profiles: how MIBs become points”). It may ask for smaller requests than the node would send. A class in it is a proposed fact. Each protocol’s schema is closed in the same way.
+- It sets no allow list entry, no command level, no limit on a command, no behaviour on loss, no network and no device address, no request budget and no timeout, and no request size above the site’s.
+- **So it opens no way to a write, and the harm it can do is indirect.** A wrong unit, scale or word order gives a wrong value to a rule or a sequence, and a wrong class can keep a freeze protection point off the list that no agent grant may include. Where the device reports a unit and the profile says another, the point is an exception in the review and is not enabled until a person has chosen. A profile never changes the unit, kind or range of a point that is already enabled: it shows a difference.
+- **A review looks first** at unit, scale, range and class, and at every point whose class protects something. That holds for a profile in the public folder and for one a person imports.
+- One that puts every point in the fast class meets the request budget like any plan: the publish is refused above 100 %.
+
+A profile has at most 256 KiB and 2,000 entries (guesses). It is kept as one record for the profile itself and one for each entry, because a record of a section has at most 64 KiB ([configuration-identity.md](configuration-identity.md)). A profile has an id of its own, and an entry is `<profile>/n`, so all entries of one profile stand in one part and the profiles of a site spread over the parts ([data-and-service-patterns.md](data-and-service-patterns.md)).
 
 ### Scanning again
 
@@ -519,12 +479,13 @@ Modbus describes nothing, so every Modbus point comes from a register map in a d
 - **Writes** come after the first release, which only reads Modbus (owner, 2026-12-21). Until then a Modbus point has no write half and nobody is offered a command on it; “Read only by structure” below says what holds that. When they come, command authority’s rules for a virtual array apply: write the resolved value only if the register holds one of the node’s values, fall to the next slot or the relinquish default on release, never replay after a timeout. A register with no read function cannot be made commandable.
 - **Discovery** is limited to probing a stated range of unit ids with one harmless read each. There is no point discovery.
 
-**Read only by structure.** Four things hold it, the same way SNMP is held ([snmp-driver.md](snmp-driver.md)), so a mistake in one does not open a write:
+**Read only by structure.** Five things hold it, the same way SNMP is held ([snmp-driver.md](snmp-driver.md)), so a mistake in one does not open a write:
 
 - The Modbus manifest declares write model “none”, so no write half exists and conformance scenario 9 applies ([driver-model.md](driver-model.md)). It becomes “virtual array” in the change that adds writes.
 - Only the driver module names the stack’s crates, and only an allowed list of their items, kept by a source check, which joins the hygiene part of `.agents/gate.sh` with the driver crate (AIO-863). The list leaves out the raw transport and the request encoders.
-- The stack’s write calls are disallowed methods in the root `clippy.toml`. At rusty-modbus 70c8e50 they are `write_single_coil`, `write_multiple_coils`, `write_single_register`, `write_multiple_registers`, `mask_write_register`, `read_write_multiple_registers` and `write_file_record`; AIO-862 checks the names again after the refresh.
+- The stack’s write calls are disallowed methods in the root `clippy.toml`. At rusty-modbus 70c8e50 they are `write_single_coil`, `write_multiple_coils`, `write_single_register`, `write_multiple_registers`, `mask_write_register`, `read_write_multiple_registers` and `write_file_record`; AIO-862 checks the names again after the refresh. Those are methods of the Tokio client, which a step function never calls: on the I/O-free core the two lists, of allowed items and of refused calls, are the core’s own, and AIO-862 sets them.
 - Only function codes 1 to 4 and the device identification read (43, type 14) leave the node. A manifest test proves the write model, and a bench test records every frame a simulated device receives through scan, enable, polling, errors and restart, and fails on any other code.
+- The frame gate of the shared driver base decodes every request before it goes on the connection and refuses any other function code ([driver-model.md](driver-model.md), “The shared driver base”). It and the manifest’s “none” also hold when Modbus is tried as a plugin; the source checks do not.
 
 **What a hostile or broken device can do.** Modbus TCP has no authentication, so a device, a gateway or anyone on its network can answer anything. The driver bounds what that costs:
 
@@ -571,7 +532,7 @@ These were filed on 2026-12-19 after the owner’s answers. Issues in `RB`, `OCE
 
 The owner expects the Modbus and Haystack stacks to get a technical refresh soon, to match the work in rusty-bacnet. The Modbus and Haystack asks above are inputs to that refresh, not separate work ahead of it, and the driver contract is the target the refresh can aim at.
 
-The asks on RB-2995 and rusty-modbus #153 come from the plugin design pass: each stack’s client logic drivable by a host that supplies datagrams, streams and timers.
+The asks on RB-2995 and rusty-modbus #153 come from the plugin design pass of 2026-12-19: each stack’s client logic drivable by a host that supplies datagrams, streams and timers.
 
 ## Owner decisions needed
 
@@ -584,7 +545,7 @@ Each question went to the owner as one decision card with the recommendation, on
 | 3 | Is every imported point collected, or only the ones enabled? | Only enabled points. Import records everything a device offers; profiles and filters enable in bulk | Decided 2026-12-19, as recommended |
 | 4 | When a device is replaced, do its bindings and automation writes carry on? | No. Bindings and automation writes are suspended until a person confirms the device. When another device answers at the known address, its points are down and every write is refused; when the same instance has a new vendor or model, reads continue and are flagged | Decided 2026-12-19, as recommended. Changed by the owner on the evening of 2026-12-19 for another device at the address; reads continued there before |
 | 5 | Does the node serve its own points as BACnet objects in the first release? | No. A minimal Device object only. A read-only mirror is designed with the BMS coexistence note (AIO-19) | Decided 2026-12-19, as recommended |
-| 6 | How do other people add a driver in the first release? | As a Rust crate compiled into the node, with a simulator. Anything else connects from outside through the API. No plugin loader yet | Decided 2026-12-19: compiled-in crates in the first release, and the driver contract is designed now so that sandboxed plugins can follow |
+| 6 | How do other people add a driver in the first release? | As a Rust crate compiled into the node, with a simulator. Anything else connects from outside through the API. No plugin loader yet | Decided 2026-12-19: compiled-in crates in the first release, and the driver contract is designed now so that sandboxed plugins can follow. Added 2026-12-23: how they follow is decided in [driver-plugins.md](driver-plugins.md) |
 
 ## Amendments after the cross-feature reviews
 
@@ -630,6 +591,6 @@ Not checked:
 - Subscription table sizes of real field controllers. The default of 16 is a guess to be replaced by measurements at the pilot site.
 - The poll class defaults (5 s, 30 s, 5 min) against a real site’s request budget.
 - The text of the BACnet standard. Clause numbers quoted in the stack’s comments were not compared with it.
-- For the plugin design pass: wasmtime is at 51.0.2 on crates.io (2026-12-17). Nothing was prototyped. Not checked: the current state of the WASI socket and async interfaces, wasmtime’s size and speed on ARM node hardware, and the details of a BMS’s driver framework beyond what the earlier product study recorded.
+- For driver plugins: what was measured and what was not is in [driver-plugins.md](driver-plugins.md). The details of a BMS’s driver framework were not checked beyond what the earlier product study recorded.
 
 Related notes: [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), rusty-haystack review, platform outline, ideas from archived prior work.
