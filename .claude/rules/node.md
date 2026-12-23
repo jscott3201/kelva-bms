@@ -20,7 +20,7 @@ lead moves the rules in when the release opens.
 ## The node
 
 - `kelva-node` is the only crate that wires the others together.
-- Four kinds of data: node settings (a small TOML file per box, only what the node needs before
+- Four kinds of data: node settings (a small JSON file per box, TOML until AIO-1126, only what the node needs before
   its store opens; console only), site configuration (revisioned,
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.
@@ -41,6 +41,7 @@ lead moves the rules in when the release opens.
   store cannot take is logged and counted in the next one; a minute later one with the state of then is tried
   (AIO-745). At most one entry a minute for each
   part, with the count of those held back; ended unasked, parked and stopped by a person go at once.
+  A part without a restart limit has one entry an hour from its fourth end in an hour on (AIO-1114).
   The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
   with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock with no step over
@@ -58,7 +59,8 @@ lead moves the rules in when the release opens.
   one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
   connection and starts the thread. A start that hangs on the store is no failure and gets no second helper. A
   replacement never calls `Store::open`. The API is never parked, by anybody: back-off
-  to 60 s, and the node keeps its socket. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
+  to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the
+  three; a task that keeps a worker stops no start. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
   A service runtime silent for 30 s is given up and built anew, three hanging at most; the process goes on. A frozen
   service never stops automation: such ends do not count toward the restricted start (owner);
   a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log

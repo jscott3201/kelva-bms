@@ -1,0 +1,17 @@
+partdown 2
+part "Pressure sensor valves" {
+  // The block with three small valves: one for each pipe, and one between them for setting the sensor to zero.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#c19a4b"
+  bought
+  sketch block_plan on xz(-24) { block = rect(170, 44, center: [0, -78], corner: 6) }
+  block = extrude(block_plan, 48)
+  sketch riser_plan on xy(-62) { risers = repeat(ngon(8, across: 26), at: [[-36, 0], [36, 0]]) }
+  risers = extrude(riser_plan, 24)
+  sketch stem_plan on xz(22) { stems = repeat(ngon(8, across: 18), at: [[-62, -78], [0, -78], [62, -78]]) }
+  stems = extrude(stem_plan, 30)
+  sketch knob_plan on xz(46) { knobs = repeat(ngon(8, across: 36), at: [[-62, -78], [0, -78], [62, -78]]) }
+  knobs = extrude(knob_plan, 14)
+  sketch port_plan on xy(-122) { ports = repeat(ngon(6, across: 26), at: [[-62, 0], [62, 0]]) }
+  ports = extrude(port_plan, 26)
+}

@@ -1,0 +1,14 @@
+partdown 2
+part "Pressure sensor plug" {
+  // The plug on a pressure sensor, with its clip and cable.
+  material "Nylon" (density: 0.00115 g/mm3)
+  color "#3b4650"
+  bought
+  sketch plug_plan on xy(94) { plug = rect(26, 22, corner: 5) }
+  plug = extrude(plug_plan, 30)
+  sketch clip_plan on xz(9) { clip = rect(12, 20, center: [0, 108], corner: 2) }
+  clip = extrude(clip_plan, 6)
+  sketch boot_plan on xy(122) { boot = circle(d: 15) }
+  boot = extrude(boot_plan, 12)
+  cable = tube(along: [[0, 0, 130], [0, 0, 166], [58, 0, 166]], d: 7, bend: 20)
+}

@@ -1,0 +1,24 @@
+partdown 2
+part "Outdoor fan motor" {
+  // Hangs under the propeller on four arms. The shaft is the Z axis.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#566879"
+  bought
+  sketch body_plan on xy(-262) { body = circle(d: 148) + spin(rect(14, 4, center: [78, 0]), count: 24) }
+  body = extrude(body_plan, 118)
+  sketch top_plan on xz { cap = polygon([[0, -118], [26, -118], [32, -128], [66, -134], [78, -146], [78, -152], [0, -152]]) }
+  top_cap = revolve(top_plan, axis: y)
+  sketch low_plan on xz { cap = polygon([[0, -290], [40, -290], [68, -282], [78, -268], [78, -256], [0, -256]]) }
+  low_cap = revolve(low_plan, axis: y)
+  sketch shaft_plan on xy(-124) { shaft = circle(d: 24) }
+  shaft = extrude(shaft_plan, 44)
+  // Four arms of bent strip from the motor to the corners of the ring.
+  frame arm_seat = place(origin: [-9.9, 9.9, 0], z: [1, -1, 0], x: [1, 1, 0])
+  sketch arm_plan on arm_seat { arm = polygon([[70, -210], [250, -190], [352, -130], [352, -106], [364, -106], [364, -136], [254, -200], [70, -222]]) }
+  arm = extrude(arm_plan, 28)
+  arms = spin(arm, count: 4, about: z)
+  sketch band_plan on xy(-226) { band = circle(d: 176) }
+  band = extrude(band_plan, 22)
+  sketch box_plan on yz(74) { box = rect(56, 46, center: [0, -176], corner: 5) }
+  box = extrude(box_plan, 34)
+}

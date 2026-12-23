@@ -1,0 +1,217 @@
+{
+  "kit": "a1a32c518c05c5f5b4551b71c96336583ee60d3067908d798ccf91db098affc0",
+  "tool": {
+    "name": "3D Builds command line",
+    "sha256": "6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8",
+    "taken": "2026-12-23"
+  },
+  "licence": "MIT OR Apache-2.0",
+  "files": {
+    "parts.json": "7cbaba55c7fb6409",
+    "pieces.json": "fd0beba0f599a8d2",
+    "tool.json": "9d21c87ef9c398d4"
+  },
+  "symbols": {
+    "cabinet": {
+      "drawn_by": "design lead",
+      "digest": "6a9121ae04044738"
+    },
+    "duct": {
+      "drawn_by": "design lead",
+      "digest": "6e814f8c6baa9c91"
+    },
+    "small_box": {
+      "drawn_by": "design lead",
+      "digest": "21f2608810eda75d"
+    }
+  },
+  "pieces": {
+    "base_rail": {
+      "source": "base_rail",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "77901bf7c9358e77",
+      "export": "870a783dba9aefa0",
+      "step": "d6a3ca3c4bfd725a",
+      "size_mm": [400, 78, 156],
+      "triangles": 356,
+      "drawn_triangles": 356,
+      "off_mm": 0.04
+    },
+    "box_control": {
+      "source": "box_control",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "14857fb27c515245",
+      "export": "3bf2956722076848",
+      "step": "e536e68753787bb0",
+      "size_mm": [258.1, 61, 201],
+      "triangles": 300,
+      "drawn_triangles": 300,
+      "off_mm": 0.04
+    },
+    "box_hanger": {
+      "source": "box_hanger",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "0538edaeb4e25ab2",
+      "export": "653cf4a2bd3f188f",
+      "step": "6068eaea37e252d0",
+      "size_mm": [50, 44, 218],
+      "triangles": 180,
+      "drawn_triangles": 180,
+      "off_mm": 0.04
+    },
+    "box_panel": {
+      "source": "box_panel",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "eefc39ba955f190f",
+      "export": "c4566802e9293be4",
+      "step": "b7dcfbe6b32811b5",
+      "size_mm": [120, 11, 120],
+      "triangles": 198,
+      "drawn_triangles": 220,
+      "off_mm": 0.1
+    },
+    "door_hinge": {
+      "source": "door_hinge",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "a6c041d29d17093a",
+      "export": "723b01e90d340ba1",
+      "step": "ac35161c84650d45",
+      "size_mm": [76, 23.3, 104],
+      "triangles": 224,
+      "drawn_triangles": 224,
+      "off_mm": 0.04
+    },
+    "door_latch": {
+      "source": "door_latch",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "9501fffcd58ff69c",
+      "export": "f480de27e68486c5",
+      "step": "df4ce5caef5bc0e1",
+      "size_mm": [104, 15, 104],
+      "triangles": 156,
+      "drawn_triangles": 156,
+      "off_mm": 0.04
+    },
+    "door_leaf": {
+      "source": "door_leaf",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "d77435ba7500785d",
+      "export": "b745ed0c50d142ef",
+      "step": "c42ebbe2fa866e01",
+      "size_mm": [158, 64, 158],
+      "triangles": 108,
+      "drawn_triangles": 108,
+      "off_mm": 0.04
+    },
+    "door_window": {
+      "source": "door_window",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "2e6876e0b38cd2e7",
+      "export": "fd771d5b7e97179d",
+      "step": "bd8a96acafcf1aaf",
+      "size_mm": [231.9, 20, 231.9],
+      "triangles": 380,
+      "drawn_triangles": 380,
+      "off_mm": 0.04
+    },
+    "duct": {
+      "source": "duct",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "6c97d2bc281c2866",
+      "export": "85f1f320b080b131",
+      "step": "109e5c54dd3f9294",
+      "size_mm": [254, 264, 264],
+      "triangles": 576,
+      "drawn_triangles": 576,
+      "off_mm": 0.03
+    },
+    "frame_corner": {
+      "source": "frame_corner",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "ab991cd519dd9599",
+      "export": "ca25ddc821942bc4",
+      "step": "0179a50408b0c8c2",
+      "size_mm": [56, 56, 56],
+      "triangles": 76,
+      "drawn_triangles": 76,
+      "off_mm": 0.04
+    },
+    "frame_post": {
+      "source": "frame_post",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "827b3c23915d4069",
+      "export": "67ed015d9be024ee",
+      "step": "ecae54cb5e8597ae",
+      "size_mm": [50, 50, 100],
+      "triangles": 80,
+      "drawn_triangles": 80,
+      "off_mm": 0.04
+    },
+    "rain_hood": {
+      "source": "rain_hood",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "b8d7530980a21bf6",
+      "export": "40eb0b5645265c5a",
+      "step": "708b7f77876525e0",
+      "size_mm": [404, 260, 560],
+      "triangles": 364,
+      "drawn_triangles": 364,
+      "off_mm": 0.05
+    },
+    "rating_plate": {
+      "source": "rating_plate",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "ef35e4047a8e0496",
+      "export": "741ff3658e095fd1",
+      "step": "1be5fbfd579c71e6",
+      "size_mm": [170, 6, 110],
+      "triangles": 188,
+      "drawn_triangles": 188,
+      "off_mm": 0.03
+    },
+    "roof_curb": {
+      "source": "roof_curb",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "a5fbd3e1881117e5",
+      "export": "a99a517ad151a0ec",
+      "step": "e4d1fc335743acfa",
+      "size_mm": [460, 460, 300],
+      "triangles": 160,
+      "drawn_triangles": 160,
+      "off_mm": 0.04
+    },
+    "roof_sheet": {
+      "source": "roof_sheet",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "7302c65fd8bd4fe6",
+      "export": "4fee7b07ad197c7f",
+      "step": "031f74fa35510efd",
+      "size_mm": [200, 252, 72],
+      "triangles": 76,
+      "drawn_triangles": 76,
+      "off_mm": 0.03
+    },
+    "vent_louvre": {
+      "source": "vent_louvre",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "cfaea27482991ab8",
+      "export": "977067ad7e7376bd",
+      "step": "37ef4c7c955f104b",
+      "size_mm": [310.1, 22.9, 210],
+      "triangles": 284,
+      "drawn_triangles": 284,
+      "off_mm": 0.05
+    },
+    "wall_panel": {
+      "source": "wall_panel",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "dd1fae9938081097",
+      "export": "e0066b33466c5205",
+      "step": "db42bcb5683ca60f",
+      "size_mm": [158, 50, 158],
+      "triangles": 204,
+      "drawn_triangles": 204,
+      "off_mm": 0.04
+    }
+  }
+}

@@ -1,0 +1,15 @@
+partdown 2
+part "Compressor stator" {
+  // The still half of the motor: a stack of steel plates pressed into the shell. The shaft is the Z axis.
+  // why: it has the same window as the shell, so that the rotor inside it can be seen turning.
+  material "1018 steel"
+  color "#566879"
+  bought
+  sketch stack_plan on xy(150) { stack = circle(d: 182) - circle(d: 104) }
+  stack = extrude(stack_plan, 112)
+  // The edges of the plates, drawn as a few grooves.
+  sketch groove_plan on xz { grooves = repeat(rect(8, 4), at: row(from: [91, 164], to: [91, 248], count: 7)) }
+  grooves = cut(groove_plan, axis: y)
+  sketch window_plan on xy(300) { window = polygon([[0, 0], [-122, -100], [-122, -170], [122, -170], [122, -100]]) }
+  window = cut(window_plan, depth: 200)
+}

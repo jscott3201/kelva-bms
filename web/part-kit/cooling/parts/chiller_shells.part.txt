@@ -1,0 +1,25 @@
+partdown 2
+part "Chiller shells" {
+  // The two vessels of a chiller, along X: the evaporator in front, at -Y, and the condenser behind it.
+  // why: a real vessel is closed. The one in front has a window, so that its tubes can be seen.
+  material "1018 steel"
+  color "#7f8b95"
+  sketch tube_plan on yz(-1400) {
+    evaporator = ngon(36, across: 700, center: [-400, -380]) - ngon(36, across: 672, center: [-400, -380])
+    condenser = ngon(32, across: 640, center: [400, -380]) - ngon(32, across: 612, center: [400, -380]) }
+  vessels = extrude(tube_plan, 2800)
+  // The thick plates at the ends that hold the tubes.
+  sketch end_plan on yz(-1430) {
+    near = ngon(36, across: 800, center: [-400, -380])
+    far = ngon(32, across: 740, center: [400, -380]) }
+  left_ends = extrude(end_plan, 34)
+  right_ends = repeat(left_ends, count: 2, by: [2826, 0, 0])
+  sketch window_plan on xz(800) { window = rect(1300, 470, center: [-560, -330]) }
+  window = cut(window_plan, depth: 330)
+  // Feet, welded to both vessels.
+  sketch foot_plan on yz(-1180) { foot = polygon([[-760, -620], [-700, -470], [-560, -640], [-240, -640], [-60, -560], [60, -560], [240, -640], [560, -640], [700, -470], [740, -620], [740, -830], [-760, -830]]) - polygon([[-640, -720], [640, -720], [640, -800], [-640, -800]]) }
+  foot = extrude(foot_plan, 30)
+  other_foot = repeat(foot, count: 2, by: [2330, 0, 0])
+  sketch pad_plan on xy(-846) { pads = repeat(rect(220, 200, corner: 12), at: [[-1165, -640], [-1165, 640], [1165, -640], [1165, 640]]) }
+  pads = extrude(pad_plan, 18)
+}

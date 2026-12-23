@@ -1,0 +1,22 @@
+partdown 2
+part "Reversing valve body" {
+  // The body of the valve that swaps the two coils of a heat pump. A slide moves inside it along X.
+  // why: the slide is not drawn, because its place would seem to show whether the unit heats or cools.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#c19a4b"
+  bought
+  sketch half_plan on xz { half = polygon([[-104, 0], [-104, 14], [-98, 24], [-84, 27], [-78, 27], [-78, 25], [78, 25], [78, 27], [84, 27], [98, 24], [104, 14], [104, 0]]) }
+  body = revolve(half_plan, axis: x)
+  // The saddles where the pipes are brazed on.
+  sketch top_plan on xy(16) { saddle = circle(d: 32) }
+  top_saddle = extrude(top_plan, 16)
+  sketch low_plan on xy(-34) { saddles = repeat(circle(d: 34), at: [[-46, 0], [0, 0], [46, 0]]) }
+  low_saddles = extrude(low_plan, 18)
+  // The small pilot valve on the front, on its bracket.
+  sketch bracket_plan on xy(-6) { bracket = rect(30, 40, center: [22, -40], corner: 3) }
+  bracket = extrude(bracket_plan, 5)
+  sketch pilot_plan on yz(-34) { pilot = circle(d: 17, center: [-50, 6]) }
+  pilot = extrude(pilot_plan, 78)
+  sketch end_plan on yz(38) { cap = ngon(6, across: 21, center: [-50, 6]) }
+  pilot_cap = extrude(end_plan, 10)
+}

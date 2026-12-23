@@ -15,6 +15,8 @@
 # Every file that can break the equality turns that part's lane on, and the self-test holds
 # scripts/ci-lanes.sh to it. A pin that cannot be read is a failure.
 set -euo pipefail
+# With CDPATH set, cd looks for a relative folder there first, and prints the one it took.
+unset CDPATH
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -178,6 +180,10 @@ PY
 
 check() { # check <manifests|resolved>
   local pin library commit blob theirs
+  # In a hook GIT_DIR names this repository, and git would look for the library's commit in it.
+  # A person's other variables stay: cargo may need them to fetch the library.
+  # shellcheck disable=SC2046 # one name a word
+  unset $(git rev-parse --local-env-vars)
   cd "$(git rev-parse --show-toplevel)"
   pin=$(read_pin ENGINE_PIN ENGINE_PIN)
   library=$(dependencies "$1" "$pin")
@@ -198,13 +204,67 @@ check() { # check <manifests|resolved>
   echo "Engine pin equals the library's ($pin)."
 }
 
+# Shuts the machine's git out of the self-test: the repository that GIT_DIR names in a hook, and a
+# person's settings (signing, hooks, an ignore file). First it points git at an empty repository, at an
+# index that is not there and at settings that refuse a commit, so the self-test fails without the lines
+# that drop them.
+isolate_git() { # isolate_git <scratch folder>
+  local name
+  mkdir "$1/machine"
+  printf '#!/bin/sh\necho "FAIL: check-pins: the self-test runs with the git settings of the machine" >&2\nexit 1\n' \
+    > "$1/machine/pre-commit"
+  chmod +x "$1/machine/pre-commit"
+  printf '[commit]\ngpgSign = true\n[tag]\ngpgSign = true\n[core]\nhooksPath = "%s"\n' "$1/machine" \
+    > "$1/machine/settings"
+  # With GIT_DIR set, git init makes no repository here and writes to the one that GIT_DIR names.
+  export GIT_DIR=$1/decoy
+  (unset "${!GIT_@}" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q "$1/elsewhere")
+  [[ ! -e $1/decoy ]] || {
+    echo 'FAIL: check-pins: git init wrote to the repository that GIT_DIR named' >&2
+    exit 1
+  }
+  export GIT_DIR=$1/elsewhere/.git GIT_INDEX_FILE=$1/index-of-the-machine
+  export GIT_CONFIG_GLOBAL=$1/machine/settings
+
+  # Every variable of git, not only those of `git rev-parse --local-env-vars`: a template folder has
+  # hooks too. The one that names the settings is not dropped but set, or git would read ~/.gitconfig.
+  for name in "${!GIT_@}"; do
+    [[ $name == GIT_CONFIG_GLOBAL ]] || unset "$name"
+  done
+  # Settings of its own, not none: with none, git still reads `ignore` and `attributes` in ~/.config/git.
+  printf '[core]\nexcludesFile = /dev/null\nattributesFile = /dev/null\n' > "$1/settings"
+  export GIT_CONFIG_GLOBAL=$1/settings GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
+}
+
+# Runs when the self-test ends, however it ends.
+finished=
+leave() { # leave <scratch folder>
+  local status=$? elsewhere=$1/elsewhere/.git
+  # After an error of `set -u`, bash 3.2 gives an EXIT trap the status 0.
+  if [[ $status == 0 && $finished != yes ]]; then
+    echo 'FAIL: check-pins: the self-test ended early, and the cases after that did not run' >&2
+    status=1
+  fi
+  if [[ ! -d $elsewhere ]]; then
+    echo 'FAIL: check-pins: the self-test ended before its throwaway repository was made' >&2
+    status=1
+  elif [[ -e $1/index-of-the-machine || $(git --git-dir="$elsewhere" rev-list --all --count) != 0 ||
+    -n $(git --git-dir="$elsewhere" for-each-ref) ]]; then
+    echo 'FAIL: check-pins: the self-test wrote to the repository or the index that a hook names' >&2
+    status=1
+  fi
+  rm -rf "$1"
+  exit "$status"
+}
+
 # Each case is a scratch repository with a stub cargo, so no case needs a toolchain or the network.
 self_test() {
-  local tmp failed=0 pin other commit engine library bacnet on_other no_pin empty_pin
+  local tmp failed=0 pin other commit engine library bacnet on_other no_pin empty_pin output
   tmp=$(mktemp -d)
   # Expanded now: tmp is local to this function.
   # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" EXIT
+  trap "leave '$tmp'" EXIT
+  isolate_git "$tmp"
   pin=$(printf 'a%.0s' {1..40}) other=$(printf 'b%.0s' {1..40})
   engine=https://github.com/jscott3201/open-control-engine
   library=https://github.com/jscott3201/open-control-library
@@ -303,6 +363,13 @@ JSON
   want accepted manifests_at_their_pins --manifests
   # The stub cargo refuses a call without --locked, which could resolve what Cargo.lock does not hold.
   want accepted cargo_metadata_runs_locked
+  # As a hook starts it, with an index that git cannot read. Not through want, whose next tree would then
+  # have no repository of its own.
+  output=$(GIT_DIR=$tmp/elsewhere/.git GIT_INDEX_FILE=$tmp/settings PATH="$tmp/bin:$PATH" \
+    bash "$self" 2>&1) || {
+    printf 'FAIL: check-pins equal_pins_in_a_hook: want accepted, got:\n%s\n' "$output" >&2
+    failed=1
+  }
   PATH="$tmp/old-python:$PATH" want 'needs Python 3.11 or later' a_python_without_a_toml_parser --manifests
 
   # The library's pin: a different one, and every way of failing to read it.
@@ -468,6 +535,7 @@ TOML
   done
   [[ $failed == 0 ]] || exit 1
   echo 'Engine pin rules hold.'
+  finished=yes
 }
 
 case "${1:-}:$#" in

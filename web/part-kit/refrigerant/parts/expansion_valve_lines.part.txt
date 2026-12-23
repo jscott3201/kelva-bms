@@ -1,0 +1,16 @@
+partdown 2
+part "Expansion valve lines" {
+  // The copper pipes, and the thin tube from the head to the bulb that feels how warm the suction pipe is.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  inlet = tube(along: [[-56, 0, -5], [-128, 0, -5]], d: 14, bend: 0)
+  outlet = tube(along: [[0, 0, -46], [0, 0, -124]], d: 20, bend: 0)
+  sketch cuff_plan on xy(-128) { cuff = circle(d: 26) }
+  cuff = extrude(cuff_plan, 26)
+  side_line = tube(along: [[0, -32, -5], [0, -64, -5], [0, -64, -124]], d: 7, bend: 14)
+  // The thin tube winds twice, so that it takes up shaking, and ends at the bulb.
+  thin = tube(along: spline([[0, 0, 80], [6, 2, 100], [34, 14, 112], [66, 6, 100], [72, -14, 82], [54, -18, 70], [44, 0, 84], [62, 14, 100], [92, 8, 92], [104, 0, 56], [104, 0, 22]]), d: 5)
+  sketch bulb_plan on xy(-62) { bulb = circle(d: 20, center: [104, 0]) }
+  bulb = extrude(bulb_plan, 88)
+  bulb_ends = chamfer(edges(bulb.start, bulb.sides) + edges(bulb.end, bulb.sides), 5)
+}

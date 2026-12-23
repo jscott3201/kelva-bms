@@ -1,13 +1,18 @@
 name: Publish the guide
 # Publishes the user guide on GitHub Pages, at https://jscott3201.github.io/kelva-bms/. It is not part of
-# the gate: nothing starts it but a dispatch by hand, and CI OK does not wait for it.
+# the gate: no pull request starts it, and CI OK does not wait for it.
 #
 #   gh workflow run guide-pages.yml --ref main
 #
-# - The guide says what the node does now, so from v0.2.0 on it is published from main, after the
+# - The guide says what the node does now, so from v0.2.0 on it is published from main, by hand, after the
 #   release is tagged (docs/release.md, step 6). Until then main holds the guide of v0.1, and
-#   development's is the one that matches what a visitor clones: publish that with
-#   --ref development. scripts/guide-source.sh refuses anything else.
+#   development's is the one that matches what a visitor clones. So a merge into development that changes
+#   it starts a run, and --ref development does by hand. The pull request that prepares v0.2.0 takes the
+#   push out. scripts/guide-source.sh refuses anything else, however the run started.
+# - A run publishes the newest commit of its branch, not the one it was started for: GitHub promises no
+#   order for runs that wait, and a run that is run again keeps its old commit. The exception is the deploy
+#   job run again by itself, whether it failed or not: that takes the pages its own run built. Start a new
+#   run instead.
 # - A run uses the copy of this file that its own branch holds, so what keeps other branches out of the
 #   environment github-pages is that environment's rule in the repository's settings. Set it before the
 #   first run (docs/release.md, step 6). It does not bind a workflow that names another environment:
@@ -15,8 +20,18 @@ name: Publish the guide
 # - The whole site is replaced each time. The release index is planned for the same site
 #   (docs/design/releases-and-channels.md): from then on, one deployment has to carry both.
 # - The deploy job checks nothing out and runs no code of this repository. It alone may write to Pages.
-run-name: Publish the guide from ${{ github.ref_name }} at ${{ github.sha }}
+run-name: Publish the guide from ${{ github.ref_name }}, started at ${{ github.sha }}
 on:
+  push:
+    branches: [development]
+    # What the published pages are built from, and what decides whether they are. The build reads nothing
+    # else of this repository. When a page takes something from web/, that joins the list.
+    paths:
+      - guide/**
+      - .node-version
+      - .agents/gate.sh
+      - scripts/guide-source.sh
+      - .github/workflows/guide-pages.yml
   workflow_dispatch:
 
 permissions:
@@ -33,6 +48,9 @@ concurrency:
 
 jobs:
   build:
+    # A fork that follows development gets the same pushes, and publishes nothing. Without a build there is
+    # no deploy.
+    if: ${{ !github.event.repository.fork }}
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
@@ -40,10 +58,19 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          # The branch, so its newest commit. Without this line it is the commit that started the run.
+          ref: ${{ github.ref }}
           # The next step reads the tags on this commit.
           fetch-depth: 0
       # Fails, so that nobody takes a skipped run for a published guide.
       - run: bash scripts/guide-source.sh
+      # The run's title and the deployment name the commit that started the run, which may be an older one.
+      - name: Name the commit that is published in the run's summary
+        run: |
+          {
+            echo "The guide is built from this commit:"
+            git rev-parse HEAD
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version

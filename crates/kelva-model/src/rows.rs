@@ -112,13 +112,32 @@ impl<'a, 'c> Rows<'a, 'c> {
     }
 }
 
-fn read(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<Records, Unreadable> {
+/// The rows of `section` in the revision with these digests, for somebody who keeps them, and none for `None`. Before
+/// anything is built, `may` is told how much the section takes in memory, and can refuse it.
+pub(crate) fn section<T, E: From<Unreadable>>(
+    moment: &Transaction<'_>,
+    of: Option<&Digests>,
+    section: Section,
+    may: impl FnOnce(usize) -> Result<T, E>,
+) -> Result<(Records, T), E> {
+    let Some(of) = of else {
+        return Ok((Records::new(), may(0)?));
+    };
     let document = revision::document(moment, of, section)?;
+    let allowed = may(document.weight())?;
+    Ok((built(of, &document)?, allowed))
+}
+
+fn read(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<Records, Unreadable> {
+    built(of, &revision::document(moment, of, section)?)
+}
+
+fn built(of: &Digests, document: &SectionDocument) -> Result<Records, Unreadable> {
     let records = canonical::read(document.text()).ok().and_then(records);
     // The digest is right, so somebody has worked it out again for something that no node writes.
     records.ok_or(Unreadable::Altered {
         revision: of.revision(),
-        part: Part::Section(section),
+        part: Part::Section(document.section()),
     })
 }
 

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 130" width="160" height="130" role="img">
+  <title>Small box</title>
+  <desc>The thin sheet metal box of a unit above a ceiling, hung on threaded rods, with the closed enclosure of its controller on the side.</desc>
+  <g data-piece="box_hanger">
+    <rect class="tone-painted part-line" x="32.2" y="4" width="3.6" height="34" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="29.6" y="24" width="8.8" height="4.4" rx="0.8" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="25" y="28" width="18" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-painted part-line" x="25" y="31" width="18" height="13" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-motor part-line" cx="29.5" cy="38.5" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="38.5" cy="38.5" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <rect class="tone-painted part-line" x="124.2" y="4" width="3.6" height="34" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="121.6" y="24" width="8.8" height="4.4" rx="0.8" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="117" y="28" width="18" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-painted part-line" x="117" y="31" width="18" height="13" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-motor part-line" cx="121.5" cy="38.5" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="130.5" cy="38.5" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+  </g>
+  <g data-piece="box_panel">
+    <rect class="tone-bare part-line" x="12" y="36" width="136" height="84" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M20 36V120M140 36V120" fill="none" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-bare part-line" x="24" y="47" width="112" height="3" rx="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-bare part-line" x="24" y="107" width="112" height="3" rx="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-motor part-line" cx="16" cy="44" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="16" cy="112" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="144" cy="44" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="144" cy="112" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+  </g>
+  <g data-piece="box_hanger">
+    <rect class="tone-painted part-line" x="25" y="32" width="18" height="12" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-motor part-line" cx="29.5" cy="39" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="38.5" cy="39" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <rect class="tone-painted part-line" x="117" y="32" width="18" height="12" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-motor part-line" cx="121.5" cy="39" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="130.5" cy="39" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+  </g>
+  <g data-piece="box_control">
+    <rect class="tone-dark part-line" x="50" y="57" width="60" height="42" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.4"/>
+    <rect class="tone-dark part-line" x="56" y="62" width="48" height="20" rx="2" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="part-line" d="M68 87H92M68 90.4H92M68 93.8H92" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-bare part-line" cx="53.6" cy="60.6" r="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-bare part-line" cx="106.4" cy="60.6" r="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-bare part-line" cx="53.6" cy="95.4" r="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-bare part-line" cx="106.4" cy="95.4" r="1" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.5"/>
+    <rect class="tone-dark part-line" x="58" y="99" width="6" height="7" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="68" y="99" width="6" height="7" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+</svg>
