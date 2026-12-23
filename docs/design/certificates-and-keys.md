@@ -99,7 +99,7 @@ Every renewal makes a new key. Lives are first figures, each a setting within th
 | Item | Default algorithm | Life (default, ceiling) | Issued by | Renewal | Rotation and revocation |
 | --- | --- | --- | --- | --- | --- |
 | Node authority | ECDSA P-256, name-constrained | 10 years | The node at first boot | None | Console only: a new authority beside the old; the setup page shows both QR codes; the listener switches once a person confirms; the old one is kept until it ends |
-| Listener certificate, node-issued | ECDSA P-256 | 90 days | Node authority, automatically | At half its life (45 days left), and when an address changes | New key each time |
+| Listener certificate, node-issued | ECDSA P-256 | 90 days | Node authority, automatically | At half its life (45 days left), and when an address changes. No confirm window holds it back ([configuration-identity.md](configuration-identity.md), “The confirm window”) | New key each time |
 | Listener certificate, site-issued | ECDSA P-256 | 1 year, 398 days | Listener issuing CA, by signing request | Request ready at 45 days left; alarms at 30 and 7 | Swapped live under the reachability confirm window (AIO-470) |
 | BACnet/SC operational certificate | ECDSA P-256; ML-DSA-65 on an opt-in hierarchy | 90 days, 398 | BACnet/SC issuing CA, or the BMS's SC authority | Request ready at 45 days left; alarms at 30 and 7 | The network reconnects once, held like a link loss of that network only |
 | Site root | ECDSA P-384; ML-DSA-87 on an opt-in hierarchy | 15 years | `kelva authority init` | None | A new root is a re-key done by rollover of the issuing CAs |

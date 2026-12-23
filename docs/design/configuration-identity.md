@@ -299,7 +299,7 @@ Two rules hold across the classes. A change that narrows authority is applied be
 
 A reachability change can lock out the person who made it. After such a change is applied, the node waits for a confirmation from a new session that reaches it through the changed path. With no confirmation inside the window, 10 minutes until AIO-470 makes it a setting, the node publishes the reverse change itself and records why.
 
-**It is built at v0.7 Diagnose** (design lead, 2026-12-23): the window, the confirmation and the reverse change with AIO-1112, a start that finds a change waiting with AIO-1113, and last who may confirm and from where with AIO-470. Until all three are there, no such change is published while the node runs. From v0.4 the settings of this class are shown and cannot be changed (`setting_needs_confirm_window`), and the plan of a draft with such a change has a finding (AIO-552). The revision of the node file is the exception, as below. AIO-470 takes both out.
+**It is built at v0.7 Diagnose** (design lead, 2026-12-23): the window, the confirmation and the reverse change with AIO-1112, a start that finds a change waiting with AIO-1113, and last who may confirm and from where with AIO-470. Until all three are there, no such change is published while the node runs. From v0.4 the settings of this class are shown and cannot be changed (`setting_needs_confirm_window`), and the plan of a draft with such a change has the finding `reachability_needs_confirm_window` (AIO-552). The revision of the node file is the exception, as below. AIO-470 takes both out. The node’s own BACnet instance is a value of the network row, so until v0.7 it is set in the node file and changes at a start. A certificate that the node issues to its own listener anew, for a new address or before the old one ends, is no change of this class and is never held back: no row changes, and it comes from the authority that the browsers trust already.
 
 This is the only automatic rollback in the design, but for a pairing of the site link without a handshake ([site-link.md](site-link.md)). It undoes a change to how people reach the node, never a change to what the node commands. The rules (design lead, 2026-12-23, AIO-1112 and AIO-1113):
 
@@ -321,7 +321,14 @@ This is the only automatic rollback in the design, but for a pairing of the site
   - The node file is compared with the head after the undo is stored. For as long as a change still waits, it is not compared: the start goes on and says that the file waits for the next start.
 - **A revision that the node file makes at a start** waits for no confirmation and may hold everything at once (AIO-1029): whoever edits that file is at the box.
 
-**A head that has a finding already** (design lead, 2026-12-23, AIO-1112). Until v0.7 any finding on the whole site refuses a publish. From then on the head can have one, after a reverse change that was stored with it, and one single draft would have to repair them all. So a publish goes through when each of its findings is on the head already: the same code, record, key and field. A finding in a field that the draft itself sets never counts as an old one, so nobody replaces one wrong value with another. The plan shows the old findings apart from the new ones. The comparison uses all of them, not only those that a list shows, and costs one more check, of the head, only when there is a finding.
+**A head that has a finding already** (design lead, 2026-12-23, AIO-1112). Until v0.7 any finding on the whole site refuses a publish. From then on the head can have one, after a reverse change that was stored with it, and one single draft would have to repair them all. So a publish goes through when each of its findings is an old one. The reverse change puts back rows of the class reachability alone, so the rule goes no further than they do:
+
+- **A finding is old** only when the head has it too, it is on a row of a record that carries how people reach the node, and the draft leaves that row as it is. When the draft changes the row, the finding is old only if it names a field and the draft leaves the value of that field as it is. So a row with two wrong fields can be repaired one after the other, and nobody replaces one wrong value with another.
+- **Any finding on a grant, a role, an owner, a point or a budget refuses the publish as before,** whether or not the head has it: a role that is given more rights would otherwise hide behind the finding that its grant has already.
+- **Two findings are the same** when their full names are: the code, the record, the key, the field and what the text names. They are counted, so two at one place are two.
+- **The plan shows the old findings apart from the new ones,** and its token names a digest of them. When the old findings differ at the publish, fewer of them too, it is refused and planned again: an update can add a rule between the two, and nobody would have seen what it finds.
+
+The comparison uses all of the findings, not only those that a list shows, and costs one more check, of the head, only when there is a finding.
 
 Node settings on the box are outside this, since they need a restart. The command line edits that file through a check, keeps the previous copy beside it, and tells the person how to put it back.
 
@@ -332,6 +339,13 @@ Prepare exists so that apply rarely fails. When a subsystem still cannot take a 
 It is offered the head again with the next publish, at the next start, and when a person asks for it. The node does not try by itself in a loop. One table of the operating state, `model_applied`, has a row for each subsystem with the revision that it runs, since when, and the revision that it could not take with the reason. From v0.7 a row for the change that waits for its confirmation stands beside them (AIO-1112). That row names its revision and the one before it, and both are kept for as long as it waits. Until an undo is stored, the row of a subsystem names the head and says that the undo is on top. A kill between publish and apply is finished by the next start, because every subsystem is built from the head. Only a change that waits for its confirmation is undone instead, by AIO-1113 (design lead, 2026-12-23, AIO-733).
 
 A subsystem that hangs keeps the head that it was given, and no limit holds a new head back because of that, since the others have to go on. Two heads share the sections that did not change between them. What the older heads take has a row of its own in [performance-budget.md](performance-budget.md).
+
+**From v0.4 it stops nobody from publishing either** (design lead, 2026-12-23, AIO-1116). Prepare counts a subsystem that is still taking the revision before as one that has not answered, so without this rule one hanging service would block every publish of the site.
+
+- For the first 60 s after its publish nothing changes: the next plan or publish waits for it inside the 5 s of prepare, and is refused with its name when it does not come back.
+- From then on it has a gap for its silence (`no_answer`). It is not asked, not waited for and no refusal any more. The plan and the answer of the publish name it and say that it was not asked. When it answers in the end, it is given the newest head.
+- **A subsystem that decides who may do what is the exception.** Each subsystem declares the records that it decides rights by. A change of one of them is refused for as long as it hangs, and at once instead of after a wait, so nobody believes that something was taken away while the part that enforces it still runs the old revision. An act that only takes authority away goes past this as past any refusal (AIO-1091).
+- A service that was given up and built anew takes the place of the old one: it is asked and is offered the head, as at a start. A late answer of the old one counts for nothing.
 
 At a start each subsystem is offered the head first. One that cannot take it goes back to the revision that it ran before, and the gap is reported again. So that revision and its sections are kept for as long as a row names it. **A subsystem that decides who may do what never goes back:** an older revision of the grants, the allow list or the level table could give back what somebody has taken away. It stays without one and gives nobody anything:
 
@@ -345,6 +359,13 @@ The node does not roll the revision back on its own. A person fixes the cause or
 ### Rollback
 
 Rolling back is publishing a draft that reverses one or more revisions (more than one draft where reachability is a part of them), and it goes through the same seven steps. It restores configuration. It does not restore operating state, and it does not bypass a gate: a deployment that returns to an earlier program revision is promoted again by a person.
+
+The node works the draft out for the person who asks (design lead, 2026-12-23, AIO-734):
+
+- **What it reverses** is one revision or several in a row, which need not end at the head. The revision before the first is compared with the last, so a row that was changed twice, or added and removed again, comes out right. The first revision of a site can be rolled back too.
+- **A row that was changed since stays as it is.** Where the head no longer has a row as the last of these revisions left it, changed or gone, the rollback leaves it out and names it, with the revision that changed it last. Otherwise it would undo a later change with nobody told, which no other draft can do either. Whoever wants that row back as well rolls back up to that revision, or edits it. When a row that was left out makes the rest invalid, the plan has the finding, and nothing else is added or dropped for it.
+- **It opens a draft of the person who asked and does not publish it.** When nothing is left to reverse, it opens none and says so.
+- **A draft that is still being filled cannot be published.** A large rollback takes many calls, and a crash between two of them leaves a part of it. So the draft is opened with a mark that says what fills it and how many changes that takes, and the last call takes the mark away. While the mark stands, the plan has a finding that says how much is missing, no other call adds to the draft, and it can be discarded. Nobody goes on with such a draft after a crash. `kelva site apply` uses the same mark (AIO-468).
 
 ### Who may publish
 
@@ -861,7 +882,7 @@ Implementation issues are cut only after the owner’s answers. Expected, by mil
 
 - `v0.1`: the id type and prefix register, used first by the point table (AIO-67); the small node settings file and its check (AIO-73).
 - `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; the audit envelope; drift findings.
-- `v0.4` (Serve, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` and then `v0.3` before): first boot, local accounts and sessions (AIO-112); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The settings that change how people reach the node are shown, and cannot be changed yet (AIO-552).
+- `v0.4` (Serve, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` and then `v0.3` before): first boot, local accounts and sessions (AIO-112); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The settings that change how people reach the node are shown, and cannot be changed yet (AIO-552). A part that hangs with an earlier change holds up no later publish (AIO-1116).
 - `v0.7`: the confirm window, with the reverse change (AIO-1112), the undo at a start (AIO-1113), and who may confirm, the new session through the changed path and the setting (AIO-470). From then on those settings can be changed.
 - `v0.11`: agent principals, sponsors and tokens.
 - `v0.12`: the bundle, the recovery key, restore, the shared preflight, and the conversion machinery: the chain, the fixture site and layout number 1. The first real conversion comes with the first later minor version that changes the layout.

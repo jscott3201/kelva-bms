@@ -140,7 +140,7 @@ Import has four steps, and each one leaves a record. Nothing is read on a cycle 
 
 ### What a BACnet inventory brings
 
-`Device::inventory` returns one record per object: name, description, units, state texts, number of states, whether it takes commands, relinquish default, COV increment, minimum and maximum present value, polarity, status flags, reliability, event state and the priority in control. A value of the wrong type is kept as a problem on its row and stays out of the record. The node copies these into the point row as device facts, each marked with the scan that read it.
+`Device::inventory` returns one record per object: name, description, units, state texts, number of states, whether it takes commands, relinquish default, COV increment, minimum and maximum present value, polarity, status flags, reliability, event state and the priority in control. A value of the wrong type is kept as a problem on its row and stays out of the record. One read of the whole object list ends after the longest time of one call, because an order may stand behind it. So a list that takes longer is read in pieces, several elements in one request, and one by one only from a device that refuses that. A read without an answer is repeated twice at most. An inventory that ends early leaves no rows, and says how many objects it had read of how many and why it ended (design lead, 2026-12-23, AIO-646). The node copies these into the point row as device facts, each marked with the scan that read it.
 
 ### Device profiles
 
