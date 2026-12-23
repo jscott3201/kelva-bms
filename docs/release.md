@@ -180,9 +180,8 @@ The lead starts it. The workflow refuses a commit of `main` that no release tag 
 that is not named `kelva-bms` ([`scripts/guide-source.sh`](../scripts/guide-source.sh)).
 
 **Until v0.2.0** the guide is published from `development`, after a merge that changes `guide/`, because
-`main` holds the guide of v0.1. AIO-1129 makes that start by itself; no merge waits for it (owner,
-2026-12-23, which replaces the plan of 2026-12-21 to start with the tag of v0.5). The guide has been live
-since the repository opened.
+`main` holds the guide of v0.1. It is live from the day the repository opens (owner, 2026-12-23, which
+replaces the plan of 2026-12-21 to start with the tag of v0.5).
 
 The settings behind it were made on 2026-12-23, before the repository opened: Settings, Pages, Source is
 "GitHub Actions", and the environment `github-pages` lets only `development` deploy. GitHub does not
