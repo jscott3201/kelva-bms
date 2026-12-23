@@ -1,6 +1,6 @@
 # Releasing the node
 
-A release takes `development` as it stands into `main`, with its changelog section assembled from the
+A release takes `development` as it stands into `main` (v0.12 will not, see "Candidates"), with its changelog section assembled from the
 fragments, and the owner tags the commit that the merge leaves on `main`. Afterwards `main` goes back
 into `development`, so that the next release can merge. The release workflow that builds, signs and
 publishes from a tag is designed in [`releases-and-channels.md`](design/releases-and-channels.md) and
@@ -63,7 +63,11 @@ branches in a checkout that others use:
    what the node can do today. Correct what it can do at every release. "Nothing is released yet" means that
    there is no build to install: it goes with the first release that publishes one, planned as v0.12. Until
    then the banner names the version that the guide describes, from v0.2.0 on. For v0.2.0, do "Once" in
-   step 6 as well.
+   step 6 as well. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page, and
+   the release notes say that no real building has run the version, whether an outside penetration test
+   was made, which rows of [the performance budget](design/performance-budget.md) are still open, and what
+   the 30 day run left out. Whether "Kelva is not ready for a building" stays in `README.md` and
+   `SECURITY.md` then is the owner's decision.
 6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
    deleted fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
@@ -203,5 +207,8 @@ redirect a Pages site when a repository is renamed.
 
 Stop and ask the owner before the first `-rc`. How a candidate is prepared, and how a release's
 section takes in the sections of its candidates, is not settled (AIO-1014). The design note says
-which releases have candidates ("Channels and the release index"). The script already takes the
-form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.
+which releases have candidates ("Channels and the release index"). For v0.12 the release must equal the
+candidate that passed its run but for version and changelog. So from the first candidate it is taken from a
+branch of its own, not from `development` as it stands
+([`performance-budget.md`](design/performance-budget.md), "The run of the first release"). The steps for
+that join this document with the same issue. The script already takes the form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.

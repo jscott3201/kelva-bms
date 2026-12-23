@@ -61,7 +61,7 @@ Left out of the first release: video, HEIC and SVG images, office documents, sea
 
 **Checking.** The daily store check hashes part of the files, so that each is read at least every 30 days. A missing or changed file raises a Medium node alarm that names the attachment, and the page says “file damaged” or “file missing” in its place, never a blank. Rows marked “not on this box” are skipped: after a restore they are expected, and one alarm each would be a flood.
 
-**Layout.** The directory layout, the bundle's file part and the floor plan images in the site directory belong to the set the one layout number names, so they are frozen from the first site's build and change only with a forward conversion ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”). A conversion moves files and never rewrites one.
+**Layout.** The directory layout, the bundle's file part and the floor plan images in the site directory belong to the set the one layout number names, so they are frozen from the first candidate of v0.12 and change only with a forward conversion ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”). A conversion moves files and never rewrites one.
 
 ## Sending a file
 
@@ -189,7 +189,7 @@ Bundles and the package are built at v0.12. Until then a photo has no copy but t
 
 ## Constants and settings
 
-`files.max_size` is the only setting. The other figures bound hostile input or keep evidence honest, so they are constants, listed in the settings register as fixed floors: the image limits and 200 MB decoded, the logo's 1,000 pixels and 512 KB, 640 pixels, 16 MB, 1 MB, 50 MB, 64 MB and a utility file's 32 MB, the upload's 10 minutes, 256 KB in 30 seconds, two and eight at once, eight waiting images, 20 photos, 200 documents and 50 units in one act, three controller files and half the store, 7 days for a stray, 30 days for the check and for a whole bundle, 80%, and the free-space floor. All are guesses until the first pilot.
+`files.max_size` is the only setting. The other figures bound hostile input or keep evidence honest, so they are constants, listed in the settings register as fixed floors: the image limits and 200 MB decoded, the logo's 1,000 pixels and 512 KB, 640 pixels, 16 MB, 1 MB, 50 MB, 64 MB and a utility file's 32 MB, the upload's 10 minutes, 256 KB in 30 seconds, two and eight at once, eight waiting images, 20 photos, 200 documents and 50 units in one act, three controller files and half the store, 7 days for a stray, 30 days for the check and for a whole bundle, 80%, and the free-space floor. All are guesses until real sites use them.
 
 ## What each issue builds
 

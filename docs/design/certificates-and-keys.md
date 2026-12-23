@@ -33,7 +33,7 @@ Kelva is post-quantum ready for confidentiality in the first release and prepare
 | One settings register; safety groups; fixed floors; one rights register ([settings-and-rights.md](settings-and-rights.md)) | Certificates and cryptography is a safety group; Manage certificates joins the rights register |
 | Remote ceiling: looser changes never from a remote session; console-only acts (owner answers of 2026-12-20 on AIO-560) | Applied below: every looser change in this group is marked in the register as widening remote reach, so `setting_remote_cannot_widen` refuses it remotely ([remote-administration.md](remote-administration.md), [settings-and-rights.md](settings-and-rights.md)) |
 | A fault stays inside the part that has it; supervision classes core, service and job ([supervision-recovery.md](supervision-recovery.md)) | A refused or ended BACnet/SC certificate is a link loss for that network only; the core and other networks run on |
-| Formats stay at revision 1 until 1.0 | The signing batch and the key register change in place until the pilot; from then the key register freezes with the node store |
+| Formats stay at revision 1 until 1.0 | The signing batch and the key register change in place until the first candidate of v0.12; from then the key register freezes with the node store |
 
 ## Where the libraries stand (2026-12-20)
 

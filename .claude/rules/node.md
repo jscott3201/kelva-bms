@@ -46,9 +46,9 @@ lead moves the rules in when the release opens.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
   with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock with no step over
   2 s since. The chip is judged once, at the first look of the boot, and the answer is journaled, a no as well: its
-  own time is at most 30 minutes from the system clock, not earlier than the build date (the commit's time; a build
-  without one trusts no chip) and at most 30 minutes earlier than the newest entry, by sequence number, of an
-  earlier boot. No service decides on its own.
+  own time is at most 30 minutes from the system clock, and the earlier of the two is not before the build date (the
+  commit's time; a build without one trusts no chip) and at most 30 minutes before the newest entry, by sequence
+  number, of an earlier boot. No service decides on its own.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
   them. The supervisor's own thread takes that exit (code 3) and sends the watchdog ping: no lock of a part, no wait
   for the store without a limit. The tasks that wait for a stop or run it take no lock of a part either: such a read runs where it can

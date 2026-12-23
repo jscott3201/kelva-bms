@@ -589,7 +589,7 @@ The node is extended at four seams. None of them puts another party’s applicat
 | --- | --- | --- | --- |
 | API client | Apps, dashboards, tenant apps, analytics, maintenance links, a portfolio service | A service principal with grants; HTTP, the stream and webhooks | From v0.4 |
 | Content | Sequences and fault rules from the library, equipment templates, device profiles, request types, report templates | Schema-checked data with a digest, imported through the API | As each service lands |
-| Driver | A new protocol or device family | A compiled-in Rust crate now; later a signed WebAssembly file in a locked process beside the node ([driver-plugins.md](driver-plugins.md), AIO-8) | Loader on demand after the pilot, no date (owner, 2026-12-23) |
+| Driver | A new protocol or device family | A compiled-in Rust crate now; later a signed WebAssembly file in a locked process beside the node ([driver-plugins.md](driver-plugins.md), AIO-8) | Loader on demand after the first release, no date (owner, 2026-12-23) |
 | Agent | Model-driven work | The agent interface | v0.11 |
 
 A commercial product, a hosted or portfolio service included, uses the public API only. If it needs something the API lacks, the operation is added to the catalog for everyone. There are no private routes. This is what keeps the open core honest and the fork unnecessary.
