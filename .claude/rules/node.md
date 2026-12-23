@@ -87,6 +87,7 @@ lead moves the rules in when the release opens.
 | v0.4 Serve | The one decision function with Cedar behind it | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) |
 | v0.4 Serve | The one crypto policy, the key register and the data key | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
 | v0.4 Serve | `kelva-updater`, the one root helper: its units, request channel and limits act; installs at v0.12 | [`node-updater.md`](../../docs/design/node-updater.md) |
+| v0.4 Serve | The parser child for untrusted files: its two locks, its own unit and user (AIO-544 tries the unit first) | [`supervision-recovery.md`](../../docs/design/supervision-recovery.md), "Untrusted heavy work" |
 | v0.9 Notify | The one outbox, and what may leave the node | [`notifications-escalation.md`](../../docs/design/notifications-escalation.md), [`site-link.md`](../../docs/design/site-link.md) |
 | v0.11 Agents | The assistant beside the node: its socket, group and unit | [`assistant-process.md`](../../docs/design/assistant-process.md) |
 | v0.11.2 Harden | The node authority and the signing key pair; certificates from a site CA | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |

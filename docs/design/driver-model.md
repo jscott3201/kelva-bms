@@ -6,6 +6,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 **Amended on 2026-12-21 (owner, AIO-317).** Modbus reads over TCP are in the first release, at v0.11.1 Energy (first planned for v0.12), with write model “none” until its writes are built ([driver-binding.md](driver-binding.md), “Modbus”).
 
+**Amended on 2026-12-23 (owner, AIO-312, AIO-8).** BACnet and Modbus stay compiled in, on a base they share: the parts of the BACnet driver that are not about BACnet, and the frame gate, move there before Modbus is built (“The shared driver base”). Driver plugins run in a separate locked process with a contract of one step function ([driver-plugins.md](driver-plugins.md)), which replaces the WIT package planned under gap 12.
+
 ## Summary and recommendation
 
 Kelva can take on new protocols and new outside systems without changing its core if every value comes in through one intake, every change to equipment goes out through command authority, and every delivery the node pushes goes through one outbox; everything else that leaves is a served read or one of the two cursor exporters ("Data out: one egress model"). The driver contract in the accepted driver binding note (AIO-8) already has the right shape. This note widens it into a model a fourth, fifth and tenth protocol can follow, maps every path data takes in and out of the node, and lists the twelve gaps the map shows.
@@ -35,7 +37,7 @@ These are settled and are not reopened here.
 | Decision | Where | What it means here |
 | --- | --- | --- |
 | One shape: network, device, point; read half and write half; write half held only by command authority | [Driver binding (AIO-8)](driver-binding.md) | The model widens this contract; it does not replace it |
-| Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow, loader after three drivers | AIO-8, owner decision 6 | Every rule here must hold for a plugin too |
+| Drivers compiled in for v1; the contract designed so sandboxed WebAssembly plugins can follow. The loader has no date and starts on demand after the pilot (owner, 2026-12-23) | AIO-8, owner decision 6; [driver-plugins.md](driver-plugins.md) | Every rule here must hold for a plugin too |
 | BACnet first, Haystack in the first release, Modbus TCP reads in the first release (owner, 2026-12-21), oBIX dropped | Owner | Modbus is the second implementation. It waits for its stack refresh, and v0.11.1 takes the read half only |
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, start counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
@@ -110,7 +112,7 @@ None of the twelve gaps changes an owner decision. Gaps 1, 2, 4 and 7 are the on
 | 9 | Silence detection is written for BACnet (the check read). Protocols that only send on change have nothing to poll | A dead MQTT or KNX device would look steady forever | Each collection mode declares its silence rule; the conformance kit tests it |
 | 10 | Driver time. The bench runs drivers in lockstep on a simulated clock (AIO-244). rusty-bacnet reads Tokio’s clock, which a test can pause; a plugin has no Tokio | A driver that reads the system clock breaks lockstep runs and replays | Drivers read time only from the node’s clock port; a conformance check |
 | 11 | No build issue for Modbus, and the plugin pass named Modbus as the first proof of the contract | The contract is proven by one protocol until v0.11.1 | AIO-317, since 2026-12-22 in v0.11.1 for its read half, blocked by rusty-modbus #152, #153 and, for the conformance kit, #154 |
-| 12 | The contract’s version was left open in AIO-8 | Plugins and the developer kit need a stable target | Contract revision 1 lives in kelva-drivers and changes in place until Kelva 1.0, like every other format (repository rule 10); a published WIT package version starts with the loader |
+| 12 | The contract’s version was left open in AIO-8 | Plugins and the developer kit need a stable target | Contract revision 1 lives in kelva-drivers and changes in place until Kelva 1.0, like every other format (repository rule 10). The step contract of a plugin is published with the loader, after three unlike protocols have passed the kit on it ([driver-plugins.md](driver-plugins.md)) |
 
 ## The common driver model
 
@@ -141,6 +143,31 @@ Typical uses: a weather service bridge, a utility interval data loader, an IoT o
 | Diagnose | The API only, under a diagnostics right | Typed tools run as jobs, the exchange log, the frame tap; never a write to a device |
 
 The write half’s rules are unchanged from AIO-8. The diagnose half is new and is described in the next section.
+
+### The shared driver base
+
+BACnet is built, and the parts of it that know nothing of BACnet sit inside its driver. Before a second driver is written they move out, once, so that Modbus does not copy them (owner, 2026-12-23).
+
+| Part | In the BACnet driver today | In the base |
+| --- | --- | --- |
+| The board | `board.rs`: the watched points, the order of what is heard, silence, replacement, health and the exchange log | The same, for any driver |
+| The network task and its supervision | `network.rs`: start, back-off, the end of calls | The same; the driver supplies its longest wait and, on a stack with its own transport, how to connect |
+| The polling turn | `network.rs`: rounds, misses and probes, until the stack’s watch hub polls for BACnet in v0.3 | For step functions only, with tests of its own |
+| Pacing | The stack paces each request (`bacnet_ops::limits`); the board holds the diagnose share | An interface: the budget, the accounts per cause and the diagnose share. BACnet’s stack stays behind it; for a step function the base paces itself |
+| The frame gate | `gate.rs`: looks once more at a write when its frame is handed to the link | One gate per channel, with a rule per protocol that decodes each frame. It lets through what changes nothing on a device, refuses the rest, and lets one request that changes something through per opening, which only an order of command authority makes |
+
+What stays in a driver: its address, its codec, its status mapping, its gate rule and, on a stack with a transport of its own, its `connect`. For a step function the base opens the channel.
+
+- **The move changes nothing that a device sees.** The BACnet driver’s tests, the conformance kit and the write lane’s tests pass before and after, with no expectation edited. The gate still asks its last question at the moment the frame is handed to the link, and “not sent” still means that nothing went out.
+- **A driver cannot pass the gate by.** Where a driver has a `connect`, the base calls it, puts the result behind the gate and hands the driver only that. What wraps a stack’s own transport stays with the driver. A source check allows a stack’s transport constructor at one named place per driver and refuses `std::net`, `tokio::net` and `socket2` everywhere else in a driver module.
+- **Pacing comes before the gate, and nothing waits between the gate and the link.** Only the BACnet stack knows each request that it sends, so its limits stay where they are. A second limiter would pace twice, and one at the gate would hold a frame after the stack’s timer has started.
+- **A driver that closes its connection has not failed.** No point goes down for it and the back-off does not grow. Only a refused or lost connection counts for the back-off, whose longest wait the driver sets (60 seconds for BACnet, 5 minutes for Modbus). Today’s network task treats every end of a link as a failure.
+- **On a stream, one `send` is one whole frame.** A frame with octets missing or left over is refused, and nothing is joined across sends.
+- **No runtime type in the contract.** `contract/halves.rs` and `contract/updates.rs` use Tokio’s one-shot channel, join handle and notifier today. They move behind types of our own, so that the contract can be written down later without them.
+- **BACnet runs on the base’s network task (start, back-off, end of calls) and board.** From v0.3 the stack’s watch hub does its polling (AIO-585), so it reports what it heard instead of reading rounds.
+- **A new driver is a step function** (design lead, 2026-12-23). Modbus is the first: `step(now, event) -> actions`, the shape sketched in [driver-plugins.md](driver-plugins.md), called in the node by the base. It is tested with no network and no waiting. The frame gate’s issue (AIO-1103) settles the events and actions before the Modbus driver starts.
+
+The work comes after the BACnet driver collects many devices on one network (AIO-585) and has its write lane (AIO-192), and before the Modbus driver crate (AIO-863).
 
 ### Capabilities
 
@@ -177,7 +204,7 @@ Every driver describes itself in one manifest. A compiled-in driver’s manifest
 | Diagnostic tools | Each tool’s inputs, what it sends, its class and cost | API catalog, MCP, workspace |
 | Simulator and conformance | The simulator it ships and its last conformance result | Gate, acceptance |
 
-The typed address tables of AIO-8 stay for compiled-in drivers; their schema is generated from the same type, so the table and the manifest cannot disagree. Plugins keep the checked-document table of AIO-8. In the site model export, each address becomes a protocol reference through the ontology’s references module (Brick already has `ref:BACnetReference`); the graph never sits on the value path.
+The typed address tables of AIO-8 stay for the drivers that this project writes; their schema is generated from the same type, so the table and the manifest cannot disagree. Contributed drivers and plugins use the checked-document table of AIO-8. In the site model export, each address becomes a protocol reference through the ontology’s references module (Brick already has `ref:BACnetReference`); the graph never sits on the value path.
 
 ### Planned devices and points
 
@@ -214,7 +241,7 @@ Command authority already requires an on-site test write with a read back before
 
 - **Every request carries its cause and principal**: collection, command authority, or diagnose with the person or agent behind it. Each cause has its own account in the network’s budget. The diagnose share of a network’s rate is capped, a quarter as a starting guess to measure. The cap, the tool classes’ defaults at a site with a BMS and every pacing value are site settings with these as defaults, changeable at run time by an integrator.
 - **The node owns the budget**; the driver declares request costs. For a protocol that answers one request at a time, Modbus first, the cost is wire time and the budget is the endpoint’s time ([driver-binding.md](driver-binding.md), “Modbus”); the percentages below apply to that share. A plan that does not fit is refused with the numbers at the publish that would enable it (AIO-8). The check runs on every publish that changes what a network collects (owner decision of 2026-12-21, AIO-869): the publish plan shows each changed network's request rate now and after the change against its budget, by cause; from 85 % of the budget it warns; above 100 % the publish is refused with a typed error that names the points and poll classes that take it over and what would bring it back under. No role overrides the refusal: the way through is to change the plan or the budget. The overload rule that stretches the slow class stays for load the plan could not foresee, such as a slow device, and is never the way a known over-budget plan runs.
-- **Drivers read time only from the node’s clock port** (AIO-244). For the BACnet driver this is already true through Tokio’s clock, which the bench can pause; for a plugin it is the timer capability. The conformance kit runs every driver on a paused clock (gap 10).
+- **Drivers read time only from the node’s clock port** (AIO-244). For the BACnet driver this is already true through Tokio’s clock, which the bench can pause; for a step function it is the time that comes with each event. The conformance kit runs every driver on a paused clock (gap 10).
 
 ## Diagnostics in the contract
 

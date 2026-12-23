@@ -1,6 +1,7 @@
 ---
 paths:
   - "crates/kelva-drivers/**"
+  - "crates/kelva-driver-*/**"
 ---
 
 # kelva-drivers: the driver contract and drivers
@@ -32,7 +33,7 @@ wins: tell the lead so this file is corrected.
   proposes a scan plan for a person to approve. Accepting a device and enabling a point are drafted
   changes that need Publish, and a point is collected from the publish that enables it. A device row
   may carry a physical place; a BACnet point row may name the Trend Log that logs it, proposed from the inventory and accepted by a person
-  (`device-onboarding.md`).
+  (`device-onboarding.md`). From v0.11.1 a profile travels as one file, read as hostile input into a draft.
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
   per-device subscription budget. Never write COV_Increment.
 - MS/TP is reached through routers only in the first release.
@@ -69,7 +70,17 @@ wins: tell the lead so this file is corrected.
   only, filtered and rate-limited before decoding, and a notification only brings a poll forward
   within the class floor; it never sets a value (owner, 2026-12-21). Informs wait on the node's
   engine id, which needs Kelva's private enterprise number.
-- Drivers are compiled-in Rust in v1; the sandboxed plugin design (WASM components) is for later.
+- Drivers are compiled-in Rust, BACnet and Modbus included. Plugins ([`driver-plugins.md`](../../docs/design/driver-plugins.md))
+  run in a locked process beside the node; the loader has no date, so build nothing for it.
+- Before Modbus, the board, the network task, pacing and the frame gate move out of `bacnet/` into the shared
+  driver base (`driver-model.md`, "The shared driver base"), with no behaviour changed. The gate refuses by default,
+  and BACnet and Modbus send through it. A source check refuses `std::net`, `tokio::net` and `socket2` in a driver
+  module; a stack's transport is built at one named place per driver. Pacing comes before the gate, and nothing waits
+  between the gate and the link. No Tokio type in `contract/`. Modbus is one function, `step(now, event) -> actions`.
+- A contributed driver is a crate of its own, `crates/kelva-driver-<protocol>`, that names `kelva-drivers` and
+  `kelva-base` only; only `kelva-node` names it. Its addresses go into `point_document`. It only reads until the frame
+  gate and the template's write half are there (`driver-plugins.md`, "Upstream first"; AIO-1108 opens the contract).
+- A device profile has a closed schema: no field for the allow list, a level, a budget, a timeout or a network.
 - Device-supplied text is untrusted: bounded, cleaned, never executed or used as an id.
 - Tests use Tokio's paused clock and simulated devices; never a real network. One exception: the
   SNMP stack's v3 timeliness code reads `std::time::Instant`, so those paths are covered by short

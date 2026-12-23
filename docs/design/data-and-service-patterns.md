@@ -80,6 +80,7 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 
 | Record | Note | Named by others? | Proposal |
 | --- | --- | --- | --- |
+| Device profile | AIO-8 | Devices that use it, API, journal, site directory | Mint a prefix of its own, registered by AIO-452. An entry is reached only through its profile and is `<profile>/n` |
 | Alarm occurrence | AIO-10, alarm handling | Ack, notes, owner, notifications, journal | Mint `ao_` |
 | Commissioning job | AIO-176 | Checkout records, test plan, route override, package | Mint `cj_` |
 | Job (long work: a survey, capture, replay, trial or export) | [agent-tools.md](agent-tools.md) (AIO-932) | API, event stream, journal, the proposal or case that cites it | Mint `jb_`. A ledger record in the node store, in `kelva-base` beside the journal; its progress stays in memory |
