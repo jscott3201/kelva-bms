@@ -1,0 +1,11 @@
+partdown 2
+part "Gauge needle" {
+  // The needle of the pressure drop gauge, pointing up, with a round balance weight on its tail. It turns about the Y axis through its pin.
+  material "ABS"
+  color "#3b4650"
+  bought
+  sketch needle_plan on xz(26.5) { needle = polygon([[-3.5, -18], [3.5, -18], [1.2, 38], [-1.2, 38]])
+    pin = circle(d: 13)
+    weight = circle(d: 12, center: [0, -18]) }
+  needle = extrude(needle_plan, 3)
+}

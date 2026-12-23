@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 160" width="60" height="160" role="img">
+  <title>Filter</title>
+  <desc>A bank of pleated filters from the side, with a pressure drop gauge on top.</desc>
+  <g data-piece="filter_frame">
+    <rect class="tone-bare part-line" x="14" y="20" width="32" height="120" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-painted part-line" x="14" y="20" width="32" height="6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-painted part-line" x="14" y="134" width="32" height="6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+  </g>
+  <g data-piece="filter_media">
+    <rect class="tone-paper part-line" x="17" y="26" width="26" height="52" fill="#f2e9d0" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="part-load" data-fill="up" x="17" y="26" width="26" height="52" fill="#5b6b7a" fill-opacity="0"/>
+    <path class="part-line" d="M18 27L42 30.12L18 33.25L42 36.38L18 39.5L42 42.62L18 45.75L42 48.88L18 52L42 55.12L18 58.25L42 61.38L18 64.5L42 67.62L18 70.75L42 73.88L18 77" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-paper part-line" x="17" y="82" width="26" height="52" fill="#f2e9d0" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="part-load" data-fill="up" x="17" y="82" width="26" height="52" fill="#5b6b7a" fill-opacity="0"/>
+    <path class="part-line" d="M18 83L42 86.12L18 89.25L42 92.38L18 95.5L42 98.62L18 101.75L42 104.88L18 108L42 111.12L18 114.25L42 117.38L18 120.5L42 123.62L18 126.75L42 129.88L18 133" stroke-linejoin="round" fill="none" stroke="#5b6b7a" stroke-width="1.3"/>
+  </g>
+  <g data-piece="filter_frame">
+    <rect class="tone-painted part-line" x="14" y="78" width="32" height="4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+  </g>
+  <g data-piece="filter_gauge">
+    <circle class="tone-dark part-line" cx="30" cy="10.5" r="9.5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+  </g>
+  <g data-piece="gauge_dial">
+    <circle class="tone-light" cx="30" cy="10.5" r="7.3" fill="#f7f9fa"/>
+    <path class="part-line" d="M24.37 13.75L25.76 12.95M24.37 7.25L25.76 8.05M30 4L30 5.6M35.63 7.25L34.24 8.05M35.63 13.75L34.24 12.95" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="gauge_needle" data-pivot="30 10.5" transform="rotate(-60 30 10.5)">
+    <path class="part-line" d="M30 12.3L30 5.2" stroke-linecap="round" fill="none" stroke="#5b6b7a" stroke-width="1.3"/>
+    <circle class="tone-dark" cx="30" cy="10.5" r="1.3" fill="#4a5661"/>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+partdown 2
+part "Valve body" {
+  // A threaded control valve. The pipe is the Y axis; the stem points up along Z.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#b8954c"
+  bought
+  sketch half_plan on xy { half = path([0, -74], line([27, -74]), line([27, -46]), arc([27, 46], through: [43, 0]), line([27, 74]), line([0, 74])) }
+  body = revolve(half_plan, axis: y)
+  sketch nut_plan on xz(-74) { nut = ngon(6, across: 66) }
+  back_nut = extrude(nut_plan, 28)
+  sketch front_nut_plan on xz(46) { nut = ngon(6, across: 66) }
+  front_nut = extrude(front_nut_plan, 28)
+  front_bore = hole(front_nut.front, at: [0, 0], d: 40, depth: 40)
+  back_bore = hole(back_nut.back, at: [0, 0], d: 40, depth: 40)
+  // Bonnet and stem.
+  sketch neck_plan on xy { neck = circle(d: 44) }
+  neck = extrude(neck_plan, 54)
+  sketch bonnet_plan on xy(48) { bonnet = ngon(6, across: 56) }
+  bonnet = extrude(bonnet_plan, 16)
+  sketch stem_plan on xy(60) { stem = circle(d: 22) }
+  stem = extrude(stem_plan, 24)
+}

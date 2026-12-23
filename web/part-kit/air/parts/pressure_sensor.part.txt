@@ -1,0 +1,22 @@
+partdown 2
+part "Duct pressure sensor" {
+  // Its flange lies on z = 0 and its bent tube looks into the air, which flows along X.
+  material "ABS"
+  color "#3b4650"
+  bought
+  param reach: length = 170 in 80..400 "Depth of the tube"
+  sketch flange_plan on xy { flange = circle(d: 74) }
+  flange = extrude(flange_plan, 8)
+  sketch case_plan on xz(-34) { case = rect(132, 112, center: [0, 62], corner: 16) }
+  case = extrude(case_plan, 62)
+  sketch cover_plan on xz(26) { cover = rect(112, 92, center: [0, 62], corner: 12) }
+  cover = extrude(cover_plan, 10)
+  sketch face_plan on xz(34) { face = circle(d: 62, center: [-12, 66]) - circle(d: 48, center: [-12, 66])
+    button = circle(d: 14, center: [38, 66]) }
+  face = extrude(face_plan, 6)
+  sketch gland_plan on yz(60) { gland = circle(d: 26, center: [3, 62]) }
+  gland = extrude(gland_plan, 32)
+  pickup = tube(along: [[0, 0, 4], [0, 0, -reach], [-104, 0, -reach]], d: 13, bend: 26)
+  sketch tip_plan on yz(-122) { tip = circle(d: 20, center: [0, -reach]) }
+  tip = extrude(tip_plan, 40)
+}

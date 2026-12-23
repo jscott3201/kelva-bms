@@ -1,0 +1,23 @@
+partdown 2
+part "Duct temperature sensor" {
+  // Stands on a duct or casing: its flange lies on z = 0 and its probe reaches down into the air.
+  material "ABS"
+  color "#3b4650"
+  bought
+  param reach: length = 300 in 80..600 "Probe length"
+  sketch flange_plan on xy { flange = rect(84, 84, corner: 14) }
+  flange = extrude(flange_plan, 8)
+  sketch neck_plan on xy { neck = circle(d: 36) }
+  neck = extrude(neck_plan, 26)
+  sketch box_plan on xy(20) { box = rect(92, 74, corner: 14) }
+  box = extrude(box_plan, 44)
+  sketch lid_plan on xy(62) { lid = rect(98, 80, corner: 17) }
+  lid = extrude(lid_plan, 12)
+  soft = chamfer(edges(lid.end, lid.sides), 4)
+  sketch gland_plan on yz(40) { gland = circle(d: 26, center: [0, 42]) }
+  gland = extrude(gland_plan, 30)
+  sketch rod_plan on xy(-reach) { rod = circle(d: 11) }
+  probe = extrude(rod_plan, reach + 10)
+  sketch tip_plan on xy(-reach - 6) { tip = circle(d: 16) }
+  tip = extrude(tip_plan, 54)
+}

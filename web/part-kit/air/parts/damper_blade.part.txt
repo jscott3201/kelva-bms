@@ -1,0 +1,18 @@
+partdown 2
+part "Damper blade" {
+  // One blade on its own axle, which runs along Y through the origin. It lies flat, which is open.
+  material "6061-T6"
+  color "#9fb0bd"
+  param length: length = 924 in 300..1500 "Blade length"
+  param chord: length = 146 in 90..200 "Blade width"
+  sketch plan on xz {
+    skin = path([-chord / 2, 0], arc([chord / 2, 0], through: [0, 11]), arc([-chord / 2, 0], through: [0, -11]))
+    // Seals along both edges.
+    entering_seal = slot(from: [-chord / 2 - 4, 0], to: [-chord / 2 + 8, 0], width: 5)
+    leaving_seal = slot(from: [chord / 2 - 8, 0], to: [chord / 2 + 4, 0], width: 5)
+    boss = circle(d: 27)
+  }
+  blade = extrude(plan, length, both: true)
+  sketch axle_plan on xz { axle = circle(d: 14) }
+  axle = extrude(axle_plan, length + 104, both: true)
+}

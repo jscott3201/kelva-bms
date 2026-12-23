@@ -1,0 +1,19 @@
+partdown 2
+part "Room sensor" {
+  // A wall sensor. Its back lies on y = 0 and it faces -Y.
+  material "ABS"
+  color "#d3dade"
+  bought
+  sketch plate_plan on xz { plate = rect(84, 124, corner: 12) }
+  plate = extrude(plate_plan, 8)
+  sketch case_plan on xz(6) { case = rect(78, 118, corner: 11) }
+  case = extrude(case_plan, 20)
+  soft = fillet(edges(case.end, case.sides), 5)
+  sketch window_plan on case.end { window = rect(52, 34, center: [0, 24], corner: 4) }
+  window = cut(window_plan, depth: 3)
+  sketch dial_plan on xz(24) { buttons = repeat(circle(d: 13), at: [[-16, -14], [16, -14]]) }
+  buttons = extrude(dial_plan, 5)
+  // Vents that let room air reach the sensor.
+  sketch vent_plan on case.end { vents = repeat(slot(from: [-22, 0], to: [22, 0], width: 4), at: [[0, -34], [0, -43], [0, -52]]) }
+  vents = cut(vent_plan, depth: 6)
+}

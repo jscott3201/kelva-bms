@@ -1,0 +1,12 @@
+partdown 2
+part "Gauge dial" {
+  // The pale face of the pressure drop gauge, with raised scale marks. It shares the origin of the case.
+  material "ABS"
+  color "#dfe5e8"
+  bought
+  sketch face_plan on xz(21) { face = circle(d: 98.4) }
+  face = extrude(face_plan, 3)
+  // Nine marks over 240 degrees, from lower left to lower right.
+  sketch scale_plan on xz(23.5) { marks = spin(turn(rect(3, 9, center: [0, 41]), 120 deg), count: 9, step: -30 deg) }
+  marks = extrude(scale_plan, 2)
+}

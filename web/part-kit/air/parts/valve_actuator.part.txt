@@ -1,0 +1,19 @@
+partdown 2
+part "Valve actuator" {
+  // Stands on a valve body: the stem is the Z axis, and its foot lies on z = 78.
+  material "ABS"
+  color "#3b4650"
+  bought
+  sketch collar_plan on xy(74) { collar = circle(d: 52) }
+  collar = extrude(collar_plan, 22)
+  sketch body_plan on xy(90) { body = rect(100, 122, center: [0, 8], corner: 22) }
+  body = extrude(body_plan, 88)
+  soft = fillet(edges(body.end, body.sides), 9)
+  // Dial with a pointer on top.
+  sketch dial_plan on xy(174) { dial = circle(d: 54, center: [0, -10]) }
+  dial = extrude(dial_plan, 10)
+  sketch pointer_plan on xy(180) { pointer = slot(from: [0, -28], to: [0, 8], width: 10) }
+  pointer = extrude(pointer_plan, 10)
+  sketch gland_plan on xz(-94) { gland = circle(d: 24, center: [0, 122]) }
+  gland = extrude(gland_plan, 30)
+}

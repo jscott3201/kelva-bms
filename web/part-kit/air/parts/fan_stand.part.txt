@@ -1,0 +1,19 @@
+partdown 2
+part "Fan stand" {
+  // Carries the motor. The shaft is the X axis; the top lies on z = -160 and the springs stand on z = -550.
+  material "1018 steel"
+  color "#4d5964"
+  sketch top_plan on xy(-176) { top = rect(330, 300, center: [595, 0], corner: 6) - rect(170, 130, center: [595, 0], corner: 6) }
+  top = extrude(top_plan, 16)
+  sketch leg_plan on xy(-476) { legs = repeat(rect(44, 44), at: [[452, -128], [738, -128], [452, 128], [738, 128]]) }
+  legs = extrude(leg_plan, 304)
+  sketch rail_plan on xy(-484) { rails = rect(470, 56, center: [595, -128]) + rect(470, 56, center: [595, 128]) + rect(44, 260, center: [452, 0]) + rect(44, 260, center: [738, 0]) }
+  rails = extrude(rail_plan, 40)
+  front_brace = tube(along: [[452, -128, -440], [738, -128, -200]], d: 20)
+  back_brace = tube(along: [[738, 128, -440], [452, 128, -200]], d: 20)
+  // Spring mounts under the four corners.
+  sketch spring_plan on xy(-540) { springs = repeat(circle(d: 40), at: [[385, -128], [805, -128], [385, 128], [805, 128]]) }
+  springs = extrude(spring_plan, 60)
+  sketch foot_plan on xy(-550) { feet = repeat(rect(90, 70, corner: 8), at: [[385, -128], [805, -128], [385, 128], [805, 128]]) }
+  feet = extrude(foot_plan, 12)
+}

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 100" width="60" height="100" role="img">
+  <title>Duct pressure sensor</title>
+  <desc>A sensor head on the casing. Its bent tube looks into the air.</desc>
+  <g data-piece="pressure_sensor">
+    <path class="part-line" d="M36 42V72Q36 82 26 82H14" fill="none" stroke="#5b6b7a" stroke-width="6" stroke-linejoin="round"/>
+    <path class="tone-bare part-pipe" d="M36 42V72Q36 82 26 82H14" fill="none" stroke="#e9edf0" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-motor part-line" x="5" y="78.5" width="12" height="7" rx="2" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-dark part-line" x="18" y="6" width="36" height="30" rx="4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-light part-line" cx="36" cy="21" r="9" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M36 12A9 9 0 0 1 36 30Z" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="54" y="17" width="5" height="8" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-painted part-line" x="23" y="36" width="26" height="5" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+  </g>
+</svg>

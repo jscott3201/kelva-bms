@@ -1,0 +1,11 @@
+partdown 2
+part "Exhaust fan hood" {
+  // The spun hood over the wheel and its motor. The shaft is the Z axis.
+  material "6061-T6"
+  color "#d3dade"
+  sketch wall_plan on xz { skin = polygon([[0, 640], [88, 640], [116, 628], [128, 604], [134, 520], [152, 486], [190, 468], [280, 440], [354, 392], [404, 326], [412, 306], [412, 292], [400, 292], [394, 324], [345, 384], [274, 430], [184, 459], [125, 500], [108, 622], [0, 630]]) }
+  skin = revolve(wall_plan, axis: y)
+  // Plate inside that the posts carry.
+  sketch plate_plan on xy(386) { plate = circle(d: 738) - circle(d: 90) }
+  plate = extrude(plate_plan, 6)
+}

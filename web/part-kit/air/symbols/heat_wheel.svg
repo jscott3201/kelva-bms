@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 160" width="140" height="160" role="img">
+  <title>Energy recovery wheel</title>
+  <desc>A heat wheel drawn face on so that it can be seen turning. One air stream crosses its upper half and the other its lower half; a beam parts them.</desc>
+  <g data-piece="heat_wheel_frame">
+    <rect class="tone-painted part-line" x="10" y="20" width="120" height="120" rx="1.5" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-bare part-line" cx="70" cy="80" r="55" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+  </g>
+  <g data-piece="heat_wheel" data-pivot="70 80">
+    <circle class="tone-light part-line" cx="70" cy="80" r="52" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="part-line" cx="70" cy="80" r="44" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="part-line" cx="70" cy="80" r="37" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="part-line" cx="70" cy="80" r="30" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="part-line" cx="70" cy="80" r="23" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="part-line" cx="70" cy="80" r="16" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="part-line" d="M78 80L122 80M75.66 85.66L106.77 116.77M70 88L70 132M64.34 85.66L33.23 116.77M62 80L18 80M64.34 74.34L33.23 43.23M70 72L70 28M75.66 74.34L106.77 43.23" fill="none" stroke="#5b6b7a" stroke-width="1.6"/>
+    <path class="part-line" d="M70 35L70 29" fill="none" stroke="#5b6b7a" stroke-width="4"/>
+  </g>
+  <g data-piece="heat_wheel_frame">
+    <rect class="tone-painted part-line" x="8" y="76" width="124" height="8" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-motor part-line" cx="70" cy="80" r="8" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-light part-line" cx="70" cy="80" r="2.5" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="112" y="118" width="18" height="18" rx="2" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-dark part-line" cx="121" cy="127" r="5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+</svg>

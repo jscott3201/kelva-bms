@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 160" width="140" height="160" role="img">
+  <title>Housed blower</title>
+  <desc>A forward curved blower from the side: a scroll housing cut open to show the wheel, with the motor in its middle and the outlet at the top right.</desc>
+  <g data-piece="blower_housing">
+    <path class="tone-bare part-line" d="M126 28H62C34 28 14 52 14 82C14 112 36 134 64 134C88 134 104 118 107 98Q108 84 114 80H126Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="tone-painted part-line" d="M126 22H132V86H126Z" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-light part-line" cx="62" cy="82" r="38.5" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.2"/>
+  </g>
+  <g data-piece="blower_wheel" data-pivot="62 82">
+    <circle class="tone-wheel part-line" cx="62" cy="82" r="36" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-bare part-line" cx="62" cy="82" r="28" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M90.5 82Q94.38 80.88 96.57 76.52M89.53 89.38Q93.57 89.3 96.81 85.66M86.68 96.25Q90.6 97.22 94.68 94.54M82.15 102.15Q85.69 104.11 90.32 102.57M76.25 106.68Q79.16 109.48 84.03 109.2M69.38 109.53Q71.46 112.99 76.24 113.97M62 110.5Q63.12 114.38 67.48 116.57M54.62 109.53Q54.7 113.57 58.34 116.81M47.75 106.68Q46.78 110.6 49.46 114.68M41.85 102.15Q39.89 105.69 41.43 110.32M37.32 96.25Q34.52 99.16 34.8 104.03M34.47 89.38Q31.01 91.46 30.03 96.24M33.5 82Q29.62 83.12 27.43 87.48M34.47 74.62Q30.43 74.7 27.19 78.34M37.32 67.75Q33.4 66.78 29.32 69.46M41.85 61.85Q38.31 59.89 33.68 61.43M47.75 57.32Q44.84 54.52 39.97 54.8M54.62 54.47Q52.54 51.01 47.76 50.03M62 53.5Q60.88 49.62 56.52 47.43M69.38 54.47Q69.3 50.43 65.66 47.19M76.25 57.32Q77.22 53.4 74.54 49.32M82.15 61.85Q84.11 58.31 82.57 53.68M86.68 67.75Q89.48 64.84 89.2 59.97M89.53 74.62Q92.99 72.54 93.97 67.76" stroke-linecap="round" fill="none" stroke="#5b6b7a" stroke-width="1.7"/>
+    <path class="part-line" d="M71.19 91.19L81.45 101.45M52.81 91.19L42.55 101.45M52.81 72.81L42.55 62.55M71.19 72.81L81.45 62.55" fill="none" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+  <g data-piece="blower_motor">
+    <path class="part-line" d="M62 70L62 41M72.39 88L97.51 102.5M51.61 88L26.49 102.5" fill="none" stroke="#5b6b7a" stroke-width="3"/>
+    <circle class="tone-dark part-line" cx="62" cy="40" r="2.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-dark part-line" cx="98.37" cy="103" r="2.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-dark part-line" cx="25.63" cy="103" r="2.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-motor part-line" cx="62" cy="82" r="15" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-motor part-line" cx="62" cy="82" r="10" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark part-line" x="57" y="79" width="10" height="6" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+</svg>

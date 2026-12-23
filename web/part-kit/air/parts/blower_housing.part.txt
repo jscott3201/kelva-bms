@@ -1,0 +1,25 @@
+partdown 2
+part "Blower housing" {
+  // The scroll of a housed blower with an inlet on each side. The shaft is the Y axis; air leaves toward +X at the top.
+  material "1018 steel"
+  color "#a9b4bc"
+  param wide: length = 270 in 120..500 "Width"
+  sketch outer_plan on xz {
+    low = path([212, 40], line([136, 40]), arc([0, -154], through: [104, -110]), arc([-178, 8], through: [-128, -104]), arc([8, 194], through: [-124, 140]), line([212, 194]))
+  }
+  body = extrude(outer_plan, wide, both: true)
+  sketch inner_plan on xz {
+    hollow = path([230, 45], line([131, 45]), arc([0, -149], through: [100, -106]), arc([-173, 8], through: [-124, -100]), arc([8, 189], through: [-120, 136]), line([230, 189]))
+  }
+  hollow = cut(inner_plan, depth: wide - 10, both: true)
+  sketch mouth_plan on xz { mouth = circle(d: 204) }
+  mouths = cut(mouth_plan)
+  // Rolled inlet rings.
+  sketch ring_plan on xz(wide / 2 - 4) { ring = circle(d: 232) - circle(d: 204) }
+  near_ring = extrude(ring_plan, 14)
+  sketch far_ring_plan on xz(-wide / 2 - 10) { ring = circle(d: 232) - circle(d: 204) }
+  far_ring = extrude(far_ring_plan, 14)
+  // Flange at the outlet.
+  sketch flange_plan on yz(204) { flange = rect(wide + 44, 198, center: [0, 117]) - rect(wide - 10, 144, center: [0, 117]) }
+  flange = extrude(flange_plan, 8)
+}

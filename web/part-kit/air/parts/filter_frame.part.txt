@@ -1,0 +1,17 @@
+partdown 2
+part "Filter frame" {
+  // Holds four filters, two by two. Air flows along X through its middle.
+  material "1018 steel"
+  color "#7f8b95"
+  param wide: length = 1000 in 400..1600 "Width"
+  param high: length = 1100 in 400..1600 "Height"
+  sketch web_plan on yz(-60) { web = rect(wide, high) - rect(wide - 12, high - 12) }
+  web = extrude(web_plan, 120)
+  sketch face_plan on yz(50) { face = rect(wide, high) - repeat(rect(wide / 2 - 50, high / 2 - 50), at: [[-wide / 4 + 9, -high / 4 + 9], [wide / 4 - 9, -high / 4 + 9], [-wide / 4 + 9, high / 4 - 9], [wide / 4 - 9, high / 4 - 9]]) }
+  face = extrude(face_plan, 10)
+  sketch bar_plan on yz(-60) { up = rect(10, high - 6)
+    over = rect(wide - 6, 10) }
+  bars = extrude(bar_plan, 114)
+  sketch lip_plan on yz(-60) { lip = rect(wide, high) - rect(wide - 44, high - 44) }
+  lip = extrude(lip_plan, 6)
+}

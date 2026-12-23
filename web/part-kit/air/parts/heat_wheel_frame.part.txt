@@ -1,0 +1,22 @@
+partdown 2
+part "Heat wheel frame" {
+  // Holds the wheel between two air streams, one above the other, with its drive. The shaft is the X axis.
+  material "1018 steel"
+  color "#7f8b95"
+  sketch web_plan on yz(-130) { web = rect(1000, 1100) - rect(986, 1086) }
+  web = extrude(web_plan, 260)
+  sketch front_plan on yz(-130) { sheet = rect(1000, 1100) - circle(d: 936) }
+  front = extrude(front_plan, 7)
+  sketch back_plan on yz(123) { sheet = rect(1000, 1100) - circle(d: 936) }
+  back = extrude(back_plan, 7)
+  // The beam that carries the shaft and parts the two streams.
+  sketch front_beam_plan on yz(-154) { beam = rect(1000, 56) + circle(d: 104) }
+  front_beam = extrude(front_beam_plan, 28)
+  sketch back_beam_plan on yz(126) { beam = rect(1000, 56) + circle(d: 104) }
+  back_beam = extrude(back_beam_plan, 28)
+  // Gear motor in the lower corner.
+  sketch motor_plan on yz(-250) { motor = circle(d: 88, center: [-424, -472]) }
+  motor = extrude(motor_plan, 124)
+  sketch gear_plan on yz(-168) { gear = rect(112, 112, center: [-424, -472], corner: 12) }
+  gear = extrude(gear_plan, 42)
+}

@@ -1,0 +1,23 @@
+partdown 2
+part "Filter media" {
+  // Four pleated filters in their card frames.
+  material "Paper" (density: 0.0008 g/mm3)
+  color "#efe6cf"
+  bought
+  param wide: length = 1000 in 400..1600 "Width"
+  param high: length = 1100 in 400..1600 "Height"
+  param pleats: count = 11 in 6..20 "Pleats in each filter"
+  let w = wide / 2 - 18
+  let h = high / 2 - 18
+  let step = (w - 20) / (2 * pleats)
+  sketch card_plan on yz(-46) { card = repeat(rect(w, h) - rect(w - 30, h - 30), at: [[-w / 2 - 6, -h / 2 - 6], [w / 2 + 6, -h / 2 - 6], [-w / 2 - 6, h / 2 + 6], [w / 2 + 6, h / 2 + 6]]) }
+  cards = extrude(card_plan, 92)
+  // rough: far fewer and thicker pleats than a real filter, enough to read as one.
+  let fold = plot(i, from: 0, to: 2 * pleats, count: 2 * pleats + 1, at: [-34 + 68 * abs(sin(i * 90 deg)), -w / 2 + 10 + i * step])
+  sketch low_plan on xy(-h - 1) { left = move(stroke(fold, width: 5), by: [0, -w / 2 - 6])
+    right = move(stroke(fold, width: 5), by: [0, w / 2 + 6]) }
+  low_pleats = extrude(low_plan, h - 10)
+  sketch high_plan on xy(11) { left = move(stroke(fold, width: 5), by: [0, -w / 2 - 6])
+    right = move(stroke(fold, width: 5), by: [0, w / 2 + 6]) }
+  high_pleats = extrude(high_plan, h - 10)
+}

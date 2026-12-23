@@ -1,0 +1,29 @@
+partdown 2
+part "Coil pipes" {
+  // Two headers and the return bends, on the -Y side of a coil. Water enters low on the leaving side, X+, and leaves high on the entering side.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b07a55"
+  param thick: length = 100 in 60..320 "Coil depth"
+  param wide: length = 860 in 300..1500 "Width of the frame"
+  param high: length = 1100 in 300..1500 "Height of the frame"
+  param rows: count = 6 in 3..10 "Circuits drawn"
+  let side = -wide / 2
+  let head = side - 74
+  let out = side - 230
+  let near = -thick / 2 + 24
+  let far = thick / 2 - 24
+  let low = -high / 2 + 90
+  let top = high / 2 - 90
+  let pitch = (top - low - 40) / rows
+  supply = tube(along: [[far, out, low - 30], [far, head, low - 30], [far, head, top - 20]], d: 40, bend: 46)
+  back_leg = tube(along: [[near, head, low + 20], [near, head, top + 30], [near, out, top + 30]], d: 40, bend: 46)
+  // Feeders from the headers into the tube sheet.
+  sketch feed_plan on xz(-side - 6) { near_feeds = repeat(circle(d: 15), at: row(from: [near, low + 50], to: [near, low + 50 + pitch * (rows - 1)], count: rows))
+    far_feeds = repeat(circle(d: 15), at: row(from: [far, low + 50], to: [far, low + 50 + pitch * (rows - 1)], count: rows)) }
+  feeders = extrude(feed_plan, 80)
+  // Return bends between the feeders, on both sides.
+  near_bend = tube(along: [[near, side + 6, low + 80], [near, side - 34, low + 80], [near, side - 34, low + 116], [near, side + 6, low + 116]], d: 15, bend: 17)
+  near_bends = repeat(near_bend, count: rows, by: [0, 0, pitch])
+  far_bend = tube(along: [[far, side + 6, low + 80], [far, side - 34, low + 80], [far, side - 34, low + 116], [far, side + 6, low + 116]], d: 15, bend: 17)
+  far_bends = repeat(far_bend, count: rows, by: [0, 0, pitch])
+}

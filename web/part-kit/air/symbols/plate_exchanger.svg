@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 160" width="140" height="160" role="img">
+  <title>Plate energy exchanger</title>
+  <desc>A cross flow plate core standing on its edge. One air stream rises through it and the other falls, and thin plates part them.</desc>
+  <g data-piece="plate_exchanger">
+    <path class="tone-bare part-line" d="M70 20L130 80L70 140L10 80Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M22 80L70 32M28 86L76 38M34 92L82 44M40 98L88 50M46 104L94 56M52 110L100 62M58 116L106 68M64 122L112 74M70 128L118 80" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="part-line" d="M22 80L70 128M28 74L76 122M34 68L82 116M40 62L88 110M46 56L94 104M52 50L100 98M58 44L106 92M64 38L112 86M70 32L118 80" stroke-dasharray="2.5 2.5" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="tone-painted part-line" d="M70 20L62 28L70 36L78 28Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-painted part-line" d="M130 80L122 88L114 80L122 72Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-painted part-line" d="M70 140L78 132L70 124L62 132Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-painted part-line" d="M10 80L18 72L26 80L18 88Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+  </g>
+</svg>

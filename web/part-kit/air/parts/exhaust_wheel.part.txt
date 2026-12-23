@@ -1,0 +1,18 @@
+partdown 2
+part "Exhaust fan wheel" {
+  // A backward curved wheel that lies flat. The shaft is the Z axis; air enters from below and leaves all round.
+  material "6061-T6"
+  color "#7f93a3"
+  param blades: count = 9 in 5..14 "Blades"
+  // The blades are cut to the space between the plates first, so none pokes through.
+  sketch blade_plan on xy(250) { set = spin(stroke([148, 0], arc([176, 114], through: [175, 56]), width: 6), count: blades) }
+  blade_set = extrude(blade_plan, 119)
+  sketch gap_plan on xz { gap = polygon([[130, 253], [154.5, 253], [168, 268.5], [220, 282.5], [220, 368], [130, 368]]) }
+  trimmed = cut(gap_plan, axis: y, outside: true)
+  sketch top_plan on xy(366) { disc = circle(d: 430) }
+  top_plate = extrude(top_plan, 6)
+  sketch shroud_plan on xz { shroud = polygon([[152, 250], [157, 250], [170, 266], [215, 278], [215, 284], [166, 271], [152, 256]]) }
+  shroud = revolve(shroud_plan, axis: y)
+  sketch hub_plan on xy(334) { hub = circle(d: 78) }
+  hub = extrude(hub_plan, 66)
+}

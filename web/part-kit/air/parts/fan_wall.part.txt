@@ -1,0 +1,19 @@
+partdown 2
+part "Fan inlet wall" {
+  // The wall that a plenum fan draws through, with its bell mouth. The shaft is the X axis.
+  material "1018 steel"
+  color "#a9b4bc"
+  param wide: length = 1000 in 600..1600 "Width"
+  param high: length = 1100 in 600..1600 "Height"
+  sketch plan on yz(0) {
+    sheet = rect(wide, high)
+    mouth = circle(d: 566)
+    outline = sheet - mouth
+  }
+  sheet = extrude(plan, 6)
+  // Bell mouth that leads air into the wheel.
+  sketch bell_plan on xz { bell = stroke([2, 292], arc([192, 206], radius: 205, way: ccw), width: 5) }
+  bell = revolve(bell_plan, axis: x)
+  sketch ring_plan on yz(-9) { ring = circle(d: 640) - circle(d: 574) }
+  ring = extrude(ring_plan, 10)
+}

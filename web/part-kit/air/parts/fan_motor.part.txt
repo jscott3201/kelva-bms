@@ -1,0 +1,26 @@
+partdown 2
+part "Fan motor" {
+  // A finned motor with its shaft on the X axis. The shaft end points to -X, to the wheel.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#566879"
+  bought
+  sketch plan on yz(480) { body = circle(d: 228) + spin(rect(22, 5, center: [122, 0]), count: 26) }
+  body = extrude(plan, 230)
+  sketch front_plan on yz(456) { bell = circle(d: 236) }
+  front_bell = extrude(front_plan, 28)
+  front_edge = chamfer(edges(front_bell.start, front_bell.sides), 10)
+  sketch cowl_plan on yz(700) { cowl = circle(d: 254) }
+  cowl = extrude(cowl_plan, 84)
+  cowl_edge = chamfer(edges(cowl.end, cowl.sides), 14)
+  sketch shaft_plan on yz(410) { shaft = circle(d: 42) }
+  shaft = extrude(shaft_plan, 60)
+  sketch box_plan on xy(100) { lid = rect(128, 116, center: [590, 0], corner: 10) }
+  terminal_box = extrude(box_plan, 78)
+  sketch lid_plan on xy(172) { lid = rect(140, 128, center: [590, 0], corner: 14) }
+  lid = extrude(lid_plan, 10)
+  // Feet stand on z = -160.
+  sketch feet_plan on xy(-160) { feet = rect(210, 42, center: [595, 96], corner: 6) + rect(210, 42, center: [595, -96], corner: 6) }
+  feet = extrude(feet_plan, 16)
+  sketch web_plan on xy(-150) { webs = rect(170, 16, center: [595, 88]) + rect(170, 16, center: [595, -88]) }
+  webs = extrude(web_plan, 90)
+}

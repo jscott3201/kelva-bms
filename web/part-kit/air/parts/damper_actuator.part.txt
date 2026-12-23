@@ -1,0 +1,22 @@
+partdown 2
+part "Damper actuator" {
+  // Sits on the axle: the axle is the Y axis, and the back of the box lies on y = 0.
+  material "ABS"
+  color "#3b4650"
+  bought
+  sketch box_plan on xz { body = rect(92, 196, center: [0, 56], corner: 16) }
+  body = extrude(box_plan, 62)
+  soft = fillet(edges(body.end, body.sides), 7)
+  // The clamp that grips the axle, with its pointer.
+  sketch hub_plan on xz(58) { hub = circle(d: 58) }
+  hub = extrude(hub_plan, 18)
+  sketch pointer_plan on xz(60) { pointer = polygon([[-9, 0], [9, 0], [3, 52], [-3, 52]]) }
+  pointer = extrude(pointer_plan, 11)
+  sketch axle_plan on xz(-6) { axle = circle(d: 16) }
+  axle = extrude(axle_plan, 98)
+  // Hand release and cable gland.
+  sketch release_plan on xz(58) { release = circle(d: 22, center: [24, 124]) }
+  release = extrude(release_plan, 9)
+  sketch gland_plan on xy(148) { gland = circle(d: 24, center: [0, -31]) }
+  gland = extrude(gland_plan, 26)
+}

@@ -1,0 +1,21 @@
+partdown 2
+part "Fan wheel" {
+  // A backward curved plenum wheel. The shaft is the X axis; air enters from -X and leaves all round.
+  material "6061-T6"
+  color "#7f93a3"
+  param blades: count = 9 in 5..14 "Blades"
+  // The blades are cut to the space between the plates first, so none pokes through.
+  sketch blade_plan on yz(178) { set = spin(stroke([214, 0], arc([268, 168], through: [262, 82]), width: 7), count: blades) }
+  blade_set = extrude(blade_plan, 202)
+  sketch gap_plan on xz { gap = polygon([[179, 200], [179, 215], [203, 238], [223, 330], [379, 330], [379, 200]]) }
+  trimmed = cut(gap_plan, axis: x, outside: true)
+  sketch back_plan on yz(376) { disc = circle(d: 650) }
+  back_plate = extrude(back_plan, 6)
+  // The front shroud slopes toward the inlet, as a spun one does.
+  sketch front_plan on xz { shroud = polygon([[176, 212], [182, 212], [206, 236], [226, 325], [220, 325], [200, 240], [176, 218]]) }
+  front_shroud = revolve(front_plan, axis: x)
+  sketch hub_plan on yz(340) { hub = circle(d: 118) }
+  hub = extrude(hub_plan, 84)
+  sketch cone_plan on yz(322) { nose = circle(d: 64) }
+  nose = extrude(cone_plan, 20)
+}

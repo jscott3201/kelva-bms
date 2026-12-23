@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 160" width="60" height="160" role="img">
+  <title>Heating coil</title>
+  <desc>A shallow water coil from its pipe side. The headers feed the tubes; the short bends join one tube to the next.</desc>
+  <g data-piece="coil_frame">
+    <rect class="tone-bare part-line" x="15" y="20" width="30" height="120" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-painted part-line" x="15" y="20" width="30" height="6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-painted part-line" x="15" y="134" width="30" height="6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+  </g>
+  <g data-piece="coil_fins">
+    <rect class="tone-light" x="18" y="26" width="24" height="108" fill="#f7f9fa"/>
+    <path class="part-line" d="M19 26V134M23 26V134M27 26V134M31 26V134M35 26V134M39 26V134" fill="none" stroke="#5b6b7a" stroke-width="0.5"/>
+    <rect class="part-tint" data-tint="air" x="15" y="20" width="30" height="120" fill="#5b6b7a" fill-opacity="0"/>
+  </g>
+  <g data-piece="coil_pipes">
+    <path class="part-line" d="M24 128V36Q24 31 19 31H3" fill="none" stroke="#5b6b7a" stroke-width="8.4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M24 128V36Q24 31 19 31H3" fill="none" stroke="#c98a62" stroke-width="6" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M36 32V122Q36 127 41 127H57" fill="none" stroke="#5b6b7a" stroke-width="8.4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M36 32V122Q36 127 41 127H57" fill="none" stroke="#c98a62" stroke-width="6" stroke-linejoin="round" stroke-linecap="butt"/>
+    <circle class="tone-copper part-line" cx="24" cy="44" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="36" cy="44" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="24" cy="61" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="36" cy="61" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="24" cy="78" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="36" cy="78" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="24" cy="95" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="36" cy="95" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="24" cy="112" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-copper part-line" cx="36" cy="112" r="1.6" fill="#c98a62" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+  <circle class="part-heating" cx="30" cy="9.5" r="7.5" fill="#c4552d"/>
+  <path class="part-sign" d="M26 9.5H34M30 5.5V13.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+</svg>

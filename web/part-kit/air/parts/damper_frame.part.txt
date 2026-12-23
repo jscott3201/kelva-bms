@@ -1,0 +1,26 @@
+partdown 2
+part "Damper frame" {
+  // A channel frame, 1000 x 1000. Air flows along X through its middle, and six blades turn between its sides.
+  material "6061-T6"
+  color "#7f8b95"
+  param across: length = 1000 in 400..1600 "Width and height"
+  param deep: length = 150 in 100..220 "Depth"
+  param blades: count = 6 in 2..10 "Blades"
+  let open = across - 70
+  let pitch = open / blades
+  sketch web_plan on yz(-deep / 2) { web = rect(across, across) - rect(across - 14, across - 14) }
+  web = extrude(web_plan, deep)
+  sketch entering_plan on yz(-deep / 2) { flange = rect(across, across) - rect(open, open) }
+  entering_flange = extrude(entering_plan, 7)
+  sketch leaving_plan on yz(deep / 2 - 7) { flange = rect(across, across) - rect(open, open) }
+  leaving_flange = extrude(leaving_plan, 7)
+  // Stops that the first and the last blade close against.
+  sketch stop_plan on xz { low = rect(12, 26, center: [18, -open / 2 - 6])
+    high = rect(12, 26, center: [-18, open / 2 + 6]) }
+  stops = extrude(stop_plan, across - 8, both: true)
+  // One bearing for each end of each axle.
+  sketch right_plan on xz(across / 2 - 8) { seats = repeat(circle(d: 38), at: row(from: [0, -open / 2 + pitch / 2], to: [0, open / 2 - pitch / 2], count: blades)) }
+  right_bearings = extrude(right_plan, 20)
+  sketch left_plan on xz(-across / 2 - 12) { seats = repeat(circle(d: 38), at: row(from: [0, -open / 2 + pitch / 2], to: [0, open / 2 - pitch / 2], count: blades)) }
+  left_bearings = extrude(left_plan, 20)
+}

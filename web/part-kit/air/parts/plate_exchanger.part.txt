@@ -1,0 +1,21 @@
+partdown 2
+part "Plate exchanger" {
+  // A cross flow core, turned onto its edge. One air stream rises through it along X, the other falls. The plates lie across Y.
+  material "6061-T6"
+  color "#b4bfc7"
+  param side: length = 640 in 300..1000 "Side of the plates"
+  param wide: length = 960 in 300..1500 "Width"
+  param drawn: count = 30 in 10..60 "Plates drawn"
+  // rough: far fewer and thicker plates than a real core.
+  sketch plate_plan on xz { plate = rect(side - 16, side - 16, turn: 45 deg) }
+  first_plate = extrude(plate_plan, 4, from: -wide / 2 + 12)
+  plates = repeat(first_plate, count: drawn, by: [0, -(wide - 28) / (drawn - 1), 0])
+  // End plates and the four corner bars that hold the pack.
+  sketch end_plan on xz(wide / 2 - 10) { end = rect(side, side, turn: 45 deg, corner: 6) }
+  near_end = extrude(end_plan, 10)
+  sketch far_plan on xz(-wide / 2) { end = rect(side, side, turn: 45 deg, corner: 6) }
+  far_end = extrude(far_plan, 10)
+  let tip = side / 2 * sqrt(2)
+  sketch bar_plan on xz { bars = repeat(rect(40, 40, turn: 45 deg), at: [[tip - 30, 0], [-tip + 30, 0], [0, tip - 30], [0, -tip + 30]]) }
+  bars = extrude(bar_plan, wide - 4, both: true)
+}

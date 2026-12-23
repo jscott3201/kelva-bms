@@ -1,6 +1,6 @@
 # Kelva design note: live equipment views
 
-Status: written 2026-12-22 from the owner's decision of that day: live 3D equipment views arrive in v0.10 Sequences, the flat drawing stays as the fallback, and a tablet test in v0.7 Diagnose comes first and can still stop the 3D view (AIO-776, AIO-242). The other rules and figures below are the design lead's calls, open to review; the build lead's three reviews of the same day are worked in. A prototype was drawn and measured in a test browser ("What was checked"); nothing is built in `web/`.
+Status: written 2026-12-22 from the owner's decision of that day: live 3D equipment views arrive in v0.10 Sequences, the flat drawing stays as the fallback, and a tablet test in v0.7 Diagnose comes first and can still stop the 3D view (AIO-776, AIO-242). The other rules and figures below are the design lead's calls, open to review; the build lead's three reviews of the same day are worked in. A prototype was drawn and measured in a test browser ("What was checked"); nothing is built in `web/`. Amended 2026-12-23: the parts come in several kits, the first is in the repository ahead of the view, each part has its flat symbol beside its shape, and the owner confirmed the licence ("The part kit").
 
 ## Summary
 
@@ -159,10 +159,14 @@ A viewer that only plays animations stored in the model file cannot be driven by
 
 The kit is a file in the repository, not something a node or a browser makes. The node never needs a drawing tool, the internet or an AI to show a part. It lives in `web/part-kit/`.
 
+**Several kits.** There is one folder for each group of equipment: `air/` for what air passes through, `refrigerant/` for rooftop units and heat pumps, `water/` for the plant. Each holds every file of the table below and stands alone. A page loads the kits its unit needs, and a new batch of parts leaves the finished kits untouched, so the repository does not store one growing binary file again and again.
+
 | File | What it is | Who writes it |
 | --- | --- | --- |
 | `parts/*.part.txt` | One drawing a piece, as text with named sizes. This is the source | A person or an agent |
 | `pieces.json` | Per piece: its drawing, who drew it, its sizes where they differ from the drawing's, its origin, the axis it turns or slides on, the size it is meant to have | A person or an agent |
+| `parts.json` | Per part: its classes, its pieces, the tone of each piece, and every place the piece stands in the part, in millimetres. AIO-242 makes it the part definition | A person or an agent |
+| `symbols/*.svg` | One flat symbol a part ("Flat symbols") | A person or an agent |
 | `tool.json` | The name and digest of the drawing tool's command line. The tool itself is never in the repository | Whoever moves to a new version |
 | `kit.glb` | One binary glTF file: a named mesh per piece, in metres, about its own origin. Geometry only: no texture, animation or lettering | The build |
 | `neutral/*.step.gz` | The same pieces in STEP, an open exchange format any CAD program reads, so the shapes outlive the tool. The build writes each header with no path, no person's name and one fixed time, and packs without a time stamp | The build |
@@ -171,7 +175,7 @@ The kit is a file in the repository, not something a node or a browser makes. Th
 
 **The build is one command** and runs only where the drawing tool is, on the machine of whoever changes a piece. It draws each changed piece from its text, joins the corners, removes triangles nobody can see, checks everything, and writes nothing when a check refuses. The same text gives the same bytes. The tool states no licence for itself, so it is not committed and no CI job runs it.
 
-**Where it is now.** The drawings, the build, the check, their tests and a guide exist as one folder, the trial of 2026-12-22. It is not in this repository. The design lead hands it over when AIO-1061 is made Ready, and that issue starts from it. The drawing tool is the command line that comes with Claude's 3D Builds, one JavaScript file that runs on Node 22. It carries no version number, so its SHA-256 stands for one: `0ce1c61c5bd5f0f1ddd44a3763b3624242b16b08b2e3337ca67cf72bce9c1295`, taken 2026-12-22.
+**Where it is now.** The kit of the air side is in the repository since 2026-12-23: 37 pieces and 16 symbols, as assets that nothing loads. The build, the check, their tests and a guide are one folder outside this repository. The design lead refines them with each batch and hands them over when AIO-1061 is made Ready, and that issue starts from them. The drawing tool is the command line that comes with Claude's 3D Builds, one JavaScript file that runs on Node 22. It carries no version number, so its SHA-256 stands for one: `6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8`, taken 2026-12-23. It drew the trial's 26 pieces to the same bytes as the version before it.
 
 **How light is light enough.** A piece may stray 2 mm from its drawing, or 0.4 % of its largest side where that is less, measured both ways between the surfaces. At 1,200 pixels wide, 2 mm is under a pixel on a unit longer than 2.4 m. On a terminal unit about a metre long the share holds, and a piece strays two and a half pixels at most. The simplifier's own error figure is only an estimate: asked for 1 mm it strayed up to 4. So the build measures every try and tightens until it holds.
 
@@ -189,12 +193,13 @@ Edges and smooth shading are worked out in the browser, for the pieces a unit us
 **The check** needs no drawing tool and runs in the gate. It refuses:
 
 - a drawing, a size or a tool that changed without a build, and a kit, record, STEP copy or `pieces.ts` that do not match;
-- a piece no part definition draws, and a definition that names a missing piece. So AIO-242 comes first and writes each definition without its shape; AIO-1061 adds each shape with its pieces. The trial's pump and heat recovery wheel wait for a kind that draws them;
+- a piece no part definition draws, and a definition that names a missing piece. Until AIO-242 lands, `parts.json` is a draft of the definitions: it holds what the drawings need and decides nothing about readings. AIO-242 takes it over and may change it;
 - in the kit, anything but the named meshes: an outside address, a picture, a material, an animation, a camera, a light or an extension; an index out of range; a number that is not finite;
 - a STEP copy that does not open or whose text fails the scan of tracked files, which cannot see inside a packed file;
 - a piece that is off the size it is meant to have by more than 1 %, or 2 mm where that is more, which catches a wrong unit;
 - a turning piece whose centre of volume is more than 1 mm off its axis, measured by the build before triangles are removed and held in the record, which holds for nine blades as for ten;
 - a drawing that takes in another file or carries lettering;
+- a symbol that breaks a rule of "Flat symbols", a part without one, and a tone outside the list;
 - a file or a piece over its limit.
 
 The build also refuses a surface that is not closed, loose bodies that nobody declared, and a light copy that strays too far. The classes of a definition are checked with the definitions (AIO-242), against the pinned vocabulary pack ([site-model.md](site-model.md)).
@@ -205,26 +210,39 @@ The build also refuses a surface that is not closed, loose bodies that nobody de
 
 **By eye.** A second command draws every changed piece as the workspace draws it: before, after, from behind, and turned about its origin. Whoever changes a piece looks at that picture, and the pull request says what they saw. No check knows whether a pump looks like a pump.
 
-**Origin and licence.** Shapes are generic and drawn for Kelva under its own licence, `MIT OR Apache-2.0`. A manufacturer's model, or a shape traced from one, is not taken. The owner confirms the licence line before the first build that ships the kit (AIO-1061). Two facts for that, read 2026-12-22. The tool's terms give its output to whoever made it (Anthropic, Consumer Terms of Service, effective 8 October 2025, and Commercial Terms of Service, effective 17 June 2025). In the United States a work made by prompts alone may carry no copyright (U.S. Copyright Office, Copyright and Artificial Intelligence, Part 2: Copyrightability), so the licence may protect less than it does for code.
+**Origin and licence.** Shapes are generic and drawn for Kelva under its own licence, `MIT OR Apache-2.0`. A manufacturer's model, or a shape traced from one, is not taken. The owner confirmed that licence for the shapes and the symbols on 2026-12-23, with Aionforge Labs Inc. as the holder. Two facts behind it, read 2026-12-22. The tool's terms give its output to whoever made it (Anthropic, Consumer Terms of Service, effective 8 October 2025, and Commercial Terms of Service, effective 17 June 2025). In the United States a work made by prompts alone may carry no copyright (U.S. Copyright Office, Copyright and Artificial Intelligence, Part 2: Copyrightability), so the licence may protect less than it does for code.
 
 **How much detail.** Enough that a technician names the part at a glance: a fan has blades, a hub and a motor, a coil has fins and copper return bends, a filter has pleats. Bolts, labels and wiring are left out. The unit is drawn open, from the front at a three-quarter angle, the same for every unit.
 
-**What comes next.** v0.10 needs the parts of air handlers and terminal units. Rooftop units come next, with a compressor, a condenser fan, and gas and electric heat, and then heat recovery wheels.
+**What is drawn, and what comes next.** The library's fault rules choose the parts, so that a case has something to point at; the list is in `web/part-kit/README.md`. The air side is drawn and covers what v0.10 needs, and energy recovery, fan coils and exhaust fans besides. The refrigerant side comes next, with a compressor, a condenser and its fan, and gas and electric heat, and then the water plant.
+
+### Flat symbols
+
+One plain SVG file a part. It is used as it is, or put into the page and coloured from the theme.
+
+- Seen from the side, cut open, with air from left to right. A part that fills a duct is 160 high with the duct from 20 to 140, so parts line up at one scale. What hangs on a duct has its own size.
+- A wheel is drawn face on, so that a person sees it turn. This is the one departure from the side view.
+- It stands alone: plain colours that read on a light and on a dark ground, a title and a description. A document outside the workspace, such as a card that explains a fault rule, can show the same file.
+- Its classes name the same tones as the 3D pieces, so one set of theme colours serves both drawings.
+- Each group names its piece. A piece that turns carries its pivot, and is stored half open, which is the rest pose.
+- The places for a coil's tint, a filter's load and a valve's gauge are in the file and clear until a page fills them.
+- No script, style sheet, outside address, lettering or number. The check allows a short list of elements and attributes and refuses the rest.
+
 
 ### Limits
 
 | What | Limit | Seen in the prototype |
 | --- | --- | --- |
-| Part kit, compressed | 300 KB | 143 KB, 26 pieces |
+| One part kit, compressed | 300 KB | 143 KB, 26 pieces. The air side of 2026-12-23: 286 KB, 37 pieces |
 | One piece | 3,000 triangles | 2,892, a heat recovery wheel |
 | 3D code, compressed, loaded only with a picture | 300 KB | 269 KB |
-| Triangles in one unit | 100,000 | The kit's 26 pieces hold 19,710 together |
+| Triangles in one unit | 100,000 | The kit's 26 pieces hold 19,710 together. An air handler from the air side kit draws 20,136 |
 | Draw calls in one unit | 200 | About 119 |
 | Pixels | Two device pixels for each CSS pixel, on each axis. When more than 5 of the last 100 intervals were over 34 ms, it goes down a step, to 1.5 and then to 1, starting the count again at each step, and stays there until the page is opened again | Not tuned |
 
 **A frame interval** is the time between two frames in one unbroken run of movement, so the first frame after a still picture, a hidden page or "Pause motion" has none. The tablet test uses the same definition.
 
-Both files sit outside the workspace's budget for the first load. The limits are the design lead's guesses, and the tablet test corrects them. At about 5.5 KB a piece the kit reaches its limit near 50 pieces; it is then split by equipment kind.
+Both files sit outside the workspace's budget for the first load. The limits are the design lead's guesses, and the tablet test corrects them. The pieces of the air side take about 7.7 KB each, so that kit is nearly full. A part that would take it over its limit goes into a kit of its own.
 
 ## The tablet test
 

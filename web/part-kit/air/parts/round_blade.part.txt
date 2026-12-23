@@ -1,0 +1,17 @@
+partdown 2
+part "Round damper blade" {
+  // One disc on an axle along Y. It stands across the air, which is shut.
+  material "1018 steel"
+  color "#9fb0bd"
+  param across: length = 240 in 90..390 "Diameter"
+  sketch disc_plan on yz(-3) { disc = circle(d: across) }
+  disc = extrude(disc_plan, 6)
+  sketch rim_plan on yz(-6) { seal = circle(d: across) - circle(d: across - 14) }
+  seal = extrude(rim_plan, 12)
+  sketch axle_plan on xz { axle = circle(d: 14) }
+  axle = extrude(axle_plan, across + 72, both: true)
+  // Two straps that hold the disc to the axle.
+  sketch strap_plan on xz { strap = rect(20, 34, corner: 4) }
+  near_strap = extrude(strap_plan, 24, from: 46)
+  far_strap = extrude(strap_plan, 24, from: -70)
+}

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img">
+  <title>Plenum fan</title>
+  <desc>A plug fan: the wall with its bell mouth at the left, the wheel drawn face on so that it can be seen turning, and its motor on a sprung stand.</desc>
+  <g data-piece="fan_wall">
+    <path class="tone-painted part-line" d="M14 20H20V42Q22 48 32 50V53H26Q14 50 14 42Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="tone-painted part-line" d="M14 140H20V118Q22 112 32 110V107H26Q14 110 14 118Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+  </g>
+  <g data-piece="fan_stand">
+    <path class="tone-dark part-line" d="M112 100H148V104H112ZM114 104V126M146 104V126M114 126L146 104" fill="#4a5661" stroke="#5b6b7a" stroke-width="2.4"/>
+    <rect class="tone-dark part-line" x="108" y="126" width="44" height="5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M111 131L119 133L111 135.5L119 138" fill="none" stroke="#5b6b7a" stroke-width="1.4"/>
+    <path class="part-line" d="M141 131L149 133L141 135.5L149 138" fill="none" stroke="#5b6b7a" stroke-width="1.4"/>
+    <path class="part-line" d="M106 140H154" fill="none" stroke="#5b6b7a" stroke-width="2"/>
+  </g>
+  <g data-piece="fan_motor">
+    <rect class="tone-motor part-line" x="100" y="75" width="14" height="10" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-motor part-line" x="112" y="62" width="32" height="36" rx="2" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M115 68H141M115 74H141M115 80H141M115 86H141M115 92H141" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-motor part-line" d="M144 64Q153 66 153 80Q153 94 144 96Z" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-motor part-line" x="119" y="53" width="18" height="9" rx="1.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-motor part-line" x="116" y="98" width="24" height="3" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+  <g data-piece="fan_wheel" data-pivot="70 80">
+    <circle class="tone-wheel part-line" cx="70" cy="80" r="42" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-bare part-line" cx="70" cy="80" r="18" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M90 80Q101.66 86.41 94.93 111.91M85.32 92.86Q90.13 105.26 68.59 120.48M73.47 99.7Q69.19 112.29 42.9 110.1M60 97.32Q48.62 104.21 29.89 85.64M51.21 86.84Q38.06 84.81 35.65 58.54M51.21 73.16Q42.44 63.15 57.48 41.48M60 62.68Q59.72 49.38 85.17 42.45M73.47 60.3Q81.81 49.94 105.76 60.99M85.32 67.14Q98.37 64.56 109.61 88.42" stroke-linecap="round" fill="none" stroke="#5b6b7a" stroke-width="2"/>
+    <circle class="tone-motor part-line" cx="70" cy="80" r="8" fill="#74879a" stroke="#5b6b7a" stroke-width="1.3"/>
+    <circle class="tone-light part-line" cx="70" cy="80" r="2" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M70 78L70 72" fill="none" stroke="#5b6b7a" stroke-width="1.2"/>
+  </g>
+</svg>

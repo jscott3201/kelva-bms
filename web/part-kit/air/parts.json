@@ -1,0 +1,210 @@
+{
+  "damper": {
+    "classes": ["brick:Damper"],
+    "pieces": {
+      "damper_frame": {
+        "tone": "painted"
+      },
+      "damper_blade": {
+        "tone": "bare",
+        "at_mm": [
+          [0, 0, -387.5],
+          [0, 0, -232.5],
+          [0, 0, -77.5],
+          [0, 0, 77.5],
+          [0, 0, 232.5],
+          [0, 0, 387.5]
+        ]
+      },
+      "damper_actuator": {
+        "tone": "dark",
+        "at_mm": [[0, -512, 77.5]]
+      }
+    }
+  },
+  "round_damper": {
+    "classes": ["brick:Damper"],
+    "pieces": {
+      "round_inlet": {
+        "tone": "bare"
+      },
+      "round_blade": {
+        "tone": "bare"
+      },
+      "damper_actuator": {
+        "tone": "dark",
+        "at_mm": [[0, -151, 0]]
+      }
+    }
+  },
+  "air_flow": {
+    "classes": ["brick:Air_Flow_Sensor"],
+    "pieces": {
+      "flow_cross": {
+        "tone": "dark"
+      }
+    }
+  },
+  "filter": {
+    "classes": ["brick:Filter"],
+    "pieces": {
+      "filter_frame": {
+        "tone": "painted"
+      },
+      "filter_media": {
+        "tone": "paper"
+      },
+      "filter_gauge": {
+        "tone": "dark",
+        "at_mm": [[0, -500, 250]]
+      },
+      "gauge_dial": {
+        "tone": "light",
+        "at_mm": [[0, -500, 250]]
+      },
+      "gauge_needle": {
+        "tone": "dark",
+        "at_mm": [[0, -500, 250]]
+      }
+    }
+  },
+  "heating_coil": {
+    "classes": ["brick:Heating_Coil"],
+    "pieces": {
+      "coil_frame": {
+        "tone": "painted"
+      },
+      "coil_fins": {
+        "tone": "bare"
+      },
+      "coil_pipes": {
+        "tone": "copper"
+      }
+    }
+  },
+  "cooling_coil": {
+    "classes": ["brick:Cooling_Coil"],
+    "pieces": {
+      "deep_coil_frame": {
+        "tone": "painted"
+      },
+      "deep_coil_fins": {
+        "tone": "bare"
+      },
+      "deep_coil_pipes": {
+        "tone": "copper"
+      },
+      "drain_pan": {
+        "tone": "bare",
+        "at_mm": [[40, 0, -550]]
+      }
+    }
+  },
+  "fan": {
+    "classes": ["brick:Fan"],
+    "pieces": {
+      "fan_wall": {
+        "tone": "bare"
+      },
+      "fan_wheel": {
+        "tone": "wheel"
+      },
+      "fan_motor": {
+        "tone": "motor"
+      },
+      "fan_stand": {
+        "tone": "dark"
+      }
+    }
+  },
+  "blower": {
+    "classes": ["brick:Fan"],
+    "pieces": {
+      "blower_housing": {
+        "tone": "bare"
+      },
+      "blower_wheel": {
+        "tone": "wheel"
+      },
+      "blower_motor": {
+        "tone": "motor"
+      }
+    }
+  },
+  "exhaust_fan": {
+    "classes": ["brick:Exhaust_Fan"],
+    "pieces": {
+      "exhaust_curb": {
+        "tone": "bare"
+      },
+      "exhaust_wheel": {
+        "tone": "wheel"
+      },
+      "exhaust_hood": {
+        "tone": "light"
+      }
+    }
+  },
+  "heat_wheel": {
+    "classes": ["brick:Heat_Wheel"],
+    "pieces": {
+      "heat_wheel_frame": {
+        "tone": "painted"
+      },
+      "heat_wheel": {
+        "tone": "bare"
+      }
+    }
+  },
+  "plate_exchanger": {
+    "classes": ["oco:Energy_Recovery_Device"],
+    "pieces": {
+      "plate_exchanger": {
+        "tone": "bare"
+      }
+    }
+  },
+  "valve": {
+    "classes": ["brick:Valve"],
+    "pieces": {
+      "valve_body": {
+        "tone": "brass"
+      },
+      "valve_actuator": {
+        "tone": "dark"
+      }
+    }
+  },
+  "temperature_sensor": {
+    "classes": ["brick:Air_Temperature_Sensor"],
+    "pieces": {
+      "temperature_sensor": {
+        "tone": "dark"
+      }
+    }
+  },
+  "pressure_sensor": {
+    "classes": ["brick:Static_Pressure_Sensor"],
+    "pieces": {
+      "pressure_sensor": {
+        "tone": "dark"
+      }
+    }
+  },
+  "room_sensor": {
+    "classes": ["brick:Zone_Air_Temperature_Sensor"],
+    "pieces": {
+      "room_sensor": {
+        "tone": "light"
+      }
+    }
+  },
+  "drive": {
+    "classes": ["brick:Variable_Frequency_Drive"],
+    "pieces": {
+      "drive": {
+        "tone": "motor"
+      }
+    }
+  }
+}

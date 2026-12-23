@@ -1,0 +1,15 @@
+partdown 2
+part "Coil frame" {
+  // The casing of a coil: two tube sheets and two channels. Air flows along X through its middle.
+  material "1018 steel"
+  color "#7f8b95"
+  param thick: length = 100 in 60..320 "Coil depth"
+  param wide: length = 860 in 300..1500 "Width"
+  param high: length = 1100 in 300..1500 "Height"
+  sketch web_plan on yz(-thick / 2) { web = rect(wide, high) - rect(wide - 12, high - 12) }
+  web = extrude(web_plan, thick)
+  sketch entering_plan on yz(-thick / 2) { flange = rect(wide, high) - rect(wide - 66, high - 66) }
+  entering_flange = extrude(entering_plan, 5)
+  sketch leaving_plan on yz(thick / 2 - 5) { flange = rect(wide, high) - rect(wide - 66, high - 66) }
+  leaving_flange = extrude(leaving_plan, 5)
+}
