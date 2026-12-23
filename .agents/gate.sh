@@ -223,6 +223,7 @@ web() (
 guide() (
   cd guide
   npm ci --no-audit --no-fund
+  npm test
   npm run check
   npm run build
   make_maps_folder

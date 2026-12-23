@@ -4,6 +4,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { satteri } from '@astrojs/markdown-satteri';
 import starlightLinksValidator from 'starlight-links-validator';
+import { apiReference } from './scripts/reference.mjs';
 
 const base = process.env.GUIDE_BASE ?? '/help/';
 
@@ -36,6 +37,8 @@ export default defineConfig({
   // (scripts/check-npm-licences.py). The guide itself is built and served without them.
   vite: { build: { sourcemap: process.env.GUIDE_SOURCEMAPS === '1' } },
   integrations: [
+    // First, because the pages have to be there when Starlight looks for them.
+    apiReference(),
     starlight({
       title: 'Kelva BMS',
       // The drawn name stands in for the title, which stays for screen readers.
@@ -54,7 +57,13 @@ export default defineConfig({
         { label: 'Product', items: [{ slug: 'index', attrs: { 'data-section': 'product' } }] },
         section('Configure', 'configure'),
         section('Develop', 'develop'),
-        section('API', 'api'),
+        {
+          label: 'API',
+          items: [
+            { autogenerate: { directory: 'api', attrs: { 'data-section': 'api' } } },
+            { label: 'Reference', collapsed: true, items: [{ autogenerate: { directory: 'reference' } }] },
+          ],
+        },
       ],
       customCss: ['./src/styles/kelva.css'],
       favicon: '/favicon.svg',

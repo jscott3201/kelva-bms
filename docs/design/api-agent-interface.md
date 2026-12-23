@@ -87,6 +87,15 @@ The HTTP door and the MCP door both call the same application functions. Neither
 
 The gate holds the catalog still. The OpenAPI document, the tool list and the error code list are checked in, and the gate fails when the build produces something different. A change to the surface is then always a visible diff with a changelog fragment.
 
+**The OpenAPI document** is for people's own tools as much as for ours (design lead, 2026-12-23, AIO-359, on the owner's request that anybody can use OpenAPI with the node):
+
+- **It is written from the catalog, with the types' schemas from `schemars`.** No OpenAPI crate for axum (utoipa, aide) replaces this: each would describe the handlers a second time, beside the catalog that also makes the agent tools, the rights and the error codes.
+- **It stays at OpenAPI 3.1** until the generators that we use for the clients read 3.2. Version 3.2 can type the messages of an event stream (`itemSchema`), and 3.1 cannot, so the types stand under `x-messages`. Tried on 2026-12-23 with this document as 3.2: openapi-python-client 0.30.0 refuses it, and openapi-typescript 7.13.0 and @hey-api/openapi-ts 0.99.0 leave the type of a message out. Ask again when the Python client is built (AIO-955).
+- **The node serves it at `GET /api/v0/openapi.json`** from v0.4, as the catalog operation `describe.openapi`, to every caller that may call the API at all. It is the file that is checked in, byte for byte: the same for every caller and every node of that version, with nothing of the site in it. What one caller may do is in `describe.operations`.
+- **It names one server, with the address of the node as a variable,** because one file serves every node. When the listener opens at v0.4 the server becomes HTTPS, and the document names each way to sign in and which operations need it. Until then its empty `security` says that nothing does.
+- **The guide shows it.** Each build of the guide writes the reference pages from it (`guide/scripts/reference.mjs`) and gives the file itself as `openapi.json`, on the published site and at `/help/`. The build stops at anything in the document that the pages would leave out. The script is ours because the plugin for Starlight (starlight-openapi 0.27.2) wrote every type out wherever it is used, 0.9 to 1.7 MB for one operation against 100 KB at most, left out the messages of the stream, and brought 67 packages.
+- **No page sends requests for the reader.** The guide cannot call the API ([node-lifecycle-security.md](node-lifecycle-security.md), “The guide's own content security policy”), and the node serves no API console. A reader imports the file into a client of their own.
+
 `kelva-api` is the only crate that depends on the web framework and the MCP library. The framework is axum, for routing only (owner, 2026-12-22, AIO-1044). The node drives hyper itself, because its limits, its doors and the site link's byte streams need the connection, which a framework's own server does not hand over. rmcp's Tower service mounts on the same router. The services below it expose plain Rust functions and know nothing about HTTP.
 
 ## Style, transport and conventions
@@ -364,6 +373,7 @@ A client that has never seen this site can learn it from the API alone. Meaning 
 | `describe.site` | Site name and time zone, node version, engine version, vocabulary pack versions, the published site revision number and the model section’s digest, counts by class, and which features are on, AI included. |
 | `describe.vocabulary` | The classes, quantities, units and point roles this site uses, with their definitions. |
 | `describe.operations` | The catalog, filtered to what this caller may call, with schemas and error codes. |
+| `describe.openapi` | The OpenAPI document of the node's version, the same for every caller (“One catalog of operations”). |
 | `describe.me` | Who the caller is, its sponsor if it is an agent, its grants in readable form, its autonomy level, what is left of its budgets, when its credential expires, and the state of the stop switches as the command ledger holds it (AIO-183). |
 | `authorize.explain` | For one operation and one target: allowed or refused, and the rule that decided. Nothing is changed and nothing is sent. |
 | `model.equipment`, `model.points` | Equipment and points with class, owner, quantity, unit and role, from accepted facts. Proposed facts are returned only when asked for and are marked proposed. |

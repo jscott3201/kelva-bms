@@ -27,6 +27,9 @@ classify() {
       # The user guide shares the web lane: both are Node builds, and the guide will show web's
       # components and theme.
       web/* | guide/*) web=true ;;
+      # The guide's build writes its reference pages from the document that kelva-api keeps, and stops at
+      # what it does not know there.
+      crates/kelva-api/openapi.json) rust=true; web=true ;;
       # The one Node release both workspaces and the web lane use, and the npm licence allow file,
       # which the web part reads (hygiene, which always runs, checks that it parses).
       .node-version | npm-licences.toml) web=true ;;
@@ -97,6 +100,7 @@ self_test() {
   check 'rust=false web=false' .claude/skills/kelva-gate/SKILL.md
   check 'rust=true web=false' crates/kelva-points/src/lib.rs
   check 'rust=true web=false' crates/kelva-api/README.md
+  check 'rust=true web=true' crates/kelva-api/openapi.json
   check 'rust=true web=false' bench/crates/kelva-bench-device/src/lib.rs
   check 'rust=true web=false' bench/crates/kelva-bench-device/README.md docs/testing.md
   check 'rust=true web=false' Cargo.lock

@@ -2989,6 +2989,9 @@
           }
         },
         "summary": "Read what came of a command and how its claim stands now",
+        "tags": [
+          "claims"
+        ],
         "x-effect": "read"
       }
     },
@@ -3209,6 +3212,9 @@
           }
         },
         "summary": "Let a point go before the end of its claim",
+        "tags": [
+          "claims"
+        ],
         "x-effect": "change"
       }
     },
@@ -3452,6 +3458,9 @@
           }
         },
         "summary": "List the fault events, oldest first",
+        "tags": [
+          "events"
+        ],
         "x-effect": "read"
       }
     },
@@ -3650,6 +3659,9 @@
           }
         },
         "summary": "List the points with what is known of them",
+        "tags": [
+          "points"
+        ],
         "x-effect": "read"
       }
     },
@@ -3816,6 +3828,9 @@
           }
         },
         "summary": "Read what is known of one point",
+        "tags": [
+          "points"
+        ],
         "x-effect": "read"
       }
     },
@@ -4201,6 +4216,9 @@
           }
         },
         "summary": "Write one value to a point for a time, and get the claim of it",
+        "tags": [
+          "points"
+        ],
         "x-effect": "change"
       }
     },
@@ -4339,8 +4357,24 @@
           }
         },
         "summary": "Follow the points, the rules and the fault events",
+        "tags": [
+          "stream"
+        ],
         "x-effect": "read"
       }
     }
-  }
+  },
+  "security": [],
+  "servers": [
+    {
+      "description": "Your node",
+      "url": "http://{address}",
+      "variables": {
+        "address": {
+          "default": "127.0.0.1:8470",
+          "description": "The address and port of the API of your node."
+        }
+      }
+    }
+  ]
 }

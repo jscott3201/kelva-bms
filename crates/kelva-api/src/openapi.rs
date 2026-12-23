@@ -52,6 +52,19 @@ pub fn document(examples: &Examples) -> Value {
             "description": "The API of one site node. It is free to change until 1.0.",
             "license": {"name": "MIT OR Apache-2.0", "identifier": "MIT OR Apache-2.0"},
         },
+        // The file is the same for every node, so it cannot name one. This is the address that the guide uses.
+        "servers": [{
+            "url": "http://{address}",
+            "description": "Your node",
+            "variables": {
+                "address": {
+                    "default": "127.0.0.1:8470",
+                    "description": "The address and port of the API of your node.",
+                },
+            },
+        }],
+        // Nobody signs in yet. An empty list says so, and no list would leave it open.
+        "security": [],
         "paths": paths,
         "components": {"schemas": definitions},
     })
@@ -96,6 +109,8 @@ fn describe(
     }
     let mut described = json!({
         "operationId": operation.name,
+        // Tools group the operations by this.
+        "tags": [operation.name.split('.').next()],
         "summary": operation.summary,
         "description": operation.description,
         "parameters": operation.parameters.iter().map(parameter).collect::<Vec<_>>(),
