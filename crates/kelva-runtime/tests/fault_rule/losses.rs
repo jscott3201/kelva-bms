@@ -228,12 +228,17 @@ fn a_sample_counts_as_new_only_when_it_arrived_after_the_loss_was_told() {
 }
 
 /// The trackers of the engine keep no time of a report. So every reading is held against it, in whichever frame of a run
-/// it comes, and one that arrived at the very time of the report is too old.
+/// it comes, and one that arrived at the very time of the report is too old. After a missed frame it is the first one of a
+/// run.
 #[test]
 fn a_late_reading_from_before_a_lapse_counts_in_no_frame_of_a_run() {
-    for frames in 1..=6 {
+    let places = (1..=6).flat_map(|frames| [(frames, false), (frames, true)]);
+    for (frames, one_is_missed) in places {
         let mut fan = Fan::with_stale_after([BETWEEN_FRAMES; 2]);
         fan.answers(frames, true, true);
+        if one_is_missed {
+            fan.clock.advance(PERIOD);
+        }
         let before = fan.now();
         fan.clock.advance(A_MOMENT);
         let lapsed = fan.now();

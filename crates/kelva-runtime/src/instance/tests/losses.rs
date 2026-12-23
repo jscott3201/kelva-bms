@@ -6,9 +6,12 @@ use std::sync::mpsc::channel;
 use std::thread;
 
 use super::*;
+use crate::binding::InputBinding;
 use crate::frame::HoldCause;
 use crate::tests::faults::Place;
-use crate::tests::made_up_rule::{other_point, point};
+use crate::tests::made_up_rule::{
+    CARD, TEMPERATURE, VECTORS, binding, load, other_point, point, program_on,
+};
 
 fn held(cause: HoldCause) -> Answer {
     let input = HeldInput {
@@ -70,49 +73,108 @@ fn a_step_of_the_clock_starts_the_rule_fresh_once_whatever_state_it_is_told_in()
 /// How long a test waits for what must not happen. In a test that fails it happens at once.
 const A_WHILE: Duration = Duration::from_millis(100);
 
-/// Whoever tells of a loss stands at the clock: it has not read the time yet, or it has and nobody can hear of the loss.
-/// A new reading arrives, and a frame copies it. The frame cannot know of the loss, so it waits. It is held when the
-/// reading is not later than the loss, and begins a new run on one that is.
+/// The frame that is due now, while whoever `tells` of a loss is stopped at `place`. In that moment a new reading of `x`
+/// arrives, and the frame copies it. It cannot know of the loss, so it waits until it can.
+#[track_caller]
+fn frame_while_a_loss_gets_its_time(
+    table: &Table,
+    instance: &mut Instance,
+    place: Place,
+    tells: fn(&Table),
+) -> Frame {
+    thread::scope(|scope| {
+        let stopped = table.losses.faults().stop_at(place);
+        scope.spawn(move || tells(table));
+        stopped.wait();
+        table.clock.advance(A_MOMENT);
+        table.take(HIGH, None);
+        let has_its_copy = instance.rule.program.faults.stop_at(Place::Copy);
+        let (gives, frames) = channel();
+        scope.spawn(move || {
+            let _ = gives.send(frame_as_is(instance, table));
+        });
+        has_its_copy.wait();
+        drop(has_its_copy);
+        let early = frames.recv_timeout(A_WHILE);
+        assert!(early.is_err(), "{place:?}: {early:?}");
+        drop(stopped);
+        frames.recv().unwrap()
+    })
+}
+
+const STEP: fn(&Table) = |table| table.lose_an_hour();
+
+/// Before the clock is read, the loss is not earlier than the new reading, and the frame is held. Once it was read, the
+/// reading is from after the loss, and a new run begins on it.
 #[test]
 fn a_frame_on_a_reading_that_arrives_while_a_loss_gets_its_time_waits_until_it_can_hear_of_it() {
-    let step: fn(&Table) = |table| table.lose_an_hour();
     let lapse: fn(&Table) = |table| table.losses.lapsed([point()]);
-    for (tells, cause) in [(step, RunStart::ClockStep), (lapse, RunStart::InputGap)] {
+    for (tells, cause) in [(STEP, RunStart::ClockStep), (lapse, RunStart::InputGap)] {
         for (place, is_later) in [(Place::Clock, false), (Place::Swap, true)] {
             let (table, mut instance) = due_there(WHERE[1]);
-            let table = &*table;
-            let frame = thread::scope(|scope| {
-                let stopped = table.losses.faults().stop_at(place);
-                scope.spawn(move || tells(table));
-                stopped.wait();
-                table.clock.advance(A_MOMENT);
-                table.take(HIGH, None);
-                let looks = instance.rule.program.faults.stop_at(Place::Copy);
-                let (gives, frames) = channel();
-                let instance = &mut instance;
-                scope.spawn(move || {
-                    let _ = gives.send(frame_as_is(instance, table));
-                });
-                // It has its copy, with the new reading.
-                looks.wait();
-                drop(looks);
-                let early = frames.recv_timeout(A_WHILE);
-                assert!(early.is_err(), "{place:?}: {early:?}");
-                drop(stopped);
-                frames.recv().unwrap()
-            });
-            if is_later {
-                assert_eq!(began(&frame), (2, 0, cause));
-                assert_eq!(frame.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
-            } else {
+            let mut frame = frame_while_a_loss_gets_its_time(&table, &mut instance, place, tells);
+            if !is_later {
                 assert_eq!(frame.answer, held(HoldCause::Stale), "{cause:?}");
                 table.clock.advance(PERIOD);
                 table.take(HIGH, None);
-                let next = frame_as_is(&mut instance, table);
-                assert_eq!(began(&next), (2, 0, cause));
+                frame = frame_as_is(&mut instance, &table);
             }
+            assert_eq!(began(&frame), (2, 0, cause));
+            assert_eq!(frame.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
         }
     }
+}
+
+/// `x` has a reading from after the loss, and the other input has one from before it.
+#[test]
+fn a_frame_that_copied_readings_from_both_sides_of_a_loss_gives_no_verdict_on_them() {
+    let lapse: fn(&Table) = |table| table.losses.lapsed([other_point()]);
+    for (tells, cause) in [(STEP, RunStart::ClockStep), (lapse, RunStart::InputGap)] {
+        let table = Table::new();
+        let book = OrderBook::default();
+        let rule = on_two_inputs(&table);
+        let mut instance = Instance::start_due_told(&book, &table.losses, rule, table.now());
+        book.work_off();
+        for number in 0..5 {
+            table.take_of(other_point(), HIGH, None);
+            let ran = frame(&mut instance, &table, HIGH);
+            assert_eq!(ran.answer == Answer::Fault, number >= 3);
+            table.clock.advance(PERIOD);
+        }
+        let both = frame_while_a_loss_gets_its_time(&table, &mut instance, Place::Swap, tells);
+        let waits_for = HeldInput {
+            input: "other".into(),
+            cause: HoldCause::Stale,
+        };
+        let waits = Answer::NotEvaluated(NotEvaluated::InputHeld(waits_for));
+        assert_eq!((both.answer, both.outputs.len()), (waits, 0));
+        table.clock.advance(PERIOD);
+        table.take_of(other_point(), HIGH, None);
+        assert_eq!(began(&frame_as_is(&mut instance, &table)), (2, 0, cause));
+    }
+}
+
+/// A rule that finds `x` too high beside another temperature.
+fn on_two_inputs(table: &Table) -> BoundRule {
+    let blocks = [
+        ("ratio", "Reals.Divide", &[][..]),
+        ("high", "Reals.GreaterThreshold", &[("t", 0.1)]),
+        ("held", "Logical.TrueDelay", &[("delayTime", 15.0)]),
+    ];
+    let wires = [
+        ("x", "ratio.u1"),
+        ("other", "ratio.u2"),
+        ("ratio.y", "high.u"),
+        ("high.y", "held.u"),
+        ("held.y", "yFault"),
+    ];
+    let graph = program_on(&["x", "other"], &blocks, &wires);
+    let other = InputBinding {
+        unit: Some(TEMPERATURE),
+        ..InputBinding::new("other", other_point())
+    };
+    let rule = load(&graph, VECTORS, CARD, &[]).unwrap();
+    rule.bind([binding(), other], &table.latest).unwrap()
 }
 
 /// Where a frame lies: how many ran before it, and how many periods it comes after the last of them. After two of those a
