@@ -262,8 +262,8 @@ AIO-242 does not wait for the test: the flat drawing ships either way.
 
 Nothing blocks v0.10. Two things would make the picture richer, and are asked in their own repositories:
 
-- **Ontology:** a class for a fan powered box, and one for its series and parallel arrangement.
-- **Library:** point dictionaries that name coils and filters as parts, as they already do for fans, dampers and valves.
+- **Ontology:** a class for a fan powered box, and one for its series and parallel arrangement. Agreed on 2026-12-23: one class with the two arrangements below it, in the `core` release after 0.2.0; the library and the engine take it up after that.
+- **Library:** point dictionaries that name coils and filters as parts, as they already do for fans, dampers and valves. Agreed on 2026-12-23, not scheduled (library #312): the coil or filter gets a field of its own, because filling the present `component` would rename inputs of two fault rules. The part definitions then read both fields.
 
 ## What was checked
 

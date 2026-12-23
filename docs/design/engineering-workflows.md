@@ -84,7 +84,10 @@ share one program. The site model holds the number.
   name by the person who promotes. That acceptance is part of the promotion record.
 - A replay takes the value that was in force at each frame, from the site revisions, and marks where it
   changed.
-- Until the engine's binder takes inputs that the host provides, a person binds these inputs by hand.
+- The engine's binder takes such an input today, as a recipe with a site node, a scope and no points (engine
+  answer, 2026-12-23). Its report marks the input as a derivation and never shows the number, so the node shows
+  the number, its state and its source itself. The library's reference routines need their inputs classed first
+  (library #288); until then a person binds theirs by hand.
 
 **The values sheet** (AIO-1078, v0.10.1). One row a unit, one column a value, over a filter of equipment
 or the units of one program. A person pastes a block of cells, copies a value down, or brings a CSV back,
@@ -163,7 +166,7 @@ probably wrong (AIO-1071, v0.10.1). The node runs them on every draft; they chan
 | --- | --- | --- |
 | `unread_output` | A block output that nothing reads | For information |
 | `unlimited_output` | A program output with no limit before it | Needs an answer |
-| `integrator_never_reset` | An integrating block with neither reset nor enable wired | Needs an answer |
+| `integrator_never_reset` | An integrating block of a class that has no reset | For information |
 | `timer_below_frame` | A timer or delay shorter than the frame period: on a draft the shortest period a sequence may have, on a deployment its own | Needs an answer, on the deployment |
 | `repeated_number` | The same number typed in three or more places | For information |
 | `clause_not_covered` | A written clause with no block or no test | Needs an answer |
@@ -177,8 +180,13 @@ probably wrong (AIO-1071, v0.10.1). The node runs them on every draft; they chan
   "Copy to site program" makes one a site program.
 - What a check says shows on the block and at the line of text, with the marks that validator findings use.
 
+`integrator_never_reset` is for information because it is true of every plain PID block, and a question on every
+loop would teach people to answer without reading. A class that has a reset cannot be left with it unwired: the
+engine refuses that program.
+
 A check that is true for every host belongs in the engine. When the validator has one, the node drops its
-own.
+own. The engine takes `unread_output` and `timer_below_frame`, after its 0.15.0. It declined the other two it was
+asked for, `integrator_never_reset` and `repeated_number`, as too noisy for every host, so those stay here.
 
 ## The written sequence
 
@@ -477,13 +485,18 @@ and each goes round the review, the shadow run or command authority.
 
 None of it blocks an issue below; each has a plain fallback.
 
+The engine and the library answered on 2026-12-23. Their releases are estimates.
+
 - **Engine:** a plain description of each class and its behaviour at start, with a small example, served
-  beside the catalog facts already asked for. Until then help says "no description".
-- **Engine:** the checks above that are true for every host, as validator findings.
-- **Engine:** the binder taking inputs that the host provides, so a unit value binds without a hand
-  choice.
-- **Library:** the description and clauses of a routine as data on its card, and the unit values it
-  needs, with units and limits.
+  beside the catalog facts already asked for. Agreed: the behaviour at start first (engine #1276, 0.15.0), the
+  text and the examples in later batches. Help says "no description" for what is not there yet.
+- **Engine:** checks as validator findings. Agreed for two of four, after 0.15.0 ("Checks on a drawing").
+- **Engine:** a unit value bound without a hand choice. The binder does it today ("Values for each unit"); a guide
+  and an example come in 0.14.0. The small table for values with no point behind them (engine #1273) is a separate thing, for the
+  continuity flag.
+- **Library:** the clauses of a routine as data on its card. Agreed, a design note first, after library 0.6.0.
+- **Library:** the unit values a routine needs, with units and limits. Agreed as one marking that tells a tuning
+  number from a value of one unit (library #302, proposed for 0.6.0).
 
 ## Build issues
 
