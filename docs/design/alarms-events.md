@@ -365,7 +365,7 @@ Crates only depend downward, so the core cannot call the alarm service.
 
 ### Libraries
 
-Candidates, to be checked against `deny.toml` when the build issues start: `rusqlite` for storage as elsewhere on the node, `lettre` for mail, `reqwest` with rustls for webhooks. Message text is built from fixed fields. There is no user template language in the first release, which removes a class of injection problems.
+Candidates, to be checked against `deny.toml` when the build issues start: `rusqlite` for storage as elsewhere on the node, `lettre` for mail, and the node’s own HTTP client behind the egress guard for webhooks ([threat-model.md](threat-model.md), F6). `lettre` 0.11.26 brings `quoted_printable`, whose licence, 0BSD, `deny.toml` does not allow yet: AIO-98 adds it. Message text is built from fixed fields. There is no user template language in the first release, which removes a class of injection problems.
 
 ## With AI off and with AI on
 
