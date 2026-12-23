@@ -113,7 +113,7 @@ fn an_edit_that_takes_a_needed_field_away_is_a_finding_and_is_not_published() {
         [format!("grant \"{}\", scope missing", gt(1))]
     );
     let (head, findings) = (Some(1), plan.findings);
-    assert!(findings.first()[0].is_drafted);
+    assert_eq!(are_drafted(&findings), [true]);
     let answer = site.sections_for(&plan.token);
     assert_eq!(answer, Err(PlanRefused::NotValid { head, findings }));
 }
@@ -144,13 +144,15 @@ fn each_refusal_says_what_is_in_the_way() {
         key: "pt_1".to_owned(),
     }]);
     let mut findings = Listed::default();
-    findings.extend(rows.first().iter().map(|row| Finding {
-        place: Place {
-            row: row.clone(),
-            field: Some("name".to_owned()),
-        },
-        problem: Problem::Missing,
-        is_drafted: true,
+    findings.extend(rows.first().iter().map(|row| {
+        Finding::Row(RowFinding {
+            place: Place {
+                row: row.clone(),
+                field: Some("name".to_owned()),
+            },
+            problem: Problem::Missing,
+            is_drafted: true,
+        })
     }));
     let (head, section) = (Some(2), Section::Drivers);
     let content = |reason| PlanRefused::Content {
@@ -253,7 +255,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_is_not_published() {
         codes(&plan.findings),
         [format!("point \"{}\" no_such_record", pt(1))]
     );
-    assert!(plan.findings.first()[0].is_drafted);
+    assert_eq!(are_drafted(&plan.findings), [true]);
     let answer = site
         .writer
         .read(|moment| to_publish_of(&Rules::OF_THE_NODE, moment, &plan.token));
@@ -293,7 +295,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
     found.sort_unstable();
     let expected = [1, 2, 3].map(|number| format!("point \"{}\" no_such_record", pt(number)));
     assert_eq!(found, expected);
-    assert!(plan.findings.first().iter().all(|it| it.is_drafted));
+    assert_eq!(are_drafted(&plan.findings), [true; 3]);
 
     // Somebody else has changed one of them, on a node that knows it.
     site.head(Some(1), &points("Second pump"));

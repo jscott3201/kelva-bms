@@ -11,6 +11,7 @@ use rusqlite::types::FromSql;
 use rusqlite::{Error, OptionalExtension, Row, Transaction, named_params};
 use serde_json::Value;
 
+use super::filling::{FilledBy, Filling};
 use super::{
     Draft, DraftChange, DraftRef, DraftRefused, LARGEST_CALL, LARGEST_DRAFT, LONGEST_PAGE,
     LONGEST_REASON, LONGEST_ROW, MOST_IN_A_DRAFT, Made, NewRow, Source, State,
@@ -23,6 +24,8 @@ use crate::rows::{Fields, RowId};
 use crate::value::{LONGEST_TEXT, is_line};
 
 /// The drafts. The id, the title, the author and the time of the opening are never written over.
+///
+/// What `filling` begins with is the mark of a draft that is [being filled](super::filling). All of it is there or none.
 const DRAFTS: Shape = Shape {
     name: "model_draft",
     table: "\
@@ -36,9 +39,17 @@ CREATE TABLE model_draft (
     site_revision INTEGER CHECK (site_revision > 0),
     discarded_utc_us INTEGER,
     discarded_by TEXT,
+    filling TEXT CHECK (filling IN ('rollback')),
+    filling_first INTEGER CHECK (filling_first > 0),
+    filling_last INTEGER CHECK (filling_last >= filling_first),
+    filling_changes INTEGER CHECK (filling_changes > 0),
     CHECK ((site_revision IS NULL) = (state <> 'published')),
     CHECK ((discarded_utc_us IS NULL) = (state <> 'discarded')),
-    CHECK ((discarded_by IS NULL) = (state <> 'discarded'))
+    CHECK ((discarded_by IS NULL) = (state <> 'discarded')),
+    CHECK ((filling_first IS NULL) = (filling IS NULL)),
+    CHECK ((filling_last IS NULL) = (filling IS NULL)),
+    CHECK ((filling_changes IS NULL) = (filling IS NULL)),
+    CHECK (filling IS NULL OR state <> 'published')
 ) STRICT",
     indexes: &[
         (
@@ -115,10 +126,40 @@ VALUES (?, ?, ?, ?, 'open', 1)";
     done.map_err(|error| DRAFTS.why(change, error))
 }
 
+/// Puts the mark on a draft that is as new as this change.
+pub(super) fn mark(
+    change: &Transaction<'_>,
+    id: DraftId,
+    filling: Filling,
+) -> Result<(), StoreError> {
+    let update = "\
+UPDATE model_draft SET filling = ?2, filling_first = ?3, filling_last = ?4, filling_changes = ?5 WHERE id = ?1";
+    let FilledBy::Rollback { first, last } = filling.by;
+    // No revision has a number that does not fit.
+    let [first, last, changes] = [first, last, filling.changes as u64].map(|it| it as i64);
+    let row = (id.to_string(), filling.by.code(), first, last, changes);
+    let done = change.execute(update, row).map(drop);
+    done.map_err(|error| DRAFTS.why(change, error))
+}
+
+/// Takes the mark away when the draft has `changes` changes and the mark says that these are all. Gives whether it is so.
+pub(super) fn unmark_when_whole(
+    change: &Transaction<'_>,
+    id: DraftId,
+    changes: usize,
+) -> Result<bool, StoreError> {
+    let update = "\
+UPDATE model_draft SET filling = NULL, filling_first = NULL, filling_last = NULL, filling_changes = NULL
+WHERE id = ?1 AND filling_changes = ?2 AND ?2 = (SELECT count(*) FROM model_draft_change WHERE draft = ?1)";
+    let done = change.execute(update, (id.to_string(), changes as i64));
+    let done = done.map(|rows| rows == 1);
+    done.map_err(|error| DRAFTS.why(change, error))
+}
+
 /// A text that is longer than the node writes it is not even read: SQLite knows the length without that.
 pub(super) fn find(moment: &Transaction<'_>, id: DraftId) -> Result<Option<Draft>, DraftRefused> {
     let fits = "\
-SELECT max(octet_length(title), octet_length(state)) <= ?2
+SELECT max(octet_length(title), octet_length(state), ifnull(octet_length(filling), 0)) <= ?2
     AND max(octet_length(author), ifnull(octet_length(discarded_by), 0)) <= ?3
 FROM model_draft WHERE id = ?1";
     let why = |error| DRAFTS.why(moment, error);
@@ -154,14 +195,39 @@ fn draft(row: &Row<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
         _ => return Err(DraftRefused::Altered("state")),
     };
     let revision = number(column(row, "revision")?, "revision")?;
+    let filling = filling(row)?;
+    if filling.is_some() && matches!(state, State::Published(_)) {
+        return Err(DraftRefused::Altered("filling"));
+    }
     Ok(Draft {
         at: DraftRef { id, revision },
         title,
         author: actor(row, "author")?.ok_or(DraftRefused::Altered("author"))?,
         opened_at: time(row, "opened_utc_us")?.ok_or(DraftRefused::Altered("opened_utc_us"))?,
         state,
+        filling,
         discarded,
     })
+}
+
+/// The mark, when it is one that the node writes.
+fn filling(row: &Row<'_>) -> Result<Option<Filling>, DraftRefused> {
+    let code: Option<String> = column(row, "filling")?;
+    let number_of = |name| {
+        let found: Option<i64> = column(row, name)?;
+        found.map(|it| number(it, name)).transpose()
+    };
+    let (first, last) = (number_of("filling_first")?, number_of("filling_last")?);
+    match (code.as_deref(), first, last, number_of("filling_changes")?) {
+        (None, None, None, None) => Ok(None),
+        (Some("rollback"), Some(first), Some(last), Some(changes))
+            if first <= last && changes <= MOST_IN_A_DRAFT as u64 =>
+        {
+            let (by, changes) = (FilledBy::Rollback { first, last }, changes as usize);
+            Ok(Some(Filling { by, changes }))
+        }
+        _ => Err(DraftRefused::Altered("filling")),
+    }
 }
 
 /// Whether another draft than this one is the site revision with this number.

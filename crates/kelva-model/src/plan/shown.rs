@@ -11,7 +11,7 @@
 use std::fmt;
 
 use super::compared::{alone, compared};
-use super::{OtherDraft, Plan, PlannedField, PlannedRow};
+use super::{Finding, OtherDraft, Plan, PlannedField, PlannedRow};
 use crate::rows::RowId;
 use crate::value::{name, visible};
 
@@ -25,9 +25,10 @@ impl fmt::Display for Plan {
         }
         writeln!(f, ": \"{}\"", visible(&self.title))?;
         if !self.findings.is_empty() {
-            let findings = self
-                .findings
-                .map(|it| it.shown(&self.known_as(&it.place.row)));
+            let findings = self.findings.map(|it| match it {
+                Finding::Row(it) => it.shown(&self.known_as(&it.place.row)),
+                Finding::BeingFilled { .. } => it.to_string(),
+            });
             write!(f, "It cannot be published:\n{findings}")?;
         }
         if self.changes_nothing() {

@@ -33,6 +33,11 @@ impl Folder {
         Self(path)
     }
 
+    /// The one that another process has made, and that is gone when this one is done with it.
+    pub(crate) fn of_another_process(path: PathBuf) -> Self {
+        Self(path)
+    }
+
     pub(crate) fn file(&self) -> PathBuf {
         self.0.join("node.db")
     }
