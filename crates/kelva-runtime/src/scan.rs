@@ -7,11 +7,14 @@
 //! # A thread never waits
 //!
 //! It waits for the next frame and for nothing else: no device, no disk, and nobody who adds an instance,
-//! takes one back or takes the records. What a thread uses has three kinds of locks, and whoever holds one
+//! takes one back or takes the records. What a thread uses has four kinds of locks, and whoever holds one
 //! waits for nothing:
 //!
 //! - The latest-value table has one for each point. A reader holds it while it copies one pointer, and a
 //!   writer while it swaps one ([`kelva_points::table`], "How readers and writers share it").
+//! - The list of the [losses](crate::losses) that somebody told of has one. An instance takes it only when its number
+//!   says that there is a new one. It holds it while it copies one pointer, and whoever tells of a loss while it swaps
+//!   one.
 //! - A queue of the standard library has one inside, for the list of those who wait at the queue. It is held to
 //!   put a thread on that list, and to wake one. The requests come through such a queue, and the records, the
 //!   [orders](crate::loader) for engines and the lines of the log leave through others.

@@ -24,7 +24,7 @@ impl Panicking {
     fn new() -> Self {
         let table = Table::new();
         let book = OrderBook::default();
-        let instance = Instance::start_due_in(&book, table.bound(), table.now());
+        let instance = start_in(&book, &table);
         Self {
             table,
             book,
@@ -277,7 +277,8 @@ fn a_run_says_that_it_began_after_a_panic_however_long_its_inputs_were_away() {
             assert_eq!(it.instance.state(), state);
         }
         if steps {
-            it.instance.report(Break::ClockStep);
+            it.table.lose_an_hour();
+            it.table.clock.advance(A_MOMENT);
         }
         it.book.work_off();
         let fresh = it.frame(HIGH);

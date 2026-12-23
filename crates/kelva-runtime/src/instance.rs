@@ -31,16 +31,20 @@
 //!
 //! - when the inputs pass the gate after a frame in which one did not;
 //! - when the frame is not [continuous](crate::continuity), because one before it was missed or refused by
-//!   the engine, or because it is late itself;
+//!   the engine, because it is late itself, or because one of its inputs was silent for longer than it may be;
+//! - when somebody has told of a [loss](crate::losses) that no frame shows. Each frame looks for that before it copies its
+//!   inputs, and the gate refuses what it copied until every input that the loss concerns was read again;
 //! - when the answer to the frame before it had a shape that does not fit the program, so that the host
 //!   refused it;
 //! - when the frame before it was late. Nothing was lost since, and the engine's tracker says so. But a
 //!   delay that began in the late frame would count from the time at which that one ran, and the span below
 //!   from the instant before it.
 //!
-//! Either way the run begins in a frame in which every input has passed. In a new run the delays have only
-//! begun, and a fault that is there may not show yet. Until the program has run for as long as its delays
-//! can take [together](crate::rule::FaultRule::settling), the answer is
+//! Either way the run begins in a frame in which every input has passed, and says [why](RunStart). Of several causes it
+//! gives the first one of a fixed order, also when they come one after another before it can begin.
+//!
+//! In a new run the delays have only begun, and a fault that is there may not show yet. Until the program has run for as
+//! long as its delays can take [together](crate::rule::FaultRule::settling), the answer is
 //! [`Restarted`](NotEvaluated::Restarted) and never clear. The outputs are in the record all the same.
 //!
 //! The engine of a run that begins after such a gap is made from the program's seed, on the scan thread and in the frame
@@ -60,8 +64,8 @@
 //! Everything that a frame does for this one instance is inside a boundary: its gate and trackers, making its engine,
 //! the frame, reading the outputs, dropping the engine. A panic there ends neither the thread nor another instance. Its
 //! instant has passed, and the frame has a record with the inputs that were read by then. What the panic may have left
-//! halfway is made new: the engine, the tracker and the values. Which inputs have passed the gate is kept. When making
-//! the tracker panics too, that is the second panic.
+//! halfway is made new: the engine, the trackers and the values. Which inputs have passed the gate is kept, and so is
+//! what the instance knows of the losses. When making the trackers panics too, that is the second panic.
 //!
 //! After the first panic another engine is ordered, and the instance is loading until it is there. The run that begins
 //! then says [why](RunStart::Panicked). After a second one within an hour the instance is parked. The hour is on the boot
@@ -82,17 +86,18 @@ use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{EquipmentId, PointId};
-use kelva_points::table::LatestValues;
+use kelva_points::table::{LatestValues, Reading};
 use oce_cadence::CadenceError;
 use tracing::error;
 
 use crate::binding::BoundRule;
 use crate::boundary::{Panics, contain, drop_inside};
-use crate::continuity::{Break, Continuity, Judged, Placed};
+use crate::continuity::{Continuity, Judged, Placed};
 use crate::frame::{
     Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Parked, Run, RunStart,
 };
 use crate::loader::{Handed, OrderBook, Orders, Ticket};
+use crate::losses::{Listener, Losses};
 use crate::offset::Offset;
 use crate::period::Period;
 use crate::rule::Made;
@@ -123,8 +128,12 @@ pub struct Instance {
     /// For each input, whether it has passed the gate since the instance started. No panic changes that.
     was_ok: Vec<bool>,
     program: Running,
+    /// What it has heard of the losses that show in no frame. No panic changes that either.
+    listener: Listener,
     /// The values for one frame. It is empty between frames: no value is kept from one to the next.
     values: Vec<oce_api::Value>,
+    /// For each input the sequence number of the reading that the last frame let through, or `None`.
+    readings: Vec<Option<u64>>,
     orders: Orders,
     /// The order that is open. Without an engine the instance is loading while there is one.
     ticket: Option<Ticket>,
@@ -157,13 +166,27 @@ impl Instance {
     ///
     /// It orders its engine in `book` and does not wait for it. An instance that is stepped before a
     /// [`Loader`](crate::loader::Loader) has done the order says that it is loading.
+    ///
+    /// Whoever tells `losses` of a loss from now on tells this instance too, wherever it is by then.
     #[must_use]
-    pub fn start(rule: BoundRule, equipment: EquipmentId, now: Moment, book: &OrderBook) -> Self {
+    pub fn start(
+        rule: BoundRule,
+        equipment: EquipmentId,
+        now: Moment,
+        book: &OrderBook,
+        losses: &Losses,
+    ) -> Self {
         let offset = Offset::of(&rule.id, equipment, rule.grid.period());
-        Self::start_with(rule, offset, now, book)
+        Self::start_with(rule, offset, now, book, losses)
     }
 
-    fn start_with(rule: BoundRule, offset: Offset, now: Moment, book: &OrderBook) -> Self {
+    fn start_with(
+        rule: BoundRule,
+        offset: Offset,
+        now: Moment,
+        book: &OrderBook,
+        losses: &Losses,
+    ) -> Self {
         let inputs = rule.inputs.len();
         let first_due = offset.first_instant(now.monotonic());
         let orders = book.orders(&rule.program);
@@ -177,7 +200,7 @@ impl Instance {
                     began: now,
                 },
                 first: 0,
-                continuity: Continuity::new(rule.grid),
+                continuity: trackers(&rule),
                 is_late: false,
                 engine: None,
                 begins: RunStart::Load,
@@ -185,11 +208,13 @@ impl Instance {
             },
             ticket: Some(orders.order()),
             orders,
+            listener: Listener::new(losses, rule.inputs().map(|input| input.point)),
             rule,
             first_due,
             last_seen: None,
             was_ok: vec![false; inputs],
             values: Vec::with_capacity(inputs),
+            readings: Vec::with_capacity(inputs),
             panics: Panics::default(),
             parked: None,
             shown: Shown::new(InstanceState::Loading),
@@ -217,12 +242,6 @@ impl Instance {
     #[must_use]
     pub const fn period(&self) -> Period {
         self.rule.grid.period()
-    }
-
-    /// Tells of a loss that the clock does not show. The program starts fresh in the next frame that has
-    /// its inputs.
-    pub fn report(&mut self, cause: Break) {
-        self.program.continuity.report(cause);
     }
 
     /// Runs the frame that is due, or gives `None` when none is.
@@ -264,19 +283,21 @@ impl Instance {
             self.inside(looked, |it| {
                 it.take_what_was_handed_over(looked)?;
                 let placed = it.place(instant, late_by)?;
+                if is_first {
+                    // The first run began with the instance, and goes on here.
+                    it.program.engine = it.program.next.take();
+                }
+                // A frame that is held is judged too. What was lost before it is why the next run begins.
+                let judged = it.program.judge(&placed, skipped, &it.readings);
                 if passed.is_err() {
-                    it.program.hold();
+                    it.program.lose(RunStart::InputsBack);
                 }
                 // While there is no engine it is not the inputs that the instance waits for.
                 if it.ticket.is_some() {
                     return Err(NotEvaluated::NotRunning(NotRunning::Loading));
                 }
                 passed?;
-                if is_first {
-                    // The first run began with the instance, and goes on here.
-                    it.program.engine = it.program.next.take();
-                }
-                it.run(instant, late_by, placed, skipped, read_at)
+                it.run(instant, late_by, placed, judged, read_at)
             })
         });
         self.values.clear();
@@ -356,7 +377,7 @@ impl Instance {
             "a fault rule has panicked, and starts fresh with a new engine"
         );
         self.program.drop_engines(RunStart::Panicked);
-        if contain(|| self.program.continuity = self.new_tracker()).is_err() {
+        if contain(|| self.program.continuity = self.new_trackers()).is_err() {
             return self.park(Parked::Panicked);
         }
         self.program.is_late = false;
@@ -413,8 +434,8 @@ impl Instance {
             .saturating_add(self.rule.grid.instant(instant))
     }
 
-    /// Copies the inputs and checks each of them. When all pass, their values are in `self.values`. Each one is added to
-    /// `records` before it is checked.
+    /// Hears of the losses, copies the inputs and checks each of them. When all pass, their values are in `self.values`.
+    /// Each one is added to `records` before it is checked. A loss that is told after the copy is for the next frame.
     ///
     /// # Errors
     ///
@@ -425,19 +446,28 @@ impl Instance {
         instant: u64,
         records: &mut Vec<InputRecord>,
     ) -> Result<(), NotEvaluated> {
+        let continuity = &mut self.program.continuity;
+        self.listener
+            .listen(|cause, input| continuity.report(cause, input));
         let points = self.rule.inputs.iter().map(|input| input.binding.point);
         let readings = latest.read_many(points.collect::<Vec<PointId>>());
         records.reserve_exact(readings.len());
         let mut held = None;
         let mut waiting_for = None;
         self.values.clear();
-        for ((input, was_ok), reading) in
-            self.rule.inputs.iter().zip(&mut self.was_ok).zip(&readings)
+        self.readings.clear();
+        let known = self.was_ok.iter_mut().zip(self.listener.lost_at());
+        for ((input, (was_ok, lost_at)), reading) in
+            self.rule.inputs.iter().zip(known).zip(&readings)
         {
             records.push(input.record(reading));
             #[cfg(test)]
             self.rule.program.faults.meet(Place::Gate);
-            match input.check(reading) {
+            let checked = input.check(reading, lost_at);
+            let arrival = reading.as_ref().ok().and_then(Reading::arrival);
+            let sequence = arrival.map(|arrival| arrival.stamp.sequence);
+            self.readings.push(sequence.filter(|_| checked.is_ok()));
+            match checked {
                 Ok(value) => {
                     *was_ok = true;
                     self.values.push(value);
@@ -482,25 +512,24 @@ impl Instance {
         self.rule.grid.place(number, late_by)
     }
 
-    /// A tracker for an engine that has run no frame.
-    fn new_tracker(&self) -> Continuity {
+    /// The trackers for an engine that has run no frame.
+    fn new_trackers(&self) -> Continuity {
         #[cfg(test)]
         self.rule.program.faults.meet(Place::Tracker);
-        Continuity::new(self.rule.grid)
+        trackers(&self.rule)
     }
 
     /// Runs the program once on `self.values`, in a new run when it cannot go on from its state.
     /// `read_at` is when the values had been copied, and `late_by` how long after the instant that was.
-    /// `placed` is where that is in the current run, and `skipped` how many frames were missed before it.
+    /// `placed` is where that is in the current run, and `judged` what the trackers of that run say of it.
     fn run(
         &mut self,
         instant: u64,
         late_by: Duration,
         mut placed: Placed,
-        skipped: u64,
+        mut judged: Judged,
         read_at: Moment,
     ) -> Result<Ran, NotEvaluated> {
-        let mut judged = self.program.judge(&placed, skipped);
         let made = match &mut self.program.engine {
             Some(made) => made,
             None => {
@@ -509,7 +538,8 @@ impl Instance {
                 let made = self.program.engine.insert(made);
                 // Nothing came before this frame in its run, so it only has to be on time.
                 let last = made.engine.last_frame_time();
-                judged = self.program.continuity.judge(&placed, last);
+                let continuity = &mut self.program.continuity;
+                judged = continuity.judge(&placed, last, &self.readings);
                 made
             }
         };
@@ -539,7 +569,7 @@ impl Instance {
             }
         };
         let continuous = judged.continuous;
-        self.program.continuity.accept(judged);
+        self.program.continuity.accept();
         self.program.is_late = !placed.is_on_time();
         Ok(Ran {
             outputs: read.outputs,
@@ -571,7 +601,7 @@ impl Instance {
         };
         program.first = instant;
         program.is_late = false;
-        self.program.continuity = self.new_tracker();
+        self.program.continuity = self.new_trackers();
         let placed = self.place(instant, late_by)?;
         if let Some(made) = self.program.next.take() {
             return Ok((placed, made));
@@ -589,8 +619,8 @@ impl Instance {
 
 impl Running {
     /// Judges the frame that lies there. It drops the engine when the frame may not go on from it, and so has to begin
-    /// another run. `skipped` is how many frames were missed since the last.
-    fn judge(&mut self, placed: &Placed, skipped: u64) -> Judged {
+    /// another run. `skipped` is how many frames were missed since the last, and `readings` what the gate let through.
+    fn judge(&mut self, placed: &Placed, skipped: u64, readings: &[Option<u64>]) -> Judged {
         // The host's own fresh start, because the tracker finds nothing lost after a late frame. It comes
         // before the tracker is asked: a late frame can have run past this one's instant, and an engine takes
         // no time before its last.
@@ -603,34 +633,33 @@ impl Running {
         }
         let last = self.engine.as_ref();
         let last = last.and_then(|made| made.engine.last_frame_time());
-        let judged = self.continuity.judge(placed, last);
-        match judged.lost {
-            Some(lost) if self.engine.is_some() => self.lose(lost),
-            // It was reported before a hold, or in it. Only a panic is more to tell.
-            Some(RunStart::ClockStep) if self.begins != RunStart::Panicked => {
-                self.begins = RunStart::ClockStep;
-            }
-            _ => {}
+        let judged = self.continuity.judge(placed, last, readings);
+        // Without an engine nothing goes on, so frames without one and a silence are no loss. A report still is.
+        let lost = if self.engine.is_some() {
+            judged.lost
+        } else {
+            judged.reported
+        };
+        if let Some(lost) = lost {
+            self.lose(lost);
         }
         judged
     }
 
-    /// Drops the engine, and the state in it. The next run begins because of `cause`. An engine that has run no frame has
-    /// no state yet, and is for that run.
+    /// Drops the engine, and the state in it. The next run begins because of `cause`, or because of what ended the run
+    /// before that is [given first](RunStart::or_before). An engine that has run no frame has no state yet, and is for
+    /// that run.
     fn lose(&mut self, cause: RunStart) {
-        self.begins = cause;
         let is_fresh = |made: &Made| made.engine.last_frame_time().is_none();
-        if let Some(fresh) = self.engine.take().filter(is_fresh) {
-            self.next = Some(fresh);
-        }
-    }
-
-    /// The inputs of a frame did not pass, so what the program remembers is no longer gone on from.
-    fn hold(&mut self) {
-        // A panic has to be told, however long the inputs stay away.
-        if self.engine.is_some() || self.begins != RunStart::Panicked {
-            self.lose(RunStart::InputsBack);
-        }
+        self.begins = match self.engine.take() {
+            Some(made) => {
+                if is_fresh(&made) {
+                    self.next = Some(made);
+                }
+                cause
+            }
+            None => self.begins.or_before(cause),
+        };
     }
 
     /// Drops every engine, each in a boundary of its own. The next run begins because of `cause`.
@@ -650,12 +679,18 @@ impl Drop for Instance {
     }
 }
 
+/// For an instance that never hears of a loss.
+#[cfg(test)]
+fn nobody_tells() -> Losses {
+    Losses::new(kelva_base::clock::Clock::system())
+}
+
 #[cfg(test)]
 impl Instance {
     /// [Starts](Self::start) an instance whose engine is made already, unless that panics.
     pub(crate) fn start_made(rule: BoundRule, equipment: EquipmentId, now: Moment) -> Self {
         let book = OrderBook::default();
-        let instance = Self::start(rule, equipment, now, &book);
+        let instance = Self::start(rule, equipment, now, &book, &nobody_tells());
         book.work_off();
         instance
     }
@@ -671,8 +706,18 @@ impl Instance {
 
     /// The same without an engine yet. Its orders are in `book`.
     pub(crate) fn start_due_in(book: &OrderBook, rule: BoundRule, now: Moment) -> Self {
+        Self::start_due_told(book, &nobody_tells(), rule, now)
+    }
+
+    /// The same for one that hears of `losses`.
+    pub(crate) fn start_due_told(
+        book: &OrderBook,
+        losses: &Losses,
+        rule: BoundRule,
+        now: Moment,
+    ) -> Self {
         let offset = Offset::due_at(now.monotonic(), rule.grid.period());
-        Self::start_with(rule, offset, now, book)
+        Self::start_with(rule, offset, now, book, losses)
     }
 
     /// Gives the frames of the current run, from the next one on, to `engine` in place of the instance's
@@ -696,6 +741,12 @@ impl Instance {
             own.engine.execute_slots(&own.slots, last, &x).unwrap();
         }
     }
+}
+
+/// The trackers for the first engine of an instance of `rule`, or for another one that has run no frame.
+fn trackers(rule: &BoundRule) -> Continuity {
+    let gaps = rule.inputs.iter().map(|input| input.longest_silence);
+    Continuity::new(rule.grid, gaps)
 }
 
 /// What a frame that the engine accepted gave.

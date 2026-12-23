@@ -19,6 +19,7 @@ use oce_api::{Engine, FrameSlots};
 use serde_json::{Value as Json, json};
 
 use crate::binding::{BoundRule, InputBinding};
+use crate::losses::Losses;
 use crate::rule::{FaultRule, RuleError};
 
 pub const VECTORS: &str = r#"{"clock": {"step_s": 5}}"#;
@@ -206,19 +207,20 @@ fn ids(names: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<Json> {
         .collect()
 }
 
-/// A table with the one point that feeds `x`, a temperature between 0 and 100 that goes stale after
-/// 15 s, and the clock it runs on.
+/// A table with the point that feeds `x` and another one of its kind, a temperature between 0 and 100 that goes stale
+/// after 15 s, and the clock it runs on.
 pub struct Table {
     pub clock: SimulatedClock,
     pub intake: Intake,
     pub latest: LatestValues,
+    pub losses: Losses,
 }
 
 impl Table {
     pub fn new() -> Self {
         let clock = SimulatedClock::starting_at(start());
-        let point = Point {
-            id: point(),
+        let points = [point(), other_point()].map(|id| Point {
+            id,
             name: FieldText::new("Supply air temperature"),
             accepts: Accepts::Number {
                 unit: Some(TEMPERATURE),
@@ -226,13 +228,15 @@ impl Table {
             },
             stale_after: Duration::from_secs(15),
             enabled: true,
-        };
-        let intake = Intake::new([point], clock.clock(), 1).unwrap();
+        });
+        let intake = Intake::new(points, clock.clock(), 1).unwrap();
         let latest = intake.latest_values();
+        let losses = Losses::new(clock.clock());
         Self {
             clock,
             intake,
             latest,
+            losses,
         }
     }
 
@@ -241,18 +245,41 @@ impl Table {
     }
 
     pub fn take(&self, x: f64, flags: Option<DeviceFlags>) {
+        self.take_of(point(), x, flags);
+    }
+
+    /// The same for the point with this id.
+    pub fn take_of(&self, point: PointId, x: f64, flags: Option<DeviceFlags>) {
         let observation = Observation {
             value: Ok(Value::Number(x)),
             flags,
             via: Via::Poll,
             arrived: self.now(),
         };
-        self.intake.take(point(), observation).unwrap();
+        self.intake.take(point, observation).unwrap();
+    }
+
+    /// Tells of an hour that the boot clock did not count, as after a machine was paused. The time of day is set right
+    /// now, so what is taken at this instant is from before.
+    pub fn lose_an_hour(&self) {
+        let before = self.now();
+        self.clock
+            .set_civil(before.civil() + Duration::from_secs(3600));
+        self.losses.clock_stepped(before, self.now());
     }
 
     /// The made-up rule on this table.
     pub fn bound(&self) -> BoundRule {
         rule().bind([binding()], &self.latest).unwrap()
+    }
+
+    /// The same, fed by the other point.
+    pub fn bound_to_the_other_point(&self) -> BoundRule {
+        let binding = InputBinding {
+            point: other_point(),
+            ..binding()
+        };
+        rule().bind([binding], &self.latest).unwrap()
     }
 
     /// The same with frames that are due once in this many seconds.
@@ -269,6 +296,11 @@ pub fn start() -> SystemTime {
 
 pub fn point() -> PointId {
     PointId::mint(UNIX_EPOCH, [1; 10]).unwrap()
+}
+
+/// The point that feeds `x` in no rule but [`Table::bound_to_the_other_point`].
+pub fn other_point() -> PointId {
+    PointId::mint(UNIX_EPOCH, [9; 10]).unwrap()
 }
 
 /// `x`, bound as its point is.

@@ -2,29 +2,41 @@
 //!
 //! A program that measures how long something lasts takes the time between two frames as one step. When
 //! a frame was missed, nobody knows what happened in that step, and a delay would count it all the same.
-//! So each run of a program has a tracker beside it that judges each frame before it runs, and the
-//! [instance](crate::instance) does not go on from a frame that is not continuous.
+//! So each run of a program has trackers beside it that judge each frame before it runs, and the
+//! [instance](crate::instance) does not go on from a frame that is not continuous. A frame is continuous when
+//! every one of them says so:
 //!
-//! The tracker is the engine's own, from its crate `oce-cadence`, and nothing else in the node answers
-//! that question. This module holds what a host owes it:
+//! - One tracks the frames, and finds the instants that have none.
+//! - One more tracks each input that may stay silent for longer than a period, by the shorter of the stale-after of its
+//!   point and the `max_age` of its [binding](crate::binding::InputBinding). That time is the longest gap from one
+//!   reading to the next. Every other input needs none, because each frame asks for a reading that is younger than a
+//!   period. So nothing has to be known of how a driver collects a point.
+//!
+//! The trackers are the engine's own, from its crate `oce-cadence`, and nothing else in the node answers
+//! that question. This module holds what a host owes them:
 //!
 //! - It gives the engine's times. They are seconds since the run began, and the node reads a boot clock.
 //!   A frame has the time of its instant only when the engine finds it nearest to the very instant that
 //!   the node ran it for: a frame that is due at 10 s and runs at 14 s is near the instant at 15 s, and
 //!   is no observation of it.
+//! - A reading counts at the time of the first frame that it passed the gate for, also when it had come before. A frame
+//!   on a reading that was there already tells the tracker of its input nothing new. In a run the first reading of each
+//!   input is that of its first frame. So a silence is counted from frame to frame, and can seem longer than it was by up
+//!   to a period: what reads an input again has to do so that much sooner than the gap ends.
 //! - The time of the last accepted frame comes from the engine at each frame. The node keeps no copy.
-//! - Every frame that the engine accepted, and whose answer the node took, is told to the tracker, a late
+//! - Every frame that the engine accepted, and whose answer the node took, is told to every tracker, a late
 //!   one too. One that was refused is not, so its instant stays empty.
-//! - What the times do not show is [reported](crate::instance::Instance::report) as a [`Break`].
-//! - A tracker belongs to one engine. A fresh engine gets a new one, and none is copied or saved.
+//! - What the times do not show is reported as a [`Break`]. Whoever finds such a loss [tells of it](crate::losses).
+//! - A tracker belongs to one engine. A fresh engine gets new ones, and none is copied or saved.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md`, "Late and missed frames".
 
 use std::time::Duration;
 
-pub use oce_cadence::Break;
+pub(crate) use oce_cadence::Break;
 use oce_cadence::{
-    Cadence, CadenceError, EngineMarks, FrameContinuity, Reason, Slot, Token, seconds_from_nanos,
+    Cadence, CadenceError, EngineMarks, FrameContinuity, MaxGap, Reason, Schedule, Slot, Token,
+    Verdict, seconds_from_nanos,
 };
 
 use crate::frame::RunStart;
@@ -128,70 +140,190 @@ impl Placed {
     }
 }
 
-/// The continuity of the frames of one engine.
-#[derive(Debug)]
-pub(crate) struct Continuity(FrameContinuity);
+/// The longest silence of an input that a frame may follow, when a reading of it counts for `age_limit`. `None` for one
+/// that every frame needs a new reading of.
+///
+/// # Errors
+///
+/// When the engine cannot track such a silence. There is no age limit above zero for which that is so.
+pub(crate) fn longest_silence(
+    age_limit: Duration,
+    period: Period,
+) -> Result<Option<MaxGap>, CadenceError> {
+    if age_limit <= Duration::from_secs(period.seconds()) {
+        return Ok(None);
+    }
+    MaxGap::reported(0.0, age_limit.as_secs_f64()).map(Some)
+}
 
-/// What the tracker says of a frame before it runs.
+/// The continuity of the frames of one engine: what every tracker together says.
 #[derive(Debug)]
+pub(crate) struct Continuity {
+    frames: Tracker,
+    /// In the order of the rule's inputs. `None` for one that needs no tracker.
+    inputs: Vec<Option<InputTracker>>,
+}
+
+/// One of the engine's trackers.
+#[derive(Debug)]
+struct Tracker {
+    continuity: FrameContinuity,
+    /// What it takes when the frame that it judged last was accepted. It gives none when it refuses to judge.
+    token: Option<Token>,
+}
+
+/// The tracker of an input that may be silent for longer than a period.
+#[derive(Debug)]
+struct InputTracker {
+    tracker: Tracker,
+    /// The sequence number of the reading that it was told of last.
+    reading: Option<u64>,
+}
+
+/// What the trackers say of a frame before it runs.
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Judged {
     /// Whether nothing was lost since the frame before this one. A first frame has none before it, so it
     /// only has to be on time.
     pub(crate) continuous: bool,
-    /// What was lost, in the word for a run that begins because of it. `None` when it is continuous.
+    /// What was lost, in the word for a run that begins because of it. `None` when it is continuous, and
+    /// never otherwise.
     pub(crate) lost: Option<RunStart>,
-    /// What the tracker takes when the frame was accepted. It gives none when it refuses to judge.
-    token: Option<Token>,
+    /// The same for what was reported alone.
+    pub(crate) reported: Option<RunStart>,
 }
 
 impl Continuity {
-    /// A tracker for an engine that has run no frame, whose frames are due on `grid`.
-    pub(crate) fn new(grid: Grid) -> Self {
-        Self(FrameContinuity::new(grid.cadence.into()))
+    /// The trackers for an engine that has run no frame, whose frames are due on `grid`. `gaps` has the
+    /// [longest silence](longest_silence) of each input, in the order of the rule.
+    pub(crate) fn new(grid: Grid, gaps: impl IntoIterator<Item = Option<MaxGap>>) -> Self {
+        let input = |gap: MaxGap| InputTracker {
+            tracker: Tracker::new(gap),
+            reading: None,
+        };
+        Self {
+            frames: Tracker::new(grid.cadence),
+            inputs: gaps.into_iter().map(|gap| gap.map(input)).collect(),
+        }
     }
 
-    /// Tells of a loss that the times of the frames do not show. No frame is continuous from now on, until
-    /// one is accepted.
-    pub(crate) fn report(&mut self, cause: Break) {
-        self.0.report(cause);
+    /// Tells of a loss that the times of the frames do not show. It concerns the input at this place of the rule, or
+    /// every one of them when there is none. No frame is continuous from now on, until one is accepted.
+    pub(crate) fn report(&mut self, cause: Break, input: Option<usize>) {
+        self.frames.continuity.report(cause);
+        for (at, tracked) in self.inputs.iter_mut().enumerate() {
+            // The readings of another input are as good as before.
+            if let Some(tracked) = tracked
+                && input.is_none_or(|input| input == at)
+            {
+                tracked.tracker.continuity.report(cause);
+            }
+        }
     }
 
     /// Judges a frame that is about to run. `last_frame_time` is what the engine says of its last frame, and
     /// `None` without an engine. Nothing else may use the engine until the frame has run.
-    pub(crate) fn judge(&mut self, placed: &Placed, last_frame_time: Option<f64>) -> Judged {
+    ///
+    /// `readings` has the sequence number of the reading of each input, and `None` for one that did not pass the gate.
+    /// Such a frame does not run, and that input is for the gate to tell of and not for its tracker.
+    pub(crate) fn judge(
+        &mut self,
+        placed: &Placed,
+        last_frame_time: Option<f64>,
+        readings: &[Option<u64>],
+    ) -> Judged {
         let marks = EngineMarks::new(last_frame_time);
-        let Ok(verdict) = self.0.verdict(placed.seconds, marks) else {
+        let mut inputs_go_on = true;
+        let mut one_was_silent = false;
+        // Each is asked, because each has to have a token of this frame.
+        for (input, reading) in self.inputs.iter_mut().zip(readings) {
+            if let (Some(input), Some(reading)) = (input, reading) {
+                let verdict = input.judge(placed.seconds, marks, *reading);
+                inputs_go_on &= verdict.is_some_and(|verdict| verdict.continuous);
+                // Its reading is that old, or a new one ended a silence of that length.
+                one_was_silent |= verdict.is_some_and(|verdict| {
+                    verdict.reason == Reason::Missed
+                        || verdict.breaks.contains(Break::LapsedSubscription)
+                });
+            }
+        }
+        let Some(verdict) = self.frames.judge(placed.seconds, marks) else {
             return Judged {
                 continuous: false,
                 lost: Some(RunStart::NotContinuous),
-                token: None,
+                reported: None,
             };
         };
-        let lost = match verdict.reason {
-            Reason::Continuous => None,
-            Reason::Pending if verdict.breaks.contains(Break::ClockStep) => {
-                Some(RunStart::ClockStep)
-            }
-            Reason::Pending => Some(RunStart::NotContinuous),
+        let word = |cause, word| verdict.breaks.contains(cause).then_some(word);
+        let reported = first_of([
+            word(Break::ClockStep, RunStart::ClockStep),
+            word(Break::LapsedSubscription, RunStart::InputGap),
+        ]);
+        let by_the_frames = match verdict.reason {
+            Reason::Continuous | Reason::Pending => None,
             // A late frame leaves the windows that it ran past empty itself.
             Reason::Missed if verdict.missed > placed.passed => Some(RunStart::FrameMissed),
             Reason::Missed | Reason::Unplaced => Some(RunStart::FrameLate),
         };
+        // Where a frame was missed or came late, nobody looked for a reading in time. So a silence says nothing of the
+        // input then.
+        let by_time = by_the_frames.or(one_was_silent.then_some(RunStart::InputGap));
+        let continuous = verdict.continuous && inputs_go_on;
+        let without_a_word = (!continuous).then_some(RunStart::NotContinuous);
         Judged {
-            continuous: verdict.continuous,
-            lost,
-            token: Some(verdict.token),
+            continuous,
+            lost: first_of([reported, by_time]).or(without_a_word),
+            reported,
         }
     }
 
-    /// The engine accepted the frame that was judged, at the time that it was judged for. Call it for every
+    /// The engine accepted the frame that was judged last, at the time that it was judged for. Call it for every
     /// such frame, a late one too, and for no other.
-    pub(crate) fn accept(&mut self, judged: Judged) {
-        if let Some(token) = judged.token {
+    pub(crate) fn accept(&mut self) {
+        self.frames.accept();
+        for input in self.inputs.iter_mut().flatten() {
+            input.tracker.accept();
+        }
+    }
+}
+
+/// The cause that is [given first](RunStart::or_before), if there is any.
+fn first_of(causes: [Option<RunStart>; 2]) -> Option<RunStart> {
+    causes.into_iter().flatten().reduce(RunStart::or_before)
+}
+
+impl Tracker {
+    fn new(schedule: impl Into<Schedule>) -> Self {
+        Self {
+            continuity: FrameContinuity::new(schedule.into()),
+            token: None,
+        }
+    }
+
+    /// `None` when it refuses to judge. Nobody knows then, so the frame is not continuous.
+    fn judge(&mut self, seconds: f64, marks: EngineMarks) -> Option<Verdict> {
+        let verdict = self.continuity.verdict(seconds, marks).ok();
+        self.token = verdict.map(|verdict| verdict.token);
+        verdict
+    }
+
+    fn accept(&mut self) {
+        if let Some(token) = self.token.take() {
             // It is refused only when it is not that of the last verdict. The next frame is then not
             // continuous.
-            let _ = self.0.accept(token);
+            let _ = self.continuity.accept(token);
         }
+    }
+}
+
+impl InputTracker {
+    /// What the tracker says of a frame that has the reading with this number.
+    fn judge(&mut self, seconds: f64, marks: EngineMarks, reading: u64) -> Option<Verdict> {
+        if self.reading.replace(reading) != Some(reading) {
+            // It refuses only a time that is no number, and tells of the gap that it finds in its verdict.
+            let _ = self.tracker.continuity.sighted(seconds);
+        }
+        self.tracker.judge(seconds, marks)
     }
 }
 

@@ -112,11 +112,43 @@ pub enum RunStart {
     /// The clock that the frames are due on lost time, as when the machine under the node was paused. It
     /// was reported, and is given here also when an input was held since.
     ClockStep,
+    /// An input had no reading for longer than it may, or its subscription lapsed. It is given here also when the rule
+    /// had to wait for a new reading since. An input that the gate held because its value was stale is no gap: the run
+    /// that begins when it is back says [`InputsBack`](Self::InputsBack).
+    InputGap,
     /// The run before it ended in a panic, or an engine did while it was made. It is given here also when an input was
     /// held since. The text of the panic is in the log.
     Panicked,
     /// Something else was lost, which has no word of its own here.
     NotContinuous,
+}
+
+impl RunStart {
+    /// The one of two causes that a run gives when both hold.
+    pub(crate) const fn or_before(self, other: Self) -> Self {
+        if other.place() < self.place() {
+            other
+        } else {
+            self
+        }
+    }
+
+    /// The order in which causes are given, the lowest first.
+    const fn place(self) -> u8 {
+        match self {
+            // It has to be told, however long the inputs stay away.
+            Self::Panicked => 0,
+            Self::ClockStep => 1,
+            Self::InputGap => 2,
+            // Whatever ended the run before, nothing could run until now because of the inputs.
+            Self::InputsBack => 3,
+            // Never both: the trackers say which it was.
+            Self::FrameMissed | Self::FrameLate => 4,
+            Self::NotContinuous => 5,
+            // An instance that has not run yet lost nothing.
+            Self::Load => 6,
+        }
+    }
 }
 
 /// What a fault rule says in one frame.
@@ -208,7 +240,8 @@ pub enum HoldCause {
     Down,
     /// No sample has come yet.
     NeverRead,
-    /// The point's last sample is older than the point allows.
+    /// The point's last sample is older than the point allows, or it arrived before a [loss](crate::losses) that concerns
+    /// the point, so that nobody knows how old it is.
     Stale,
     /// The point's last sample was refused when it came in.
     Bad,

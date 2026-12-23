@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod loading;
+mod losses;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::panic_any;

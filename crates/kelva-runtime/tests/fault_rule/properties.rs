@@ -111,17 +111,21 @@ impl Known {
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
-    /// An answer rests on four frames in a row, each on usable values and none missed or late. It is a
-    /// fault exactly when all four show the same mismatch. In every other case there is no answer.
+    /// An answer rests on four frames in a row, each on usable values, none missed or late, and none after a silence of
+    /// an input that was longer than its stale-after. It is a fault exactly when all four show the same mismatch. In
+    /// every other case there is no answer.
     #[test]
     fn an_answer_rests_on_an_unbroken_run_of_the_last_15_s(events in events()) {
         let (mut command, mut status) = (Known::default(), Known::default());
         // The mismatch, if any, that each frame since the last break has seen.
         let mut unbroken: Vec<Option<&str>> = Vec::new();
         let mut last_on_time = None;
+        // For each input the instant of the frame since the last break that first used the sample it has, and that sample.
+        let mut used = [None; 2];
         for (event, instant, frame) in run(&events) {
             let now = PERIOD * instant + event.late_by;
             let values = (command.after(event.command, now), status.after(event.status, now));
+            let came = [&command, &status].map(|known| known.0.map(|(came, _)| came));
             let follows = last_on_time.is_some_and(|last| last + 1 == instant);
             let is_late = event.late_by > PERIOD / 4;
             last_on_time = (!is_late).then_some(instant);
@@ -137,8 +141,15 @@ proptest! {
                 prop_assert!(frame.outputs.is_empty());
                 continue;
             };
-            if !follows || is_late {
+            let is_too_long = |(first, _)| PERIOD * (instant - first) > STALE_AFTER;
+            let was_silent = used.iter().flatten().copied().any(is_too_long);
+            if !follows || is_late || was_silent {
                 unbroken.clear();
+            }
+            for (used, came) in used.iter_mut().zip(came) {
+                if unbroken.is_empty() || used.is_none_or(|(_, last)| Some(last) != came) {
+                    *used = came.map(|came| (instant, came));
+                }
             }
             unbroken.push(match (command, status) {
                 (true, false) => Some("yFailToStart"),

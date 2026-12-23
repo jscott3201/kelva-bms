@@ -156,6 +156,8 @@ pub(crate) enum HoldAnswer {
     Disabled,
     Down,
     NeverRead,
+    /// The value is older than the point allows. Or it is from before the clock lost time or the subscription lapsed,
+    /// so that nobody knows how old it is. The quality of the point can still be `ok` then.
     Stale,
     Bad,
     /// The value is ok for the point, and older than the rule allows.
@@ -208,6 +210,8 @@ pub(crate) enum RunCause {
     FrameMissed,
     FrameLate,
     ClockStep,
+    /// An input had no reading for longer than it may, or its subscription lapsed.
+    InputGap,
     Panicked,
     NotContinuous,
 }
@@ -498,6 +502,7 @@ impl From<RunStart> for RunCause {
             RunStart::FrameMissed => Self::FrameMissed,
             RunStart::FrameLate => Self::FrameLate,
             RunStart::ClockStep => Self::ClockStep,
+            RunStart::InputGap => Self::InputGap,
             RunStart::Panicked => Self::Panicked,
             RunStart::NotContinuous => Self::NotContinuous,
         }
