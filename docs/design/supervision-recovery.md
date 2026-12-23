@@ -78,7 +78,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | --- | --- | --- |
 | Class | Core, service or job | |
 | Restart rule | Always, only after an unasked end, or never | Always |
-| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the log writer alone) | 3 in 10 minutes; a second trip of the store guard inside the window parks at once |
+| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the log writer alone) | 3 in 10 minutes; a second trip of the store guard inside this window parks at once |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
 | Stop limit | How long a stop may take before the child is cut off | 5 s |
@@ -86,8 +86,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Tables | The store tables it writes | From its crate |
 
 - **Heartbeats.** Each child holds a handle and marks progress when it finishes a unit of work or when its idle wait
-  comes round, at least every 2 s, so a scan thread needs no figure of its own whatever its periods are; a writer
-  thread marks after each commit. The driver's wait before it opens a link again is such a wait. So is the wait for a
+  comes round, at least every 2 s, so a scan thread needs no figure of its own whatever its periods are; the writer
+  thread of a service marks after each commit. The driver's wait before it opens a link again is such a wait. So is the wait for a
   device's answer, but only for as long as that call's own time limit: a call that outlives its limit marks no more.
   So is the wait for a second look at a damaged place in the journal, for 30 s at most, and it ends at once when the
   part is to stop.
@@ -111,11 +111,13 @@ services; the core keeps that rule. A child is declared once, when the node is w
   replacement; a writer raises the generation itself when it is opened, as its first change, before it takes any work,
   also at an ordinary start, so a slow statement never delays the supervisor's loop or its ping decision. When the store
   does not take that first change, the start does not fail. The writer refuses its changes and reads until the number
-  is stored, and tries again no sooner than 1 s later, doubling to 60 s. That does not count toward parking. Every change
+  is stored, and tries again no sooner than 1 s later, doubling to 60 s. That does not count toward parking. The store's health condition stands meanwhile, as when a
+  connection cannot be opened again. Every change
   checks its generation inside its transaction and is refused with a typed error when it is stale. A connection opened
   anew after an error keeps the number, and a writer that was given up raises nothing. The writers of core
-  crates have none: a core part is never abandoned, and a core crate may have more than one writer (design lead,
-  2026-12-23, AIO-540).
+  parts have none: a core part is never abandoned, and the core parts of a crate may have more than one writer. What
+  counts is the class of the part and not its crate: the state writer is a service in the runtime, a core crate, and its
+  writer is a service's (design lead, 2026-12-23, AIO-540).
 - **The store's write lock.** SQLite has one write lock for the whole node store, so a service stuck inside a write
   transaction, which is its turn in the store's queue, would stall the claim ledger. `Writer::change` in `kelva-base` runs a crate's Rust closure inside a
   `BEGIN IMMEDIATE` transaction; a closure that blocks or loops between statements holds the lock, and an interrupt
@@ -123,8 +125,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   a prepared change (the rows, the statements and the journal entries, bound and checked) before it asks, and its writer
   thread runs only that. The change can begin with a condition, one statement that has to change a row; when it changes
   none, nothing else is done and the answer is “already there”, so a second try after “not known” stores nothing twice.
-  The type the service crates get admits no closure, so the rule is held by the API's shape, not by review. The
-  closure form stays for the core crates.
+  The type a service part gets admits no closure, so the rule is held by the API's shape, not by review. The
+  closure form stays for the core parts.
 - **The store guard** (design lead, 2026-12-23, AIO-540). A change of a service that has held the lock for more than 2 s
   before its commit has begun is interrupted, rolls back whole with a typed error, and counts as a fault of that service.
   The time counts from when the change has the lock: neither the wait for the turn nor a writer outside the process is the
@@ -132,11 +134,13 @@ services; the core keeps that rule. A child is declared once, when the node is w
   commit that has begun runs to its end, keeps its answer and is never a trip of the guard, because nobody can end it and
   a slow disk is no defect of the service. Only the stall limit of the service still judges it, like any call that does
   not come back. The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
-- **A slow change of a core crate** is not interrupted and is no stall by itself, because a slow disk would then restart
+- **A slow change of a core part** is not interrupted and is no stall by itself, because a slow disk would then restart
   the node again and again. Past 2 s it is said in the log while it still runs, with the crate, once until one is quick
   again, and it shows in the lock hold time of the crate; a slow commit of a service is told in the same way. No thread
   watches for it: a change that waits behind it and is refused as busy says who has held the store and for how long.
-  When nobody waits, nobody is held up, and it is said when the change ends. A core part is stalled when its heartbeat is
+  When nobody waits, nobody is held up, and it is said when the change ends. That is so until AIO-266: from then on the
+  health condition reads from the queue since when the store is held. The line comes only when the store has been held
+  for more than 2 s; a command that is refused earlier, after its 0.8 s, says nothing in the log. A core part is stalled when its heartbeat is
   silent for its stall limit, and by nothing else. The ledger's writes run apart from command authority, which waits one
   second for them and goes on marking, so a disk that hangs does not end the node that way (AIO-540).
 - **A core write that has to wait.** Writers take turns in one queue inside the process, and the claim ledger's lane goes first ([data-and-service-patterns.md](data-and-service-patterns.md), "One writer per crate, short transactions"), so it waits for the change under way and not for a whole bulk job. A write that would raise authority (a new claim, a higher level)
@@ -147,7 +151,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
   from core writes, and a raising write is then refused as busy at its limit. So does a change of a service that holds
   the lock for more than 0.8 s and less than 2 s: it trips nothing, and the raising write behind it is refused all the
-  same. The first trip of the guard restarts the service after its back-off. A second one within 10 minutes parks it,
+  same. The first trip of the guard restarts the service after its back-off. A second one inside the window of the restart limit parks it,
   although the restart limit allows more, because each trip holds up the ledger.
 - **Panics.** Release builds unwind, and a gate check refuses `panic = "abort"` in any profile: with abort, every
   contained fault would become a restart of the node. A service panic is caught at its child boundary. Shared state is
@@ -201,7 +205,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket | Nothing a person or a service does can delay a lease timer, a field reply or a release |
 | Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, schedules, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
 | Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
-| The writer threads: one for each service crate, one or more for a core crate | Store writes | A service's writer has a heartbeat; a core crate's is judged by the part that waits for it |
+| The writer threads: one for each service part that writes, one or more for the core parts of a crate | Store writes | A service's writer has a heartbeat. A core part's has none: the store's health condition tells when it hangs (“The watchdog chain”) |
 | The service runtime's blocking pool, capped | Store reads for the API, file work | It cannot take every thread |
 
 The runtimes meet only through bounded channels and the one-way handles that already exist. A service never awaits a
@@ -222,7 +226,8 @@ socket is the only route.
    measures how late it is scheduled. A store write that hangs is no silence of command authority. The store's
    health condition tells it: it is raised when one change has held the lock for 10 s, of whatever crate, and stands
    until a change is stored. It says that the node takes no new command and that a person has to look, because a restart
-   helps against a defect and not against a dead disk. Until that condition is built (AIO-266) the log says it.
+   helps against a defect and not against a dead disk. It names the holder. When that is the checkpoint, it says how long
+   the log is and that the node goes on by itself; a restart only begins the copying again. Until that condition is built (AIO-266) the log says it.
    A core stall found here ends the process within about 5 s, with a crash record that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four
    minutes: without it the service manager would cut off the releases that still work.
 4. **A service stall never stops the ping.** It restarts or parks the service.
@@ -398,10 +403,10 @@ or stopped by a person.
 | --- | --- | --- |
 | Starting | Reports ready | Running |
 | Starting | Fails or panics while starting | Backing off; it counts as a restart |
-| Running | Panics, ends unasked, or goes silent past its stall limit | Stalled, then stopping, then backing off |
+| Running | Panics, ends unasked, goes silent past its stall limit, or trips the store guard | Stalled, then stopping, then backing off |
 | Stalled | Marks progress again before it is being stopped | Running |
 | Backing off | Its wait ends | Starting |
-| Backing off | The restart limit is reached, or it was the second trip of the store guard in 10 minutes | Parked by the supervisor, with a High node alarm |
+| Backing off | The restart limit is reached, or it was the second trip of the store guard inside the window of the restart limit | Parked by the supervisor, with a High node alarm |
 | Any but stopped | A person parks it (never the log writer) | Parked by a person: it stays down across a restart of the node |
 | Running | A person stops it (never the log writer) | Stopped by a person: down until a person starts it or the node restarts |
 | Parked (either) | A person unparks it | Starting, with its restart window and back-off reset |
@@ -511,7 +516,7 @@ panicking service never stops a lease renewal, a release or a frame; that a core
 stated time with claims kept, also when the part holds its lock; that a stop asked for meanwhile ends inside its
 limits; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
 lock past the guard; an abandoned writer that wakes is refused by its generation;
-a slow commit of a service keeps its answer and faults nobody; a slow change of a core crate stops nothing; a stop
+a slow commit of a service keeps its answer and trips nothing; a slow change of a core part stops nothing; a stop
 signal releases automation while a planned restart and a console stop keep every claim and a return stop releases only this start's; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping.
