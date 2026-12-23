@@ -21,8 +21,9 @@ lead so this file is corrected.
   agent driving the terminal branches on the same codes as `/mcp`. Run with an agent credential, the
   agent is the principal.
 - `clap` reads the arguments from v0.4 on (owner, 2026-12-23, AIO-814). The tool writes the answer to a wrong argument
-  itself: JSON on stdout, text on stderr, exit code 2. Clean clap's error text first, since it repeats what was typed,
-  control characters included.
+  itself: JSON on stdout (code `wrong_argument`), text on stderr, exit code 2. Clean the typed values in clap's text with
+  the character classes in `kelva-base`, since it repeats them, control characters included. `--help` and `--version`
+  print text on stdout and exit 0.
 - `kelva login` signs a person in through the browser with a device code, so the session is theirs and
   carries their origin and, on a remote road, a fresh second factor (v0.4, AIO-814). `kelva settings list`,
   `explain` and `change` (same issue) call the three settings operations and nothing else; bounds, direction and rights are the node's, and a refusal prints the node's reason code.

@@ -322,8 +322,11 @@ road can give the node a name: the site's own DNS, a name from a mesh VPN, or th
 
 **No library fits yet** (checked 2026-12-23). `webauthn-rs` 0.6.3 is MPL-2.0, which `deny.toml` refuses. `webauthn_rp`
 0.3.0 has three open advisories. The `passkey` crates are for the client's side. AIO-566 checks again when v0.11.2 is
-shaped. If nothing has changed, the owner decides whether MPL-2.0 is allowed for that one library. It asks for the source
-of its own files only, so the node's licence would stay as it is.
+shaped. If nothing has changed, the owner decides whether MPL-2.0 is allowed for `webauthn-rs` and the crates of its
+project that it brings, about five. It asks for the source of its own files only, so the node's licence would stay as it
+is, and each release would say where that source is. If the answer is no, a remote Administrator or Engineer keeps the
+one-time code also where a name exists, until a library fits, and the posture view says so. That changes the rule above, so
+it is part of the same question.
 
 ## Field tools
 
