@@ -8,6 +8,7 @@ use kelva_base::store::Store;
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Monitor, Recording};
 use kelva_points::command::{Commands, Writer};
+use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
 use tokio::select;
 use tokio::sync::oneshot;
@@ -41,6 +42,9 @@ pub(super) struct Parts {
     pub(super) collection: Option<Task>,
     pub(super) recording: Option<Recorded>,
     pub(super) scan: Option<ScanPool>,
+    /// The orders for engines. They outlive the loader, so that another one goes on with those that are left.
+    pub(super) engines: OrderBook,
+    pub(super) loader: Option<Loader>,
     pub(super) api: Option<Api>,
     /// The part that ended without being asked, if one did.
     pub(super) ended: Option<Ended>,
@@ -128,6 +132,8 @@ impl Parts {
             collection: None,
             recording: None,
             scan: None,
+            engines: OrderBook::default(),
+            loader: None,
             api: None,
             ended: None,
         }
@@ -175,6 +181,10 @@ impl Parts {
         if let Some(mut collection) = self.collection {
             let end = collection.end();
             stopping.step(Part::Collection, end).await;
+        }
+        if let Some(loader) = self.loader {
+            let stop = move || loader.stop().map_err(|died| died.to_string());
+            stopping.thread(Part::Loader, stop).await;
         }
         if let Some(entries) = stopping.supervisor.take_entries() {
             let last = journal::Stopped::of(cause, &stopping.steps, stopped.claims.as_ref());
@@ -398,14 +408,19 @@ mod tests {
             let took = seconds_of(stopping.step::<()>(part, pending())).await;
             assert_eq!(took, limit, "{part}");
         }
-        for (part, limit) in [(Part::Scan, 3), (Part::Recorder, 15), (Part::Store, 5)] {
+        for (part, limit) in [
+            (Part::Scan, 3),
+            (Part::Recorder, 15),
+            (Part::Loader, 1),
+            (Part::Store, 5),
+        ] {
             let took = seconds_of(stopping.thread(part, hangs())).await;
             assert_eq!(took, limit, "{part}");
         }
         assert_eq!(seconds_of(stopping.journal(hangs())).await, 12);
         drop(go_on);
         let given_up = |(_, end): &(Part, StepEnd)| *end == StepEnd::TookTooLong;
-        assert_eq!(stopping.steps.len(), 7);
+        assert_eq!(stopping.steps.len(), 8);
         assert!(stopping.steps.iter().all(given_up), "{:?}", stopping.steps);
     }
 

@@ -1,6 +1,7 @@
 //! How each part of the node is supervised, and why it has the time that it has to stop.
 //!
-//! All of them are core: when one of them ends, the node stops.
+//! All of them but the loader are core. When one of them ends, the node stops, and for the loader that is so until services
+//! are started again in place (AIO-756).
 
 use std::time::Duration;
 
@@ -43,6 +44,11 @@ pub(super) const RECORDER: ChildSpec = core(15);
 /// It finishes one frame, which takes microseconds.
 pub(super) const SCAN: ChildSpec = core(3);
 
+/// At its turn no rule runs any more, so nobody needs the engine that it is at, and it holds nothing on the equipment or in
+/// the store. One that has no order ends at once, and one engine takes milliseconds. So a stop does not wait for a program
+/// that hangs it.
+pub(super) const LOADER: ChildSpec = ChildSpec::service(Duration::from_secs(1));
+
 /// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
 pub(super) const API: ChildSpec = core(12);
 
@@ -51,6 +57,7 @@ pub(super) const fn stop_limit(part: Part) -> Duration {
     let spec = match part {
         Part::Api => API,
         Part::Scan => SCAN,
+        Part::Loader => LOADER,
         Part::Recorder => RECORDER,
         Part::Commands => COMMANDS,
         Part::Driver => DRIVER,
@@ -77,6 +84,8 @@ mod tests {
             // The node stops when one of them ends.
             assert_eq!(spec.restart_rule, RestartRule::Never);
         }
+        assert_eq!(LOADER.restart_rule, RestartRule::Always);
+        assert_eq!(LOADER.stall_limit, Duration::from_secs(30));
     }
 
     /// The module above has the same table.
@@ -89,6 +98,7 @@ mod tests {
             (Part::Commands, 182),
             (Part::Driver, 5),
             (Part::Collection, 2),
+            (Part::Loader, 1),
             (Part::Journal, 12),
             (Part::Store, 5),
         ];

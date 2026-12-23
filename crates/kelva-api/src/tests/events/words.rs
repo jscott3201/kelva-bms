@@ -10,7 +10,7 @@ use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
 use kelva_runtime::frame::{
-    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
+    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked, RunStart,
 };
 use serde_json::{Value as Json, json};
 
@@ -51,10 +51,27 @@ fn every_reason_for_no_judgement_has_its_own_code_and_none_says_clear() {
             overdue,
         })
     };
+    let parked = |why| NotEvaluated::NotRunning(NotRunning::Parked(why));
     for (reason, expected) in [
         (
-            NotEvaluated::NotRunning(NotRunning::Loading("no such block".into())),
-            json!({"code": "loading", "engine_message": message}),
+            NotEvaluated::NotRunning(NotRunning::Loading),
+            json!({"code": "loading"}),
+        ),
+        (
+            parked(Parked::ClockOutOfRange("no such block".into())),
+            json!({"code": "parked", "because": "clock_out_of_range", "engine_message": message}),
+        ),
+        (
+            parked(Parked::Panicked),
+            json!({"code": "parked", "because": "panicked", "engine_message": null}),
+        ),
+        (
+            parked(Parked::EngineNotBuilt("no such block".into())),
+            json!({"code": "parked", "because": "engine_not_built", "engine_message": message}),
+        ),
+        (
+            parked(Parked::EngineBuildStalled),
+            json!({"code": "parked", "because": "engine_build_stalled", "engine_message": null}),
         ),
         (
             warming(false),
@@ -117,6 +134,7 @@ fn every_beginning_of_a_run_has_its_own_word() {
         (RunStart::FrameMissed, "frame_missed"),
         (RunStart::FrameLate, "frame_late"),
         (RunStart::ClockStep, "clock_step"),
+        (RunStart::Panicked, "panicked"),
         (RunStart::NotContinuous, "not_continuous"),
     ] {
         event.event.run.cause = cause;

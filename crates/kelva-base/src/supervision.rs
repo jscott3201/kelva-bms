@@ -131,6 +131,17 @@ impl ChildSpec {
             group: None,
         }
     }
+
+    /// A service, which has this long to stop. It may be silent for longer than a core part.
+    #[must_use]
+    pub const fn service(stop_limit: Duration) -> Self {
+        Self {
+            class: Class::Service,
+            restart_rule: RestartRule::Always,
+            stall_limit: Duration::from_secs(30),
+            ..Self::core(stop_limit)
+        }
+    }
 }
 
 /// The state that a part is in.

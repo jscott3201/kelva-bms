@@ -5,7 +5,7 @@ use kelva_faults::event::{AnswerEvent, Evaluated, StoredEvent};
 use kelva_faults::recorder::{Now, Status, Unknown};
 use kelva_points::sample::Value;
 use kelva_runtime::frame::{
-    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
+    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked, RunStart,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -61,7 +61,8 @@ pub(crate) struct FaultEvent {
     last_evaluated_at: Option<Utc>,
     /// Since when it has not. Null when that is not known, which does not say that it gives answers.
     not_evaluated_since: Option<Utc>,
-    /// Every input as the rule saw it.
+    /// The inputs as the rule saw them. After a panic of the rule only those that it had read by then, and none
+    /// when it was parked already.
     inputs: Vec<InputAnswer>,
     /// Every output of the rule. Empty when its program did not run.
     outputs: Vec<OutputAnswer>,
@@ -101,18 +102,41 @@ pub(crate) enum RuleSays {
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub(crate) enum NotEvaluatedReason {
-    /// The engine could not be built. The node tries again.
-    Loading { engine_message: UntrustedText },
+    /// The engine is being built, for the first time or after a panic. If that never ends, the rule goes on
+    /// saying this.
+    Loading,
     /// An input has not had a usable value since the rule started.
     Warming { waiting_for: HeldAnswer },
     /// The same for five minutes or more. The node keeps trying.
     UnableToStart { waiting_for: HeldAnswer },
+    /// The rule does not run any more until the node starts again.
+    Parked {
+        because: ParkedAnswer,
+        /// What the engine said. It is there for `clock_out_of_range` and `engine_not_built`.
+        engine_message: Option<UntrustedText>,
+    },
     /// An input has no usable value any more.
     InputHeld { held: HeldAnswer },
     /// The rule began again and has not run for long enough. It may hold back a fault that is there.
     Restarted,
     /// The engine refused to run the program.
     EngineRefused { engine_message: UntrustedText },
+}
+
+/// Why a rule is parked.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "ParkedReason")]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ParkedAnswer {
+    /// The clock of the node is wrong, or the first instant of the rule is.
+    ClockOutOfRange,
+    /// The rule panicked twice within an hour. The log has the texts.
+    Panicked,
+    /// The engine cannot be built from the program.
+    EngineNotBuilt,
+    /// Building an engine of the program hung, and the node builds none of it any more. This version never says
+    /// so: the rule stays `loading`.
+    EngineBuildStalled,
 }
 
 /// An input that a rule cannot use.
@@ -185,6 +209,7 @@ pub(crate) enum RunCause {
     FrameMissed,
     FrameLate,
     ClockStep,
+    Panicked,
     NotContinuous,
 }
 
@@ -405,9 +430,23 @@ impl RuleSays {
 impl From<&NotEvaluated> for NotEvaluatedReason {
     fn from(reason: &NotEvaluated) -> Self {
         match reason {
-            NotEvaluated::NotRunning(NotRunning::Loading(message)) => Self::Loading {
-                engine_message: UntrustedText::recorded(message),
-            },
+            NotEvaluated::NotRunning(NotRunning::Loading) => Self::Loading,
+            NotEvaluated::NotRunning(NotRunning::Parked(why)) => {
+                let (because, message) = match why {
+                    Parked::ClockOutOfRange(message) => {
+                        (ParkedAnswer::ClockOutOfRange, Some(message))
+                    }
+                    Parked::Panicked => (ParkedAnswer::Panicked, None),
+                    Parked::EngineNotBuilt(message) => {
+                        (ParkedAnswer::EngineNotBuilt, Some(message))
+                    }
+                    Parked::EngineBuildStalled => (ParkedAnswer::EngineBuildStalled, None),
+                };
+                Self::Parked {
+                    because,
+                    engine_message: message.map(|text| UntrustedText::recorded(text)),
+                }
+            }
             NotEvaluated::NotRunning(NotRunning::Warming {
                 waiting_for,
                 overdue: false,
@@ -460,6 +499,7 @@ impl From<RunStart> for RunCause {
             RunStart::FrameMissed => Self::FrameMissed,
             RunStart::FrameLate => Self::FrameLate,
             RunStart::ClockStep => Self::ClockStep,
+            RunStart::Panicked => Self::Panicked,
             RunStart::NotContinuous => Self::NotContinuous,
         }
     }

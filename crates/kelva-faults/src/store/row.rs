@@ -7,7 +7,7 @@ use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
 use kelva_runtime::frame::{
-    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
+    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked, RunStart,
 };
 use kelva_runtime::rule::{ProgramIdentity, ProgramKey};
 use rusqlite::types::{FromSql, Value as Sql};
@@ -217,11 +217,23 @@ impl<'a> From<&'a Answer> for Said<'a> {
             ..said
         };
         match reason {
-            NotEvaluated::NotRunning(NotRunning::Loading(message)) => Self {
+            NotEvaluated::NotRunning(NotRunning::Loading) => Self {
                 not_running: Some("loading"),
-                engine_message: Some(message),
                 ..because("not_running")
             },
+            NotEvaluated::NotRunning(NotRunning::Parked(why)) => {
+                let (word, message) = match why {
+                    Parked::ClockOutOfRange(message) => ("clock_out_of_range", Some(message)),
+                    Parked::Panicked => ("panicked", None),
+                    Parked::EngineNotBuilt(message) => ("engine_not_built", Some(message)),
+                    Parked::EngineBuildStalled => ("engine_build_stalled", None),
+                };
+                Self {
+                    not_running: Some(word),
+                    engine_message: message.map(String::as_str),
+                    ..because("not_running")
+                }
+            }
             NotEvaluated::NotRunning(NotRunning::Warming {
                 waiting_for,
                 overdue,
@@ -275,12 +287,23 @@ fn answer(row: &Row) -> Result<Answer, &'static str> {
             overdue,
         })
     };
+    let parked = |why| NotEvaluated::NotRunning(NotRunning::Parked(why));
     let reason = match (reason.as_str(), not_running.as_deref(), held, message) {
-        ("not_running", Some("loading"), None, Some(message)) => {
-            NotEvaluated::NotRunning(NotRunning::Loading(message))
+        ("not_running", Some("loading"), None, None) => {
+            NotEvaluated::NotRunning(NotRunning::Loading)
         }
         ("not_running", Some("warming"), Some(held), None) => warming(held, false),
         ("not_running", Some("unable_to_start"), Some(held), None) => warming(held, true),
+        ("not_running", Some("clock_out_of_range"), None, Some(message)) => {
+            parked(Parked::ClockOutOfRange(message))
+        }
+        ("not_running", Some("panicked"), None, None) => parked(Parked::Panicked),
+        ("not_running", Some("engine_not_built"), None, Some(message)) => {
+            parked(Parked::EngineNotBuilt(message))
+        }
+        ("not_running", Some("engine_build_stalled"), None, None) => {
+            parked(Parked::EngineBuildStalled)
+        }
         ("input_held", None, Some(held), None) => NotEvaluated::InputHeld(held),
         ("restarted", None, None, None) => NotEvaluated::Restarted,
         ("engine_refused", None, None, Some(message)) => NotEvaluated::EngineRefused(message),
