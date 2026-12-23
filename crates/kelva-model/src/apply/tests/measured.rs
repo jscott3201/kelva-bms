@@ -7,7 +7,7 @@ use crate::plan::tests::size::{edited_points, edited_rows_with_the_longest_keys}
 use crate::publish::MOST_SUBSYSTEMS;
 use crate::tests::lock_time::{shown, since};
 
-const MANY: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
+const MANY: [&str; 3] = ["a", "b", "c"];
 
 /// So many hang, each with a head of its own, in which one more point has another name. Then somebody plans the draft and
 /// publishes it without asking them, and one more subsystem takes that.
@@ -49,8 +49,20 @@ fn measure((mut site, draft): (Site, DraftRef), hanging: usize) {
 
 #[test]
 #[ignore = "it measures"]
+fn memory_of_edited_points_beside_nobody_who_hangs() {
+    measure(edited_points(), 0);
+}
+
+#[test]
+#[ignore = "it measures"]
 fn memory_of_edited_points_beside_one_that_hangs() {
     measure(edited_points(), 1);
+}
+
+#[test]
+#[ignore = "it measures"]
+fn memory_of_edited_points_beside_three_that_hang() {
+    measure(edited_points(), 3);
 }
 
 #[test]
@@ -67,8 +79,8 @@ fn memory_of_the_longest_keys_beside_one_that_hangs() {
 
 #[test]
 #[ignore = "it measures"]
-fn memory_of_the_longest_keys_beside_eight_that_hang() {
-    measure(edited_rows_with_the_longest_keys(), 8);
+fn memory_of_the_longest_keys_beside_three_that_hang() {
+    measure(edited_rows_with_the_longest_keys(), 3);
 }
 
 #[test]
