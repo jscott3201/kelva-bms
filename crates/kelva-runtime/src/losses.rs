@@ -14,26 +14,37 @@
 //! # Nobody waits
 //!
 //! A loss is written down in one place, and nobody is sent a message. It has a number, and an instance knows the number
-//! of the newest one that it has heard of. In each frame it compares the two, which takes one atomic read when nothing was
-//! lost. So whoever tells of a loss waits for no frame, and an instance misses none: not when it is held or waits for its
-//! engine, nor when it is between two threads. What is written down does not grow past one loss for each point and one
-//! step of the clock.
+//! of the newest one that it has heard of. In each frame it compares the two, under a lock that nobody has for longer than
+//! it takes to read the clock or to copy a pointer. So whoever tells of a loss waits for no frame, and an instance misses
+//! none: not when it is held or waits for its engine, nor when it is between two threads. What is written down does not
+//! grow past one loss for each point and one step of the clock.
 //!
-//! A frame compares them right after it has copied its inputs, and before it checks one of them. So a loss that is told
-//! before that is held against every reading of the copy. One that is told later is for the next frame, and the one that is
-//! under way goes on: all that it has copied came before the loss was told.
+//! # No frame passes a loss by
+//!
+//! A frame takes that lock right after it has copied its inputs, and before it checks one of them. A loss gets its time
+//! from the clock under the same lock, and is written down before the lock is given back. So no frame goes on with a
+//! reading that is later than a loss of which it has not heard:
+//!
+//! - When the loss had the lock first, the frame hears of it, and holds it against every reading of the copy.
+//! - When the frame had it first, the loss is for the next frame, and this one goes on. Every reading of its copy had its
+//!   time from the clock before the frame asked for the lock, so the loss is not earlier than any of them, and a reading
+//!   of the very same time is too old.
+//!
+//! That is why every frame takes the lock, also when nothing was lost. A look at a number beside it would be cheaper, but
+//! a reading could be seen before the number of a loss that came before it.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md`, "Late and missed frames" and "Lost time".
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::PointId;
 
 use crate::continuity::Break;
+#[cfg(test)]
+use crate::tests::faults::{Faults, Place};
 
 /// How much further than the boot clock the time of day may go before time counts as lost. It becomes a setting of the
 /// site with AIO-405.
@@ -49,12 +60,13 @@ pub struct Losses(Arc<Shared>);
 #[derive(Debug)]
 struct Shared {
     clock: Clock,
-    /// The number of the newest loss. It is raised when that one can be found in `told`.
-    newest: AtomicU64,
-    /// Whoever has this lock copies one pointer or swaps one, and does nothing else.
+    /// Whoever has this lock copies one pointer, or reads the clock and swaps one, and does nothing else.
     told: Mutex<Arc<Told>>,
-    /// Whoever tells has this through the whole change. No instance takes it.
+    /// Whoever tells has this through the whole change. Otherwise two could start from the same list, and one of their
+    /// losses would be gone. It is always taken before `told`, and no frame ever takes it.
     telling: Mutex<()>,
+    #[cfg(test)]
+    faults: Faults,
 }
 
 /// All that an instance has to know of the losses up to now. It is replaced whole and never changed.
@@ -68,11 +80,20 @@ struct Told {
     lapses: BTreeMap<PointId, Loss>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Loss {
     number: u64,
-    /// When it was told, on the boot clock. A reading that arrived later is from after it.
-    at: MonotonicTime,
+    /// When it was told, on the boot clock. A reading that arrived later is from after it. The points that were told of
+    /// together share it. It is filled in before anybody can find the loss.
+    at: Arc<OnceLock<MonotonicTime>>,
+}
+
+impl Loss {
+    /// No reading would be from after a loss without a time.
+    fn at(&self) -> MonotonicTime {
+        let never = MonotonicTime::from_origin(Duration::MAX);
+        self.at.get().copied().unwrap_or(never)
+    }
 }
 
 impl Losses {
@@ -81,9 +102,10 @@ impl Losses {
     pub fn new(clock: Clock) -> Self {
         Self(Arc::new(Shared {
             clock,
-            newest: AtomicU64::new(0),
             told: Mutex::default(),
             telling: Mutex::default(),
+            #[cfg(test)]
+            faults: Faults::default(),
         }))
     }
 
@@ -93,6 +115,9 @@ impl Losses {
     /// still for as long, and every instance is told. Nothing is done for a shorter step, or for one back: the frames are
     /// due on the boot clock, which nobody sets. When `after` is the earlier reading of the two nobody knows what
     /// happened, and that counts as a loss.
+    ///
+    /// The two readings only say how far the clock went. The loss gets its time when it is told, so call this as soon as
+    /// the step is found: what arrives in between counts as too old.
     ///
     /// It waits for no frame.
     pub fn clock_stepped(&self, before: Moment, after: Moment) {
@@ -111,32 +136,44 @@ impl Losses {
     pub fn lapsed(&self, points: impl IntoIterator<Item = PointId>) {
         let points: Vec<_> = points.into_iter().collect();
         self.tell(|told, loss| {
-            told.lapses.extend(points.into_iter().map(|it| (it, loss)));
+            let lapses = points.into_iter().map(|it| (it, loss.clone()));
+            told.lapses.extend(lapses);
         });
     }
 
-    /// Writes down one loss more, as `write` says. Everything that takes longer than a copy of a pointer happens beside
-    /// the lock that the instances take.
+    /// Writes down one loss more, as `write` says. Everything that takes longer than to read the clock and to swap a pointer
+    /// happens beside the lock that the frames take.
     fn tell(&self, write: impl FnOnce(&mut Told, Loss)) {
-        let Shared {
-            clock,
-            newest,
-            told,
-            telling,
-        } = &*self.0;
-        let _telling = lock(telling);
-        let before = Arc::clone(&lock(told));
+        let shared = &*self.0;
+        let _telling = lock(&shared.telling);
+        let before = Arc::clone(&lock(&shared.told));
         let mut now = Told::clone(&before);
         now.newest += 1;
+        let at = Arc::default();
         let loss = Loss {
             number: now.newest,
-            at: clock.now().monotonic(),
+            at: Arc::clone(&at),
         };
         write(&mut now, loss);
-        // The old one is not freed under the lock, because `before` has it too.
         let now = Arc::new(now);
-        *lock(told) = now;
-        newest.store(loss.number, Ordering::Release);
+        #[cfg(test)]
+        shared.faults.meet(Place::Write);
+
+        let mut told = lock(&shared.told);
+        #[cfg(test)]
+        shared.faults.meet(Place::Clock);
+        // It has none yet, so this cannot fail.
+        let _ = at.set(shared.clock.now().monotonic());
+        #[cfg(test)]
+        shared.faults.meet(Place::Swap);
+        // The old one is not freed here, because `before` has it too.
+        *told = now;
+    }
+
+    /// Where a test can hold whoever tells of a loss.
+    #[cfg(test)]
+    pub(crate) fn faults(&self) -> &Faults {
+        &self.0.faults
     }
 }
 
@@ -181,15 +218,19 @@ impl Listener {
     /// Takes what was told since the last time. Each loss that concerns the instance goes to `report`, with the place of
     /// the input that it concerns, or `None` when it concerns every one. Several of a kind are one by then.
     pub(crate) fn listen(&mut self, mut report: impl FnMut(Break, Option<usize>)) {
-        if self.losses.0.newest.load(Ordering::Acquire) == self.heard {
-            return;
-        }
-        let told = Arc::clone(&lock(&self.losses.0.told));
+        // The lock is given back before anything else happens.
+        let told = {
+            let told = lock(&self.losses.0.told);
+            if told.newest == self.heard {
+                return;
+            }
+            Arc::clone(&told)
+        };
         let is_new = |loss: Option<&Loss>| loss.is_some_and(|loss| loss.number > self.heard);
         for (at, input) in self.inputs.iter_mut().enumerate() {
             let lapse = told.lapses.get(&input.point);
             let concern = told.step.iter().chain(lapse);
-            input.lost_at = concern.map(|loss| loss.at).max();
+            input.lost_at = concern.map(Loss::at).max();
             if is_new(lapse) {
                 report(Break::LapsedSubscription, Some(at));
             }

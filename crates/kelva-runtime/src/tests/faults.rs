@@ -19,7 +19,7 @@ impl Drop for DiesAgain {
     }
 }
 
-/// Where an instance works with its program.
+/// Where an instance works with its program, or somebody tells of a loss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     /// Where its engine is made, on the loader or on the scan thread. There is none yet.
@@ -38,6 +38,12 @@ pub(crate) enum Place {
     Frame,
     /// Where an engine is dropped.
     Drop,
+    /// Where a loss is written into a list of its own, before any lock that a frame takes.
+    Write,
+    /// Where the loss gets its time, just before the clock is read.
+    Clock,
+    /// Where it has its time, just before the frames can hear of it.
+    Swap,
 }
 
 type Act = Box<dyn FnOnce() + Send>;
@@ -62,6 +68,19 @@ struct Planned {
 impl fmt::Debug for Faults {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Faults")
+    }
+}
+
+/// A thread that stops at a place, and goes on when this is dropped.
+pub(crate) struct Stopped {
+    arrived: Receiver<()>,
+    _goes_on: Sender<()>,
+}
+
+impl Stopped {
+    /// Waits until a thread stands there. When none comes the test fails and does not hang.
+    pub(crate) fn wait(&self) {
+        self.arrived.recv_timeout(Duration::from_secs(10)).unwrap();
     }
 }
 
@@ -98,6 +117,20 @@ impl Faults {
     /// Lets this happen, once, when the place is met the next time.
     pub(crate) fn act_at(&self, place: Place, act: impl FnOnce() + Send + 'static) {
         self.planned().acts.push((place, Box::new(act)));
+    }
+
+    /// Stops whoever comes to this place next, until what this gives is dropped.
+    pub(crate) fn stop_at(&self, place: Place) -> Stopped {
+        let ((arrives, arrived), (goes_on, until)) = (channel(), channel::<()>());
+        self.act_at(place, move || {
+            // Both end with an error when the test has let go.
+            let _ = arrives.send(());
+            let _ = until.recv();
+        });
+        Stopped {
+            arrived,
+            _goes_on: goes_on,
+        }
     }
 
     /// How many of the panics have not come yet.

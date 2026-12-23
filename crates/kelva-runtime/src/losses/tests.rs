@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -196,6 +197,53 @@ fn of_the_losses_that_many_threads_tell_at_once_none_is_missed() {
     let told = lock(&losses.0.told).newest;
     assert_eq!(told, (points.len() * (EACH + 1)) as u64);
     assert_eq!(hears(&mut instance), []);
+}
+
+/// How long a test waits for what must not happen. In a test that fails it happens at once.
+const A_WHILE: Duration = Duration::from_millis(100);
+
+/// The first of them stands where it has its list and nobody could have heard of it yet. If the second started from the
+/// same list, it would be done, and the first would then put a list without it in its place.
+#[test]
+fn of_two_who_tell_at_the_same_time_the_second_waits_for_the_first_and_both_are_heard() {
+    for place in [Place::Write, Place::Clock, Place::Swap] {
+        let losses = simulated().1;
+        let mut instance = listener(&losses, [1, 2]);
+        thread::scope(|scope| {
+            let stopped = losses.faults().stop_at(place);
+            scope.spawn(|| losses.lapsed([point(1)]));
+            stopped.wait();
+            let (is_done, done) = channel();
+            let losses = &losses;
+            scope.spawn(move || {
+                losses.lapsed([point(2)]);
+                let _ = is_done.send(());
+            });
+            assert!(done.recv_timeout(A_WHILE).is_err(), "{place:?}");
+            drop(stopped);
+            assert_eq!(done.recv(), Ok(()));
+        });
+        let lapse = |input| (Break::LapsedSubscription, Some(input));
+        assert_eq!(hears(&mut instance), [0, 1].map(lapse), "{place:?}");
+    }
+}
+
+/// However much was told, it is written down before the lock is taken, and read after it was given back.
+#[test]
+fn a_frame_can_look_for_losses_while_one_is_written_down_and_while_another_frame_hears_of_one() {
+    let losses = simulated().1;
+    let mut instance = listener(&losses, [1]);
+    thread::scope(|scope| {
+        let stopped = losses.faults().stop_at(Place::Write);
+        scope.spawn(|| losses.lapsed([point(1)]));
+        stopped.wait();
+        assert!(losses.0.told.try_lock().is_ok());
+        assert_eq!(hears(&mut instance), []);
+        drop(stopped);
+    });
+    let mut others = Vec::new();
+    instance.listen(|_, _| others.push(losses.0.told.try_lock().is_ok()));
+    assert_eq!(others, [true]);
 }
 
 /// A subscription that lapses each minute for a year does not fill the memory.

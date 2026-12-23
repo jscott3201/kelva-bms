@@ -2,6 +2,8 @@
 //! tested with a rule of the library, in `tests/fault_rule`.
 
 use std::sync::Arc;
+use std::sync::mpsc::channel;
+use std::thread;
 
 use super::*;
 use crate::frame::HoldCause;
@@ -61,6 +63,54 @@ fn a_step_of_the_clock_starts_the_rule_fresh_once_whatever_state_it_is_told_in()
                 _ => Answer::Fault,
             };
             assert_eq!(runs.answer, answer, "{state}, {number}");
+        }
+    }
+}
+
+/// How long a test waits for what must not happen. In a test that fails it happens at once.
+const A_WHILE: Duration = Duration::from_millis(100);
+
+/// Whoever tells of a loss stands at the clock: it has not read the time yet, or it has and nobody can hear of the loss.
+/// A new reading arrives, and a frame copies it. The frame cannot know of the loss, so it waits. It is held when the
+/// reading is not later than the loss, and begins a new run on one that is.
+#[test]
+fn a_frame_on_a_reading_that_arrives_while_a_loss_gets_its_time_waits_until_it_can_hear_of_it() {
+    let step: fn(&Table) = |table| table.lose_an_hour();
+    let lapse: fn(&Table) = |table| table.losses.lapsed([point()]);
+    for (tells, cause) in [(step, RunStart::ClockStep), (lapse, RunStart::InputGap)] {
+        for (place, is_later) in [(Place::Clock, false), (Place::Swap, true)] {
+            let (table, mut instance) = due_there(WHERE[1]);
+            let table = &*table;
+            let frame = thread::scope(|scope| {
+                let stopped = table.losses.faults().stop_at(place);
+                scope.spawn(move || tells(table));
+                stopped.wait();
+                table.clock.advance(A_MOMENT);
+                table.take(HIGH, None);
+                let looks = instance.rule.program.faults.stop_at(Place::Copy);
+                let (gives, frames) = channel();
+                let instance = &mut instance;
+                scope.spawn(move || {
+                    let _ = gives.send(frame_as_is(instance, table));
+                });
+                // It has its copy, with the new reading.
+                looks.wait();
+                drop(looks);
+                let early = frames.recv_timeout(A_WHILE);
+                assert!(early.is_err(), "{place:?}: {early:?}");
+                drop(stopped);
+                frames.recv().unwrap()
+            });
+            if is_later {
+                assert_eq!(began(&frame), (2, 0, cause));
+                assert_eq!(frame.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
+            } else {
+                assert_eq!(frame.answer, held(HoldCause::Stale), "{cause:?}");
+                table.clock.advance(PERIOD);
+                table.take(HIGH, None);
+                let next = frame_as_is(&mut instance, table);
+                assert_eq!(began(&next), (2, 0, cause));
+            }
         }
     }
 }
