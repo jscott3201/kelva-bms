@@ -276,7 +276,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   with the state of that moment, and so on once a minute until one is stored. Otherwise the journal could say
   "running" for as long as the part hangs. The log says it for the first refusal, and once more when the journal has
   the state of that part again, with the number of refusals. The changes that a refused entry had held back go on to
-  the next one, so what is stored counts each change of a part once (AIO-745).
+  the next one, so what is stored counts each change of a part once, or twice when nobody knew whether the refused entry
+  was stored (AIO-745, AIO-621).
 - **A part that keeps changing** has at most one entry a minute, so that a part which falls silent and recovers for
   days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
   over, one entry is written with the state that holds then and how many were held back; where that state is the one

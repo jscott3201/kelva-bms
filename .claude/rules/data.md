@@ -41,7 +41,8 @@ corrected.
   wait for the turn and the lock; past it the change is the typed busy error with nothing written.
 - An I/O error of SQLite ends the connection, and the `Writer` opens the next one itself. The change is
   "not stored", or "not known" when its last step failed. After "not known" a second try looks for the
-  change first, inside the new one. A full disk has the same outcomes and does not end the connection.
+  change first, inside the new one. An entry of the node about itself is not tried again: it counts as refused, and the
+  next one has its counts again, so a sum can be too high and never too low because of it (AIO-621). A full disk has the same outcomes and does not end the connection.
 - The store runs a passive checkpoint itself, on a connection and a thread of its own. It takes no turn, no
   change waits for it, and nothing interrupts it, but for the one turn from v0.3 (AIO-1095); a failed or
   very long one is reported, and no change is undone.
