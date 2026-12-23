@@ -19,8 +19,8 @@ and keep the alarms, history and schedules of the site. The controllers keep run
 > [!IMPORTANT]
 > **Kelva is not ready for a building.** There is no release yet. Today it reads one BACnet/IP device,
 > runs one fault rule and takes commands from programs on its own machine, without sign-in. The rest of
-> this page describes what is being built, with the version each part is planned for. Its first run in a
-> real building is planned for v0.12, the first release. Nothing is stable before 1.0.
+> this page describes what is being built, with the version each part is planned for. The first release is
+> planned as v0.12. Nothing is stable before 1.0.
 
 ## What it is for
 
@@ -117,12 +117,12 @@ The guide takes it from there, step by step:
 | v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
 | v0.11.2 Harden | Certificates, passkeys, secrets sealed to the box's TPM and the audit export |
-| v0.12 First release | Project Haystack reads, backup and updates, and the first run in a real building |
+| v0.12 First release | Project Haystack reads, and backup and updates |
 | v0.13 Savings | Energy savings measured against a weather baseline |
 | v0.14 Tenants | Occupant requests, after-hours use and tenant records |
 | v0.15 Integrate | Company sign-in, BACnet/SC, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
-Versions v0.1 to v0.11.2 are proven on a [simulated building](docs/design/simulation-bench.md) only.
+Every version is tried on a [simulated building](docs/design/simulation-bench.md), not in a real one.
 
 ## Built on open projects
 
