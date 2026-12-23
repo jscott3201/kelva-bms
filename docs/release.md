@@ -179,9 +179,12 @@ release does: `gh workflow run guide-pages.yml --ref main`. The site is
 The lead starts it. The workflow refuses a commit of `main` that no release tag names, and a repository
 that is not named `kelva-bms` ([`scripts/guide-source.sh`](../scripts/guide-source.sh)).
 
-**Until v0.2.0** the guide is published from `development`, after a merge that changes `guide/`, because
-`main` holds the guide of v0.1. It is live from the day the repository opens (owner, 2026-12-23, which
-replaces the plan of 2026-12-21 to start with the tag of v0.5).
+**Until v0.2.0** the guide is published from `development`, because `main` holds the guide of v0.1. A merge
+that changes `guide/`, or something else that the pages are built from, starts the workflow by itself, and
+no pull request waits for it (owner, 2026-12-23, which replaces the plan of 2026-12-21 to start with the tag
+of v0.5). A run that fails leaves the pages that are live. Start a new one, `gh workflow run guide-pages.yml
+--ref development`, and never run a `deploy` job again by itself, whether it failed or not: it publishes the
+pages that its own run built, which may be older than the live ones.
 
 The settings behind it were made on 2026-12-23, before the repository opened: Settings, Pages, Source is
 "GitHub Actions", and the environment `github-pages` lets only `development` deploy. GitHub does not
@@ -189,8 +192,10 @@ redirect a Pages site when a repository is renamed.
 
 **Once, before the release pull request of v0.2.0 opens:**
 
-- The pull request that prepares the release takes `development` out of `scripts/guide-source.sh`, with
-  its self-test cases and the sentences about it here, in the workflow and in `guide/README.md`.
+- The pull request that prepares the release takes the start by a push out of the workflow, and
+  `development` out of `scripts/guide-source.sh` with its self-test cases. It corrects the sentences about
+  both here, in the workflow, at the head of that script, in `guide/README.md`, in
+  [`testing.md`](testing.md) and in `AGENTS.md`.
 - The owner changes the environment `github-pages`, so that `main` may deploy to it and `development`
   may not. Without this, step 6 cannot publish.
 
