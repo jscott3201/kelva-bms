@@ -300,7 +300,8 @@ mod tests {
     /// Tells the test below that it is the process that ends itself, which the test has started.
     const IS_TO_END: &str = "KELVA_TEST_IS_TO_END";
 
-    /// It ends with 101 without a look at the panic, and never while the runtime waits for the thread.
+    /// Without a look at the panic it would wait for the thread for good. The last line is the one that says why it ends, and
+    /// many others wait before it.
     #[test]
     fn a_panic_of_the_task_that_runs_the_node_ends_the_process_with_3_while_a_thread_hangs() {
         if env::var_os(IS_TO_END).is_some() {
@@ -315,6 +316,7 @@ mod tests {
                     }
                 });
                 hangs.await.unwrap();
+                (0..1000).for_each(|_| info!("a line before it"));
                 panic!("a bug")
             };
             run_on(&runtime, fails, &log)
@@ -328,6 +330,12 @@ mod tests {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        let mut stderr = process.stderr.take().unwrap();
+        let reads = thread::spawn(move || {
+            let mut log = String::new();
+            stderr.read_to_string(&mut log).unwrap();
+            log
+        });
         let mut tries = 0..3000;
         let status = loop {
             if let Some(status) = process.try_wait().unwrap() {
@@ -339,8 +347,7 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(10));
         };
-        let mut log = String::new();
-        process.stderr.unwrap().read_to_string(&mut log).unwrap();
+        let log = reads.join().unwrap();
         let code = status.and_then(|status| status.code());
         assert_eq!(code, Some(CORE_FAULT), "{log}");
         let lines: Vec<_> = log.lines().filter(|line| line.contains("ERROR")).collect();
