@@ -61,9 +61,11 @@ corrected.
 - A point's value is tagged text with `unit` and `scale`. An enumeration is one snake_case word
   with a `CHECK`. A digest is a 32-byte `BLOB`. JSON holds only a whole document with its own
   schema, or a part of a revision's section.
-- A file whose format Kelva defines is JSON, and TOML or YAML is only for a tool that is not ours. Plain
-  JSON: no comments, a key that is there twice is refused, a mistake is named by line and key, and a
-  person's comment is a `note` field where the schema has one (`data-and-service-patterns.md`, "File formats").
+- A file whose format Kelva defines is JSON, but for the kinds that the note's table names, and TOML or
+  YAML is only for a tool that is not ours. Plain JSON: no comments, a key that is there twice is refused,
+  `null` is a wrong type and never a field left out, a mistake is named by line and key. Only the node
+  file has `note` fields for a person's comments; the site directory and what goes into it refuse them
+  (`data-and-service-patterns.md`, "File formats").
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
 - A change, its journal entry and any outbox row it causes are one transaction. A change is

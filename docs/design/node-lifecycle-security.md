@@ -107,7 +107,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/var/lib/kelva/logs/` | The log store: compressed segments of the node log with their indexes, bounded by age, size and the daily write share ([logging.md](logging.md)) | No |
 | `/var/lib/kelva/files/` | The file store: photos, documents, floor plan images and controller files (each of those encrypted), each named by its digest, with uploads in `incoming/` and derived previews in `previews/`; bounded by `files.max_size`; owner `kelva`, mode `0750` ([file-store.md](file-store.md)) | Full bundle; floor plan images in both |
 | `/var/lib/kelva/incoming/` | Uploads that are no attachment, until their job ends or 24 hours: imports, a restore bundle, a release file. Emptied at each start; owner `kelva`, mode `0700` ([api-agent-interface.md](api-agent-interface.md)) | No |
-| `/var/lib/kelva/bundles/` | Scheduled bundles and `index.json`, one line per bundle (file name, digest, time made, time its archive copy was verified), rewritten atomically. Kept under the bundle retention box setting ([configuration-identity.md](configuration-identity.md), "Where bundles go"; AIO-827) | No |
+| `/var/lib/kelva/bundles/` | Scheduled bundles and `index.json`, one entry per bundle (file name, digest, time made, time its archive copy was verified), rewritten atomically. Kept under the bundle retention box setting ([configuration-identity.md](configuration-identity.md), "Where bundles go"; AIO-827) | No |
 | `/var/lib/kelva/cache/graph/` | The Brick view's Turtle files (AIO-531): the current revision's and the last that passed its check, at most 256 MiB each; owner `kelva`, mode `0750`; safe to delete, since the current one is rewritten on request | No |
 | `/run/kelva/console.sock` | The console socket for the `kelva` tool on the box, made by the socket unit; owner `kelva`, group `kelva-admin`, mode `0660`; origin “console” | No |
 | `/run/kelva-agent/agent.sock` | The agent socket, made by the node's socket unit `kelva-node-agent.socket` in a directory from a `tmpfiles.d` entry (`kelva:kelva-agent 0750`); owner `kelva`, group `kelva-agent`, mode `0660`; origin site network, road `local-agent` ([assistant-process.md](assistant-process.md)) | No |
@@ -390,7 +390,7 @@ Structured logs go to the node's log store, with warnings and worse also in the 
 
 ### The support bundle
 
-An administrator can make a support bundle from the workspace or the `kelva` tool. It holds the node’s self-description (AIO-17), 7 days of health points and logs, the configuration with every secret removed, people’s and tenants’ names replaced by their ids, tenants’ external references removed, and a manifest of what was removed. Device addresses can be hashed on request. It holds no history samples unless the person adds them. The node never sends it anywhere: the person reviews the file and sends it.
+An administrator can make a support bundle from the workspace or the `kelva` tool. It holds the node’s self-description (AIO-17), 7 days of health points and logs, the configuration with every secret and every `note` of the node file removed, people’s and tenants’ names replaced by their ids, tenants’ external references removed, and a manifest of what was removed. Device addresses can be hashed on request. It holds no history samples unless the person adds them. The node never sends it anywhere: the person reviews the file and sends it.
 
 ## Time
 

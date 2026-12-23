@@ -103,8 +103,10 @@ whose author is the node's own service named "node file", with the file's digest
 ([configuration-identity.md](configuration-identity.md), “The node settings file is kept small”).
 Whoever administers the box is the person behind it. Only the tables the file still holds are compared.
 From v0.5.1 a file that still has devices, points, bindings or the rule is refused with the reason,
-already at the first start of that release, while the person who updated is there. Nothing is lost: the
-start before it had published them.
+already at the first start of that release, while the person who updated is there. No point that was ever
+enabled is lost: the start before had published it, with its id. An entry that was never enabled is not in
+the store, and the refusal says how many there are. A scan at v0.5.1 finds its object again under a new id;
+whoever wants to keep the id enables the entry before the update.
 
 To make that usable for more than a few points, `kelva-node` gains a scan command at v0.3 Collect. It
 runs on the box while the node is stopped, scans one network of the file within its request budget,
@@ -116,33 +118,55 @@ a person to review and take over. It never edits the file. An agent has no road 
   asked for by that name, with a warning that it reaches every device. Before the first request it
   prints how many requests and how long it expects.
 - **Only devices and points.** The output is one JSON object with the lists `devices` and `points`, as
-  the node file has them, and a third list, `findings`, which the node file does not take. It never
+  the node file has them, and a third list, `remarks`, which the node file does not take. It never
   holds a network, a binding, an allow list entry or a level. What the scan saw can never make a point
   commandable.
 - **Taking a point is enabling it.** A device's entry is ready to use. Every point has
-  `"enabled": false`, and a person removes that, or says `true`, for the ones they want. In the node
-  file such an entry is left out: the node checks its form and that its id and object are there once,
-  asks for no other field, collects nothing and publishes nothing of it. So a scan can be taken over
-  whole, by hand or with a tool such as `jq`. A point without the key is enabled. Device, program,
-  file and notification class objects are left out unless asked for.
+  `"enabled": false`, and a person removes that, or says `true`, for the ones they want. A point without
+  the key is enabled. So a scan can be taken over whole, by hand or with a tool such as `jq`. Device,
+  program, file and notification class objects are left out unless asked for.
 - **What a scan cannot know is marked.** Stale-after gets the driver's default for the poll class. A
-  range is proposed only where the device gives one. A field the file requires and the device did not
-  give is left out and named in the `note` of its entry, never guessed. `--check` refuses the entry
-  for it once the point is enabled.
+  range is proposed only where the device gives one; a limit that is not finite counts as not given, and
+  so does a name in which nothing can be seen. A field the file requires and the device did not give is
+  left out and named in the `note` of its entry, never guessed. `--check` refuses the entry for it once
+  the point is enabled.
 - **Ids stay.** Each entry carries a fresh id. The id counts from the moment a person takes it over: a
   later scan with that file recognises the device by its instance and the point by its object, prints neither
-  again, and says in `findings` what changed about them.
-- **Incomplete is said.** A device that was not read to the end is named in `findings` with the reason,
+  again, and says in `remarks` what changed about them.
+- **Incomplete is said.** A device that was not read to the end is named in `remarks` with the reason,
   with no entry and no points.
-- **Every text from a device is escaped.** Names, descriptions, vendor, model, unit and state texts,
-  reasons and what changed are each one JSON string, written by the JSON writer and never put together
-  by hand, with control and bidirectional characters as `\u` escapes. So no text from the field can
-  become a key or an entry of the file that also holds the allow list.
+- **What a remark is.** One object with a `code` in snake_case, a `text` that the node wrote, and the
+  `device` instance and the `object` where it is about one. What a device said stands in fields of its
+  own (`vendor`, `model`, `description`, `state_texts`, `was`, `now`), never inside `text`.
+- **Every text from a device is cleaned, then escaped.** Each is cleaned as every text from the field is:
+  at most 256 bytes, with U+FFFD in place of a character that is not safe to show. A text that was cut has
+  a remark. Then the JSON writer writes it as one string, never put together by hand. So no text from the
+  field can become a key or an entry of the file that also holds the allow list, and no name makes the
+  file refuse a scan that was taken over whole.
 - **The file's limits hold.** The file is bounded in bytes and in entries, and entries that are not
-  enabled and notes count towards them. `findings` begins with how many points were found and how much
+  enabled and notes count towards them. `remarks` begins with how many points were found and how much
   room the given file has. A site that does not fit is not cut short: everything is printed, and a
   person takes over what they want.
 - **Refused while the node runs.** It does not start while the node holds the store or the port.
+
+**A point that is not enabled in the node file** (design lead, 2026-12-23). What `"enabled": false` does
+depends on whether the site already has the point:
+
+| The entry | The head revision has the point | It does not |
+| --- | --- | --- |
+| Enabled | It is collected | It is published and collected |
+| `"enabled": false` | It is published with the flag off: the point is disabled and keeps its row, its id and its history, and `true` brings it back | It is left out: nothing of it is collected or published |
+| Taken out of the file | The point is retired; its id and history stay | |
+
+- **What is always checked,** enabled or not: the form of every field that is there, that its id and its
+  object on that device are there once, and that its device is in the file.
+- **What may be missing.** An entry that is left out may lack any other field. For a point that the head
+  has, the start asks for every field, as for an enabled one, and names what is missing.
+- **Nothing may use it.** A rule input or an allow list entry that names a point which is not enabled is
+  refused, and the finding says that this is the reason. So a point is never switched off
+  under a rule or a command without a word: the person takes both out of the file.
+- **When it comes.** The key `enabled` arrives with the scan command (AIO-1030), after the point tables that
+  hold the flag (AIO-706). Until then the file does not know the key.
 
 ### The guided flow
 

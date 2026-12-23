@@ -57,7 +57,7 @@ wins: tell the lead so this file is corrected.
   files. Until the resource meter (AIO-394) lands, read the kernel's per-process bytes written.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
   sample, and check a soak run against the class's budget file in the repository
-  (`bench/budgets/<class>.json`, proposed).
+  (`bench/budgets/<class>.json`, AIO-396).
 
 ## The Haystack lane
 

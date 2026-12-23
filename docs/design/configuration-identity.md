@@ -137,7 +137,7 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 ### The node settings file is kept small
 
-The file is JSON, `/etc/kelva/node.json` (owner, 2026-12-23; [data-and-service-patterns.md](data-and-service-patterns.md), “File formats”). Until AIO-1126 lands, first in v0.3 Collect, it is TOML. There is no reader for the old form.
+The file is JSON, `/etc/kelva/node.json` (owner, 2026-12-23; [data-and-service-patterns.md](data-and-service-patterns.md), “File formats”). It is TOML until AIO-1126, the first piece of v0.3 Collect. After that there is no reader for the old form.
 
 The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node --check <file>` runs the same check without starting (in `v0.1`, AIO-450), and the service unit runs it first.
 
@@ -218,7 +218,7 @@ The alternative is a stream per section. It keeps each note’s history separate
 
 A new entity in a hand-written file needs an id. `kelva id new eq` prints one, and `kelva site fmt` fills any entry marked `"id": "new"` and rewrites the file in canonical form.
 
-The site directory is JSON, like every file that Kelva defines ([data-and-service-patterns.md](data-and-service-patterns.md), “File formats”). It is the syntax of the canonical document, it has no scalar that reads two ways, and its schema tooling is the most mature. A file of the directory has no `note`: every field in it is a part of the revision, and the reason for a change is the summary of its draft.
+The site directory is JSON, like every file that Kelva defines ([data-and-service-patterns.md](data-and-service-patterns.md), “File formats”). It is the syntax of the canonical document, it has no scalar that reads two ways, and its schema tooling is the most mature. A file of the directory has no `note`: every field in it is a part of the revision, and the reason for a change is the summary of its draft. The one exception is `$schema` at the top, which an editor may need: it is accepted, is no part of the revision and is not written by an export.
 
 Bulk point work is often done in a spreadsheet. Tabular kinds can also be exported and brought back as CSV into a draft, through the file import proposer the site model already defines.
 
