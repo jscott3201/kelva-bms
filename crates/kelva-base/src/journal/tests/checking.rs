@@ -100,6 +100,19 @@ fn with_rows_below_the_first() -> Folder {
     folder
 }
 
+/// A hundred entries, each with side rows, of which the last page cannot be read.
+fn with_a_damaged_last_page_of_the_side_rows() -> Folder {
+    let folder = stored(&vec![full(); 100]);
+    let root = root_of(&folder, "base_journal_subject");
+    let file = fs::read(folder.file()).unwrap();
+    let head = &file[root * PAGE..][..12];
+    // A page with others below it, and the number of the last of these.
+    assert_eq!((head[0], &head[8..10]), (2, &[0, 0][..]));
+    let last = usize::from(head[10]) * 256 + usize::from(head[11]);
+    damage_page(&folder, last - 1);
+    folder
+}
+
 const MISSING: Damage = Damage::Missing;
 const UNREADABLE: Damage = Damage::Unreadable;
 

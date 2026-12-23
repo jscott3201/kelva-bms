@@ -130,7 +130,8 @@ pub enum Stopped {
 ///
 /// Whoever compares two checks takes a break of the second for a known one only where the first has an equal one, with the
 /// same numbers, the same damage and the same hashes. Any other is new: a break that has grown by new damage has another
-/// last number. One at the end of the journal does not grow when entries are appended.
+/// last number. One at the end of the journal grows with each appended entry that cannot be read either, such as behind a
+/// damaged last page of the side rows, so it is new each time. No other one there grows when entries are appended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Break {
     /// Its first number. The first entry has 1, so one below that is of a row that no node has written.

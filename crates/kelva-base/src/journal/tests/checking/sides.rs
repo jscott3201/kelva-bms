@@ -73,16 +73,7 @@ fn a_side_row_without_a_number_is_no_third_break_at_the_end() {
 /// The entries whose side rows were on it cannot be read, up to the last one. So the page is no break of its own after them.
 #[test]
 fn a_last_page_of_the_side_rows_that_cannot_be_read_is_one_break() {
-    let folder = stored(&vec![full(); 100]);
-    let root = root_of(&folder, "base_journal_subject");
-    let file = fs::read(folder.file()).unwrap();
-    let head = &file[root * PAGE..][..12];
-    // A page with others below it, and the number of the last of these.
-    assert_eq!((head[0], &head[8..10]), (2, &[0, 0][..]));
-    damage_page(
-        &folder,
-        usize::from(head[10]) * 256 + usize::from(head[11]) - 1,
-    );
+    let folder = with_a_damaged_last_page_of_the_side_rows();
     let (found, _) = found_in_steps(&read(&folder), 1);
     let [(first, Some(100), UNREADABLE)] = *found else {
         panic!("{found:?}")

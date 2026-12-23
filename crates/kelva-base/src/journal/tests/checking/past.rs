@@ -102,7 +102,7 @@ fn an_entry_that_is_altered_again_is_another_break() {
 
 /// Whoever compares two checks takes each break that is not the same in all for a new one.
 #[test]
-fn a_break_that_grows_by_new_damage_is_another_one_and_appended_entries_make_none_grow() {
+fn a_break_that_has_grown_is_another_one_and_appended_entries_that_can_be_read_make_none_grow() {
     for (does, how) in [(REMOVE, MISSING), (GARBLE, UNREADABLE)] {
         let folder = a_hundred();
         drop(tamper(&folder, &format!("{does} BETWEEN 20 AND 38")));
@@ -137,6 +137,15 @@ fn a_break_that_grows_by_new_damage_is_another_one_and_appended_entries_make_non
         let was = check(&folder).breaks;
         append_some(&folder, 3);
         assert_eq!(check(&folder).breaks, was, "{does}");
+    }
+
+    // The store takes entries without side rows, and nobody can read that they have none.
+    let folder = with_a_damaged_last_page_of_the_side_rows();
+    let first = check(&folder).breaks[0].first;
+    for last in [100, 102, 104] {
+        let found = named(&check(&folder).breaks);
+        assert_eq!(found, [(first, Some(last), UNREADABLE)]);
+        append_some(&folder, 2);
     }
 }
 
