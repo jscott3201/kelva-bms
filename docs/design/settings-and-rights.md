@@ -90,7 +90,7 @@ Box settings are apart from these scopes. They have two of their own: the node, 
 
 | Home | Holds | Changes | In export and bundle |
 | --- | --- | --- | --- |
-| Node settings file (`/etc/kelva/node.toml`) | What is needed before the store opens: data directory, listeners and ports, interface roles, certificate paths, trusted proxies, and the log level, which is needed before the store opens | On the box, through `kelva-node --check`, at restart; console only | Bundle only, as a reference copy |
+| Node settings file (`/etc/kelva/node.json`) | What is needed before the store opens: data directory, listeners and ports, interface roles, certificate paths, trusted proxies, and the log level, which is needed before the store opens | On the box, through `kelva-node --check`, at restart; console only | Bundle only, as a reference copy |
 | Box settings, in the store | Per-node tuning and platform choices: update, channel, backup schedule and bundle retention (Platform group), supervision figures, runtime sizes, the API overload limit, parser child limits, scan threads | Live, through the API, with the Change settings right of their group: Administer node for the Supervision and resources group, the Platform group's own for update, channel, backup schedule and bundle retention; journaled | Bundle only. They are box state, outside site revisions, so the site directory and its `settings` section never hold them |
 | Site settings, in the store | Every other setting, at site and narrower scopes, and personal preferences | Configured ones through a published revision; operated ones at once | Both, as `settings/` in the site directory |
 

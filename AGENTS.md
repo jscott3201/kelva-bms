@@ -199,7 +199,9 @@ design note; where they disagree, the note wins and the rule is corrected.
    The one exception is the footer that the design lead's environment adds to the description of its
    pull requests (owner, 2026-12-20); the squash body leaves it out.
    Generate identifiers in tests instead of pasting them.
-10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
+10. A file whose format this repository defines is JSON; TOML and YAML are only for tools that are not
+    ours (owner, 2026-12-23; `docs/design/data-and-service-patterns.md`, "File formats").
+    Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. One exception begins with the first build installed at a real site,
     planned as the `v0.12` pilot (the first release): from then the node store, the history store's
     SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and

@@ -130,12 +130,14 @@ The node holds four kinds of data, and each has its own home, its own change pat
 
 | Kind | What it is | Where it lives | How it changes | In the text export | In the bundle |
 | --- | --- | --- | --- | --- | --- |
-| Node settings | What one box needs to start: data directory, listen addresses, network interfaces, certificate paths, and the log level, which is needed before the store opens | One TOML file on the box, checked at start | Edited on the box by its administrator; takes effect at restart | No | Yes, as a reference copy |
+| Node settings | What one box needs to start: data directory, listen addresses, network interfaces, certificate paths, and the log level, which is needed before the store opens | One JSON file on the box, checked at start | Edited on the box by its administrator; takes effect at restart | No | Yes, as a reference copy |
 | Site configuration | What the building is and what the node should do with it | Typed tables in the store, under revisions | Draft, plan, publish, apply | Yes | Yes |
 | Secrets | Device passwords, certificate keys, the identity provider’s client secret, token and password hashes | A separate encrypted table; configuration refers to a secret by its id | Written through the API by an administrator; never read back | Never. Only the reference | Yes, encrypted |
 | Operating state | Claims and the ledger, latest values, history, alarm and case state, the override register, engine snapshots, the audit trail | The store and the history files | By the node as it runs, and by operators acting within their rights | No | Yes, except engine snapshots |
 
 ### The node settings file is kept small
+
+The file is JSON, `/etc/kelva/node.json` (owner, 2026-12-23; [data-and-service-patterns.md](data-and-service-patterns.md), “File formats”). Until AIO-1126 lands, first in v0.3 Collect, it is TOML. There is no reader for the old form.
 
 The file holds only what the node needs before its store and its API are up. A bad file stops the start and names the line, as the thin slice issue (AIO-73) already requires. `kelva-node --check <file>` runs the same check without starting (in `v0.1`, AIO-450), and the service unit runs it first.
 
@@ -216,7 +218,7 @@ The alternative is a stream per section. It keeps each note’s history separate
 
 A new entity in a hand-written file needs an id. `kelva id new eq` prints one, and `kelva site fmt` fills any entry marked `"id": "new"` and rewrites the file in canonical form.
 
-JSON is recommended over YAML and TOML for the site directory. It is the syntax of the canonical document, it has no scalar that reads two ways, and its schema tooling is the most mature. TOML stays for the small node settings file, which people edit by hand on the box.
+The site directory is JSON, like every file that Kelva defines ([data-and-service-patterns.md](data-and-service-patterns.md), “File formats”). It is the syntax of the canonical document, it has no scalar that reads two ways, and its schema tooling is the most mature. A file of the directory has no `note`: every field in it is a part of the revision, and the reason for a change is the summary of its draft.
 
 Bulk point work is often done in a spreadsheet. Tabular kinds can also be exported and brought back as CSV into a draft, through the file import proposer the site model already defines.
 

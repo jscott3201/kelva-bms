@@ -108,34 +108,40 @@ start before it had published them.
 
 To make that usable for more than a few points, `kelva-node` gains a scan command at v0.3 Collect. It
 runs on the box while the node is stopped, scans one network of the file within its request budget,
-sends no writes, and prints the devices and points it found as node file text for a person to review
-and paste. It never edits the file. An agent has no road to it.
+sends no writes, and prints the devices and points it found as JSON in the form of the node file, for
+a person to review and take over. It never edits the file. An agent has no road to it.
 
 - **Scope.** The person names the scope: an instance range or network numbers. There is no default
   scope. Without one the command says what to give and sends nothing. Everything is scanned only when
   asked for by that name, with a warning that it reaches every device. Before the first request it
   prints how many requests and how long it expects.
-- **Only devices and points.** The output holds `[[devices]]` and `[[points]]` tables and comments,
-  never a network, a binding, an allow list entry or a level. What the scan saw can never make a point
+- **Only devices and points.** The output is one JSON object with the lists `devices` and `points`, as
+  the node file has them, and a third list, `findings`, which the node file does not take. It never
+  holds a network, a binding, an allow list entry or a level. What the scan saw can never make a point
   commandable.
-- **Taking a point is enabling it.** A device's table is live text. Every point is commented out, and a
-  person uncomments the ones they want. Device, program, file and notification class objects are left
-  out unless asked for.
+- **Taking a point is enabling it.** A device's entry is ready to use. Every point has
+  `"enabled": false`, and a person removes that, or says `true`, for the ones they want. In the node
+  file such an entry is left out: the node checks its form and that its id and object are there once,
+  asks for no other field, collects nothing and publishes nothing of it. So a scan can be taken over
+  whole, by hand or with a tool such as `jq`. A point without the key is enabled. Device, program,
+  file and notification class objects are left out unless asked for.
 - **What a scan cannot know is marked.** Stale-after gets the driver's default for the poll class. A
   range is proposed only where the device gives one. A field the file requires and the device did not
-  give is printed as a line that `--check` refuses until a person fills it in, never as a guess.
-- **Ids stay.** Each table carries a fresh id. The id counts from the moment a person pastes it: a later
-  scan with that file recognises the device by its instance and the point by its object, prints neither
-  again, and says in comments what changed about them.
-- **Incomplete is said.** A device that was not read to the end is named in a comment with the reason,
-  with no points.
+  give is left out and named in the `note` of its entry, never guessed. `--check` refuses the entry
+  for it once the point is enabled.
+- **Ids stay.** Each entry carries a fresh id. The id counts from the moment a person takes it over: a
+  later scan with that file recognises the device by its instance and the point by its object, prints neither
+  again, and says in `findings` what changed about them.
+- **Incomplete is said.** A device that was not read to the end is named in `findings` with the reason,
+  with no entry and no points.
 - **Every text from a device is escaped.** Names, descriptions, vendor, model, unit and state texts,
-  reasons and what changed are each printed escaped on one line, in a string and in a comment alike,
-  with control and bidirectional characters escaped too. A line break in one of them could otherwise end
-  a comment and leave live text in the file that also holds the allow list.
-- **The file's limits hold.** The file is bounded in bytes and in entries, and comments count towards
-  the bytes. The output starts with how many points were found and how much room the given file has. A
-  site that does not fit is not cut short: everything is printed, and a person pastes what they take.
+  reasons and what changed are each one JSON string, written by the JSON writer and never put together
+  by hand, with control and bidirectional characters as `\u` escapes. So no text from the field can
+  become a key or an entry of the file that also holds the allow list.
+- **The file's limits hold.** The file is bounded in bytes and in entries, and entries that are not
+  enabled and notes count towards them. `findings` begins with how many points were found and how much
+  room the given file has. A site that does not fit is not cut short: everything is printed, and a
+  person takes over what they want.
 - **Refused while the node runs.** It does not start while the node holds the store or the port.
 
 ### The guided flow
