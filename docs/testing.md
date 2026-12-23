@@ -284,7 +284,8 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   as `journal/<kind>.json` in the crate. The list makes a test of the crate, `each_kind_of_an_entry_has_its_schema_checked_in`,
   which fails for a schema that differs, a kind without a file and a file without a kind.
   `KELVA_WRITE_JOURNAL_SCHEMAS=1 cargo nextest run -p <crate> each_kind_of_an_entry` writes them anew. For a new kind, add
-  its body and its line in the list, and run that.
+  its body and its line in the list, and run that. Hygiene refuses a kind that is made outside of a list with
+  [`scripts/check-journal-kinds.py`](../scripts/check-journal-kinds.py): nothing would hold its schema.
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a

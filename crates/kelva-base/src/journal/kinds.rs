@@ -23,6 +23,7 @@ pub struct EntryKind(&'static str);
 
 impl EntryKind {
     /// For [`journal_kinds!`](crate::journal_kinds) alone: with it a kind is in the list of its crate and has a schema.
+    /// The gate refuses another caller.
     #[doc(hidden)]
     #[must_use]
     pub const fn listed(name: &'static str) -> Self {
