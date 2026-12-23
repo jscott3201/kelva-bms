@@ -19,7 +19,7 @@
 #                                   cargo-deny (check builds), then the node and the `kelva` tool
 #                                   each alone in the release profile: no read of a clock around the
 #                                   port in it, built with warnings denied, and without the clocks
-#                                   that a test steps
+#                                   that a test steps and the faults that it puts into a part
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
 #                                   workspace, and the user guide's check and build (a broken
@@ -124,8 +124,8 @@ clock_lint_refuses() {
 
 # release_build <crate> <binary>: the binary as a site gets it. Code that is only in this profile, or only
 # without the features of the tests, is in no other build, so the reads of a clock are looked for here once more.
-# Cargo's own account of the build then goes to the check that no clock in it can be stepped. Both have the same
-# RUSTFLAGS, so that they share the build scripts.
+# Cargo's own account of the build then goes to the check that it has nothing that is for tests only. Both have the
+# same RUSTFLAGS, so that they share the build scripts.
 release_build() {
   RUSTFLAGS='-D warnings' clock_lint --release -p "$1"
   RUSTFLAGS='-D warnings' cargo build --release --locked -p "$1" \

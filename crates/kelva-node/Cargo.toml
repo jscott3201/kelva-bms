@@ -39,7 +39,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 bacnet-types.workspace = true
 # Without the default features: they add process forking, which no test here uses.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-kelva-base = { path = "../kelva-base", features = ["simulated-clock", "store"] }
+kelva-base = { path = "../kelva-base", features = ["fault-injection", "simulated-clock", "store"] }
 kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
 # To spoil a store the way that a person or another program does.
 rusqlite.workspace = true

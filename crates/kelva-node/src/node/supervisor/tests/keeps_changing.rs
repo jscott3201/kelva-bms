@@ -3,27 +3,27 @@
 use std::ops::Range;
 
 use super::*;
-use crate::node::entries::tests::{entries, last, until_stored, without_room};
+use crate::node::entries::tests::{ByHand, entries, last, without_room, without_room_so_far};
 
-/// The driver and the API, and a journal that goes by the clock of the looks.
-struct Kept {
-    watched: Watched,
-    driver: Heartbeat,
-    api: Heartbeat,
-    folder: Folder,
-    log: Log,
+/// The driver and the API, and a journal that goes by the clock of the looks. The test stores the entries itself.
+pub struct Kept {
+    pub watched: Watched,
+    pub driver: Heartbeat,
+    pub api: Heartbeat,
+    pub by_hand: ByHand,
+    pub folder: Folder,
+    pub log: Log,
     second: u32,
 }
 
 impl Kept {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let log = Log::new();
         let mut watched = Watched::new();
         let folder = Folder::new();
         let store = Store::open(&folder.store()).unwrap();
         let journal = Journal::start(&store, watched.clock.clock(), boot("first"));
-        let mut entries = Entries::start(watched.clock.clock()).unwrap();
-        entries.keep(journal.unwrap().1);
+        let (entries, by_hand) = ByHand::start(journal.unwrap().1, watched.clock.clock());
         watched.children.entries = Some(entries);
         let driver = watched.watch(Part::Driver, specs::DRIVER);
         let api = watched.watch(Part::Api, specs::API);
@@ -32,6 +32,7 @@ impl Kept {
             watched,
             driver,
             api,
+            by_hand,
             folder,
             log,
             second: 0,
@@ -40,7 +41,7 @@ impl Kept {
 
     /// Looks once a second until `until`. The driver marks before the looks of `marks`, and the API before each but those
     /// of `api_hangs`.
-    fn run(&mut self, until: u32, marks: impl Fn(u32) -> bool, api_hangs: Range<u32>) {
+    pub fn run(&mut self, until: u32, marks: impl Fn(u32) -> bool, api_hangs: Range<u32>) {
         while self.second < until {
             self.second += 1;
             if marks(self.second) {
@@ -50,15 +51,24 @@ impl Kept {
                 self.api.mark();
             }
             self.watched.look_after(SECOND);
+            while self.by_hand.store_next().is_some() {}
         }
+    }
+
+    /// Ends the journal, and gives the lines of the log on what it does not have.
+    pub fn close(&mut self) -> Vec<String> {
+        self.by_hand.end();
+        let entries = self.watched.children.entries.take().unwrap();
+        assert_eq!(entries.stop(last()), Ok(()));
+        self.watched.children.tell_of_the_untold();
+        self.log.with("have no entry")
     }
 
     /// Closes the journal, which is to have these entries of parts and to miss none. Each of them begins with its second,
     /// and ends with the number of changes that were held back.
     fn has(mut self, expected: &[&str]) -> Log {
-        until_stored(&self.folder, expected.len());
-        let taken = self.watched.children.take_entries().unwrap();
-        assert_eq!(taken.stop(last()), Ok(()));
+        while self.by_hand.store_next().is_some() {}
+        self.close();
         assert_eq!(self.log.with("misses"), Vec::<String>::new());
         let bodies = entries(&self.folder).into_iter().map(|(.., body)| body);
         let store = rusqlite::Connection::open(self.folder.store()).unwrap();
@@ -183,7 +193,7 @@ fn a_part_that_ends_without_being_asked_has_its_entry_at_once_with_the_state_fro
         "35 api stalled stopping ended_unasked 0",
     ];
     let log = kept.has(&expected);
-    assert_eq!(log.with("held_back="), Vec::<String>::new());
+    assert_eq!(log.with("have no entry"), Vec::<String>::new());
 }
 
 /// The minute is over while the part stops, which can take three minutes.
@@ -195,12 +205,11 @@ fn what_is_held_back_when_the_node_stops_is_in_the_log_only() {
     children.go(Part::Driver, ChildState::Stopping, Cause::NodeStops);
     kept.run(200, |_| false, 0..0);
     let log = kept.has(&["10 driver running stalled silent 0"]);
-    let told =
-        "INFO the last changes of a part have no entry in the journal part=driver held_back=3";
-    assert_eq!(log.with("held_back="), [told]);
+    let told = "INFO the last changes of a part have no entry in the journal part=driver count=3";
+    assert_eq!(log.with("have no entry"), [told]);
 }
 
-/// It is not asked more often either, so the log has one line of it a minute.
+/// The store is asked no more often, and the log has one line for all of them.
 #[test]
 fn an_entry_that_is_refused_begins_the_minute_all_the_same() {
     let mut kept = Kept::new();
@@ -208,15 +217,16 @@ fn an_entry_that_is_refused_begins_the_minute_all_the_same() {
     let is_marked = |second| second % 12 == 0;
     for (until, expected) in [(10, 1), (69, 1), (70, 2), (129, 2), (130, 3)] {
         kept.run(until, is_marked, 0..0);
-        let refused = kept.log.with("too many changes wait");
-        assert_eq!(refused.len(), expected, "{until}");
+        let entries = kept.watched.children.entries.as_ref().unwrap();
+        assert_eq!(without_room_so_far(entries), expected, "{until}");
+        assert_eq!(kept.log.with("too many changes wait").len(), 1);
     }
 }
 
 /// This is of the type alone. In a node that runs nothing follows an entry that was written at once: the part has ended,
 /// none is started again in place, and the node stops.
 #[test]
-fn the_minute_begins_with_an_entry_that_was_written_at_once_too() {
+fn the_minute_begins_with_an_entry_at_once_too_and_none_follows_while_one_is_on_its_way() {
     let clock = SimulatedClock::starting_at(std::time::UNIX_EPOCH);
     let now = || clock.clock().now().monotonic();
     let change = Change {
@@ -226,10 +236,19 @@ fn the_minute_begins_with_an_entry_that_was_written_at_once_too() {
         cause: Cause::Silent,
     };
     let mut pace = Pace::default();
-    assert_eq!(pace.at_once(change, now()), 0);
+    pace.at_once(change, now()).confirm();
     clock.advance(59 * SECOND);
-    assert_eq!(pace.look(Some(change), now()), None);
+    assert!(pace.look(Some(change), now()).is_none());
     clock.advance(SECOND);
-    let (_, held_back) = pace.look(None, now()).unwrap();
-    assert_eq!(held_back, 1);
+    let entry = pace.look(None, now()).unwrap();
+    assert_eq!(entry.untold().held_back(), 1);
+
+    // The store takes ten minutes for that one, and then it was refused.
+    for _ in 0..10 {
+        clock.advance(60 * SECOND);
+        assert!(pace.look(Some(change), now()).is_none());
+    }
+    drop(entry);
+    let untold = pace.look(None, now()).unwrap().untold();
+    assert_eq!((untold.held_back(), untold.refused), (11, 1));
 }

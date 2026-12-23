@@ -28,7 +28,16 @@
 //!   driver, command authority falls silent first, because it began to wait first. The task of the network follows once
 //!   it has waited as long for its turn behind that order.
 //!
+//! # Parts that a test makes fail
+//!
+//! The module `faults` is there with the feature `fault-injection`, which a crate of the node enables in its
+//! `[dev-dependencies]` only. With it a test makes a part panic, stall or block where it marks. The gate refuses the
+//! feature anywhere else, and in the build of each binary that a site runs.
+//!
 //! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor".
+
+#[cfg(feature = "fault-injection")]
+pub mod faults;
 
 use std::fmt;
 use std::sync::Arc;
@@ -181,15 +190,29 @@ impl fmt::Display for ChildState {
 ///
 /// One that nobody holds the [`Pulse`] of is as good as any other to the part, such as in a test.
 #[derive(Debug, Default)]
-pub struct Heartbeat(Arc<AtomicU64>);
+pub struct Heartbeat(Arc<Marks>);
+
+/// What a heartbeat shares with those who look at it.
+#[derive(Debug, Default)]
+struct Marks {
+    count: AtomicU64,
+    #[cfg(feature = "fault-injection")]
+    faults: faults::Faults,
+}
+
+// What a site runs has the count and nothing else.
+#[cfg(not(feature = "fault-injection"))]
+const _: () = assert!(size_of::<Marks>() == size_of::<AtomicU64>());
 
 impl Heartbeat {
     /// Marks that a piece of work is done or that an idle wait has come round.
     ///
     /// It is one count in memory. It reads no clock, takes no lock and never waits.
     pub fn mark(&self) {
+        #[cfg(feature = "fault-injection")]
+        self.0.faults.strike();
         // Nothing else is read by it, so its order among other changes does not matter.
-        self.0.fetch_add(1, Ordering::Relaxed);
+        self.0.count.fetch_add(1, Ordering::Relaxed);
     }
 
     /// What the supervisor sees of it.
@@ -197,7 +220,7 @@ impl Heartbeat {
     pub fn pulse(&self) -> Pulse {
         Pulse {
             marks: Arc::clone(&self.0),
-            seen: self.0.load(Ordering::Relaxed),
+            seen: self.0.count.load(Ordering::Relaxed),
             silence: Duration::ZERO,
         }
     }
@@ -233,14 +256,18 @@ impl Heartbeat {
     pub async fn while_asking<Call: Future>(&self, limit: Duration, what: Call) -> Call::Output {
         let mut what = std::pin::pin!(what);
         let mut left = limit;
-        self.mark();
-        while !left.is_zero() {
+        loop {
+            #[cfg(feature = "fault-injection")]
+            self.0.faults.stall().await;
+            self.mark();
+            if left.is_zero() {
+                break;
+            }
             let round = left.min(ROUND);
             if let Ok(done) = tokio::time::timeout(round, what.as_mut()).await {
                 self.mark();
                 return done;
             }
-            self.mark();
             left -= round;
         }
         let done = what.await;
@@ -257,7 +284,7 @@ impl Heartbeat {
 /// ```
 #[derive(Debug)]
 pub struct Pulse {
-    marks: Arc<AtomicU64>,
+    marks: Arc<Marks>,
     /// How many there were at the last look.
     seen: u64,
     /// How long there had been no new one at the last look.
@@ -270,7 +297,7 @@ impl Pulse {
     /// `passed` is how much a silence has grown since the last look. Whoever looks decides that, because only it knows
     /// whether it came late itself.
     pub fn look(&mut self, passed: Duration) -> Duration {
-        let marks = self.marks.load(Ordering::Relaxed);
+        let marks = self.marks.count.load(Ordering::Relaxed);
         if marks == self.seen {
             self.silence = self.silence.saturating_add(passed);
         } else {
