@@ -3,7 +3,7 @@ title: What Kelva is
 description: Kelva is being built to supervise the controllers already in a building, from one site node.
 ---
 
-Kelva is an open building automation platform. A Kelva **site node** is being built to supervise
+Kelva BMS, Kelva for short, is an open building automation platform. A Kelva **site node** is being built to supervise
 the field controllers a building already has: to read their points, run fault rules and control
 sequences, and keep alarms, histories and schedules for the site.
 

@@ -170,7 +170,7 @@ leave `main`'s commit out of the branch.
 
 Once the tag is pushed, publish the user guide from `main`, so that the public copy says what the
 release does: `gh workflow run guide-pages.yml --ref main`. The site is
-<https://jscott3201.github.io/kelva/>. Open it, follow a link and try the search.
+<https://jscott3201.github.io/kelva-bms/>. Open it, follow a link and try the search.
 
 The lead runs it. The workflow refuses a commit of `main` that no release tag names
 ([`scripts/guide-source.sh`](../scripts/guide-source.sh)).

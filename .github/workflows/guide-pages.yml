@@ -1,5 +1,5 @@
 name: Publish the guide
-# Publishes the user guide on GitHub Pages, at https://jscott3201.github.io/kelva/. It is not part of
+# Publishes the user guide on GitHub Pages, at https://jscott3201.github.io/kelva-bms/. It is not part of
 # the gate: only a person who may start workflows starts it, by hand, and CI OK does not wait for it.
 #
 #   gh workflow run guide-pages.yml --ref main

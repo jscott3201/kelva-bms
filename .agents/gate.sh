@@ -35,7 +35,7 @@
 #                                   cargo-llvm-cov and the toolchain's llvm-tools (docs/testing.md,
 #                                   "Coverage").
 #   bash .agents/gate.sh pages      checks the user guide and builds the copy for GitHub Pages into
-#                                   guide/dist, under the address /kelva/. The part `web` builds the
+#                                   guide/dist, under the address /kelva-bms/. The part `web` builds the
 #                                   same pages for the node, under /help/, so this one is not one of
 #                                   "every part". guide-pages.yml runs it before it publishes.
 #
@@ -235,7 +235,7 @@ pages() (
   cd guide
   npm ci --no-audit --no-fund
   npm run check
-  GUIDE_BASE=/kelva/ npm run build
+  GUIDE_BASE=/kelva-bms/ npm run build
 )
 
 case "$mode:$#" in

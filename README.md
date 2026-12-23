@@ -3,14 +3,14 @@
   <img alt="" src="docs/images/kelva-banner-light.svg">
 </picture>
 
-# Kelva
+# Kelva BMS
 
 **Open building automation that works with the controllers you already have.**
 
-Kelva is a **site node**: one program, written in Rust, that runs in your building and supervises the
-controllers already on its equipment. It is being built to read their points (a point is one reading
-or one setting), find faults, run supervisory sequences, and keep the alarms, history and schedules of
-the site. The controllers keep running their own loops.
+Kelva BMS, Kelva for short, is a **site node**: one program, written in Rust, that runs in your building
+and supervises the controllers already on its equipment. It is being built to read their points (a point
+is one reading or one setting), find faults, run supervisory sequences, and keep the alarms, history and
+schedules of the site. The controllers keep running their own loops.
 
 [What it is for](#what-it-is-for) · [How it fits](#how-it-fits-in-a-building) ·
 [Writing to equipment](#how-a-write-reaches-equipment) · [Try it](#try-what-runs-today) ·
@@ -76,8 +76,8 @@ You need [rustup](https://rustup.rs), which installs the pinned toolchain. None 
 building.
 
 ```bash
-git clone https://github.com/jscott3201/kelva.git
-cd kelva
+git clone https://github.com/jscott3201/kelva-bms.git
+cd kelva-bms
 cargo run -p kelva-node -- --help        # what the node takes: a file to check, or to run from
 cargo run -p kelva-cli -- id new eq      # a new id for a piece of equipment
 cargo test -p kelva-bench-device         # a simulated BACnet fan controller, and its tests
@@ -164,4 +164,6 @@ shall be dual licensed as above, without any additional terms or conditions.
 
 BACnet is a registered trademark of ASHRAE. The names of other products and companies are trademarks
 of their owners. This repository uses them to describe interoperability and to cite sources. Kelva is
-not affiliated with those owners or endorsed by them.
+not affiliated with those owners or endorsed by them. Nor is it related to the web framework that is
+also called Kelva: that one owns the package `kelva` on crates.io, and this project's packages will be
+named `kelva-bms`.

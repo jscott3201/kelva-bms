@@ -10,6 +10,9 @@ the release workflow, the manifests, the index, channels or the update screens, 
 acts, the updater note wins. The certificate tooling that shares the `kelva` tool with it is in
 [`certificate-tooling.md`](certificate-tooling.md).
 
+Amended on 2026-12-23 (owner): the repository is named `kelva-bms`, so the signing identity, the release origin and the
+Pages address carry that name.
+
 Amended on 2026-12-21 (owner, AIO-969): every published advisory also exists as a file a tool can read, and the release
 file carries those of this release and earlier ones ("Security advisories a tool can read"). Its sizes and its place in the file are
 design-lead calls.
@@ -193,7 +196,7 @@ On top of the certificate chain and the file hashes the lifecycle note names:
   must have been valid at that time. The inclusion proof and checkpoint are required as before. A bundle without a
   timestamp is refused.
 - **The identity.** Issuer `https://token.actions.githubusercontent.com`; identity exactly
-  `https://github.com/jscott3201/kelva/.github/workflows/release.yml@refs/tags/v<version>` with `<version>` the
+  `https://github.com/jscott3201/kelva-bms/.github/workflows/release.yml@refs/tags/v<version>` with `<version>` the
   manifest's version. Certificate extensions: trigger `push`; source repository ref exactly `refs/tags/v<version>`
   (the trigger alone does not tell a tag from a branch); source digest equal to `commit`; runner environment
   `github-hosted`; and the **numeric** source repository identifier and source repository owner identifier equal to
@@ -234,7 +237,7 @@ signed by its own workflow, `release-index.yml`, with a timestamp authority's ti
   `min_updater`, and per architecture the release file's name and size. It carries no channel: Find sorts a version
   by its suffix (a pre-release suffix is `candidate`), and Verify refuses a manifest whose `channel` disagrees with
   its version's suffix. Download addresses are not taken from the index: the node and the tool
-  build them from the version on the fixed release origin (`https://github.com/jscott3201/kelva/releases/download/`),
+  build them from the version on the fixed release origin (`https://github.com/jscott3201/kelva-bms/releases/download/`),
   over HTTPS, through the egress guard (threat model F6), and fetch the index from the fixed Pages origin the same
   way.
 - It carries `issued` and `expires`. The verifier requires `issued` to be within 10 minutes of the bundle's
@@ -312,7 +315,7 @@ The version is chosen before anything reaches the box.
 1. **Get the laptop tool** from the GitHub release page. A tool cannot vouch for itself, so its first check is done
    with something else: `gh release verify-asset v<version> <archive>` against the immutable release, or
    `cosign verify-blob --bundle manifest-node.json.sigstore.json`
-   `--certificate-identity https://github.com/jscott3201/kelva/.github/workflows/release.yml@refs/tags/v<version>`
+   `--certificate-identity https://github.com/jscott3201/kelva-bms/.github/workflows/release.yml@refs/tags/v<version>`
    `--certificate-oidc-issuer https://token.actions.githubusercontent.com manifest-node.json`, then the archive's
    hash against that manifest. Without the exact identity and issuer the check proves nothing, and the install guide
    says so. From then on the tool checks its own next version (`kelva release fetch --laptop`), which matters because

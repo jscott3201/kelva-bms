@@ -1,8 +1,11 @@
 # Kelva site node: agent guide
 
-**Kelva** is an open building automation platform for energy, HVAC and smart buildings. This
-repository is the **site node**: one Rust binary, plus a React web workspace, that supervises a
-building's existing field controllers. It is not a replacement for those controllers.
+**Kelva** is an open building automation platform for energy, HVAC and smart buildings. In public it
+is **Kelva BMS**, and the repository and its published packages are named `kelva-bms`, because a web
+framework owns the plain name on the registries (owner, 2026-12-23). The crates here, the `kelva`
+tool and the paths on a node keep the short name. This repository is the **site node**: one Rust
+binary, plus a React web workspace, that supervises a building's existing field controllers. It is
+not a replacement for those controllers.
 
 The node commands physical equipment. **A wrong result is a physical hazard**, so thin test
 coverage blocks a merge. The repository is greenfield and pre-1.0: design for best fit, not for
@@ -219,8 +222,8 @@ design note; where they disagree, the note wins and the rule is corrected.
     widen `deny.toml` without an issue.
 13. Do not name another company's product, hardware or tool where a general term is true. Write
     "building management system (BMS)", with "BACnet or Haystack compatible" where that matters, then
-    "the BMS". Do not turn a fact about one product into a fact about every BMS: say "the studied
-    BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.
+    "the BMS", which always means the one a site already has, never Kelva. Do not turn a fact about
+    one product into a fact about every BMS: say "the studied BMS", which `docs/design/bms-coexistence.md` defines and names. A cited source keeps its title.
     A device profile for one maker's model names both: no general term states that, so this rule
     allows those names there, and only as the name of the device (owner, 2026-12-22, AIO-1107). A
     profile is never presented as made or approved by the maker.
