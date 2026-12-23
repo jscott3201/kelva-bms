@@ -8,7 +8,8 @@
 //! /usr/bin/time -l <the test program> --exact plan::tests::size::memory_of_the_heaviest_head --ignored --nocapture
 //! ```
 //!
-//! What they have shown is with the [limit](crate::load::HEAVIEST_LOAD).
+//! What they have shown is with the [limit](crate::load::HEAVIEST_LOAD). The one of a publish that needs its second round
+//! is with the tests of the publisher.
 
 use std::fmt::Write as _;
 
@@ -82,12 +83,24 @@ fn beside() -> usize {
 
 /// A section with so many rows, of the same keys as in [`fill`]. It is written into one text, so that not much is left
 /// over from here in what is measured.
-fn section(section: Section, record: &str, count: usize, row: &str) -> SectionDocument {
-    let mut text = String::with_capacity(count * (row.len() + 40) + 100);
+pub(crate) fn section(section: Section, record: &str, count: usize, row: &str) -> SectionDocument {
+    section_of(section, record, count, row, KEY)
+}
+
+/// The same with keys of this length.
+fn section_of(
+    section: Section,
+    record: &str,
+    count: usize,
+    row: &str,
+    key: usize,
+) -> SectionDocument {
+    let digits = key - 3;
+    let mut text = String::with_capacity(count * (row.len() + key + 11) + 100);
     text += &format!("{{\"{record}\":{{");
     for number in 0..count {
         let comma = if number == 0 { "" } else { "," };
-        write!(text, "{comma}\"pt_{number:026}\":{row}").unwrap();
+        write!(text, "{comma}\"pt_{number:0digits$}\":{row}").unwrap();
     }
     text += "}}";
     SectionDocument::with(section, text)
@@ -398,6 +411,29 @@ fn memory_of_the_heaviest_head_that_moved() {
         edited_short_rows(count, edits),
         Some(&short_rows(count + 1)),
     );
+}
+
+/// As many edited roles with the longest keys as their section has room for, and beside them as many edited points as there
+/// is room for in all. A few points less leave room for what somebody else publishes.
+pub(crate) fn edited_rows_with_the_longest_keys() -> (Site, DraftRef) {
+    let each = |(it, record, [row, after]): (Section, &str, [&str; 2]), key: usize| {
+        let head = section_of(it, record, 1000, row, key).weight();
+        let drafted = crate::load::weight(row) + crate::load::weight(after);
+        head.div_ceil(1000) + drafted + crate::load::beside_the_fields(&"k".repeat(key))
+    };
+    let [point, role] = SHORT;
+    let long = crate::value::LONGEST_TEXT;
+    let roles = (canonical::MAX_BYTES - 100) / (long + role.2[0].len() + 4);
+    let points = (HEAVIEST_LOAD - roles * each(role, long)) / each(point, KEY) - 10;
+    let both = [(point, KEY, points), (role, long, roles)];
+    let head =
+        both.map(|((it, record, [row, _]), key, count)| section_of(it, record, count, row, key));
+    let edits = both.map(|((_, record, [row, after]), key, count)| Rows {
+        key,
+        before: Some(row),
+        ..new(record, count, after)
+    });
+    site_with(&head, &edits)
 }
 
 /// What so many rows take in a section, worked out from a few, so that nothing large is made before what is measured.

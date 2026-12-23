@@ -271,7 +271,18 @@ fn a_published_draft_that_is_not_the_one_of_its_entry_is_named() {
             Some(NoMatch::Changes),
         ),
         (journal("'[]'"), Some(NoMatch::Changes)),
+        // Everything that it says is right, and it is longer than an entry can be.
+        (
+            journal("json_insert(body, '$.other', printf('%.*c', 9000000, 'x'))"),
+            Some(NoMatch::Changes),
+        ),
         (SET_BACK.to_owned(), Some(NoMatch::State)),
+        (
+            "UPDATE model_draft SET state = 'discarded', site_revision = NULL, discarded_by = author, \
+             discarded_utc_us = opened_utc_us"
+                .to_owned(),
+            Some(NoMatch::State),
+        ),
         (
             format!("DELETE FROM base_journal WHERE {entry}"),
             Some(NoMatch::NoEntry),
@@ -287,6 +298,15 @@ fn a_published_draft_that_is_not_the_one_of_its_entry_is_named() {
         // The page as well, also when it can show none of the changes.
         assert_eq!(site.first_page(draft).altered, named, "{does}");
     }
+}
+
+#[test]
+fn a_draft_that_was_discarded_and_never_published_is_not_named() {
+    let (mut site, draft) = renamed();
+    let at = at(&mut site, draft);
+    site.discard(at);
+    let page = site.first_page(draft);
+    assert_eq!((page.altered, page.changes.len()), (None, 1));
 }
 
 /// Its changes are still those that were published, and only the state of it says something else.
@@ -361,6 +381,10 @@ fn each_refusal_of_a_publish_says_what_is_in_the_way() {
         (
             Refused::Draft(DraftRefused::TooMuch(Bound::ChangesInADraft)),
             "nothing is published: there are at most 60000 changes in one draft",
+        ),
+        (
+            Refused::Journal(NotAppended::LastIsDamaged),
+            "nothing is published: the last entry of the node journal has no hash that another can follow",
         ),
         (
             Refused::NotKnown(StoreError::Full),
