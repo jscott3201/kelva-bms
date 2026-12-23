@@ -48,6 +48,14 @@ pub fn rule() -> FaultRule {
     load(&graph(), VECTORS, CARD, DESCRIPTIONS).unwrap()
 }
 
+/// The same with another limit, which is another revision of its program.
+pub fn another_revision() -> FaultRule {
+    let graph = graph().to_string().replace("0.1", "0.2");
+    let graph = serde_json::from_str(&graph).unwrap();
+    let card = CARD.replace("0.1", "0.2");
+    load(&graph, VECTORS, &card, DESCRIPTIONS).unwrap()
+}
+
 pub fn load(
     graph: &Json,
     vectors: &str,

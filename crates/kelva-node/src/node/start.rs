@@ -20,7 +20,6 @@ use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER
 use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
-use kelva_runtime::loader::Loader;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
@@ -130,9 +129,9 @@ where
 
     go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Loader, specs::LOADER);
-    let loader = Loader::start(&parts.engines, heartbeat);
-    parts.loader = Some(loader.map_err(|error| StartFailed::Thread(Part::Loader, error))?);
-    supervisor.runs(Part::Loader);
+    let loader = parts.engines.next_turn().start(heartbeat);
+    let loader = loader.map_err(|error| StartFailed::Thread(Part::Loader, error))?;
+    supervisor.serves(Part::Loader, parts.engines.clone(), Box::new(loader));
 
     go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Driver, specs::DRIVER);
