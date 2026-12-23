@@ -8,10 +8,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use super::*;
 use crate::tests::fan;
 
-/// When the frame was read that the monitor shows.
+/// When the frame was read that the monitor shows, however long ago that is.
 fn read_at(status: &Status) -> Option<SystemTime> {
     match status.now {
-        Now::Says { read_at, .. } => Some(read_at),
+        Now::Says { read_at, .. } | Now::Unknown(Unknown::Silent { since: read_at }) => {
+            Some(read_at)
+        }
         Now::Unknown(_) => None,
     }
 }
@@ -56,6 +58,37 @@ fn a_frame_is_shown_together_with_its_event_and_with_when_the_rule_last_answered
         ([Some(6), Some(5), Some(6)], 4, 1),
     ];
     assert_eq!(shown, expected);
+}
+
+/// A frame that is told in two steps is found nearly always and not every time: the look has to fall between the two. A
+/// recorder that tells it in one is never found.
+#[test]
+fn whoever_looks_all_the_time_sees_no_frame_without_its_event() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let (_queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.live.monitor();
+    let frames = each_an_event(&mut fan, 3000);
+    let times: Vec<_> = frames.iter().map(|frame| frame.read_at.civil()).collect();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let began = Instant::now();
+            loop {
+                assert!(began.elapsed() < Duration::from_secs(30));
+                let status = monitor.status();
+                let Some(at) = read_at(&status) else { continue };
+                // Nothing is stored, so each event up to this frame waits or is given up.
+                let events = times.partition_point(|time| *time <= at) as u64;
+                assert_eq!(status.events_waiting as u64 + status.events_lost, events);
+                if events == 3000 {
+                    return;
+                }
+            }
+        });
+        for frame in frames {
+            worker.take(frame);
+        }
+    });
 }
 
 #[test]
@@ -118,6 +151,29 @@ fn while_the_store_hangs_a_frame_is_shown_and_its_event_is_counted() {
         (stored(&folder).len(), monitor.status().events_waiting),
         (1, 0)
     );
+}
+
+#[test]
+fn while_the_store_hangs_the_end_of_the_frames_is_shown() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let recorder = patient(&folder);
+    let lock = other(&folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let (mut queue, worker, _stop) = worker(recorder, ROOM, fan.clock());
+    let monitor = worker.live.monitor();
+    queue.deliver(fan.frame_as_is());
+    // The scan thread is gone.
+    drop(queue);
+    let began = Instant::now();
+    let thread = thread::spawn(move || worker.run());
+    wait_until(|| monitor.status().now == Now::Unknown(Unknown::Ended));
+    // The first try at the store is not over yet.
+    assert!(began.elapsed() < BUSY_TIMEOUT);
+    assert_eq!(monitor.status().events_waiting, 1);
+
+    lock.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(thread.join().unwrap(), Stopped::default());
 }
 
 #[test]
