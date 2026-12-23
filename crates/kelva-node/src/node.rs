@@ -70,7 +70,8 @@
 //!
 //! The node releases nothing then, and [`Outside::exit`] ends the process with a code of its own. Every claim stays on the
 //! equipment and in the ledger, and the next start goes on with it. A release would need the very parts that failed. The
-//! same happens when the supervisor itself ends, because nobody would see a part that hangs.
+//! same happens when the supervisor itself ends, because nobody would see a part that hangs. Whoever runs the node has to
+//! end the process in the same way when the task that does so panics.
 //!
 //! A stop that was asked for goes before that, and a stop that has begun is not cut short for a part that fails. It is
 //! only when it takes longer than all of its steps and ten seconds more.

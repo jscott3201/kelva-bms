@@ -190,6 +190,7 @@ part of the node itself.
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
 | `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. |
 | `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
+| `the task that runs the node failed` | What starts and stops the parts has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
 | `the ledger of the claims cannot be read` | Command authority hung during the stop. Nobody knows how many values are left, and `claims_left` is `"not known"`. |
 | `a look at the parts came late` | The machine slept, or it was too busy for the node. The look came `late_ms` milliseconds late. No part counts as hanging for that. |
 | `the journal misses a change of a part` | The disk did not take the [record](#what-the-store-keeps-of-each-start-and-stop) that a part hangs, goes on or has ended. The node tries again each minute, with the state that the part has then. There is no further line until the disk takes one. |
@@ -237,14 +238,30 @@ the `loader` hangs again, report it as a defect of the node, with the name of th
 
 ### When the node ends itself
 
-The node ends itself with exit code 3 when a part has failed that it cannot go on without. It releases nothing, because
-the part that failed may be the one that releases. **Every value that the node holds stays on the equipment**, also
-after its time is over, until the node runs again.
+The node ends itself with exit code 3 when it cannot go on. It releases nothing then, because the part that failed may be
+the one that releases. **Every value that the node still holds stays on the equipment**, also after its time is over,
+until the node runs again.
 
-1. Start the node again as soon as you can. A service manager can do that for you: let it start the node after exit
-   code 3.
+1. Start the node again as soon as you can, also when you wanted it stopped. A service manager can do that for you: let it
+   start the node after exit code 3.
 2. The node finds its values in the store and [looks at the device first](#after-a-loss-of-power).
-3. Keep the last lines of the log. The line `the node cannot go on without a part that failed` names the part.
+3. If you wanted the node stopped, wait for the line `the node runs` and [stop it again](#stop-the-node). That releases
+   the values.
+4. Keep the last lines of the log. One of them says why the node ended:
+
+   | Line | What failed |
+   | --- | --- |
+   | `the node cannot go on without a part that failed` | The part that `part` names. |
+   | `the stop does not come to its end` | A stop. `part` is the part that was being stopped. |
+   | `nobody watches the parts of the node any more` | What looks for parts that hang. |
+   | `the task that runs the node failed` | What starts and stops the parts. The line `a panic` before it has the cause. |
+
+If the node ends with 3 again and again, it cannot take care of its values:
+
+1. Turn off what starts the node again.
+2. In the log of the last start, look for the lines `the ledger has a claim from before this start`. Each one names a
+   point that may still hold a value of the node. Release it on the device yourself.
+3. Report it as a defect of the node, with the last lines of the log.
 
 ### Follow a write
 

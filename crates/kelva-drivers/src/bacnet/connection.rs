@@ -32,8 +32,10 @@ use crate::contract::{
 /// How long the old link has to close before it is dropped as it is.
 pub(super) const CLOSING: Duration = Duration::from_secs(1);
 
-/// How long a new link has to open. The stack asks the operating system for the addresses of the machine then, which is
-/// slow on one with many interfaces, and nobody can say how slow.
+/// How long a new link has to open. For the interface 0.0.0.0 the stack asks the operating system for the addresses of the
+/// machine, on a thread that may block, and nobody can say how long that takes. A link that is given up then leaves the
+/// thread behind until it has its answer. For any other interface there is no such thread, and the configuration of the
+/// node refuses 0.0.0.0.
 pub(super) const OPENING: Duration = Duration::from_secs(10);
 
 /// The most properties that the stack puts in one request, and the most points that fit in one: it
