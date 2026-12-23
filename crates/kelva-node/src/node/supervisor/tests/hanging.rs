@@ -5,13 +5,19 @@ use std::thread::{self, JoinHandle};
 
 use kelva_base::clock::Clock;
 use kelva_bench_device::Point as Simulated;
+use kelva_faults::recorder::Now;
+use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
+use kelva_runtime::loader::{Loader, LoaderDied};
 use tokio::runtime::Builder;
 use tokio::select;
+use tokio::sync::watch;
 use tokio::time::sleep;
 
 use super::*;
-use crate::node::StepEnd;
+use crate::node::journal::Cause as StopCause;
+use crate::node::start::start;
 use crate::node::tests::building::{ON, left};
+use crate::node::{Outside, StepEnd, bind};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -123,10 +129,13 @@ async fn hang_and_run_again(parts: &[Part], fault: Fault) {
         lock(&children).look(building.clock.clock().now().monotonic());
     };
     for child in &mut lock(&children).list {
-        if !parts.contains(&child.part) {
+        child.spec.stall_limit = if parts.contains(&child.part) {
+            // The loader has more, and would need as many looks more.
+            specs::API.stall_limit
+        } else {
             // It gets no time to mark between the looks.
-            child.spec.stall_limit = Duration::MAX;
-        }
+            Duration::MAX
+        };
     }
     // The first one finds the mark from before the fault.
     for _ in 0..11 {
@@ -210,8 +219,72 @@ async fn a_stop_gives_up_a_part_that_hangs_and_the_next_start_releases_what_it_l
 }
 
 /// The time of the stop is real here, because a clock that is paused stands still while the stop waits for a thread. The
-/// recorder is the other thread. It is left out, because it would take the fifteen seconds that a stop gives it.
+/// recorder is the third thread. It is left out, because it would take the fifteen seconds that a stop gives it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_stop_gives_up_a_scan_thread_that_hangs_and_releases_the_claims() {
-    stop_while_it_hangs(Part::Scan, true, 0).await;
+async fn a_stop_gives_up_a_thread_that_hangs_and_releases_the_claims() {
+    for part in [Part::Scan, Part::Loader] {
+        stop_while_it_hangs(part, true, 0).await;
+    }
+}
+
+/// Starts every part of a node, and puts `fault` into the loader before the rule orders its engine: the driver is started
+/// between the two. The loader has taken it.
+async fn start_with_the_loader_at(building: &Building, fault: Fault) -> (Parts, Injected) {
+    let supervisor = Supervisor::start(building.clock.clock()).unwrap();
+    let children = Arc::clone(&supervisor.children);
+    let (connect, (tell, told)) = (building.connect(), mpsc::channel());
+    let outside = Outside {
+        clock: building.clock.clock(),
+        boot: boot("first"),
+        port: bind("127.0.0.1:0".parse().unwrap()).unwrap(),
+        connect: move |settings, clock, heartbeat| {
+            let fault = lock(&children).put_in(Part::Loader, fault);
+            wait_until("the loader takes the fault", || fault.is_taken());
+            tell.send(fault).unwrap();
+            connect(settings, clock, heartbeat)
+        },
+    };
+    let mut parts = Parts::under(supervisor);
+    let (_ask, asked) = watch::channel(false);
+    let configuration = building.configuration();
+    let started = start(&configuration, outside, &asked, &mut parts).await;
+    drop(started.unwrap());
+    (parts, told.try_recv().unwrap())
+}
+
+/// Whether the rule says that it is loading. `None` before its first frame.
+fn is_loading(parts: &Parts) -> Option<bool> {
+    let loading = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
+    match parts.recording.as_ref().unwrap().monitor.status().now {
+        Now::Says { answer, .. } => Some(answer == loading),
+        Now::Unknown(_) => None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_loader_is_held_up_starts_and_the_rule_is_loading_until_it_goes_on() {
+    let building = Building::new().await;
+    let (parts, hangs) = start_with_the_loader_at(&building, Fault::Block).await;
+    until("the rule has run", || is_loading(&parts).is_some()).await;
+    assert_eq!(is_loading(&parts), Some(true));
+    drop(hangs);
+    until("it has its engine", || is_loading(&parts) == Some(false)).await;
+    assert!(parts.stop(StopCause::Asked).await.is_in_order());
+}
+
+/// The orders are the node's and not the loader's.
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_is_ordered_when_the_loader_has_died_is_made_by_the_next_one() {
+    let building = Building::new().await;
+    let (mut parts, _) = start_with_the_loader_at(&building, Fault::Panic).await;
+    let died = parts.loader.take().unwrap();
+    wait_until("the loader is gone", || died.has_ended());
+    until("the rule has run", || is_loading(&parts).is_some()).await;
+    assert_eq!(is_loading(&parts), Some(true));
+    assert_eq!(died.stop(), Err(LoaderDied));
+
+    let next = Loader::start(&parts.engines, Heartbeat::default());
+    parts.loader = Some(next.unwrap());
+    until("it has its engine", || is_loading(&parts) == Some(false)).await;
+    assert!(parts.stop(StopCause::Asked).await.is_in_order());
 }

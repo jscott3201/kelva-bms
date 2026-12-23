@@ -6,24 +6,26 @@
 
 mod card;
 mod identity;
+mod made;
 mod span;
 
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
-#[cfg(test)]
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kelva_points::point::Kind;
-use oce_api::{Engine, FrameSlots, RunSeed, ValueType};
+use oce_api::{Engine, RunSeed, ValueType};
 use open_control_library::Bundle;
 use serde::Deserialize;
 
 use self::card::Card;
 pub use self::identity::{ProgramIdentity, ProgramKey, engine_version};
+pub(crate) use self::made::{Made, kind_word, type_word};
 use crate::continuity::Grid;
 use crate::period::Period;
+#[cfg(test)]
+use crate::tests::faults::Faults;
 
 /// The output that every fault rule has, and that its answer comes from.
 const FAULT: &str = "yFault";
@@ -57,16 +59,19 @@ pub struct FaultRule {
 /// The program of a rule, checked by the engine, with the names and kinds of what goes in and out.
 #[derive(Debug)]
 pub(crate) struct Program {
+    /// What names its revision.
+    pub(crate) key: ProgramKey,
     seed: RunSeed,
+    /// What each name in the engine begins with. The names of the ports are without it.
+    prefix: String,
     /// In the order in which the engine takes the values.
     pub(crate) inputs: Vec<Port>,
     /// In the order in which the engine gives the values.
     pub(crate) outputs: Vec<Port>,
     /// Where `yFault` is in `outputs`.
     pub(crate) fault: usize,
-    /// Set by a test to see what an instance does when it can get no engine.
     #[cfg(test)]
-    pub(crate) gives_no_engine: AtomicBool,
+    pub(crate) faults: Arc<Faults>,
 }
 
 /// One input or output of a program.
@@ -158,11 +163,12 @@ impl FaultRule {
             .content_id()
             .map_err(|error| RuleError::Program(Box::new(error)))?;
         let topology = engine.topology();
-        let program = Program::of(engine, &prefix, diagnostics)?;
+        let identity = ProgramIdentity::new(graph, &content_id);
+        let program = Program::of(engine, identity.key, &prefix, diagnostics)?;
         let settling = span::of(&topology, &prefix, period)?;
         Ok(Self {
             id: id.to_owned(),
-            identity: ProgramIdentity::new(graph, &content_id),
+            identity,
             program: Arc::new(program),
             grid,
             settling,
@@ -225,8 +231,14 @@ impl FaultRule {
 }
 
 impl Program {
-    /// Takes the loaded program out of `engine`. `prefix` is what every name in it begins with.
-    fn of(engine: Engine, prefix: &str, diagnostics: &[&str]) -> Result<Self, RuleError> {
+    /// Takes the loaded program out of `engine`. `key` is that of its source, and `prefix` is what every name in it
+    /// begins with.
+    fn of(
+        engine: Engine,
+        key: ProgramKey,
+        prefix: &str,
+        diagnostics: &[&str],
+    ) -> Result<Self, RuleError> {
         let name = |path: &str| -> Arc<str> { path.strip_prefix(prefix).unwrap_or(path).into() };
         // The engine gives its seed only once no map of its slots is left.
         let (inputs, outputs) = {
@@ -259,35 +271,30 @@ impl Program {
             .into_run_seed()
             .map_err(|(_, error)| RuleError::Program(Box::new(error)))?;
         Ok(Self {
+            key,
             seed,
+            prefix: prefix.to_owned(),
             inputs,
             outputs,
             fault,
             #[cfg(test)]
-            gives_no_engine: AtomicBool::new(false),
+            faults: Arc::default(),
         })
-    }
-
-    /// A new engine for this program, in its first state, and the order of its inputs and outputs.
-    pub(crate) fn fresh_engine(&self) -> Result<(Engine, FrameSlots), oce_api::OcError> {
-        #[cfg(test)]
-        if self.gives_no_engine.load(Ordering::Relaxed) {
-            // The engine's own refusal of a program that is no program.
-            Engine::new().load_cxf(b"")?;
-        }
-        let engine = self.seed.fresh_engine()?;
-        let slots = engine.frame_slots()?;
-        Ok((engine, slots))
     }
 }
 
 fn port(name: Arc<str>, value_type: ValueType) -> Result<Port, RuleError> {
-    let kind = match value_type {
-        ValueType::Real => Kind::Number,
-        ValueType::Boolean => Kind::Boolean,
-        _ => return Err(RuleError::UnsupportedType(name.to_string())),
-    };
+    let kind = kind_of(value_type).ok_or_else(|| RuleError::UnsupportedType(name.to_string()))?;
     Ok(Port { name, kind })
+}
+
+/// `None` for a type that this host does not run.
+const fn kind_of(value_type: ValueType) -> Option<Kind> {
+    match value_type {
+        ValueType::Real => Some(Kind::Number),
+        ValueType::Boolean => Some(Kind::Boolean),
+        _ => None,
+    }
 }
 
 /// Reads the step at which the rule's vectors were verified. The rest of the file is the library's.

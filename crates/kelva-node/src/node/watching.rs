@@ -23,6 +23,7 @@ impl Parts {
             collection,
             recording,
             scan,
+            loader,
             api,
             ..
         } = self;
@@ -33,15 +34,18 @@ impl Parts {
                 let status = recording.as_ref().map(|it| it.monitor.status().now);
                 status == Some(Now::Unknown(Unknown::Ended))
             };
-            while !scan_ended() && !recorder_ended() {
+            let loader_ended = || loader.as_ref().is_some_and(|loader| loader.has_ended());
+            while !scan_ended() && !recorder_ended() && !loader_ended() {
                 sleep(LOOK).await;
             }
             // The recorder also says that it ended when the scan thread did, a moment before that thread is gone.
             sleep(LOOK).await;
             if scan_ended() {
                 Part::Scan
-            } else {
+            } else if recorder_ended() {
                 Part::Recorder
+            } else {
+                Part::Loader
             }
         };
         let (part, ended) = select! {

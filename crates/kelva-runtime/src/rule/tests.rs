@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod counted_starts;
+mod measures;
 mod other_bundles;
 
 use serde_json::json;

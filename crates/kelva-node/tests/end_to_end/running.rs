@@ -27,6 +27,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     };
     let started = [
         "store",
+        "loader",
         "driver",
         "collection",
         "command authority",
@@ -44,6 +45,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         "command authority",
         "driver",
         "collection",
+        "loader",
         "journal",
         "store",
     ];

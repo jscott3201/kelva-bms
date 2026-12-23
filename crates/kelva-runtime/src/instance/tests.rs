@@ -4,10 +4,12 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod first_instant;
+mod loading;
+mod panics;
+mod parked;
 mod wrong_shape;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use kelva_points::sample::Value;
 use proptest::prelude::*;
@@ -123,7 +125,7 @@ fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_t
         let Running {
             continuity, engine, ..
         } = &mut instance.program;
-        let last = engine.as_ref().unwrap().0.last_frame_time();
+        let last = engine.as_ref().unwrap().engine.last_frame_time();
         assert_eq!(last, Some(told(&late)));
         assert!(continuity.judge(&on_time, last).continuous, "{late_by:?}");
 
@@ -377,7 +379,7 @@ fn a_refused_frame_leaves_the_engine_as_it_was() {
     // promise, and why a refusal needs no repair.
     let program = Table::new().bound().program;
     let run = |frames: &[(f64, f64)]| {
-        let (mut engine, slots) = program.fresh_engine().unwrap();
+        let Made { mut engine, slots } = program.make().unwrap();
         let mut last = None;
         for &(time, x) in frames {
             let outputs = engine
@@ -399,7 +401,7 @@ fn a_program_that_went_on_across_a_gap_would_report_a_fault_from_two_samples() {
     // status off at 5 s, then nothing for ten minutes, then the same again.
     let bundle = open_control_library::bundle("AHU-0039").unwrap();
     let rule = crate::rule::FaultRule::load(bundle).unwrap();
-    let (mut engine, slots) = rule.program().fresh_engine().unwrap();
+    let Made { mut engine, slots } = rule.program().make().unwrap();
     let mut outputs = |time: f64, status: bool, command: bool| -> Vec<bool> {
         let inputs = [status, command].map(oce_api::Value::Boolean);
         let frame = engine.execute_slots(&slots, time, &inputs).unwrap();
@@ -559,133 +561,6 @@ fn no_value_stays_in_the_instance_between_frames() {
     let mut instance = start(&table);
     frame(&mut instance, &table, HIGH);
     assert!(instance.values.is_empty());
-}
-
-#[test]
-fn a_run_for_which_no_engine_can_be_built_leaves_nothing_for_the_next_one_to_go_on_from() {
-    // The frame that begins the run is on time or late, and so is the one before it.
-    let (on_time, late) = (Duration::ZERO, Duration::from_secs(2));
-    for (before, at) in [
-        (on_time, on_time),
-        (late, on_time),
-        (on_time, late),
-        (late, late),
-    ] {
-        let table = Table::new();
-        let bound = table.bound();
-        let program = Arc::clone(&bound.program);
-        let mut instance = Instance::start_due(bound, table.now());
-        table.clock.advance(before);
-        let ran = frame(&mut instance, &table, HIGH);
-
-        // One is missed, so a new run begins, and then another in each frame that has its inputs.
-        program.gives_no_engine.store(true, Ordering::Relaxed);
-        table.clock.advance(PERIOD * 2 + at - before);
-        for (more, cause) in [(1, RunStart::FrameMissed), (2, RunStart::InputsBack)] {
-            let without = frame(&mut instance, &table, HIGH);
-            assert!(matches!(
-                without.answer,
-                Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading(_)))
-            ));
-            assert_eq!((without.outputs.len(), without.continuous), (0, false));
-            assert_eq!(
-                (without.run.number, without.run.cause),
-                (ran.run.number + more, cause)
-            );
-            assert_eq!((without.number, without.engine_time), (0, at));
-            table.clock.advance(PERIOD);
-        }
-
-        program.gives_no_engine.store(false, Ordering::Relaxed);
-        table.clock.advance(PERIOD - at);
-        let fresh = frame(&mut instance, &table, HIGH);
-        assert_eq!(fresh.run.cause, RunStart::InputsBack);
-        assert_eq!((fresh.run.number, fresh.number), (ran.run.number + 3, 0));
-        assert_eq!((told(&fresh), fresh.continuous), (0.0, true));
-        table.clock.advance(PERIOD);
-        let next = frame(&mut instance, &table, HIGH);
-        assert_eq!((next.run, next.number, told(&next)), (fresh.run, 1, 5.0));
-    }
-}
-
-#[test]
-fn an_instance_that_got_no_engine_at_its_start_tries_again_in_its_first_frame() {
-    for late_by in [Duration::ZERO, Duration::from_secs(2)] {
-        let table = Table::new();
-        let bound = table.bound();
-        let program = Arc::clone(&bound.program);
-        program.gives_no_engine.store(true, Ordering::Relaxed);
-        let mut instance = Instance::start_due(bound, table.now());
-        program.gives_no_engine.store(false, Ordering::Relaxed);
-        table.clock.advance(late_by);
-        let first = frame(&mut instance, &table, HIGH);
-        // It is not the run of the start, and it did not begin because the frame is late.
-        assert_eq!(
-            (first.run.number, first.run.cause),
-            (2, RunStart::InputsBack)
-        );
-        assert_eq!((first.number, told(&first)), (0, late_by.as_secs_f64()));
-        assert_eq!(first.continuous, late_by.is_zero());
-    }
-}
-
-#[test]
-fn an_instance_whose_clock_leaves_the_cadence_stops_for_good_and_the_log_says_so_once() {
-    let log = Log::new();
-    let table = Table::new();
-    let mut instance = start(&table);
-    for _ in 0..4 {
-        frame(&mut instance, &table, HIGH);
-        table.clock.advance(PERIOD);
-    }
-    let century = PERIOD * (101 * 366 * 24 * 3600 / 5);
-    table.clock.advance(century);
-    let why = "the rule has stopped until the node starts again: its cadence has no place for the \
-               frame: the time is after the last window, or the index after the last instant";
-    let stopped = Answer::NotEvaluated(NotEvaluated::EngineRefused(why.to_owned()));
-    // The last one has an input that does not pass the gate, which is no reason any more.
-    for (more, x) in [HIGH, HIGH, f64::NAN].into_iter().enumerate() {
-        let due = instance.next_due();
-        let frame = frame(&mut instance, &table, x);
-        assert_eq!(frame.answer, stopped);
-        // It is a record like any other, of the run that was.
-        assert_eq!((frame.run.number, frame.continuous), (1, false));
-        assert_eq!((frame.outputs.len(), frame.inputs.len()), (0, 1));
-        assert_eq!(
-            frame.engine_time,
-            PERIOD * 4 + century + PERIOD * more as u32
-        );
-        assert_eq!(frame.due, frame.read_at.monotonic());
-        assert!(more == 0 || frame.due == due);
-        table.clock.advance(PERIOD);
-    }
-
-    let line = "ERROR a fault rule has stopped until the node starts again: its clock or the first \
-                instant of its run is wrong rule=\"MADE-UP\" run=1 \
-                seconds_since_first_instant=3193862420.0 error=the time is after the last window, or \
-                the index after the last instant";
-    assert_eq!(log.lines(), [line]);
-}
-
-#[test]
-fn a_held_instance_whose_clock_leaves_the_cadence_stops_too() {
-    let table = Table::new();
-    let mut instance = start(&table);
-    frame(&mut instance, &table, HIGH);
-    table.clock.advance(PERIOD);
-    frame(&mut instance, &table, f64::NAN);
-    table.clock.advance(PERIOD * (101 * 366 * 24 * 3600 / 5));
-    for x in [f64::NAN, HIGH, HIGH] {
-        let frame = frame(&mut instance, &table, x);
-        assert!(
-            matches!(
-                frame.answer,
-                Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
-            ),
-            "{frame:?}"
-        );
-        table.clock.advance(PERIOD);
-    }
 }
 
 #[test]

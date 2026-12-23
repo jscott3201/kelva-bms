@@ -17,7 +17,7 @@ use std::time::Instant;
 use kelva_base::store::BUSY_TIMEOUT;
 use kelva_base::supervision::ChildSpec;
 use kelva_points::sample::DeviceFlags;
-use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
+use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning, Parked};
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
 use super::*;
@@ -485,18 +485,28 @@ fn a_rule_that_the_engine_refuses_for_a_day_is_one_event_and_every_frame_is_coun
 }
 
 #[test]
-fn a_program_that_cannot_be_built_is_one_event_until_the_error_is_another() {
+fn a_rule_that_is_loading_or_parked_is_one_event_until_its_reason_is_another() {
     let folder = Folder::new();
     let mut fan = Fan::new();
     let mut recorder = recorder(&folder);
     let frame = fan.frame(false, false);
-    let mut events = 0;
-    for (run, text) in ["one", "one", "one", "two", "two"].into_iter().enumerate() {
-        let reason = NotEvaluated::NotRunning(NotRunning::Loading(text.to_owned()));
-        let frame = refused(&frame, run as u64, reason);
-        events += usize::from(recorder.changes.take(frame).is_some());
+    let not_built = |text: &str| NotRunning::Parked(Parked::EngineNotBuilt(text.to_owned()));
+    let mut run = 0;
+    for reason in [
+        NotRunning::Loading,
+        NotRunning::Parked(Parked::Panicked),
+        not_built("one"),
+        not_built("two"),
+        NotRunning::Loading,
+    ] {
+        let reason = NotEvaluated::NotRunning(reason);
+        let events = [(); 100].map(|()| {
+            run += 1;
+            let frame = refused(&frame, run, reason.clone());
+            recorder.changes.take(frame).is_some()
+        });
+        assert!(events[0] && !events[1..].contains(&true), "{reason:?}");
     }
-    assert_eq!(events, 2);
     // No frame got as far as the engine.
     assert_eq!(recorder.changes.all_refused(), 0);
 }
@@ -535,16 +545,26 @@ fn text_from_outside_is_cut_before_it_is_kept() {
     let mut fan = Fan::new();
     let mut recorder = recorder(&folder);
     let long = format!("\u{1b}[31m{}", "x".repeat(100_000));
-    let reason = NotEvaluated::EngineRefused(long.clone());
-    let mut frame = refused(&fan.frame(false, false), 1, reason);
-    frame.inputs[0].name = long.as_str().into();
-    let event = recorder.changes.take(frame).unwrap().event;
-    let Answer::NotEvaluated(NotEvaluated::EngineRefused(message)) = &event.answer else {
-        panic!("{:?}", event.answer);
-    };
-    for text in [message.as_str(), &*event.inputs[0].name] {
-        assert!(text.len() <= 256, "{}", text.len());
-        assert!(!text.contains('\u{1b}'));
+    let parked = |why| NotEvaluated::NotRunning(NotRunning::Parked(why));
+    for reason in [
+        NotEvaluated::EngineRefused(long.clone()),
+        parked(Parked::ClockOutOfRange(long.clone())),
+        parked(Parked::EngineNotBuilt(long.clone())),
+    ] {
+        let mut frame = refused(&fan.frame(false, false), 1, reason);
+        frame.inputs[0].name = long.as_str().into();
+        let event = recorder.changes.take(frame).unwrap().event;
+        let (Answer::NotEvaluated(NotEvaluated::EngineRefused(message))
+        | Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Parked(
+            Parked::ClockOutOfRange(message) | Parked::EngineNotBuilt(message),
+        )))) = &event.answer
+        else {
+            panic!("{:?}", event.answer);
+        };
+        for text in [message.as_str(), &*event.inputs[0].name] {
+            assert!(text.len() <= 256, "{}", text.len());
+            assert!(!text.contains('\u{1b}'));
+        }
     }
 }
 

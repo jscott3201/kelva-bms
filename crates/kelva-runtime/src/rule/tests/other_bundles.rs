@@ -16,7 +16,7 @@ use serde_json::Value as Json;
 use crate::binding::InputBinding;
 use crate::frame::{Answer, NotEvaluated};
 use crate::instance::Instance;
-use crate::rule::{FaultRule, RuleError};
+use crate::rule::{FaultRule, Made, RuleError};
 
 /// The rule of the library with this id, which no node can load. `outputs` are those beside `yFault`.
 fn load(id: &str, outputs: &[&str]) -> Result<FaultRule, RuleError> {
@@ -120,22 +120,22 @@ fn a_rule_that_divides_judges_every_scenario_as_the_library_expects_and_no_frame
             "{id}"
         );
         for scenario in scenarios {
-            let in_a_node = rule.program().fresh_engine().unwrap();
-            assert_eq!(in_a_node.0.execution_mode(), ExecutionMode::Checked);
-            replay(id, &vectors["clock"], scenario, in_a_node);
+            let Made { mut engine, slots } = rule.program().make().unwrap();
+            assert_eq!(engine.execution_mode(), ExecutionMode::Checked);
+            replay(id, &vectors["clock"], scenario, (&mut engine, &slots));
 
             let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
             reference.load_cxf(bundle.graph()).unwrap();
             assert_eq!(reference.execution_mode(), ExecutionMode::Reference);
             let slots = reference.frame_slots().unwrap();
-            replay(id, &vectors["clock"], scenario, (reference, slots));
+            replay(id, &vectors["clock"], scenario, (&mut reference, &slots));
         }
     }
 }
 
 /// Runs one scenario of a rule's vectors in a fresh engine. It fails at a frame that the engine refuses,
 /// and at an output that is not the expected one.
-fn replay(id: &str, clock: &Json, scenario: &Json, (mut engine, slots): (Engine, FrameSlots)) {
+fn replay(id: &str, clock: &Json, scenario: &Json, (engine, slots): (&mut Engine, &FrameSlots)) {
     let name = format!("{id}, {}, {:?}", scenario["name"], engine.execution_mode());
     let step = clock["step_s"].as_u64().unwrap();
     let horizon = clock["horizon_s"].as_u64().unwrap();
@@ -152,7 +152,7 @@ fn replay(id: &str, clock: &Json, scenario: &Json, (mut engine, slots): (Engine,
             .map(|slot| input(&slot.path))
             .collect();
         let accepted = engine
-            .execute_slots(&slots, time as f64, &values)
+            .execute_slots(slots, time as f64, &values)
             .unwrap_or_else(|refusal| panic!("{name} at {time} s: {refusal}"));
         frames.push((time, accepted.outputs().cloned().collect::<Vec<_>>()));
     }
