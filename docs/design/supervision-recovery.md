@@ -60,7 +60,8 @@ The node stays one process and one binary (owner decision). Inside it:
 
 A panic of the node's own task, the one that starts the parts and runs the stop, is a core fault too: the process ends with
 exit code 3 and keeps its claims (AIO-758).
-A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody takes the rule out.
+A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody
+names another rule in the node file, which always has one.
 Nothing catches that before the restricted start (AIO-541, v0.6). That is accepted, because until v0.5.1 the only rules are
 those of the node file; the guide is to say what to do (design lead, 2026-12-23, AIO-539).
 

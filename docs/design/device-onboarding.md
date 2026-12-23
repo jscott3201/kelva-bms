@@ -104,9 +104,10 @@ whose author is the node's own service named "node file", with the file's digest
 Whoever administers the box is the person behind it. Only the tables the file still holds are compared.
 From v0.5.1 a file that still has devices, points, bindings or the rule is refused with the reason,
 already at the first start of that release, while the person who updated is there. No point that was ever
-enabled is lost: the start before had published it, with its id. An entry that was never enabled is not in
-the store, and the refusal says how many there are. A scan at v0.5.1 finds its object again under a new id;
-whoever wants to keep the id enables the entry before the update.
+enabled is lost: the start before had published it, with its id. The refusal says how many entries have an
+id that the store does not have. A scan at v0.5.1 finds their objects again under new ids. Whoever wants to
+keep such an id enables the entry and starts the node once more before the update; the guide's page on the
+update says so.
 
 To make that usable for more than a few points, `kelva-node` gains a scan command at v0.3 Collect. It
 runs on the box while the node is stopped, scans one network of the file within its request budget,
@@ -125,11 +126,12 @@ a person to review and take over. It never edits the file. An agent has no road 
   `"enabled": false`, and a person removes that, or says `true`, for the ones they want. A point without
   the key is enabled. So a scan can be taken over whole, by hand or with a tool such as `jq`. Device,
   program, file and notification class objects are left out unless asked for.
-- **What a scan cannot know is marked.** Stale-after gets the driver's default for the poll class. A
-  range is proposed only where the device gives one; a limit that is not finite counts as not given, and
-  so does a name in which nothing can be seen. A field the file requires and the device did not give is
-  left out and named in the `note` of its entry, never guessed. `--check` refuses the entry for it once
-  the point is enabled.
+- **What a scan cannot know is marked.** Stale-after gets the driver's default for the poll class. A range
+  is proposed only where the device gives one. The scan puts each value through the file's own check of
+  its form, and one that the check would refuse counts as not given: a name without a letter or a digit,
+  or a range whose limits are not finite, equal or the wrong way round. A field the file requires and the
+  device did not give is left out and named in the `note` of its entry, never guessed. `--check` refuses
+  the entry for it once the point is enabled.
 - **Ids stay.** Each entry carries a fresh id. The id counts from the moment a person takes it over: a
   later scan with that file recognises the device by its instance and the point by its object, prints neither
   again, and says in `remarks` what changed about them.
@@ -141,8 +143,8 @@ a person to review and take over. It never edits the file. An agent has no road 
 - **Every text from a device is cleaned, then escaped.** Each is cleaned as every text from the field is:
   at most 256 bytes, with U+FFFD in place of a character that is not safe to show. A text that was cut has
   a remark. Then the JSON writer writes it as one string, never put together by hand. So no text from the
-  field can become a key or an entry of the file that also holds the allow list, and no name makes the
-  file refuse a scan that was taken over whole.
+  field can become a key or an entry of the file that also holds the allow list, and no value from a device
+  makes the file refuse a scan that was taken over whole.
 - **The file's limits hold.** The file is bounded in bytes and in entries, and entries that are not
   enabled and notes count towards them. `remarks` begins with how many points were found and how much
   room the given file has. A site that does not fit is not cut short: everything is printed, and a
@@ -156,15 +158,26 @@ depends on whether the site already has the point:
 | --- | --- | --- |
 | Enabled | It is collected | It is published and collected |
 | `"enabled": false` | It is published with the flag off: the point is disabled and keeps its row, its id and its history, and `true` brings it back | It is left out: nothing of it is collected or published |
-| Taken out of the file | The point is retired; its id and history stay | |
+| Taken out of the file | The point is retired; its id and history stay | Nothing changes |
 
 - **What is always checked,** enabled or not: the form of every field that is there, that its id and its
   object on that device are there once, and that its device is in the file.
 - **What may be missing.** An entry that is left out may lack any other field. For a point that the head
-  has, the start asks for every field, as for an enabled one, and names what is missing.
+  has, the start asks for every field, as for an enabled one, and names what is missing. `--check` says it
+  too when it can read the store, which it can only while the node is stopped. When it cannot, it names
+  every entry that is off and lacks a field, and says that it did not look.
 - **Nothing may use it.** A rule input or an allow list entry that names a point which is not enabled is
-  refused, and the finding says that this is the reason. So a point is never switched off
-  under a rule or a command without a word: the person takes both out of the file.
+  refused, and the finding says that this is the reason. An allow list entry is taken out in the same
+  edit. The file always has its one rule, so a point that the rule reads can be switched off only when
+  that input gets another point, or the file names another rule. `--check` says so before the node is
+  stopped.
+- **What the node still holds there.** The stop before the restart releases it. After a crash the next start
+  takes such a claim up, and it ends with its lease or by a person's release; from v0.6 the start itself
+  releases it ([command-authority.md](command-authority.md), “Leases across a restart”).
+- **An entry that is put back** with the id that it had is the same point again: it leaves retirement with
+  its history, which shows the gap. With `"enabled": false` it is left out like any point that the head does
+  not have, so the point stays retired until it is enabled. An id that belonged to one point is never given
+  to another; a different point gets a new id.
 - **When it comes.** The key `enabled` arrives with the scan command (AIO-1030), after the point tables that
   hold the flag (AIO-706). Until then the file does not know the key.
 
