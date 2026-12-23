@@ -47,12 +47,12 @@ lead moves the rules in when the release opens.
   needs them.
 - An input whose stale-after is longer than the period has a gap tracker. After a report each input
   concerned holds the frame until a new reading. Order: `panicked`, `clock_step`, `input_gap`.
-- Within one process, first report every known loss of time to the old engine's trackers, then seed
-  a new input tracker only from the old engine's tracker for that input (`last_sighting()`, moved
-  to the new engine's time, given with `sighted`); with `None`, no seed. Never seed from the
-  point table. Report every accepted frame as accepted, a late one included, and make the next frame
-  not continuous with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets
-  no `accept`. Never copy a tracker. Names as in `oce-cadence`.
+- A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
+  when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
+  first sighting, and a reading from before the last report never counts.
+- Report every accepted frame as accepted, a late one included, and make the next frame not continuous
+  with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets no `accept`.
+  Never copy a tracker. Names as in `oce-cadence`.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
   the input by default; only a binding that names a reason and an approver passes it, for a sequence
   too. An unknown flag passes and is journaled at first sight. Out of service passes with a mark
