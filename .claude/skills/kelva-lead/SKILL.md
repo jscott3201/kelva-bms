@@ -87,7 +87,7 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
 4. **The text.** Write the squash body yourself, in a file. Both commands print nothing:
 
    ```bash
-   no='claude\.ai|linear\.app|AIO-[0-9]|[0-9a-f]{8}-[0-9a-f]{4}-|/Use[r]s/'
+   no='claude\.ai|linear\.app|(AIO|KBMS)-[0-9]|[0-9a-f]{8}-[0-9a-f]{4}-|/Use[r]s/'
    gh pr view <n> --json title,body -q '.title, .body' | grep -nEi "$no"
    grep -nEi "$no" <the file with the squash body>
    ```

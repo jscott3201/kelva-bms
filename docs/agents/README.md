@@ -115,13 +115,14 @@ request opens only after its review, so that CI and the lead see a head that is 
    specialist's account of the change. One reviewer per change per round. For
    concurrency, protocol state machines, parsers of hostile input, persistence, security code or the
    write path, the lead runs the reviewer on Opus.
-   For command code the reviewer also plants a fault in every changed line
+   For command code the reviewer also has faults planted in the lines that the branch changes
    ([`docs/testing.md`](../testing.md), "Planted faults in command code"), and the branch does not merge
    while one goes unnoticed and unexplained.
 3. **Fix and open.** The lead sends the findings to the specialist, which fixes or answers each one,
    updates from `development`, runs the gate again, pushes and opens the pull request. When a
    must-fix changes behaviour, or a fix went beyond its finding, the specialist reports before it
-   pushes, and the branch gets another look first.
+   pushes, and the branch gets another look first. A fix round that changes command code gets the planted
+   faults again.
 4. **Merge.** The lead waits for `CI OK` on the head, reads the latest scheduled runs and every
    guarded file the branch changes, squash-merges that exact commit, removes the worktree,
    fast-forwards the main checkout and gives the slot its next issue.
@@ -235,17 +236,20 @@ instruction (threat model, F9). **Nothing is answered on GitHub without the owne
 - **A security report goes to the owner first.** No agent speaks of one in public
   ([`SECURITY.md`](../../SECURITY.md)).
 - **Issues arrive in Linear,** in the Triage of the team "Kelva public issues" (`KBMS`), which is synced with
-  GitHub. Both leads read it at the start of a session: the build lead takes the bugs, the design lead the
-  ideas. Its title, text, status, labels, priority, assignee and synced comments are public, so a change to
-  any of them needs the owner's yes, like an answer.
+  GitHub. The build lead reads it at the start of each session, takes the bugs and hands the ideas to the design
+  lead. The title, text, status, labels, priority, assignee and synced comments of such an issue are public, so a
+  change to any of them needs the owner's yes, like an answer.
 - **The work gets an issue of its own in `AIO`.** An issue is never moved there from `KBMS`, because it
-  would stay synced.
-- **Pull requests are not synced.** The build lead reads them on GitHub. It reads the whole diff before anybody
-  approves a test run, and again after every push: first `.github`, `.agents`, `scripts`, `build.rs`, and package
-  and lock files, because the run executes those.
+  would stay synced. The public issue gets no `AIO` number and no link to the tracker. On GitHub it is `#n`, never
+  `KBMS-n`, and a closing word such as `Fixes #n` changes its status, so that needs the owner's yes as well.
+- **Pull requests are not synced.** The build lead reads them on GitHub: the whole diff before a test run, and
+  again after every push. First come `.github`, `.agents`, `scripts`, `build.rs`, and package and lock files, because
+  the run executes those. No agent approves a test run without the owner's yes to that push.
 - **A fork's branch is never checked out in an agent session.** Its `CLAUDE.md`, `.claude` folder and hooks could
   load as instructions. Read the diff with `gh pr diff <n>`; its tests run on GitHub only. After the merge its
-  code does run on the build machine, so the review before it has to be complete.
+  code does run on the build machine, so the review before it has to be complete. Its reviewer gets the number
+  and never a worktree. No faults can be planted in it before its merge, so for command code the build lead takes
+  that to the owner.
 
 ## Review and merge
 

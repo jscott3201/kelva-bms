@@ -247,33 +247,44 @@ answers `Ok` at once, and runs the tests each time. A fault that turns no test r
 **When.** For a change to `crates/kelva-points/src/command/`, or to another place that decides whether a value
 may go to equipment. It is a step of the review, not a job of CI, and no other change waits for it.
 
-**How.** In a worktree at the branch's head, with version 27.1.0
-(`cargo install --locked cargo-mutants --version 27.1.0`). `<out>` is a folder outside the checkout.
+**How.** With version 27.1.0 (`cargo install --locked cargo-mutants --version 27.1.0`). `<worktree>` is a clean
+one at the branch's head, and `<out>` a folder outside every checkout.
 
 ```bash
-git diff origin/development...HEAD > <out>/change.diff
+git -C <worktree> diff origin/development...HEAD > <out>/change.diff
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
-  cargo mutants --in-diff <out>/change.diff --package kelva-points --test-tool nextest --jobs 2 \
-  --output <out> -- --lib --test command
+  cargo mutants --dir <worktree> --in-diff <out>/change.diff \
+  --package kelva-points --file 'crates/kelva-points/src/command/**' \
+  --test-tool nextest --jobs 2 --output <out> -- --lib --test command
 ```
 
+- **It says `Found N mutants to test`** when it has something to plant. Without that line nothing was tried, and
+  the run still ends with 0: the diff is empty or no diff at all, has only tests or documents, or belongs to
+  another checkout than `--dir` names.
 - **It works in a copy** in the system's temporary folder, and the checkout stays as it is. `--in-place` would
-  plant the faults in the checkout itself: never use it.
+  plant the faults in the checkout itself: never use it. The copy has everything that lies in the worktree, so undo
+  a fault of your own there first.
 - **What makes it fast enough** is the build without debug information and only the tests that can notice the
-  fault: after `--` stand the crate's own unit tests and its `command` tests. Another place needs its own
-  package and its own tests there.
-- **Jobs.** Each one builds and tests in a copy of its own. Two fit in 16 GB beside other work. There the ten
-  faults of one changed check took three to four minutes, the first build included (23 December 2026).
+  fault: after `--` stand the crate's own unit tests and its `command` tests. Another module or crate that decides
+  gets a run of its own, with its own `--file`, `--package` and tests.
+- **Jobs and time.** Each job builds and tests in a copy of its own. Two fit in 16 GB beside other work. There a
+  fault took about 20 seconds, and the first build and test about a minute (23 December 2026). So run it in the
+  background, and put the machine's wrapper for heavy commands before `cargo`.
 
 | Exit code | What it says |
 | --- | --- |
-| 0 | A test caught every planted fault, **or there was nothing to plant.** Read the number of faults: an empty diff, one that changes only tests or documents, and a file that is no diff all end with 0. |
+| 0 | A test caught every planted fault, or there was nothing to plant (see above). |
 | 2 | At least one fault survived. `<out>/mutants.out/missed.txt` names each by file and line. |
-| 3 | A test ran out of time, for instance in a loop that a fault made endless. Read which one: it is neither caught nor missed. |
+| 3 | A test ran out of time, for instance in a loop that a fault made endless. `timeout.txt` names the fault, which is neither caught nor missed. **This code wins over 2, so read `missed.txt` too.** |
 | 4 | The tests were red, or hung, before any fault was planted. |
 | 5 | The diff does not fit the files in the checkout. |
 
-A fault that does not compile is listed as unviable and says nothing about the tests.
+Any other code is not a result. A fault that does not compile is listed as unviable and says nothing about the
+tests.
+
+**What it does not plant.** It deletes no line and no call, and it changes no plain number. A branch that drops a
+check, or raises a limit that is written as one number, can end with exit code 0. So the fault that the reviewer
+plants by hand for each "must never" stays.
 
 **Each survivor gets an answer:** a test that catches it, or one sentence that says why it cannot matter, such as a
 wording that only the log shows. An exclusion, in a settings file of the tool or in the code, has its reason
