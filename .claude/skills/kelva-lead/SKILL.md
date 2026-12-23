@@ -1,7 +1,7 @@
 ---
-name: kelva-lead description: "The build lead's procedure for Kelva: start a session, brief and start
-a specialist, have a branch reviewed, merge, and close a session. Use in the lead session in the main
-checkout. A specialist or a reviewer never uses it." ---
+name: kelva-lead
+description: "The build lead's procedure for Kelva: start a session, brief and start a specialist, have a branch reviewed, merge, and close a session. Use in the lead session in the main checkout. A specialist or a reviewer never uses it."
+---
 
 # Leading the build
 
@@ -24,7 +24,10 @@ applies to every brief on this machine).
 4. For each open pull request, read the commits since its last review. An issue that is In Progress and
    whose agent is gone has a worktree with the branch and `_brief/report-AIO-n.md`: give both to a new
    specialist with the brief.
-5. Check the machine, and start no more streams than it allows.
+5. Read what came from outside: the Triage of the Linear team "Kelva public issues" (`KBMS`), and the pull
+   requests whose `isCrossRepository` is true (`gh pr list --json number,author,title,isCrossRepository`).
+   `docs/agents/README.md`, "Issues and pull requests from outside", says what may be done with them.
+6. Check the machine, and start no more streams than it allows.
 
 ## Brief and start
 
@@ -84,7 +87,7 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
 4. **The text.** Write the squash body yourself, in a file. Both commands print nothing:
 
    ```bash
-   no='claude\.ai|linear\.app|AIO-[0-9]|[0-9a-f]{8}-[0-9a-f]{4}-|/Use[r]s/'
+   no='claude\.ai|linear\.app|(AIO|KBMS)-[0-9]|[0-9a-f]{8}-[0-9a-f]{4}-|/Use[r]s/'
    gh pr view <n> --json title,body -q '.title, .body' | grep -nEi "$no"
    grep -nEi "$no" <the file with the squash body>
    ```

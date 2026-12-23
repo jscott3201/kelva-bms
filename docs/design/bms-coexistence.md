@@ -271,7 +271,7 @@ The asks are of the protocol stacks and of the bench. They were filed on 2026-12
 
 | Ask | Of | Why |
 | --- | --- | --- |
-| Certificate pinning in the client configuration, beside the current verify on or off switch | rusty-haystack client | The studied BMS ships with a self-signed certificate; the node must not turn checks off |
+| Certificate pinning in the client configuration, beside the current verify on or off switch | rusty-haystack client | The studied BMS ships with a self-signed certificate; the node must not turn checks off. Not needed once the node supplies the HTTP client ([driver-binding.md](driver-binding.md)), because it then checks the certificate itself |
 | A paged, bounded history read with a pause point | rusty-haystack client | The one-time backfill must be paced and resumable |
 | A recorded interoperability run against the BACnet export of the studied BMS at version 4.15: object list size, segmentation, multiple-property read limits, status flags including overridden | rusty-bacnet | The export is one device with thousands of objects, which is unlike a field controller |
 | A priority array survey call that reads many points under one pacing budget and returns occupied slots per point | rusty-bacnet operations layer | Rule 2. It builds on the existing priority array read and on RB-3123 |

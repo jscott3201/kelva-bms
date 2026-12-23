@@ -1,0 +1,25 @@
+partdown 2
+part "Plate exchanger" {
+  // A cross flow core, turned onto its edge. One air stream rises through it along X, the other falls. The plates lie across Y.
+  material "6061-T6"
+  color "#b4bfc7"
+  param side: length = 640 in 300..1000 "Side of the plates"
+  param wide: length = 960 in 300..1500 "Width"
+  param drawn: count = 46 in 10..60 "Plates drawn"
+  let tip = side / 2 * sqrt(2)
+  let nick = 47
+  // rough: far fewer and thicker plates than a real core. Their corners stop short of the posts.
+  sketch plate_plan on xz { plate = polygon([[tip - nick, -nick + 6], [tip - nick, nick - 6], [nick - 6, tip - nick], [-nick + 6, tip - nick], [-tip + nick, nick - 6], [-tip + nick, -nick + 6], [-nick + 6, -tip + nick], [nick - 6, -tip + nick]]) }
+  first_plate = extrude(plate_plan, 3, from: -wide / 2 + 14)
+  plates = repeat(first_plate, count: drawn, by: [0, -(wide - 31) / (drawn - 1), 0])
+  // End plates with a turned edge, pressed with a cross that stiffens them.
+  sketch end_plan on xz(wide / 2 - 8) { end = rect(side, side, turn: 45 deg) }
+  near_end = extrude(end_plan, 8)
+  sketch edge_plan on xz(wide / 2 - 4) { edge = rect(side, side, turn: 45 deg) - rect(side - 44, side - 44, turn: 45 deg)
+    ribs = rect(side - 20, 20, turn: 45 deg) + rect(side - 20, 20, turn: -45 deg) }
+  near_edge = extrude(edge_plan, 10)
+  far_end = mirror(near_end + near_edge, across: xz)
+  // Four corner posts, folded from sheet, that hold the pack.
+  sketch bar_plan on xz { bars = spin(polygon([[tip - 2, 0], [tip - 40, 38], [tip - 46, 32], [tip - 16, 0], [tip - 46, -32], [tip - 40, -38]]), count: 4) }
+  bars = extrude(bar_plan, wide - 4, both: true)
+}

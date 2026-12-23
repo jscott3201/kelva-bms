@@ -1,0 +1,21 @@
+partdown 2
+part "Drain pan" {
+  // Stands under a cooling coil; its rim lies on z = 0. The drain leaves on the -Y side.
+  material "304 stainless"
+  color "#a9b4bc"
+  param deep: length = 340 in 150..600 "Along the air"
+  param wide: length = 1000 in 300..1600 "Width"
+  sketch plan on xy(-60) { outline = rect(deep, wide, corner: 14) }
+  pan = extrude(plan, 60)
+  hollow = shell(open: pan.top, wall: 5)
+  sketch rim_plan on xy(-6) { rim = rect(deep + 24, wide + 24, corner: 20) - rect(deep - 8, wide - 8, corner: 11) }
+  rim = extrude(rim_plan, 6)
+  // Two rails across the pan that the coil stands on.
+  sketch rail_plan on xy(-56) { rails = repeat(rect(deep - 6, 24), at: [[0, -wide / 2 + 160], [0, wide / 2 - 160]]) }
+  rails = extrude(rail_plan, 50)
+  // The drain, with a six sided union.
+  sketch drain_plan on xz(wide / 2 - 3) { drain = circle(d: 34, center: [0, -38]) - circle(d: 24, center: [0, -38]) }
+  drain = extrude(drain_plan, 60)
+  sketch union_plan on xz(wide / 2 + 16) { ring = ngon(6, across: 46, center: [0, -38]) - circle(d: 30, center: [0, -38]) }
+  union = extrude(union_plan, 20)
+}
