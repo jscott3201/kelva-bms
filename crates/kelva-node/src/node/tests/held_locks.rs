@@ -229,6 +229,8 @@ async fn a_node_looks_at_its_ledger_and_its_recorder_only_from_a_thread_that_may
     only_aside(&mut node.parts.authority.as_mut().unwrap().ledger);
     let runs = timeout(2 * SECOND, node.until_it_is_to_stop()).await;
     assert!(runs.is_err(), "{runs:?}");
+    // The release takes long enough for a second look while it is waited for.
+    building.device.answer_after(SECOND / 5);
     let stopped = running.node.stop().await;
     assert!(stopped.is_in_order(), "{stopped:?}");
     assert_eq!(left(&stopped), []);
