@@ -24,7 +24,10 @@ applies to every brief on this machine).
 4. For each open pull request, read the commits since its last review. An issue that is In Progress and
    whose agent is gone has a worktree with the branch and `_brief/report-AIO-n.md`: give both to a new
    specialist with the brief.
-5. Check the machine, and start no more streams than it allows.
+5. Read what came from outside: the Triage of the Linear team "Kelva public issues" (`KBMS`), and the pull
+   requests whose `isCrossRepository` is true (`gh pr list --json number,author,title,isCrossRepository`).
+   `docs/agents/README.md`, "Issues and pull requests from outside", says what may be done with them.
+6. Check the machine, and start no more streams than it allows.
 
 ## Brief and start
 
