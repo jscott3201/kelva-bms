@@ -1,0 +1,18 @@
+partdown 2
+part "Boiler burner" {
+  // The mesh cylinder that gas and air burn on. It hangs in the chamber.
+  // rough: the mesh is drawn as rings and bars. No flame is drawn, since a flame would seem to say that the boiler runs.
+  material "316 stainless"
+  color "#c19a4b"
+  sketch core_plan on xy(1010) { core = ngon(16, across: 176) }
+  core = extrude(core_plan, 400)
+  sketch bar_plan on xy(1016) { bars = spin(rect(12, 9, center: [90, 0]), count: 16) }
+  bars = extrude(bar_plan, 380)
+  sketch ring_plan on xy(1000) { ring = ngon(16, across: 204) }
+  ring = extrude(ring_plan, 16)
+  rings = repeat(ring, count: 5, by: [0, 0, 92])
+  sketch plate_plan on xy(1436) { plate = ngon(32, across: 320) }
+  plate = extrude(plate_plan, 18)
+  sketch neck_plan on xy(1404) { neck = ngon(16, across: 200) }
+  neck = extrude(neck_plan, 40)
+}

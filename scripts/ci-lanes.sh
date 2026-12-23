@@ -10,6 +10,8 @@
 # history it cannot read turns every lane on. Skipping a lane is the only thing it can get wrong
 # in the unsafe direction, so a new top-level path runs everything until a rule names it.
 set -euo pipefail
+# With CDPATH set, cd looks for a relative folder there first, and prints the one it took.
+unset CDPATH
 cd "$(dirname "$0")/.."
 
 classify() {
@@ -126,6 +128,60 @@ self_test() {
   event_cases
   [[ $failed == 0 ]] || exit 1
   echo 'CI lane rules hold.'
+  finished=yes
+}
+
+# Shuts the machine's git out of the self-test: the repository that GIT_DIR names in a hook, and a
+# person's settings (signing, hooks, an ignore file). First it points git at an empty repository, at an
+# index that is not there and at settings that refuse a commit, so the self-test fails without the lines
+# that drop them.
+isolate_git() { # isolate_git <scratch folder>
+  local name
+  mkdir "$1/machine"
+  printf '#!/bin/sh\necho "FAIL: ci-lanes: the self-test runs with the git settings of the machine" >&2\nexit 1\n' \
+    > "$1/machine/pre-commit"
+  chmod +x "$1/machine/pre-commit"
+  printf '[commit]\ngpgSign = true\n[tag]\ngpgSign = true\n[core]\nhooksPath = "%s"\n' "$1/machine" \
+    > "$1/machine/settings"
+  # With GIT_DIR set, git init makes no repository here and writes to the one that GIT_DIR names.
+  export GIT_DIR=$1/decoy
+  (unset "${!GIT_@}" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q "$1/elsewhere")
+  [[ ! -e $1/decoy ]] || {
+    echo 'FAIL: ci-lanes: git init wrote to the repository that GIT_DIR named' >&2
+    exit 1
+  }
+  export GIT_DIR=$1/elsewhere/.git GIT_INDEX_FILE=$1/index-of-the-machine
+  export GIT_CONFIG_GLOBAL=$1/machine/settings
+
+  # Every variable of git, not only those of `git rev-parse --local-env-vars`: a template folder has
+  # hooks too. The one that names the settings is not dropped but set, or git would read ~/.gitconfig.
+  for name in "${!GIT_@}"; do
+    [[ $name == GIT_CONFIG_GLOBAL ]] || unset "$name"
+  done
+  # Settings of its own, not none: with none, git still reads `ignore` and `attributes` in ~/.config/git.
+  printf '[core]\nexcludesFile = /dev/null\nattributesFile = /dev/null\n' > "$1/settings"
+  export GIT_CONFIG_GLOBAL=$1/settings GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
+}
+
+# Runs when the self-test ends, however it ends.
+finished=
+leave() { # leave <scratch folder>
+  local status=$? elsewhere=$1/elsewhere/.git
+  # After an error of `set -u`, bash 3.2 gives an EXIT trap the status 0.
+  if [[ $status == 0 && $finished != yes ]]; then
+    echo 'FAIL: ci-lanes: the self-test ended early, and the cases after that did not run' >&2
+    status=1
+  fi
+  if [[ ! -d $elsewhere ]]; then
+    echo 'FAIL: ci-lanes: the self-test ended before its throwaway repository was made' >&2
+    status=1
+  elif [[ -e $1/index-of-the-machine || $(git --git-dir="$elsewhere" rev-list --all --count) != 0 ||
+    -n $(git --git-dir="$elsewhere" for-each-ref) ]]; then
+    echo 'FAIL: ci-lanes: the self-test wrote to the repository or the index that a hook names' >&2
+    status=1
+  fi
+  rm -rf "$1"
+  exit "$status"
 }
 
 # from_event against real histories in a scratch repository: which commit a change is diffed
@@ -133,6 +189,10 @@ self_test() {
 event_cases() {
   local tmp main
   tmp=$(mktemp -d)
+  # Expanded now: tmp is local to this function.
+  # shellcheck disable=SC2064
+  trap "leave '$tmp'" EXIT
+  isolate_git "$tmp"
   (
     cd "$tmp"
     g() { git -c user.name=gate -c user.email=gate@invalid -c init.defaultBranch=development "$@"; }
@@ -193,7 +253,6 @@ event_cases() {
       failed=1
     fi
   done
-  rm -rf "$tmp"
 }
 
 case "${1:-}:$#" in

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Decides whether the user guide may be published from the commit that is checked out. The workflow
-# guide-pages.yml runs it before it builds.
+# guide-pages.yml runs it before it builds, whether a merge or a person started the run.
 #
 # Allowed, and only in a repository named kelva-bms, are:
 # - development, until v0.2.0 is released: main still holds the guide of v0.1. The pull request that
-#   prepares v0.2.0 takes that line out (docs/release.md, "Publish the guide").
+#   prepares v0.2.0 takes that line out, and the start by a merge (docs/release.md, "Publish the guide").
 # - main, when a release tag vX.Y.Z names the commit. A merge that was never tagged is no release.
 #
 # The name counts because GitHub Pages takes the site's address from it, and the guide is built for

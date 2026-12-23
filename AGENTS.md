@@ -36,7 +36,7 @@ a pull request.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat and its states. For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), and faults to put into a part that runs (feature `fault-injection`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat, its states, and the fence behind which a part that ended or was given up can begin no further command. The site's time zone and the zone data that comes with the node (feature `time-zone`). For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), faults to put into a part that runs (feature `fault-injection`), and the check of each kind of journal entry against its checked-in schema (feature `journal-schemas`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
@@ -47,7 +47,7 @@ a pull request.
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
 | `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
-| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by hand (`guide-pages.yml`). Meant to be served by the node at `/help/` too, which is not wired yet. |
+| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by `guide-pages.yml`: until v0.2.0 after each merge that changes the guide or what builds it, then with a release. Meant to be served by the node at `/help/` too, which is not wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |
@@ -122,6 +122,12 @@ checks the fragments that exist; the reviewer checks that none is missing.
 integrator task, a setting, a CLI flag, an API operation) updates its page in `guide/` in the same
 pull request, following [the guide's writing rules](guide/README.md). The guide covers product,
 use, configuration, development and the API; design rationale stays in Linear and `docs/design/`.
+
+**README.** `README.md` is the front page of a public repository, for people who run, integrate or choose
+a building automation system: what Kelva is for, what runs today, what comes next, and the way into the
+guide. How it works inside belongs in `docs/design/`, and how to work on it in `CONTRIBUTING.md`. The lead
+reads the whole page again after every fifth merge at the latest and brings it up to date (owner,
+2026-12-23). A change that makes a sentence there untrue corrects that sentence in the same pull request.
 
 **Merge.** `CI OK` is the one required status. Confirm that it **reported** green, not merely that
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK` is
@@ -199,7 +205,11 @@ design note; where they disagree, the note wins and the rule is corrected.
    The one exception is the footer that the design lead's environment adds to the description of its
    pull requests (owner, 2026-12-20); the squash body leaves it out.
    Generate identifiers in tests instead of pasting them.
-10. Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
+10. A file whose format this repository defines is JSON, but for the kinds that the table in
+    `docs/design/data-and-service-patterns.md`, "File formats", names; TOML and YAML are only for tools
+    that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml` are TOML until AIO-1126
+    and AIO-1128 (v0.3 Collect).
+    Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. One exception begins with the first build installed at a real site,
     planned as the `v0.12` pilot (the first release): from then the node store, the history store's
     SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and

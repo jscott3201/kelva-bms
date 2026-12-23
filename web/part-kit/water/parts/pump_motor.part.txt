@@ -1,0 +1,27 @@
+partdown 2
+part "Pump motor" {
+  // An electric motor with cooling fins. The shaft is the X axis.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#566879"
+  bought
+  sketch body_plan on yz(430) { body = circle(d: 236) + spin(rect(24, 6, center: [122, 0]), count: 28) }
+  body = extrude(body_plan, 270)
+  sketch front_plan on xz { front = polygon([[392, 0], [392, 44], [402, 56], [412, 108], [414, 132], [436, 132], [436, 0]]) }
+  front = revolve(front_plan, axis: x)
+  sketch cowl_plan on xz { cowl = polygon([[694, 0], [694, 138], [764, 138], [782, 122], [786, 100], [786, 0]]) }
+  cowl = revolve(cowl_plan, axis: x)
+  sketch grille_plan on yz(790) { slots = spin(slot(from: [34, 0], to: [92, 0], width: 11), count: 12) }
+  grille = cut(grille_plan, depth: 12)
+  // The terminal box, its lid and gland.
+  sketch box_plan on xy(110) { box = rect(134, 118, center: [560, 0], corner: 8) }
+  box = extrude(box_plan, 74)
+  sketch lid_plan on xy(182) { lid = rect(144, 128, center: [560, 0], corner: 10) }
+  lid = extrude(lid_plan, 10)
+  sketch gland_plan on xz(56) { gland = ngon(6, across: 34, center: [560, 146]) }
+  gland = extrude(gland_plan, 28)
+  sketch eye_plan on xz(-6) { eye = circle(d: 48, center: [668, 138]) - circle(d: 26, center: [668, 138]) }
+  eye = extrude(eye_plan, 12)
+  sketch foot_plan on yz(450) { feet = polygon([[-130, -152], [130, -152], [130, -138], [84, -128], [70, -80], [-70, -80], [-84, -128], [-130, -138]]) }
+  near_foot = extrude(foot_plan, 46)
+  far_foot = repeat(near_foot, count: 2, by: [176, 0, 0])
+}

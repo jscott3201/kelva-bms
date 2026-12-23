@@ -1,0 +1,20 @@
+partdown 2
+part "Vent louvre" {
+  // A pressed plate with five slats that lets a closed compartment breathe.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#8b97a1"
+  sketch plate_plan on xz(0) { plate = polygon([[-147.8, -105], [147.8, -105], [155, -97.8], [155, 97.8], [147.8, 105], [-147.8, 105], [-155, 97.8], [-155, -97.8]]) }
+  plate = extrude(plate_plan, 5)
+  sketch slat_1_plan on yz(-130) { slat_1 = polygon([[1, 78], [-22, 62], [-22, 57], [1, 70]]) }
+  slat_1 = extrude(slat_1_plan, 260)
+  sketch slat_2_plan on yz(-130) { slat_2 = polygon([[1, 48], [-22, 32], [-22, 27], [1, 40]]) }
+  slat_2 = extrude(slat_2_plan, 260)
+  sketch slat_3_plan on yz(-130) { slat_3 = polygon([[1, 18], [-22, 2], [-22, -3], [1, 10]]) }
+  slat_3 = extrude(slat_3_plan, 260)
+  sketch slat_4_plan on yz(-130) { slat_4 = polygon([[1, -12], [-22, -28], [-22, -33], [1, -20]]) }
+  slat_4 = extrude(slat_4_plan, 260)
+  sketch slat_5_plan on yz(-130) { slat_5 = polygon([[1, -42], [-22, -58], [-22, -63], [1, -50]]) }
+  slat_5 = extrude(slat_5_plan, 260)
+  sketch screw_plan on xz(5) { screws = repeat(ngon(6, across: 11), at: mirrored([[142, 92]], across: both)) }
+  screws = extrude(screw_plan, 4)
+}

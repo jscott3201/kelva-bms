@@ -60,7 +60,8 @@ The node stays one process and one binary (owner decision). Inside it:
 
 A panic of the node's own task, the one that starts the parts and runs the stop, is a core fault too: the process ends with
 exit code 3 and keeps its claims (AIO-758).
-A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody takes the rule out.
+A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody
+names another rule in the node file, which always has one.
 Nothing catches that before the restricted start (AIO-541, v0.6). That is accepted, because until v0.5.1 the only rules are
 those of the node file; the guide is to say what to do (design lead, 2026-12-23, AIO-539).
 
@@ -120,6 +121,11 @@ services; the core keeps that rule. A child is declared once, when the node is w
   with a fresh store connection. A second one that hangs at the same time parks the service, but for these two, which
   may have three. After its third the log writer is wedged; the API goes on without a writer until one of them ends, and
   refuses only what has to be stored through it. A stalled core thread is never abandoned; the process restarts.
+  For the API only the threads of a start that hang count toward its three. A task that keeps a worker does not, and
+  stops no start: otherwise three such tasks would keep the API off although a worker is free. A question of an old API
+  that hangs on the disk holds a thread as well. That stays bounded because each start reads from the store before the
+  API serves anything, so while the disk hangs the next start waits and no further API begins (design lead,
+  2026-12-23, AIO-1114).
 - **What counts as lost.** A worker counts for as long as its task has not ended, and a thread for as long as it hangs:
   a call that blocks for 40 s and returns has lost nothing. Each is a health point. A request that keeps a worker past
   its deadline is told in the log with its operation. The API is not replaced for it, because that would not free the
@@ -163,7 +169,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   (`part_not_stoppable`); `parts.restart` is allowed. When it fails more often than the restart limit of a service allows, a High node alarm says so. The node keeps the listening socket and gives each new
   API a handle to it, so no other program takes the port, and new connections wait in its queue during the back-off.
   Open connections and event streams end. When the API ended because its listener failed, the node closes the socket and
-  binds again before the next start.
+  binds again before the next start, but only when no API that was given up has a handle to it any more. While one has,
+  the port cannot be bound again, and the next API gets a handle to the socket that is there. The node also keeps the
+  count of the commands in a minute, so an API that keeps failing lets no more through than the setting says.
 - **When another service is down,** the API answers its routes with `503` and `part_down`, naming the part. The event
   stream and the Haystack view are such services. A release needs neither.
 - **What waits outlives the thread.** The queue into a service part, and what it has taken from there and not stored,
@@ -283,8 +291,13 @@ services; the core keeps that rule. A child is declared once, when the node is w
   days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
   over, one entry is written with the state that holds then and how many were held back; where that state is the one
   the newest entry has, it is written all the same, for the count. Three changes are never held back and take the
-  count with them: ended unasked, parked, and stopped by a person. What has no entry yet when the node stops gets one
+  count with them: ended unasked (but for the parts of the next point), parked, and stopped by a person. What has no entry yet when the node stops gets one
   line in the log for each part, with the count, so that the stop does not wait for the store (design lead, 2026-12-22).
+- **A part without a restart limit that keeps failing** could still make an entry a minute for ever, because nothing parks
+  it. Its first three ends in an hour have their entries at once, like those of any part. From the fourth on it has one
+  entry an hour, with the state that holds then and how many ends and other changes were held back, until an hour has
+  passed without an end. At most one entry of such a part waits for the store, an end as well, and what comes meanwhile is
+  counted with the next. The log has each end (design lead, 2026-12-23, AIO-1114).
 - **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
   order that hangs shows after one call's time limit and the stall limit (AIO-758).
 - **The exit for a core fault is the supervisor's own act** (design lead, 2026-12-22, AIO-758). Its thread belongs to
@@ -612,13 +625,13 @@ stops there and this section is settled anew. What it has to show:
   own time limit, while the new runtime may start a second one: that is the second place.
 - **Who may connect.** Only the node: the socket belongs to `kelva` with mode `0600`.
 - **Without the unit.** An installed node refuses the file with a typed error and never falls back by itself. The error
-  names the way out: a line in the node settings file, `parser.without_unit = true`, which only a person at the box can
+  names the way out: a key in the node settings file, `"parser": {"without_unit": true}`, which only a person at the box can
   write and which is off by default. The node then starts the child directly, with the first layer alone, and its status
   and node page say so for as long as it holds. Before v0.12 no package installs the unit, so a preview node needs that
-  line to import a file. The line only says what to do where there is no unit. Where the unit is there, the node uses it,
-  and the status says that the line is no longer needed. The gate's tests start the child the same way.
+  key to import a file. The key only says what to do where there is no unit. Where the unit is there, the node uses it,
+  and the status says that the key is no longer needed. The gate's tests start the child the same way.
 - **On a system that is not Linux** there is no system call filter and no Landlock, so the child is only a process of its
-  own with its limits. The same line allows it, and the status says that the child is not locked. Such a node is for
+  own with its limits. The same key allows it, and the status says that the child is not locked. Such a node is for
   development and is not supported at a site.
 
 Its tests run with Landlock turned off.

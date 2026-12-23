@@ -29,7 +29,7 @@ The node keeps its data in seven homes. Each has one job, one writer pattern and
 
 | Home | Holds | Written by | Survives | In the site export | In the bundle | Settled in |
 | --- | --- | --- | --- | --- | --- | --- |
-| Node settings file | One small TOML file per box: data directory, listeners, interfaces, certificate paths, log level. In v0.1 it also names the points and bindings, until the site model takes them | The box’s administrator, checked by `kelva-node check` | Everything; read at start | No | Reference copy | AIO-17 |
+| Node settings file | One small JSON file per box (“File formats”): data directory, listeners, interfaces, certificate paths, log level. In v0.1 it also names the points and bindings, until the site model takes them | The box’s administrator, checked by `kelva-node --check` | Everything; read at start | No | Reference copy | AIO-17 |
 | Node store | One SQLite file: every crate’s configured and operated tables, the claim ledger, the journal, the secrets table, flash-tier snapshots | Each crate through its own connection, its own tables only | Power cut, from the last committed transaction | Configured and operated rows, as canonical JSON | Yes, by SQLite online backup; snapshots left out | AIO-17, AIO-79, loose ends (AIO-180), the build lead’s answers (D1) |
 | History store | A second SQLite file (compressed batches of the newest samples, series, epochs, segment manifest), plus sealed Parquet day files and rollups | `kelva-history`, one writer thread | Power cut; the gap is written down at start | No | No; files offloaded or archived by the manifest | AIO-55 |
 | Log store | Compressed segments of the node log with their indexes under `/var/lib/kelva/logs/`, bounded by age, size and a daily write share | The log writer, one thread | Power cut, from the last flushed segment | No | No; the support bundle carries 7 days, cleaned | [logging.md](logging.md), AIO-796 |
@@ -230,6 +230,45 @@ The node store reads only its own layout; an older exchange file is converted wh
 ### References across crates
 
 Ids are never deleted, so a reference can only dangle through a bug. A record past its retention that is still cited, such as an occupant request behind an after-hours use record, keeps its row and loses only its personal fields. The change pipeline’s validate step already checks every reference against an existing, unretired id (AIO-17). Proposed in addition: the daily quick check (AIO-177) also walks cross-crate references and raises a node health alarm on any it cannot resolve.
+
+## File formats
+
+**A file whose format Kelva defines is JSON** (owner, 2026-12-23, AIO-1126), but for the kinds that this table names. It is the syntax of the API, of the tools that agents call and of the canonical documents, so one kind of schema and one set of tools serve them all.
+
+| What the file is | Format |
+| --- | --- |
+| Settings, configuration, manifests, indexes, profiles, packs, naming rules, budgets, lists that a check reads, reports, the plain header of a bundle | JSON |
+| Records that are written or read one at a time: the audit export, the start log, the log records inside a segment | JSON Lines |
+| A table that a person opens in a spreadsheet, or that another system takes or gives | CSV, beside the JSON where the node writes both |
+| A report or a program that a person files or prints | One self-contained HTML file, made from the JSON document |
+| Sealed history | Parquet ([histories.md](histories.md)) |
+| The stores | SQLite; the log store’s segments and their indexes as [logging.md](logging.md) says |
+| Several files in one, such as a bundle or a release file | An archive whose manifest is JSON |
+| Text for people, the source of a security advisory among it | Markdown, with the front matter that its tool reads |
+| One value | Plain text, such as `ENGINE_PIN` |
+| A file whose format is fixed by a tool or a system that is not Kelva's | That format: TOML for Cargo and the tools around it, YAML for workflows, the connection profile of the `bacnet` tool, CSAF, Green Button XML, BACnet EDE |
+
+TOML or YAML in a format of our own needs the owner's word, in the note that defines the format, with what JSON cannot do there. The node reads YAML in one place, the front matter of the library's cards, until the library gives the same facts as data. Where a note says “schema-checked text”, as for a profile, a naming rule, a template or a test script, the text is JSON.
+
+**What is there today.** Two files of ours are still TOML: the node file until AIO-1126 and `npm-licences.toml` until AIO-1128, both in v0.3 Collect. The reader below comes with AIO-1126. Whatever reads JSON of ours before then, such as the budget runner of AIO-396, refuses a key that is there twice by itself.
+
+**How the node reads JSON that a person or another program wrote** (design lead, 2026-12-23, except where it names the owner):
+
+- **Plain JSON** (RFC 8259) in UTF-8, without a byte order mark, comments or a comma after the last entry. The text is one object with nothing after it. An escape that stands for no character, such as half of a surrogate pair, is refused. A file with comments is not JSON to most tools: `jq`, Python and Node each refused one when it was tried on 2026-12-23.
+- **A comment is a `note`** that the node ignores (owner, 2026-12-23). The node file has it: each of its objects may hold a `note`, a text of at most 1 KiB (its bytes in UTF-8, after its escapes are read), whose length is checked and which then changes nothing. The reader in `kelva-base` hands a `note` on, so that a tool that rewrites the file can keep it, and the node's own check drops it. The site directory and what goes into it (profiles, naming rules, templates, test scripts) have none and refuse it like any key they do not know.
+- **What a `note` does to a digest.** Whether the file says something new is judged by its content, so a changed `note` publishes nothing and counts as no change of the allow list or the level table. A digest of the file in the journal is of its bytes, so it does change. The bundle's reference copy of the node file has its notes; the support bundle leaves them out, because a person may have written anything there.
+- **`$schema`** may stand at the top of the node file and of a file of the site directory, for an editor. The node never opens or fetches what it names. It is no part of the revision, nor of a digest of the content, and an export does not write it.
+- **A key that is there twice is refused, at every level.** Keys are compared after their escapes are read. The three tools above keep the last one and say nothing.
+- **A key that the schema does not have is refused.** So is `null`, which is a value of the wrong type and never a field left out: `jq` writes it where a filter found nothing, and a point with `"enabled": null` must not count as one that is on.
+- **A whole number is read from its digits,** never by way of a double, and has no fraction and no exponent.
+- **Every format has bounds,** and its note names them. The node file has at most 256 KiB, 256 entries in a list and 8 levels, with the outermost object as the first. It was 128 KiB as TOML: 256 points that a scan printed take about 136,000 bytes in JSON (an estimate with made-up points).
+- **A mistake is named by its line and its key.** One reader in `kelva-base` gives both. It stops at the first mistake of syntax, because a guess about what was meant could hide the next one. Every other mistake is found in one run: the first 100 are shown and the rest are counted.
+- **What is shown of the file is hostile text too.** A key is shown cleaned and cut to 60 characters. The value of a key that the schema does not have, and a `note`, are never shown or logged.
+- **A time is a text** in RFC 3339 with its offset.
+- **A file that a person edits by hand has a JSON Schema** (draft 2020-12) in the repository. It never refuses a file that the reader takes, and the gate holds the two to each other as far as a schema can say it. The reader refuses more: a schema sees no key that is there twice, counts a length in characters and not in bytes, and takes `1.0` for a whole number. A list or a budget that only our own scripts read needs no schema; its script refuses what it does not know.
+- **What a program writes for people** has two spaces for each level, one field a line, its keys in a fixed order and a line feed at the end.
+
+A trial of the reader with `serde_json` alone (its `raw_value` feature) gave the line of every key and value and found each key that was there twice. In a release build on x86-64, the worst case it had was a file of 13,000 keys, with 162 ms, because the trial compared every key with all before it; the reader keeps a set instead. The other hostile files of 128 KiB took 5 to 8 ms. It says nothing yet about the edge hardware or about 256 KiB: AIO-1126 measures the reader itself.
 
 ## Shared types and the journal envelope
 
