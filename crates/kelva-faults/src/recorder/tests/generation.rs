@@ -41,7 +41,8 @@ fn an_earlier_session(folder: &Folder, frames: &[Frame]) {
     }
 }
 
-/// A recorder that has met a store which is held, and the connection that holds it. The table is there already.
+/// A recorder that has met a store which is held, and the connection that holds it. The table is there already. The writer
+/// has failed so often that it leaves the store alone for half a minute.
 fn meets_a_held_store(folder: &Folder) -> (Connection, Recorder) {
     let lock = other(folder);
     // Nobody can raise the highest number there is, and the refusal comes at once. While the store is held, the first try
@@ -51,9 +52,11 @@ fn meets_a_held_store(folder: &Folder) -> (Connection, Recorder) {
     let mut waits = recorder(folder);
     lock.execute_batch("UPDATE base_writer SET generation = 1; BEGIN IMMEDIATE")
         .unwrap();
-    waits.writer.pass_over_the_pause();
     let busy = StoreError::NoGeneration(Box::new(StoreError::Busy));
-    assert_eq!(waits.store_next(), Some(Err(busy)));
+    for _ in 0..5 {
+        waits.writer.pass_over_the_pause();
+        assert_eq!(waits.store_next(), Some(Err(busy.clone())));
+    }
     (lock, waits)
 }
 
@@ -118,12 +121,7 @@ fn a_stop_stores_what_waits_when_the_store_is_free_again_and_says_what_is_lost_w
         let folder = Folder::new();
         let mut fan = Fan::new();
         drop(recorder(&folder));
-        let (lock, mut waits) = meets_a_held_store(&folder);
-        for _ in 0..4 {
-            waits.writer.pass_over_the_pause();
-            assert!(waits.store_next().unwrap().is_err());
-        }
-        // The pause is half a minute by now.
+        let (lock, waits) = meets_a_held_store(&folder);
         let (mut queue, recording) = start(waits, ROOM, fan.clock());
         deliver(&mut queue, each_an_event(&mut fan, 20));
         let monitor = recording.monitor();
