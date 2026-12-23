@@ -348,6 +348,42 @@ mod tests {
         assert_eq!(trusted, ["synchronised", "kept", "battery_backed_clock"]);
         let codes: BTreeSet<_> = TrustReason::ALL.map(TrustReason::code).into();
         assert_eq!(codes.len(), TrustReason::ALL.len());
+        let phases: BTreeSet<_> = BootWait::ALL.map(BootWait::code).into();
+        assert_eq!(phases.len(), BootWait::ALL.len());
+    }
+
+    /// Whoever waits hears that the wait is over, also when the clock is no better than before.
+    #[test]
+    fn an_end_of_the_wait_alone_is_a_change() {
+        let clock = SimulatedTrust::new(WAITS);
+        let mut follower = clock.trust().follow();
+        let ended = ClockState {
+            wait: BootWait::Untrusted,
+            ..WAITS
+        };
+        clock.set(ended);
+        let changed = ClockEvent::Changed {
+            before: WAITS,
+            after: ended,
+        };
+        assert_eq!(follower.take(), (vec![changed], 0));
+    }
+
+    #[test]
+    fn a_step_that_changes_the_state_is_told_before_the_change() {
+        let decider = ClockDecider::new(SYNCHRONISED);
+        let mut follower = decider.trust().follow();
+        let stepped = ClockState {
+            reason: TrustReason::Stepped,
+            ..SYNCHRONISED
+        };
+        decider.tell(Some(FORWARD), stepped);
+        let changed = ClockEvent::Changed {
+            before: SYNCHRONISED,
+            after: stepped,
+        };
+        let both = vec![ClockEvent::Stepped(FORWARD), changed];
+        assert_eq!(follower.take(), (both, 0));
     }
 
     #[test]
@@ -373,11 +409,18 @@ mod tests {
     fn a_follower_that_does_not_ask_for_long_hears_how_many_events_it_has_missed() {
         let clock = SimulatedTrust::trusted();
         let mut follower = clock.trust().follow();
-        for _ in 0..KEPT + 3 {
-            clock.step(FORWARD);
+        let step_by = |seconds| ClockStep {
+            by: Duration::from_secs(seconds),
+            ..FORWARD
+        };
+        let last = KEPT as u64 + 3;
+        for seconds in 1..=last {
+            clock.step(step_by(seconds));
         }
         let (events, missed) = follower.take();
         assert_eq!((events.len(), missed), (KEPT, 3));
+        let newest = events.last();
+        assert_eq!(newest, Some(&ClockEvent::Stepped(step_by(last))));
         clock.step(FORWARD);
         assert_eq!(follower.take(), (vec![ClockEvent::Stepped(FORWARD)], 0));
     }
