@@ -43,7 +43,7 @@ impl Bound {
         }
     }
 
-    pub(super) const fn holds(self, found: usize) -> Result<(), DraftRefused> {
+    pub(crate) const fn holds(self, found: usize) -> Result<(), DraftRefused> {
         if found > self.most() {
             return Err(DraftRefused::TooMuch(self));
         }

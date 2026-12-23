@@ -16,8 +16,23 @@ journal_kinds! {
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) struct DraftOpened<'a> {
+    /// The site revisions that it reverses, when it was opened as a rollback. An ordinary draft does not have this at all.
+    /// It says how the draft began: somebody may have edited it since.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "Reverses"))]
+    pub(crate) reverses: Option<Reverses>,
     /// What it is called, in one line of whoever opened it.
     pub(crate) title: &'a str,
+}
+
+/// Site revisions in a row.
+#[derive(Clone, Copy, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct Reverses {
+    /// The number of the first of them.
+    pub(crate) first: u64,
+    /// The number of the last one. It is the same when there is only one.
+    pub(crate) last: u64,
 }
 
 /// Somebody gave a draft up. It takes no change any more. The entry is about the draft.

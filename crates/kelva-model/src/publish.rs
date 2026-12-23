@@ -25,11 +25,11 @@
 //!
 //! # One at a time
 //!
-//! A plan or a publish can take [much memory](crate::load), so the node does one at a time. Publishes go before plans, and
-//! otherwise whoever came first. Who waits longer than [`LONGEST_WAIT`] is [refused](Busy). Until then they hold nothing
-//! of the store. The place belongs to the work and not to the caller: when nobody waits for the answer any more, the work
-//! still goes on to its end, and only then the place is free. What comes out belongs to the caller, and a large plan takes
-//! memory for as long as somebody has it.
+//! A plan or a publish can take [much memory](crate::load), so the node does one at a time. A [rollback](#the-way-back)
+//! counts as a plan. Publishes go before plans, and otherwise whoever came first. Who waits longer than [`LONGEST_WAIT`] is
+//! [refused](Busy). Until then they hold nothing of the store. The place belongs to the work and not to the caller: when
+//! nobody waits for the answer any more, the work still goes on to its end, and only then the place is free. What comes out
+//! belongs to the caller, and a large plan takes memory for as long as somebody has it.
 //!
 //! # When nobody knows whether it is stored
 //!
@@ -37,9 +37,15 @@
 //! was stored, the draft is [published](crate::draft::State::Published) with the number of its site revision, and that is
 //! what the refusal of the second one says. No draft becomes two revisions: one that has an entry of its publication is
 //! refused also when somebody has set it back to an open one in the file.
+//!
+//! # The way back
+//!
+//! [`Publisher::roll_back`] makes a draft that takes published revisions [back](crate::rollback). It publishes nothing: the
+//! draft goes the same way as any other.
 
 mod place;
 mod prepare;
+mod roll_back;
 
 use std::error::Error;
 use std::fmt;
@@ -55,6 +61,7 @@ use self::place::{Place, Turn};
 use self::prepare::ask;
 pub use self::prepare::{Answer, NotReady, Subsystem, Subsystems};
 pub(crate) use self::prepare::{Asked, Starts, Work, cleaned, start};
+pub use self::roll_back::{NotRolledBack, RollBack, RolledBack};
 use crate::apply::Told;
 use crate::draft::{self, DraftRefused};
 use crate::plan::{Plan, PlanRefused, PlanToken, Rules, ToPublish, plan_of, to_publish_of};
@@ -320,7 +327,7 @@ pub enum Busy {
 /// Why something was not planned or not published.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// Another plan or publish is at work. Try it again later.
+    /// Another plan or publish, or a rollback, is at work. Try it again later.
     Busy(Busy),
     /// The head has moved twice while the publish was at work. Try it again.
     KeepsMoving,

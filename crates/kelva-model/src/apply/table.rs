@@ -12,8 +12,8 @@ use crate::revision::micros;
 /// It is no part of the site configuration: no plan, digest or revision has any of it. Whoever removes an old revision one
 /// day leaves those that a row names here, with their sections.
 ///
-/// None of the eight record kinds fits it whole. It is where each subsystem is in the stream of the revisions, so it is
-/// closest to the cursor of a queue: changed in place, in no journal, and it still means something after a restart.
+/// It is of the record kind queue, as the cursor of one: where each subsystem is in the stream of the revisions. So it is
+/// changed in place and in no journal, and it still means something after a restart.
 pub const SHAPE: Shape = Shape {
     name: "model_applied",
     table: "\
