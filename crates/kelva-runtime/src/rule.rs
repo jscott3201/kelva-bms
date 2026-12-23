@@ -5,8 +5,6 @@
 //! they belong together. The node adds no logic and no threshold of its own.
 
 mod card;
-#[cfg(test)]
-pub(crate) mod faults;
 mod identity;
 mod made;
 mod span;
@@ -22,12 +20,12 @@ use open_control_library::Bundle;
 use serde::Deserialize;
 
 use self::card::Card;
-#[cfg(test)]
-use self::faults::Faults;
 pub use self::identity::{ProgramIdentity, ProgramKey, engine_version};
 pub(crate) use self::made::{Made, kind_word, type_word};
 use crate::continuity::Grid;
 use crate::period::Period;
+#[cfg(test)]
+use crate::tests::faults::Faults;
 
 /// The output that every fault rule has, and that its answer comes from.
 const FAULT: &str = "yFault";

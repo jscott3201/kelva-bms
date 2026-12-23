@@ -6,9 +6,7 @@ use std::fmt;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 
-use oce_api::Engine;
-
-use super::made::NoEngine;
+use oce_api::{Engine, OcError};
 
 /// Where an instance works with its program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,13 +100,12 @@ impl Faults {
     }
 
     /// The engine's own refusal of a program that is no program, when a test wants one here.
-    pub(super) fn refuse(&self) -> Result<(), NoEngine> {
+    pub(crate) fn refuse(&self) -> Result<(), OcError> {
         let mut planned = self.planned();
         if planned.refusals == 0 {
             return Ok(());
         }
         planned.refusals -= 1;
-        let refused = Engine::new().load_cxf(b"").map(drop);
-        refused.map_err(NoEngine::Refused)
+        Engine::new().load_cxf(b"").map(drop)
     }
 }

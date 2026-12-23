@@ -3,7 +3,7 @@
 use super::*;
 use crate::instance::InstanceState;
 use crate::loader::OrderBook;
-use crate::rule::faults::Place;
+use crate::tests::faults::Place;
 
 /// Three instances of one period on a thread, and what the second one does at 10 s and at 30 s. Its engines are made
 /// when the thread waits.

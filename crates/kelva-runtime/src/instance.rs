@@ -88,7 +88,7 @@ use crate::offset::Offset;
 use crate::period::Period;
 use crate::rule::Made;
 #[cfg(test)]
-use crate::rule::faults::Place;
+use crate::tests::faults::Place;
 #[cfg(test)]
 use oce_api::{Engine, FrameSlots};
 

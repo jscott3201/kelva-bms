@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::loader::{Loader, OrderBook};
-use crate::rule::faults::{Faults, Place};
+use crate::tests::faults::{Faults, Place};
 
 /// Adds an instance that starts now and has ordered its engine in `book`. Gives what makes its program fail too.
 fn add_without_engine(

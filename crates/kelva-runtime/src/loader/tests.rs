@@ -9,7 +9,7 @@ use std::time::Instant;
 use kelva_base::supervision::Pulse;
 
 use super::*;
-use crate::rule::faults::{Hanging, Place};
+use crate::tests::faults::{Hanging, Place};
 use crate::tests::made_up_rule::{Table, graph, load};
 
 /// Long enough for a thread that does its work, however busy the machine is.

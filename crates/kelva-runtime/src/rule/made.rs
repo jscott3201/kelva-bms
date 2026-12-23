@@ -6,10 +6,10 @@ use std::sync::Arc;
 use kelva_points::point::Kind;
 use oce_api::{Engine, FrameSlots, OcError, ValueType};
 
-#[cfg(test)]
-use super::faults::{Faults, Place};
 use super::{Port, Program, kind_of};
 use crate::boundary;
+#[cfg(test)]
+use crate::tests::faults::{Faults, Place};
 
 /// An engine with the state of one run, and the order of its inputs and outputs.
 ///
@@ -70,7 +70,7 @@ impl Program {
     /// A new engine for this program, and the order of its inputs and outputs.
     pub(crate) fn fresh_engine(&self) -> Result<(Engine, FrameSlots), NoEngine> {
         #[cfg(test)]
-        self.faults.refuse()?;
+        self.faults.refuse().map_err(NoEngine::Refused)?;
         let engine = self.seed.fresh_engine().map_err(NoEngine::Refused)?;
         let (engine, slots) = boundary::keep(engine, |engine| {
             let slots = engine.frame_slots().map_err(NoEngine::Refused)?;
