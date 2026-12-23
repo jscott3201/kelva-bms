@@ -205,7 +205,7 @@ impl fmt::Display for NotStarted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NothingRuns => f.write_str("there is no subsystem to take a site revision"),
-            Self::Store(error) => write!(f, "what the subsystems run cannot be noted: {error}"),
+            Self::Store(error) => write!(f, "the node store cannot be used now: {error}"),
             Self::Unreadable(error) => write!(f, "the site revision cannot be read: {error}"),
             Self::NotTaken(all) => {
                 f.write_str("the node cannot run what its settings file says:")?;
@@ -443,9 +443,12 @@ impl Work {
                 self.is_published(revision, published.since);
             }
         }
-        if let Some(head) = self.head.filter(|_| news.asked_again) {
-            let parts = self.parts.iter_mut();
-            parts.for_each(|it| it.is_to_take(head, now.monotonic()));
+        if news.asked_again {
+            self.looks_from = None;
+            if let Some(head) = self.head {
+                let parts = self.parts.iter_mut();
+                parts.for_each(|it| it.is_to_take(head, now.monotonic()));
+            }
         }
     }
 

@@ -15,7 +15,7 @@
 //! 9. [`apply`]: every part of the node is given what was published, and which one runs which revision.
 //!
 //! The tables `model_revision` and `model_section_document` are of the record kind content revision, `model_draft` with its
-//! `model_draft_change` is a ledger record, and `model_applied` is runtime.
+//! `model_draft_change` is a ledger record. No kind fits [`model_applied`](apply::SHAPE) whole.
 //!
 //! The designs are the site model note, `docs/design/site-model.md` (AIO-9), and for the revisions the
 //! configuration and identity note, `docs/design/configuration-identity.md` (AIO-17). Nothing here is a stable

@@ -169,7 +169,7 @@ fn the_row_of_each_subsystem_says_what_it_really_runs_whatever_happens() {
     let seen = Cell::new([0_u32; 4]);
     let run = TestRunner::new(config).run(&acts(), |acts| {
         let mut site = site_with(1);
-        let started = site.clock.clock().now().monotonic();
+        let started = now(&site);
         let mut models = [true, true, false].map(|may_go_back| Model {
             may_go_back,
             ..Model::default()
@@ -179,8 +179,8 @@ fn the_row_of_each_subsystem_says_what_it_really_runs_whatever_happens() {
         let mut node = starts(&site, &models);
         for act in acts {
             let now = |site: &Site| {
-                let now = site.clock.clock().now().monotonic();
-                now.checked_duration_since(started).unwrap().as_secs()
+                let since = now(site).checked_duration_since(started);
+                since.unwrap().as_secs()
             };
             match act {
                 Act::Publish(does) => {
@@ -230,13 +230,8 @@ fn the_row_of_each_subsystem_says_what_it_really_runs_whatever_happens() {
                 prop_assert_eq!(node.part(at).runs(), model.runs, "{} after {:?}", at, act);
                 prop_assert_eq!(node.gap(at), model.gap, "{} after {:?}", at, act);
                 let row = row(&site.folder.file(), NAMES[at]).unwrap();
-                prop_assert_eq!(
-                    row.goes_back_to,
-                    model.goes_back_to,
-                    "{} after {:?}",
-                    at,
-                    act
-                );
+                let (stored, known) = (row.goes_back_to, model.goes_back_to);
+                prop_assert_eq!(stored, known, "{} after {:?}", at, act);
                 let mut count = seen.get();
                 count[0] += u32::from(model.hangs.is_some());
                 count[1] += u32::from(model.runs.is_none());
@@ -249,9 +244,6 @@ fn the_row_of_each_subsystem_says_what_it_really_runs_whatever_happens() {
     });
     run.unwrap();
     // So that this does not go quiet one day.
-    assert!(
-        seen.get().iter().all(|count| *count > 50),
-        "{:?}",
-        seen.get()
-    );
+    let seen = seen.get();
+    assert!(seen.iter().all(|count| *count > 50), "{seen:?}");
 }

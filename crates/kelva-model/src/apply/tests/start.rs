@@ -7,13 +7,13 @@ use super::*;
 #[test]
 fn what_was_published_and_not_applied_before_the_stop_is_applied_by_the_next_start() {
     let mut site = site_with(1);
-    let before = node(&site, vec![part(&site, "points"), part(&site, "drivers")]);
+    let before = node(&site, two(&site));
     before.publishes_past_them(&mut site);
     drop(before);
     let stopped = |name| row(&site.folder.file(), name);
     assert_eq!([stopped("points"), stopped("drivers")], [runs(1), runs(1)]);
 
-    let after = node(&site, vec![part(&site, "points"), part(&site, "drivers")]);
+    let after = node(&site, two(&site));
     let stored = |name| row(&site.folder.file(), name);
     assert_eq!([stored("points"), stored("drivers")], [runs(2), runs(2)]);
     assert_eq!([after.part(0).given(), after.part(1).given()], [[2], [2]]);
@@ -30,22 +30,17 @@ fn one_that_cannot_take_the_head_goes_back_to_the_revision_that_it_ran() {
         vec![part(site, "points"), hand]
     };
     let first = node(&site, refuses(&site));
-    assert!(first.publishes(&mut site).is_ok());
-    first.settles(&site);
-    assert!(first.publishes(&mut site).is_ok());
-    first.settles(&site);
+    first.takes(&mut site);
+    first.takes(&mut site);
     drop(first);
     for _ in 0..2 {
         let next = node(&site, refuses(&site));
-        assert_eq!(
-            [next.part(0).runs(), next.part(1).runs()],
-            [Some(3), Some(1)]
-        );
-        assert_eq!([next.gap(0), next.gap(1)], [None, Some((3, "refused"))]);
+        assert_eq!(next.run(), [Some(3), Some(1)]);
+        assert_eq!(next.gaps(), [None, Some((3, "refused"))]);
         assert_eq!(next.part(1).given(), [3, 1]);
     }
-    let last = node(&site, vec![part(&site, "points"), part(&site, "drivers")]);
-    assert_eq!((last.part(1).runs(), last.gap(1)), (Some(3), None));
+    let last = node(&site, two(&site));
+    assert_eq!(last.state(1), (Some(3), None));
 }
 
 /// An older revision could give back what somebody has taken away.
@@ -58,25 +53,20 @@ fn one_that_may_not_go_back_stays_without_a_revision_until_it_takes_a_newer_one(
         vec![hand]
     };
     let before = node(&site, decides(&site));
-    assert!(before.publishes(&mut site).is_ok());
-    before.settles(&site);
+    before.takes(&mut site);
     // While it runs it stays on the one before.
     assert_eq!(before.part(0).runs(), Some(1));
     drop(before);
     for _ in 0..2 {
         let after = node(&site, decides(&site));
-        assert_eq!(
-            (after.part(0).runs(), after.gap(0)),
-            (None, Some((2, "refused")))
-        );
+        assert_eq!(after.state(0), (None, Some((2, "refused"))));
         assert_eq!(after.part(0).given(), [2]);
         let row = row(&site.folder.file(), "access").unwrap();
         assert_eq!((row.revision, row.goes_back_to), (None, None));
     }
     let after = node(&site, decides(&site));
-    assert!(after.publishes(&mut site).is_ok());
-    after.settles(&site);
-    assert_eq!((after.part(0).runs(), after.gap(0)), (Some(3), None));
+    after.takes(&mut site);
+    assert_eq!(after.state(0), (Some(3), None));
 }
 
 /// A cause that has to do with neither of the two revisions, such as a port that is in use.
@@ -94,10 +84,7 @@ fn one_that_can_take_neither_runs_none_and_the_next_start_still_knows_where_to_g
     let [neither, only_the_head] = [refuses(&[2, 1]), refuses(&[2])];
     publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
     let after = node(&site, neither);
-    assert_eq!(
-        (after.part(0).runs(), after.gap(0)),
-        (None, Some((2, "refused")))
-    );
+    assert_eq!(after.state(0), (None, Some((2, "refused"))));
     assert_eq!(after.part(0).given(), [2, 1]);
     let expected = Row {
         revision: None,
@@ -123,16 +110,14 @@ fn while_the_settings_file_has_made_the_head_a_start_is_refused_when_a_subsystem
             let refused = try_start(&site, hands(&site, hand), HeadBy::TheSettingsFile);
             let refused = refused.err().unwrap();
             let says = "the node cannot run what its settings file says:";
-            assert_eq!(
-                refused.to_string(),
-                format!("{says}\n  drivers: no \\u{{202e}}room")
-            );
+            let words = format!("{says}\n  drivers: no \\u{{202e}}room");
+            assert_eq!(refused.to_string(), words);
             assert_eq!(refused.for_the_log(), format!("{says} drivers=refused"));
             assert_eq!((drivers.runs(), drivers.given()), (None, vec![head]));
             let row = row(&site.folder.file(), "drivers").unwrap();
             assert_eq!((row.revision, row.goes_back_to), (None, before));
         }
-        let silent = hangs_at_a_start(&site, "drivers", head);
+        let silent = hangs_for(&site, "drivers", head, LONGEST_SILENCE);
         let refused = try_start(&site, vec![silent], HeadBy::TheSettingsFile).err();
         assert!(
             matches!(refused, Some(NotStarted::NotTaken(_))),
@@ -175,52 +160,27 @@ fn a_start_from_the_settings_file_never_goes_on_without_one_that_has_said_nothin
 #[test]
 fn a_start_ends_after_two_times_60_s_whatever_the_subsystems_say_and_when() {
     let mut site = site_with(1);
-    drop(node(
-        &site,
-        vec![part(&site, "points"), part(&site, "drivers")],
-    ));
+    drop(node(&site, two(&site)));
     publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
-    let begins = site.clock.clock().now().monotonic();
-    let advances = |seconds| {
-        let clock = site.clock.clone();
-        move || clock.advance(Duration::from_secs(seconds))
-    };
-    let (last, rest) = (advances(59), advances(2));
-    let points = with(
-        &site,
-        "points",
-        |_| {},
-        move |given| {
-            if given == 1 {
-                rest()
-            }
-        },
-    );
-    let says = points.lets_go.clone();
+    let begins = now(&site);
+    let points = hangs_for(&site, "points", 1, Duration::from_secs(2));
+    let (says, clock) = (points.lets_go.clone(), site.clock.clone());
     let late = move |given| {
-        last();
+        clock.advance(Duration::from_secs(59));
         if given == 1 {
             says.send(Err("no".to_owned())).unwrap();
         }
     };
     let hands = vec![points, with(&site, "drivers", |_| {}, late)];
-    for (at, revision) in [(0, 2), (0, 1), (1, 1)] {
-        hands[at].does(revision, Does::Hangs);
-    }
+    hands[0].does(2, Does::Hangs);
+    hands[1].does(1, Does::Hangs);
     hands[1].does(2, Does::Refuses);
     let node = try_start(&site, hands, HeadBy::ADraft).unwrap();
-    let spent = site
-        .clock
-        .clock()
-        .now()
-        .monotonic()
-        .checked_duration_since(begins);
+    let spent = now(&site).checked_duration_since(begins);
     assert_eq!(spent, Some(LONGEST_SILENCE * 2));
-    assert_eq!([node.gap(0), node.gap(1)], [Some((2, "refused")); 2]);
-    assert_eq!(
-        [node.part(0).given(), node.part(1).given()],
-        [[2, 1], [2, 1]]
-    );
+    assert_eq!(node.gaps(), [Some((2, "refused")); 2]);
+    let given = [0, 1].map(|at| node.part(at).given());
+    assert_eq!(given, [[2, 1], [2, 1]]);
 }
 
 /// The start goes on without it after its time, and it goes back when it says no after that.
@@ -228,20 +188,16 @@ fn a_start_ends_after_two_times_60_s_whatever_the_subsystems_say_and_when() {
 fn one_that_hangs_at_a_start_has_a_gap_and_what_it_says_later_counts() {
     for (says, given, runs) in [(Ok(()), vec![2], 2), (Err("no"), vec![2, 1], 1)] {
         let mut site = site_with(1);
-        drop(node(
-            &site,
-            vec![part(&site, "points"), part(&site, "drivers")],
-        ));
+        drop(node(&site, two(&site)));
         publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
-        let hands = vec![part(&site, "points"), hangs_at_a_start(&site, "drivers", 2)];
+        let hands = vec![
+            part(&site, "points"),
+            hangs_for(&site, "drivers", 2, LONGEST_SILENCE),
+        ];
         let after = node(&site, hands);
-        assert_eq!(
-            [after.part(0).runs(), after.part(1).runs()],
-            [Some(2), None]
-        );
+        assert_eq!(after.run(), [Some(2), None]);
         assert_eq!(after.gap(1), Some((2, "no_answer")));
-        after.hands[1].says(says);
-        after.settles(&site);
+        after.hears(1, says, &site);
         assert_eq!(
             (after.part(1).given(), after.part(1).runs()),
             (given, Some(runs))
@@ -255,42 +211,29 @@ fn one_that_hangs_while_it_goes_back_runs_none_until_it_has_answered() {
     let mut site = site_with(1);
     drop(node(&site, vec![part(&site, "drivers")]));
     publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
-    let hand = hangs_at_a_start(&site, "drivers", 1);
+    let hand = hangs_for(&site, "drivers", 1, LONGEST_SILENCE);
     hand.does(2, Does::Refuses);
     let after = node(&site, vec![hand]);
-    assert_eq!(
-        (after.part(0).runs(), after.gap(0)),
-        (None, Some((2, "refused")))
-    );
-    after.hands[0].says(Ok(()));
-    after.settles(&site);
-    assert_eq!(
-        (after.part(0).runs(), after.gap(0)),
-        (Some(1), Some((2, "refused")))
-    );
+    assert_eq!(after.state(0), (None, Some((2, "refused"))));
+    after.hears(0, Ok(()), &site);
+    assert_eq!(after.state(0), (Some(1), Some((2, "refused"))));
 }
 
 #[test]
 fn a_site_without_a_revision_starts_and_its_first_one_is_given_to_everybody() {
     let mut site = Site::empty();
     let node = node(&site, vec![part(&site, "points")]);
-    assert_eq!((node.part(0).runs(), node.gap(0)), (None, None));
-    assert!(node.publishes(&mut site).is_ok());
-    node.settles(&site);
+    assert_eq!(node.state(0), (None, None));
+    node.takes(&mut site);
     assert_eq!(node.part(0).runs(), Some(1));
 }
 
 #[test]
 fn a_subsystem_that_is_no_more_loses_its_row_and_a_new_one_gets_one() {
     let site = site_with(1);
-    drop(node(
-        &site,
-        vec![part(&site, "points"), part(&site, "drivers")],
-    ));
-    drop(node(
-        &site,
-        vec![part(&site, "points"), part(&site, "alarms")],
-    ));
+    drop(node(&site, two(&site)));
+    let others = vec![part(&site, "points"), part(&site, "alarms")];
+    drop(node(&site, others));
     let rows = ["points", "drivers", "alarms"].map(|name| row(&site.folder.file(), name));
     assert_eq!(rows, [runs(1), None, runs(1)]);
 }
@@ -331,10 +274,7 @@ fn a_head_that_cannot_be_read_refuses_the_start_and_an_older_one_only_leaves_its
     };
     alters("Fan 0");
     let after = node(&site, refuses());
-    assert_eq!(
-        (after.part(0).runs(), after.gap(0)),
-        (None, Some((2, "refused")))
-    );
+    assert_eq!(after.state(0), (None, Some((2, "refused"))));
     assert_eq!(after.part(0).given(), [2]);
     drop(after);
     alters("Blower");

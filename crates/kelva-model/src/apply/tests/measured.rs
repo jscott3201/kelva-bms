@@ -29,8 +29,7 @@ fn measure((mut site, draft): (Site, DraftRef), many: usize, hang: bool) {
     hands.push(part(&site, "points"));
     let node = node(&site, hands);
     for at in 0..many {
-        node.publishes_past_them(&mut site);
-        node.settles(&site);
+        node.takes_past_them(&mut site);
         assert_eq!(node.part(at).is_hanging(), hang);
     }
     let given = lock(&node.applier.work).given.clone();
@@ -64,52 +63,25 @@ fn measure((mut site, draft): (Site, DraftRef), many: usize, hang: bool) {
     assert_eq!(node.part(many).runs(), Some(head));
 }
 
-#[test]
-#[ignore = "it measures"]
-fn memory_of_edited_points_beside_nobody_who_hangs() {
-    measure(edited_points(), 1, false);
+macro_rules! memory {
+    ($($name:ident: $site:ident, $many:literal, $hang:literal;)*) => {$(
+        #[test]
+        #[ignore = "it measures"]
+        fn $name() {
+            measure($site(), $many, $hang);
+        }
+    )*};
 }
 
-#[test]
-#[ignore = "it measures"]
-fn memory_of_edited_points_beside_one_that_hangs() {
-    measure(edited_points(), 1, true);
-}
-
-#[test]
-#[ignore = "it measures"]
-fn memory_of_edited_points_beside_three_that_take() {
-    measure(edited_points(), 3, false);
-}
-
-#[test]
-#[ignore = "it measures"]
-fn memory_of_edited_points_beside_three_that_hang() {
-    measure(edited_points(), 3, true);
-}
-
-#[test]
-#[ignore = "it measures"]
-fn memory_of_the_longest_keys_beside_nobody_who_hangs() {
-    measure(edited_rows_with_the_longest_keys(), 1, false);
-}
-
-#[test]
-#[ignore = "it measures"]
-fn memory_of_the_longest_keys_beside_one_that_hangs() {
-    measure(edited_rows_with_the_longest_keys(), 1, true);
-}
-
-#[test]
-#[ignore = "it measures"]
-fn memory_of_the_longest_keys_beside_three_that_take() {
-    measure(edited_rows_with_the_longest_keys(), 3, false);
-}
-
-#[test]
-#[ignore = "it measures"]
-fn memory_of_the_longest_keys_beside_three_that_hang() {
-    measure(edited_rows_with_the_longest_keys(), 3, true);
+memory! {
+    memory_of_edited_points_beside_nobody_who_hangs: edited_points, 1, false;
+    memory_of_edited_points_beside_one_that_hangs: edited_points, 1, true;
+    memory_of_edited_points_beside_three_that_take: edited_points, 3, false;
+    memory_of_edited_points_beside_three_that_hang: edited_points, 3, true;
+    memory_of_the_longest_keys_beside_nobody_who_hangs: edited_rows_with_the_longest_keys, 1, false;
+    memory_of_the_longest_keys_beside_one_that_hangs: edited_rows_with_the_longest_keys, 1, true;
+    memory_of_the_longest_keys_beside_three_that_take: edited_rows_with_the_longest_keys, 3, false;
+    memory_of_the_longest_keys_beside_three_that_hang: edited_rows_with_the_longest_keys, 3, true;
 }
 
 #[test]

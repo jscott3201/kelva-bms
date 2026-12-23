@@ -133,14 +133,15 @@ impl Part {
     /// Notes a gap. It is told once at WARN for each revision.
     fn did_not_take(&mut self, revision: u64, why: NotTaken) {
         let (subsystem, runs, cause) = (self.applied.subsystem, self.applied.runs, why.code());
-        match self.applied.gap.as_ref().map(|gap| gap.revision) {
+        let known = self.applied.gap.as_ref().map(|gap| gap.revision);
+        match known {
             Some(newer) if newer > revision && self.goes_back_to == Some(revision) => {
                 warn!(
                     subsystem,
                     revision, cause, "a subsystem cannot go back to a site revision"
                 );
             }
-            Some(known) if known >= revision => {
+            Some(same_or_newer) if same_or_newer >= revision => {
                 info!(
                     subsystem,
                     revision, runs, cause, "a subsystem still does not take a site revision"
@@ -151,12 +152,7 @@ impl Part {
                 revision, runs, cause, "a subsystem does not take a site revision"
             ),
         }
-        if self
-            .applied
-            .gap
-            .as_ref()
-            .is_none_or(|gap| gap.revision <= revision)
-        {
+        if known <= Some(revision) {
             self.applied.gap = Some(Gap { revision, why });
             self.is_stored = false;
         }

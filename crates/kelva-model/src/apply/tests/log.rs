@@ -63,8 +63,7 @@ fn a_gap_is_told_once_at_warn_for_each_revision_and_again_after_a_start() {
     let takes = "INFO a subsystem runs a site revision subsystem=\"drivers\" revision=1";
     assert_eq!(log.lines(), [takes]);
 
-    assert!(first.publishes(&mut site).is_ok());
-    first.settles(&site);
+    first.takes(&mut site);
     for _ in 0..3 {
         site.clock.advance(LONGEST_SILENCE);
         first.applier.step();
@@ -77,15 +76,12 @@ fn a_gap_is_told_once_at_warn_for_each_revision_and_again_after_a_start() {
     let silent = gap("WARN", "does not", 2, " runs=1", "no_answer");
     assert_eq!(log.lines(), [silent]);
     // Why it said nothing is known now, and it is the same gap.
-    first.hands[0].says(Err("no room"));
-    first.settles(&site);
+    first.hears(0, Err("no room"), &site);
     let refused = gap("INFO", "still does not", 2, " runs=1", "refused");
     assert_eq!(log.lines(), [refused]);
 
-    assert!(first.publishes(&mut site).is_ok());
-    first.settles(&site);
-    first.applier.offer_again();
-    first.settles(&site);
+    first.takes(&mut site);
+    first.offers_again(&site);
     let refused = ["WARN", "INFO"].map(|level| {
         let still = if level == "WARN" {
             "does not"
@@ -113,10 +109,7 @@ fn a_store_that_refuses_is_told_once() {
     let node = node(&site, vec![part(&site, "points")]);
     node.publishes_past_them(&mut site);
     log.lines();
-    by_hand(
-        &site.folder,
-        "ALTER TABLE model_revision RENAME TO elsewhere",
-    );
+    names(&site, "model_revision", "elsewhere");
     for _ in 0..3 {
         node.applier.step();
         site.clock.advance(TRY_AGAIN);

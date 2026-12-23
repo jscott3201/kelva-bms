@@ -30,9 +30,9 @@ fn is_finished_by_the_next_start(mut left: Site) {
     let next = node(&left, hands(&left));
     // Nobody is on another revision than the store says, and nobody has lost the one that it goes back to.
     let expected = [Some(head), Some(1)];
-    assert_eq!([next.part(0).runs(), next.part(1).runs()], expected);
+    assert_eq!(next.run(), expected);
     let gap = (head == 2).then_some((2, "refused"));
-    assert_eq!([next.gap(0), next.gap(1)], [None, gap]);
+    assert_eq!(next.gaps(), [None, gap]);
 }
 
 #[test]
