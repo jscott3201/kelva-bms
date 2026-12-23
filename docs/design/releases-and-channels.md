@@ -539,7 +539,10 @@ from the build lead's review of 2026-12-20. Freezing layouts per minor version w
   notes the same day: no signed entry timestamp and no integrated time, so an RFC 3161 timestamp is required, and
   shards about every six months.
 - [sigstore-rust](https://github.com/sigstore/sigstore-rust): `sigstore-verify`, `sigstore-trust-root`,
-  `sigstore-tuf`, version 0.18.0 on crates.io (2026-12-03). Read 2026-12-20.
+  `sigstore-tuf`, version 0.18.0 on crates.io (2026-12-03). Read 2026-12-20. Tried on 2026-12-23: with its
+  default features `sigstore-tuf` brings `reqwest`, and with that a licence that `deny.toml` refuses. With
+  `default-features = false` and `aws-lc-rs` the three build, pass `cargo deny` and bring no HTTP client, and the
+  check of a root chain from bytes stays (`TrustedMetadataSet`). AIO-792 takes them that way.
 - GitHub documentation on [immutable releases](https://docs.github.com/en/enterprise-cloud@latest/code-security/concepts/supply-chain-security/immutable-releases)
   and [verifying release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity).
   Read 2026-12-20.

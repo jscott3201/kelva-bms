@@ -302,7 +302,7 @@ One random data key encrypts the secrets table (AIO-17) and every private key at
 | Passphrase typed at boot | Yes | Yes | No |
 | Kept in the store itself | No | Yes | Yes |
 
-Decided 2026-12-19 (owner question 6): seal the data key to the TPM where the box has one, and fall back to a root-only key file in the keys directory where it has none, telling the person which one is in use as a health point. The key file comes first, at v0.4 Serve, with the first secrets and the listener’s own key; the seal follows at v0.11.2 Harden, when a node on a box with a TPM moves its key off the file. The install guide recommends full-disk encryption for the fallback case. The reference hardware (AIO-21) should be chosen with a TPM.
+Decided 2026-12-19 (owner question 6): seal the data key to the TPM where the box has one, and fall back to a root-only key file in the keys directory where it has none, telling the person which one is in use as a health point. The key file comes first, at v0.4 Serve, with the first secrets and the listener’s own key; the seal follows at v0.11.2 Harden, when a node on a box with a TPM moves its key off the file. The seal is made by the service manager and not by a TPM library in the node: `systemd-creds` encrypts the data key to the TPM and the unit hands it over with `LoadCredentialEncrypted=` (owner, 2026-12-23), as the assistant package gets its secrets ([assistant-process.md](assistant-process.md)). `tss-esapi` needs a C library of the system and did not build for ARM64. Nobody has tried the other way yet. AIO-265 tries it first, the part that needs root included: who writes the encrypted file when a node moves off its key file or rotates its key. The install guide recommends full-disk encryption for the fallback case. The reference hardware (AIO-21) should be chosen with a TPM.
 
 In every case a copy of the data key travels inside each full bundle, wrapped to the site recovery key, which is how a restore to a new box works (decided in AIO-17). The `kelva keys rotate` command makes a new data key and re-encrypts the table in one transaction.
 
@@ -561,7 +561,7 @@ Read for this note:
 
 Not checked:
 
-- No crate here was built or tried; the TUF, TPM and ACME choices are candidates.
+- No crate here was built or tried; the TUF, TPM and ACME choices are candidates. On 2026-12-23 `tss-esapi` 7.7.0 was tried and set aside (“Keys and the secrets table”), and `instant-acme` 0.8.6 passed `cargo deny` and a type check for ARM64.
 - The text of ASHRAE 135 Annex AB, IEC 62443-4-1 and 4-2, and Sigstore’s bundle format. What is said of them is from working knowledge.
 - How many field devices support BACnet/SC today.
 - Durations: the 15-minute health window, the 60-minute agent wait are proposals, not measurements. How long a preflight takes is for the board measurement (AIO-200).

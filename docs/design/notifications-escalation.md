@@ -450,7 +450,7 @@ Tables in the node store: `route`, `route_step`, `rota`, `rota_member`, `rota_co
 
 Settled with the build lead on 2026-12-20: notification is a module of `kelva-alarms`, as the alarm note placed it, not a new crate. It reads the journal for every notifiable kind (fault cases, proposals, overrides, demand events, integration events), so it needs only the journal in `kelva-base`. It reads schedules and calendars through an interface it declares, which `kelva-node` wires to `kelva-schedules`, so the services stay siblings. The egress guard reaches it the same way.
 
-Candidate libraries, to be checked against `deny.toml` when the build issues start: `lettre` 0.11.26 (MIT) for mail; `web-push-native` 0.6.0 (MIT OR Apache-2.0) for web push encryption and VAPID, which leaves the HTTP request to the node’s own client; `fluent-bundle` 0.16.0 for catalogues; `reqwest` 0.13.5 with rustls behind the egress guard. Read from crates.io on 2026-12-19.
+Candidate libraries, to be checked against `deny.toml` when the build issues start: `lettre` 0.11.26 (MIT) for mail, over a connection that the egress guard has made, which it accepts, and with 0BSD added to `deny.toml` for its `quoted_printable` (AIO-98); `web-push-native` 0.6.0 (MIT OR Apache-2.0) for web push encryption and VAPID, which leaves the HTTP request to the node’s own client; `fluent-bundle` 0.16.0 for catalogues. HTTP goes through the node’s own client on `hyper`, not `reqwest` ([threat-model.md](threat-model.md), F6; owner, 2026-12-23). Read from crates.io on 2026-12-19; the licences and advisories checked on 2026-12-23.
 
 ### AI on and off
 

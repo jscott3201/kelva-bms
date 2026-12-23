@@ -69,7 +69,8 @@ lead moves the rules in when the release opens.
 - One egress guard serves every outbound client the node makes on the management side, each registered
   with it by kind; an unregistered kind cannot connect. It resolves and checks the address at every
   connect, pins it for the request and refuses redirects (F6, AIO-825). It is built at v0.4 Serve
-  (AIO-868).
+  (AIO-868). HTTP goes through one client of the node's own on `hyper` and rustls: no crate brings
+  `reqwest` or another client, and a library that needs HTTP is given ours (owner, 2026-12-23).
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
   decides Emergency, so tests prove an unnamed proxy is not local and another local user cannot
@@ -93,7 +94,7 @@ lead moves the rules in when the release opens.
 ## Tests
 
 - Each change to a surface names the suite (S1 to S12) that covers it and adds its cases: the
-  authorization matrix row for a new operation, a fuzz target for a new parser, an egress case for
+  authorization matrix row for a new operation, a fuzz target for a new parser (one `bolero` test, AIO-1122), an egress case for
   a new outbound call, once that suite has started (the note's test plan says when each starts).
   A milestone closes only when its security gate in the note is green.
 

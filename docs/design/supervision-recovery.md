@@ -584,7 +584,9 @@ Landlock (its 6.12 and 6.18 configurations), and a child of the same user can th
 lower its limits. So:
 
 1. The child locks itself before it reads the first byte: no new privileges, an address space limit, a system call
-   filter, and Landlock where the kernel has it.
+   filter, and Landlock where the kernel has it. The filter is built with `seccompiler` (owner, 2026-12-23), which needs
+   no C library and no `unsafe` in the node. On x86-64 a trial program could open no file, make no socket and start no
+   program after its filter was on. The calls differ on ARM64, where nobody has tried it: AIO-544 shows it there too.
 2. It runs as a system user of its own. A process that the node starts keeps the node's user, so the service manager
    starts this one: a socket unit, `kelva-parser.socket` with `Accept=yes`, and a templated unit behind it with
    `DynamicUser=` and `PrivateNetwork=`. It is then no longer the node's own child, and its purpose is unchanged.
