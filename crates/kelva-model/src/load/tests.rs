@@ -118,4 +118,6 @@ fn what_a_few_texts_take() {
 fn the_key_of_a_row_counts_as_often_as_it_is_there() {
     let key = "k".repeat(crate::value::LONGEST_TEXT);
     assert!(beside_the_fields(&key) >= beside_the_fields("") + 3 * key.len());
+    // The limit was measured with this much for each row.
+    assert_eq!(beside_the_fields(""), 512);
 }
