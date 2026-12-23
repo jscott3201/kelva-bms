@@ -1,5 +1,5 @@
 // The Kelva user guide. One build serves two places: the node binary at /help/ (the default) and
-// GitHub Pages at /kelva/ (GUIDE_BASE=/kelva/). Only the base path differs.
+// GitHub Pages at /kelva-bms/ (GUIDE_BASE=/kelva-bms/). Only the base path differs.
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { satteri } from '@astrojs/markdown-satteri';
@@ -37,7 +37,7 @@ export default defineConfig({
   vite: { build: { sourcemap: process.env.GUIDE_SOURCEMAPS === '1' } },
   integrations: [
     starlight({
-      title: 'Kelva',
+      title: 'Kelva BMS',
       // The drawn name stands in for the title, which stays for screen readers.
       logo: {
         light: './src/assets/kelva-logo-light.svg',

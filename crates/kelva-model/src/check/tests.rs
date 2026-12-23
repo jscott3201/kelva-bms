@@ -319,7 +319,7 @@ fn each_problem_has_words_and_a_code_of_its_own() {
             field: Some("role".to_owned()),
         };
         let is_drafted = true;
-        let finding = Finding {
+        let finding = RowFinding {
             place,
             problem,
             is_drafted,
@@ -398,7 +398,7 @@ fn a_rule_looks_at_the_rows_that_the_draft_leaves_alone_as_well() {
         let findings = check(RECORDS, &access(grants(row)), &|record, _| record == "role");
         let place = place(("grant", &text_id::<kind::Grant>(1), field));
         let is_drafted = false;
-        let expected = Finding {
+        let expected = RowFinding {
             place,
             problem,
             is_drafted,
