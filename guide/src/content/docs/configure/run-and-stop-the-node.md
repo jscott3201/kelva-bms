@@ -54,10 +54,13 @@ has one line, `a fault rule is parked`, with the cause in `why`. The API has it 
 | --- | --- |
 | `panicked` | The rule failed twice within an hour. After the first time the log says `a fault rule has panicked`, and the rule goes on. |
 | `engine_not_built` | The node cannot build what runs the rule. |
-| `engine_build_stalled` | The `loader` hung or failed while it built what runs the rule. The node does not try that again. The log has a line with `part=loader` shortly before. |
+| `engine_build_stalled` | The `loader` hung or failed while it built what runs the rule. The node does not try that again. A rule that still runs goes on, and is parked when it next has to start fresh. That can be days later. |
 | `clock_out_of_range` | The rule cannot work with the time that the node counts in. |
 
-1. Read the log of the hour before that line. After `panicked` it has the text of both failures.
+1. Find what the log says of the cause:
+   - For `panicked`, read the hour before that line. It has the text of both failures.
+   - For `engine_build_stalled`, search back for lines with `part=loader` and the `cause` `given_up` or `ended_unasked`,
+     or with `after=parked`. They can be much older than the line of the rule.
 2. Report it as a defect of the node, with those lines and the name of the rule.
 3. [Stop the node](#stop-the-node) and start it again. The rule then starts fresh, and is parked again if the cause is
    still there.
@@ -196,7 +199,7 @@ part of the node itself.
 | `a program outside of the node held the store for long` | The node waited `held_s` seconds until it could write to the store. Most often another program has the store open, such as a tool for databases. Close it. If there is no such program, the disk was slow to answer: look for errors of the disk in the log of the operating system, and for other programs that write much to the same disk. |
 | `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node runs, and stores the fault events later. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
-| `a part is parked and stays down, and the node goes on` | The `loader` failed too often. [Start the node again](#when-a-part-fails) to have it back. |
+| `a part is parked and stays down` | The `loader` failed too often, or two of its threads hang. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
 | `a part was not started` | The next start of the `loader` failed, and `cause` says why. It counts as a failure of the part. |
 | `a part ended without being asked` | A part of the node failed. `cause` says why, and `before` is the state that the part had. Without the event recorder or the API the node stops in order and ends with 1. Without any other part it [ends itself](#when-the-node-ends-itself). |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
