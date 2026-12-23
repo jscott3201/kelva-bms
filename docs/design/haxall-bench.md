@@ -15,7 +15,7 @@ Recommendation: use Haxall as the Haystack **interop target and conformance orac
 - **Findings already, from reading code only (H1 to H5).** Against Haxall, rusty-haystack’s `watch_sub` would be refused on a new watch (no `watchDis`). Its `lease` would be silently ignored (sent as a string, not a duration). It has no `refresh` poll, no typed read of the whole priority array, and its `formats()` call names a Haystack 3 op. These are the kind of defects the oracle exists to catch before a real site does.
 - **What it cannot prove.** Haxall is the open core of one vendor’s server. Other BMS Haystack servers differ in auth (HTTP Basic), status mapping, ids, nav trees and limits, so real-BMS evidence still comes from the v0.12 pilot and captured exchanges.
 
-Nothing here was built or run. Haxall was read at commit `a21237a` (2026-12-19, build 4.0.7 released 2026-10-23, 4.0.8 on `main`), and rusty-haystack at `bda6630` (0.10.1).
+Nothing here was built or run when the note was written. On 2026-12-23 the client side of H1 to H4 was run with the published 0.10.1 against a local stub, and it sends what the table says; Haxall’s side is still from reading. Haxall was read at commit `a21237a` (2026-12-19, build 4.0.7 released 2026-10-23, 4.0.8 on `main`), and rusty-haystack at `bda6630` (0.10.1).
 
 ## What Haxall is
 
@@ -128,7 +128,7 @@ The device double contract from the driver model maps onto Haxall and the bench�
 | Refuse a subscription, report a full table | The fault logic answers `watchSub` with an error grid; Haxall itself sets no watch limit that was found |
 | Apply a write, then time out | The fault logic forwards `pointWrite` and drops the reply |
 
-The fault logic lives in `bench/crates` and is written once. In the per-PR lane it runs in process, behind rusty-haystack’s `Transport` trait, and reads the injected clock port, so holding or delaying a reply happens on the bench’s paused clock with no socket in between. In the nightly lane the same logic sits in a small TCP forwarder in front of Haxall, on wall time.
+The fault logic lives in `bench/crates` and is written once. In the per-PR lane it runs in process, behind the HTTP client that the node supplies, and reads the injected clock port, so holding or delaying a reply happens on the bench’s paused clock with no socket in between. That place waits for the first Haystack ask in [driver-binding.md](driver-binding.md). The client’s `Transport` trait of today is not enough: it takes whole grids, so a double behind it would skip the client’s sign-in, encoding and status handling, and test itself instead. In the nightly lane the same logic sits in a small HTTP forwarder in front of Haxall, on wall time.
 
 ## Fit with rusty-haystack’s client
 
@@ -139,11 +139,11 @@ The client’s op set lines up with Haxall’s, but reading both codebases side 
 | H1 | `watch_sub` sends only `lease` in the grid meta, never `watchDis` | A new watch reads `req.meta->watchDis`, which fails when the tag is missing; the spec says `watchDis` is required for a new watch | Opening a watch returns an error grid, so the driver cannot subscribe | Blocks |
 | H2 | `lease` is sent as a string, for example `"1min"` | Reads `lease` as a Number with a duration unit; anything else is ignored | The lease silently stays at 1 min. A driver polling slower than that loses its watch every cycle | Degrades |
 | H3 | `watch_poll` takes only the watch id: no `refresh`, no `curValSub` | Serves both | After a gap, the driver cannot ask for a full refresh, so a value that changed during the gap may never arrive | Degrades |
-| H4 | `point_write` always sends a level; no `who`, no level-8 `duration`; reading the 17-level array needs a raw `call` | Without `level`, returns the array with `val` and `who` per level | The slotted write model’s “read every slot” step has no typed call. This is the AIO-60 ask already on file. It matters once Haystack writes are built, since AIO-193 is a read driver | Later |
+| H4 | `point_write` always sends a level; no `who`, no level-8 `duration`; reading the 17-level array needs a raw `call` | Without `level`, returns the array with `val` and `who` per level | The slotted write model’s “read every slot” step has no typed call. Asked of the stack’s design lead on 2026-12-23, with `who` and `duration` ([driver-binding.md](driver-binding.md)). It matters once Haystack writes are built, since AIO-193 is a read driver | Later |
 | H5 | `formats()` calls the Haystack 3 op `formats` | Serves Haystack 4’s `filetypes`; `formats` is not found | An error if anything calls it | Cosmetic |
 | H6 | Watch push over WebSocket | No Haystack WebSocket; Haxall is HTTP polling only | The WebSocket path cannot be tested here. The node’s driver should use HTTP watches, which matches the driver model’s “subscribe with a lease” mode | Note |
 
-What fits without change, on reading: SCRAM SHA-256 with a handshake token and then a bearer token (the client folds parameter names to lower case, so Haxall’s `handshakeToken` is found); the `read`, `nav`, `defs`, `about` and `close` shapes; single `hisRead` and `hisWrite`; error grids returned as `ClientError::Grid`.
+What fits without change, on reading: SCRAM SHA-256 with a handshake token and then a bearer token (the client folds parameter names to lower case, so Haxall’s `handshakeToken` is found); the `read`, `nav`, `defs`, `about` and `close` shapes; single `hisRead` and `hisWrite`; error grids returned as an error, not as data. That error (`ClientError::ServerError`) holds one fixed text and nothing of what the server said, so the driver cannot tell a lapsed watch from a refused request; more is asked of the stack ([driver-binding.md](driver-binding.md)).
 
 The client leaves reconnect and resubscribe to the caller. Haxall’s in-memory watches make that testable: restart the container, and the driver in `kelva-drivers` must sign in again, open a new watch and catch up.
 
@@ -155,7 +155,7 @@ Haxall is the reference for what a Haystack server says on the wire, and the ben
 
 | Lane | Server | Clock | When | Proves |
 | --- | --- | --- | --- | --- |
-| Kit, per PR | A Rust Haystack double in `bench/crates`, answering from recorded Haxall exchanges, with the fault logic in process behind the client’s `Transport` trait | The bench’s paused clock, in lockstep | Every PR that touches the driver | The driver’s logic: silence rules, quality mapping, write model, recovery, on a repeatable trace |
+| Kit, per PR | A Rust Haystack double in `bench/crates`, answering from recorded Haxall exchanges, with the fault logic in process behind the HTTP client that the node supplies. It answers sign-in itself, with test credentials and the server half of SCRAM from `rusty-haystack-core`, because sign-in exchanges are redacted in the recordings | The bench’s paused clock, in lockstep | Every PR that touches the driver | The client’s sign-in, encoding and error handling, and the driver’s logic: silence rules, quality mapping, write model, recovery, on a repeatable trace |
 | Oracle, nightly | Pinned Haxall in a container, behind the same fault logic as an HTTP forwarder (it reads each request so it can answer `watchSub` with an error grid or drop a `pointWrite` reply) | Wall time | Nightly on x86-64 and ARM, by hand, and on a Haxall or rusty-haystack pin advance | The driver works against a real server, and the double still matches that server |
 
 How the oracle keeps the double honest:
