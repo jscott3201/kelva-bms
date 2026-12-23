@@ -8,8 +8,7 @@ with no internet, and GitHub Pages at `/kelva-bms/`. Only the base path differs
 The workflow [`guide-pages.yml`](../.github/workflows/guide-pages.yml) publishes the guide at
 <https://jscott3201.github.io/kelva-bms/>. The lead starts it by hand. From v0.2.0 on that is a step of a
 release, from `main` ([`docs/release.md`](../docs/release.md), step 6). Until then the lead publishes it
-from `development`, because `main` still holds the guide of v0.1, and only when the live guide is wrong. No
-merge waits for it (owner, 2026-12-23).
+from `development` after a merge that changes `guide/`, because `main` still holds the guide of v0.1.
 
 A banner on every page says that nothing is released yet (`src/content.config.ts`). A page that sets a
 `banner` of its own loses it, so repeat the notice there.

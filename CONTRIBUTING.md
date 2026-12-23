@@ -65,8 +65,8 @@ tests are laid out and kept fast.
    [guide](guide/README.md).
 6. Run the gate on your last commit, and paste the end of its output into the pull request.
 
-A maintainer reviews it and merges it once the check named `CI OK` is green. The first time you
-contribute, the checks may wait until a maintainer starts them.
+A maintainer reviews it and merges it once the check named `CI OK` is green. The checks wait until a
+maintainer has read the change and starts them, again after each push, so run the gate yourself first.
 
 ## Standards and manuals
 
