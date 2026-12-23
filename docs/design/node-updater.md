@@ -329,7 +329,8 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
   - An end counts when it was made after that entry and still holds in the replaced store. What a closed state (below)
     took away is no end.
   - In the `access` section a row is ended when a revision after that entry took it out, as the removal of a provider
-    does with its rows: the section at that entry is compared with the head. A row that was not there at that entry is
+    does with its rows: the section at that entry is compared with the head. An act that still waits for its revision
+    counts as well (AIO-1091). A row that was not there at that entry is
     no end, and neither is a person who is only missing. So somebody who was made after a bundle keeps their access when
     the node returns to the displaced store.
 - **What is carried over:**
@@ -440,7 +441,7 @@ small file stands beside the live store from before the swap until the ends are 
 
 **Ending access while an update is on its way** is published at any time, also after an accepted switch and in the health
 window, where nothing else is. The list is closed: the acts of End access and End outside access, turning standing access
-off, marking an outside party, the narrowing changes that AIO-1091 settles, the undoing of a pairing of the site link
+off, marking an outside party, the acts that only take authority away ([`configuration-identity.md`](configuration-identity.md)), the undoing of a pairing of the site link
 without a handshake, and the undoing of a reachability change that
 nobody has confirmed ([`configuration-identity.md`](configuration-identity.md), "The confirm window"). A new build meets
 such a change only after a restore, or when damage kept the undo out. A return does not carry the undo over: the old

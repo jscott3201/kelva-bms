@@ -203,8 +203,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   - *When it closes.* The node closes it as soon as the part has ended, in whatever way, or is given up: before the
     back-off, before it is parked, and before the releases of a stop. At a restart that a person asked for, that is after
     the part's own stop, so that requests under way have their stop time.
-  - *What passes.* Only two things pass through a closed handle: a release, and the trip of a stop switch. Everything else
-    is refused and nothing is sent, the reset of a stop switch included. A late release names its claim by id, so it never
+  - *What passes.* Three things pass through a closed handle: a release, the trip of a stop switch, and from v0.4 an act
+    that only takes authority away ([configuration-identity.md](configuration-identity.md), "Acts that only take authority
+    away"; AIO-1091). Everything else is refused and nothing is sent, the reset of a stop switch included. A late release names its claim by id, so it never
     ends one that was placed anew. An extension today is a claim of its own with its own id, which somebody decided anew, so
     a late release does not end it either. It would end one whose renewal keeps the id ([command-authority.md](command-authority.md)).
   - *Taken* means that command authority begins to carry the order out, not that it waits in the line. What still waits

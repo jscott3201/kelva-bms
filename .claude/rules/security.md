@@ -59,6 +59,9 @@ lead moves the rules in when the release opens.
 
 ## Rules from the findings
 
+- Ended access counts from the next request, before it is stored or published, and no hang, damage, full disk or
+  restart brings it back. Before v0.6 one that the store never took is lost with a crash, and the answer says so
+  (AIO-1091, AIO-1130).
 - Size every agent grant so that the worst value inside it, at the fastest allowed rate, is safe:
   the grant is the boundary, not the model (F1).
 - Field data is unauthenticated: alarm when a bound device answers from a new address or two
