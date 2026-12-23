@@ -62,7 +62,9 @@ wins: tell the lead so this file is corrected.
   (`bench/budgets/<class>.json`, AIO-396).
 - v0.12 is tagged after a simulated year and after 30 days of the packaged node in real time on an arm64
   and an x86-64 virtual machine beside the building simulator, which runs on a machine of its own, with the scenarios of the note's
-  table run in that time. Both run the same candidate, and a fix to the node starts both again.
+  table run in that time. The year passes on the first candidate's commit before the stored formats freeze.
+  Both machines run the same candidate, and a fix to the node starts both, and the year, again, unless the
+  owner accepts less for that fix.
   No real building is part of the plan, and the release notes say so and name the open rows.
 
 ## The building simulator
@@ -79,7 +81,8 @@ wins: tell the lead so this file is corrected.
 - No recorded history of others is in the repository. The list of data sets names the licence, the credit and
   the digest of each file.
 - A test build may take identifiers from a source that follows the run's seed, so that two runs end with the
-  same digests. A release build has only the system's, and keys never come from the seeded one.
+  same digests. A release build has only the system's: the seeded source is behind a test-only feature that
+  the gate refuses there. Keys never come from it.
 
 ## The Haystack lane
 

@@ -45,7 +45,7 @@ node's layout number, and it may change in place until 1.0. It has these parts:
 
 | Part | Holds |
 | --- | --- |
-| `types` | Each type of device once: its vendor and model texts, and its objects with type, instance, name, units, description, COV increment, and how it takes a write: `none`, `priority` (a priority array) or `plain` (a value without one) |
+| `types` | Each type of device once: its vendor and model texts, and its objects with type, instance, name, units, description, COV increment, `initial` value, and how it takes a write: `none`, `priority` (a priority array) or `plain` (a value without one) |
 | `devices` | Each device: name, instance number, address, its type, and its source |
 | `sources` | Named sources: `replay` with a folder or bucket and its time settings, `plant` with a plant, a seed and a fault script, or `load` with the scale bench's file of change rates and a seed |
 | `network` | The address to bind, the port, and whether devices have an address each or a port each |
@@ -64,8 +64,9 @@ whose value type does not fit its object are refused at the start, each with the
 `kelva-simulator check` finds them all in one run and starts nothing.
 
 **While it runs**, `kelva-simulator device <name> silent` takes a device off the network and `back` returns
-it, over a local socket that only the user who started the simulator can open. The scenario runner uses it
-for lost devices. There is no control over the network.
+it, over a local socket. The socket exists only with `--control <path>`, has mode 0600, and takes one short
+line per request; a longer or unknown one is refused. The scenario runner uses it for lost devices. There is
+no control over the network.
 
 ## Replayed points
 
@@ -109,7 +110,7 @@ It does not hide a state that the recording marks.
 | A point of the kind `none`, or any property other than the present value | Refused with write access denied |
 | `priority` | The recording is written at priority 16, as the controller's own logic would write. A write at a higher priority wins and stays, through later samples, until it is relinquished. The point then shows the recorded value again |
 | `priority`, a write or a relinquish at 16 | Taken, and replaced by the next recorded sample, as a controller's own logic would replace it |
-| Every slot empty | The relinquish default, which is the last recorded value |
+| Every slot empty | The relinquish default. Each recorded sample sets it too, so it is the last recorded value |
 | A gap while a higher write holds | The commanded value stays without the fault flag, because the recording is not what is served. When it is relinquished and the gap goes on, the flag is set |
 | `plain` | A write replaces the value until the next recorded sample. This is for testing the array that the node keeps for such a point |
 | Minimum on and off times | Not there: a replayed object has no such property and never delays a write |
@@ -217,7 +218,7 @@ at that load would be.
 | Every schedule change came at its local time, also on the two days when the clock changes | v0.8.1 |
 | No record, file or table grows without the bound that its note gives | v0.8.1 |
 | A restart at a random step, chosen by the seed, continues as the notes say | v0.8.1 |
-| Two runs with one seed end with the same digests | v0.8.1 |
+| Two runs of one month with one seed end with the same digests | v0.8.1 |
 | Every sequence frame ran, or the journal says why not | v0.10 |
 | Compaction keeps every sample, and a retention rule removes what its preview listed and nothing else | v0.12 |
 
@@ -225,14 +226,20 @@ Each check reports how much it looked at, and one that looked at nothing fails.
 
 **The digests** cover the history's samples in order of series and time, the events, the journal's entries
 and the last value of every object. Equal digests need equal identifiers, and today the node takes the
-random part of an identifier from the system. AIO-1143 therefore hands the source of identifiers in, as the
-clock is handed in: a test build may give one that follows the seed, a release build has only the system's,
-and the gate refuses the other there as it refuses the simulated clock. Keys and secrets never come from
-it.
+random part of an identifier, and the name of the machine's start that every journal entry holds, from the
+system. AIO-1143 therefore hands both in, as the clock is handed in: a test build may give ones that follow
+the seed, a release build has only the system's. The seeded source sits behind a feature of its own, which
+joins the test-only features in `scripts/check-crate-graph.py`, and the check of the shipped build (AIO-361)
+looks for it too. Keys and secrets never come from it.
 
-It runs nightly for one month and by hand for a year, never in the pull request gate. It proves nothing
-about real time: no real timers, no network faults, no slow disk. Those need the packaged node and the
-simulator over UDP for days ([performance-budget.md](performance-budget.md)).
+The year runs a test build of the commit it is about, with the simulated clock and the seeded source. That
+build is never packaged, signed or published. A month runs nightly and a year by hand, never in the pull
+request gate. Before v0.12 is tagged the year passes on the commit of the first candidate and again on the
+commit of each later one, unless the owner accepts less for that fix
+([performance-budget.md](performance-budget.md), "The run of the first release").
+
+A simulated year proves nothing about real time: no real timers, no network faults, no slow disk. Those need
+the packaged node and the simulator over UDP for days.
 
 ## What was measured
 

@@ -214,7 +214,7 @@ pilot. The releases are now v0.1 Thin slice, v0.1.1 Corrections, v0.2 Core, v0.3
 v0.5 Watch, v0.5.1 Faults, v0.6 Command, v0.7 Diagnose, v0.7.1 Commission, v0.8 Schedules, v0.8.1
 Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden and v0.12 First
 release, the pilot. After it come v0.13 Savings, v0.14 Tenants and v0.15 Integrate. The later ones take
-minor numbers because the store layout may change only at a minor version once a site is installed.
+minor numbers because the store layout may change only at a minor version once it is frozen.
 The notes were converted the same day: every line that says when something ships carries today's name.
 A line that records what was decided, amended or first planned keeps the name it had then. Later that
 day the owner added v0.10.1 Engineer between v0.10 and v0.11, and the notes were amended with it. On

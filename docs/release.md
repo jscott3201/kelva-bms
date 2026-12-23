@@ -1,6 +1,6 @@
 # Releasing the node
 
-A release takes `development` as it stands into `main`, with its changelog section assembled from the
+A release takes `development` as it stands into `main` (v0.12 will not, see "Candidates"), with its changelog section assembled from the
 fragments, and the owner tags the commit that the merge leaves on `main`. Afterwards `main` goes back
 into `development`, so that the next release can merge. The release workflow that builds, signs and
 publishes from a tag is designed in [`releases-and-channels.md`](design/releases-and-channels.md) and
@@ -207,5 +207,8 @@ redirect a Pages site when a repository is renamed.
 
 Stop and ask the owner before the first `-rc`. How a candidate is prepared, and how a release's
 section takes in the sections of its candidates, is not settled (AIO-1014). The design note says
-which releases have candidates ("Channels and the release index"). The script already takes the
-form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.
+which releases have candidates ("Channels and the release index"). For v0.12 the release must equal the
+candidate that passed its run but for version and changelog. So from the first candidate it is taken from a
+branch of its own, not from `development` as it stands
+([`performance-budget.md`](design/performance-budget.md), "The run of the first release"). The steps for
+that join this document with the same issue. The script already takes the form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.
