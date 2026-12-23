@@ -1,7 +1,8 @@
 //! Giving a published site revision to the running node, and knowing which part of the node runs which.
 //!
-//! An [`Applier`] gives the newest revision to every [subsystem](crate::publish::Subsystem), and each [takes](crate::publish::Subsystem::apply) it at a
-//! boundary of its own. A [publish](crate::publish) does not wait for any of that: it is stored, and the applier hears of it.
+//! An [`Applier`] gives the newest revision to every [subsystem](crate::publish::Subsystem), and each
+//! [takes](crate::publish::Subsystem::apply) it at a boundary of its own. A [publish](crate::publish) does not wait for
+//! any of that: it is stored, and the applier hears of it.
 //!
 //! # While the node runs
 //!
@@ -20,8 +21,8 @@
 //!
 //! No subsystem runs anything then. Each is given the head first, and one that cannot take it the revision that it ran
 //! before the start. That could give back what somebody has taken away, so one that decides who may do what
-//! [never goes back](crate::publish::Subsystem::may_go_back): it stays without a revision and gives nobody anything. A publish that was
-//! stored and not applied when the node stopped is finished by that, with nothing else to do.
+//! [never goes back](crate::publish::Subsystem::may_go_back): it stays without a revision and gives nobody anything. A
+//! publish that was stored and not applied when the node stopped is finished by that, with nothing else to do.
 //!
 //! While the head is a revision that the settings file of the node has made, the start is refused instead. Whoever edits
 //! that file is at the box.
