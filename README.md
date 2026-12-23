@@ -155,6 +155,8 @@ It also needs Node 22.24.0 (pinned in `.node-version`), Python 3.11 or later,
 
 ## Licence
 
+Copyright 2026 Aionforge Labs Inc.
+
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT licence](LICENSE-MIT) at your option. Unless you explicitly state otherwise, any contribution
 intentionally submitted for inclusion in this work by you, as defined in the Apache-2.0 licence,
