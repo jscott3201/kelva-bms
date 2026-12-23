@@ -29,7 +29,7 @@
 //! request through for each order, and holds back what its stack would send again.
 //!
 //! **A write that nobody wants any more.** A part of the node may hang with a request, and is given up. So each start of
-//! a part has a [handle of its own](Commands::for_part), and an order through one whose part is over is
+//! a part has a [handle of its own](NodeCommands::for_part), and an order through one whose part is over is
 //! [refused](Refusal::PartEnded) when its turn comes. A release passes: it takes away what the part has left.
 //!
 //! **A write or a release to another device.** The driver asks for the name of the device together with the
@@ -111,7 +111,7 @@ pub use claim::{
     Answered, Attempt, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Orphan, Orphans,
     Outcome, Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
 };
-pub use handle::{Answer, Commands, LossRefused, ReleaseRefused};
+pub use handle::{Answer, Commands, LossRefused, NodeCommands, ReleaseRefused};
 pub use ledger::SHAPE as LEDGER_SHAPE;
 pub use level::{Confirmation, Level, LevelTable, TableRefused};
 pub use path::CommandPath;

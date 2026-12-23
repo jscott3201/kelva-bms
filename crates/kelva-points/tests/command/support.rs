@@ -22,7 +22,8 @@ use kelva_drivers::contract::{
 };
 use kelva_points::command::{
     Answer, AskedEnd, Boot, Claim, CommandPath, CommandSettings, Commands, Level, LevelTable,
-    PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused, WriteRequest, Writer,
+    NodeCommands, PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused,
+    WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
@@ -323,13 +324,13 @@ impl Site {
         self.wire.read_ledger(&file);
         let told = Arc::clone(&read_backs.lock().unwrap().told);
         self.wire.node_is_told(told);
-        turns.node_runs(commands.clone(), points);
+        turns.node_runs(Commands::clone(&commands), points);
         let path = tokio::spawn(async move {
             path.run().await;
         });
         let node = Node {
             releaser: Releaser {
-                commands: commands.clone(),
+                commands: Commands::clone(&commands),
                 released,
                 turns,
             },
@@ -525,7 +526,7 @@ async fn start_device(link: &InMemoryLink, instance: u32) -> SimulatedDevice {
 
 /// A running node.
 pub struct Node {
-    pub commands: Commands,
+    pub commands: NodeCommands,
     /// The driver's other half.
     pub read: Arc<dyn ReadHalf>,
     more_losses: Arc<AtomicU64>,

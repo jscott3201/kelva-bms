@@ -29,8 +29,8 @@ use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Recorder;
 use kelva_points::collection::Collector;
 use kelva_points::command::{
-    AskedEnd, Boot, CommandPath, CommandSettings, Commands, Level, LevelTable, PersonName,
-    ReleaseRequest, RequestKey, WriteRequest, Writer,
+    AskedEnd, Boot, CommandPath, CommandSettings, Commands, Level, LevelTable, NodeCommands,
+    PersonName, ReleaseRequest, RequestKey, WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
@@ -231,7 +231,7 @@ impl Building {
             boot: boot.clone(),
             commands_per_minute,
         };
-        let first = state(commands.clone(), COMMANDS_PER_MINUTE);
+        let first = state(Commands::clone(&commands), COMMANDS_PER_MINUTE);
         Node {
             commands,
             api: Api::of(first, Limits::default()),
@@ -349,7 +349,7 @@ fn written_by(frame: &Bytes) -> Option<PropertyValue> {
 /// A node that runs.
 pub struct Node {
     pub api: Api,
-    pub commands: Commands,
+    pub commands: NodeCommands,
     state: Box<dyn Fn(Commands, NonZeroU32) -> State>,
     path: AbortHandle,
     is_hanging: Arc<AtomicBool>,
@@ -360,7 +360,7 @@ impl Node {
     /// Serves anew with other bounds. What was served before goes on.
     pub fn serve_with(&mut self, limits: Limits, commands_per_minute: u32) {
         let commands_per_minute = NonZeroU32::new(commands_per_minute).unwrap();
-        let state = (self.state)(self.commands.clone(), commands_per_minute);
+        let state = (self.state)(Commands::clone(&self.commands), commands_per_minute);
         self.api = Api::of(state, limits);
     }
 

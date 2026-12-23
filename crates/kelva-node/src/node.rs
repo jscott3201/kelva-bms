@@ -48,9 +48,9 @@
 //! request that hangs. [`Stopped`] says how each one went.
 //!
 //! What was given up may still run, and may come free during the releases. So the API commands through a [handle of its
-//! own](kelva_points::command::Commands::for_part), with a [fence](kelva_base::supervision::Fence) that the node closes
-//! when the step of the API is over, however that went, and before the next one begins. From then on command authority
-//! refuses what the API has asked for and what had not begun. The releases go through the node's own handle.
+//! own](kelva_points::command::NodeCommands::for_part), with a [fence](kelva_base::supervision::Fence) that the node
+//! closes when the step of the API is over, however that went, and before the next one begins. From then on command
+//! authority refuses what the API has asked for and what had not begun. The releases go through the node's own handle.
 //!
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
 //! that was given up may do so until the process ends, and that is the same as a loss of power at that moment.

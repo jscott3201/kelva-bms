@@ -389,7 +389,8 @@ impl Problem {
         wait: Option<u64>,
     ) -> Self {
         let mut detail = sentence(words(why));
-        if claim.is_none() || key == Key::Another {
+        // For a part that is over, the key was not looked for.
+        if claim.is_none() || key == Key::Another || why.rule == Refusal::PartEnded {
             detail.push(' ');
             detail.push_str(SAYS_NOTHING);
         }

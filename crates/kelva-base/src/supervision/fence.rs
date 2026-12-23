@@ -26,8 +26,8 @@ impl Fence {
         Pass(Arc::clone(&self.0))
     }
 
-    /// From now on no [`Pass`] of this start is good. What was begun with one before goes on to its end. It waits for
-    /// nothing.
+    /// From now on no [`Pass`] of this start is good. A look at the same moment may still find it good, and what was
+    /// begun with one goes on to its end. This waits for none of that.
     pub fn close(&self) {
         // Whoever hears from here after this, such as through the line of command authority, finds it closed.
         self.0.0.store(true, Ordering::Release);

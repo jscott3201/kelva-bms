@@ -1,19 +1,25 @@
 //! An API that has ended or was given up commands nothing any more, whatever of it comes free later.
 
+use std::thread;
+
+use kelva_base::store::StoreError;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
 use kelva_points::command::{Commands, Outcome, Refusal};
 use kelva_points::sample::Value;
 use serde_json::json;
+use tokio::task::yield_now;
 use tokio::time::timeout;
 
 use super::building::{
     Building, ON, Running, SECOND, fan, left, mode, on_each_line, setpoint, until,
 };
 use super::held_locks::count;
+use super::order::STOP;
+use super::recording::last;
 use super::releasing::request;
 use super::watching::{WAYS, take_away};
-use crate::node::{Part, StepEnd, Why};
+use crate::node::{Part, StartFailed, StepEnd, Why};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
@@ -93,6 +99,36 @@ async fn a_command_of_the_api_that_still_waits_in_the_line_after_its_stop_is_ref
     assert_eq!(building.released(), usize::try_from(MODES).unwrap());
 }
 
+/// The API has time to answer what it has taken, and its way is closed only after that. Here the last command is behind
+/// one write, and is carried out while the API stops.
+#[tokio::test(start_paused = true)]
+async fn a_command_that_has_its_turn_while_the_api_stops_is_carried_out_and_released() {
+    let building = Building::with_modes(1).await;
+    let node = building.start("first").await;
+    building.device.answer_after(SECOND / 5);
+    drop(node.write("mode", mode(1), Value::Multistate(2)));
+    let api = node.api;
+    let value = json!({"kind": "boolean", "boolean": true});
+    let asked = tokio::spawn(async move { api.command(fan(), value).await });
+    // The API reads it in this time. The clock stands still, so the write before it goes no further.
+    for _ in 0..100 {
+        thread::sleep(SECOND / 1000);
+        yield_now().await;
+    }
+    let commands = &node.node.parts.authority.as_ref().unwrap().commands;
+    let open = commands.open_claims();
+    assert!(open.iter().all(|claim| claim.point != fan()), "{open:?}");
+
+    let stopped = node.node.stop().await;
+    // One that was not in the line yet would be refused here, because the node stops.
+    let (status, claim) = asked.await.unwrap();
+    assert_eq!(status, 200, "{claim}");
+    assert_eq!(building.refused(), [""; 0]);
+    assert_eq!(building.released(), 2);
+    assert_eq!(left(&stopped), []);
+    assert_eq!(building.slot(FAN).await, None);
+}
+
 /// The API hangs, so its step is given up. One of its requests waits in the line then. Others come free one after another
 /// while the node releases the claims: at the first word of that, and with each look at the ledger.
 #[tokio::test(start_paused = true)]
@@ -161,4 +197,57 @@ async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_
         assert_eq!(building.refused(), [REFUSED]);
         assert_eq!(building.slot(SETPOINT).await, None);
     }
+}
+
+/// The node stops after that. Until it does, the API is there for whoever has to act.
+#[tokio::test(start_paused = true)]
+async fn the_end_of_another_service_takes_nothing_from_the_api() {
+    for part in [Part::Recorder, Part::Loader] {
+        let (building, mut node) = Building::with_node().await;
+        take_away(part, None, &building, &mut node.node.parts).await;
+        let why = timeout(3 * SECOND, node.node.until_it_is_to_stop()).await;
+        assert!(matches!(why, Ok(Why::Ended(ended)) if ended.part == part));
+        node.turn_on_the_fan().await;
+        assert_eq!(building.slot(FAN).await, Some(ON));
+        let stopped = node.node.stop().await;
+        assert_eq!(left(&stopped), []);
+        assert_eq!(building.refused(), [""; 0]);
+        assert_eq!(building.slot(FAN).await, None);
+    }
+}
+
+/// Somebody alters the table of the claims after the ledger was opened. The node cannot give the API a handle then, and
+/// releases what it has from before.
+#[tokio::test(start_paused = true)]
+async fn a_start_that_can_make_no_handle_for_the_api_stops_in_order_and_leaves_no_claim() {
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    node.crash().await;
+    assert_eq!(building.slot(FAN).await, Some(ON));
+    let path = building.store();
+    let spoiling = on_each_line(move |line| {
+        if line.contains("the ledger has a claim from before this start") {
+            let store = rusqlite::Connection::open(&path).unwrap();
+            let spoil = "ALTER TABLE points_claim ADD COLUMN extra TEXT";
+            store.execute_batch(spoil).unwrap();
+        }
+    });
+    let not_started = building.try_start("first").await.err().unwrap();
+    drop(spoiling);
+    let other = StoreError::OtherShape("points_claim");
+    assert!(matches!(&not_started.why, StartFailed::Claims(Part::Api, why) if *why == other));
+    let words = format!("the claims in the store cannot be opened for the API: {other}");
+    assert_eq!(not_started.to_string(), words);
+    let stopped = &not_started.stopped;
+    // The API never ran.
+    let steps: Vec<_> = { STOP[1..].iter() }
+        .map(|part| (*part, StepEnd::InOrder))
+        .collect();
+    assert_eq!(stopped.steps, steps);
+    assert_eq!(left(stopped), []);
+    assert_eq!(building.slot(FAN).await, None);
+    assert_eq!(building.released(), 1);
+    let last = last(&building);
+    let says = ["cause", "part"].map(|field| last[field].clone());
+    assert_eq!(says, [json!("start_failed"), json!("api")]);
 }

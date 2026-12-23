@@ -22,7 +22,7 @@ use tokio::time::sleep;
 
 use self::releasing::First;
 use super::claim::{Claim, Hold, Orphan, Outcome, Sent};
-use super::handle::{Asked, Commands, LossRefused, Order, Release};
+use super::handle::{Asked, LossRefused, NodeCommands, Order, Release};
 use super::held::{Held, Step};
 use super::ledger::{Ledger, to_the_microsecond};
 use super::level::LevelTable;
@@ -65,16 +65,16 @@ const MOST_WAITING: usize = 64;
 /// The one path by which the node changes anything on a device.
 ///
 /// It takes the write half of a driver **by value**. A driver has one, and nothing leads from any other
-/// half to it, so nobody else can write. What others have are [`Commands`].
+/// half to it, so nobody else can write. What others have are [`Commands`](super::Commands).
 ///
 /// It does one thing at a time: a request, or one read or release that is due. So two writes to one point
 /// keep their order, and nothing else of the node touches a slot between the read and the write of it. The
 /// regular reads of the driver go on beside it.
 ///
 /// Writes are carried out in the order in which they were asked for, unless the part of the node that asked is over by
-/// then: [`Commands`] says what that is. A release does not wait for them: its end is
-/// decided and stored before the device is asked for anything new. [`Commands::release`] says what that means for
-/// a write to the same point.
+/// then: [`Commands`](super::Commands) says what that is. A release does not wait for them: its end is
+/// decided and stored before the device is asked for anything new. [`release`](super::Commands::release) says what that
+/// means for a write to the same point.
 ///
 /// [`run`](Self::run) has to run for as long as the node does. **Without it no write ends in time**: treat
 /// its end as a failure of the node.
@@ -214,8 +214,9 @@ fn is_writable(point: &Point) -> bool {
 
 impl CommandPath {
     /// Opens the ledger in the node's `store`, and takes up every claim in it that is not over. The table is
-    /// made when it is not there. Nothing is sent before [`run`](Self::run), which marks `heartbeat`. The [`Commands`]
-    /// are the node's own, and each part that commands has [its own](Commands::for_part) from them.
+    /// made when it is not there. Nothing is sent before [`run`](Self::run), which marks `heartbeat`. The
+    /// [`NodeCommands`] are the node's own, and each part that commands has [its own](NodeCommands::for_part) from
+    /// them.
     ///
     /// It waits for the disk, and up to five seconds for another connection. Open one only for a store, and no
     /// second one after it in the same process.
@@ -223,14 +224,14 @@ impl CommandPath {
     /// # Errors
     ///
     /// [`StartRefused`]. A claim that cannot be read is no reason: every other one has to end in time. It is
-    /// [listed](Commands::unreadable_claims), and nothing is written to its point.
+    /// [listed](super::Commands::unreadable_claims), and nothing is written to its point.
     pub fn open(
         settings: CommandSettings,
         device: Box<dyn WriteHalf>,
         store: &Store,
         clock: Clock,
         heartbeat: Heartbeat,
-    ) -> Result<(Self, Commands), StartRefused> {
+    ) -> Result<(Self, NodeCommands), StartRefused> {
         let now = clock.now();
         let mut spots = BTreeMap::new();
         for point in settings.allowed {
@@ -261,7 +262,7 @@ impl CommandPath {
         let reader = reader.map_err(|error| StartRefused::Ledger(error.into()))?;
         let (sender, orders) = mpsc::channel(MOST_WAITING);
         let (releaser, releases) = mpsc::channel(MOST_WAITING);
-        let commands = Commands::new(sender, releaser, view, Arc::new(reader));
+        let commands = NodeCommands::new(sender, releaser, view, Arc::new(reader));
         let path = Self {
             losses: device.losses(),
             in_flight,
@@ -282,7 +283,7 @@ impl CommandPath {
     }
 
     /// Works until it is dropped: it ends what is due, looks at what is in force, and carries out what
-    /// [`Commands`] ask for.
+    /// [`Commands`](super::Commands) ask for.
     pub async fn run(mut self) -> Infallible {
         // Nobody can ask any more when a line is closed. What is in force still has to end.
         let (mut are_orders_open, mut are_releases_open) = (true, true);

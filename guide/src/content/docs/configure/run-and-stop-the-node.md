@@ -72,8 +72,9 @@ priority that has a value on the device. A value that somebody else wrote in the
 3. Look at `claims_left` in that line. `0` means that nothing is left on the equipment.
 4. If it is not `0`, look for the lines with `a claim`. Each one names a point that may still hold a value of the node.
 
-A command that still waits for its turn after the API has stopped is refused with `part_ended`, and writes nothing. Send it
-again with the same key when the node runs.
+A command that still waits for its turn when the API is over writes nothing. The log has `a write is refused` with the
+`rule` `part_ended`, but the caller may get `outcome_unknown` or no answer. Send the command again with the same key
+when the node runs: it is never written twice.
 
 The node also stops when its terminal closes (`SIGHUP`), even if you started it with `nohup`. To keep it running without
 a terminal, run it under a service manager.

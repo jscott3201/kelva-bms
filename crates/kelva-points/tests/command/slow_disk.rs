@@ -17,7 +17,7 @@ use kelva_drivers::contract::{
     Value, WriteAnswer, WriteBlocked, WriteHalf, WriteOrder, WritePlace,
 };
 use kelva_points::command::{
-    AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, Outcome,
+    AskedEnd, ClaimState, CommandPath, CommandSettings, Commands, EndCause, NodeCommands, Outcome,
     ReleaseRefused, WriteRequest,
 };
 use kelva_points::point::Point;
@@ -203,7 +203,7 @@ fn device(is_elsewhere: bool) -> DeviceId {
 }
 
 /// Starts a node on `slots`.
-pub fn start(folder: &Folder, slots: &Slots) -> Commands {
+pub fn start(folder: &Folder, slots: &Slots) -> NodeCommands {
     let store = Store::open(&folder.file()).unwrap();
     let points = (1..=COUNT + 1).map(|number| Point {
         id: id(number),
@@ -224,7 +224,7 @@ pub fn start(folder: &Folder, slots: &Slots) -> Commands {
 
 /// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end at the instant that this
 /// gives.
-async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (Commands, Instant) {
+async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (NodeCommands, Instant) {
     let commands = start(folder, slots);
     let end = Instant::now() + 3 * SECOND;
     for number in 1..=COUNT {

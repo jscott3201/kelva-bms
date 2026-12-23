@@ -588,6 +588,7 @@ mod tests {
                 StartFailed::Commands(StartRefused::AllowedTwice(point)),
                 Part::Commands,
             ),
+            (StartFailed::Claims(Part::Api, StoreError::Gone), Part::Api),
             (
                 StartFailed::Point(InvalidPoint::DuplicateId(point)),
                 Part::Collection,

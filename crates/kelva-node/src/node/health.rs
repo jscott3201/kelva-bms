@@ -19,7 +19,7 @@ use kelva_drivers::contract::{
 };
 use kelva_faults::recorder::{self, Monitor, Now, Unknown};
 use kelva_points::collection::{Collector, Counts};
-use kelva_points::command::{Commands, Orphans};
+use kelva_points::command::{NodeCommands, Orphans};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 use tracing::{error, info, warn};
@@ -67,7 +67,7 @@ pub(super) struct Sources {
     pub(super) read: Arc<dyn ReadHalf>,
     pub(super) collector: Arc<Collector>,
     pub(super) monitor: Monitor,
-    pub(super) commands: Commands,
+    pub(super) commands: NodeCommands,
     /// It keeps the store open, so whoever stops the node drops this first.
     pub(super) store: Store,
 }

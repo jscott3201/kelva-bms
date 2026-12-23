@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,17 +30,14 @@ use super::told::tell_of_unrecorded;
 ///
 /// # The handle of a part
 ///
-/// Each start of a part that commands has a [handle of its own](Self::for_part), with the [`Pass`] of that start. A
-/// clone is the same handle. **Once the part has ended or was given up, nothing begins through its handle but a
-/// release.** The command path looks at the pass once, when it begins to carry an order out, so what still waits in the
-/// line then is [refused](Refusal::PartEnded), and what it had begun runs to its end. A [release](Self::release) passes
-/// always: it takes away what the part has left, and names the one claim that it is for.
+/// Each start of a part that commands has a [handle of its own](NodeCommands::for_part), with the [`Pass`] of that
+/// start. A clone is the same handle. **Once the part has ended or was given up, nothing begins through its handle but
+/// a release.** The command path looks at the pass once, when it begins to carry an order out, so what still waits in
+/// the line then is [refused](Refusal::PartEnded), and what it had begun runs to its end. A [release](Self::release)
+/// passes always: it takes away what the part has left, and names the one claim that it is for.
 ///
 /// Reading is no command, and goes on as before. The claims belong to whoever asked for them and not to the handle, so
 /// the next start of the part goes on with them.
-///
-/// The handle that [`CommandPath::open`](super::CommandPath::open) gives is the node's own, for its stop. It has no pass,
-/// and nothing closes it.
 #[derive(Clone, Debug)]
 pub struct Commands {
     orders: mpsc::Sender<Order>,
@@ -107,41 +105,77 @@ impl Answer {
     }
 }
 
-impl Commands {
-    /// The node's own handle.
+/// The node's own handle, which [`CommandPath::open`](super::CommandPath::open) gives. It does what [`Commands`] do. It
+/// has no pass, and nothing closes it, so the node can stop with it. The same holds for the [`Commands`] that it leads
+/// to. So a part gets neither of them.
+///
+/// This alone makes the [handle of a part](Self::for_part). What is left of a part that is over cannot get a good pass
+/// in the place of its own:
+///
+/// ```compile_fail,E0599
+/// # use kelva_base::{store::StoreError, supervision::Pass};
+/// # use kelva_points::command::{Commands, NodeCommands};
+/// fn command_again(of_the_part: &Commands, pass: Pass) -> Result<Commands, StoreError> {
+///     of_the_part.for_part(pass)
+/// }
+/// ```
+///
+/// Whoever starts the part again can:
+///
+/// ```
+/// # use kelva_base::{store::StoreError, supervision::Pass};
+/// # use kelva_points::command::{Commands, NodeCommands};
+/// fn start_again(of_the_node: &NodeCommands, pass: Pass) -> Result<Commands, StoreError> {
+///     of_the_node.for_part(pass)
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct NodeCommands(Commands);
+
+impl NodeCommands {
     pub(super) const fn new(
         orders: mpsc::Sender<Order>,
         releases: mpsc::Sender<Release>,
         view: Arc<View>,
         reader: Arc<Reader>,
     ) -> Self {
-        Self {
+        Self(Commands {
             orders,
             releases,
             view,
             reader,
             pass: None,
-        }
+        })
     }
 
     /// The handle of one start of a part of the node, which commands for as long as `pass` is good. It is for the same
     /// command path, and what is in memory is the same for both.
     ///
-    /// It has a connection to the store of its own for the [claims that are over](Self::claim). So when a read of one
-    /// start hangs at the disk, those of the next one and of the node itself do not wait for it. **This opens the
+    /// It has a connection to the store of its own for the [claims that are over](Commands::claim). So when a read of
+    /// one start hangs at the disk, those of the next one and of the node itself do not wait for it. **This opens the
     /// connection, and blocks for as long as the disk takes.** Nobody else waits for that.
     ///
     /// # Errors
     ///
     /// The error of the store.
-    pub fn for_part(&self, pass: Pass) -> Result<Self, StoreError> {
-        Ok(Self {
+    pub fn for_part(&self, pass: Pass) -> Result<Commands, StoreError> {
+        Ok(Commands {
             reader: Arc::new(self.view.reader()?),
             pass: Some(pass),
-            ..self.clone()
+            ..self.0.clone()
         })
     }
+}
 
+impl Deref for NodeCommands {
+    type Target = Commands;
+
+    fn deref(&self) -> &Commands {
+        &self.0
+    }
+}
+
+impl Commands {
     fn order(&self, what: Asked) -> Order {
         Order {
             what,
@@ -280,8 +314,8 @@ impl Commands {
     /// It reads what is in memory and nothing else. It waits for no device and no disk, sends nothing and records
     /// nothing. So a repeat of a request whose device takes long to answer can be told its claim at once. From the
     /// moment the claim is stored until it is over, [`write`](Self::write) would answer from the same claim, only
-    /// later, and as the claim stands by then. The [handle of a part](Self::for_part) that is over still gives this
-    /// answer, as it still gives a claim, although `write` is refused there.
+    /// later, and as the claim stands by then. The [handle of a part](NodeCommands::for_part) that is over still gives
+    /// this answer, as it still gives a claim, although `write` is refused there.
     #[must_use]
     pub fn repeat_of_open(&self, request: &WriteRequest) -> Option<Answer> {
         if self.orders.is_closed() {
@@ -369,7 +403,7 @@ impl Error for ReleaseRefused {}
 pub enum LossRefused {
     /// The command path ended before it answered.
     Stopped,
-    /// The [part](Commands::for_part) that asked had ended or was given up.
+    /// The [part](NodeCommands::for_part) that asked had ended or was given up.
     PartEnded,
 }
 
