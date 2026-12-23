@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::rule::ProgramKey;
 
-/// The part of the word that has the [place](Mark::place) of a program. The number of the turn is in the rest.
+/// The part of the word that has the [place](Marked::place) of a program. The number of the turn is in the rest.
 const PROGRAM: u64 = u32::MAX as u64;
 
 /// The turns of the loaders of one book. One that a loader began ends when the next one begins, or when somebody
