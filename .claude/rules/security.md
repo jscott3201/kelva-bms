@@ -69,10 +69,11 @@ lead moves the rules in when the release opens.
 - One egress guard serves every outbound client the node makes on the management side, each registered
   with it by kind; an unregistered kind cannot connect. It resolves and checks the address at every
   connect, pins it for the request and refuses redirects (F6, AIO-825). It is built at v0.4 Serve
-  (AIO-868). The node's HTTP goes through one client of its own on `hyper` and rustls: no node crate
-  reaches the management side with another or brings `reqwest`, and a library that needs HTTP is given
-  ours (owner, 2026-12-23). The `kelva` tool and the assistant have clients of their own, on `hyper` and
-  rustls too, outside the guard.
+  (AIO-868). The node's HTTP goes through one client of its own on `hyper` and rustls, not `reqwest`: no
+  node crate reaches the management side with another, and a library that needs HTTP is given ours
+  (owner, 2026-12-23). What a destination trusts stays with its purpose in the key register. The
+  `kelva` tool and the assistant have clients of their own, on `hyper` and rustls too, outside the
+  guard.
 - A named proxy must be on the management interface. The console socket is owner `kelva`, group
   `kelva-admin`, mode 0660, made by a systemd socket unit (node-lifecycle-security.md). Origin
   decides Emergency, so tests prove an unnamed proxy is not local and another local user cannot

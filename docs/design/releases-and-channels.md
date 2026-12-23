@@ -241,8 +241,8 @@ other's files along (AIO-793):
   by its suffix (a pre-release suffix is `candidate`), and Verify refuses a manifest whose `channel` disagrees with
   its version's suffix. Download addresses are not taken from the index: the node and the tool
   build them from the version on the fixed release origin (`https://github.com/jscott3201/kelva-bms/releases/download/`),
-  over HTTPS, through the egress guard (threat model F6), and fetch the index from the fixed Pages origin the same
-  way.
+  over HTTPS, and fetch the index from the fixed Pages origin the same way: the node through the egress guard (threat
+  model F6), the tool through its own client, outside it.
 - It carries `issued` and `expires`. The verifier requires `issued` to be within 10 minutes of the bundle's
   timestamp-authority time, `expires` to be at most 14 days after `issued`, and, on the node, `issued` to be no later
   than its trusted clock plus 10 minutes. The workflow re-signs every 7 days and after each release.
@@ -551,7 +551,8 @@ from the build lead's review of 2026-12-20. Freezing layouts per minor version w
   check of a root chain from bytes stays (`TrustedMetadataSet`). Targets are checked with `Metadata::verify_threshold`,
   because the set's own way wants a snapshot and an unexpired date, and the updater has neither. AIO-792 takes them that way.
 - A download of a release asset from GitHub is answered with a redirect to another host (checked 2026-12-23), and the
-  egress guard refuses redirects. AIO-1123 settles that before v0.12.
+  egress guard refuses redirects. The tool is outside the guard, and no note says yet whether its client follows one.
+  AIO-1123 settles both before v0.12.
 - GitHub documentation on [immutable releases](https://docs.github.com/en/enterprise-cloud@latest/code-security/concepts/supply-chain-security/immutable-releases)
   and [verifying release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity).
   Read 2026-12-20.
