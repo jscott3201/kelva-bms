@@ -34,6 +34,16 @@ Some work belongs elsewhere. Fault rules and sequences live in the
 [Open Control Engine](https://github.com/jscott3201/open-control-engine), and the BACnet protocol in
 [rusty-bacnet](https://github.com/jscott3201/rusty-bacnet).
 
+## Find your way around
+
+| Path | What is there |
+| --- | --- |
+| [`crates/`](crates/) | The site node, the `kelva` tool and the parts they are made of, in Rust |
+| [`bench/`](bench/) | The simulated controllers, for tests only |
+| [`web/`](web/) | The web workspace, in React and TypeScript |
+| [`guide/`](guide/) | The user guide. Each page arrives with the feature it describes |
+| [`docs/design/`](docs/design/README.md) | The design notes: what was decided, and why |
+
 ## Build and test
 
 [Build from source](guide/src/content/docs/develop/build-from-source.md) lists the tools you need. One
@@ -62,7 +72,7 @@ tests are laid out and kept fast.
    do not count. The gate refuses a longer file.
 5. For a change that a user or a caller can see, add a changelog fragment, one short file in
    [`changelog.d/`](changelog.d/README.md) that says what changed, and update its page in the
-   [guide](guide/README.md).
+   [guide](guide/README.md). Correct any sentence of the [README](README.md) that your change makes untrue.
 6. Run the gate on your last commit, and paste the end of its output into the pull request.
 
 A maintainer reviews it and merges it once the check named `CI OK` is green. The checks wait until a
