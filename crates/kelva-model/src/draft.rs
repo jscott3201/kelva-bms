@@ -69,6 +69,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::SystemTime;
 
+use kelva_base::digest::Digest;
 use kelva_base::id::DraftId;
 use kelva_base::journal::{Act, Actor, ActorWords, Body, Entry, Outcome, Stamp, Subject, append};
 use rusqlite::Transaction;
@@ -425,7 +426,7 @@ fn new_rows(
     let mut seen = Rows::of(moment, seen.as_ref());
     // Of each row, by the draft and then by this call as well.
     let wanted = changes.iter().map(|change| (change.record, change.key));
-    let mut made = table::made(moment, draft.id, wanted)?;
+    let mut made = table::made(moment, draft.id, wanted, |made| made)?;
     let mut rows = Vec::with_capacity(changes.len());
     let mut added = 0;
     for (at, change) in changes.iter().enumerate() {
@@ -709,11 +710,18 @@ pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused
     table::find(moment, id)?.ok_or(DraftRefused::NoSuchDraft(id))
 }
 
-/// Rows as canonical text, by the name of their record and their key. `None` is for one that is not there.
-pub(crate) type RowTexts<'a> = BTreeMap<(&'a str, &'a str), Option<String>>;
+/// The digest of the canonical text of a row. `None` is for one that is not there.
+pub(crate) type RowDigest = Option<Digest>;
+
+/// Of each row, by the name of its record and its key.
+pub(crate) type RowDigests<'a> = BTreeMap<(&'a str, &'a str), RowDigest>;
+
+pub(crate) fn digest_of_row(text: Option<&str>) -> RowDigest {
+    text.map(|text| Digest::of(text.as_bytes()))
+}
 
 /// What the site revision with this number has made of each of these rows, for those of which a change of its draft counts.
-/// A row is named by its record and its key.
+/// Never more than one of them is in memory.
 ///
 /// `None` when nobody can say so without the sections: the draft is gone, or it is not as it was
 /// [published](altered_since).
@@ -721,23 +729,18 @@ pub(crate) fn made_in<'a>(
     moment: &Transaction<'_>,
     site_revision: u64,
     rows: impl Iterator<Item = (&'a str, &'a str)>,
-) -> Result<Option<RowTexts<'a>>, DraftRefused> {
+) -> Result<Option<RowDigests<'a>>, DraftRefused> {
     let Some(id) = table::of_site_revision(moment, site_revision)? else {
         return Ok(None);
     };
     let made = read(moment, id).and_then(|draft| match altered_since(moment, &draft)? {
-        None => table::made(moment, id, rows).map(Some),
+        None => table::made(moment, id, rows, |made| digest_of_row(made.row.as_deref())).map(Some),
         Some(_) => Ok(None),
     });
-    let made = match made {
-        Err(DraftRefused::Altered(_)) => None,
-        made => made?,
-    };
-    Ok(made.map(|rows| {
-        rows.into_iter()
-            .map(|(name, made)| (name, made.row))
-            .collect()
-    }))
+    match made {
+        Err(DraftRefused::Altered(_)) => Ok(None),
+        made => made,
+    }
 }
 
 /// Some of the changes of a draft.

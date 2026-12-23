@@ -42,14 +42,20 @@ pub struct RolledBack {
     /// Every row that the revisions have changed and somebody else has changed since, in the order of the records' names and
     /// then of the keys. The draft leaves them as they are.
     ///
-    /// It is every one of them, and nothing stores the list. So it can be as long as all that the revisions have changed:
-    /// 27,000 points take 4 MB here, and the most rows that there is [room](crate::rollback) for, 69,000 short ones, 16 MB.
+    /// It is every one of them. So it can be as long as all that the revisions have changed: 27,000 points take 4 MB here,
+    /// and the most rows that there is [room](crate::rollback) for, 69,000 short ones, 16 MB.
+    ///
+    /// Nothing stores the list, and the draft does not tell. Whoever has lost it, as in a crash after the last call, asks
+    /// for the same rollback again: on the same head it names the same rows. That opens one more draft.
     pub left_out: Vec<LeftOut>,
 }
 
 impl Publisher {
     /// Makes a draft that takes published site revisions [back](crate::rollback), and names what it leaves out. It is open,
     /// and is planned and published like any other.
+    ///
+    /// Until AIO-1091 that draft also brings back a grant, a point on the allow list or a remote flag that somebody took
+    /// away, so nothing outside of this crate may offer a rollback to a person before that.
     ///
     /// It has the place of a plan until the draft is whole, because all that goes back is in memory for so long. That is a
     /// quarter of a second for one row of a site with 27,000 points, and 4 s for the most rows that a draft can have, in a
@@ -59,17 +65,19 @@ impl Publisher {
     /// # Errors
     ///
     /// [`NotRolledBack`]. After [`NotRolledBack::Busy`] and [`NotRolledBack::NotReversed`] nothing was stored, and after
-    /// [`NotRolledBack::NotFilled`] no open draft is there but the one that it names.
+    /// [`NotRolledBack::NotFilled`] no open draft is there but the one that it names. After a crash there can be one of which
+    /// nobody was told: when it has no mark it is whole, and [what was left out](RolledBack::left_out) can be asked for again.
     pub fn roll_back(&self, what: &RollBack<'_>) -> Result<RolledBack, NotRolledBack> {
         let _held = self.place.take(Turn::Plan, &self.clock)?;
         let mut store = self.store();
         let reverse =
             store.read(|moment| reverse_of(&self.rules, moment, what.first, what.last))?;
         let draft = (reverse.count() > 0).then(|| self.fill(&mut store, what, &reverse));
-        Ok(RolledBack {
-            draft: draft.transpose()?,
-            left_out: reverse.left_out,
-        })
+        let left_out = reverse.left_out;
+        match draft.transpose() {
+            Ok(draft) => Ok(RolledBack { draft, left_out }),
+            Err(why) => Err(NotRolledBack::NotFilled { why, left_out }),
+        }
     }
 
     /// Opens the draft and brings one call after the other.
@@ -114,13 +122,18 @@ impl Publisher {
 /// Why nothing was rolled back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotRolledBack {
-    /// A plan or a publish is at work. Try it again later.
+    /// A plan, a publish or another rollback is at work. Try it again later.
     Busy(Busy),
     /// There is nothing that a draft could hold. None was opened.
     NotReversed(NotReversed),
     /// The draft was not opened, or a call did not come through and it was discarded. When
-    /// [`left`](NotFilled::left) names it, a person looks at it.
-    NotFilled(NotFilled),
+    /// [`left`](NotFilled::left) names it, a person looks at it: it can be whole.
+    NotFilled {
+        /// What was in the way.
+        why: NotFilled,
+        /// What the draft leaves out, as in [`RolledBack::left_out`].
+        left_out: Vec<LeftOut>,
+    },
 }
 
 impl From<Busy> for NotRolledBack {
@@ -135,18 +148,22 @@ impl From<NotReversed> for NotRolledBack {
     }
 }
 
-impl From<NotFilled> for NotRolledBack {
-    fn from(why: NotFilled) -> Self {
-        Self::NotFilled(why)
-    }
-}
-
 impl fmt::Display for NotRolledBack {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Busy(busy) => busy.fmt(f),
             Self::NotReversed(why) => write!(f, "nothing is rolled back: {why}"),
-            Self::NotFilled(why) => write!(f, "nothing is rolled back: {why}"),
+            Self::NotFilled { why, left_out } => {
+                write!(f, "nothing is rolled back: {why}")?;
+                match left_out.len() {
+                    0 => Ok(()),
+                    1 => f.write_str(". The rollback leaves out one row that was changed since"),
+                    count => write!(
+                        f,
+                        ". The rollback leaves out {count} rows that were changed since"
+                    ),
+                }
+            }
         }
     }
 }

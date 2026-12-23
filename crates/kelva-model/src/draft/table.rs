@@ -249,6 +249,7 @@ pub(super) fn of_site_revision(
     moment: &Transaction<'_>,
     site_revision: u64,
 ) -> Result<Option<DraftId>, StoreError> {
+    // The length only bounds the memory: a longer text is no id either.
     let sql = "\
 SELECT CASE WHEN octet_length(id) <= ?2 THEN id END FROM model_draft WHERE site_revision = ?1";
     // No revision has a number that does not fit.
@@ -336,12 +337,13 @@ FROM model_draft_change WHERE draft = ?1";
 }
 
 /// What the draft has made of each of these rows, for those of which a change counts. A row is named by its record and
-/// its key.
-pub(super) fn made<'a>(
+/// its key. It is in memory only until `keeps` has said what is wanted of it.
+pub(super) fn made<'a, T>(
     moment: &Transaction<'_>,
     id: DraftId,
     wanted: impl Iterator<Item = (&'a str, &'a str)>,
-) -> Result<BTreeMap<(&'a str, &'a str), Made>, DraftRefused> {
+    keeps: impl Fn(Made) -> T,
+) -> Result<BTreeMap<(&'a str, &'a str), T>, DraftRefused> {
     let mut wanted: Vec<_> = wanted.collect();
     wanted.sort_unstable();
     wanted.dedup();
@@ -369,7 +371,7 @@ pub(super) fn made<'a>(
             continue;
         };
         let found = query.query_row((&id, ordinal), |row| Ok(made_of(row)));
-        made.insert(name, found.map_err(why)??);
+        made.insert(name, keeps(found.map_err(why)??));
     }
     Ok(made)
 }

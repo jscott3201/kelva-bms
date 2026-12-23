@@ -154,9 +154,10 @@ fn a_call_that_does_not_come_through_leaves_no_open_draft() {
             let before = node.site.everything();
             by_hand(&node.site.folder, &fails);
             let back = node.rolls_back(2, 2);
-            let Err(NotRolledBack::NotFilled(NotFilled { why, left })) = back else {
+            let Err(NotRolledBack::NotFilled { why, .. }) = back else {
                 panic!("{back:?}");
             };
+            let NotFilled { why, left } = why;
             assert_eq!(
                 matches!(why, ChangeError::NotStored(_)),
                 is_known,
@@ -193,10 +194,10 @@ fn a_draft_that_is_left_is_named() {
         ),
     );
     let refused = node.rolls_back(2, 2).unwrap_err();
-    let NotRolledBack::NotFilled(NotFilled { left, .. }) = &refused else {
+    let NotRolledBack::NotFilled { why, left_out } = &refused else {
         panic!("{refused:?}");
     };
-    assert_eq!(*left, Some(id(1)));
+    assert_eq!((why.left, &left_out[..]), (Some(id(1)), &[][..]));
     let (left, count) = found(&mut node.site, id(1));
     assert_eq!(
         (left.state, left.filling, count),
@@ -208,6 +209,48 @@ fn a_draft_that_is_left_is_named() {
         "{text}"
     );
     assert!(text.contains(&left.at.id.to_string()), "{text}");
+    assert!(!text.contains("leaves out"), "{text}");
+}
+
+/// Nobody knows whether the last call is stored, and the look at it afterwards fails too. The draft can be whole then, so
+/// what it leaves out is not lost.
+#[test]
+fn a_draft_that_may_be_whole_is_named_with_what_it_leaves_out() {
+    let since = [
+        json!([point(1, "Fan 3")]),
+        json!([point(1, "Fan 4"), ["point_meaning", pt(3), { "class": "Fan" }]]),
+    ];
+    let cases = [
+        (
+            vec![left("point", &pt(1), 3)],
+            "one row that was changed since",
+        ),
+        (
+            vec![left("point", &pt(1), 4), left("point_meaning", &pt(3), 4)],
+            "2 rows that were changed since",
+        ),
+    ];
+    for (count, (expected, text)) in (1..).zip(cases) {
+        let mut node = Node::after(&[&two_revisions()[..], &since[..count]].concat());
+        // The second revision has changed four rows.
+        let changes = 4 - expected.len();
+        let [fails, _] = stored::nobody_knows("model_draft_change");
+        let keeps = "CREATE TRIGGER entry BEFORE INSERT ON base_journal \
+                     WHEN NEW.kind = 'model.draft.discarded' BEGIN SELECT RAISE(ABORT, 'no'); END";
+        let fails = at_change(&fails, changes);
+        by_hand(&node.site.folder, &format!("{fails}; {keeps}"));
+        let refused = node.rolls_back(2, 2).unwrap_err();
+        let NotRolledBack::NotFilled { why, left_out } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert!(matches!(why.why, ChangeError::NotKnown(_)), "{why:?}");
+        assert_eq!((why.left, left_out), (Some(id(node.drafts)), &expected));
+        let says = refused.to_string();
+        assert!(
+            says.ends_with(&format!(". The rollback leaves out {text}")),
+            "{says}"
+        );
+    }
 }
 
 /// The disk has room for so many more pages: for the opening and none, some or all of the calls.
@@ -227,10 +270,10 @@ fn a_disk_that_fills_up_leaves_the_whole_rollback_or_none_that_can_be_published(
         let (found, count) = found(&mut node.site, id(1));
         let is_whole = back.is_ok();
         if let Err(refused) = back {
-            let NotRolledBack::NotFilled(NotFilled { left, .. }) = refused else {
+            let NotRolledBack::NotFilled { why, .. } = refused else {
                 panic!("{refused:?}");
             };
-            let state = left.map_or(State::Discarded, |_| State::Open);
+            let state = why.left.map_or(State::Discarded, |_| State::Open);
             assert_eq!((found.state, found.filling), (state, Some(mark())));
             assert!(count < POINTS[1]);
         } else {

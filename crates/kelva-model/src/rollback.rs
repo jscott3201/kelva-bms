@@ -2,8 +2,12 @@
 //!
 //! A rollback is an ordinary change. The [publisher](crate::publish::Publisher::roll_back) makes a [draft](crate::draft) of
 //! it, and what comes of that draft is planned, checked and published like anything else. It reads and writes the site
-//! configuration alone. What the site has done and what people have decided since, such as claims, acknowledged alarms and
-//! timers, is in no site revision, so no rollback brings any of it back.
+//! configuration alone. How the site runs, such as claims, acknowledged alarms and timers, is in no site revision, so no
+//! rollback brings any of it back.
+//!
+//! **It gives authority back.** Who may do what is a part of the site configuration. So until AIO-1091 a rollback also brings
+//! back a grant, a point on the allow list or a remote flag that somebody took away, and nothing outside of this crate may
+//! offer one to a person before that.
 //!
 //! # What goes back
 //!
@@ -30,10 +34,11 @@
 //! keeps the rows that differ, lets go of the rest, and reads the head only then. So there are never more than two versions of
 //! a section at a time. Each is counted before anything is built of it, like [all that a plan loads](crate::load), and with
 //! the same limit. So there is no rollback over a section of which two versions are past it, and none that brings back so
-//! much that nobody could plan it.
+//! much that nobody could plan it. Of a row that is left out only digests are kept, however long it was in between.
 //!
 //! The most that a process took for one, measured like the largest plans, were 222 MB: for one row of a section of which
-//! two versions just fit. Bringing 60,000 heavy rows back took 157 MB, and leaving out as many rows as fit 167 MB.
+//! two versions just fit. Bringing 60,000 heavy rows back took 157 MB, and 202 MB with rows of six other sections that
+//! are left out and were as long as can be in between. Leaving out as many rows as fit took 171 MB.
 
 mod since;
 
@@ -148,7 +153,7 @@ pub(crate) fn reverse_of(
         let was = Rows::of(moment, was.as_ref());
         !was.has_the_same(&Rows::of(moment, Some(&is)), *section)
     };
-    let room = Room::of(rules.heaviest_load);
+    let room = Room::of(rules.heaviest_load, first < last);
     let read = |of, section| rows::section(moment, of, section, |weight| room.take(weight));
     let (mut rows, mut missed) = (Vec::new(), Vec::new());
     // What a plan of the draft would load.
@@ -172,7 +177,7 @@ pub(crate) fn reverse_of(
                 stays += it.weight;
                 rows.push(it.goes_back(rules, section)?);
             } else {
-                let it = Missed::of(it.row, section, it.is, here);
+                let it = Missed::of(it.row, section, it.is.as_deref(), here.as_deref());
                 stays += it.weight();
                 missed.push(it);
             }
@@ -183,7 +188,8 @@ pub(crate) fn reverse_of(
     Bound::ChangesInADraft.holds(rows.len())?;
     Bound::BytesInADraft.holds(rows.iter().map(|it| it.bytes).sum())?;
     if let Some(by) = more_than(rules.heaviest_load, load) {
-        return Err(NotReversed::TooLarge { by });
+        let of_several = room.of_several;
+        return Err(NotReversed::TooLarge { by, of_several });
     }
     Ok(Reverse {
         head: head.revision(),
@@ -278,6 +284,8 @@ fn text_of(row: &RowId, fields: Option<&Fields>) -> Result<Option<String>, NotRe
 struct Room {
     most: usize,
     taken: Cell<usize>,
+    /// Whether it is for several site revisions.
+    of_several: bool,
 }
 
 /// So much of a [`Room`], until it is dropped.
@@ -287,15 +295,20 @@ struct Taken<'a> {
 }
 
 impl Room {
-    const fn of(most: usize) -> Self {
+    const fn of(most: usize, of_several: bool) -> Self {
         let taken = Cell::new(0);
-        Self { most, taken }
+        Self {
+            most,
+            taken,
+            of_several,
+        }
     }
 
     fn take(&self, weight: usize) -> Result<Taken<'_>, NotReversed> {
         let taken = self.taken.get() + weight;
         if let Some(by) = more_than(self.most, taken) {
-            return Err(NotReversed::TooLarge { by });
+            let of_several = self.of_several;
+            return Err(NotReversed::TooLarge { by, of_several });
         }
         self.taken.set(taken);
         Ok(Taken { room: self, weight })
@@ -326,6 +339,8 @@ pub enum NotReversed {
     TooLarge {
         /// By how many bytes.
         by: usize,
+        /// Whether several site revisions were to go back. With fewer of them there can be room.
+        of_several: bool,
     },
 }
 
@@ -352,12 +367,19 @@ impl fmt::Display for NotReversed {
         match self {
             Self::Draft(refused) => refused.fmt(f),
             Self::Row { row, why } => write!(f, "{row} cannot go back: {why}"),
-            Self::TooLarge { by } => write!(
-                f,
-                "the site configuration and what is to go back are {} too large for one rollback. Roll fewer site \
-                 revisions back at a time, the last ones first",
-                megabytes(*by)
-            ),
+            Self::TooLarge { by, of_several } => {
+                let by = megabytes(*by);
+                write!(
+                    f,
+                    "the site configuration and what is to go back are {by} too large for one rollback. "
+                )?;
+                f.write_str(if *of_several {
+                    "Roll fewer site revisions back at a time, the last ones first"
+                } else {
+                    "This site revision cannot be rolled back as a whole. Edit the rows that are to be as before, in \
+                     more than one draft"
+                })
+            }
         }
     }
 }

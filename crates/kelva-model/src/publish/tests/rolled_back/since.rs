@@ -1,10 +1,7 @@
 //! What somebody has changed since stays as it is, and is named with the revision that changed it last.
 
-use super::refused::not_reversed;
 use super::*;
-use crate::revision::Part;
 use crate::revision::tests::by_hand;
-use crate::section::Section;
 
 /// The first revision has five points. The second one is what is rolled back: it changes the first four, takes the fifth
 /// away and brings a sixth and a role.
@@ -53,6 +50,16 @@ fn a_row_that_was_changed_since_is_left_as_it_is_and_named_with_its_last_change(
     ];
     let points = points.map(|(number, name)| (pt(number), named(name)));
     assert!(node.says(&json!({ "point": Value::Object(points.into_iter().collect()) })));
+}
+
+/// It is as it was left, and then once more as it was after the first change since. Each revision is held against the one
+/// before it, so that this is not taken for nothing.
+#[test]
+fn a_row_that_goes_back_and_forth_is_named_with_its_last_change() {
+    let names = ["Fan", "Blower", "Fan 3", "Blower", "Fan 3"];
+    let mut node = Node::after(&names.map(|name| json!([point(1, name)])));
+    let left_out = node.rolls_back(2, 2).unwrap().left_out;
+    assert_eq!(left_out, [left("point", &pt(1), 5)]);
 }
 
 /// The names are in one order, whatever section the rows are in and whichever revision changed them.
@@ -157,11 +164,12 @@ fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
     }
 }
 
-/// Somebody has altered the draft and its entry alike, so nothing tells. What the head has does.
+/// Somebody has altered the draft and its entry alike, so nothing tells. What the head has does, and then only the sections
+/// are asked. That holds for every row: the other one, of a later revision, is named rightly as well.
 #[test]
-fn a_last_change_that_nobody_can_name_refuses_the_rollback() {
+fn a_draft_that_is_altered_together_with_its_entry_does_not_hide_the_last_change_either() {
     let mut revisions = changed();
-    revisions.push(json!([point(1, "Fan 3")]));
+    revisions.extend([json!([point(1, "Fan 3")]), json!([point(2, "Fan 4")])]);
     let mut node = Node::after(&revisions);
     let digest = |node: &mut Node| {
         let writer = &mut node.site.writer;
@@ -177,9 +185,9 @@ fn a_last_change_that_nobody_can_name_refuses_the_rollback() {
     alters(&format!(
         "UPDATE base_journal SET body = replace(body, '{was}', '{is}')"
     ));
-    let before = node.site.everything();
-    let part = Part::Section(Section::Drivers);
-    let altered = Unreadable::Altered { revision: 3, part };
-    assert_eq!(node.rolls_back(2, 2), Err(not_reversed(altered)));
-    assert_eq!(node.site.everything(), before);
+    let left_out = node.rolls_back(2, 2).unwrap().left_out;
+    assert_eq!(
+        left_out,
+        [left("point", &pt(1), 3), left("point", &pt(2), 4)]
+    );
 }

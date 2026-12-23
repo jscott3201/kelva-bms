@@ -26,10 +26,10 @@
 //! # One at a time
 //!
 //! A plan or a publish can take [much memory](crate::load), so the node does one at a time. A [rollback](#the-way-back)
-//! counts as a plan. Publishes go before plans, and otherwise whoever came first. Who waits longer than [`LONGEST_WAIT`] is [refused](Busy). Until then they hold nothing
-//! of the store. The place belongs to the work and not to the caller: when nobody waits for the answer any more, the work
-//! still goes on to its end, and only then the place is free. What comes out belongs to the caller, and a large plan takes
-//! memory for as long as somebody has it.
+//! counts as a plan. Publishes go before plans, and otherwise whoever came first. Who waits longer than [`LONGEST_WAIT`] is
+//! [refused](Busy). Until then they hold nothing of the store. The place belongs to the work and not to the caller: when
+//! nobody waits for the answer any more, the work still goes on to its end, and only then the place is free. What comes out
+//! belongs to the caller, and a large plan takes memory for as long as somebody has it.
 //!
 //! # When nobody knows whether it is stored
 //!
@@ -327,7 +327,7 @@ pub enum Busy {
 /// Why something was not planned or not published.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// Another plan or publish is at work. Try it again later.
+    /// Another plan or publish, or a rollback, is at work. Try it again later.
     Busy(Busy),
     /// The head has moved twice while the publish was at work. Try it again.
     KeepsMoving,

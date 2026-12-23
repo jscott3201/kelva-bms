@@ -1,12 +1,15 @@
 //! What no draft can hold and what nobody can read refuses a rollback before a draft is opened.
 
+use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use super::*;
 use crate::document::SectionDocument;
 use crate::draft::{
     Bound, LARGEST_CALL, LARGEST_DRAFT, LONGEST_ROW, MOST_IN_A_DRAFT, NotAChange,
     filling::NotFilled,
 };
-use crate::load::beside_the_fields;
+use crate::load::{beside_the_fields, weight};
 use crate::plan::plan_of;
 use crate::plan::tests::size::section;
 use crate::record::{FieldRefused, ROLE};
@@ -67,6 +70,52 @@ fn a_revision_that_somebody_has_altered_refuses_the_rollback() {
     }
 }
 
+/// The connection has ended and the file is away, so the reading does not even begin. A table is away in the other cases.
+#[test]
+fn a_store_that_cannot_be_read_refuses_the_rollback() {
+    let revisions = [&two_revisions()[..], &[json!([point(1, "Fan 3")])]].concat();
+    let mut node = Node::after(&revisions);
+    let before = node.site.everything();
+    let ends = || {
+        let mut store = node.publisher.store();
+        store.read(|_| -> Result<(), StoreError> { panic!("this ends the connection") })
+    };
+    assert!(catch_unwind(AssertUnwindSafe(ends)).is_err());
+    let here = node.site.folder.file();
+    let away = here.with_extension("away");
+    fs::rename(&here, &away).unwrap();
+    let refused = node.rolls_back(2, 2);
+    fs::rename(&away, &here).unwrap();
+    let gone = DraftRefused::Store(StoreError::NotOpen(Box::new(StoreError::Gone)));
+    assert_eq!(refused, Err(not_reversed(gone)));
+    assert_eq!(node.site.everything(), before);
+
+    let no_table = |table| StoreError::Sqlite(format!("no such table: {table}"));
+    let of_a_revision = |table| Unreadable::Store(no_table(table)).into();
+    let of_a_draft = StoreError::OtherShape("model_draft").into();
+    for (table, why) in [
+        ("model_revision", of_a_revision("model_revision")),
+        (
+            "model_section_document",
+            of_a_revision("model_section_document"),
+        ),
+        ("model_draft", of_a_draft),
+    ] {
+        let node = Node::after(&revisions);
+        let renames = |from: &str, to: &str| {
+            let sql = format!("PRAGMA legacy_alter_table = ON; ALTER TABLE {from} RENAME TO {to}");
+            by_hand(&node.site.folder, &sql);
+        };
+        renames(table, "away");
+        let (draft, by) = (id(100), node.site.by().actor);
+        let refused = roll_back(&node.publisher, &by, draft, 2, 2);
+        renames("away", table);
+        let why: DraftRefused = why;
+        assert_eq!(refused, Err(not_reversed(why)));
+        assert_eq!(node.site.everything(), before);
+    }
+}
+
 /// The draft is not opened, so nothing is left. Another draft that has the id already stays as it is.
 #[test]
 fn a_draft_that_cannot_be_opened_leaves_nothing() {
@@ -87,7 +136,10 @@ fn a_draft_that_cannot_be_opened_leaves_nothing() {
         (RollBack { draft, ..what }, DraftRefused::IdTaken(draft)),
     ] {
         let (why, left) = (ChangeError::NotStored(why), None);
-        let refused = NotRolledBack::NotFilled(NotFilled { why, left });
+        let refused = NotRolledBack::NotFilled {
+            why: NotFilled { why, left },
+            left_out: Vec::new(),
+        };
         assert_eq!(node.publisher.roll_back(&what), Err(refused));
         assert_eq!(node.site.everything(), before);
     }
@@ -175,6 +227,12 @@ fn reversed(node: &mut Node, heaviest_load: usize, first: u64) -> Result<Reverse
 }
 
 const NO_LIMIT: usize = usize::MAX;
+
+/// What [`reversed`] says when so many bytes are too many.
+const fn too_large(by: usize) -> NotReversed {
+    let of_several = false;
+    NotReversed::TooLarge { by, of_several }
+}
 
 fn too_much(bound: Bound) -> NotReversed {
     DraftRefused::TooMuch(bound).into()
@@ -288,16 +346,22 @@ fn a_rollback_that_no_plan_would_have_room_for_is_refused_before_a_draft_is_open
             .read(|moment| plan_of(&rules, moment, whole.id));
         assert_eq!(planned.err(), by.map(|by| PlanRefused::TooLarge { by }));
         let refused = reversed(&mut node, heaviest_load, 2).err();
-        assert_eq!(refused, by.map(|by| NotReversed::TooLarge { by }));
+        assert_eq!(refused, by.map(too_large));
     }
     let entries = node.site.entries().len();
     node.publisher.rules.heaviest_load = load - 700;
     let refused = node.rolls_back(2, 2).unwrap_err();
-    assert_eq!(refused, not_reversed(NotReversed::TooLarge { by: 700 }));
+    assert_eq!(refused, not_reversed(too_large(700)));
     assert_eq!(node.site.entries().len(), entries);
     let text = "nothing is rolled back: the site configuration and what is to go back are 0.1 MB too large for one \
-                rollback. Roll fewer site revisions back at a time, the last ones first";
-    assert_eq!(refused.to_string(), text);
+                rollback. ";
+    let one = "This site revision cannot be rolled back as a whole. Edit the rows that are to be as before, in more \
+               than one draft";
+    assert_eq!(refused.to_string(), format!("{text}{one}"));
+    // Whoever wants several can begin with fewer.
+    let refused = node.rolls_back(1, 2).unwrap_err().to_string();
+    let several = "Roll fewer site revisions back at a time, the last ones first";
+    assert!(refused.ends_with(several), "{refused}");
 }
 
 /// Two sections, with 200 rows each. One row has this name in both.
@@ -312,9 +376,24 @@ fn two_sections(name: &str) -> Vec<SectionDocument> {
     documents(&Value::Object(both))
 }
 
-/// What stays in memory of a row that is left out: its name, as it was left and as it is now.
-fn weight_of_left_out([is, here]: [&Value; 2]) -> usize {
-    beside_the_fields(&pt(0)) + is.to_string().len() + here.to_string().len()
+/// Every row differs, so all of them are kept while the head is read, and that is the most there is at a time.
+#[test]
+fn the_rows_that_differ_are_counted_while_the_head_is_read() {
+    const COUNT: usize = 200;
+    let rows = ["Fan 1", "Fan 2", "Fan 3"].map(|name| json!({ "name": name }).to_string());
+    let [first, second, third] = rows.each_ref().map(|row| points(COUNT, row));
+    let head = third.weight();
+    let mut node = published(&[&[first], &[second], &[third]]);
+    let each = beside_the_fields(&"k".repeat(KEY)) + weight(&rows[0]) + weight(&rows[1]);
+    let most = COUNT * each + head;
+    let left_out = reversed(&mut node, most, 2).map(|it| it.left_out.len());
+    assert_eq!(left_out, Ok(COUNT));
+    assert_eq!(reversed(&mut node, most - 1, 2).err(), Some(too_large(1)));
+}
+
+/// What stays in memory of a row that is left out: its name and two digests, however long the row is.
+fn weight_of_left_out() -> usize {
+    beside_the_fields(&pt(0))
 }
 
 /// There is room for two versions of a section, and not for a third one or for anything else that is done with, but for what
@@ -328,11 +407,10 @@ fn no_more_than_two_versions_of_a_section_are_in_memory() {
         let versions = versions.filter(|it| it.section() == section);
         versions.map(SectionDocument::weight).sum::<usize>()
     };
-    let left = weight_of_left_out([&json!({ "class": "Fan 2" }), &json!({ "class": "Fan 3" })]);
-    let most = two(Section::Model).max(two(Section::Drivers) + left);
+    let most = two(Section::Model).max(two(Section::Drivers) + weight_of_left_out());
     assert_eq!(reversed(&mut node, most, 2).err(), None);
     let refused = reversed(&mut node, most - 1, 2).err();
-    assert_eq!(refused, Some(NotReversed::TooLarge { by: 1 }));
+    assert_eq!(refused, Some(too_large(1)));
 }
 
 /// The revision in the middle was published without a draft, so its section is read. It is counted before that like all
@@ -346,15 +424,14 @@ fn a_section_that_is_read_for_the_last_change_of_a_row_is_counted_too() {
     let points = revisions[2]
         .iter()
         .find(|it| it.section() == Section::Drivers);
-    let left = weight_of_left_out([&named("Fan 2"), &named("Fan 4")]);
-    let most = points.unwrap().weight() + left;
+    let most = points.unwrap().weight() + weight_of_left_out();
     let reverse = reversed(&mut node, most, 2);
     assert_eq!(
         reverse.map(|it| it.left_out),
         Ok(vec![super::left("point", &pt(0), 4)])
     );
     let refused = reversed(&mut node, most - 1, 2).err();
-    assert_eq!(refused, Some(NotReversed::TooLarge { by: 1 }));
+    assert_eq!(refused, Some(too_large(1)));
 }
 
 /// What a person reads who has asked for it.

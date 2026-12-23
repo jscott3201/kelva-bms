@@ -6,12 +6,12 @@ use crate::document::SectionDocument;
 use crate::draft::{DraftRef, MOST_IN_A_DRAFT};
 use crate::load::{HEAVIEST_LOAD, beside_the_fields, weight};
 use crate::plan::tests::size::{
-    KEY, SHORT, heaviest_edited_roles, longest_keys, point_and_meaning, section, section_of,
+    KEY, SHORT, heaviest_edited_roles, longest_keys, section, section_of,
 };
 use crate::section::Section;
 
-/// Publishes these versions of the site one after the other, and rolls the last one back, or the second of three. Each is
-/// made just before it is published, and is gone after that. So many rows go `back` then, in so many calls, and so many are
+/// Publishes these versions of the site one after the other, and rolls the second one back. Each is made just before it is
+/// published, and is gone after that. So many rows go `back` then, in so many calls, and so many are
 /// left out.
 fn measure(versions: &[&dyn Fn() -> Vec<SectionDocument>], back: usize, calls: u64, left: usize) {
     let mut node = Node::after(&[]);
@@ -19,63 +19,12 @@ fn measure(versions: &[&dyn Fn() -> Vec<SectionDocument>], back: usize, calls: u
         let base = Some(base).filter(|base| *base > 0);
         publish_on(&mut node.site.writer, base, &version()).unwrap();
     }
-    let which = versions.len().min(2) as u64;
-    let RolledBack { draft, left_out } = node.rolls_back(which, which).unwrap();
+    let RolledBack { draft, left_out } = node.rolls_back(2, 2).unwrap();
     let writer = &mut node.site.writer;
     let mut count = |it: DraftRef| writer.read(|moment| draft::count(moment, it.id)).unwrap();
     // The revision 1 is the draft as it was opened, and each call makes the next one.
     let found = draft.map_or((0, 0), |it| (count(it), it.revision - 1));
     assert_eq!((found, left_out.len()), ((back, calls), left));
-}
-
-/// How many points a site has, each with what it means.
-const POINTS: usize = 27_000;
-
-/// A site of the most points, in which so many have this name and the others the one of before.
-fn site_of(points: usize, name: &str) -> Vec<SectionDocument> {
-    let [_, meaning] = point_and_meaning("");
-    let [new, old] =
-        [name, "AHU-12 supply air temperature 480"].map(|it| point_and_meaning(it)[0].clone());
-    let new = section(Section::Drivers, "point", points, &new)
-        .text()
-        .to_owned();
-    let old = section(Section::Drivers, "point", POINTS, &old);
-    // The keys are in one order, so the first ones are the new ones.
-    let rest = old.text().match_indices("\"pt_").nth(points);
-    let rest = rest.map_or("}}", |(at, _)| &old.text()[at..]);
-    let start = new.trim_end_matches('}');
-    let text = match points {
-        0 => old.text().to_owned(),
-        POINTS => new.clone(),
-        _ => format!("{start}}},{rest}"),
-    };
-    vec![
-        SectionDocument::with(Section::Drivers, text),
-        section(Section::Model, "point_meaning", POINTS, &meaning),
-    ]
-}
-
-/// The first revision, with as many rows as a draft can take away.
-fn most_rows() -> Vec<SectionDocument> {
-    let others = MOST_IN_A_DRAFT - 2 * POINTS;
-    let mut all = site_of(0, "");
-    all.push(section(Section::Command, "allow_list_entry", others, "{}"));
-    all
-}
-
-const RENAMED: &str = "AHU-12 supply air temperature 481";
-
-#[test]
-#[ignore = "it measures the memory, and checks only what was rolled back"]
-fn memory_of_the_most_rows_that_go() {
-    measure(&[&most_rows], MOST_IN_A_DRAFT, 61, 0);
-}
-
-#[test]
-#[ignore = "it measures the memory, and checks only what was rolled back"]
-fn memory_of_many_edited_points() {
-    let versions: [&dyn Fn() -> _; 2] = [&|| site_of(0, ""), &|| site_of(24_000, RENAMED)];
-    measure(&versions, 24_000, 46, 0);
 }
 
 /// As many as a draft can have, and as heavy as it can have them.
@@ -86,6 +35,31 @@ fn memory_of_the_heaviest_edited_rows() {
     let of = |row: &str| vec![section(Section::Access, "role", MOST_IN_A_DRAFT, row)];
     let versions: [&dyn Fn() -> _; 2] = [&|| of(&row), &|| of(&after)];
     measure(&versions, MOST_IN_A_DRAFT, 60, 0);
+}
+
+/// A few less, so that there is room for rows of six other sections, which are left out. They were short when they were left and are short now, and were as
+/// long in between as their sections have room for.
+#[test]
+#[ignore = "it measures the memory, and checks only what was rolled back"]
+fn memory_of_left_out_rows_that_were_long_in_between() {
+    const COUNT: usize = 138;
+    const ROLES: usize = MOST_IN_A_DRAFT - 1_000;
+    let ([row, after], _) = heaviest_edited_roles();
+    let roles = |row: &str| section(Section::Access, "role", ROLES, row);
+    let others = |length: usize, letter: &str| {
+        let row = json!({ "name": letter.repeat(length) }).to_string();
+        let sections = Section::ALL.into_iter().filter(|it| *it != Section::Access);
+        let sections = sections.map(|it| section(it, it.name(), COUNT, &row));
+        sections.take(6).collect::<Vec<_>>()
+    };
+    let with = |row: &str, letter: &str| [others(1, letter), vec![roles(row)]].concat();
+    let versions: [&dyn Fn() -> _; 4] = [
+        &|| with(&row, "a"),
+        &|| with(&after, "b"),
+        &|| others(60_000, "c"),
+        &|| others(1, "d"),
+    ];
+    measure(&versions, ROLES, 59, 6 * COUNT);
 }
 
 #[test]
