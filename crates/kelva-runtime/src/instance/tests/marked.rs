@@ -172,6 +172,51 @@ fn an_engine_that_was_handed_over_before_the_mark_is_used_after_it() {
     assert_eq!(frame(&mut instance, &table, HIGH).outputs.len(), 3);
 }
 
+/// The first run ends before it had a frame. The next one has its engine, marked or not, and the first frame says why there
+/// is another run.
+#[test]
+fn an_instance_whose_first_frame_is_late_or_comes_after_a_missed_one_runs_it_with_the_engine_that_it_has()
+ {
+    let missed = (1, Duration::ZERO, RunStart::FrameMissed);
+    let late = (0, LATE, RunStart::FrameLate);
+    for (gap, late_by, cause) in [missed, late] {
+        for is_marked in [false, true] {
+            let table = Table::new();
+            let book = OrderBook::default();
+            let instance = Instance::start_due_in(&book, table.bound(), table.now());
+            book.work_off();
+            table.clock.advance(PERIOD * gap);
+            let mut it = Running {
+                table,
+                book,
+                instance,
+            };
+            if is_marked {
+                it.hang_the_loader();
+            }
+            let first = held_up(&mut it.instance, &it.table, HIGH, late_by).unwrap();
+            assert_eq!((first.run.number, first.run.cause), (2, cause));
+            assert_eq!((first.outputs.len(), it.engines()), (3, 1));
+        }
+    }
+}
+
+/// The engine that refused is as it was, and the first frame that it takes begins another run.
+#[test]
+fn an_engine_that_refuses_the_first_frame_of_a_run_is_the_engine_of_the_next_one() {
+    let mut it = Running::new(true);
+    it.hang_the_loader();
+    for _ in 0..3 {
+        assert_eq!(it.frame(0.0).outputs.len(), 0);
+        assert_eq!(it.instance.state(), InstanceState::Holding);
+    }
+    assert_eq!(it.frame(HIGH).outputs.len(), 3);
+    assert_eq!(it.engines(), 1);
+    // It has a state now.
+    let frame = it.frame_after_a_gap();
+    it.parks_by(&frame);
+}
+
 /// The log has the park once, and nothing of a new engine.
 #[test]
 fn an_instance_that_panics_after_the_mark_is_parked_in_that_frame_and_orders_nothing() {

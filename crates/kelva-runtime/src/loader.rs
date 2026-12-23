@@ -51,13 +51,13 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Died, Heartbeat, Thread};
 
 use self::turns::{Mark, Number, Turns};
-use crate::boundary::{contain, drop_inside, let_go};
+use crate::boundary::{contain, drop_inside};
 #[cfg(doc)]
 use crate::frame::Parked;
 use crate::rule::{Made, Program};
@@ -381,7 +381,7 @@ impl Turn {
             .name("kelva-loader".to_owned())
             .spawn(work)?;
         Ok(Loader {
-            running,
+            running: running.into(),
             begins,
             ends,
         })
@@ -411,10 +411,11 @@ impl Shared {
 
 /// The thread that does the orders of an [`OrderBook`].
 ///
-/// Dropping this tells the thread to stop and does not wait for it.
+/// Dropping this tells the thread to stop and does not wait for it. One that has died is dropped as well, whatever it died
+/// of.
 #[derive(Debug)]
 pub struct Loader {
-    running: JoinHandle<()>,
+    running: Thread,
     /// The thread waits for one word of it. When this is gone before that, it ends.
     begins: Sender<()>,
     ends: Ends,
@@ -457,7 +458,7 @@ impl Loader {
     /// died.
     #[must_use]
     pub fn has_ended(&self) -> bool {
-        self.running.is_finished()
+        self.running.has_ended()
     }
 
     /// Stops the thread and waits for it. It takes no other order. The one that it is at it does first, and nobody knows
@@ -473,10 +474,7 @@ impl Loader {
             ends,
         } = self;
         drop((begins, ends));
-        running.join().map_err(|carried| {
-            let_go(carried);
-            LoaderDied
-        })
+        running.join().map_err(|Died| LoaderDied)
     }
 }
 

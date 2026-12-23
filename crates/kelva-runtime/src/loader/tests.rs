@@ -189,6 +189,23 @@ fn a_loader_that_is_given_up_between_two_orders_marks_no_program() {
     assert_eq!(comes(&tickets[1]), "engine");
 }
 
+/// Whoever asked for it may have given it up by then, and were it at an order, a good program would have a mark. On a slow
+/// machine this may miss a loader that does not wait. It never finds fault with one that does.
+#[test]
+fn a_loader_that_was_not_told_to_begin_does_no_order_and_shows_no_progress() {
+    let book = OrderBook::default();
+    let ticket = book.orders(&program()).order();
+    let heartbeat = Heartbeat::default();
+    let mut pulse = heartbeat.pulse();
+    let waits = book.next_turn().start(heartbeat).unwrap();
+    let came = ticket.handed.recv_timeout(Duration::from_millis(300));
+    assert!(came.is_err() && !waits.has_ended());
+    assert!(!pulse.look(Duration::from_secs(1)).is_zero());
+    waits.begin();
+    assert_eq!(comes(&ticket), "engine");
+    assert_eq!(waits.stop(), Ok(()));
+}
+
 /// Neither of them comes to an order, not even to one that has waited all the time.
 #[test]
 fn a_loader_that_comes_too_late_or_never_begins_does_no_order_and_ends() {
@@ -354,18 +371,21 @@ fn a_stop_wakes_a_loader_that_waits_and_waits_for_one_that_makes_an_engine() {
     assert!(waits.look().is_none());
 }
 
-/// No panic of an engine gets that far, so the thread here is another one.
+/// No panic of an engine gets that far, so the thread here is another one. Whoever finds that it has ended drops it.
 #[test]
-fn whoever_stops_a_loader_that_died_is_told_so_though_dropping_what_it_died_of_panics() {
-    let died = Loader {
-        running: thread::spawn(|| panic_any(DiesAgain)),
+fn a_loader_that_died_is_stopped_or_dropped_though_dropping_what_it_died_of_panics() {
+    let died = || Loader {
+        running: thread::spawn(|| panic_any(DiesAgain)).into(),
         begins: channel().0,
         ends: Ends {
             stops: Arc::default(),
             wakes: OrderBook::default().queue,
         },
     };
-    assert_eq!(died.stop(), Err(LoaderDied));
+    assert_eq!(died().stop(), Err(LoaderDied));
+    let died = died();
+    wait_until("it has died", || died.has_ended());
+    drop(died);
 }
 
 #[test]

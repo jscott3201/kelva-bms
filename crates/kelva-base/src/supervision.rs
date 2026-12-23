@@ -48,6 +48,7 @@ mod calls;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
 mod fence;
+mod thread;
 
 use std::fmt;
 use std::sync::Arc;
@@ -57,6 +58,7 @@ use std::time::Duration;
 #[cfg(feature = "tokio")]
 pub use calls::{Call, Calls};
 pub use fence::{Fence, Pass};
+pub use thread::{Died, Thread, let_go};
 
 /// The longest that an idle part goes without a mark.
 pub const ROUND: Duration = Duration::from_secs(2);

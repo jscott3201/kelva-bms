@@ -1,6 +1,7 @@
 //! A child of the test that is started again. The test makes each look, and says how each start goes and when it goes on.
 
 use std::future::pending;
+use std::panic::panic_any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
@@ -19,8 +20,12 @@ enum Way {
     AtTheStore(Receiver<()>),
     /// It waits somewhere else.
     Elsewhere(Receiver<()>),
+    /// It waits at the store, lets go of the sender when that is over, and waits somewhere else then.
+    AtBoth(Receiver<()>, Sender<()>, Receiver<()>),
     Fails,
     Panics,
+    /// It panics, and so does dropping what that panic carries.
+    PanicsTwice,
     Works,
 }
 
@@ -43,6 +48,15 @@ struct Run {
     has_begun: AtomicBool,
     has_ended: AtomicBool,
     is_gone: AtomicBool,
+}
+
+/// What a start dies of here.
+struct Panicking;
+
+impl Drop for Panicking {
+    fn drop(&mut self) {
+        panic!("a test wanted this panic, in what the first one carried");
+    }
 }
 
 type Shared = Arc<Mutex<Seen>>;
@@ -71,8 +85,14 @@ impl Service for Kit {
             match way {
                 Way::AtTheStore(held) => drop(place.at_the_store(|| held.recv())),
                 Way::Elsewhere(held) => drop(held.recv()),
+                Way::AtBoth(store, leaves, held) => {
+                    let _ = place.at_the_store(|| store.recv());
+                    drop(leaves);
+                    let _ = held.recv();
+                }
                 Way::Fails => return Err("a test wanted this".to_owned()),
                 Way::Panics => panic!("a test wanted this panic"),
+                Way::PanicsTwice => panic_any(Panicking),
                 Way::Works => {}
             }
             let run = Arc::new(Run {
@@ -218,8 +238,8 @@ fn a_part_that_ends_is_started_again_after_its_back_off_and_is_parked_by_its_fou
         assert_eq!(tried.look_after(SECOND), ChildState::Parked);
     }
     assert_eq!((tried.begun(), seen(&tried.shared).given_up), (3, 4));
-    let parked = "ERROR a part is parked and stays down, and the node goes on; start the node again to have the part \
-                  back part=API before=running after=parked cause=\"too_many_failures\"";
+    let parked = "ERROR a part is parked and stays down; start the node again to have the part back part=API \
+                  before=running after=parked cause=\"too_many_failures\"";
     assert_eq!(log.with("")[told..], [parked]);
 }
 
@@ -243,6 +263,24 @@ fn a_start_that_fails_or_panics_is_followed_by_the_next_one_until_the_part_is_pa
     let expected =
         causes.map(|cause| format!("ERROR a part was not started part=API cause=\"{cause}\""));
     assert_eq!(log.with("not started"), expected);
+}
+
+/// Nobody joins its helper, and the process goes on. A part without a limit has as many such starts as the test wants.
+#[test]
+fn a_start_that_panics_with_what_panics_when_it_is_dropped_is_a_failure_like_any_other() {
+    let mut tried = Tried::new(ChildSpec {
+        restart_limit: None,
+        ..SPEC
+    });
+    tried.ends();
+    for seconds in [1, 2, 4, 8, 16, 32] {
+        seen(&tried.shared).starts.push(Way::PanicsTwice);
+        tried.backs_off(seconds);
+        tried.until(ChildState::BackingOff);
+        assert_eq!(tried.hanging(), 0);
+    }
+    tried.backs_off(60);
+    tried.until(ChildState::Running);
 }
 
 /// The store is held for much longer than any limit of the part.
@@ -290,6 +328,65 @@ fn a_start_that_hangs_elsewhere_has_failed_after_the_stall_limit_and_what_it_giv
     tried.backs_off(2);
     tried.until(ChildState::Running);
     assert!(tried.run(2).has_begun.load(Ordering::Relaxed));
+}
+
+/// Its time at the store does not count, and what comes after that does.
+#[test]
+fn a_start_that_was_at_the_store_and_hangs_when_that_is_free_has_failed_after_the_stall_limit() {
+    let mut tried = Tried::new(SPEC);
+    let (leaves, has_left) = channel::<()>();
+    let (_lets_go, held) = channel();
+    let store = tried.next(|store| Way::AtBoth(store, leaves, held));
+    tried.ends();
+    tried.backs_off(1);
+    for _ in 0..100 {
+        assert_eq!(tried.look_after(SECOND), ChildState::Starting);
+    }
+    drop(store);
+    assert!(has_left.recv().is_err());
+    let mut looks = 0;
+    while tried.look_after(SECOND) == ChildState::Starting {
+        looks += 1;
+        assert!(looks < SPEC.stall_limit.as_secs(), "nobody sees it");
+    }
+    assert_eq!(
+        (tried.state(), tried.hanging()),
+        (ChildState::BackingOff, 1)
+    );
+}
+
+/// One hangs, and that is no reason to park the part when another run ends or another start fails.
+#[test]
+fn a_part_of_which_one_thread_hangs_is_started_again_after_its_next_run_ended_or_its_next_start_failed()
+ {
+    for start_fails in [false, true] {
+        let mut tried = Tried::new(SPEC);
+        while tried.look_after(SECOND) == ChildState::Running {}
+        assert_eq!(tried.hanging(), 1);
+        if start_fails {
+            seen(&tried.shared).starts.push(Way::Fails);
+        }
+        tried.backs_off(1);
+        if !start_fails {
+            tried.until(ChildState::Running);
+            tried.ends();
+        }
+        tried.until(ChildState::BackingOff);
+        assert_eq!(tried.hanging(), 1);
+        tried.backs_off(2);
+        tried.until(ChildState::Running);
+    }
+}
+
+/// The thread of the run is still there, and the helper of the start is the second one.
+#[test]
+fn a_start_that_hangs_beside_a_run_that_hangs_parks_the_part() {
+    let mut tried = Tried::new(SPEC);
+    while tried.look_after(SECOND) == ChildState::Running {}
+    let _lets_go = tried.next(Way::Elsewhere);
+    tried.backs_off(1);
+    while tried.look_after(SECOND) == ChildState::Starting {}
+    assert_eq!((tried.state(), tried.hanging()), (ChildState::Parked, 2));
 }
 
 #[test]
@@ -400,6 +497,19 @@ fn nothing_is_started_from_the_look_on_that_sees_the_request_for_a_stop() {
     assert_eq!(tried.look_after(SECOND / 2), ChildState::BackingOff);
     tried.is_asked = true;
     for _ in 0..100 {
+        assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
+    }
+    assert_eq!(tried.begun(), 0);
+}
+
+/// Nobody has asked for it: another part has ended, and the node is at the steps of its stop.
+#[test]
+fn nothing_is_started_while_the_node_stops_by_itself() {
+    let mut tried = Tried::new(SPEC);
+    tried.ends();
+    tried.watched.children.stop = Some(Stop::default());
+    tried.watched.children.stopping = Some(Part::Driver);
+    for _ in 0..5 {
         assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
     }
     assert_eq!(tried.begun(), 0);

@@ -44,7 +44,7 @@
 //! [`Restarted`](NotEvaluated::Restarted) and never clear. The outputs are in the record all the same.
 //!
 //! The engine of a run that begins after such a gap is made from the program's seed, on the scan thread and in the frame
-//! that needs it. That takes microseconds. The first engine and the one after a panic come from the
+//! that needs it. That takes microseconds. When the one before has run no frame yet, it is the engine of that run. The first engine and the one after a panic come from the
 //! [loader](crate::loader). No engine is made of a program that hung the loader: the frame that needs one parks the
 //! instance.
 //!
@@ -74,7 +74,7 @@
 //! [why](Parked). The records go on, so whoever takes them sees a rule that is parked and not one that is silent.
 //!
 //! One whose program [hung the loader](crate::loader) goes on with the engine that it has, or that was handed over to it
-//! before, and is parked in the frame that needs another one. One that waits for its first engine is parked in its next
+//! before, also when its first frame comes late or after a missed one. It is parked in the frame that needs another one. One that waits for its first engine is parked in its next
 //! frame.
 
 use std::time::Duration;
@@ -145,7 +145,8 @@ struct Running {
     engine: Option<Made>,
     /// Why the next run begins, while there is no engine.
     begins: RunStart,
-    /// The engine for the next run, when the loader has made it. It has run no frame.
+    /// The engine for the next run, when there is one already: the loader's, or that of a run whose first frame did not
+    /// run. It has run no frame.
     next: Option<Made>,
 }
 
@@ -546,8 +547,8 @@ impl Instance {
         })
     }
 
-    /// Begins another run in the frame of `instant`. Gives where the frame lies in it, and its engine: the loader's when
-    /// there is one, and otherwise one that is made here.
+    /// Begins another run in the frame of `instant`. Gives where the frame lies in it, and its engine: the one that is
+    /// there already, and otherwise one that is made here.
     ///
     /// # Errors
     ///
@@ -613,10 +614,14 @@ impl Running {
         judged
     }
 
-    /// Drops the engine, and the state in it. The next run begins because of `cause`.
+    /// Drops the engine, and the state in it. The next run begins because of `cause`. An engine that has run no frame has
+    /// no state yet, and is for that run.
     fn lose(&mut self, cause: RunStart) {
         self.begins = cause;
-        self.engine = None;
+        let is_fresh = |made: &Made| made.engine.last_frame_time().is_none();
+        if let Some(fresh) = self.engine.take().filter(is_fresh) {
+            self.next = Some(fresh);
+        }
     }
 
     /// The inputs of a frame did not pass, so what the program remembers is no longer gone on from.

@@ -33,9 +33,9 @@
 //! # What a look does not do
 //!
 //! It reads the counts of the heartbeats, and whether a service has ended. It asks no part how it does, because one that
-//! hangs can hold the lock of its answer. It does not wait for the store or for a part that starts. It has a thread of its own, so it goes on when every task
-//! of the node hangs. It [wakes](wake) the runtime of those tasks each time, so that one of them which blocks its worker
-//! does not stop the timers of the others.
+//! hangs can hold the lock of its answer. It does not wait for the store or for a part that starts. It has a thread of its
+//! own, so it goes on when every task of the node hangs. It [wakes](wake) the runtime of those tasks each time, so that
+//! one of them which blocks its worker does not stop the timers of the others.
 //!
 //! # Its own lateness
 //!
@@ -48,7 +48,11 @@
 //! Every change of a state has one line in the log, with its cause. Those that belong to no ordinary start or stop of
 //! the node have an [entry in the journal](super::entries) too, but for a part that keeps changing, which has [one a
 //! minute](pace). A part that ends without being asked, or is parked, has its entry at once. When the store does not take
-//! an entry, there is another one a minute later, with the state of then. When a part ends without being asked, the line says so in words, because only the log has the text of the cause.
+//! an entry, there is another one a minute later, with the state of then.
+//!
+//! When the node cannot go on without a part that ended, the line says so in words and has the text of the cause, which
+//! only the log has. The line of one that is started again has the code of the cause. If it panicked, the panic hook has
+//! written the text of that before.
 //!
 //! Each look also reads what the [scan threads](kelva_runtime::scan) have told of the frames that they lost. That has an
 //! entry of its own, at the same pace for each thread. A scan thread writes the lines of the log itself. What has no entry
@@ -171,7 +175,7 @@ impl Change {
         match after {
             ChildState::Parked => error!(
                 %part, %before, %after, cause,
-                "a part is parked and stays down, and the node goes on; start the node again to have the part back"
+                "a part is parked and stays down; start the node again to have the part back"
             ),
             ChildState::Stalled | ChildState::BackingOff => {
                 error!(%part, %before, %after, cause, "a part has changed");

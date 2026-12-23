@@ -1,14 +1,17 @@
 //! The loader of a whole node fails, and another one takes its place or it is parked. The test has the supervisor look, so
-//! that it need not wait for the real second between two looks.
+//! that it need not wait for the real second between two looks. One test has the orders alone, and makes the starts by
+//! hand.
 
 use kelva_faults::recorder::{Monitor, Now};
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
+use kelva_runtime::loader::OrderBook;
 use tokio::select;
 use tokio::time::sleep;
 
-use super::hanging::{is_loading, start_with_the_loader_at};
+use super::hanging::{is_loading, start_with_the_loader_at, wait_until};
 use super::*;
 use crate::node::journal::Cause as StopCause;
+use crate::node::supervisor::service::Place;
 use crate::node::tests::building::{Api, ON, fan, left};
 use crate::node::tests::recording::last;
 use crate::node::{Node, StepEnd, Stopped};
@@ -242,6 +245,24 @@ async fn a_node_stops_in_order_while_its_loader_backs_off_or_is_parked_or_hangs(
         ];
         assert_eq!(causes(&building), [expected[at]]);
     }
+}
+
+/// Its helper hung before it did anything, was given up, and goes on when the next loader works. Were the turn taken in the
+/// helper, this would end the turn of the good one, and mark the program that it is at.
+#[test]
+fn a_start_that_was_given_up_and_goes_on_late_ends_its_own_loader_and_not_the_one_that_works() {
+    let mut book = OrderBook::default();
+    let gives = |start: Start| {
+        let loader = start(&Place::default()).unwrap();
+        loader.begin();
+        loader
+    };
+    let hangs = book.start(Heartbeat::default());
+    book.give_up();
+    let works = gives(book.start(Heartbeat::default()));
+    let late = gives(hangs);
+    wait_until("one of them ends", || late.has_ended() || works.has_ended());
+    assert!(late.has_ended() && !works.has_ended());
 }
 
 /// The orders are the node's and not the loader's.

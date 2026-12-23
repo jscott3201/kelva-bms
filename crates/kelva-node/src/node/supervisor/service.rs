@@ -20,12 +20,12 @@ use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::thread::{self, JoinHandle};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
-use kelva_base::supervision::{ChildSpec, Heartbeat};
+use kelva_base::supervision::{ChildSpec, Heartbeat, Thread};
 use tracing::warn;
 
 use super::restart::{Next, Restarts, has_room};
@@ -58,7 +58,7 @@ pub(in crate::node) trait Running: Send {
     /// It was given up, and is to end by itself when it can.
     fn cancel(&mut self) {}
 
-    /// It was given up, and has not ended within its stop limit. Nobody can end a thread.
+    /// It was given up, and has not ended within its stop limit. Each look says so until it has. Nobody can end a thread.
     fn abort(&mut self) {}
 
     /// Stops it in order. Whoever waits for this gives it a limit.
@@ -90,9 +90,10 @@ impl Place {
 
 /// A start that goes on in its helper.
 struct Starting {
-    helper: JoinHandle<()>,
+    helper: Thread,
     place: Arc<Place>,
-    /// What becomes of the start. Once this is gone, whatever still comes is dropped by the helper.
+    /// What becomes of the start, for when the helper has ended. Once this is gone, whatever still comes is dropped by the
+    /// helper.
     given: Receiver<Result<Box<dyn Running>, String>>,
     /// How long it is at the store, and how long it was anywhere else.
     at_the_store: Duration,
@@ -121,7 +122,7 @@ impl Starting {
         };
         let name = "kelva-start".to_owned();
         Ok(Self {
-            helper: thread::Builder::new().name(name).spawn(work)?,
+            helper: thread::Builder::new().name(name).spawn(work)?.into(),
             place,
             given,
             at_the_store: Duration::ZERO,
@@ -131,11 +132,14 @@ impl Starting {
 
     /// Looks what became of it, `passed` after the look before.
     fn look(&mut self, part: Part, passed: Duration, limit: Duration) -> Found {
-        match self.given.try_recv() {
-            Ok(Ok(run)) => return Found::Run(run),
-            Ok(Err(why)) => return Found::Failed(why),
-            Err(TryRecvError::Disconnected) => return Found::Failed("it panicked".to_owned()),
-            Err(TryRecvError::Empty) => {}
+        // Not before that: the thread of a helper that still unwinds would be dropped, and nobody would let go of what it
+        // dies of.
+        if self.helper.has_ended() {
+            return match self.given.try_recv() {
+                Ok(Ok(run)) => Found::Run(run),
+                Ok(Err(why)) => Found::Failed(why),
+                Err(_) => Found::Failed("it panicked".to_owned()),
+            };
         }
         if self.place.is_the_store.load(Ordering::Acquire) {
             let was_long = self.at_the_store >= limit;
@@ -162,25 +166,22 @@ struct GivenUp {
 
 enum Left {
     Run(Box<dyn Running>),
-    Helper(JoinHandle<()>),
+    Helper(Thread),
 }
 
 impl GivenUp {
     fn has_ended(&self) -> bool {
         match &self.what {
             Left::Run(run) => run.has_ended(),
-            Left::Helper(helper) => helper.is_finished(),
+            Left::Helper(helper) => helper.has_ended(),
         }
     }
 
-    /// Aborts it once, when it had its stop limit to end by itself.
+    /// Aborts it when it had its stop limit to end by itself. A second abort does nothing.
     fn look(&mut self, passed: Duration, stop_limit: Duration) {
-        let is_over = |since| since >= stop_limit;
-        let was_over = is_over(self.since);
         self.since = self.since.saturating_add(passed);
         if let Left::Run(run) = &mut self.what
-            && !was_over
-            && is_over(self.since)
+            && self.since >= stop_limit
         {
             run.abort();
         }
@@ -295,7 +296,6 @@ impl Served {
                 Some(Ok(()))
             }
             Found::Failed(why) => {
-                // The helper has only its last steps to go, and does not hang.
                 self.starting = None;
                 Some(Err(why))
             }
@@ -324,6 +324,6 @@ impl Served {
     /// Whether the helper of the start that goes on has ended, so that what it hands over waits for the next look.
     pub(super) fn has_handed_over(&self) -> bool {
         let starting = self.starting.as_ref();
-        starting.is_some_and(|starting| starting.helper.is_finished())
+        starting.is_some_and(|starting| starting.helper.has_ended())
     }
 }
