@@ -7,7 +7,7 @@
   },
   "licence": "MIT OR Apache-2.0",
   "files": {
-    "parts.json": "e57262cc6ea32e62",
+    "parts.json": "e0396525d68002f4",
     "pieces.json": "cb54c7273bd9d5a1",
     "tool.json": "9d21c87ef9c398d4"
   },
@@ -26,7 +26,7 @@
     },
     "pump": {
       "drawn_by": "design lead",
-      "digest": "fab2233a2bdb87f2"
+      "digest": "f1d50d1a80c0a6f3"
     },
     "water_exchanger": {
       "drawn_by": "design lead",

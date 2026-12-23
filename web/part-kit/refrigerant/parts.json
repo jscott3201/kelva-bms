@@ -91,7 +91,7 @@
     }
   },
   "outdoor_fan": {
-    "classes": ["brick:Fan"],
+    "classes": [],
     "pieces": {
       "outdoor_fan_ring": {
         "tone": "painted"
@@ -108,7 +108,7 @@
     }
   },
   "gas_heat": {
-    "classes": ["oco:Rooftop_Unit_Heater"],
+    "classes": [],
     "pieces": {
       "gas_heat_frame": {
         "tone": "painted"
@@ -192,7 +192,7 @@
     }
   },
   "refrigerant_pressure_sensor": {
-    "classes": ["brick:Pressure_Sensor"],
+    "classes": [],
     "pieces": {
       "pressure_tap": {
         "tone": "copper"

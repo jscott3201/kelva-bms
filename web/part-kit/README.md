@@ -20,17 +20,17 @@ Nothing in the workspace draws them yet. The parts arrive ahead of the view, in 
 Each kit is a folder that stands alone, so a page loads only the kits its unit needs and a new batch
 leaves the finished kits untouched.
 
-| File                | What it is                                                                                          | Written by |
-| ------------------- | --------------------------------------------------------------------------------------------------- | ---------- |
-| `parts/*.part.txt`  | The source of each piece: a drawing as text, in millimetres                                         | Hand       |
-| `symbols/*.svg`     | The flat symbol of each part                                                                        | Hand       |
-| `parts.json`        | Each part: its classes, its pieces, the tone of each piece, and where it stands in the part         | Hand       |
-| `pieces.json`       | Each piece: its drawing, who drew it, its size, the axis it turns about, the axes it can grow along | Hand       |
-| `tool.json`         | Which version of the drawing tool made the kit. The tool itself is not here                         | Hand       |
-| `kit.glb`           | The 3D pieces, in metres                                                                            | The build  |
-| `pieces.ts`         | The names and axes for TypeScript                                                                   | The build  |
-| `neutral/*.step.gz` | The same pieces in STEP, for any CAD program                                                        | The build  |
-| `record.json`       | What the build measured, and a digest of every file above except `pieces.ts`                        | The build  |
+| File                | What it is                                                                                                                  | Written by |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `parts/*.part.txt`  | The source of each piece: a drawing as text, in millimetres                                                                 | Hand       |
+| `symbols/*.svg`     | The flat symbol of each part                                                                                                | Hand       |
+| `parts.json`        | Each part: its classes (none where no class is enough), its pieces, the tone of each piece, and where it stands in the part | Hand       |
+| `pieces.json`       | Each piece: its drawing, who drew it, its size, the axis it turns about, the axes it can grow along                         | Hand       |
+| `tool.json`         | Which version of the drawing tool made the kit. The tool itself is not here                                                 | Hand       |
+| `kit.glb`           | The 3D pieces, in metres                                                                                                    | The build  |
+| `pieces.ts`         | The names and axes for TypeScript                                                                                           | The build  |
+| `neutral/*.step.gz` | The same pieces in STEP, for any CAD program                                                                                | The build  |
+| `record.json`       | What the build measured, and a digest of every file above except `pieces.ts`                                                | The build  |
 
 Never edit a file the build writes, and never change one of the others without renewing the record after it:
 
@@ -62,10 +62,11 @@ comment may change without a build. The check compares `pieces.ts` letter for le
 - A piece that stands still has no handle, scale or mark that points. One that never turns would seem to say
   open or shut, on or off. So an actuator has a plain round boss, and the drive and the electric heater a
   plain cover over their switches.
-- Some covers are cut open so that a person sees what is inside: the round inlet, the blower housing, the hood of
-  the roof fan, the compressor, the chiller's scroll and front vessel, the pump, the boiler, the cooling tower with
-  its ring and basin, and the pipe round the isolation valve and the water sensor. The real ones are closed. Each
-  drawing says so in a comment that starts with `why:`.
+- Some covers are cut open, or a side of them is left off, so that a person sees what is inside: the round inlet, the
+  blower housing, the hood of the roof fan, the compressor, the ring of the outdoor fan, the door of the gas heater's
+  burner box, the chiller's scroll and front vessel, the pump and the plate in front of its impeller, the boiler, the
+  cooling tower with its ring and basin, and the pipe round the isolation valve and the water sensor. The real ones
+  are closed. Each drawing says so in a comment that starts with `why:`.
 - The reversing valve does not draw its slide, because its place would seem to say whether the unit heats or cools.
 
 ## Drawing a casing
@@ -79,7 +80,8 @@ the tones and no places. A page works out the places from the size of the unit.
 - The check refuses a piece that is not straight across its middle, since that part is what grows.
 - A wall panel, a door and a box panel are drawn as the front wall: X along the wall, Z up, the outside toward -Y.
   Turn them for the other walls.
-- Posts, corners, rails and the roof stay when a wall is taken away, so that a unit cut open still reads as one.
+- Posts, corners, the base and the edges of the roof stay when a wall is taken away, so that a unit cut open still
+  reads as one. The roof itself is a wall like the others.
 
 ## What turns, and which way
 
@@ -103,8 +105,9 @@ closed or as half way.
 
 - One plain SVG for each part, seen from the side with air from left to right. A part that fills a duct is 160
   high with the duct from 20 to 140, so such parts line up. What hangs on a duct has a size of its own.
-- Four things are not seen from the side. Wheels, propellers, impellers and the rotor of a compressor are drawn face
-  on, whichever way their shaft lies, so that a person can see them turn. `room_sensor`, `pressure_drop_sensor` and `drive` are drawn from the front. An
+- Five things are not seen from the side. Wheels, propellers, impellers and the rotor of a compressor are drawn face
+  on, whichever way their shaft lies, so that a person can see them turn. `room_sensor`, `pressure_drop_sensor` and `drive` are drawn from the front. The disc of an
+  isolation valve is drawn as seen along its stem. An
   actuator stands above its damper, where it covers no blade, and hangs beside it in 3D.
 - A symbol stands alone: it has its own colours, a title and a description, and it reads on a light and on a
   dark ground. It holds no script, style sheet, outside address or word.
@@ -154,24 +157,24 @@ is a guide to what was drawn. Which part a case is about is settled with the par
 | `dx_coil`                                                | A coil that cools or heats air with refrigerant          | RTU-0002, 0003, 0011                                                                                   |
 | `outdoor_coil`                                           | The coil that gives heat to the outside air              | RTU-0007, 0009; HP-0002, 0005                                                                          |
 | `outdoor_fan`                                            | The fan of that coil                                     | RTU-0007                                                                                               |
-| `gas_heat`                                               | A gas heater in a rooftop unit                           | RTU-0003, 0011                                                                                         |
+| `gas_heat`                                               | A gas heater in a rooftop unit                           | RTU-0003, 0011, where the heat is gas                                                                  |
 | `reversing_valve`                                        | The valve that turns a heat pump from heating to cooling | HP-0003, 0006                                                                                          |
 | `expansion_valve`                                        | The valve that feeds a refrigerant coil                  | RTU-0008; HP-0004                                                                                      |
 | `pipe_temperature_sensor`, `refrigerant_pressure_sensor` | Sensors on a refrigerant pipe                            | RTU-0008, 0009; HP-0004 to 0006                                                                        |
-| `chiller`                                                | A water cooled chiller                                   | CHW-0001 to 0009                                                                                       |
+| `chiller`                                                | A water cooled chiller                                   | CHW-0001, 0002, 0004 to 0009                                                                           |
 | `cooling_tower`                                          | A cooling tower                                          | TOWER-0001, 0002, 0005                                                                                 |
 | `tower_fan`                                              | The fan of a cooling tower                               | TOWER-0001, 0003 to 0005                                                                               |
 | `basin_heater`                                           | The heater that keeps a tower's basin from freezing      | TOWER-0006                                                                                             |
 | `pump`                                                   | A pump                                                   | PMP-0001 to 0006; HW-0003, 0005                                                                        |
-| `boiler`                                                 | A condensing gas boiler                                  | HW-0001, 0002, 0003, 0009, 0012                                                                        |
+| `boiler`                                                 | A condensing gas boiler                                  | HW-0001, 0002, 0003, 0009, 0011, 0012                                                                  |
 | `water_exchanger`                                        | A plate heat exchanger between two water circuits        | HX-0001 to 0003                                                                                        |
 | `isolation_valve`                                        | A valve that shuts off a machine                         | HX-0003                                                                                                |
 | `flow_meter`                                             | A water flow sensor                                      | PMP-0001, 0002, 0005; HX-0002; SYS-0001, 0002                                                          |
-| `water_temperature_sensor`                               | A water temperature sensor in its well                   | CHW-0002, 0004, 0007; HW-0004, 0007, 0008, 0010                                                        |
+| `water_temperature_sensor`                               | A water temperature sensor in its well                   | CHW-0002, 0004, 0007; HW-0004, 0007, 0008, 0010, 0011                                                  |
 | `water_pressure_sensor`                                  | A water differential pressure sensor                     | PMP-0002; CHW-0003; HW-0005, 0006                                                                      |
 
 Parts drawn for the air side serve rooftop units and heat pumps too: `damper` in RTU-0004 to 0006, `fan` in RTU-0010,
-and `electric_heater` in HP-0008.
+and `electric_heater` in HP-0008, where the auxiliary heat is electric.
 
 ## Origin and licence
 

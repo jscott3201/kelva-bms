@@ -63,7 +63,7 @@
     }
   },
   "water_exchanger": {
-    "classes": ["brick:Plate_Heat_Exchanger"],
+    "classes": [],
     "pieces": {
       "water_exchanger_frame": {
         "tone": "painted"
