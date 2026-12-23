@@ -35,12 +35,17 @@
         "node_stops",
         "silent",
         "moved_again",
-        "ended_unasked"
+        "ended_unasked",
+        "given_up",
+        "start_failed",
+        "back_off_over",
+        "too_many_failures",
+        "too_many_hang"
       ],
       "type": "string"
     },
     "held_back": {
-      "description": "How many changes of this part since its entry before this one have waited for an entry: because the part keeps\nchanging, or because the store refused the entry that was to have them. The one that this entry tells of counts\ntoo when it has, and the states say whether it has, because a part hangs and goes on in turn. An end never counts\nitself, because they would not say it.\n\nNobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next\none of the part has the same state before and counts its changes again.",
+      "description": "How many changes of this part since its entry before this one have waited for an entry: because the part keeps\nchanging, or because the store refused the entry that was to have them. The one that this entry tells of counts\ntoo when it has. An end without being asked never counts itself, and neither does a park.\n\nNobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next\none of the part has the same state before and counts its changes again.",
       "format": "uint64",
       "minimum": 0,
       "type": "integer"

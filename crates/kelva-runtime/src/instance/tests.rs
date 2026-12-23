@@ -5,6 +5,7 @@
 
 mod first_instant;
 mod loading;
+mod marked;
 mod panics;
 mod parked;
 mod wrong_shape;
