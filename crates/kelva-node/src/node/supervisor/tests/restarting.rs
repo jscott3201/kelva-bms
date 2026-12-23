@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 use kelva_base::supervision::RestartRule;
 use tokio::sync::Notify;
 use tokio::task::{AbortHandle, spawn};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use super::hanging::wait_until;
 use super::*;
@@ -496,7 +496,7 @@ async fn a_task_that_hangs_is_cancelled_and_aborted_when_its_stop_limit_is_over(
             assert_eq!(tried.hanging(), usize::from(!ends_when_told));
         }
         tried.look_after(SECOND);
-        let ended = task.await;
+        let ended = timeout(SECOND, task).await.unwrap();
         assert_eq!(ended.is_err(), !ends_when_told);
         tried.look_after(SECOND);
         assert_eq!(tried.hanging(), 0);
