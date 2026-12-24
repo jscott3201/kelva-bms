@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::scan::{Overran, Stage};
 
 journal_kinds! {
+    BindingStored = "runtime.binding.stored";
     ProgramStored<'_> = "runtime.program.stored";
     ScanOverran = "runtime.scan.overran";
 }
@@ -78,4 +79,21 @@ pub(crate) struct ProgramStored<'a> {
     pub(crate) program_key: String,
     /// The digest of the vector file that came with it.
     pub(crate) vectors: String,
+}
+
+/// The node has a new binding of a program to a piece of equipment. The entry is about the binding, and it also names the
+/// program and the equipment. A start of the node that finds nothing new has none.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct BindingStored {
+    /// The digest of everything that the record of the binding says.
+    pub(crate) digest: String,
+    /// The equipment that the program is about.
+    pub(crate) equipment: String,
+    /// The digest of the node file, when the binding is from there. It is null when a person saved it.
+    pub(crate) node_file: Option<String>,
+    /// Whether it was saved because the newest binding before it could not be read. It can say the same as that one then.
+    pub(crate) previous_unreadable: bool,
+    /// The SHA-256 of the CXF source of the program, which names its revision for good.
+    pub(crate) program_key: String,
 }

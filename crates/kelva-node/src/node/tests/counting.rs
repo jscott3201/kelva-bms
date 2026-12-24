@@ -105,6 +105,8 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
         "runtime_program_revision",
         "runtime_program_engine",
         "runtime_program_file",
+        "runtime_binding",
+        "runtime_binding_input",
     ];
     let altered = altered.map(|table| {
         let does = format!("ALTER TABLE {table} ADD COLUMN note TEXT");
