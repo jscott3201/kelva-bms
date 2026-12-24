@@ -43,7 +43,9 @@ impl Site {
     /// The next recorder. It ends when the sender is dropped.
     pub(super) fn next(&self) -> (Worker, Sender<()>) {
         let mut recorder = self.backlog.next_turn().open(&self.store).unwrap();
-        recorder.writer.wait_at_most(SHORT);
+        recorder
+            .writer
+            .at_the_store(|store| store.wait_at_most(SHORT));
         its_worker(recorder)
     }
 
@@ -139,7 +141,8 @@ fn each_event_that_waited_is_stored_once_and_in_its_own_session_however_the_chan
         let (mut next, _tells) = next.unwrap_or_else(|| site.next());
         if let (Some(late), Some(first)) = (late, &mut first) {
             let refused = Err(ChangeError::NotStored(InStore::Replaced.into()));
-            assert_eq!(first.recorder.writer.change(&late), refused);
+            let writer = &mut first.recorder.writer;
+            assert_eq!(writer.at_the_store(|store| store.change(&late)), refused);
         }
         next.recorder.writer.pass_over_the_pause();
         catch_up(&mut next);
@@ -165,7 +168,9 @@ fn a_late_commit_that_had_two_events_in_it_leaves_each_of_them_stored_once() {
     while first.take_next() == Some(Look::Took) {}
     for place in [0, 1] {
         let change = change_of(&first.recorder, place);
-        assert!(first.recorder.writer.change(&change).is_ok());
+        let writer = &mut first.recorder.writer;
+        let stored = writer.at_the_store(|store| store.change(&change));
+        assert!(stored.is_ok());
     }
     drop(first);
     let (mut next, _tells) = site.next();

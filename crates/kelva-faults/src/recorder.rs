@@ -95,6 +95,7 @@
 mod backlog;
 mod changes;
 mod locks;
+mod marked_writer;
 mod monitor;
 mod turns;
 
@@ -106,13 +107,14 @@ use std::mem;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::Duration;
 
-use kelva_base::store::{ChangeError, Done, Prepared, ServiceWriter, Store, Trips};
+use kelva_base::store::{ChangeError, Done, Prepared, Store, Trips};
 use kelva_base::supervision::{Heartbeat, Place, Thread};
 use tracing::{error, info};
 
 pub use self::backlog::{Backlog, Turn};
 use self::backlog::{Look, Next};
 use self::changes::Change;
+use self::marked_writer::MarkedWriter;
 pub use self::monitor::{Monitor, Now, Status, Unknown, WriteError};
 use crate::event::{AnswerEvent, Subject};
 use crate::journal::answer_code;
@@ -136,30 +138,19 @@ const LOOK: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub struct Recorder {
     turn: Turn,
-    /// What waits for the store is asked of it by [`at_the_store`](Self::at_the_store) and in no other way.
-    writer: ServiceWriter,
-    place: Place,
+    writer: MarkedWriter,
 }
 
 impl Recorder {
     fn open(store: &Store, turn: Turn) -> Result<Self, StoreError> {
-        let writer = store::open_to_record(store)?;
+        let writer = MarkedWriter::of(store::open_to_record(store)?);
         turn.takes_over();
-        let mut recorder = Self {
-            turn,
-            writer,
-            place: Place::default(),
-        };
+        let mut recorder = Self { turn, writer };
         if let Some(Next::Session(subject)) = recorder.turn.act(|held| held.next()).flatten() {
             let learnt = recorder.learn_the_session(&subject);
             recorder.has_tried(Some(&learnt));
         }
         Ok(recorder)
-    }
-
-    /// Makes a call to the store. Whoever watches the thread sees that it is there.
-    fn at_the_store<T>(&mut self, call: impl FnOnce(&mut ServiceWriter) -> T) -> T {
-        self.place.at_the_store(|| call(&mut self.writer))
     }
 
     /// Why it stores nothing yet: the store has not taken the generation of this recorder, or what it has of the sessions
@@ -170,7 +161,8 @@ impl Recorder {
     }
 
     fn newest(&mut self, subject: &Subject) -> Result<Option<Newest>, StoreError> {
-        self.at_the_store(|store| store.read(|moment| Newest::of(moment, subject)))
+        self.writer
+            .at_the_store(|store| store.read(|moment| Newest::of(moment, subject)))
     }
 
     /// Reads what the sessions before this one leave to know, for which the store has to have the generation.
@@ -191,7 +183,7 @@ impl Recorder {
     pub fn start(self, heartbeat: Heartbeat) -> io::Result<Recording> {
         let (tells, told) = channel();
         let backlog = self.turn.backlog().clone();
-        let (trips, place) = (self.writer.trips(), self.place.clone());
+        let (trips, place) = (self.writer.trips(), self.writer.place());
         let worker = Worker {
             recorder: self,
             told,
@@ -242,7 +234,7 @@ impl Recorder {
     }
 
     fn has_tried(&mut self, done: Option<&Result<(), StoreError>>) {
-        let has_its_files = self.at_the_store(|store| store.has_its_files());
+        let has_its_files = self.writer.at_the_store(|store| store.has_its_files());
         let (file_is_gone, at) = (!has_its_files, self.turn.now());
         self.turn.act(|held| held.has_tried(done, file_is_gone, at));
     }
@@ -272,7 +264,7 @@ impl Recorder {
 
     fn store(&mut self, change: &Change, insertion: &Prepared) -> Result<(), StoreError> {
         let event = &change.event;
-        let number = match self.at_the_store(|store| store.change(insertion)) {
+        let number = match self.writer.at_the_store(|store| store.change(insertion)) {
             Ok(Done::Stored(number)) => number,
             Ok(Done::AlreadyThere) => {
                 let newest = self.newest(&event.subject)?;

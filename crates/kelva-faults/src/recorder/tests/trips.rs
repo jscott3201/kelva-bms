@@ -17,7 +17,7 @@ const LIMIT: Duration = Duration::from_millis(100);
 fn next(site: &Site) -> (Worker, Sender<()>) {
     let (mut worker, tells) = site.next();
     let writer = { &site.store }.service_writer(store::PART, &store::SHAPES, LIMIT);
-    worker.recorder.writer = writer.unwrap();
+    worker.recorder.writer = MarkedWriter::of(writer.unwrap());
     (worker, tells)
 }
 
@@ -105,7 +105,7 @@ fn a_recorder_is_at_the_store_while_it_waits_there_and_not_after_that_also_when_
     for panics in [false, true] {
         let mut site = Site::new(ROOM);
         let (mut worker, _tells) = site.next();
-        let place = worker.recorder.place.clone();
+        let place = worker.recorder.writer.place();
         let was_there = Arc::new(AtomicBool::new(false));
         let (seen, looks) = (Arc::clone(&was_there), place.clone());
         site.store.put_in(At::TheCommit, move || {

@@ -47,7 +47,9 @@ const SHORT: Duration = Duration::from_millis(1);
 
 fn recorder(folder: &Folder) -> Recorder {
     let mut recorder = patient(folder);
-    recorder.writer.wait_at_most(SHORT);
+    recorder
+        .writer
+        .at_the_store(|store| store.wait_at_most(SHORT));
     recorder
 }
 
@@ -105,18 +107,14 @@ fn change_of(recorder: &Recorder, place: usize) -> Prepared {
 fn set_up(recorder: &mut Recorder, how: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
     let done = recorder
         .writer
-        .read(|moment| how(moment).map_err(StoreError::from));
+        .at_the_store(|store| store.read(|moment| how(moment).map_err(StoreError::from)));
     done.unwrap();
 }
 
 /// The same recorder with what it knows, at a queue with this `room`, and `clock` is the one that its frames are read at.
 fn at_a_queue(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, Recorder) {
     let (queue, frames) = frame_queue(room);
-    let Recorder {
-        turn,
-        writer,
-        place,
-    } = recorder;
+    let Recorder { turn, writer } = recorder;
     let mut held = turn.backlog.0.turns.lock();
     let subject = held.changes.subject().clone();
     let nothing = Changes::new(subject, PERIOD, stamps(clock.clone()));
@@ -132,7 +130,6 @@ fn at_a_queue(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQue
     let recorder = Recorder {
         turn: turn_at_it,
         writer,
-        place,
     };
     (queue, recorder)
 }
@@ -179,7 +176,7 @@ fn recording_of(worker: Worker, tells: Sender<()>) -> Recording {
     Recording {
         tells,
         trips: worker.recorder.writer.trips(),
-        place: worker.recorder.place.clone(),
+        place: worker.recorder.writer.place(),
         backlog: worker.recorder.turn.backlog.clone(),
         thread: Thread::spawn("recorder", move || worker.run()).unwrap(),
     }
