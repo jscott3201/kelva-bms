@@ -172,7 +172,7 @@ fn a_fresh_run_while_the_rule_is_still_restarted_is_an_event_with_its_cause() {
     fan.clock.advance(PERIOD / 2);
     fan.take(COMMAND, false, None);
     fan.take(STATUS, false, None);
-    frames.extend(fan.instance.step(|| fan.clock.clock().now(), &fan.latest));
+    frames.extend(fan.step());
     fan.clock.advance(PERIOD / 2);
     frames.extend(fan.frames(4, false, false));
 

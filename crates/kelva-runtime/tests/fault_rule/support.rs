@@ -2,6 +2,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kelva_base::clock::trust::{Reading, SimulatedTrust};
 use kelva_base::clock::{Moment, SimulatedClock};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_points::point::{Accepts, Point};
@@ -141,19 +142,18 @@ impl Fan {
 
     /// The frame that is due now, if one is.
     pub fn step(&mut self) -> Option<Frame> {
-        self.instance
-            .step(|| self.clock.clock().now(), &self.latest)
+        self.instance.step(|| read(&self.clock), &self.latest)
     }
 
     /// The frame that is due now, on a thread that is held up for this long between its look at the clock
     /// and its copy of the inputs. The new samples come at the end of that.
     pub fn step_held_up(&mut self, held_up: Duration, command: bool, status: bool) -> Frame {
-        let looked_at = self.now();
+        let looked_at = read(&self.clock);
         let mut readings = 0;
         let now = || {
             readings += 1;
             if readings > 1 {
-                return self.clock.clock().now();
+                return read(&self.clock);
             }
             self.clock.advance(held_up);
             let arrived = self.clock.clock().now();
@@ -191,6 +191,11 @@ impl Fan {
         let answers = self.answers(4, true, true);
         assert_eq!(answers, [RESTARTED, RESTARTED, RESTARTED, Answer::Clear]);
     }
+}
+
+/// What a frame reads on this clock.
+fn read(clock: &SimulatedClock) -> Reading {
+    SimulatedTrust::untrusted().trust().read(&clock.clock())
 }
 
 /// Nobody can choose the offset of an instance, so the clock goes on to its first instant instead, where it is

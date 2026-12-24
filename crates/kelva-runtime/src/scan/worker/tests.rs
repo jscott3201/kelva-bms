@@ -68,6 +68,7 @@ impl Simulated {
                 "kelva-scan-0".to_owned(),
                 latest,
                 clock,
+                table.trust.trust(),
                 meter.clone(),
                 Arc::default(),
                 Heartbeat::default(),

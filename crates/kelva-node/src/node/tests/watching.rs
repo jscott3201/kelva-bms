@@ -210,8 +210,9 @@ fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
     let losses = Losses::new(clock.clone());
     let engines = OrderBook::default();
     let instance = Instance::start(bound, equipment, clock.now(), &engines, &losses);
-    let mut dying =
-        ScanPool::start(NonZeroUsize::MIN, &latest, &clock, Heartbeat::default).unwrap();
+    let (one, trust) = (NonZeroUsize::MIN, SimulatedTrust::untrusted().trust());
+    let dying = ScanPool::start(one, &latest, &clock, &trust, Heartbeat::default);
+    let mut dying = dying.unwrap();
     dying.add(equipment, instance, Broken).unwrap();
     // The old one is stopped, and the recorder sees that nobody sends any frames.
     let old = parts.scan.replace(dying).unwrap();

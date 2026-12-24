@@ -1,0 +1,199 @@
+//! Snapshots in a node store, written as the state writer of a node writes them: by a service, in prepared changes.
+
+use std::fs;
+use std::os::unix::fs::FileExt;
+
+use kelva_base::store::{Done, Prepared, SERVICE_LIMIT, ServiceWriter, Step, Store, StoreError};
+use rusqlite::Connection;
+
+use super::*;
+use crate::record::tests::Folder;
+use crate::tests::made_up_rule::{another_revision, binding};
+
+const FILL: u8 = 0xAB;
+
+fn writer(folder: &Folder) -> ServiceWriter {
+    let store = Store::open(&folder.file()).unwrap();
+    store
+        .service_writer("state_writer", &[SHAPE], SERVICE_LIMIT)
+        .unwrap()
+}
+
+/// Stores these in one change.
+fn store(folder: &Folder, snapshots: impl IntoIterator<Item = Snapshot>) {
+    let steps = { snapshots.into_iter() }.map(|it| Step::Run(it.into_statement()));
+    let change = Prepared::of(None, steps.collect()).unwrap();
+    assert_eq!(writer(folder).change(&change), Ok(Done::Stored(None)));
+}
+
+/// What the start after [`WRITTEN_BY`] finds of the instance on this equipment.
+fn look(folder: &Folder, equipment: u8) -> Result<Checked, Refusal> {
+    writer(folder).read(|moment| look_up(moment, &name(equipment), &next_start()))
+}
+
+/// A snapshot that takes so many bytes of a change. Its state is one byte again and again.
+fn of_bytes(bytes: usize) -> Snapshot {
+    let snapshot = snapshot(&NAME, &vec![FILL; bytes - snapshot(&NAME, b"").bytes()]);
+    assert_eq!(snapshot.bytes(), bytes);
+    snapshot
+}
+
+#[test]
+fn a_stored_snapshot_comes_back_as_it_was_and_every_instance_has_its_own() {
+    let folder = Folder::new();
+    assert_eq!(look(&folder, 1).unwrap_err(), Refusal::NoSnapshot);
+    // The bytes are no text, and none of them ends anything.
+    let state: Vec<u8> = (0..=255).cycle().take(544_004).collect();
+    let both = [snapshot(&NAME, &state), snapshot(&name(2), b"another")];
+    store(&folder, both);
+
+    let found = look(&folder, 1).unwrap();
+    assert_eq!((found.mark(), found.frame_number()), (&mark(), 12));
+    assert_eq!(found.engine_time(), Duration::from_secs(60));
+    assert!(found.state == state);
+    assert_eq!(look(&folder, 2).unwrap().state, b"another");
+    assert_eq!(look(&folder, 3).unwrap_err(), Refusal::NoSnapshot);
+}
+
+#[test]
+fn a_snapshot_takes_the_place_of_the_one_before_and_each_value_is_in_the_column_of_its_name() {
+    let folder = Folder::new();
+    store(&folder, [1, 2].map(|it| snapshot(&name(it), b"first")));
+    store(&folder, [snapshot(&NAME, b"second")]);
+    assert_eq!(look(&folder, 1).unwrap().state, b"second");
+    assert_eq!(look(&folder, 2).unwrap().state, b"first");
+    let rows = "SELECT count(*) FROM runtime_snapshot WHERE start = 7 AND node_build = '0.1.0' \
+                AND frame_number = 12 AND engine_time_ns = 60000000000 AND boot_ns = 61000000000 \
+                AND at_utc_us = 1800000061000000 AND clock_trusted = 1 AND boot = 'boot-1'";
+    let connection = Connection::open(folder.file()).unwrap();
+    assert_eq!(connection.query_row(rows, [], |row| row.get(0)), Ok(2));
+}
+
+/// The row is found by the rule and the equipment. So one of another program is there, and is refused for what it is.
+#[test]
+fn a_row_of_the_same_rule_and_equipment_with_another_program_is_found_and_refused() {
+    let folder = Folder::new();
+    let other = another_revision().bind([binding()], &Table::new().latest);
+    let other = InstanceName::of(&other.unwrap(), equipment(1));
+    store(&folder, [snapshot(&other, b"a state")]);
+    assert_eq!(look(&folder, 1).unwrap_err(), Refusal::OtherInstance);
+}
+
+/// Puts a row into the table that no change of a service can have written.
+fn insert_by_hand(folder: &Folder, snapshot: Snapshot) {
+    drop(writer(folder));
+    let mut connection = Connection::open(folder.file()).unwrap();
+    let change = connection.transaction().unwrap();
+    let sealed = SNAPSHOTS.sealed(snapshot.0);
+    SNAPSHOTS.insert(&change, sealed).unwrap();
+    change.commit().unwrap();
+}
+
+/// Breaks the list of the pages that the state goes on in, so that nobody can read all of it.
+fn break_the_state(folder: &Folder) {
+    folder.by_hand("PRAGMA wal_checkpoint(TRUNCATE)");
+    let size = Connection::open(folder.file()).unwrap();
+    let size = size.query_row("PRAGMA page_size", [], |row| row.get::<_, u16>(0));
+    let size = usize::from(size.unwrap());
+    let file = fs::File::options().write(true).open(folder.file()).unwrap();
+    let pages = fs::read(folder.file()).unwrap();
+    let mut broken = 0;
+    for (number, page) in pages.chunks(size).enumerate() {
+        // Such a page begins with the number of the next one.
+        if page[4..].iter().all(|byte| *byte == FILL) {
+            file.write_all_at(&[0xFF; 4], (number * size) as u64)
+                .unwrap();
+            broken += 1;
+        }
+    }
+    assert!(broken > 1000, "{broken}");
+}
+
+/// The longest one that can be stored is read whole. One byte more is refused by its length alone: nobody could read it,
+/// and nobody tries.
+#[test]
+fn a_row_that_no_change_can_hold_is_refused_before_it_is_read() {
+    let longest = of_bytes(MOST_BYTES);
+    let folder = Folder::new();
+    store(&folder, [longest.clone()]);
+    let found = Sql::Blob(look(&folder, 1).unwrap().state);
+    assert!(found == longest.0[STATE]);
+    break_the_state(&folder);
+    let refusal = look(&folder, 1).unwrap_err();
+    assert!(matches!(refusal, Refusal::Unreadable(_)), "{refusal:?}");
+
+    let too_long = of_bytes(MOST_BYTES + 1);
+    let step = Step::Run(too_long.clone().into_statement());
+    let refused = Prepared::of(None, vec![step]).unwrap_err();
+    assert_eq!(refused, StoreError::TooMuch);
+    let folder = Folder::new();
+    insert_by_hand(&folder, too_long);
+    let refusal = Refusal::TooLong(MOST_BYTES + 1);
+    assert_eq!(look(&folder, 1).unwrap_err(), refusal);
+    break_the_state(&folder);
+    assert_eq!(look(&folder, 1).unwrap_err(), refusal);
+}
+
+/// Somebody has altered the row, and no rule of the table stops them.
+#[test]
+fn whatever_is_altered_in_a_stored_row_is_refused_with_a_code() {
+    let other = equipment(2);
+    for (set, code) in [
+        ("rule = 'MADE-UP-2'", "no_snapshot"),
+        (&*format!("equipment = '{other}'"), "no_snapshot"),
+        ("program_key = zeroblob(32)", "damaged"),
+        ("bound = zeroblob(31)", "damaged"),
+        ("start = start - 1", "damaged"),
+        ("engine_version = '0.12.0'", "damaged"),
+        ("engine_version = CAST(x'ff' AS TEXT)", "damaged"),
+        ("node_build = ''", "damaged"),
+        ("frame_number = -1", "damaged"),
+        ("engine_time_ns = engine_time_ns + 1", "damaged"),
+        ("boot = 'boot-2'", "damaged"),
+        ("boot_ns = 0", "damaged"),
+        ("at_utc_us = at_utc_us + 1", "damaged"),
+        ("clock_trusted = 2", "damaged"),
+        ("state = x''", "damaged"),
+        ("state = zeroblob(5000000)", "damaged"),
+        ("digest = zeroblob(32)", "damaged"),
+        ("digest = x''", "damaged"),
+    ] {
+        let folder = Folder::new();
+        store(&folder, [snapshot(&NAME, b"a state")]);
+        folder.by_hand(&format!("UPDATE runtime_snapshot SET {set}"));
+        assert_eq!(look(&folder, 1).unwrap_err().code(), code, "{set}");
+    }
+}
+
+/// The table does not let that happen, so somebody has taken its rule away for as long as it took.
+#[test]
+fn a_column_without_a_value_is_refused_with_a_code() {
+    let rule = |sql: &str| {
+        let set = format!("UPDATE sqlite_schema SET sql = '{sql}' WHERE name = 'runtime_snapshot'");
+        format!("PRAGMA writable_schema = ON; {set}")
+    };
+    for column in SNAPSHOTS.columns {
+        let folder = Folder::new();
+        store(&folder, [snapshot(&NAME, b"a state")]);
+        // Each needs a connection that has read the text of the one before.
+        folder.by_hand(&rule(&SHAPE.table.replace(" NOT NULL", "")));
+        folder.by_hand(&format!("UPDATE runtime_snapshot SET {column} = NULL"));
+        folder.by_hand(&rule(SHAPE.table));
+        let code = match *column {
+            "rule" | "equipment" => "no_snapshot",
+            _ => "damaged",
+        };
+        assert_eq!(look(&folder, 1).unwrap_err().code(), code, "{column}");
+    }
+}
+
+#[test]
+fn a_table_that_nobody_can_read_is_an_unreadable_snapshot_and_no_panic() {
+    for part in [SHAPE.name, SHAPE.indexes[0].0] {
+        let folder = Folder::new();
+        store(&folder, [snapshot(&NAME, b"a state")]);
+        folder.damages(part);
+        let refusal = look(&folder, 1).unwrap_err();
+        assert!(matches!(refusal, Refusal::Unreadable(_)), "{refusal:?}");
+    }
+}

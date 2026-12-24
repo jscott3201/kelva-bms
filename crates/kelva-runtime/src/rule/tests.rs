@@ -5,6 +5,7 @@
 mod counted_starts;
 mod measures;
 mod other_bundles;
+mod restored;
 
 use serde_json::json;
 
@@ -68,7 +69,7 @@ fn a_rule_says_the_names_and_the_kinds_of_the_outputs_that_its_frames_have() {
     let table = Table::new();
     table.take(2.0, None);
     let mut instance = Instance::start_due(table.bound(), table.now());
-    let frame = instance.step(|| table.now(), &table.latest).unwrap();
+    let frame = instance.step(|| table.reads(), &table.latest).unwrap();
     let given = { frame.outputs.iter() }.map(|output| (&*output.name, output.value.kind()));
     let mut given: Vec<_> = given.collect();
     assert_eq!(made_up_rule::rule().outputs().collect::<Vec<_>>(), given);

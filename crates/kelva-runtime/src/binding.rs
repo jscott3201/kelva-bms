@@ -111,6 +111,10 @@ pub(crate) struct BoundInput {
     pub(crate) name: Arc<str>,
     pub(crate) kind: Kind,
     pub(crate) binding: InputBinding,
+    /// The age limit that is in force: the binding's own, or the point's.
+    pub(crate) age_limit: Duration,
+    /// The same for the range. `None` when neither has one.
+    pub(crate) range: Option<RangeInclusive<f64>>,
     /// How long the input may be silent, when that is longer than a period of the rule.
     pub(crate) longest_silence: Option<MaxGap>,
 }
@@ -167,10 +171,13 @@ impl FaultRule {
                     point: binding.point,
                 }));
             }
+            let range = binding.range.clone().or_else(|| declared(reading.point()));
             inputs.push(BoundInput {
                 name: Arc::clone(&port.name),
                 kind: port.kind,
                 binding,
+                age_limit,
+                range,
                 longest_silence,
             });
         }
@@ -189,6 +196,14 @@ impl BoundRule {
     /// [`Frame::inputs`](crate::frame::Frame::inputs).
     pub fn inputs(&self) -> impl Iterator<Item = &InputBinding> {
         self.inputs.iter().map(|input| &input.binding)
+    }
+}
+
+/// The range that the point declares.
+fn declared(point: &Point) -> Option<RangeInclusive<f64>> {
+    match &point.accepts {
+        Accepts::Number { range, .. } => range.clone(),
+        _ => None,
     }
 }
 

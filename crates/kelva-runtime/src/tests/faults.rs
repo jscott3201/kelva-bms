@@ -45,6 +45,10 @@ pub(crate) enum Place {
     JudgeTheFirst,
     /// In the engine, once the frame has begun.
     Frame,
+    /// Where the state of its engine is captured.
+    Capture,
+    /// Where a state goes into an engine that was just made.
+    Restore,
     /// Where an engine is dropped.
     Drop,
     /// Where a loss is written into a list of its own, before any lock that a frame takes.
@@ -155,6 +159,11 @@ impl Faults {
             arrived,
             _goes_on: goes_on,
         }
+    }
+
+    /// Nothing that is planned and has not come yet comes any more.
+    pub(crate) fn forget(&self) {
+        *self.planned() = Planned::default();
     }
 
     /// How many of the panics have not come yet.

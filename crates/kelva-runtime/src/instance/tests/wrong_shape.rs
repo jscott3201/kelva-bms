@@ -24,7 +24,7 @@ const OWN: &[(&str, &str)] = &[
 
 /// An engine of the made-up rule's blocks, whose program has these outputs: each a wire from a block's
 /// output, or from `x`, to an output of the program.
-fn stand_in(outputs: &[(&str, &str)]) -> (Engine, FrameSlots) {
+pub(super) fn stand_in(outputs: &[(&str, &str)]) -> (Engine, FrameSlots) {
     let blocks: &[Block] = &[
         ("one", "Reals.Sources.Constant", &[("k", 1.0)]),
         ("ratio", "Reals.Divide", &[]),
@@ -43,7 +43,7 @@ fn stand_in(outputs: &[(&str, &str)]) -> (Engine, FrameSlots) {
 }
 
 /// Answers that do not fit the made-up rule, each with what the record says of it.
-const MISFITS: &[(&[(&str, &str)], &str)] = &[
+pub(super) const MISFITS: &[(&[(&str, &str)], &str)] = &[
     // Too few: yTime is missing.
     (
         &[("held.y", "yFault"), ("ratio.y", "yRatio")],
@@ -91,7 +91,7 @@ fn start(table: &Table) -> Instance {
 /// A new value of `x`, and the frame that is due.
 fn frame(instance: &mut Instance, table: &Table, x: f64) -> Frame {
     table.take(x, None);
-    instance.step(|| table.now(), &table.latest).unwrap()
+    instance.step(|| table.reads(), &table.latest).unwrap()
 }
 
 fn refusal(text: &str) -> Answer {

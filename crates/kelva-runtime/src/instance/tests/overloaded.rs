@@ -47,7 +47,7 @@ impl Node {
         table.clock.advance(until.unwrap_or_default());
         wait(after);
         read(reads);
-        let looked = table.now();
+        let looked = table.reads();
         let mut looks = 0;
         let now = || {
             looks += 1;
@@ -57,7 +57,7 @@ impl Node {
                 return looked;
             }
             wait(after_copy);
-            table.now()
+            table.reads()
         };
         let frame = self.instance.step(now, &table.latest).unwrap();
         assert_eq!(table.losses.count(), 0);
@@ -107,7 +107,7 @@ fn a_reading_that_counts_earlier_for_the_tracker_is_held_against_a_report_by_its
         let mut instance = start(&table);
         frame(&mut instance, &table, HIGH);
         table.clock.advance(PERIOD);
-        let mut looked = Some(table.now());
+        let mut looked = Some(table.reads());
         for at in 5001..=10_003 {
             table.clock.advance(Duration::from_millis(1));
             if at == told {
@@ -117,7 +117,7 @@ fn a_reading_that_counts_earlier_for_the_tracker_is_held_against_a_report_by_its
                 table.take(HIGH, None);
             }
         }
-        let now = || looked.take().unwrap_or_else(|| table.now());
+        let now = || looked.take().unwrap_or_else(|| table.reads());
         let late = instance.step(now, &table.latest).unwrap();
         assert!(late.late_by() > PERIOD);
         let counts = read > told;

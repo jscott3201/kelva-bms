@@ -18,11 +18,13 @@
 //! 11. [`journal`]: what the node writes into its journal of all this.
 //! 12. [`record`]: the programs and the bindings in the node store, whose revisions never change. Its tables are of the record kinds
 //!     entity, content revision and append-only log.
+//! 13. [`snapshot`]: the state of a fault rule from its last frame, for the next start of the node. Its table is of the record
+//!     kind runtime. The node neither writes nor reads one yet.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
 //!
-//! Shadow and active sequences, snapshots and shedding are not here yet.
+//! Shadow and active sequences and shedding are not here yet.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and for the answers
 //! the fault detection note, `docs/design/fault-detection.md` (AIO-16). Nothing here is a stable
@@ -42,9 +44,11 @@ pub mod losses;
 pub mod offset;
 pub mod period;
 pub mod record;
+mod row;
 pub mod rule;
 pub mod scan;
 pub mod sink;
+pub mod snapshot;
 
 #[cfg(test)]
 mod tests;

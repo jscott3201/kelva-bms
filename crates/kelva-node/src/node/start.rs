@@ -192,7 +192,7 @@ where
         allowed: allowed(configuration),
         boot: Boot {
             id: boot.clone(),
-            clock: trust,
+            clock: trust.clone(),
         },
     };
     let path_clock = clock.clone();
@@ -253,7 +253,7 @@ where
     supervisor.runs(Part::Recorder);
     supervisor.add(Part::Scan, specs::SCAN);
     let heartbeat = || supervisor.heartbeat(Part::Scan);
-    let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, heartbeat);
+    let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, &trust, heartbeat);
     let scan = scan.map_err(|error| StartFailed::Thread(Part::Scan, error))?;
     let scan = parts.scan.insert(scan);
     for (thread, meter) in scan.meters() {

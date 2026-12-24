@@ -1,0 +1,123 @@
+//! What an instance leaves for the next start of the node, after its last frame.
+
+use std::error::Error;
+use std::fmt;
+use std::time::Duration;
+
+use kelva_base::clock::Moment;
+use kelva_base::clock::trust::Reading;
+use kelva_base::store::MOST_BYTES;
+
+use super::{Instance, Running};
+use crate::boundary::contain;
+use crate::gap::Mark;
+use crate::snapshot::{InstanceName, Snapshot, ThisStart};
+#[cfg(test)]
+use crate::tests::faults::Place;
+
+impl Instance {
+    /// Captures the state after the last frame, for the start of the node that comes after `start`. It is for an orderly
+    /// stop, when no frame comes any more, and for the thread that ran the frames.
+    ///
+    /// Only an instance whose run would go on at its next frame has a state that is of any use. The others give the reason
+    /// why there is none, and start fresh the next time.
+    ///
+    /// `now` reads the clock of the frames. It is called once, when the state is there. When it shows that the time of day
+    /// was set back since the last frame, the snapshot does not trust the time of that frame.
+    ///
+    /// # Errors
+    ///
+    /// [`NotCaptured`]. A panic in the work for this instance is one of the reasons, and one in `now` leaves this.
+    pub fn capture(
+        &self,
+        start: &ThisStart,
+        now: impl FnOnce() -> Moment,
+    ) -> Result<Snapshot, NotCaptured> {
+        let last = contain(|| self.last_state()).unwrap_or(Err(NotCaptured::Panicked))?;
+        let mark = Mark::saved_at(&start.boot, last.looked, now());
+        let snapshot = Snapshot::of(&last.name, start, last.frame, &mark, last.state);
+        match snapshot.bytes() {
+            ..=MOST_BYTES => Ok(snapshot),
+            bytes => Err(NotCaptured::TooLong(bytes)),
+        }
+    }
+
+    fn last_state(&self) -> Result<LastState, NotCaptured> {
+        let Running {
+            engine,
+            first,
+            is_late,
+            run,
+            ..
+        } = &self.program;
+        let made = engine.as_ref().ok_or(NotCaptured::NotRunning)?;
+        let last = made.engine.accepted.ok_or(NotCaptured::NoFrame)?;
+        // The engine has refused every frame since, and the next one would not follow the one that it accepted.
+        if self.last_seen != Some(last.instant) {
+            return Err(NotCaptured::NotRunning);
+        }
+        if *is_late {
+            return Err(NotCaptured::LastFrameLate);
+        }
+        if self.listener.has_more_to_hear() {
+            return Err(NotCaptured::LossToHear);
+        }
+        #[cfg(test)]
+        self.rule.program.faults.meet(Place::Capture);
+        let state = made.engine.state_snapshot();
+        let state = state.map_err(|error| NotCaptured::EngineRefused(error.to_string()))?;
+        Ok(LastState {
+            name: InstanceName::with(&self.rule, self.equipment, run.offset),
+            frame: (last.instant - first, last.engine_time),
+            looked: last.looked,
+            state: state.into_bytes(),
+        })
+    }
+}
+
+/// The state after the last frame.
+struct LastState {
+    name: InstanceName,
+    /// The number of the frame in its run, and the time that the program was told.
+    frame: (u64, Duration),
+    /// The first reading of the clock that the frame took.
+    looked: Reading,
+    /// The engine's bytes.
+    state: Vec<u8>,
+}
+
+/// Why an instance leaves no snapshot. It starts fresh the next time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotCaptured {
+    /// There is no run that would go on: it waits for its engine or its inputs, its last frame was held or refused, or it
+    /// is parked.
+    NotRunning,
+    /// Its engine has accepted no frame in this start.
+    NoFrame,
+    /// Its last frame was a late one, and the next starts fresh in any case.
+    LastFrameLate,
+    /// A [loss](crate::losses) was told since the last frame, and the next one would start fresh for it.
+    LossToHear,
+    /// It would take this many bytes, and a change of the store holds fewer.
+    TooLong(usize),
+    /// The engine gives no state, for this reason.
+    EngineRefused(String),
+    /// There was a panic. Its text is in the log.
+    Panicked,
+}
+
+impl fmt::Display for NotCaptured {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotRunning => f.write_str("it has no run that would go on"),
+            Self::NoFrame => f.write_str("it has had no frame in this start"),
+            Self::LastFrameLate => f.write_str("its last frame was late"),
+            Self::LossToHear => f.write_str("time or readings were lost since its last frame"),
+            Self::TooLong(bytes) => write!(f, "{bytes} bytes are too many to store at once"),
+            Self::EngineRefused(why) => write!(f, "the engine gives no state: {why}"),
+            Self::Panicked => f.write_str("it panicked"),
+        }
+    }
+}
+
+impl Error for NotCaptured {}
