@@ -286,7 +286,7 @@ alone has the start and the ordinary stop of a part.
 When the disk hangs again and again, the node replaces the `state writer` or the event recorder each time, and does not park
 it for that. From the fourth time in an hour on, such a part has one entry an hour, with the state that holds then and the
 number of changes that were held back. When an hour has passed without another one, it has one a minute again. A failure that
-[counts for parking](#when-a-part-fails) has its entry at once all the time.
+[counts for parking](#when-a-part-fails) does not wait for that hour.
 
 A start whose entry cannot be stored does not run.
 
