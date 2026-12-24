@@ -154,7 +154,7 @@ Between set times the node sends a message for a remark or a proposal only when 
 | --- | --- | --- |
 | **It cannot wait.** It gets worse, or can no longer be fixed, before the next set time | A point and a limit that the node holds (an alarm rule's, a fault rule's or the occupied setpoint band). Or a time that the node holds: the start of an occupied period, the end of a window, the start of a demand event | The point is good and fresh with at least 3 samples in the last 30 minutes, and a straight line through them reaches the limit before the person's next set time. Or that time comes before the next set time and the subject is still in the state the remark names |
 | **An answer runs out.** A proposal expires before the next set time | The proposal, marked as worth a message | It is open, the person may approve it, and it ends before then because its lifetime does, its subject closes or a time that the node holds arrives. An earlier end that the agent chose does not count |
-| **Something it did has not worked** | Its claim, one-off schedule change or job, or an act that a person approved from its proposal | The ledger says so: the command was not confirmed, the claim was lost to a fault, the change or job failed. A person who overrides it is not a failure |
+| **Something it did has not worked**, or something another agent on the site did | A claim, a one-off schedule change or a job of an agent, or an act that a person approved from an agent's proposal. The watching agent must be able to read it | The ledger says so: the command was not confirmed, the claim was lost to a fault, the change or job failed. A person who overrides it is not a failure |
 | **It can no longer see** a network, a device or 10 or more points of what it watches | The subjects | Its own health records, or the agent's lost right, say the same |
 
 - **When it checks.** At the moment the agent writes, for each person with their own set times. For a proposal
@@ -240,8 +240,8 @@ comfort call is logged, when a look-again is due, 30 minutes before each set tim
 brief on, and for a round every 2 hours by day, with at most one round in an hour. A round goes over the
 open alarms and cases, calls without an answer, equipment that runs when nobody is in, and its own earlier
 acts. The assistant package holds this as the role's configuration; the node knows nothing of it. Its
-ceiling stays level 2, so "something it did" is first of all an act that a person approved from its
-proposal.
+ceiling stays level 2, so the third reason is mostly about an act that a person approved from a proposal, or
+one of another agent.
 
 Its suite plays the operator's day of the closing tests, with the assistant on: what it should say, what it
 should keep to itself, and a bad alarm hour in which it should be quiet.
@@ -282,7 +282,7 @@ or a subscription. Agents save the looking, never the knowing how.
   The alarm row's words, place and count are those of a node with AI off.
 - A proposal that ends in the night after a brief: one message 2 hours before its end, or none in quiet hours.
 - Each reason, true and false, and a value that is stale, falls away from its limit or has two samples. An
-  early end that the agent chose. A claim that a person overrode.
+  early end that the agent chose. A claim that a person overrode, and another agent's claim that failed.
 - The fourth message; two within 10 minutes; a second judgement; a person's own lower number; the setting at
   0.
 - Quiet hours on call; a flood that begins between the check and the sending; an alarm notice for the same
