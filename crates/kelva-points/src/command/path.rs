@@ -62,8 +62,12 @@ const COUNT_EVERY: Duration = LONGEST_WAIT_WHILE_LOST.saturating_mul(2);
 
 /// How long this path waits for the clock after a restart of the machine when nobody says that the wait is over. The clock's
 /// own wait ends after two minutes, but only what looks at the clock can say so, and nothing watches that. Without a limit
-/// here a claim would stay in force for as long as it hangs. It is far above the two minutes, so that it never decides
+/// here a claim would stay in force for as long as it hangs. It is far above the two minutes, so that it does not decide
 /// while the clock is looked at. Whoever makes those longer, or a setting, has to look at this one.
+///
+/// There is one exception: when the process stood still until the limit was over, this path can step before the next look
+/// at the clock, and then releases a claim that had time left, even if the time service has set the clock meanwhile. That
+/// stays as it is, because it is rare and errs towards a release.
 const LONGEST_WAIT_FOR_THE_CLOCK: Duration = Duration::from_secs(10 * 60);
 
 /// The most writes that wait, and the most releases. Each have a line of their own, so that no write takes the
