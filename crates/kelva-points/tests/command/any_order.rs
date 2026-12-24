@@ -266,6 +266,11 @@ impl World {
         format!("boot-{}", self.boots)
     }
 
+    /// Whether the end of `claim` belongs to the run of the boot clock in which the node is.
+    fn is_of_this_run(&self, claim: &Claim) -> bool {
+        claim.hold.as_ref().unwrap().boot.as_str() == self.boot()
+    }
+
     /// Whether the node waits for its clock.
     fn is_waiting(&self) -> bool {
         self.trust.trust().now().wait == BootWait::Waiting
@@ -348,6 +353,11 @@ impl World {
             self.take_answer(answer);
         }
         for claim in open.iter().cloned() {
+            // One of this run ends in time, whatever else goes on: when the call to a device that is under way is over.
+            let is_to_go_on = claim.ending.is_none() && self.is_of_this_run(&claim);
+            let ends = claim.hold.as_ref().unwrap().ends;
+            let is_late = is_to_go_on && ends.saturating_add(MINUTE / 2) <= self.site.now();
+            assert!(!is_late, "{claim:?}");
             self.take(claim);
         }
 
@@ -543,9 +553,14 @@ impl World {
             assert!(!is_too_early, "the clock is not known: {claim:?}");
         }
         if let Some(before) = self.told.get(&id) {
-            // Both clocks go on together here. So whichever of them decides, and however often, no claim gets more time.
+            // Both clocks go on together here. So whichever of them decides, and however often, no claim gets more time
+            // than it had at the beginning. Within one run it gets none at all: only the end in civil time knows nothing
+            // of the time that was lost before.
             if let (Some(before), Some(now)) = (&before.hold, &claim.hold) {
-                let latest = before.ends.max(self.site.now());
+                let given = claim.made.on_boot_clock.saturating_add(now.length);
+                let is_same_run = before.boot == now.boot;
+                let latest = if is_same_run { before.ends } else { given };
+                let latest = latest.max(self.site.now());
                 assert!(now.ends <= latest, "{before:?} {claim:?}");
             }
             // A claim that a later one took the place of can come back, when that one never landed.
@@ -570,9 +585,15 @@ impl World {
         if self.is_waiting() {
             end_the_wait(&self.trust, true);
         }
+        // The path may have to finish a call to the device first.
+        self.site.pass(10 * SECOND).await;
+        for claim in self.node().commands.open_claims() {
+            let is_decided = claim.ending.is_some() || self.is_of_this_run(&claim);
+            assert!(is_decided, "nobody has decided it: {claim:?}");
+        }
         // The driver leaves a device that is silent alone for a minute at most, and the node one that has
         // not done what it was to do.
-        self.site.pass(90 * SECOND).await;
+        self.site.pass(80 * SECOND).await;
         self.check().await;
         assert!(self.calls.is_empty());
         // The end of one may have come at this very moment.
@@ -583,7 +604,6 @@ impl World {
             assert!(claim.is_recorded, "{claim:?}");
             assert!(is_seen(&claim), "{claim:?}");
             let hold = claim.hold.as_ref().unwrap();
-            assert_eq!(hold.boot.as_str(), self.boot(), "nobody has decided it");
             // Its end may have come within the last second.
             let is_due = hold.ends.saturating_add(2 * SECOND) <= self.site.now();
             assert!(!is_due, "{claim:?}");
