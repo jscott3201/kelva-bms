@@ -269,7 +269,8 @@ kept until the next update is staged, for a rollback.
 A return and a rollback put an older copy of the store in place, so the `kelva` step gives its journal a new id, as a restore does: the older copy gives numbers a second time that a reader may have seen ([data-and-service-patterns.md](data-and-service-patterns.md)). Only a store that a restore or a rollback displaced keeps its id when it comes back, because the one that replaced it had its own.
 
 A return, a restore or a rollback only ever activates `current`, `previous` or a newly checked newer build. No older
-build is ever installed.
+build is ever installed. The one exception is a site of v0.5.2 that goes back from v0.12, which a person does by hand
+and not the updater ([configuration-identity.md](configuration-identity.md), “When store conversions begin”; AIO-1167).
 
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
 the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. Until then the bundle waits in `/var/lib/kelva/incoming/` ([api-agent-interface.md](api-agent-interface.md), “A file coming in”). On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims

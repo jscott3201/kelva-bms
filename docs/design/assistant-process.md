@@ -277,8 +277,8 @@ package manager, so an assistant updated by the package manager would drift from
 - **Versions match exactly.** The node accepts a heartbeat, a queue read or a token exchange only from
   an assistant of its own version. A hand-copied binary, or an assistant left behind by a switch,
   parks with reason `version`.
-- **Before the package and the updater.** The assistant ships in v0.11 Agents, while the Debian package
-  (AIO-263) and the updater's installs (AIO-546) are v0.12. In v0.11 the assistant, its unit, the
+- **Before the package and the updater.** The assistant ships in v0.11 Agents, while its Debian package
+  (AIO-263) and the updater's installs (AIO-546) are v0.12; the package of v0.5.2 holds only the node and the tool. In v0.11 the assistant, its unit, the
   socket unit, the `sysusers.d` and `tmpfiles.d` entries and `kelva assistant credentials` ship in the
   plain archive and are installed by hand as the lifecycle note describes for that form; the version
   check above holds the assistant to the node's version. The updater acts above arrive with AIO-546.
