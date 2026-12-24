@@ -51,7 +51,9 @@ impl Looker {
     pub async fn hangs(&self, part: Part, building: &Building, then: ChildState) -> Injected {
         let hangs = self.put_in(part, Fault::Block);
         until("the part hangs", || hangs.is_taken()).await;
+        let no_command = building.commands.lock().await;
         self.gives_up(part, building);
+        drop(no_command);
         assert_eq!(self.service(part).0, then);
         hangs
     }
@@ -112,9 +114,11 @@ pub async fn renew(api: Api, building: &Building) {
     loop {
         let is_on = json!({"kind": "boolean", "boolean": true});
         let ends = json!({"after_ms": 15_000});
+        let under_way = building.commands.lock().await;
         let (status, claim) = api.command_that_ends(fan(), is_on, ends).await;
         assert_eq!(status, 200, "{claim}");
         assert_eq!(building.slot(FAN).await, Some(ON));
+        drop(under_way);
         sleep(10 * SECOND).await;
     }
 }
