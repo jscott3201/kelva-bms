@@ -6,14 +6,15 @@ mod any;
 use std::ops::RangeInclusive;
 
 use kelva_base::id::EquipmentId;
+use kelva_base::store::open_to_read;
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::text::FieldText;
 
 use super::*;
 use crate::binding::{InputBinding, OutOfService};
 use crate::record::binding::{
-    BindingContent, BindingRevision, ChosenInput, MAX_INPUTS, NotABinding, Previous, binding,
-    newest_binding, save,
+    BindingContent, BindingRevision, ChosenInput, Found, InForce, MAX_INPUTS, Newest, NotABinding,
+    binding, save_if_new,
 };
 
 const PERSON: &str = "Ada Example";
@@ -80,28 +81,65 @@ fn content() -> BindingContent {
     content_of([plain("uSta", 1), full("TSup", 2)])
 }
 
+/// What [`save_if_new`] says of a binding that it has saved.
+fn saved(number: u8) -> InForce {
+    InForce {
+        id: id(number),
+        is_new: true,
+    }
+}
+
 impl Node {
-    fn saves(&mut self, content: &BindingContent, by: &Author, fresh: u8) -> Result<(), Refused> {
-        self.saves_after(Previous::Known, content, by, fresh)
+    /// The first half of what a start does.
+    fn reads_newest(&self) -> Newest {
+        Newest::read(&open_to_read(&self.folder.file(), &SHAPES).unwrap())
     }
 
+    /// The second half.
     fn saves_after(
         &mut self,
-        previous: Previous,
+        newest: &Newest,
         content: &BindingContent,
         by: &Author,
         fresh: u8,
-    ) -> Result<(), Refused> {
-        let who = self.by();
-        self.changes(|change| save(change, id(fresh), content, by, previous, &who))
+    ) -> Result<InForce, Refused> {
+        let mut who = self.by();
+        let file = match by.clone() {
+            Author::NodeFile(file) => Some(file),
+            Author::Person { id, name } => {
+                who.actor = Who::Person { id, name }.into();
+                None
+            }
+        };
+        self.changes(|change| save_if_new(change, newest, content, file, id(fresh), &who))
+    }
+
+    /// How many bindings there are, and how many inputs of them.
+    fn bindings(&self) -> [i64; 2] {
+        let [.., bindings, inputs] = SHAPES;
+        self.rows_of([bindings, inputs])
+    }
+
+    /// Both.
+    fn saves(
+        &mut self,
+        content: &BindingContent,
+        by: &Author,
+        fresh: u8,
+    ) -> Result<InForce, Refused> {
+        self.saves_after(&self.reads_newest(), content, by, fresh)
     }
 
     fn binding(&mut self, number: u8) -> Result<Option<BindingRevision>, Unreadable> {
         self.read(|moment| binding(moment, id(number)))
     }
 
-    fn newest(&mut self) -> Result<Option<BindingRevision>, Unreadable> {
-        self.read(newest_binding)
+    fn newest(&self) -> Result<Option<BindingRevision>, Unreadable> {
+        match self.reads_newest().found() {
+            Found::Nothing => Ok(None),
+            Found::This(binding) => Ok(Some((**binding).clone())),
+            Found::Unreadable(why) => Err(why.clone()),
+        }
     }
 }
 
@@ -111,19 +149,21 @@ fn a_binding_is_as_it_was_saved_also_after_a_restart_and_has_an_entry() {
     assert_eq!(node.newest(), Ok(None));
     assert_eq!(node.binding(1), Ok(None));
     let file = node_file(b"the whole file");
-    node.saves(&content(), &file, 1).unwrap();
+    assert_eq!(node.saves(&content(), &file, 1), Ok(saved(1)));
     node.clock.advance(Duration::from_micros(7));
-    node.saves(&content(), &person(2, PERSON), 2).unwrap();
+    let other = content_of([full("TSup", 2)]);
+    assert_eq!(node.saves(&other, &person(2, PERSON), 2), Ok(saved(2)));
 
     let mut node = node.restarted();
-    let revision = |number, saved_by, saved_utc_us| BindingRevision {
+    let revision = |number, content, saved_by, saved_utc_us| BindingRevision {
         id: id(number),
-        content: content(),
+        content,
         saved_by,
         saved_utc_us,
     };
-    let by_a_person = revision(2, person(2, PERSON), START + 7);
-    assert_eq!(node.binding(1), Ok(Some(revision(1, file, START))));
+    let by_a_person = revision(2, other, person(2, PERSON), START + 7);
+    let by_the_file = revision(1, content(), file, START);
+    assert_eq!(node.binding(1), Ok(Some(by_the_file)));
     assert_eq!(node.binding(2), Ok(Some(by_a_person.clone())));
     let shown = format!("{by_a_person:?}");
     assert!(
@@ -137,20 +177,21 @@ fn a_binding_is_as_it_was_saved_also_after_a_restart_and_has_an_entry() {
 
     let entries = node.entries().split_off(1);
     let whole = Digest::of(b"the whole file").to_string();
-    for ((number, node_file), (head, body)) in [(1, json!(whole)), (2, json!(null))]
-        .into_iter()
-        .zip(&entries)
-    {
-        let binding = id::<kelva_base::id::kind::Binding>(number).to_string();
-        assert_eq!((&*head[0], &head[2]), ("runtime.binding.stored", &binding));
-        assert_eq!(head[3], "applied");
+    let [service, person] = [
+        id::<kelva_base::id::kind::Service>(9).to_string(),
+        id::<kelva_base::id::kind::Person>(2).to_string(),
+    ];
+    let expected = [(1, service, json!(whole)), (2, person, json!(null))];
+    assert_eq!(entries.len(), expected.len());
+    for ((number, actor, node_file), (head, body)) in expected.into_iter().zip(&entries) {
+        let kind = "runtime.binding.stored".to_owned();
+        let expected = [kind, actor, binding_id(number), "applied".to_owned()];
+        assert_eq!(head, &expected);
         assert_eq!(body["node_file"], node_file);
         assert_eq!(body["previous_unreadable"], false);
         assert_eq!(body["program_key"], MADE.key().to_string());
         assert_eq!(body["equipment"], equipment().to_string());
     }
-    // The two differ in who saved them and when.
-    assert_ne!(entries[0].1["digest"], entries[1].1["digest"]);
     // Whoever looks for the program or the equipment finds the entries too.
     let reader = Connection::open(node.folder.file()).unwrap();
     for subject in [program_id(1), equipment().to_string()] {
@@ -158,6 +199,24 @@ fn a_binding_is_as_it_was_saved_also_after_a_restart_and_has_an_entry() {
         let count: i64 = reader.query_row(sql, [subject], |row| row.get(0)).unwrap();
         assert_eq!(count, 2);
     }
+}
+
+/// Whoever starts the node with the file as it was, or saves what is there, gets the binding that is there.
+#[test]
+fn what_the_newest_binding_says_already_is_not_saved_again() {
+    let mut node = Node::with_a_program();
+    let (one, other) = (node_file(b"one"), node_file(b"another"));
+    node.saves(&content(), &one, 1).unwrap();
+    let mut node = node.restarted();
+    let same = InForce {
+        id: id(1),
+        is_new: false,
+    };
+    for by in [&one, &other, &person(2, PERSON)] {
+        assert_eq!(node.saves(&content(), by, 2), Ok(same));
+    }
+    assert_eq!(node.newest().unwrap().unwrap().saved_by, one);
+    assert_eq!((node.bindings(), node.entries().len()), ([1, 2], 2));
 }
 
 #[test]
@@ -179,28 +238,49 @@ fn the_newest_binding_is_the_last_one_whatever_its_id_and_the_clock_say() {
 }
 
 #[test]
-fn nothing_is_saved_over_a_binding_or_for_a_program_that_is_not_there() {
+fn nothing_is_saved_over_a_binding_or_for_a_program_that_is_not_there_or_by_nobody() {
     let mut node = Node::with_a_program();
     let file = node_file(b"a node file");
+    let before = node.reads_newest();
     node.saves(&content(), &file, 1).unwrap();
     let nowhere = ProgramKey::of(b"{}");
     let unknown = BindingContent::new(nowhere, equipment(), [plain("uSta", 1)]).unwrap();
     let taken = Refused::IdTaken(id::<kelva_base::id::kind::Binding>(1).into());
     let other = content_of([plain("uSta", 4)]);
-    for (content, fresh, why) in [
-        (&content(), 1, &taken),
-        (&other, 1, &taken),
-        (&unknown, 2, &Refused::NoRevision(nowhere)),
+    let newest = node.reads_newest();
+    for (newest, content, fresh, why) in [
+        (&newest, &other, 1, taken),
+        (&newest, &unknown, 2, Refused::NoRevision(nowhere)),
+        // Somebody has saved one in between, and it does not matter which.
+        (&before, &other, 2, Refused::NotTheNewest),
+        (
+            &before,
+            &super::binding::content(),
+            2,
+            Refused::NotTheNewest,
+        ),
     ] {
-        assert_eq!(node.saves(content, &file, fresh).as_ref(), Err(why));
-        let [.., bindings, inputs] = SHAPES;
-        let rows = node.rows_of([bindings, inputs]);
-        assert_eq!((rows, node.entries().len()), ([1, 2], 2));
-        assert_eq!(
-            node.newest().unwrap().unwrap().content,
-            super::binding::content()
-        );
+        let refused = node.saves_after(newest, content, &file, fresh);
+        assert_eq!(refused, Err(why));
     }
+    let (by_node, digest) = (node.by(), Digest::of(b"a node file"));
+    let actor = |who: Who| By {
+        actor: who.into(),
+        ..by_node.clone()
+    };
+    let (id, name) = (id(2), Name::new(PERSON).unwrap());
+    for (by, file) in [
+        (actor(Who::Person { id, name }), Some(digest)),
+        (actor(Who::AtTheDevice), Some(digest)),
+        (actor(Who::AtTheDevice), None),
+        (by_node.clone(), None),
+    ] {
+        let fresh = super::id(2);
+        let refused = node.changes(|change| save_if_new(change, &newest, &other, file, fresh, &by));
+        assert_eq!(refused, Err(Refused::NoAuthor));
+    }
+    assert_eq!((node.bindings(), node.entries().len()), ([1, 2], 2));
+    assert_eq!(node.newest().unwrap().unwrap().content, content());
 }
 
 #[test]
@@ -306,6 +386,26 @@ fn the_tables_take_no_id_twice_and_no_pass_without_a_reason_and_one_approver() {
         let sql = format!("{head} SELECT {id}, {columns} FROM runtime_binding LIMIT 1");
         other.execute(&sql, []).is_ok()
     };
+    let of_binding = |set: &str| {
+        let sql = format!("UPDATE runtime_binding SET {set}");
+        other.execute(&sql, []).is_ok()
+    };
+    for refused in [
+        // No program revision has this key.
+        "program_key = zeroblob(32)",
+        // Two have saved it, or nobody, or a person without a name.
+        "saved_by = 'x', saved_by_name = 'x'",
+        "saved_by_file = NULL",
+        "saved_by_file = NULL, saved_by = 'x'",
+    ] {
+        assert!(!of_binding(refused), "{refused}");
+    }
+    assert!(of_binding(
+        "saved_by_file = NULL, saved_by = 'x', saved_by_name = 'x'"
+    ));
+    assert!(of_binding(
+        "saved_by_file = zeroblob(32), saved_by = NULL, saved_by_name = NULL"
+    ));
     assert!(!second("id"));
     assert!(second("'x'"));
 }

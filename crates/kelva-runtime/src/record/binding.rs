@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use kelva_base::digest::Digest;
 use kelva_base::id::{BindingId, EquipmentId};
-use kelva_base::journal::{Name, Subject};
-use kelva_base::store::Shape;
+use kelva_base::journal::{Name, Subject, Who};
+use kelva_base::store::{Shape, StoreError};
 use kelva_base::text::is_unsafe;
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::text::FieldText;
 use rusqlite::types::Value as Sql;
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::{Connection, Transaction};
 
 use super::program::revision;
 use super::row::{Table, blob, digest_in, integer, text_in};
@@ -217,13 +217,8 @@ impl BindingContent {
         &self.inputs
     }
 
-    /// Whether both say the same, so that the second is no reason for a new binding. The program, the equipment, the point
-    /// and every setting of each input count, a number to its last bit, and so does each reason.
-    ///
-    /// So does who approved or chose something. A person is the same one by their id, whatever they are called. Every node
-    /// file is the same author, because an edit of another part of the file is no new decision, and no person is one.
-    #[must_use]
-    pub fn is_same_as(&self, other: &Self) -> bool {
+    /// Whether both say the same, as [`save_if_new`] has it.
+    pub(super) fn is_same_as(&self, other: &Self) -> bool {
         let said = |content: &Self| {
             let head = [
                 blob(&digest_of(content.program)),
@@ -240,28 +235,39 @@ impl BindingContent {
 
     /// The row of each input, without the binding that it is of.
     fn rows(&self, columns_of: fn(&Author) -> [Sql; 3]) -> Vec<Vec<Sql>> {
-        let row = |(ordinal, ChosenInput { binding, chosen_by }): (i64, &ChosenInput)| {
-            let unit = binding.unit.map(|unit| unit.unit.code().to_owned());
-            let scale = binding.unit.map(|unit| scale_code(unit.scale).to_owned());
-            let range = binding.range.as_ref();
-            let (fault, reason, approver) = match &binding.device_fault {
+        let row = |(ordinal, input): (i64, &ChosenInput)| {
+            // Each by its name, so that nobody forgets a new one here.
+            let ChosenInput { binding, chosen_by } = input;
+            let InputBinding {
+                input,
+                point,
+                unit,
+                max_age,
+                range,
+                device_fault,
+                out_of_service,
+            } = binding;
+            let scale = unit.map(|unit| unit.scale.code().to_owned());
+            let unit = unit.map(|unit| unit.unit.code().to_owned());
+            let range = range.as_ref();
+            let (fault, reason, approver) = match device_fault {
                 DeviceFault::Hold => (HOLD, None, [Sql::Null, Sql::Null, Sql::Null]),
                 DeviceFault::Pass {
                     reason,
                     approved_by,
                 } => (PASS, Some(reason.as_str()), columns_of(approved_by)),
             };
-            let out_of_service = match binding.out_of_service {
+            let out_of_service = match out_of_service {
                 OutOfService::Hold => HOLD,
                 OutOfService::Pass => PASS,
             };
             let mut row = vec![
                 ordinal.into(),
-                binding.input.clone().into(),
-                binding.point.to_string().into(),
+                input.clone().into(),
+                point.to_string().into(),
                 unit.into(),
                 scale.into(),
-                binding.max_age.and_then(nanos).into(),
+                max_age.and_then(nanos).into(),
                 range.map(|range| *range.start()).into(),
                 range.map(|range| *range.end()).into(),
                 fault.to_owned().into(),
@@ -289,64 +295,153 @@ pub struct BindingRevision {
     pub saved_utc_us: i64,
 }
 
-/// What the one who saves a binding knows of the newest one before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Previous {
-    /// It was read, or there was none.
-    Known,
-    /// It could not be read. So nobody can say whether the new one says the same.
-    Unreadable,
+/// The newest binding, as [`read`](Self::read) found it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Newest {
+    found: Found,
+    /// The number that the next binding gets, which tells whether one was saved since then. `None` when it could not be read,
+    /// so that nobody can tell, and when there is none left.
+    next: Option<i64>,
 }
 
-/// Saves a binding inside `change`, as the newest one. `id` was minted for this call.
+/// What there is of the newest binding.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Found {
+    /// No binding was ever saved.
+    Nothing,
+    /// This one.
+    This(Box<BindingRevision>),
+    /// There was one that cannot be read, for this reason.
+    Unreadable(Unreadable),
+}
+
+impl Newest {
+    /// Reads the binding that was saved last, whatever its program and its equipment are. So once a node has more than one
+    /// binding at a time (AIO-203, AIO-208), whoever stores them has to look for the newest of each equipment instead.
+    ///
+    /// `reader` is a connection that [only reads](kelva_base::store::open_to_read), and this comes before the change that
+    /// [stores](save_if_new) the next one: SQLite takes nothing more in a change that has met a page which is malformed. For the
+    /// same reason no error comes out of here. Whatever keeps the binding from being read, also the disk, is
+    /// [`Found::Unreadable`].
+    ///
+    /// It does not look at the program that the binding names.
+    ///
+    /// The newest is the one with the highest number, and SQLite counts these numbers. When that count is another one, the
+    /// newest binding is gone or somebody has altered the count, and it is unreadable too. When the newest is gone and
+    /// somebody has set the count back to the one before it, nobody notices, and that one comes out.
+    #[must_use]
+    pub fn read(reader: &Connection) -> Self {
+        let mut next = None;
+        let mut read = || {
+            let moment = reader.unchecked_transaction().map_err(StoreError::from)?;
+            let numbers = Numbers::read(&moment)?;
+            next = numbers.next();
+            numbers.newest(&moment)
+        };
+        let found = read().unwrap_or_else(Found::Unreadable);
+        Self { found, next }
+    }
+
+    /// What there is of it.
+    #[must_use]
+    pub const fn found(&self) -> &Found {
+        &self.found
+    }
+}
+
+/// The binding that counts after [`save_if_new`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InForce {
+    /// Its id.
+    pub id: BindingId,
+    /// Whether it was saved just now.
+    pub is_new: bool,
+}
+
+/// Brings a binding into the node store inside `change`, and says which one counts from now on: the `newest` when that says
+/// the same, or else a new one with the id `fresh`, which was minted for this call.
 ///
-/// It saves what it is given, also when the newest binding says the same: whoever wants no second one
-/// [asks](BindingContent::is_same_as) before that. It reads no other binding, so one that is damaged is in nobody's way and
-/// stays as it is.
+/// Two say the same when the program, the equipment, the point and every setting of each input are the same, a number to its
+/// last bit, and so are each reason and who approved or chose something. A person is the same one by their id, whatever they
+/// are called. Every node file is the same author, because an edit of another part of the file is no new decision, and no
+/// person is one.
+///
+/// When the newest cannot be read, nobody knows whether it says the same. So there is a new one, whose entry in the journal
+/// says why, and the damaged one stays as it is.
+///
+/// Whoever acts by `by` has saved it: a person, or the node with the digest of the node file that says this.
 ///
 /// # Errors
 ///
-/// [`Refused`]. The change is to be given up then.
-pub fn save(
+/// [`Refused`]. The change is to be given up then. It is [`Refused::Unreadable`] only when that is about the program.
+/// With a binding that has the highest number of all there is no room for another one, which is [`Refused::NoNumberLeft`]:
+/// only somebody who alters the file can give it that number.
+pub fn save_if_new(
     change: &Transaction<'_>,
-    id: BindingId,
+    newest: &Newest,
     content: &BindingContent,
-    saved_by: &Author,
-    previous: Previous,
+    node_file: Option<Digest>,
+    fresh: BindingId,
     by: &By,
-) -> Result<(), Refused> {
+) -> Result<InForce, Refused> {
+    let saved_by = match (&by.actor.who, node_file) {
+        (Who::Person { id, name }, None) => Author::Person {
+            id: *id,
+            name: name.clone(),
+        },
+        (Who::Service { .. }, Some(file)) => Author::NodeFile(file),
+        _ => return Err(Refused::NoAuthor),
+    };
+    let next = Numbers::read(change)?.next();
+    if newest.next.is_some() && newest.next != next {
+        return Err(Refused::NotTheNewest);
+    }
+    if let Found::This(newest) = &newest.found
+        && newest.content.is_same_as(content)
+    {
+        return Ok(InForce {
+            id: newest.id,
+            is_new: false,
+        });
+    }
     let program = revision(change, content.program)?;
     let program = program.ok_or(Refused::NoRevision(content.program))?.program;
-    if find(change, "id = ?", &id.to_string())?.is_some() {
-        return Err(Refused::IdTaken(id.into()));
+    if find(change, "id = ?", &fresh.to_string())?.is_some() {
+        return Err(Refused::IdTaken(fresh.into()));
     }
+    let number = next.ok_or(Refused::NoNumberLeft)?;
     let mut head = vec![
-        next_number(change)?.into(),
-        id.to_string().into(),
+        number.into(),
+        fresh.to_string().into(),
         blob(&digest_of(content.program)),
         content.equipment.to_string().into(),
         by.stamp.at_utc_us().into(),
     ];
-    head.extend(columns(saved_by));
+    head.extend(columns(&saved_by));
     let inputs = content.rows(columns);
     let digest = digest(&head, &inputs);
     BINDINGS.insert(change, head.into_iter().chain([blob(&digest)]))?;
     for input in inputs {
-        INPUTS.insert(change, [id.to_string().into()].into_iter().chain(input))?;
+        INPUTS.insert(change, [fresh.to_string().into()].into_iter().chain(input))?;
     }
+    // SQLite never lowers it by itself. One that somebody has altered would make each later binding unreadable.
+    let counted = "UPDATE sqlite_sequence SET seq = ? WHERE name = 'runtime_binding'";
+    let counted = change.execute(counted, [number]);
+    counted.map_err(|error| BINDINGS.shape.why(change, error))?;
 
     let stored = BindingStored {
         digest: digest.to_string(),
         equipment: content.equipment.to_string(),
-        node_file: match saved_by {
-            Author::NodeFile(file) => Some(file.to_string()),
-            Author::Person { .. } => None,
-        },
-        previous_unreadable: previous == Previous::Unreadable,
+        node_file: node_file.map(|file| file.to_string()),
+        previous_unreadable: matches!(newest.found, Found::Unreadable(_)),
         program_key: content.program.to_string(),
     };
     let others = vec![Subject::of(program.id), Subject::of(content.equipment)];
-    by.append(change, id, others, stored)
+    by.append(change, fresh, others, stored)?;
+    Ok(InForce {
+        id: fresh,
+        is_new: true,
+    })
 }
 
 /// The binding with this id, or `None` when there is none.
@@ -358,30 +453,13 @@ pub fn binding(
     moment: &Transaction<'_>,
     id: BindingId,
 ) -> Result<Option<BindingRevision>, Unreadable> {
-    let row = find(moment, "id = ?", &id.to_string())?;
-    let record = Record::Binding(id);
-    row.map(|row| read(moment, row, record)).transpose()
-}
-
-/// The binding that was saved last, or `None` when none was.
-///
-/// # Errors
-///
-/// [`Unreadable`], also when the last one is gone: an older one is never given in its place.
-pub fn newest_binding(moment: &Transaction<'_>) -> Result<Option<BindingRevision>, Unreadable> {
-    let last = last_number(moment)?;
-    match find(moment, "number >= ? ORDER BY number DESC", &last)? {
-        None if last == 0 => Ok(None),
-        None => Err(Unreadable::Gone(Record::NewestBinding)),
-        Some(row) if row[0] != Sql::Integer(last) => {
-            Err(Unreadable::Altered(Record::NewestBinding))
-        }
-        Some(row) => {
-            let id = text_in(&row[1]).and_then(|id| id.parse().ok());
-            let record = id.map_or(Record::NewestBinding, Record::Binding);
-            read(moment, row, record).map(Some)
-        }
-    }
+    let Some(row) = find(moment, "id = ?", &id.to_string())? else {
+        return Ok(None);
+    };
+    let binding = read(moment, row, Record::Binding(id))?;
+    let key = binding.content.program;
+    revision(moment, key)?.ok_or(Unreadable::Gone(Record::Revision(key)))?;
+    Ok(Some(binding))
 }
 
 /// The first row that is so.
@@ -389,34 +467,62 @@ fn find(
     moment: &Transaction<'_>,
     which: &str,
     value: &dyn rusqlite::ToSql,
-) -> Result<Option<Vec<Sql>>, Unreadable> {
+) -> Result<Option<Vec<Sql>>, StoreError> {
     let rows = BINDINGS.rows(moment, &format!("WHERE {which}"), [value], 1);
     Ok(rows?.pop())
 }
 
-/// The number of the next binding: above all that there are, also when somebody has altered the highest that SQLite keeps.
-fn next_number(change: &Transaction<'_>) -> Result<i64, Unreadable> {
-    let last = match last_number(change) {
-        Err(Unreadable::Altered(_)) => 0,
-        last => last?,
-    };
-    let sql = "SELECT max(number) FROM runtime_binding";
-    let highest = change.query_row(sql, [], |row| row.get::<_, Option<i64>>(0));
-    let highest = highest.map_err(|error| BINDINGS.shape.why(change, error))?;
-    let next = last.max(highest.unwrap_or(0)).checked_add(1);
-    next.ok_or(Unreadable::Altered(Record::NewestBinding))
+/// What there is of the numbers of the bindings.
+struct Numbers {
+    /// The highest that there ever was, as SQLite has counted. -1 when what is there is no whole number.
+    counted: i64,
+    /// The highest that there is. `None` without a binding.
+    highest: Option<i64>,
 }
 
-/// The highest number that a binding ever had, and 0 before the first.
-fn last_number(moment: &Transaction<'_>) -> Result<i64, Unreadable> {
-    // Anybody can write a text of any length there. It is not read.
-    let sql = "\
-SELECT iif(typeof(seq) = 'integer', seq, NULL) FROM sqlite_sequence WHERE name = 'runtime_binding'";
-    let last = moment.query_row(sql, [], |row| row.get::<_, Option<i64>>(0));
-    let last = last.optional();
-    let last = last.map_err(|error| BINDINGS.shape.why(moment, error))?;
-    let last = last.unwrap_or(Some(0)).filter(|last| *last >= 0);
-    last.ok_or(Unreadable::Altered(Record::NewestBinding))
+impl Numbers {
+    fn read(moment: &Transaction<'_>) -> Result<Self, StoreError> {
+        // Anybody can write a text of any length into the first. It is not read.
+        let sql = "\
+SELECT (SELECT iif(typeof(seq) = 'integer', seq, -1) FROM sqlite_sequence WHERE name = 'runtime_binding'),
+    (SELECT max(number) FROM runtime_binding)";
+        let numbers = moment.query_row(sql, [], |row| {
+            Ok(Self {
+                counted: row.get::<_, Option<_>>(0)?.unwrap_or(0),
+                highest: row.get(1)?,
+            })
+        });
+        numbers.map_err(|error| BINDINGS.shape.why(moment, error))
+    }
+
+    /// The number of the next binding, above all that there are and that there ever were. `None` when there is none left.
+    fn next(&self) -> Option<i64> {
+        // No node ever counts so far. A count above it is altered, and would leave too few numbers.
+        let counted = Some(self.counted).filter(|counted| *counted < i64::MAX / 2);
+        let highest = counted.max(self.highest).unwrap_or(0).max(0);
+        highest.checked_add(1)
+    }
+
+    fn newest(&self, moment: &Transaction<'_>) -> Result<Found, Unreadable> {
+        let newest = Record::NewestBinding;
+        let row = match (self.counted, self.highest) {
+            (0, None) => return Ok(Found::Nothing),
+            (counted, highest) if highest < Some(counted) => return Err(Unreadable::Gone(newest)),
+            (counted, highest) if highest > Some(counted) => None,
+            (counted, _) => find(moment, "number = ?", &counted)?,
+        };
+        let row = row.ok_or(Unreadable::Altered(newest))?;
+        let id = text_in(&row[1]).and_then(|id| id.parse().ok());
+        let record = id.map_or(Record::NewestBinding, Record::Binding);
+        Ok(Found::This(Box::new(read(moment, row, record)?)))
+    }
+}
+
+/// The rows of the inputs of the binding with this id, in their order. One more than there can be is enough to see that
+/// somebody has added some.
+pub(super) fn inputs_of(moment: &Transaction<'_>, id: Sql) -> Result<Vec<Vec<Sql>>, StoreError> {
+    let which = "WHERE binding = ? ORDER BY ordinal";
+    INPUTS.rows(moment, which, [id], MAX_INPUTS + 1)
 }
 
 /// The binding with this row, when all of it is as it was saved.
@@ -425,10 +531,7 @@ fn read(
     mut head: Vec<Sql>,
     record: Record,
 ) -> Result<BindingRevision, Unreadable> {
-    let id = head[1].clone();
-    // One more than there can be is enough to see that somebody has added some.
-    let which = "WHERE binding = ? ORDER BY ordinal";
-    let mut inputs = INPUTS.rows(moment, which, [id], MAX_INPUTS + 1)?;
+    let mut inputs = inputs_of(moment, head[1].clone())?;
     for input in &mut inputs {
         input.remove(0);
     }
@@ -448,11 +551,7 @@ fn read(
             saved_utc_us: integer(&at)?,
         })
     };
-    let binding = whole().ok_or(Unreadable::Altered(record))?;
-    let key = binding.content.program;
-    let program = revision(moment, key)?;
-    program.ok_or(Unreadable::Gone(Record::Revision(key)))?;
-    Ok(binding)
+    whole().ok_or(Unreadable::Altered(record))
 }
 
 /// The input with this row, without the binding that it is of.
@@ -477,13 +576,10 @@ fn input(row: Vec<Sql>) -> Option<ChosenInput> {
         chooser_file,
     ] = <[Sql; 17]>::try_from(row).ok()?;
     let unit = match (text_in(&unit), text_in(&scale)) {
-        (Some(unit), Some(scale)) => {
-            let mut scales = [Scale::Absolute, Scale::Difference].into_iter();
-            Some(PointUnit {
-                unit: Unit::from_code(unit)?,
-                scale: scales.find(|it| scale_code(*it) == scale)?,
-            })
-        }
+        (Some(unit), Some(scale)) => Some(PointUnit {
+            unit: Unit::from_code(unit)?,
+            scale: Scale::from_code(scale)?,
+        }),
         _ => None,
     };
     let range = match (low, high) {
@@ -521,15 +617,8 @@ fn input(row: Vec<Sql>) -> Option<ChosenInput> {
 const HOLD: &str = "hold";
 const PASS: &str = "pass";
 
-const fn scale_code(scale: Scale) -> &'static str {
-    match scale {
-        Scale::Absolute => "absolute",
-        Scale::Difference => "difference",
-    }
-}
-
 /// The digest of a binding: of its row and the rows of its inputs.
-fn digest(head: &[Sql], inputs: &[Vec<Sql>]) -> Digest {
+pub(super) fn digest(head: &[Sql], inputs: &[Vec<Sql>]) -> Digest {
     BINDINGS.digest(head.iter().chain(inputs.iter().flatten()))
 }
 

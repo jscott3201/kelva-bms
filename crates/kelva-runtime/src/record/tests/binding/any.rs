@@ -130,16 +130,17 @@ proptest! {
 
     #[test]
     fn any_binding_comes_back_as_it_was_saved(inputs in vec(input(), 0..6), saved_by in author()) {
-        let content = BindingContent::new(MADE.key(), equipment(), inputs);
-        prop_assume!(!matches!(content, Err(NotABinding::BoundTwice(_))));
-        let content = content.unwrap();
         NODE.with_borrow_mut(|(node, count)| {
             // A failed case is tried again in smaller forms, and there are only so many ids.
             if *count == u8::MAX {
                 (*node, *count) = (Node::with_a_program(), 0);
             }
             *count += 1;
-            node.saves(&content, &saved_by, *count).unwrap();
+            // Each is about another equipment, so none says the same as the one before it.
+            let content = BindingContent::new(MADE.key(), id(*count), inputs);
+            prop_assume!(!matches!(content, Err(NotABinding::BoundTwice(_))));
+            let content = content.unwrap();
+            prop_assert_eq!(node.saves(&content, &saved_by, *count), Ok(saved(*count)));
             let found = node.newest().unwrap().unwrap();
             prop_assert_eq!(&found.content, &content);
             prop_assert_eq!(bits(&found.content), bits(&content));

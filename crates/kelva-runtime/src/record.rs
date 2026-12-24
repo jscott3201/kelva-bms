@@ -27,7 +27,8 @@
 //! Four things are not noticed here. A source, a content id or a file that is gone goes in again with the rule, a source
 //! with a second entry in the [journal](crate::journal): its key names the same bytes, so whatever names it is still right.
 //! A program that is gone with all its revisions is one that never was, and its bundle gets another one. A binding that is
-//! gone is missed only while it is the newest. And somebody can work the digests out again.
+//! gone is missed only while it is the newest, and not when the count of the bindings was set back with it. And somebody
+//! can work the digests out again.
 //!
 //! # Inside a change
 //!
@@ -160,6 +161,12 @@ pub enum Refused {
     },
     /// The node has no program revision with this key, so nothing can be bound to it.
     NoRevision(ProgramKey),
+    /// Another binding was saved after the newest one was read.
+    NotTheNewest,
+    /// Neither a person saves the binding, nor the node with the digest of its file.
+    NoAuthor,
+    /// There is a binding with the highest number that there can be.
+    NoNumberLeft,
     /// The id is that of a record that is there already. Nothing is written over, whether it says the same or not.
     IdTaken(EntityId),
     /// There can be no entry of it in the journal.
@@ -244,6 +251,15 @@ impl fmt::Display for Refused {
                 "the engine {engine_version} has another content id for the program {key} than the one that is stored"
             ),
             Self::NoRevision(key) => write!(f, "the node store has no program revision {key}"),
+            Self::NotTheNewest => {
+                f.write_str("another binding was saved after the newest one was read")
+            }
+            Self::NoAuthor => f.write_str(
+                "a binding is saved by a person, or by the node with the digest of its file",
+            ),
+            Self::NoNumberLeft => {
+                f.write_str("the newest binding in the node store has the highest number of all")
+            }
             Self::IdTaken(id) => write!(f, "the node store has a record {id} already"),
             Self::Entry(why) => why.fmt(f),
             Self::Journal(why) => why.fmt(f),

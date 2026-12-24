@@ -60,11 +60,15 @@ impl Folder {
 
     /// Makes the first page of this table or index one that nobody can read, as a disk does that fails.
     fn damages(&self, name: &str) {
+        self.damages_page("SELECT rootpage FROM sqlite_schema WHERE name = ?", name);
+    }
+
+    /// The same for the page that `which` finds.
+    fn damages_page(&self, which: &str, name: &str) {
         self.by_hand("PRAGMA wal_checkpoint(TRUNCATE)");
         let reader = Connection::open(self.file()).unwrap();
-        let sql =
-            "SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size WHERE name = ?";
-        let at: i64 = reader.query_row(sql, [name], |row| row.get(0)).unwrap();
+        let sql = format!("SELECT (({which}) - 1) * page_size FROM pragma_page_size");
+        let at: i64 = reader.query_row(&sql, [name], |row| row.get(0)).unwrap();
         let file = fs::File::options().write(true).open(self.file()).unwrap();
         file.write_all_at(&[0xFF; 64], at.unsigned_abs()).unwrap();
     }
@@ -248,6 +252,11 @@ impl Node {
 /// The id number `number` of a program, as text.
 fn program_id(number: u8) -> String {
     id::<kelva_base::id::kind::Program>(number).to_string()
+}
+
+/// The id number `number` of a binding, as text.
+fn binding_id(number: u8) -> String {
+    id::<kelva_base::id::kind::Binding>(number).to_string()
 }
 
 /// The program that `made` is of, under this id.
@@ -452,6 +461,8 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
         (Record::Revision(key), key_text.clone()),
         (Record::ContentId(key), key_text.clone()),
         (Record::File(key), key_text.clone()),
+        (Record::Binding(id(1)), binding_id(1)),
+        (Record::NewestBinding, "the newest binding".into()),
     ] {
         let altered = Unreadable::Altered(record.clone()).to_string();
         assert!(altered.contains(&name) && altered.contains("not as it was stored"));
@@ -474,6 +485,9 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
         (other_content_id, ["0.13.0", &key_text]),
         (taken, [&*program_id(1), "already"]),
         (Refused::NoRevision(key), ["no program revision", &key_text]),
+        (Refused::NotTheNewest, ["another binding", "newest"]),
+        (Refused::NoAuthor, ["person", "file"]),
+        (Refused::NoNumberLeft, ["newest binding", "highest number"]),
         (NotAppended::NoNumberLeft.into(), ["journal", "entry"]),
     ] {
         let text = refused.to_string();
