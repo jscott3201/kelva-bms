@@ -300,6 +300,7 @@ fn bounded_answer(answer: &Answer) -> Answer {
                 Parked::EngineNotBuilt(message) => Parked::EngineNotBuilt(bounded(message)),
                 Parked::Panicked => Parked::Panicked,
                 Parked::EngineBuildStalled => Parked::EngineBuildStalled,
+                Parked::ProgramUnreadable => Parked::ProgramUnreadable,
             }))
         }
         NotEvaluated::NotRunning(NotRunning::Warming {

@@ -60,6 +60,10 @@ pub fn fan() -> PointId {
     id(1)
 }
 
+pub fn status() -> PointId {
+    id(2)
+}
+
 pub fn setpoint() -> PointId {
     id(3)
 }
@@ -279,6 +283,8 @@ pub struct Building {
     pub time: AbortHandle,
     /// How many operating modes it has.
     modes: u32,
+    /// What somebody has edited in the file of the node: each text that is taken away, and the one in its place.
+    pub edits: Vec<(String, String)>,
 }
 
 impl Drop for Building {
@@ -315,6 +321,7 @@ impl Building {
             folder,
             time: time.abort_handle(),
             modes: 0,
+            edits: Vec::new(),
         }
     }
 
@@ -340,12 +347,17 @@ impl Building {
         self.folder.store()
     }
 
-    /// The fan and its status feed the rule. The fan and the setpoint may be commanded.
+    /// The file of the node, which has to pass its check.
     pub fn configuration(&self) -> Configuration {
+        check(self.file().as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// The fan and its status feed the rule. The fan and the setpoint may be commanded.
+    pub fn file(&self) -> String {
         let network: NetworkId = id(1);
         let device: DeviceId = id(1);
         let equipment: EquipmentId = id(1);
-        let (fan, status, setpoint) = (fan(), id::<kelva_base::id::kind::Point>(2), setpoint());
+        let (fan, status, setpoint) = (fan(), status(), setpoint());
         let bundle = open_control_library::bundle("AHU-0039").unwrap();
         let rule = kelva_runtime::rule::FaultRule::load(bundle).unwrap();
         let key = rule.identity().key;
@@ -375,7 +387,7 @@ stale_after_seconds = 60
             true => ("127.0.0.1", "127.0.0.1"),
             false => ("192.0.2.1", "192.0.2.255"),
         };
-        let file = format!(
+        let mut file = format!(
             r#"
 [network]
 id = "{network}"
@@ -458,7 +470,11 @@ path = "{store}"
 address = "127.0.0.1:8080"
 "#
         );
-        check(file.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+        for (old, new) in &self.edits {
+            assert_eq!(file.matches(old).count(), 1, "{old}");
+            file = file.replace(old, new);
+        }
+        file
     }
 
     /// Starts a node in this run of the boot clock, and waits until it has read its points.
@@ -561,7 +577,7 @@ pub fn tables(store: &Path) -> Vec<String> {
 }
 
 /// Moves a store with the files that belong to it. A store that is closed has no others.
-fn move_store(from: &Path, to: &Path) {
+pub fn move_store(from: &Path, to: &Path) {
     for end in ["", "-wal", "-shm"] {
         let name = |path: &Path| PathBuf::from(format!("{}{end}", path.display()));
         if name(from).exists() {

@@ -66,6 +66,7 @@ pub(crate) fn every_answer(causes: &[HoldCause]) -> Vec<Answer> {
         parked(Parked::Panicked),
         parked(Parked::EngineNotBuilt("no such block".to_owned())),
         parked(Parked::EngineBuildStalled),
+        parked(Parked::ProgramUnreadable),
     ];
     for &cause in causes {
         answers.push(held("x", cause));

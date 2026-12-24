@@ -16,6 +16,7 @@ mod held_locks;
 mod off_loopback;
 mod order;
 pub mod recording;
+mod records;
 mod releasing;
 mod remaining;
 mod starting;

@@ -33,6 +33,7 @@ use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
+use super::records::{Records, Stored};
 use super::timekeeping::{Timekeeping, Watch};
 use super::{Ended, Outside, Part, StartFailed, claims, specs};
 use crate::configuration::Configuration;
@@ -134,6 +135,7 @@ where
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     let (stamps, recorder_id) = (journal.stamps(), journal.recorder());
+    let records = Records::of(configuration, &journal);
     supervisor.keep(journal);
     let losses = Losses::new(clock.clone());
     let told = losses.clone();
@@ -251,6 +253,13 @@ where
         has_ended: has_ended(monitor.clone()),
     });
     supervisor.runs(Part::Recorder);
+
+    // Command authority has every claim from before by now, and no frame has run.
+    go_on(asked)?;
+    let (at, path, by_clock) = (store.clone(), Arc::clone(&file), clock.clone());
+    let stored = move || records.store(&at, &path, &by_clock);
+    let told = on_disk(Part::Scan, stored).await?.and_then(Stored::tell);
+    let may_run = told.map_err(StartFailed::NotRecorded)?;
     supervisor.add(Part::Scan, specs::SCAN);
     let heartbeat = || supervisor.heartbeat(Part::Scan);
     let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, &trust, heartbeat);
@@ -261,7 +270,12 @@ where
         // In this order, because the thread counts a frame before it tells of it.
         supervisor.reads(thread, move || (meter.take_overran(), meter.overruns()));
     }
-    let instance = Instance::start(bound, equipment, clock.now(), &parts.engines, &losses);
+    let start = if may_run {
+        Instance::start
+    } else {
+        Instance::start_parked
+    };
+    let instance = start(bound, equipment, clock.now(), &parts.engines, &losses);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
     added.map_err(|died| ended(Part::Scan, died.to_string()))?;

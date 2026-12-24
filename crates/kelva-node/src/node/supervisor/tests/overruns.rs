@@ -459,6 +459,8 @@ async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_sto
     let kinds: Vec<_> = entries.map(|(kind, ..)| kind).collect();
     let expected = [
         "node.clock.trust_changed",
+        "runtime.program.stored",
+        "runtime.binding.stored",
         "runtime.scan.overran",
         "node.process.stopped",
     ];

@@ -56,6 +56,9 @@ has one line, `a fault rule is parked`, with the cause in `why`. The API has it 
 | `engine_not_built` | The node cannot build what runs the rule. |
 | `engine_build_stalled` | The `loader` hung or failed while it built what runs the rule. The node does not try that again. A rule that still runs goes on, and is parked when it next has to start fresh. That can be days later. |
 | `clock_out_of_range` | The rule cannot work with the time that the node counts in, or time went back for it twice within an hour. After the first time the log says `a fault rule has found a step of the clock that nobody reported`, and the rule goes on. |
+| `program_unreadable` | The store has a damaged record of the rule's program. The rule has not run since the node started, and starting the node again does not help. [Put back a copy of the store](#put-back-a-copy-of-the-store). |
+
+For every reason but `program_unreadable`:
 
 1. Find what the log says of the cause:
    - For `panicked`, read the hour before that line. It has the text of both failures.
@@ -65,6 +68,43 @@ has one line, `a fault rule is parked`, with the cause in `why`. The API has it 
 2. Report it as a defect of the node, with those lines and the name of the rule.
 3. [Stop the node](#stop-the-node) and start it again. The rule then starts fresh, and is parked again if the cause is
    still there.
+
+### When the program of a rule cannot be read
+
+The store keeps the program that each rule runs with, so that you can always find out what ran. If the disk or a person
+has damaged that record, the node starts and parks the rule with `program_unreadable`. The log has the line
+`what the store has of the fault rule's program cannot be read`, and `error` says what that is. The API answers, commands
+work, and the node keeps the values that it holds. Only the rule finds no fault.
+
+What helps is a copy of the store from before the damage.
+
+### Put back a copy of the store
+
+Use a copy that was made while the node was stopped. Files that were copied while it ran can be a damaged store
+themselves, also with the `-wal` file. If a `-wal` file lies beside a copy of a stopped node, it belongs to the copy.
+
+**What you lose with a copy:** everything that the store got after the copy was made. That is each fault event, each
+entry of the journal and each record of a command since then.
+
+**What this changes in the building:** the stop releases every value that the node holds. After the start, command again
+what you still need.
+
+1. Look for errors of the disk in the log of the operating system. If the disk fails, replace it first.
+2. [Stop the node](#stop-the-node) if it runs, and look at `claims_left` in its last lines. If it is not `0`, a value of the
+   node may still be on the equipment. The copy may not know of it, and then no later stop releases it. Release it on the
+   device before you go on. [What is left after a stop](#what-is-left-after-a-stop) says what each answer means.
+3. Move the store away, and keep it. It is the file that `path` in `[store]` names. If there are files beside it whose
+   names end in `-wal` and `-shm`, they belong to it.
+4. Put the copy in its place, under the same name. The user that runs the node must be able to write to it.
+5. Start the node again, and see that the line `the node runs` comes and that the rule does not say `parked`.
+
+After such a start, a new command to a point can be refused for some seconds with 409 `earlier_claim_open`. That happens
+when the copy still has a value that was being changed. The [answer](/api/command-a-point/#if-a-command-is-refused) says
+how long to wait.
+
+Without a copy, the rule runs again with an empty store. That one has no fault event, no journal and no record of a command
+from before. Give the node a new `path`, after you have
+[looked at what is still on the equipment](#when-the-store-cannot-be-used).
 
 ## Stop the node
 
@@ -206,6 +246,9 @@ No page or API shows the other entries yet.
 - **A part of the node that hangs** has an entry when the node notices it, and one when the part goes on. A part that
   ends without being asked, is started again or is parked has one too. Each entry says how many entries before it the disk did not take. When the node
   [ends itself](#when-the-node-ends-itself) for a part, there may be no time for that entry. The log names the part.
+- **What a fault rule runs with** has an entry when the store gets it: one for its program, and one for its binding,
+  which says what point feeds each input. A start with the same rule and the same points adds none. The entry of a binding
+  also says whether the one before could not be read.
 - **A scan thread that lost frames** has an entry when it has caught up, or when it has been behind for a minute and
   again when it has caught up then. A scan thread runs the fault rules, and it loses a frame when it is too busy. The entry
   has the lost frames, the longest delay, and how long before the entry the first loss was seen. Each thread has at most one
@@ -254,6 +297,9 @@ part of the node itself.
 | `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is the number of its entry in the [journal](#what-the-store-keeps-of-each-start-and-stop), `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
 | `a fault event cannot be stored and is given up` | The event is longer than an entry of the journal may be. It is lost, and `answer` is what the rule said. The events after it are stored, and the next one says that one is missing. The check of the configuration file refuses a rule that can have such an event, so this line is a defect of the node. Report it. |
 | `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="fails"` means that the store does not take the events now. They wait, and `error` says why. `storage="file is gone"` means that the store was moved or deleted. |
+| `the store has a new binding of the fault rule` | This is the first start with the store, or somebody changed the inputs of the rule in the configuration file. `binding` is the id of the new record. |
+| `the newest binding in the store cannot be read` | The record of what point feeds each input of the rule is damaged, and `error` says what cannot be read. The node has saved a new one from the configuration file, `saved_instead` is its id, and the rule runs. Look for errors of the disk. Without `saved_instead` nothing was saved. Then the program is damaged too, as the next line of this table says, or the [node does not start](#when-the-node-does-not-start). |
+| `what the store has of the fault rule's program cannot be read` | The rule is parked, and `error` says what is damaged. [Put back a copy of the store](#put-back-a-copy-of-the-store). |
 | `a scan thread fell behind` | The thread that runs the fault rules was so busy that a rule lost frames: the next one was due before the last had its turn. They are not made up for. `thread` is the name of the thread, `frames` counts the lost frames, and `longest_delay_s` is the longest time in seconds that a rule had to wait. `run="ended"` means that the thread has caught up. `run="goes_on"` means that it has been behind for a minute. There is a second line when it catches up, with the frames that it lost since the first one. `run="stopped"` means that the node stopped before it had. If the line comes again and again, the machine is too busy. |
 | `the clock is trusted` | [`reason`](#keep-the-clock-right) says why, and `before` has the reason until then. |
 | `the clock is not trusted yet` | The machine has started less than 2 minutes ago as far as the node knows, and the time service may still need a while. `wait` is `waiting` for as long. |
@@ -267,9 +313,9 @@ part of the node itself.
 | `the store cannot move its log into the database` | The store puts every change into a log file beside it first, and moves it into the database later. The disk did not take that step. No change is lost, and the node tries again after its next change. Until then the log file grows, so look at the disk and the room on it. If `error` ends with `the thread of the checkpoint failed`, the node does not try again before its next start: restart it. |
 | `the store takes long to move its log into the database` | That step has taken more than a minute. The node goes on meanwhile. A disk that slow may be about to fail. |
 | `the store moves its log into the database again` | The step worked again, in `last_s` seconds. |
-| `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
+| `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `runtime` for the program and the binding of a fault rule, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
 | `a program outside of the node held the store for long` | The node waited `held_s` seconds until it could write to the store. Most often another program has the store open, such as a tool for databases. Close it. If there is no such program, the disk was slow to answer: look for errors of the disk in the log of the operating system, and for other programs that write much to the same disk. |
-| `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node runs, and stores the fault events later. |
+| `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node stores the fault events later. If the program keeps the store for more than 5 seconds, the [node does not start](#when-the-node-does-not-start). |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
 | `a part is parked and stays down` | The `loader` failed too often, or two of its threads hang. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
 | `a part was not started` | The next start of the `loader` failed, and `cause` says why. It counts as a failure of the part. |
@@ -432,6 +478,7 @@ The line `the node does not start` gives the cause:
 | `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `this start cannot be counted` | The disk is full or fails, or somebody has changed the store. Read the words after the colon. When it is the disk, make room and start the node again. |
 | `command authority does not start`, `the fault events in the store cannot be opened`, or `the claims in the store cannot be opened for the API` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
+| `the store does not take what the fault rule runs with` | The node stores the program and the binding of the rule before the rule runs. The words after the first colon say why it could not. If the disk is full, make room. If another connection keeps the store busy, the node has waited 5 seconds for it: close the program that has the store open. Then start the node again. With any other words the store itself is damaged or was changed, and starting again does not help: [put back a copy of the store](#put-back-a-copy-of-the-store). Without a copy, look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give the node a new `path`. As at any stop, the node has released the values that it held, and `claims_left` counts those that are left. |
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
 
 ### When the store cannot be used
