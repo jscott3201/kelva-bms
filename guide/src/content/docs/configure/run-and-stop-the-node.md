@@ -131,16 +131,60 @@ time by default and then kill the node. Its values then stay on the equipment.
 | 2 | There was no file to read, or the command was wrong. |
 | 3 | The node could not go on and ended itself at once. Its values are still on the equipment. [Start it again](#when-the-node-ends-itself). |
 
+## Keep the clock right
+
+The node never sets the clock of its machine. It asks Linux once a second whether a time service keeps the clock right,
+and trusts the clock only if something speaks for it. No other system has that answer.
+
+**What this changes in the building:** after a restart of the machine, a value stays until its time is over only if the
+node trusts the clock. Without that the node [releases the value](#after-a-loss-of-power).
+
+1. Run a time service on the machine, such as systemd-timesyncd or chrony.
+2. If it is chrony, look for a line with `rtcsync` in its configuration file. If it is not there, add it and start chrony
+   again. Without it Linux never says that the clock is right.
+3. Start the node, and wait for the line `the clock is trusted` with `reason="synchronised"`. After a start of the
+   machine that can take a few minutes. Each start of the node has a line that says how the clock stands.
+
+Each line about the clock has a `reason`. The first three are trusted, and all others are not:
+
+| `reason` | What it means | What to do |
+| --- | --- | --- |
+| `synchronised` | A time service keeps the clock right, and it is off by 5 seconds at most. | Nothing. |
+| `kept` | It was synchronised at most 7 days ago, and nobody has set it since. | See why the time service does not reach its server. |
+| `battery_backed_clock` | It was not synchronised since the machine started. The machine took the time from a clock chip that has kept it. | Nothing, if the site has no time server. |
+| `cannot_say` | The system does not say whether its clock is synchronised. | Run the node on Linux. If it does run there, see that nothing keeps it from the system calls `adjtimex` and `clock_adjtime`, such as a filter of the service manager. |
+| `error_too_large` | A time service keeps the clock right, and it can be off by more than 5 seconds. No clock chip speaks for it either. | See why the time service rarely reaches its server, or use a server that is nearer. |
+| `not_synchronised` | The clock is not synchronised. Before, the system could not say so, or the clock could be off by more than 5 seconds. | Look at the time service. |
+| `no_battery_backed_clock` | It was not synchronised since the machine started, and the machine has not taken the time from a clock chip. | Look at the time service. |
+| `chip_unreadable` | The same, and the clock chip cannot be read. | Look at the time service, then at the chip. |
+| `chip_differs` | The same, and the chip is more than 30 minutes from the clock of the system. It has most likely lost its power. | Put a new battery in, then set the clock. |
+| `no_build_date` | The same, and this build of the node does not know its own date. It trusts no clock chip then. | Look at the time service. |
+| `before_the_build_date` | The same, and the chip or the clock is earlier than the date of this build. | Set the clock. |
+| `before_the_journal` | The same, and the chip or the clock is more than 30 minutes earlier than the last entry in the [journal](#what-the-store-keeps-of-each-start-and-stop) from before the machine started. | Set the clock. |
+| `journal_unreadable` | The same, and an entry of the journal that the node needs to judge the chip cannot be read. | Look for errors of the disk, and at the time service. Without a time server, set the clock a minute off and then right again while the node runs, and restart the machine. |
+| `stepped` | Somebody has set the clock by more than 2 seconds, and it was not synchronised after that. | Look at the time service. |
+| `too_long_ago` | It was synchronised more than 7 days ago. | See why the time service does not reach its server. |
+
+The node looks at the clock chip once after each start of the machine. To set the clock by hand, use
+`timedatectl set-time`, which sets the chip too. It refuses while a time service is switched on, so switch that off with
+`timedatectl set-ntp false` first. Then restart the machine: the node trusts the chip only after that. To start only the
+node again changes nothing. `date -s` does not set the chip, so what you set is lost with the next start of the machine.
+
 ## After a loss of power
 
 A value that the node wrote stays on the equipment when the node ends without a stop. The next start finds it in the
 store and looks at the device first:
 
-- After a restart of the machine, the node releases the value.
+- After a restart of the machine, the value stays until its time is over if the node
+  [trusts the clock](#keep-the-clock-right) as it starts, and trusted it when it took the command. Otherwise the node
+  releases the value.
 - If only the node ended, the value stays until its time is over or you stop the node.
 - If somebody else wrote another value in the meantime, the node leaves that one alone.
 
-Systems other than Linux do not tell the two apart. There the node releases the value in both cases.
+The node does not wait for the time service when it starts. So after a restart of a machine without a clock chip that
+keeps the time, it often releases the value.
+
+Systems other than Linux do not tell the two restarts apart. There the node releases the value in both cases.
 
 ## What the store keeps of each start and stop
 
@@ -161,6 +205,17 @@ changes an entry. No page or API shows the journal yet.
   entry a minute. What comes sooner goes into the next entry, and so does what the disk did not take. What has no entry
   when the node stops is in the last lines of the log. After a kill, or an end with exit code 3, the journal misses what the
   thread lost after its last entry: up to a minute of it, or more if that entry says that the thread was still behind.
+
+- **The clock was set** by more than 2 seconds: the entry has the direction, how far, and why as far as the node can tell.
+  The reason is `first_synchronisation` after a start of the machine, `while_the_node_was_down`, or `clock_set` for every
+  other.
+- **The trust in the clock has changed**: the entry has the state before and after, each with its
+  [reason](#keep-the-clock-right), and when the clock was synchronised last. The first look at the clock after each start
+  of the machine has an entry too. So has the last look of a stop, when the clock is synchronised or the journal misses a
+  change. The next start goes on from there.
+
+The clock has at most one entry a minute of each of the two, but for that one at the stop. The next one has how many
+changes were held back, and for a clock that was set the sum of them. It also says how many entries the disk did not take.
 
 A part that keeps changing has at most one entry a minute. It has the state that holds then, and how many changes were
 held back. An end without being asked and a park have their entry at once. If the disk does not take an entry, the node writes
@@ -191,6 +246,11 @@ part of the node itself.
 | `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is its number, `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
 | `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="fails"` means that the store does not take the events now. They wait, and `error` says why. `storage="file is gone"` means that the store was moved or deleted. |
 | `a scan thread fell behind` | The thread that runs the fault rules was so busy that a rule lost frames: the next one was due before the last had its turn. They are not made up for. `thread` is the name of the thread, `frames` counts the lost frames, and `longest_delay_s` is the longest time in seconds that a rule had to wait. `run="ended"` means that the thread has caught up. `run="goes_on"` means that it has been behind for a minute. There is a second line when it catches up, with the frames that it lost since the first one. `run="stopped"` means that the node stopped before it had. If the line comes again and again, the machine is too busy. |
+| `the clock is trusted` | [`reason`](#keep-the-clock-right) says why, and `before` has the reason until then. |
+| `the clock is not trusted yet` | The machine has started less than 2 minutes ago as far as the node knows, and the time service may still need a while. `wait` is `waiting` for as long. |
+| `the clock is not trusted` | [`reason`](#keep-the-clock-right) says why, and what to do. `wait` is `untrusted_after_the_wait` when no trusted clock came within the 2 minutes, and `trusted` when one did. |
+| `the clock was stepped` | Somebody or something has set the clock, `amount_ms` milliseconds `forward` or `back`. With the `reason` `first_synchronisation` it was the time service after a start of the machine, and nothing is wrong. |
+| `the system cannot say whether its clock is synchronised` | `error` says why. The node trusts no clock then. There is one such line in each run of the node. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` says that another connection keeps the store busy, the disk is well: the node tries each new command. Another program may be writing to the store, or the node itself has a long change under way. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
 | `the store cannot move its log into the database` | The store puts every change into a log file beside it first, and moves it into the database later. The disk did not take that step. No change is lost, and the node tries again after its next change. Until then the log file grows, so look at the disk and the room on it. If `error` ends with `the thread of the checkpoint failed`, the node does not try again before its next start: restart it. |
@@ -215,9 +275,13 @@ part of the node itself.
 | `nobody stores the changes any more, and the journal misses this one` | The part of the node that writes these records has failed. The journal has none until the next start, also when an earlier line says that the node tries again. Each part has this line once. |
 | `the journal misses the overruns of a scan thread` | The journal has no [record](#what-the-store-keeps-of-each-start-and-stop) of `frames` that a scan thread lost in `runs` times that it fell behind, and `error` says why. The node tries again each minute, and the next record has these frames too. There is no further line until the journal has one. If `error` is `nobody stores the entries any more`, the part of the node that writes these records has failed. The journal has none then until the next start. |
 | `the journal has the overruns of a scan thread again` | The disk took a record of this thread after it had refused `refused` of them. `frames` counts all that the record has. |
+| `the journal misses an entry of the clock` | The disk did not take a [record](#what-the-store-keeps-of-each-start-and-stop) of the clock, and `error` says why. `of` says which: `the steps of the clock` or `the trust in the clock`. The next record has it too. For the trust the node tries again each minute, and for a step not before the next one. |
+| `the journal has an entry of the clock again` | The disk took such a record after it had refused `refused` of them. |
+| `the journal cannot say how the clock stood before` | The node could not read what the journal has of the clock, and `error` says why. An entry that another version of the node wrote is one reason. It then trusts the clock only once it is synchronised. |
 | `the journal misses the last entries of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
 | `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |
 | `the last overruns of a scan thread have no entry in the journal` | The node stopped before the journal had a record of the last `frames` that a scan thread lost: within a minute of the last record, because the disk did not take it, or because the thread did not stop in time. `runs` counts the times that it fell behind, without one that it never told of. If the node could not find out whether the disk had the last record, `frames` has those of that record too. |
+| `the last steps of the clock have no entry in the journal`, `the last changes of the trust in the clock have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
 | `it did not stop in time, and is given up part=journal` | The disk did not answer for 12 seconds when the node wrote the last record of this run. The next start then records the same as in the line above. The values on the equipment are not affected. |
 
@@ -338,7 +402,7 @@ node, or that is over a limit such as `commands_per_minute`.
 | --- | --- |
 | `released` | Somebody released it, or the node was stopped. |
 | `expired` | Its time was over. |
-| `restarted` | The machine started again, or nobody knows whether it did. |
+| `restarted` | The machine started again, or nobody knows whether it did, and the node could not tell from a [trusted clock](#keep-the-clock-right) how much time the value had left. |
 | `replaced` | A later write on the same point took its place. |
 | `replaced_by_another_writer` | Another system wrote to the same priority. The node leaves that value alone. |
 | `lost` | The device had lost the value, for example after a restart. The node does not write it again. |

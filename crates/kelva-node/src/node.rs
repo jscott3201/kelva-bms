@@ -66,6 +66,9 @@
 //! The loader is given up then, and another one takes its place. Nothing more happens to the recorder and the API. Every
 //! other part is a core part, and the node cannot go on without it: the process [ends at once](CoreFault).
 //!
+//! The same thread watches [the clock](Timekeeping): whether its time of day can be trusted, and whether somebody has set
+//! it. The answer is one for the whole node, and the journal has each change of it.
+//!
 //! # A part that ends by itself
 //!
 //! When a core part ends without being asked, the process ends as for one that hangs. The loader is started again in
@@ -102,6 +105,7 @@ mod parts;
 mod specs;
 mod start;
 mod supervisor;
+mod timekeeping;
 mod untold;
 mod watching;
 
@@ -135,6 +139,7 @@ use self::parts::Parts;
 pub use self::specs::{LAST_LINES, LAST_WORK};
 use self::supervisor::Supervisor;
 pub use self::supervisor::{CoreFault, Exit};
+pub use self::timekeeping::Timekeeping;
 use crate::configuration::Configuration;
 
 /// What a node needs and its configuration does not say.
@@ -142,6 +147,8 @@ use crate::configuration::Configuration;
 pub struct Outside<Connect> {
     /// The clock of every part.
     pub clock: Clock,
+    /// What tells whether `clock` has the right time of day.
+    pub timekeeping: Timekeeping,
     /// The run of the boot clock that `clock` reads. Claims of another run are checked and released.
     pub boot: BootId,
     /// The [port of the API](bind), which nobody can connect to yet.

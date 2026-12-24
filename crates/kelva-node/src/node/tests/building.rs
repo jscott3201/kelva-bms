@@ -22,6 +22,7 @@ use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings, start_on};
 use kelva_drivers::contract::Driver;
+use kelva_kernel_clock::KernelClock;
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -32,7 +33,9 @@ use tokio::time::sleep;
 use tracing::subscriber::DefaultGuard;
 
 use crate::configuration::{Configuration, check};
-use crate::node::{ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, Stopped, bind};
+use crate::node::{
+    ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, Stopped, Timekeeping, bind,
+};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 
@@ -80,6 +83,86 @@ pub fn boot(name: &str) -> BootId {
 /// The answer for a clock that nobody trusts.
 pub fn untrusted() -> ClockTrust {
     SimulatedTrust::untrusted().trust()
+}
+
+/// What the system of a test says of its clock. It cannot say, until the test sets something else.
+#[derive(Clone)]
+pub struct System {
+    kernel: Arc<Mutex<Option<KernelClock>>>,
+    /// What happens right after the next answer of the kernel.
+    then: Arc<Mutex<Option<Then>>>,
+    chips: PathBuf,
+}
+
+type Then = Box<dyn FnOnce() + Send>;
+
+impl System {
+    /// One whose clock chips are in `folder`. It has none yet.
+    pub fn in_folder(folder: &Folder) -> Self {
+        Self {
+            kernel: Arc::default(),
+            then: Arc::default(),
+            chips: folder.0.join("rtc"),
+        }
+    }
+
+    /// The kernel says from now on that the clock is synchronised, or that it is not.
+    pub fn says(&self, is_synchronised: bool) {
+        self.says_within(is_synchronised, SECOND / 10);
+    }
+
+    /// The same, and that the clock can be off by so much.
+    pub fn says_within(&self, is_synchronised: bool, max_error: Duration) {
+        *self.kernel.lock().unwrap() = Some(KernelClock {
+            is_synchronised,
+            max_error,
+        });
+    }
+
+    /// The kernel cannot say it any more.
+    pub fn cannot_say(&self) {
+        *self.kernel.lock().unwrap() = None;
+    }
+
+    /// Does this right after the next answer of the kernel, before anybody can do anything with it.
+    pub fn after_an_answer(&self, then: impl FnOnce() + Send + 'static) {
+        *self.then.lock().unwrap() = Some(Box::new(then));
+    }
+
+    /// The clock chip `name` has these two texts from now on.
+    pub fn chip(&self, name: &str, hctosys: &str, since_epoch: &str) {
+        let folder = self.chips.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("hctosys"), hctosys).unwrap();
+        fs::write(folder.join("since_epoch"), since_epoch).unwrap();
+    }
+
+    /// The clock chip `name`, which the system took its time from, has no answer until somebody writes one into the pipe that
+    /// this gives.
+    #[cfg(unix)]
+    pub fn chip_that_hangs(&self, name: &str) -> PathBuf {
+        self.chip(name, "1\n", "");
+        let pipe = self.chips.join(name).join("since_epoch");
+        fs::remove_file(&pipe).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        pipe
+    }
+
+    /// What a node asks. Its build is of 1970.
+    pub fn timekeeping(&self) -> Timekeeping {
+        let (kernel, then) = (Arc::clone(&self.kernel), Arc::clone(&self.then));
+        Timekeeping {
+            kernel: Box::new(move || {
+                let says = *kernel.lock().unwrap();
+                let then = then.lock().unwrap().take();
+                then.into_iter().for_each(|then| then());
+                says.ok_or_else(|| std::io::ErrorKind::Unsupported.into())
+            }),
+            chips: self.chips.clone(),
+            build_date: Some(SystemTime::UNIX_EPOCH),
+        }
+    }
 }
 
 /// Waits for something that a thread of the node does. Such a thread waits in real time, so this does too: for half a
@@ -157,7 +240,7 @@ impl Exits {
 }
 
 /// An empty folder that is gone when the test ends.
-pub struct Folder(PathBuf);
+pub struct Folder(pub PathBuf);
 
 impl Folder {
     /// The path for a store in it.
@@ -186,6 +269,7 @@ impl Drop for Folder {
 /// What is there when no node runs.
 pub struct Building {
     pub clock: SimulatedClock,
+    pub system: System,
     pub link: InMemoryLink,
     pub device: SimulatedDevice,
     /// The ends of a process that the test expects. It takes them.
@@ -216,6 +300,7 @@ impl Building {
                 sleep(STEP).await;
             }
         });
+        let folder = Folder::new();
         let link = InMemoryLink::new();
         let options = DeviceOptions {
             instance: DEVICE,
@@ -226,7 +311,8 @@ impl Building {
             clock,
             link,
             exits: Exits::default(),
-            folder: Folder::new(),
+            system: System::in_folder(&folder),
+            folder,
             time: time.abort_handle(),
             modes: 0,
         }
@@ -414,6 +500,7 @@ address = "127.0.0.1:8080"
         let api = Api(port.local_addr().unwrap());
         let outside = Outside {
             clock: self.clock.clock(),
+            timekeeping: self.system.timekeeping(),
             boot: boot(name),
             port,
             connect,

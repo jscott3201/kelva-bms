@@ -16,6 +16,11 @@
 //! ordinary start or stop. It is [stored](super::entries) a moment after the change and has the time of the change. One
 //! that comes in place of an entry that was held back or refused has the time when it was made.
 //!
+//! `node.clock.stepped` and `node.clock.trust_changed` tell of [the clock](super::timekeeping), and are stored in the same
+//! way, one a minute of each at most. The first look of a boot always has an entry. The last look of a node that is stopped
+//! in order is the exception to the minute: it has an entry of the trust at once when the clock is synchronised or when the
+//! journal misses a change, because the next process goes on from there.
+//!
 //! `runtime.scan.overran` tells of the frames that a scan thread has lost. The kind is one [of the
 //! runtime](kelva_runtime::journal), and the entry is stored in the same way.
 //!
@@ -42,10 +47,13 @@ use kelva_runtime::rule::engine_version;
 use serde::Serialize;
 
 use super::supervisor::Change;
+use super::timekeeping::entries::{ClockStepped, ClockTrustChanged};
 use super::{ClaimsLeft, Part, StartFailed, StepEnd};
 
 journal_kinds! {
     Started = "node.process.started";
+    ClockStepped = "node.clock.stepped";
+    ClockTrustChanged = "node.clock.trust_changed";
     PartChanged = "node.part.changed";
     Stopped = "node.process.stopped";
 }
