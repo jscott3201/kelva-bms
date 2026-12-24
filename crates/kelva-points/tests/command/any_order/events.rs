@@ -82,9 +82,21 @@ pub enum Event {
     /// The node stops at this point, loses its power, and starts again after some seconds.
     Crash {
         halt: Option<Halt>,
-        is_same_boot: bool,
+        restart: Restart,
         seconds: u16,
     },
+    /// The wait for the clock is over, if there is one, and the clock is trusted or not.
+    WaitEnds { is_trusted: bool },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Restart {
+    /// The process alone. The boot clock goes on, and so does a wait for the clock.
+    Process,
+    /// The machine, whose clock is trusted at once or never.
+    Machine { is_trusted: bool },
+    /// The machine, and the node waits for its clock.
+    MachineWaits,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -132,6 +144,11 @@ pub fn any_event() -> impl Strategy<Value = Event> {
         Halt::BeforeRelease,
         Halt::AfterRelease,
     ]));
+    let restart = prop_oneof![
+        3 => Just(Restart::Process),
+        2 => any::<bool>().prop_map(|is_trusted| Restart::Machine { is_trusted }),
+        3 => Just(Restart::MachineWaits),
+    ];
     let time = prop_oneof![
         (0..80_u64).prop_map(|tenths| Duration::from_millis(100 * tenths)),
         (3..90_u64).prop_map(Duration::from_secs),
@@ -156,8 +173,9 @@ pub fn any_event() -> impl Strategy<Value = Event> {
         1 => any::<bool>().prop_map(Event::Disk),
         1 => (0..60_u16).prop_map(Event::TimeLost),
         1 => Just(Event::PartEnds),
-        2 => (halt, any::<bool>(), 0..60_u16).prop_map(|(halt, is_same_boot, seconds)| {
-            Event::Crash { halt, is_same_boot, seconds }
+        3 => (halt, restart, 0..60_u16).prop_map(|(halt, restart, seconds)| {
+            Event::Crash { halt, restart, seconds }
         }),
+        2 => any::<bool>().prop_map(|is_trusted| Event::WaitEnds { is_trusted }),
     ]
 }

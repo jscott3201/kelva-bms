@@ -100,12 +100,17 @@ pub fn boot(id: &str, clock_is_trusted: bool) -> Boot {
     }
 }
 
-/// The run `id` of the boot clock, in which the node waits for its clock until the test says that this is over.
-pub fn waiting(id: &str) -> (Boot, SimulatedTrust) {
-    let trust = SimulatedTrust::new(ClockState {
+/// Nobody has set the clock yet, and the node waits for it until the test says that this is over.
+pub fn waited_for() -> SimulatedTrust {
+    SimulatedTrust::new(ClockState {
         reason: TrustReason::NotSynchronised,
         wait: BootWait::Waiting,
-    });
+    })
+}
+
+/// The run `id` of the boot clock, in which the clock is still [waited for](waited_for).
+pub fn waiting(id: &str) -> (Boot, SimulatedTrust) {
+    let trust = waited_for();
     (in_run(id, &trust), trust)
 }
 

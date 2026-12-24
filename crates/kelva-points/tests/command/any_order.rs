@@ -1,11 +1,13 @@
 //! Whatever happens in whatever order: requests, releases, requests that are lost or late, lost answers,
 //! silence, an exchange of the device, a device that rounds or is slow to show what it took, other writers,
-//! a disk that fails, lost time, crashes and restarts. On two points of one device.
+//! a disk that fails, lost time, crashes and restarts, and the wait for the clock after one of the machine. On two
+//! points of one device.
 //!
 //! The [wire](crate::wire) checks every request that writes when it leaves the node, and it knows who wrote
 //! what a slot holds, which the node cannot. After each event the node is asked what it knows, and that is
 //! compared with the ledger, with the requests and with the slots: **a value that the node wrote is in a slot
-//! only while a claim of the node on that point is open.** At the end everything works again, and nothing may
+//! only while a claim of the node on that point is open.** And while the node waits for its clock, no claim from before
+//! the machine started ends for the sake of time. At the end everything works again, and nothing may
 //! be left of what was in doubt.
 //!
 //! An order that broke something once is a test of its own in [`known_orders`](crate::known_orders).
@@ -22,6 +24,7 @@ use std::time::Duration;
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::trust::{BootWait, SimulatedTrust};
 use kelva_bench_device::{Point as Simulated, SimulatedDevice};
 use kelva_points::command::{
     Answer, Claim, ClaimState, EndCause, Outcome, ReleaseRefused, RequestKey, Sent, Slot,
@@ -31,10 +34,13 @@ use proptest::prelude::*;
 use tokio::task::JoinHandle;
 
 use self::events::any_event;
-pub use self::events::{Answers, Ask, Event};
+pub use self::events::{Answers, Ask, Event, Restart};
 use crate::closed_handles::Part;
 use crate::log::Log;
-use crate::support::{FAN, MINUTE, Node, SECOND, SETPOINT, Site, boot, fan, lasting, setpoint};
+use crate::support::{
+    FAN, MINUTE, Node, SECOND, SETPOINT, Site, end_the_wait, fan, in_run, lasting, setpoint,
+    waited_for,
+};
 use crate::wire::{Fate, INSTANCE, READ_COUNTS_FOR, Writers};
 
 /// What the node has answered.
@@ -50,6 +56,8 @@ struct World {
     node: Option<Node>,
     part: Part,
     boots: u32,
+    /// What is known of the clock in this boot.
+    trust: SimulatedTrust,
     requests: Vec<(Ask, u16)>,
     /// What was asked of the node and not answered yet. Each answer comes with its number in the order in which
     /// they come.
@@ -76,7 +84,9 @@ struct World {
 impl World {
     async fn new() -> Self {
         let log = Log::new();
-        let (site, node) = Site::with_node().await;
+        let site = Site::new().await;
+        let trust = SimulatedTrust::untrusted();
+        let node = site.start_node(in_run("boot-0", &trust)).await;
         Self {
             log,
             crashes: 0,
@@ -84,6 +94,7 @@ impl World {
             part: Part::start(&node),
             node: Some(node),
             boots: 0,
+            trust,
             requests: Vec::new(),
             calls: Vec::new(),
             answers: Arc::default(),
@@ -208,7 +219,7 @@ impl World {
             }
             Event::Crash {
                 halt,
-                is_same_boot,
+                restart,
                 seconds,
             } => {
                 if let Some(halt) = halt {
@@ -223,17 +234,41 @@ impl World {
                 self.gone.clear();
                 self.set_disk(true).await;
                 self.site.pass(Duration::from_secs(seconds.into())).await;
-                self.boots += u32::from(!is_same_boot);
-                let boot = boot(&format!("boot-{}", self.boots), self.boots % 2 == 1);
+                let trust = match restart {
+                    Restart::Process => None,
+                    Restart::Machine { is_trusted: true } => Some(SimulatedTrust::trusted()),
+                    Restart::Machine { is_trusted: false } => Some(SimulatedTrust::untrusted()),
+                    Restart::MachineWaits => Some(waited_for()),
+                };
+                if let Some(trust) = trust {
+                    self.boots += 1;
+                    self.trust = trust;
+                }
+                let boot = in_run(&self.boot(), &self.trust);
                 let node = self.site.start_node(boot).await;
                 self.part = Part::start(&node);
                 self.node = Some(node);
+            }
+            Event::WaitEnds { is_trusted } => {
+                if self.is_waiting() {
+                    end_the_wait(&self.trust, is_trusted);
+                }
             }
             Event::PartEnds => {
                 self.part.end(self.site.now());
                 self.start_the_part();
             }
         }
+    }
+
+    /// The run of the boot clock in which the node is.
+    fn boot(&self) -> String {
+        format!("boot-{}", self.boots)
+    }
+
+    /// Whether the node waits for its clock.
+    fn is_waiting(&self) -> bool {
+        self.trust.trust().now().wait == BootWait::Waiting
     }
 
     fn set_answers(&self) {
@@ -502,7 +537,17 @@ impl World {
             assert!(under_way.spent <= since, "{since:?} {claim:?}");
             assert!(under_way.seen <= self.site.now(), "{claim:?}");
         }
+        if let (Some(hold), Some(ending)) = (&claim.hold, &claim.ending) {
+            let (run, cause) = (hold.boot.as_str(), ending.cause.code());
+            let is_too_early = self.site.wire.is_ended_too_early(&id, run, cause);
+            assert!(!is_too_early, "the clock is not known: {claim:?}");
+        }
         if let Some(before) = self.told.get(&id) {
+            // Both clocks go on together here. So whichever of them decides, and however often, no claim gets more time.
+            if let (Some(before), Some(now)) = (&before.hold, &claim.hold) {
+                let latest = before.ends.max(self.site.now());
+                assert!(now.ends <= latest, "{before:?} {claim:?}");
+            }
             // A claim that a later one took the place of can come back, when that one never landed.
             if before.outcome != Outcome::Unknown && !matches!(before.outcome, Outcome::Refused(_))
             {
@@ -522,6 +567,9 @@ impl World {
         self.answer = Answers::Promptly;
         self.set_answers();
         self.exchange(true, false).await;
+        if self.is_waiting() {
+            end_the_wait(&self.trust, true);
+        }
         // The driver leaves a device that is silent alone for a minute at most, and the node one that has
         // not done what it was to do.
         self.site.pass(90 * SECOND).await;
@@ -534,9 +582,10 @@ impl World {
         for claim in self.node().commands.open_claims() {
             assert!(claim.is_recorded, "{claim:?}");
             assert!(is_seen(&claim), "{claim:?}");
+            let hold = claim.hold.as_ref().unwrap();
+            assert_eq!(hold.boot.as_str(), self.boot(), "nobody has decided it");
             // Its end may have come within the last second.
-            let ends = claim.hold.as_ref().unwrap().ends;
-            let is_due = ends.saturating_add(2 * SECOND) <= self.site.now();
+            let is_due = hold.ends.saturating_add(2 * SECOND) <= self.site.now();
             assert!(!is_due, "{claim:?}");
         }
         self.agree().await;
