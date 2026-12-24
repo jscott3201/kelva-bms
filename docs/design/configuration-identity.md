@@ -497,6 +497,7 @@ One encrypted file holds everything needed to bring a site back on a clean box, 
 | Site configuration: the head revision as the records of each section, from which the parts and the section digests are worked out again, and the change lists of earlier revisions | Yes | Yes |
 | Operated fields and their value history | Yes | Yes |
 | Secrets | Yes | Yes |
+| The private site-link key ([site-link.md](site-link.md), “Restoring a box”) | No | No |
 | The ledger: claims, grants in use, stop switch state, the override register | Yes | Yes |
 | The audit trail | Yes | Yes |
 | Alarm and case state, discovery records, qualification records, closed months of the site summary | Yes | Yes |

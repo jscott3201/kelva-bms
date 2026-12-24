@@ -48,7 +48,7 @@ Configuration and identity, under Start here, is this layer's note too.
 | [Certificate setup and renewal tooling](certificate-tooling.md) | AIO-785 | A certificate source per purpose, the node as an ACME client for its listener, named crypto profiles that align post-quantum settings across sites, the `kelva authority` console with renewal rounds, and the certificates step, pane, doctor and trust kit |
 | [Supervision, restart and recovery](supervision-recovery.md) | AIO-537 | Every running part is a supervised child of class core, service or job: a service restarts in place and, but for the API and the log writer, is parked past its limit while the core runs on, a frozen service runtime is replaced and never stops automation, a core fault restarts the process with its claims kept, and a crash loop ends in a restricted start that stops automation and releases first |
 | [Logging across the node](logging.md) | AIO-796 | One node log with its own bounded store on the box and warnings in the system journal; every log event declared in a register with classed fields; levels as scoped settings, timed raises and a flight recorder written only on triggers; OpenTelemetry and syslog destinations through the egress guard reading the store by cursor, and a security copy of chosen journal kinds |
-| [The site link](site-link.md) | AIO-51 | One outbound connection to a paired relay that carries end-to-end TLS sessions to the node's own listener, with no VPN and no inbound port; data leaves by cursor reads, except the log and archive copies, which push; control enters through command authority; after the first release |
+| [The site link](site-link.md) | AIO-51 | An outbound connection to a paired relay, or to two that its operator signed for, that carries end-to-end TLS sessions to the node's own listener, with no VPN and no inbound port; data leaves by cursor reads, except the log and archive copies, which push; control enters through command authority; v0.13 Link, straight after v0.12, a read-only step for services first |
 | [The BACnet/SC integration hub](sc-integration-hub.md) | AIO-786 | After the first release, an SC network may host a small hub on the field interface that admits only enrolled peers, such as a BMS, enrolled by UUID, VMACs and leaf digests; the site's SC hub for field controllers waits for the standby pair |
 
 Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site
@@ -242,3 +242,8 @@ Read a dated line this way:
 
 Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
 issue's milestone wins.
+
+On 2026-12-24 the owner put v0.13 Link, the site link, straight after v0.12, and the three releases after it
+moved up one number: v0.14 Savings, v0.15 Tenants and v0.16 Integrate. Until the notes are converted in a
+change of their own, a line or a row above that says v0.13 Savings, v0.14 Tenants or v0.15 Integrate, or one of
+those numbers for that work, means the new one.
