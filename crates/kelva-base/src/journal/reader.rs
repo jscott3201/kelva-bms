@@ -247,7 +247,10 @@ fn page(moment: &Transaction<'_>, cursor: Cursor, limit: usize) -> Result<Page, 
 }
 
 /// The entry with this number, and how many bytes its hash covers.
-fn read(entries: &mut Entries<'_>, sequence: i64) -> Result<(StoredEntry, usize), NotRead> {
+pub(super) fn read(
+    entries: &mut Entries<'_>,
+    sequence: i64,
+) -> Result<(StoredEntry, usize), NotRead> {
     let read = entries.read(sequence, |stored| (StoredEntry::of(stored), stored.size));
     let (entry, size) = read?.ok_or(Damage::Missing)?;
     Ok((entry.ok_or(Damage::Unreadable)?, size))

@@ -15,7 +15,9 @@ use super::*;
 use crate::node::Why;
 use crate::node::journal;
 use crate::node::parts::{Parts, Recorded, RunningDriver};
-use crate::node::tests::building::{Building, Exits, Folder, Log, Running, SECOND, boot, until};
+use crate::node::tests::building::{
+    Building, Exits, Folder, Log, Running, SECOND, boot, until, untrusted,
+};
 use crate::node::tests::recording::{changes, runs_before};
 
 mod blocked_workers;
@@ -300,7 +302,7 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let folder = Folder::new();
     let store = Store::open(&folder.store()).unwrap();
     let mut watched = Watched::new();
-    let started = Journal::start(&store, watched.clock.clock(), boot("first"));
+    let started = Journal::start(&store, watched.clock.clock(), untrusted(), boot("first"));
     let (_, mut journal) = started.unwrap();
     let time_of_a_try = SECOND / 4;
     journal.writer.wait_at_most(time_of_a_try);

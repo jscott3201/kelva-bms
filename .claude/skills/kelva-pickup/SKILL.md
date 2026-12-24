@@ -58,8 +58,8 @@ number or milestone. The brief may name the branch.
   work on that part and report it.
 - Write the tests with the code, against `kelva-safety-tests`. While working, build and test only
   your crate (`cargo nextest run -p <crate>`; `npm test` in `web/`).
-- Every public item has rustdoc: what it is, units, invariants, when it fails. No `unsafe`, no
-  `todo!`, no `unwrap` outside tests.
+- Every public item has rustdoc: what it is, units, invariants, when it fails. No `unsafe`
+  (one exception: `AGENTS.md`, rule 3), no `todo!`, no `unwrap` outside tests.
 - Keep the diff to the issue. A fix you notice elsewhere goes in the report as a proposed issue.
 - Needs from another repository go through `kelva-upstream-ask`, never a patch or a workaround.
 - Add a changelog fragment when behaviour, a surface or a published claim changed
