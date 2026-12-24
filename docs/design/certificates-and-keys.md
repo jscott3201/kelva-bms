@@ -170,7 +170,7 @@ Storage is unchanged: private keys under the data key in `/var/lib/kelva/keys/`,
 | Quantum status | Computed from the policy's algorithm table, never typed |
 | Subject, issuer, SHA-256 fingerprint, SPKI digest | As the certificate states, bounded and escaped like rusty-bacnet's diagnosis text |
 | Not before, not after, renewal due | UTC instants |
-| Where the private key is held | Key file under the data key; none for a trust anchor, the site recovery key (printed on the sheet only), a `pe_` row or a `kd_` row |
+| Where the private key is held | Key file under the data key; none for a trust anchor, a relay operator key, the site recovery key (printed on the sheet only), a `pe_` row or a `kd_` row |
 | State | Pending signature, active, superseded, retired, revoked |
 | Who and when | Created, activated, retired, with the audit record id |
 
