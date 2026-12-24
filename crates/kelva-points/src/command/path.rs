@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kelva_base::clock::trust::BootWait;
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
@@ -19,6 +20,7 @@ use kelva_drivers::contract::{
 };
 use tokio::sync::mpsc;
 use tokio::time::sleep;
+use tracing::info;
 
 use self::releasing::First;
 use super::claim::{Claim, Hold, Orphan, Outcome, Sent};
@@ -199,6 +201,12 @@ impl Spot {
     }
 }
 
+/// The claims in `spots` of which nobody has [decided](Held::is_undecided) how long they still last.
+fn undecided(spots: &BTreeMap<PointId, Spot>) -> impl Iterator<Item = &Held> {
+    let held = spots.values().filter_map(|spot| spot.held.as_ref());
+    held.filter(|held| held.is_undecided())
+}
+
 /// Whether something can be written to `point`, by what is declared of it.
 fn is_writable(point: &Point) -> bool {
     let takes_some = match &point.accepts {
@@ -232,6 +240,8 @@ impl CommandPath {
         clock: Clock,
         heartbeat: Heartbeat,
     ) -> Result<(Self, NodeCommands), StartRefused> {
+        // The wait first, as in each step: when it is over, the reading is from after that.
+        let wait = settings.boot.clock.now().wait;
         // The one answer for every claim. The clock may be synchronised while the ledger opens.
         let now = settings.boot.clock.read(&clock);
         let mut spots = BTreeMap::new();
@@ -251,11 +261,18 @@ impl CommandPath {
         let in_flight = device.in_flight();
         for (claim, earlier) in open {
             let point = claim.point;
-            let held = Held::resumed(claim, earlier, &settings.boot.id, in_flight, now);
+            let held = Held::resumed(claim, earlier, &settings.boot.id, in_flight, now, wait);
             ledger.keep(vec![held.claim.clone()]);
             let spot = spots.entry(point);
             let spot = spot.or_insert_with(|| Spot::new(None, None, now.moment.monotonic()));
             spot.held = Some(held);
+        }
+        let claims = undecided(&spots).count();
+        if claims > 0 {
+            info!(
+                claims,
+                "claims from before the machine started wait until its clock is known"
+            );
         }
         let view = ledger.view();
         view.expect_orphans(spots.keys().copied());
@@ -331,6 +348,8 @@ impl CommandPath {
 
     /// Does what is due at this moment: every end is decided, and one slot is read or released.
     async fn step(&mut self) {
+        // First, so that the time of a claim is over in this very step if it is.
+        self.judge_what_waited().await;
         let now = self.clock.now();
         self.notice_losses(now).await;
         self.end_what_is_over(now).await;
@@ -465,6 +484,31 @@ impl CommandPath {
                 && held.lost()
             {
                 changed.push(held.claim.clone());
+            }
+        }
+        self.record(changed).await;
+    }
+
+    /// Decides how long each claim from before a restart of the machine still lasts, as soon as the node does not wait
+    /// for its clock any more. Until then such a claim has no end by time, and **nothing is written to its slot for the
+    /// sake of time**.
+    ///
+    /// All of them are judged by one reading, which is taken after the answer that the wait is over, and stored in one
+    /// change. It looks at every step, because one can come back later: when the claim in its place never landed.
+    async fn judge_what_waited(&mut self) {
+        let has_one = undecided(&self.spots).next().is_some();
+        if !has_one || self.boot.clock.now().wait == BootWait::Waiting {
+            return;
+        }
+        let now = self.boot.clock.read(&self.clock);
+        let mut changed = Vec::new();
+        for spot in self.spots.values_mut() {
+            let was_to_end = spot.is_to_end();
+            if let Some(held) = &mut spot.held {
+                changed.extend(held.judge(now));
+            }
+            if spot.is_to_end() && !was_to_end {
+                spot.hurry(now.moment.monotonic());
             }
         }
         self.record(changed).await;
