@@ -9,7 +9,7 @@ use super::*;
 const NEVER_ENDS: &str = "\
     CREATE VIEW forever AS WITH RECURSIVE number (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM number) \
         SELECT count(*) AS all_of_them FROM number; \
-    CREATE TRIGGER stored AFTER INSERT ON faults_event BEGIN SELECT all_of_them FROM forever; END";
+    CREATE TRIGGER stored AFTER INSERT ON base_journal BEGIN SELECT all_of_them FROM forever; END";
 
 #[test]
 fn an_event_whose_change_holds_the_store_for_too_long_waits_and_is_stored_at_a_later_try() {
@@ -41,17 +41,25 @@ fn an_earlier_session(folder: &Folder, frames: &[Frame]) {
     }
 }
 
-/// A recorder that has met a store which is held, and the connection that holds it. The table is there already. The writer
-/// has failed so often that it leaves the store alone for half a minute.
-fn meets_a_held_store(folder: &Folder) -> (Connection, Recorder) {
-    let lock = other(folder);
+/// A recorder whose generation the store did not take when it opened, and has tried nothing since. The next try gets one.
+pub(super) fn is_refused_at_open(folder: &Folder) -> Recorder {
+    let other = other(folder);
     // Nobody can raise the highest number there is, and the refusal comes at once. While the store is held, the first try
     // would wait for five seconds.
     let highest = "UPDATE base_writer SET generation = 9223372036854775807";
-    lock.execute_batch(highest).unwrap();
-    let mut waits = recorder(folder);
-    lock.execute_batch("UPDATE base_writer SET generation = 1; BEGIN IMMEDIATE")
-        .unwrap();
+    other.execute_batch(highest).unwrap();
+    let recorder = recorder(folder);
+    let first = "UPDATE base_writer SET generation = 1";
+    other.execute_batch(first).unwrap();
+    recorder
+}
+
+/// A recorder that has met a store which is held, and the connection that holds it. The table is there already. The writer
+/// has failed so often that it leaves the store alone for half a minute.
+pub(super) fn meets_a_held_store(folder: &Folder) -> (Connection, Recorder) {
+    let mut waits = is_refused_at_open(folder);
+    let lock = other(folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let busy = StoreError::NoGeneration(Box::new(StoreError::Busy));
     for _ in 0..5 {
         waits.writer.pass_over_the_pause();
@@ -199,8 +207,9 @@ fn a_recorder_without_a_session_ends_with_its_frames_when_nothing_waits() {
     let folder = Folder::new();
     let mut waits = recorder(&folder);
     // As if it had not read the events before yet, which nobody can read now.
-    waits.changes = Changes::new(waits.changes.subject().clone(), PERIOD);
-    let alters = "ALTER TABLE faults_event RENAME COLUMN session TO meeting";
+    let stamps = stamps(Fan::new().clock());
+    waits.changes = Changes::new(waits.changes.subject().clone(), PERIOD, stamps);
+    let alters = "ALTER TABLE faults_newest_event RENAME COLUMN session TO meeting";
     other(&folder).execute_batch(alters).unwrap();
     let (queue, worker, _stop) = worker(waits, ROOM, Fan::new().clock());
     drop(queue);

@@ -3,8 +3,8 @@
 use std::fs::{self, OpenOptions, Permissions};
 use std::os::unix::fs::{FileExt, PermissionsExt};
 
+use super::log::Log;
 use super::*;
-use crate::store;
 
 /// Takes the right to write to the file away. False for a user who may write to anything all the same.
 fn forbid_to_write(folder: &Folder) -> bool {
@@ -14,7 +14,7 @@ fn forbid_to_write(folder: &Folder) -> bool {
 
 fn open(folder: &Folder) -> Result<(), StoreError> {
     let store = Store::open(&folder.file())?;
-    Recorder::open(&store, &rule(), equipment(1)).map(drop)
+    super::open(&store).map(drop)
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
     if !forbid_to_write(&folder) {
         return;
     }
-    let mut recorder = Recorder::open(&store, &rule(), equipment(1)).unwrap();
+    let mut recorder = super::open(&store).unwrap();
     assert_eq!(recorder.has_no_generation(), Some(StoreError::ReadOnly));
     let change = recorder.changes.take(Fan::new().frame_as_is()).unwrap();
     recorder.keep(change);
@@ -71,7 +71,7 @@ fn a_recorder_that_cannot_read_the_sessions_before_is_refused() {
     assert_eq!(open(&folder), Ok(()));
     let connection = other(&folder);
     let pages = "SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size \
-                 WHERE tbl_name = 'faults_event'";
+                 WHERE tbl_name = 'faults_newest_event'";
     let mut pages = connection.prepare(pages).unwrap();
     let file = OpenOptions::new().write(true).open(folder.file()).unwrap();
     for at in pages.query_map([], |row| row.get::<_, u32>(0)).unwrap() {
@@ -146,9 +146,8 @@ fn events_do_not_count_as_stored_when_the_log_is_deleted() {
 
 /// The file went away right after the oldest event that waits was stored, and is back.
 fn store_and_leave_in_doubt(recorder: &mut Recorder) {
-    let waits = &mut recorder.waiting[0];
-    waits.may_be_stored = true;
-    let insertion = store::insertion(&waits.event).unwrap();
+    recorder.waiting[0].may_be_stored = true;
+    let insertion = change_of_the_oldest(recorder);
     let stores = recorder.writer.change(&insertion);
     assert!(matches!(stores, Ok(Done::Stored(Some(_)))), "{stores:?}");
 }
@@ -171,7 +170,7 @@ fn an_event_of_which_nobody_knows_waits_and_is_not_stored_twice() {
         .execute_batch(
             "CREATE TABLE one (x INTEGER PRIMARY KEY);
              CREATE TABLE two (x REFERENCES one (x) DEFERRABLE INITIALLY DEFERRED);
-             CREATE TRIGGER fails AFTER INSERT ON faults_event BEGIN INSERT INTO two VALUES (7); END",
+             CREATE TRIGGER fails AFTER INSERT ON base_journal BEGIN INSERT INTO two VALUES (7); END",
         )
         .unwrap();
     take(&mut recorder);
@@ -204,9 +203,58 @@ fn an_event_waits_and_the_table_is_named_when_somebody_alters_it_while_the_node_
     let frame = each_an_event(&mut fan, 1).pop().unwrap();
     let change = recorder.changes.take(frame).unwrap();
     recorder.keep(change);
-    let alters = "ALTER TABLE faults_event RENAME COLUMN session TO meeting";
+    let alters = "ALTER TABLE faults_newest_event RENAME COLUMN session TO meeting";
     other(&folder).execute_batch(alters).unwrap();
-    let altered = StoreError::OtherShape("faults_event");
+    let altered = StoreError::OtherShape("faults_newest_event");
+    assert_eq!(recorder.store_next(), Some(Err(altered)));
+    assert_eq!(recorder.waiting.len(), 1);
+}
+
+/// The events wait as for a full disk, and nobody is told that they are stored.
+#[test]
+fn no_event_counts_as_stored_when_somebody_raises_the_row_and_the_next_start_gets_over_it() {
+    for raises in ["session = session + 1", "due_ns = due_ns + 3600000000000"] {
+        let (log, _guard) = Log::new();
+        let folder = Folder::new();
+        let mut fan = Fan::new();
+        let (mut queue, mut worker, stop) = worker(recorder(&folder), ROOM, fan.clock());
+        deliver(&mut queue, each_an_event(&mut fan, 1));
+        catch_up(&mut worker);
+        let raises = format!("UPDATE faults_newest_event SET {raises}");
+        assert_eq!(other(&folder).execute(&raises, []), Ok(1));
+        deliver(&mut queue, each_an_event(&mut fan, 3));
+        assert!(worker.goes_on());
+        let status = worker.live.monitor().status();
+        let row = StoreError::Unreadable {
+            sequence: 1,
+            what: "row",
+        };
+        assert_eq!(status.last_error.unwrap().error, row);
+        assert_eq!(status.events_waiting, 3);
+        drop((queue, stop));
+        assert_eq!(worker.run().unstored, 3);
+        assert_eq!((stored(&folder).len(), log.lines().len()), (1, 1));
+
+        let (mut queue, mut worker, _stop) = self::worker(recorder(&folder), ROOM, fan.clock());
+        deliver(&mut queue, each_an_event(&mut fan, 2));
+        catch_up(&mut worker);
+        assert_eq!((stored(&folder).len(), log.lines().len()), (3, 3));
+    }
+}
+
+/// It is the second try, and the first had stored the event.
+#[test]
+fn an_event_waits_while_nobody_can_read_whether_the_row_is_about_it() {
+    let folder = Folder::new();
+    let mut recorder = recorder(&folder);
+    let change = recorder.changes.take(Fan::new().frame_as_is()).unwrap();
+    recorder.keep(change);
+    store_and_leave_in_doubt(&mut recorder);
+    let alters = "PRAGMA writable_schema = ON; \
+        UPDATE sqlite_schema SET sql = replace(sql, 'entry INTEGER', 'entry ANY') WHERE name = 'faults_newest_event'; \
+        PRAGMA writable_schema = RESET; UPDATE faults_newest_event SET entry = 'one'";
+    other(&folder).execute_batch(alters).unwrap();
+    let altered = StoreError::OtherShape("faults_newest_event");
     assert_eq!(recorder.store_next(), Some(Err(altered)));
     assert_eq!(recorder.waiting.len(), 1);
 }

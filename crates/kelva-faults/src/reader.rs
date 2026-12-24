@@ -26,12 +26,22 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 
-use rusqlite::{Connection, Params, Transaction, params};
+pub use kelva_base::journal::PageEnd;
+use kelva_base::journal::{self, Body, PageOfKind, StoredEntry};
+use rusqlite::{Connection, Transaction};
 
 use crate::event::StoredEvent;
-use crate::store::{self, COLUMNS, SHAPE, StoreError};
+use crate::journal::{RuleAnswered, read};
+use crate::store::{self, Newest, StoreError};
+
+const KIND: &str = RuleAnswered::KIND.name();
 
 /// Reads the events while a recorder writes them, and changes nothing. Neither waits for the other.
+///
+/// The events are entries of the node journal, among those of every other kind, and their numbers are those of the journal.
+/// So the number of one event can be far above that of the event before it, and nothing is missing between them. An entry
+/// whose kind somebody has altered is no event any more, and neither is one that somebody has taken away. Nothing here tells
+/// of either: the check of the whole journal does.
 ///
 /// One thread at a time can use it. Open one for each that reads.
 #[derive(Debug)]
@@ -42,17 +52,20 @@ pub struct EventReader(Connection);
 pub struct Page {
     /// The events.
     pub events: Vec<StoredEvent>,
-    /// The highest number that any event had when this was read, and 0 when there was none.
+    /// The highest number that any event had when this was read, and 0 when there was none. The journal can have higher
+    /// ones, of other kinds.
     ///
     /// When it is higher than that of the last event here, there are more: ask again at once. When it is
     /// lower than the number that was asked for, the file is not the one that the number is from. Start
     /// again from 0: the events in it would never come otherwise.
     pub newest: u64,
+    /// Why there are no more events here. At [`PageEnd::Damage`] the next one cannot be read, and asking for it is the error.
+    pub end: PageEnd,
 }
 
 impl EventReader {
     /// The most events in one [`Page`].
-    pub const LONGEST_PAGE: usize = 1000;
+    pub const LONGEST_PAGE: usize = journal::Reader::LONGEST_PAGE;
 
     /// Opens the file at `path`.
     ///
@@ -64,39 +77,68 @@ impl EventReader {
         store::open_to_read(path).map(Self)
     }
 
+    #[cfg(test)]
+    pub(crate) const fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.0
+    }
+
     /// The events with a higher number than `sequence`, oldest first. With 0 they are those from the
     /// beginning.
     ///
-    /// There are `limit` at most, and never more than [`LONGEST_PAGE`](Self::LONGEST_PAGE).
+    /// There are `limit` at most, and never more than [`LONGEST_PAGE`](Self::LONGEST_PAGE) or than about a megabyte.
     ///
     /// # Errors
     ///
     /// [`StoreError`]. A page ends before an event that cannot be read. When that is the next one, this is
     /// [`StoreError::Unreadable`] with its number: ask for those after it to go on without it.
     pub fn after(&self, sequence: u64, limit: NonZeroUsize) -> Result<Page, StoreError> {
-        // SQLite's numbers end before those of the type. No event is beyond them.
-        let sequence = i64::try_from(sequence).unwrap_or(i64::MAX);
-        let limit = limit.get().min(Self::LONGEST_PAGE);
-        // Both are of one moment.
+        // Everything is of one moment.
         let moment = self.0.unchecked_transaction()?;
-        let (events, stopped_by) = events(
-            &moment,
-            "WHERE sequence > ? ORDER BY sequence LIMIT ?",
-            params![sequence, i64::try_from(limit).unwrap_or(i64::MAX)],
-        )?;
-        if let Some(error) = stopped_by
-            && events.is_empty()
-        {
-            return Err(error);
+        let PageOfKind {
+            entries,
+            newest,
+            mut end,
+        } = journal::page_of_kind(&moment, KIND, sequence, limit)?;
+        let mut events = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            match event(entry) {
+                Ok(event) => events.push(event),
+                Err(error) if events.is_empty() => return Err(error),
+                Err(_) => {
+                    end = PageEnd::Damage;
+                    break;
+                }
+            }
         }
-        let newest: Option<i64> =
-            moment.query_row("SELECT max(sequence) FROM faults_event", [], |row| {
-                row.get(0)
-            })?;
         Ok(Page {
             events,
-            newest: newest.map_or(0, i64::unsigned_abs),
+            newest,
+            end,
         })
+    }
+
+    /// The number of the newest event, also when that cannot be read, and 0 when there is none.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`].
+    pub fn newest(&self) -> Result<u64, StoreError> {
+        let moment = self.0.unchecked_transaction()?;
+        // Nothing comes after it, and the page says all the same which one is the newest.
+        Ok(journal::page_of_kind(&moment, KIND, u64::MAX, NonZeroUsize::MIN)?.newest)
+    }
+
+    /// The last event with a number that is not above `sequence`. `None` when there is none, so whoever goes back from event
+    /// to event has come to the beginning.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`]. When that event cannot be read this is [`StoreError::Unreadable`] with its number: ask from the number
+    /// before it to go on without it.
+    pub fn up_to(&self, sequence: u64) -> Result<Option<StoredEvent>, StoreError> {
+        let moment = self.0.unchecked_transaction()?;
+        let entry = journal::last_of_kind(&moment, KIND, sequence)?;
+        entry.as_ref().map(event).transpose()
     }
 
     /// The last event of every rule and equipment, in the order of their ids.
@@ -107,37 +149,33 @@ impl EventReader {
     ///
     /// # Errors
     ///
-    /// [`StoreError`], and nothing of the list.
+    /// [`StoreError`], and nothing of the list. It is [`StoreError::Unreadable`] when one of the events is damaged, missing or
+    /// another one than the file says that it is.
     pub fn latest(&self) -> Result<Vec<StoredEvent>, StoreError> {
         let moment = self.0.unchecked_transaction()?;
-        let (events, stopped_by) = events(
-            &moment,
-            "WHERE sequence IN (SELECT max(sequence) FROM faults_event GROUP BY rule, equipment) \
-             ORDER BY rule, equipment",
-            [],
-        )?;
-        stopped_by.map_or(Ok(events), Err)
+        let rows = Newest::all(&moment)?.into_iter();
+        rows.map(|row| latest(&moment, row)).collect()
     }
 }
 
-/// The events up to the first one that cannot be read, and the error of that one.
-fn events(
-    moment: &Transaction,
-    which: &str,
-    parameters: impl Params,
-) -> Result<(Vec<StoredEvent>, Option<StoreError>), StoreError> {
-    let why = |error| store::why(moment, error);
-    let statement = moment.prepare(&format!("SELECT {COLUMNS} FROM faults_event {which}"));
-    let mut statement = statement.map_err(why)?;
-    let mut rows = statement.query(parameters).map_err(why)?;
-    let mut events = Vec::new();
-    while let Some(row) = rows.next().map_err(why)? {
-        match store::read(row) {
-            Ok(event) => events.push(event),
-            // The row may be as the node wrote it. Whoever went on after it would never get the event.
-            Err(_) if SHAPE.is_altered(moment) => return Err(StoreError::OtherShape(SHAPE.name)),
-            Err(error) => return Ok((events, Some(error))),
-        }
+/// The event that the row of a rule and equipment names.
+fn latest(
+    moment: &Transaction<'_>,
+    (rule, equipment, newest): (String, String, Newest),
+) -> Result<StoredEvent, StoreError> {
+    let stored = event(&journal::entry_of_kind(moment, KIND, newest.entry)?)?;
+    let subject = &stored.event.subject;
+    let is_it = subject.rule == rule && subject.equipment.to_string() == equipment;
+    if is_it && newest.is(&stored.event) {
+        return Ok(stored);
     }
-    Ok((events, None))
+    Err(StoreError::Unreadable {
+        sequence: newest.entry,
+        what: "row",
+    })
+}
+
+fn event(entry: &StoredEntry) -> Result<StoredEvent, StoreError> {
+    let sequence = entry.sequence;
+    read(entry).map_err(|what| StoreError::Unreadable { sequence, what })
 }

@@ -64,6 +64,7 @@ pub(super) struct Journal {
     pub(super) writer: Writer,
     stamps: Stamps,
     by: ServiceId,
+    recorder: ServiceId,
 }
 
 impl Journal {
@@ -91,15 +92,16 @@ impl Journal {
         let counted = writer.change(|change| {
             let start = start::raise(change)?;
             journal_id(change, journal.ok_or(NotCounted::NoId)?)?;
-            let mut by = None;
+            let (mut by, mut recorder) = (None, None);
             for (service, fresh) in fresh {
                 let id = service.id(change, fresh.ok_or(NotCounted::NoId)?)?;
-                // Nobody else needs an id yet.
-                if service == NodeService::Node {
-                    by = Some(id);
+                match service {
+                    NodeService::Node => by = Some(id),
+                    NodeService::EventRecorder => recorder = Some(id),
                 }
             }
             let by = by.ok_or(NotCounted::NoId)?;
+            let recorder = recorder.ok_or(NotCounted::NoId)?;
             let stamps = Stamps::new(clock, trust, boot, Some(start))?;
             let started = Started {
                 node_version: env!("CARGO_PKG_VERSION"),
@@ -111,15 +113,26 @@ impl Journal {
                 ),
             };
             append(change, &entry(stamps.now(), by, started)?)?;
-            Ok((start, stamps, by))
+            Ok((start, stamps, by, recorder))
         });
-        let (start, stamps, by) = counted.map_err(StartFailed::NotCounted)?;
-        Ok((start, Self { writer, stamps, by }))
+        let (start, stamps, by, recorder) = counted.map_err(StartFailed::NotCounted)?;
+        let journal = Self {
+            writer,
+            stamps,
+            by,
+            recorder,
+        };
+        Ok((start, journal))
     }
 
     /// The stamps of this start, for a change that is stored later.
     pub(super) fn stamps(&self) -> Stamps {
         self.stamps.clone()
+    }
+
+    /// The one who writes the entries of the fault events.
+    pub(super) fn recorder(&self) -> ServiceId {
+        self.recorder
     }
 
     /// Writes an entry of the node about itself, of what was at `stamp`. It tries once.

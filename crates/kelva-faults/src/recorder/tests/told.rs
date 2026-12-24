@@ -6,7 +6,6 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::*;
-use crate::tests::fan;
 
 /// When the frame was read that the monitor shows, however long ago that is.
 fn read_at(status: &Status) -> Option<SystemTime> {
@@ -184,7 +183,7 @@ fn nothing_is_shown_of_a_frame_that_the_thread_dies_of() {
     let monitor = worker.live.monitor();
     // The defect: without a period nobody can work out what is missing before the second frame.
     let subject = worker.recorder.changes.subject().clone();
-    worker.recorder.changes = Changes::new(subject, Duration::ZERO);
+    worker.recorder.changes = Changes::new(subject, Duration::ZERO, stamps(fan.clock()));
     worker.take(fan.frame_as_is());
     let second = fan.frame_as_is();
     let before = monitor.status();

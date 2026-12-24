@@ -26,11 +26,13 @@ pub fn ask(site: &Site, question: &str) -> Vec<String> {
     answers.map(Result::unwrap).collect()
 }
 
-/// Each entry: the start in which it was, what it is, and how the run before ended or why this one does. Those of the clock
-/// are not among them, because they hang on the machine that runs the test.
+/// Each entry: the start in which it was, what it is, and how the run before ended or why this one does. The fault events are
+/// not among them, because they come at any time, and those of the clock are not, because they hang on the machine that runs
+/// the test.
 pub fn journal(site: &Site) -> Vec<String> {
     let entries = "SELECT concat_ws(' ', start, kind, body ->> 'run_before', body ->> 'cause') \
-                   FROM base_journal WHERE kind NOT GLOB 'node.clock.*' ORDER BY sequence";
+                   FROM base_journal \
+                   WHERE kind <> 'faults.rule.answered' AND kind NOT GLOB 'node.clock.*' ORDER BY sequence";
     ask(site, entries)
 }
 
@@ -93,7 +95,7 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
     ];
     assert_eq!(journal(&site), expected);
     // The three of them were by one and the same service.
-    let by = "SELECT DISTINCT actor FROM base_journal";
+    let by = "SELECT DISTINCT actor FROM base_journal WHERE kind GLOB 'node.*'";
     assert_eq!(
         ask(&site, by),
         ask(&site, "SELECT id FROM base_service WHERE code = 'node'")

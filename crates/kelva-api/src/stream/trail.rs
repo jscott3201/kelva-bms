@@ -20,7 +20,7 @@ use crate::answer::recording::StoreTrouble;
 use crate::app::{App, NoAnswer};
 use crate::event_id::EventId;
 use crate::limits::PAGE;
-use crate::place::{LookBack, Place, look_back, newest};
+use crate::place::{LookBack, Place, look_back};
 
 /// Where a stream begins.
 #[derive(Clone, Copy, Debug)]
@@ -196,7 +196,7 @@ impl Trail {
         loop {
             let app = Arc::clone(&self.app);
             let question = move |events: &EventReader| {
-                let from = from.map_or_else(|| newest(events), Ok)?;
+                let from = from.map_or_else(|| events.newest(), Ok)?;
                 look_back(events, from, |stored| !app.is_of_this_session(stored))
             };
             match self.ask(question).await {
@@ -351,5 +351,71 @@ mod tests {
         tells_of(&mut said, StoreCause::TookTooLong).await;
         desk_says.send_replace(later);
         tells_of(&mut said, StoreCause::Failed).await;
+    }
+
+    /// One that asked would have to say that the store does not answer.
+    #[tokio::test(start_paused = true)]
+    async fn while_only_other_entries_come_a_stream_asks_for_no_event() {
+        let mut site = Site::new();
+        site.until_clear();
+        let api = Api::new(&site);
+        let newest = Newest::ask(&api.app.events, None).await.unwrap();
+        let says = |newest: &Arc<Newest>| Log {
+            newest: Some(Arc::clone(newest)),
+            trouble: None,
+        };
+        let (desk, mut said) = follow(&api, Start::From(newest.place), says(&newest));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for _ in 0..3 {
+            site.others(10);
+            let known = Some(Arc::clone(&newest));
+            let same = Newest::ask(&api.app.events, known).await.unwrap();
+            assert!(Arc::ptr_eq(&same, &newest));
+            let _hanging = api.app.events.hang().await;
+            desk.send_replace(says(&same));
+            says_nothing(&mut said).await;
+        }
+    }
+
+    /// The store has more of them than it gives at once, and no news comes that would make the stream ask again.
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_has_missed_more_than_two_pages_of_events_gets_each_of_them_at_once() {
+        let mut site = Site::new();
+        site.until_clear();
+        site.events_again(2 * PAGE.get(), 2_000);
+        let api = Api::new(&site);
+        let (_desk, mut said) = follow(&api, Start::After(EventId::parse("0")), desk(None));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for number in 1..=2 * PAGE.get() as u64 + 3 {
+            let event = timeout(Duration::from_secs(60), said.recv()).await;
+            let is_next =
+                matches!(&event, Ok(Some(Item::Event { stored, .. })) if stored.sequence == number);
+            assert!(is_next, "{number}: {event:?}");
+        }
+        says_nothing(&mut said).await;
+    }
+
+    /// More entries of other kinds are on the way back than one question looks at events.
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_begins_before_the_first_answer_goes_back_over_the_events_alone() {
+        let mut site = Site::new();
+        site.until_clear();
+        let mut site = site.restart();
+        site.others(200);
+        site.until_clear();
+        site.others(200);
+        let api = Api::new(&site);
+        let (_desk, mut said) = follow(&api, Start::Unknown, desk(None));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for number in 204..207 {
+            let event = said.recv().await;
+            let is_next =
+                matches!(&event, Some(Item::Event { stored, .. }) if stored.sequence == number);
+            assert!(is_next, "{event:?}");
+        }
+        says_nothing(&mut said).await;
     }
 }
