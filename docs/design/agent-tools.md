@@ -313,7 +313,8 @@ Beyond a limit the call is refused with `note_limit`.
 ## Long work is a job
 
 An operation that may outlast its call is marked **job** in the catalog, and always answers with a job.
-Surveys, captures, replays, trials over history and history exports are jobs, for people and agents.
+Surveys, captures, replays, trials over history, history exports and fetching a span back from the archive
+are jobs, for people and agents.
 
 | Field | Rule |
 | --- | --- |
@@ -333,7 +334,8 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
   start that kind may cancel anyone's. Cancelling a finished job whose result is still held, such as a
   canvas replay, drops the result at once.
 - A restart ends every job as failed with `node_restarted`, and the caller starts it again if it still
-  wants it. Stop agents, a suspension or a disabled agent cancels that agent's jobs.
+  wants it. Fetching from the archive is the exception: it goes on from the last part on disk, and its
+  deadline is worked out from its size ([histories.md](histories.md)). Stop agents, a suspension or a disabled agent cancels that agent's jobs.
 - The protocol's own tasks extension stays unused in v0.11 (AIO-569). If it is taken up later it wraps
   this record.
 
