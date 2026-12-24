@@ -152,9 +152,7 @@ fn events_do_not_count_as_stored_when_the_log_is_deleted() {
 fn store_and_leave_in_doubt(recorder: &mut Recorder) {
     recorder.held().waiting[0].may_be_stored = true;
     let insertion = change_of_the_oldest(recorder);
-    let stores = recorder
-        .writer
-        .at_the_store(|store| store.change(&insertion));
+    let stores = recorder.writer.change(&insertion);
     assert!(matches!(stores, Ok(Done::Stored(Some(_)))), "{stores:?}");
 }
 

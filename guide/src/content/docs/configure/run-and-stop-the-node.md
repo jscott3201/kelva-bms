@@ -283,6 +283,12 @@ held back. An end without being asked and a park have their entry at once. If th
 another one a minute later, with the state that holds then, until the disk has it. The log has every change, and it
 alone has the start and the ordinary stop of a part.
 
+When the disk hangs again and again, the node replaces the `state writer` or the event recorder each time, and does not park
+it for that. From the fourth time in an hour on, such a part has one entry an hour, with the state that holds then and the
+number of changes that were held back. When an hour has passed without another one, it has one a minute again. A failure that
+[counts for parking](#when-a-part-fails) never waits for that hour: it has its entry at once when the disk has held the part
+up in the last hour.
+
 A start whose entry cannot be stored does not run.
 
 A stop also stores the last state of each fault rule, such as how long a delay has run. It replaces what the stop before
@@ -353,7 +359,7 @@ part of the node itself.
 | `the ledger of the claims cannot be read` | Command authority hung during the stop. Nobody knows how many values are left, and `claims_left` is `"not known"`. |
 | `a look at the parts came late` | The machine slept, or it was too busy for the node. The look came `late_ms` milliseconds late. No part counts as hanging for that. |
 | `the journal misses a change of a part` | The disk did not take the [record](#what-the-store-keeps-of-each-start-and-stop) that a part hangs, goes on or has ended. The node tries again each minute, with the state that the part has then. There is no further line until the disk takes one. |
-| `the journal has the state of a part again` | The disk took a record of this part after it had refused `refused` of them. `after` is the state that the record has, and `held_back` counts the changes that waited for it. The end of a part never counts. |
+| `the journal has the state of a part again` | The disk took a record of this part after it had refused `refused` of them. `after` is the state that the record has, and `held_back` counts the changes that waited for it. The change to that state does not count when the node wrote its first record at once, as it does for the end of a part. |
 | `too many changes wait, and the journal misses this one` | The disk has not answered for some minutes, and there is no more room for records that wait for it. The node tries again each minute. |
 | `nobody stores the changes any more, and the journal misses this one` | The part of the node that writes these records has failed. The journal has none until the next start, also when an earlier line says that the node tries again. Each part has this line once. |
 | `the journal misses the overruns of a scan thread` | The journal has no [record](#what-the-store-keeps-of-each-start-and-stop) of `frames` that a scan thread lost in `runs` times that it fell behind, and `error` says why. The node tries again each minute, and the next record has these frames too. There is no further line until the journal has one. If `error` is `nobody stores the entries any more`, the part of the node that writes these records has failed. The journal has none then until the next start. |
@@ -362,7 +368,7 @@ part of the node itself.
 | `the journal has an entry of the clock again` | The disk took such a record after it had refused `refused` of them. |
 | `the journal cannot say how the clock stood before` | The node could not read what the journal has of the clock, and `error` says why. An entry that another version of the node wrote is one reason. It then trusts the clock only once it is synchronised. |
 | `the journal misses the last entries of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
-| `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |
+| `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, within an hour for a part that the disk [holds up again and again](#what-the-store-keeps-of-each-start-and-stop), or because the disk did not take it. `count` says how many they are. The lines before have them. |
 | `the last overruns of a scan thread have no entry in the journal` | The node stopped before the journal had a record of the last `frames` that a scan thread lost: within a minute of the last record, because the disk did not take it, or because the thread did not stop in time. `runs` counts the times that it fell behind, without one that it never told of. If the node could not find out whether the disk had the last record, `frames` has those of that record too. |
 | `the last steps of the clock have no entry in the journal`, `the last changes of the trust in the clock have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
@@ -439,9 +445,9 @@ parked as well when two of its threads hang at the same time, whatever they wait
 when it holds the store for too long twice in 10 minutes.
 
 A slow disk is no failure of the event recorder: it stays, waits up to a minute, and tries again. When a single call to the
-disk takes longer than 30 seconds, the node replaces the event recorder. That is none of the four failures, but the wait
-before the next start doubles as after a failure. When the disk hangs while the event recorder is being started again, the
-node waits for the disk and starts no other one.
+disk takes longer than 30 seconds, the node replaces the event recorder or the `state writer` that waits for it. That is none
+of the four failures, but the wait before the next start doubles as after a failure. When the disk hangs while the part is
+being started again, the node waits for the disk and starts no other one.
 
 If you have asked for a stop already, the stop goes on without the part that failed, and nothing is started again.
 

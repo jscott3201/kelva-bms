@@ -206,6 +206,36 @@ fn a_node_whose_every_worker_is_blocked_ends_the_process_and_the_next_start_has_
     });
 }
 
+/// The API is a task there, so it can do nothing either. It is stalled neither then nor as soon as the runtime goes on.
+#[test]
+fn a_service_on_a_runtime_whose_every_worker_is_blocked_is_not_stalled() {
+    let (site, running) = Site::new(2);
+    let building = &site.building;
+    let supervisor = &running.node.parts.supervisor;
+    supervisor.judge_only(&[Part::Api]);
+    let looker = supervisor.looker();
+    let answers = |does| {
+        wait_until("a look has asked the runtime", || {
+            lock(&looker.children).runtime_answers == Some(does)
+        });
+    };
+    let runs_after_a_look = || {
+        assert!(looker.look_after(SECOND, &building.clock, &building.exits));
+        lock(&looker.children).child(Part::Api).state == ChildState::Running
+    };
+    answers(true);
+    let blocked = site.block_all();
+    answers(false);
+    for look in 0..100 {
+        assert!(runs_after_a_look(), "{look}");
+    }
+    drop(blocked);
+    answers(true);
+    assert!(runs_after_a_look());
+    let stopped = site.inside.block_on(running.node.stop());
+    assert!(stopped.is_in_order(), "{:?}", stopped.steps);
+}
+
 /// The last fault of the kit. Each part has a node of its own.
 #[test]
 fn a_core_part_that_blocks_its_thread_ends_the_process_and_the_next_start_has_its_claims() {

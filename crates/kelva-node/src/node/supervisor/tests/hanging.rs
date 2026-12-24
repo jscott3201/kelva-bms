@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
 use kelva_base::clock::Clock;
+use kelva_base::supervision::RunsOn;
 use kelva_bench_device::Point as Simulated;
 use kelva_faults::recorder::Now;
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
@@ -66,8 +67,10 @@ fn a_task_and_a_thread_that_end_or_panic_or_hang_are_seen_and_go_on_when_the_tes
     let runtime = Builder::new_current_thread().build().unwrap();
     let _entered = runtime.enter();
     let supervisor = alone(Clock::system());
+    // Nobody drives the runtime of the supervisor here, and no child needs it.
     let spec = ChildSpec {
         stall_limit: 2 * SECOND,
+        runs_on: RunsOn::Threads,
         ..specs::API
     };
     let ends = <Arc<AtomicBool>>::default();

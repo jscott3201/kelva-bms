@@ -23,7 +23,7 @@ decision, the note wins: tell the lead so this file is corrected.
 - Now shows one "needs you" list ordered by urgency: the attention list's records plus every item
   due by a time (overrides ending, marks ending, follow-ups, one-offs today, rounds, node conditions),
   each with its one action; it reads those records and changes nothing twice (AIO-231). Open fault
-  cases join the attention list at v0.8.1, in the node's order; a case that holds a posted alarm is one
+  cases join the attention list at v0.5.2, in the node's order; a case that holds a posted alarm is one
   row with it, and a case without one has nothing to acknowledge (AIO-959).
 - From v0.7.1 Now shows, above that list, one line per checkout run the person is in and that is not sealed:
   a link back to the run, no act, whatever place is selected, and never a run they are not in (AIO-254).
@@ -111,7 +111,7 @@ decision, the note wins: tell the lead so this file is corrected.
   `/help/`, to its guide page or the nearest guide section (AIO-612).
 - Units, locale and clock format are personal settings on the node. Layout choices (rail, simple or
   detailed, theme) stay in the browser under the person's id until v0.8.1, then on the node (AIO-484).
-- Occupants (v0.8.1) is an Operations tab after Schedules. It holds Comfort calls, and gains a Requests list at v0.15. Ending
+- Occupants (v0.5.2) is an Operations tab after Schedules. It holds Comfort calls, and gains a Requests list at v0.15. Ending
   a request shows the node's plan first, which says whether the air keeps running for others. The
   occupant reference and caller text show only with the right to them. Request types are edited on
   their own page in Settings (`occupant-services.md`).

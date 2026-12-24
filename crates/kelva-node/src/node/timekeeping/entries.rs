@@ -127,7 +127,7 @@ impl From<&Untold<Steps>> for ClockStepped {
             amount_ms: millis(newest.by),
             reason: reason.code(),
             found_at: found_at.into(),
-            held_back: untold.waited(),
+            held_back: untold.held_back(),
             sum_ms: sum,
             not_stored_before: untold.refused,
         }
@@ -274,7 +274,7 @@ impl From<&Untold<Change>> for ClockTrustChanged {
             last_synchronisation: now.last_sync.map(Reading::from),
             found_at: now.last.into(),
             first_look_ns: nanos(now.first_look),
-            held_back: untold.waited(),
+            held_back: untold.held_back(),
             not_stored_before: untold.refused,
         }
     }

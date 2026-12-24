@@ -150,6 +150,10 @@ impl Running for Writing {
         self.has_ended()
     }
 
+    fn is_at_the_store(&self) -> bool {
+        self.is_at_the_store()
+    }
+
     fn cancel(&mut self) {
         self.give_up();
     }
