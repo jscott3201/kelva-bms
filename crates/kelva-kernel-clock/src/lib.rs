@@ -7,6 +7,15 @@
 //! What the node makes of it is in `kelva-node`, the only crate that uses this one. The design is the note on units,
 //! locale and time, `docs/design/units-locale-time.md` (AIO-83), "Clock trust and steps".
 //!
+//! # When a filter keeps the call out
+//!
+//! A service manager or a container can refuse a process every call that changes a clock. This one is among them, although it
+//! only asks. It gives an error then, and the node trusts no clock. glibc makes it as `clock_adjtime`: under a filter on
+//! `adjtimex` alone it answers, and under one that lets only `adjtimex` through it does not. That was seen on Linux 7.0
+//! with glibc 2.41, under filters of seccomp.
+//!
+//! # Unsafe code
+//!
 //! This is the only crate of the node with `unsafe` code, and it has one call. It is there because no crate that the node
 //! builds with wraps that call. It goes when a release of `rustix` has it (its pull request 1755).
 

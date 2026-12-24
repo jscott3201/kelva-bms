@@ -202,8 +202,7 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
         last.ends_with("INFO the node has stopped claims_left=0"),
         "{last}"
     );
-    let bad = |line: &&String| line.contains("WARN") || line.contains("ERROR");
-    assert_eq!(node.log.iter().find(bad), None);
+    assert_eq!(node.complaints(), Vec::<&String>::new());
 
     // Whoever has nothing but the log can follow what the node did to the fan, and what its rule said.
     let of_the_write = node.lines_with(&claim).into_iter();
