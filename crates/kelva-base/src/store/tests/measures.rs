@@ -68,6 +68,23 @@ fn how_long_a_small_change_waits_behind_three_bulk_jobs() {
     }
 }
 
+/// What each commit costs. Run it in turns on two commits of the repository to compare them.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn how_long_a_small_change_takes() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let mut took = Vec::new();
+    for _ in 0..20_000 {
+        let wait = Wait::of(PATIENCE);
+        writer.change(|change| insert(change, "small")).unwrap();
+        took.push(wait.passed());
+    }
+    let mean = took.iter().sum::<Duration>() / 20_000;
+    let [half, most] = [50, 99].map(|of| percentile(&mut took, of));
+    println!("mean {mean:?}, 50 % {half:?}, 99 % {most:?}");
+}
+
 /// Four writers for a while, each with a change of `rows` rows and then a pause.
 fn grow(rows: usize, pause: Duration, lasts: Duration) {
     let folder = Folder::new();

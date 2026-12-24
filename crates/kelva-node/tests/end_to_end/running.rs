@@ -52,6 +52,15 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         "store",
     ];
     assert_eq!(parts("INFO stopped part=", ""), stopped);
+    for writer in [
+        "log",
+        "node_store_log",
+        "node_store_checkpoint",
+        "snapshots",
+    ] {
+        let lines = node.lines_with(&format!("INFO bytes written part=\"{writer}\" total=\""));
+        assert_eq!(lines.len(), 2, "{writer}: {:#?}", node.log);
+    }
     let last = node.log.last().unwrap();
     assert!(
         last.ends_with("INFO the node has stopped claims_left=0"),

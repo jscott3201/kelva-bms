@@ -36,7 +36,7 @@ impl Running {
         assert!(why.is_err(), "{why:?}");
     }
 
-    async fn end(self) {
+    pub async fn end(self) {
         self.ask.send_replace(true);
         let Self { mut node, .. } = self;
         assert_eq!(node.until_it_is_to_stop().await, Why::Asked);

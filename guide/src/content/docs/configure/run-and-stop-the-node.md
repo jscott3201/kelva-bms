@@ -371,6 +371,39 @@ The state of a device or of the network can change many times in a second. It ha
 If nobody takes the lines, the node goes on without them. It never waits for its log. When somebody takes them again, a
 line says how many are lost.
 
+### See what the node writes to the disk
+
+The node measures how many bytes it writes and how long its parts keep the store to themselves. The log has these lines
+when the node has started, once an hour, and at the end of a stop. All of them together take less than 100 KB a day.
+
+A node that [ends itself](#when-the-node-ends-itself) with exit code 3, or is killed, writes no last ones.
+
+| Line | What it tells |
+| --- | --- |
+| `bytes written` | `total` counts from the time in `since`, when the node started. `day` is the last 24 whole hours, without the hour that runs. `part` says whose bytes they are, as in the next table. |
+| `how long the store was held` | `by` is a part of the node, as in `a part of the node held the store for long`. `changes` counts its changes since the start, and `longest_ms` is the time that the longest one kept the others out, in milliseconds. `over_50_ms` counts those that took longer than 50 ms. If that number grows fast, commands of people wait longer. |
+| `the longest waits for the store` | The longest time since the start that a change has waited, in milliseconds: `command_ms` for a command of a person, and `other_ms` for all others. |
+| `a part does not say what it uses` | The part did not answer within a second, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. |
+
+| `part` | What the bytes are |
+| --- | --- |
+| `log` | What the node has handed to standard error. The program that takes the lines decides how much of it gets to the disk. |
+| `node_store_log` | What the changes have added to the log file of the store. A change of more than about 1.8 MB can write a little more. |
+| `node_store_checkpoint` | What the node has moved from that log file into the database of the store. |
+| `snapshots` | What a stop stores of the fault rules. `part_of` says that `node_store_log` has these bytes too. |
+
+A word behind each number says how good it is, in `found` or in the number itself:
+
+| Word | What it means |
+| --- | --- |
+| `counted` | It is what happened. |
+| `estimated` | The node worked it out from something else, and it can be too high or too low. |
+| `at_most` | It cannot be more. It can be much less, because a page that has changed many times is written once. |
+| `unknown` | The node does not know it. With `too_short` it has not run for 24 hours yet. With `not_read` the disk did not let it read what it counts from. |
+
+To see how much the node has written between two times, take the difference of `total` in two lines with the same `since`.
+A restart begins again at zero.
+
 ### Why the node uses that time zone data
 
 `the site has its time zone` has one of these reasons. None of them is an error.

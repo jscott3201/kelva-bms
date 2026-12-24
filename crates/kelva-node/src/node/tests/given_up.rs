@@ -12,7 +12,7 @@ use tokio::task::yield_now;
 use tokio::time::timeout;
 
 use super::building::{
-    Building, ON, Running, SECOND, fan, left, mode, on_each_line, setpoint, until,
+    Building, Log, ON, Running, SECOND, fan, left, mode, on_each_line, setpoint, until,
 };
 use super::held_locks::count;
 use super::order::STOP;
@@ -202,6 +202,7 @@ async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_
 /// The node stops after that. Until it does, the API is there for whoever has to act.
 #[tokio::test(start_paused = true)]
 async fn the_end_of_another_service_takes_nothing_from_the_api() {
+    let log = Log::new();
     let (building, mut node) = Building::with_node().await;
     take_away(Part::Recorder, None, &building, &mut node.node.parts).await;
     let why = timeout(3 * SECOND, node.node.until_it_is_to_stop()).await;
@@ -212,6 +213,9 @@ async fn the_end_of_another_service_takes_nothing_from_the_api() {
     assert_eq!(left(&stopped), []);
     assert_eq!(building.refused(), [""; 0]);
     assert_eq!(building.slot(FAN).await, None);
+    // What the node has used is in the log after such a stop too.
+    let lines = log.with("INFO ");
+    assert!(lines.last().unwrap().contains("bytes written part="));
 }
 
 /// Somebody alters the table of the claims after the ledger was opened. The node cannot give the API a handle then, and

@@ -112,6 +112,7 @@ mod entries;
 pub mod health;
 mod journal;
 mod lock;
+mod metering;
 mod parts;
 mod records;
 mod snapshots;
@@ -129,6 +130,7 @@ use std::io;
 use std::net::SocketAddr;
 
 use kelva_base::clock::{BootId, Clock};
+use kelva_base::meter::Meter;
 use kelva_base::store::{ChangeError, StoreError};
 use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
@@ -149,6 +151,7 @@ use self::health::Told;
 use self::journal::Cause;
 pub use self::journal::NotCounted;
 pub use self::lock::NotLocked;
+use self::metering::Metering;
 use self::parts::Parts;
 pub use self::records::NotRecorded;
 pub use self::specs::{LAST_LINES, LAST_WORK};
@@ -290,6 +293,7 @@ pub enum Why {
 pub struct Node {
     parts: Parts,
     health: Told,
+    metering: Metering,
     asked: watch::Receiver<bool>,
     /// Why it stops, as far as that is known.
     cause: Cause,
@@ -317,6 +321,7 @@ impl Node {
         Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
         let clock = outside.clock.clone();
+        let meter = Meter::new(clock.clone());
         let (runtime, exit) = (Handle::current(), outside.exit.clone());
         let supervisor = Supervisor::start(clock.clone(), runtime, asked.clone(), exit);
         let supervisor = supervisor.map_err(|error| NotStarted {
@@ -329,6 +334,7 @@ impl Node {
                 parts.supervisor.is_up();
                 Ok(Self {
                     parts,
+                    metering: Metering::of(meter, &sources.store, clock.clone()),
                     health: Told::new(sources, clock),
                     asked,
                     cause: Cause::Asked,
@@ -353,10 +359,17 @@ impl Node {
             ended = self.parts.until_one_ends() => ended,
             () = is_unwatched => match self.parts.supervisor.is_gone() {},
             never = self.health.follow() => match never {},
+            never = self.metering.follow() => match never {},
         };
         self.cause = Cause::PartEnded(ended.part);
         self.parts.lost(ended.clone(), &mut self.asked).await;
         Why::Ended(ended)
+    }
+
+    /// What the node uses itself. Whatever else writes to the disk adds itself here, such as the log.
+    #[must_use]
+    pub const fn meter(&self) -> &Meter {
+        &self.metering.meter
     }
 
     /// How the parts are doing now. This waits for the lock of nearly every part, so do not call it where a part that
@@ -375,12 +388,15 @@ impl Node {
         let Self {
             parts,
             health,
+            metering,
             cause,
             ..
         } = self;
         // It holds the store, which closes only when nothing does any more.
         drop(health);
-        parts.stop(cause).await
+        let stopped = parts.stop(cause).await;
+        metering.tell().await;
+        stopped
     }
 }
 
