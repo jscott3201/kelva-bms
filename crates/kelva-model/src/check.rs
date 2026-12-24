@@ -259,6 +259,9 @@ const RULES: &[Rule] = &[
 ///
 /// It is the check that a [plan](crate::plan) makes, for somebody who has rows and no store: whoever makes rows out of a
 /// file, and whoever reads the rows of a revision back and builds a part of the node from them.
+///
+/// A record in the wrong section cannot be seen here, because the section is taken from the declaration of the record.
+/// Whoever makes [`SiteRows`] out of the sections of a head refuses a record that is outside its section first.
 #[must_use]
 pub fn of_rows(rows: &SiteRows) -> Listed<RowFinding> {
     let mut sections: BTreeMap<Section, Records> = BTreeMap::new();

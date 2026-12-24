@@ -92,6 +92,8 @@ pub(super) struct PointRow {
     pub(super) device: Option<Found<DeviceId>>,
     pub(super) object: Option<Found<ObjectType>>,
     pub(super) instance: Option<Found<u32>>,
+    /// The number of the property in the protocol.
+    pub(super) property: Option<Found<u32>>,
     pub(super) accepts: Option<Accepts>,
     pub(super) stale_after: Option<Found<Duration>>,
 }
@@ -222,9 +224,9 @@ fn point(section: &Section<'_>) -> PointRow {
     let instance = section
         .required("object_instance")
         .and_then(|field| whole(&field, INSTANCES));
-    if let Some(field) = section.required("property") {
-        field.one_of(PROPERTIES);
-    }
+    let property = section
+        .required("property")
+        .and_then(|field| field.one_of(PROPERTIES));
     let kind = section
         .required("kind")
         .and_then(|field| field.one_of(KINDS));
@@ -238,6 +240,7 @@ fn point(section: &Section<'_>) -> PointRow {
         device,
         object,
         instance,
+        property,
         accepts: accepts(section, kind),
         stale_after: stale_after.map(|Found { value, place }| Found {
             value: Duration::from_secs(value),
