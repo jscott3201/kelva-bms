@@ -91,36 +91,31 @@ fn every_rule_of_the_library_has_one_row_with_the_key_of_its_program_and_no_othe
     assert!(differences.is_empty(), "\n{}\n", differences.join("\n"));
 }
 
+/// On a small table of its own, so that a fault in the real one turns only the test above red.
 #[test]
 fn whoever_moves_the_library_is_told_the_rule_its_new_key_and_to_read_the_card_first() {
-    let library = library();
-    let (id, _, class) = TABLE[1];
-    let key = &library[1].1;
-    let another_key = TABLE[2].1;
-    assert_ne!(key, another_key);
+    let library = [("A-1", "k1".to_owned()), ("A-2", "k2".to_owned())];
+    let first = ("A-1", "k1", Counter);
+    let second = ("A-2", "k2", Daily);
+    assert!(differences(&[first, second], &library).is_empty());
 
-    let has_no_row = format!(
-        "{id} has no row. Read its card first, as restart_class.rs says, and give it a class. Its key is {key}."
-    );
-    let has_changed = format!(
-        "The program of {id} has changed. Read its card first, as restart_class.rs says, and see whether \
-         its class still holds. The new key is {key}."
-    );
-    let has_two = format!("{id} has 2 rows. Leave the one with the key {key}.");
-    let is_unknown = "The row of AHU-9999 names no rule of the library. Take it out.".to_owned();
-
-    let with = |row: Row| [TABLE, &[row]].concat();
+    let has_no_row = "A-1 has no row. Read its card first, as restart_class.rs says, and give it a class. Its key is \
+                      k1.";
+    let has_changed = "The program of A-1 has changed. Read its card first, as restart_class.rs says, and see whether \
+                       its class still holds. The new key is k1.";
+    let has_two = "A-1 has 2 rows. Leave the one with the key k1.";
+    let is_unknown = "The row of A-3 names no rule of the library. Take it out.";
+    let old = ("A-1", "k0", Counter);
     for (rows, words) in [
-        ([&TABLE[..1], &TABLE[2..]].concat(), has_no_row),
-        (
-            [&TABLE[..1], &[(id, another_key, class)], &TABLE[2..]].concat(),
-            has_changed,
-        ),
-        (with(TABLE[1]), has_two.clone()),
-        (with((id, another_key, class)), has_two),
-        (with(("AHU-9999", TABLE[1].1, class)), is_unknown),
+        (&[second][..], has_no_row),
+        (&[old, second], has_changed),
+        // The key of another rule is no better than an old one.
+        (&[("A-1", "k2", Counter), second], has_changed),
+        (&[first, first, second], has_two),
+        (&[first, second, old], has_two),
+        (&[first, second, ("A-3", "k1", Counter)], is_unknown),
     ] {
-        assert_eq!(differences(&rows, &library), [words]);
+        assert_eq!(differences(rows, &library), [words]);
     }
 }
 
