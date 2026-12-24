@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use proptest::prelude::*;
 
-use super::super::of_kind::{AFTER, UP_TO};
+use super::super::of_kind::{AFTER, BESIDE, NEAREST};
 use super::*;
 
 const ALL: NonZeroUsize = NonZeroUsize::MAX;
@@ -160,6 +160,8 @@ fn an_entry_whose_kind_was_altered_or_that_was_taken_away_is_passed_over_and_the
         let moment = reader.transaction().unwrap();
         let entry = entry_of_kind(&moment, KINDS[0], 3).map(drop);
         assert_eq!(entry, damaged(3, how));
+        let past_the_end = entry_of_kind(&moment, KINDS[0], 5).map(drop);
+        assert_eq!(past_the_end, damaged(5, Damage::Missing));
     }
 }
 
@@ -241,84 +243,212 @@ fn a_row_that_the_file_does_not_give_is_an_error_of_the_store_to_the_newest_and_
     );
 }
 
-/// That entry is whole, and only its kind says that it was not asked for.
-#[test]
-fn an_index_that_leads_to_an_entry_of_another_kind_gives_that_entry_to_nobody() {
-    let folder = mixed(&[1, 0, 1]).as_after_a_kill();
-    let mut file = fs::read(folder.file()).unwrap();
-    let record = [KINDS[0].as_bytes(), &[2, 2]].concat();
-    let is_there = |at: &usize| file[*at..].starts_with(&record);
-    let place = (0..file.len()).find(is_there).unwrap();
-    file[place + record.len() - 1] = 3;
-    fs::write(folder.file(), file).unwrap();
-    assert_eq!(page(&folder, 0, ALL), damaged(3, Damage::Altered));
-    assert_eq!(last(&folder, u64::MAX), damaged(3, Damage::Altered));
-    // And so does whoever has a wrong number from somewhere else.
-    let mut reader = read(&folder);
-    let moment = reader.transaction().unwrap();
-    let of = |kind, sequence| entry_of_kind(&moment, kind, sequence).map(|entry| entry.sequence);
-    assert_eq!(of(KINDS[0], 1), damaged(1, Damage::Altered));
-    assert_eq!((of(KINDS[1], 1), of(KINDS[0], 2)), (Ok(1), Ok(2)));
+/// Changes one byte of the record that the index by the kinds has for an entry, as a disk does. A record is its kind and twice
+/// the number: SQLite searches by the first, and gives the second.
+fn spoil_the_record(whole: &[u8], kind: &str, number: u8, byte: usize, to: u8) -> Vec<u8> {
+    let record = [kind.as_bytes(), &[number, number]].concat();
+    let is_there = |at: &usize| whole[*at..].starts_with(&record);
+    let mut places = (0..whole.len()).filter(is_there);
+    let place = places.next().unwrap();
+    assert_eq!(places.next(), None);
+    let mut file = whole.to_vec();
+    file[place + byte] = to;
+    file
 }
 
-/// The number in one record of the index is another one than that which the index is sorted by.
-#[test]
-fn an_index_that_leads_back_is_an_error_and_nobody_goes_round_in_it() {
-    for wrong in [1, 5] {
-        let folder = mixed(&[0, 0, 0, 0, 1]).as_after_a_kill();
-        let mut file = fs::read(folder.file()).unwrap();
-        let record = [KINDS[0].as_bytes(), &[3, 3]].concat();
-        let is_there = |at: &usize| file[*at..].starts_with(&record);
-        let place = (0..file.len()).find(is_there).unwrap();
-        file[place + record.len() - 1] = wrong;
-        fs::write(folder.file(), file).unwrap();
+/// Every answer of the reader of the kind is the right one, or it is the error of the store. Gives how many were the error.
+fn wrong_answers_are_errors(folder: &Folder, kind: &str, right: &[u64], what: &str) -> usize {
+    let mut reader = read(folder);
+    let moment = reader.transaction().unwrap();
+    let is_told = |error: NoEntry| match error {
+        NoEntry::Store(StoreError::Sqlite(words)) if words.contains("out of order") => (),
+        other => panic!("{what}: {other}"),
+    };
+    let mut errors = 0;
+    for place in 0..=right.last().unwrap() + 2 {
+        let behind: Vec<u64> = right.iter().copied().filter(|it| *it > place).collect();
+        for limit in [1, 3, usize::MAX] {
+            let limit = NonZeroUsize::new(limit).unwrap();
+            match page_of_kind(&moment, kind, place, limit) {
+                Ok(page) => {
+                    let numbers: Vec<u64> = page.entries.iter().map(|it| it.sequence).collect();
+                    assert!(behind.starts_with(&numbers), "{what}: {place} {numbers:?}");
+                    let is_all = numbers.len() == behind.len();
+                    assert_eq!(page.end == PageEnd::Newest, is_all, "{what}: {place}");
+                    assert_eq!(page.newest, *right.last().unwrap(), "{what}: {place}");
+                    errors += usize::from(page.end == PageEnd::Damage);
+                }
+                Err(error) => {
+                    is_told(error);
+                    errors += 1;
+                }
+            }
+        }
+        match last_of_kind(&moment, kind, place) {
+            Ok(entry) => {
+                let last = right.iter().copied().rfind(|it| *it <= place);
+                assert_eq!(entry.map(|it| it.sequence), last, "{what}: up to {place}");
+            }
+            Err(error) => {
+                is_told(error);
+                errors += 1;
+            }
+        }
+    }
+    errors
+}
 
-        assert_eq!(page(&folder, 0, ALL), Ok((vec![1, 2], 4, PageEnd::Damage)));
-        let next = page(&folder, 2, ALL);
-        let is_told = matches!(&next, Err(NoEntry::Store(StoreError::Sqlite(_))));
-        assert!(is_told, "{wrong}: {next:?}");
-        assert_eq!(page(&folder, 3, ALL), Ok((vec![4], 4, PageEnd::Newest)));
-        if wrong == 5 {
-            let back = last(&folder, 3);
-            let is_told = matches!(&back, Err(NoEntry::Store(StoreError::Sqlite(_))));
-            assert!(is_told, "{back:?}");
+/// Each record of the kind and of those beside it says each other number once, to a search and to whoever reads it, and once
+/// it is of the kind before and of the kind after.
+#[test]
+fn no_wrong_record_of_the_index_hides_an_entry_from_anybody_who_is_not_told() {
+    let places = [0, 1, 1, 2, 1, 1, 0, 1, 1, 2, 1, 0];
+    let folder = mixed(&places).as_after_a_kill();
+    let whole = fs::read(folder.file()).unwrap();
+    let right: Vec<u64> = (1..)
+        .zip(places)
+        .filter(|(_, it)| *it == 1)
+        .map(|(it, _)| it)
+        .collect();
+    assert_eq!(
+        wrong_answers_are_errors(&folder, KINDS[1], &right, "whole"),
+        0
+    );
+    let letter = KINDS[1].len() - 1;
+    // The number 1 is in no byte of its own.
+    for (number, place) in (2..).zip(&places[1..]) {
+        let kind = KINDS[*place];
+        let numbers = [letter + 1, letter + 2].map(|byte| (byte, 0..=14));
+        for (byte, to) in [
+            (letter, b'a'..=b'c'),
+            numbers[0].clone(),
+            numbers[1].clone(),
+        ] {
+            for to in to {
+                let file = spoil_the_record(&whole, kind, number, byte, to);
+                if file == whole {
+                    continue;
+                }
+                fs::write(folder.file(), file).unwrap();
+                let what = format!("the record of {number} has {to} at {byte}");
+                let errors = wrong_answers_are_errors(&folder, KINDS[1], &right, &what);
+                // One that says the number to nobody but a search can be where it belongs all the same.
+                let is_met = *place == 1 && byte != letter + 1;
+                assert!(errors > 0 || !is_met, "{what}");
+            }
         }
     }
 }
 
-/// The record that SQLite ends at says a lower number than the last one that was given.
+/// The index has pages above its pages then, and a search begins at the records there.
 #[test]
-fn an_index_whose_last_record_is_wrong_does_not_say_that_there_is_more_for_ever() {
-    let folder = mixed(&[0, 0, 0]).as_after_a_kill();
-    let mut file = fs::read(folder.file()).unwrap();
-    let record = [KINDS[0].as_bytes(), &[3, 3]].concat();
-    let is_there = |at: &usize| file[*at..].starts_with(&record);
-    let place = (0..file.len()).find(is_there).unwrap();
-    file[place + record.len() - 1] = 1;
-    fs::write(folder.file(), file).unwrap();
-    // It is taken for the newest one, and the page ends there.
-    assert_eq!(page(&folder, 0, ALL), Ok((vec![1], 1, PageEnd::Newest)));
-    assert_eq!(page(&folder, 1, ALL), Ok((vec![], 1, PageEnd::Newest)));
+fn no_wrong_record_of_a_large_index_hides_an_entry_either() {
+    let places: Vec<usize> = (0..500).map(|number| [1, 0, 1, 2][number % 4]).collect();
+    let folder = mixed(&places).as_after_a_kill();
+    let whole = fs::read(folder.file()).unwrap();
+    let right: Vec<u64> = (1..=500).step_by(2).collect();
+    let letter = KINDS[1].len() - 1;
+    for number in (129..500_u64).step_by(2) {
+        let bytes = u16::try_from(number).unwrap().to_be_bytes();
+        let record = [KINDS[1].as_bytes(), &bytes, &bytes].concat();
+        let place = whole
+            .windows(record.len())
+            .position(|it| it == record)
+            .unwrap();
+        for (byte, to) in [
+            (letter, b'a'),
+            (letter, b'c'),
+            (letter + 1, 0),
+            (letter + 3, 0),
+        ] {
+            let mut file = whole.clone();
+            if std::mem::replace(&mut file[place + byte], to) == to {
+                continue;
+            }
+            fs::write(folder.file(), file).unwrap();
+            let mut reader = read(&folder);
+            let moment = reader.transaction().unwrap();
+            let (mut found, mut after) = (Vec::new(), 0);
+            // It goes round for ever if an answer leads back.
+            let is_told = loop {
+                assert!(found.len() <= right.len(), "{number} {byte} {to}");
+                match page_of_kind(&moment, KINDS[1], after, NonZeroUsize::new(100).unwrap()) {
+                    Ok(page) => {
+                        found.extend(page.entries.iter().map(|it| it.sequence));
+                        after = found.last().copied().unwrap_or(after);
+                        if page.end == PageEnd::Newest {
+                            break false;
+                        }
+                    }
+                    Err(_) => break true,
+                }
+            };
+            assert!(right.starts_with(&found), "{number} {byte} {to}: {found:?}");
+            assert!(is_told || found == right, "{number} {byte} {to}: {found:?}");
+            match last_of_kind(&moment, KINDS[1], number) {
+                Ok(last) => assert_eq!(last.map(|it| it.sequence), Some(number)),
+                Err(error) => assert!(matches!(error, NoEntry::Store(_)), "{error}"),
+            }
+        }
+    }
+}
+
+/// Whoever has a wrong number from somewhere else, and not from the index.
+#[test]
+fn an_entry_of_another_kind_is_given_to_nobody_and_nobody_is_told_that_it_was_altered() {
+    let folder = mixed(&[1, 0, 1]);
+    let mut reader = read(&folder);
+    let moment = reader.transaction().unwrap();
+    let of = |kind, sequence| entry_of_kind(&moment, kind, sequence).map(|entry| entry.sequence);
+    assert_eq!(of(KINDS[0], 1), Err(NoEntry::OtherKind(1)));
+    assert_eq!((of(KINDS[1], 1), of(KINDS[0], 2)), (Ok(1), Ok(2)));
+    let words = of(KINDS[0], 1).unwrap_err().to_string();
+    assert_eq!(
+        words,
+        "the entry 1 of the node journal is of another kind than the one that was asked for"
+    );
+}
+
+/// As an error of the disk does. SQLite would read on, and what it gives then is of another moment.
+#[test]
+fn after_the_end_of_its_transaction_nobody_gets_an_entry_from_a_moment() {
+    let folder = mixed(&[0, 0]);
+    let mut reader = read(&folder);
+    let moment = reader.transaction().unwrap();
+    let ask = || {
+        [
+            page_of_kind(&moment, KINDS[0], 0, ALL).map(drop),
+            last_of_kind(&moment, KINDS[0], u64::MAX).map(drop),
+            entry_of_kind(&moment, KINDS[0], 1).map(drop),
+        ]
+    };
+    assert_eq!(ask(), [Ok(()), Ok(()), Ok(())]);
+    moment.execute_batch("ROLLBACK").unwrap();
+    for answer in ask() {
+        let is_told = matches!(&answer, Err(NoEntry::Store(StoreError::Sqlite(_))));
+        assert!(is_told, "{answer:?}");
+    }
 }
 
 #[test]
 fn a_kind_is_found_by_its_index_and_nothing_is_sorted() {
     let folder = mixed(&[0]);
-    for question in [AFTER, UP_TO] {
+    for (question, range) in [
+        (AFTER, "kind=? AND sequence>?"),
+        (NEAREST[0], "kind=? AND sequence<?"),
+        (NEAREST[1], "kind=? AND sequence>?"),
+        (BESIDE[0], "kind<?"),
+        (BESIDE[1], "kind>?"),
+    ] {
         let reader = read(&folder);
         let mut plan = reader
             .prepare(&format!("EXPLAIN QUERY PLAN {question}"))
             .unwrap();
-        let steps = plan.query_map((KINDS[0], 1), |row| row.get("detail"));
-        let steps: Vec<String> = steps.unwrap().map(Result::unwrap).collect();
-        let range = if question == AFTER {
-            "sequence>?"
-        } else {
-            "sequence<?"
-        };
-        let expected = format!(
-            "SEARCH base_journal USING COVERING INDEX base_journal_by_kind (kind=? AND {range})"
-        );
+        // The plan is the same whatever is asked for.
+        let steps = plan.raw_query().mapped(|row| row.get("detail"));
+        let steps: Vec<String> = steps.map(Result::unwrap).collect();
+        let expected =
+            format!("SEARCH base_journal USING COVERING INDEX base_journal_by_kind ({range})");
         assert_eq!(steps, [expected]);
     }
 }

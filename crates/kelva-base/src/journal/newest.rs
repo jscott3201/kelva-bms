@@ -90,8 +90,10 @@ fn whole(moment: &Transaction<'_>, sequence: i64) -> Result<StoredEntry, NoEntry
 pub enum NoEntry {
     /// The store itself.
     Store(StoreError),
-    /// The entry is there and is damaged.
+    /// The entry is damaged, or there is none with the number that was asked for.
     Damaged(Broken),
+    /// The entry with this number is of another kind than the one that was asked for.
+    OtherKind(u64),
     /// It was not found among the newest entries, and there are older ones.
     TooFarBack,
 }
@@ -107,6 +109,10 @@ impl fmt::Display for NoEntry {
         match self {
             Self::Store(error) => error.fmt(f),
             Self::Damaged(broken) => broken.fmt(f),
+            Self::OtherKind(number) => {
+                let than = "of another kind than the one that was asked for";
+                write!(f, "the entry {number} of the node journal is {than}")
+            }
             Self::TooFarBack => write!(f, "the last {LOOK_BACK} entries are all of this boot"),
         }
     }

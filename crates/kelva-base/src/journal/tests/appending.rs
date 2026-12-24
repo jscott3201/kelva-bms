@@ -214,6 +214,11 @@ fn nothing_is_appended_to_a_last_entry_that_has_no_hash_or_no_number_after_it() 
             "UPDATE base_journal SET hash = zeroblob(33) WHERE sequence = 2".to_owned(),
             NotAppended::LastIsDamaged,
         ),
+        // It says first what somebody can look at.
+        (
+            format!("UPDATE base_journal SET sequence = {highest}, hash = x'' WHERE sequence = 2"),
+            NotAppended::LastIsDamaged,
+        ),
     ] {
         let folder = Folder::new();
         let (store, mut writer) = open(&folder);
@@ -298,7 +303,21 @@ fn after_the_highest_number_there_is_none_for_a_row_and_none_for_an_entry() {
 fn a_table_that_was_altered_since_the_start_is_named() {
     let another_hash = "ALTER TABLE base_journal RENAME COLUMN hash TO old; \
                         ALTER TABLE base_journal ADD COLUMN hash TEXT";
+    // SQLite gives a number after a text and after a floating-point number too, and such a table would take it.
+    let another_key = |type_of_it: &str| {
+        let key = format!("sequence {type_of_it} PRIMARY KEY");
+        let table = SHAPE.table.replace("sequence INTEGER PRIMARY KEY", &key);
+        assert_ne!(table, SHAPE.table);
+        format!(
+            "PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; \
+             ALTER TABLE base_journal RENAME TO old; {table}; \
+             INSERT INTO base_journal SELECT * FROM old; DROP TABLE old"
+        )
+    };
+    let [text, real] = ["TEXT", "REAL"].map(another_key);
     for (table, does) in [
+        ("base_journal", &*text),
+        ("base_journal", &*real),
         (
             "base_journal",
             "ALTER TABLE base_journal RENAME COLUMN hash TO other",
