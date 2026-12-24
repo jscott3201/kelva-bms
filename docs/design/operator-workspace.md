@@ -437,7 +437,7 @@ The switches, the restricted start, the backup and the node’s own state concer
 | --- | --- | --- |
 | Attention | Open alarms by priority; oldest unacknowledged | Alarm service |
 | Faults | Open cases by severity and age; cases closed verified this month | Fault service |
-| Watched | Share of equipment with at least one live fault rule; rules in trial | Coverage report |
+| Watched | Share of equipment with at least one live fault rule that answers; live rules without an answer; rules in trial | Coverage report |
 | Overrides | Open overrides, the oldest, and any without an end date | Override register |
 | Comfort | Occupied hours each zone spent outside its setpoint band, by building, with coverage | History rollups over zones that have both a temperature and a setpoint; a zone without both is counted as not measured, never as comfortable |
 | Energy | This week against last week, only where meters are bound; the same rules as a closed month (“The month as a record”) for a week that is part measured and for a reader who may not read every meter | History; no baseline and no normalisation in the first release |
