@@ -133,7 +133,11 @@ fn an_instance_that_was_between_two_threads_hears_what_was_told_meanwhile() {
         }
         let (queue, frames) = frame_queue(some(16));
         pool.add(equipment(2), instance, queue).unwrap();
-        pass(&pool, &table, &[0, 1]);
+        // The thread is awake, and may run the frame as soon as it is due. So the reading is there before that.
+        table.clock.advance(A_MOMENT);
+        table.take(HIGH, None);
+        table.clock.advance(PERIOD - A_MOMENT);
+        answer(&pool, &[0, 1]);
         assert_eq!(next(&frames), (2, 0, RunStart::InputGap));
         pass(&pool, &table, &[0, 1]);
         assert_eq!(next(&frames), (2, 1, RunStart::InputGap));
