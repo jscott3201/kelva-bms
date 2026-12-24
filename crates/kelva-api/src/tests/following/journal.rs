@@ -152,3 +152,49 @@ async fn without_its_entry_the_last_event_is_not_known_until_the_next_and_a_clie
         .await;
     assert_eq!(snapshot["last_events"][0], fault["event"]);
 }
+
+/// The index by the kinds is wrong, and each event is whole. Nobody knows then which events are missing.
+#[tokio::test(start_paused = true)]
+async fn an_index_that_is_out_of_order_is_a_store_that_cannot_be_read_and_never_one_without_events()
+{
+    let mut site = Site::new();
+    site.until_clear();
+    let mut api = Api::new(&site);
+    let first = ids(&mut api).await.swap_remove(0);
+    let mut follower = Follower::open(&mut api, None).await;
+    follower.expect("snapshot").await;
+    let unavailable = json!({"is": "unavailable", "cause": "failed", "table": null});
+
+    site.misplace(1, 0);
+    for query in ["", "?limit=1", &format!("?after={first}")] {
+        let answer = api.get(&format!("/api/v0/events{query}")).await;
+        assert_eq!(answer.code(), "events_unavailable", "{query}");
+    }
+    let mut late = Follower::open(&mut api, Some(&first)).await;
+    late.expect("snapshot").await;
+    let told = late.expect("event_log").await;
+    assert_eq!(told["event_log"], unavailable);
+    // The recorder looks for nothing there, and whoever is further on gets what comes.
+    site.until_fault();
+    follower.expect("changes").await;
+    let fault = follower.expect("fault_event").await;
+    assert_eq!(fault["event"]["sequence"], 4);
+
+    // Now nobody knows the end either.
+    site.misplace(1, 100);
+    let told = follower.expect_after_heartbeats("event_log").await;
+    assert_eq!(told["event_log"], unavailable);
+    let mut early = Follower::open(&mut Api::new(&site), None).await;
+    let snapshot = early.expect("snapshot").await;
+    let known = (&snapshot["event_log"], &snapshot["last_events"]);
+    assert_eq!(known, (&unavailable, &Json::Null));
+
+    // Once it is right again each has what it missed.
+    site.change_by_hand("REINDEX base_journal_by_kind");
+    let is_stored = json!({"is": "all_stored"});
+    let told = follower.expect_after_heartbeats("event_log").await;
+    assert_eq!(told["event_log"], is_stored);
+    assert_eq!(numbers(&mut api, "").await, [1, 2, 3, 4]);
+    let mut late = Follower::open(&mut api, Some(&first)).await;
+    assert_eq!(missed(&mut late).await, [2, 3, 4]);
+}

@@ -173,6 +173,11 @@ impl From<NoEntry> for StoreError {
                 sequence: broken.sequence.unsigned_abs(),
                 what: "entry",
             },
+            // Only the row of the newest event leads there.
+            NoEntry::OtherKind(sequence) => Self::Unreadable {
+                sequence,
+                what: "row",
+            },
             other @ NoEntry::TooFarBack => Self::Sqlite(bounded(&other.to_string())),
         }
     }

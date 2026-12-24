@@ -118,7 +118,9 @@ can be `unknown`, for example after a restart or when the rule no longer runs.
 Look at two things before you take a list without a fault for good news. The first is
 `ends_before_unreadable`. When it is true, the list ends early because the next event cannot be read. Ask
 for that event with the last `id`, and the refusal has its number. Ask with `?after=` and that number to go
-on.
+on. When the refusal is `events_unavailable` instead, the file of the events is damaged there or the disk had an
+error. Then the list cannot go on from that place. New events are still stored, and a stream that begins with now
+has them.
 
 The second is `event_log`. It says whether the events got into the store:
 

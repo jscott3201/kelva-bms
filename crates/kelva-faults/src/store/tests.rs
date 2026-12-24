@@ -199,7 +199,7 @@ fn without_its_entry_the_newest_event_is_an_error_and_the_next_one_is_stored_beh
 fn a_row_that_names_another_event_is_an_error_and_never_an_answer() {
     for (change, sequence, what) in [
         ("entry = 1", 1, "row"),
-        ("entry = 3", 3, "entry"),
+        ("entry = 3", 3, "row"),
         ("entry = 9", 9, "entry"),
         ("session = 7", 2, "row"),
         ("due_ns = 7", 2, "row"),
@@ -383,12 +383,14 @@ fn steps(folder: &Folder) -> [u64; 3] {
 
 #[test]
 fn ten_thousand_entries_of_other_kinds_after_the_newest_event_cost_no_step_more() {
-    let [none, many] = [Folder::new(), Folder::new()];
-    for folder in [&none, &many] {
-        drop(by_hand(folder, &[clear(), clear(), clear()]));
-    }
-    others(&many, 10_000);
-    assert_eq!(steps(&none), steps(&many));
+    // One of them is a neighbour of the events in the index, which SQLite looks at and which takes a step.
+    let [one, many] = [1, 10_000].map(|count| {
+        let folder = Folder::new();
+        drop(by_hand(&folder, &[clear(), clear(), clear()]));
+        others(&folder, count);
+        steps(&folder)
+    });
+    assert_eq!(one, many);
 }
 
 #[test]

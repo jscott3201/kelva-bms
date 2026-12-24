@@ -119,6 +119,24 @@ impl Site {
         ));
     }
 
+    /// Makes the index by the kinds have an entry at the place of another number, as a disk does that goes bad. The entry itself
+    /// stays as it is.
+    pub fn misplace(&self, sequence: u64, place: u64) {
+        let index = "base_journal_by_kind";
+        let schema = "SELECT sql FROM sqlite_schema WHERE name = ?";
+        let right: String = self
+            .sqlite()
+            .query_row(schema, [index], |row| row.get(0))
+            .unwrap();
+        let of_place = format!("iif(sequence = {sequence}, {place}, sequence))");
+        let wrong = right.replace("sequence)", &of_place);
+        assert_ne!(wrong, right);
+        self.change_by_hand(&format!(
+            "BEGIN; DROP INDEX {index}; {wrong}; PRAGMA writable_schema = ON;
+            UPDATE sqlite_schema SET sql = '{right}' WHERE name = '{index}'; COMMIT"
+        ));
+    }
+
     /// Does what the node never does to its file.
     pub fn change_by_hand(&self, statements: &str) {
         self.sqlite().execute_batch(statements).unwrap();
