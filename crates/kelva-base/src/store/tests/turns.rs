@@ -176,7 +176,6 @@ fn a_command_that_waits_for_its_turn_alone_is_refused_after_800_ms() {
     let folder = Folder::new();
     let (store, mut writer) = open(&folder);
     let mut commands = store.command_writer(&[NOTES]).unwrap();
-    let _ = store.take_longest_waits();
     let stored = writer.change(|transaction| {
         // The one in front never ends for this one.
         let took = is_refused(&mut commands);
@@ -186,7 +185,7 @@ fn a_command_that_waits_for_its_turn_alone_is_refused_after_800_ms() {
     });
     stored.unwrap();
     assert!(is_at_rest(&store));
-    let longest = store.take_longest_waits();
+    let longest = store.longest_waits();
     assert!(longest.command >= COMMAND_LIMIT, "{longest:?}");
     assert!(longest.other < COMMAND_LIMIT, "{longest:?}");
     write(&mut commands, "two").unwrap();
@@ -198,13 +197,12 @@ fn a_change_that_another_process_keeps_out_is_refused_after_the_same_limit() {
     let folder = Folder::new();
     let (store, mut writer) = open(&folder);
     let mut commands = store.command_writer(&[NOTES]).unwrap();
-    let _ = store.take_longest_waits();
     let process = other(&folder, "BEGIN IMMEDIATE");
     let before = folder.files();
     assert_is_the_limit(is_refused(&mut commands), COMMAND_LIMIT);
     assert!(is_at_rest(&store));
     assert_eq!(folder.files(), before);
-    let longest = store.take_longest_waits();
+    let longest = store.longest_waits();
     assert!(longest.command + ROUNDED >= COMMAND_LIMIT, "{longest:?}");
     // Reading waits for nobody.
     assert_eq!(commands.read(|moment| notes_of(moment)), Ok(Vec::new()));

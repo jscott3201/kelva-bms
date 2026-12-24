@@ -39,7 +39,10 @@ impl Seams {
 }
 
 /// Runs `does` before each checkpoint of `store`. An error of it counts as one of the checkpoint.
-fn before(store: &Store, does: impl FnMut(&Connection) -> rusqlite::Result<()> + Send + 'static) {
+pub(super) fn before(
+    store: &Store,
+    does: impl FnMut(&Connection) -> rusqlite::Result<()> + Send + 'static,
+) {
     *store.0.checkpointer.seams.checkpoint.lock().unwrap() = Some(Box::new(does));
 }
 
@@ -62,7 +65,7 @@ fn io_error() -> rusqlite::Error {
 }
 
 /// Stores a change that leaves more pages in the log than it is to have.
-fn fill_the_log(writer: &mut Writer) {
+pub(super) fn fill_the_log(writer: &mut Writer) {
     let long = "long ".repeat(1_000);
     let changed =
         writer.change(|transaction| (0..1_100).try_for_each(|_| insert(transaction, &long)));
@@ -70,7 +73,7 @@ fn fill_the_log(writer: &mut Writer) {
 }
 
 /// How many pages are in the log, and how many of them are in the database as well.
-fn pages(folder: &Folder) -> (i64, i64) {
+pub(super) fn pages(folder: &Folder) -> (i64, i64) {
     let looks = other(folder, "");
     let pages = "PRAGMA wal_checkpoint(NOOP)";
     let pages = looks.query_row(pages, [], |row| Ok((row.get(1)?, row.get(2)?)));
@@ -78,7 +81,7 @@ fn pages(folder: &Folder) -> (i64, i64) {
 }
 
 /// Waits until a checkpoint has ended, and gives what is told then.
-fn ended(store: &Store) -> Checkpoints {
+pub(super) fn ended(store: &Store) -> Checkpoints {
     wait_until("a checkpoint has ended", || {
         let told = store.checkpoints();
         told.last.is_some() && told.running.is_none()
@@ -331,7 +334,7 @@ fn a_checkpoint_that_cannot_open_its_connection_again_says_so() {
     fill_the_log(&mut writer);
     stored.send(()).unwrap();
     ended(&store);
-    let committed = || store.0.checkpointer.committed(1_000);
+    let committed = || store.0.checkpointer.committed(1_000, None);
     committed();
     let is_not_open = Some(StoreError::NotOpen(Box::new(StoreError::Gone)));
     ended_after(&store, &mut |told| told.failed == is_not_open);

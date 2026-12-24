@@ -73,12 +73,14 @@ mod boot;
 mod simulated;
 mod system;
 pub mod trust;
+mod utc;
 
 use std::time::{Duration, SystemTime};
 
 pub use boot::{BootId, NotABootId};
 #[cfg(any(test, feature = "simulated-clock"))]
 pub use simulated::SimulatedClock;
+pub use utc::utc_text;
 
 /// The node's clock. Clone it freely: every clone tells the same time, and any thread may read it.
 ///

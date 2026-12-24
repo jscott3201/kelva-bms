@@ -12,8 +12,8 @@ use super::{BUSY_TIMEOUT, StoreError, while_busy};
 
 /// The bytes that the format of SQLite's write-ahead log gives to its header, and to that of each page in
 /// it.
-const LOG_HEADER: u64 = 32;
-const PAGE_HEADER: u64 = 24;
+pub(super) const LOG_HEADER: u64 = 32;
+pub(super) const PAGE_HEADER: u64 = 24;
 
 /// Which files a store is bound to: the database, the write-ahead log, where a change is until it is moved
 /// into the database, and the index of the log, which also holds the locks between processes.
@@ -74,28 +74,30 @@ impl Files {
     /// [`StoreError::Gone`] when the log is too short for the pages that the index counts. A longer one is
     /// usual: it is written from its beginning again and again. [`StoreError::ReadOnly`] when nobody may
     /// write to one of the two.
-    pub(super) fn check_log(&self, connection: &Connection) -> Result<(), StoreError> {
-        // It moves nothing into the database: the pages could be those of another log.
-        let count = "PRAGMA wal_checkpoint(NOOP)";
-        let count = || connection.query_row(count, [], |row| Ok((row.get(0)?, row.get(1)?)));
-        // SQLite does not wait here for another connection that is changing the index.
-        let pages: i64 = while_busy(&Wait::of(BUSY_TIMEOUT), || match count()? {
-            (false, pages) => Ok(pages),
-            (true, _) => Err(StoreError::Busy),
-        })?;
+    ///
+    /// Gives how many pages the log has, and the size of one.
+    pub(super) fn check_log(&self, connection: &Connection) -> Result<(u64, u64), StoreError> {
+        let (pages, _) = pages_of(connection)?;
         let size: i64 = connection.pragma_query_value(None, "page_size", |row| row.get(0))?;
         // SQLite writes a page first and counts it then, so the length that is asked for later is enough.
         let length = fs::metadata(&self.log)?.len();
-        // It gives -1 for a database without a log.
-        let (pages, size) = (pages.max(0).unsigned_abs(), size.unsigned_abs());
+        let size = size.unsigned_abs();
         if pages > 0 && length < LOG_HEADER + pages * (PAGE_HEADER + size) {
             return Err(StoreError::Gone);
         }
-        Ok(())
+        Ok((pages, size))
     }
 
     pub(super) fn path(&self) -> &Path {
         &self.database
+    }
+
+    pub(super) fn log(&self) -> &Path {
+        &self.log
+    }
+
+    pub(super) const fn number_of_log(&self) -> FileNumber {
+        self.numbers[1]
     }
 
     /// Whether whoever opens `path`, where the file of this number is now, means these files: by their path,
@@ -122,6 +124,23 @@ impl Files {
             Err(StoreError::Gone)
         }
     }
+}
+
+/// How many pages the log has, and how many of them are in the database as well. It moves none there: the pages could be
+/// those of another log.
+pub(super) fn pages_of(connection: &Connection) -> Result<(u64, u64), StoreError> {
+    let count = || {
+        let count = "PRAGMA wal_checkpoint(NOOP)";
+        connection.query_row(count, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    };
+    // SQLite does not wait here for another connection that is changing the index.
+    let (pages, moved): (i64, i64) = while_busy(&Wait::of(BUSY_TIMEOUT), || match count()? {
+        (false, pages, moved) => Ok((pages, moved)),
+        (true, ..) => Err(StoreError::Busy),
+    })?;
+    // It gives -1 for a database without a log.
+    let [pages, moved] = [pages, moved].map(|count| count.max(0).unsigned_abs());
+    Ok((pages, moved))
 }
 
 /// The number of the file at `path`, and `None` when none is there.

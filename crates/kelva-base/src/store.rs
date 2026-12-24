@@ -39,6 +39,7 @@
 //!
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.
 
+mod bytes;
 mod checkpoint;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
@@ -70,6 +71,7 @@ use rusqlite::{
     ffi,
 };
 
+use self::bytes::Bytes;
 use self::checkpoint::Checkpointer;
 pub use self::checkpoint::Checkpoints;
 use self::files::{FileNumber, Files, number_at, number_of};
@@ -80,9 +82,11 @@ pub use self::queue::LongestWaits;
 use self::queue::{Lane, Queue};
 pub(crate) use self::reader::BoundReader;
 use self::said::Said;
+use self::service::Service;
 pub use self::service::{SHAPE as WRITER_SHAPE, ServiceWriter};
 use self::wait::Wait;
 pub use self::writer::{ChangeError, Writer};
+use crate::meter::{Answer, Found, Meter, Source};
 
 /// How long a change waits for the others that write, and a statement for another process that does.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -96,6 +100,17 @@ pub const SERVICE_LIMIT: Duration = Duration::from_secs(2);
 
 /// How long the store waits at its end for a checkpoint that runs. The node gives the end of the store five seconds.
 const CHECKPOINT_AT_THE_END: Duration = Duration::from_secs(3);
+
+/// The writer that [adds itself](Store::add_to) to a meter with the bytes that all changes have put into the write-ahead
+/// log.
+pub const INTO_THE_LOG: &str = "node_store_log";
+
+/// The same for the bytes that the checkpoints have moved into the database.
+const INTO_THE_DATABASE: &str = "node_store_checkpoint";
+
+/// The name of what the lock and the queue of the store say.
+const LOCK: &str = "node_store_lock";
+const QUEUE: &str = "node_store_queue";
 
 /// What SQLite keeps in the header of the file as the number of the program that it belongs to: `Klva`.
 pub const APPLICATION_ID: i32 = i32::from_be_bytes(*b"Klva");
@@ -193,9 +208,8 @@ struct Shared {
     /// It keeps the log and the index in their places while no writer is open, and is the last to close.
     /// Nobody changes anything with it after the start, so it stays the same one after an error of the disk.
     connection: Mutex<Connection>,
-    queue: Queue,
-    /// Which one the newest writer of each service is, of those that were opened here. All of them are in this process.
-    services: Mutex<BTreeMap<&'static str, u64>>,
+    queue: Arc<Queue>,
+    services: Mutex<BTreeMap<&'static str, Service>>,
     checkpointer: Arc<Checkpointer>,
     /// The thread of the checkpoint, until the store ends.
     thread: Option<JoinHandle<()>>,
@@ -330,11 +344,27 @@ impl Store {
         ServiceWriter::open(self, part, shapes, limit, &Wait::of(BUSY_TIMEOUT))
     }
 
-    /// The longest that a change has waited in each lane since this was last asked. So one reader has them, and it
-    /// asks as often as it keeps a figure.
+    /// Adds what the store writes, how long each crate holds its lock and how long changes wait for it to `meter`. The meter
+    /// does not keep the store open, and still has all of it when the store has closed.
+    pub fn add_to(&self, meter: &Meter) {
+        let bytes = &self.0.checkpointer.bytes;
+        let into_the_log = Source::written(bytes.into_the_log.clone());
+        meter.add(INTO_THE_LOG, into_the_log);
+        let into_the_database = Source::written(bytes.into_the_database.clone());
+        meter.add(INTO_THE_DATABASE, into_the_database);
+        let queue = Arc::clone(&self.0.queue);
+        let held = move || Answer::Held(queue.holding().times(), Found::Counted);
+        meter.add(LOCK, Source::asked(held));
+        let queue = Arc::clone(&self.0.queue);
+        let waited = move || Answer::Waited(queue.longest(), Found::Counted);
+        meter.add(QUEUE, Source::asked(waited));
+    }
+
+    /// The longest that a change has waited in each lane since the store was opened. Anybody may ask, and it changes
+    /// nothing.
     #[must_use]
-    pub fn take_longest_waits(&self) -> LongestWaits {
-        self.0.queue.take_longest()
+    pub fn longest_waits(&self) -> LongestWaits {
+        self.0.queue.longest()
     }
 
     /// Who keeps the other writers out now, and for how long. `None` while nobody changes anything. It takes no turn, so
@@ -344,11 +374,11 @@ impl Store {
         self.0.queue.holding().holder()
     }
 
-    /// How long the changes of each crate held the lock since this was last asked, those that are over. It is for one
-    /// reader, like [`take_longest_waits`](Self::take_longest_waits).
+    /// How long the changes of each crate held the lock since the store was opened, those that are over. Anybody may ask, and
+    /// it changes nothing.
     #[must_use]
-    pub fn take_lock_times(&self) -> Vec<LockTimes> {
-        self.0.queue.holding().take_times()
+    pub fn lock_times(&self) -> Vec<LockTimes> {
+        self.0.queue.holding().times()
     }
 
     /// Who has held the lock for long since the store was opened. Anybody may ask, and it changes nothing: whoever
@@ -412,19 +442,20 @@ impl Shared {
         settle(&connection, &Wait::of(BUSY_TIMEOUT))?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
         let files = Arc::new(Files::of(&connection, path, database)?);
-        files.check_log(&connection)?;
+        let (pages, page_size) = files.check_log(&connection)?;
+        let bytes = Bytes::of(&files, pages, page_size)?;
         if is_new {
             make_it_the_nodes(&mut connection)?;
         }
         // Each of these may have waited for another connection, long enough for somebody to replace a file.
         files.check()?;
-        let checkpointer = Arc::new(Checkpointer::default());
+        let checkpointer = Arc::new(Checkpointer::new(bytes));
         let (runs, its_files) = (Arc::clone(&checkpointer), Arc::clone(&files));
         let thread = thread::Builder::new().name("store checkpoint".to_owned());
         Ok(Self {
             files,
             connection: Mutex::new(connection),
-            queue: Queue::default(),
+            queue: Arc::default(),
             services: Mutex::default(),
             checkpointer,
             thread: Some(thread.spawn(move || runs.run(&its_files))?),
@@ -447,7 +478,9 @@ impl Drop for Shared {
             let connection = self.connection.get_mut();
             let connection = connection.unwrap_or_else(PoisonError::into_inner);
             // Without it the log stays, and the next start finds everything in it.
-            let _ = checkpoint_on_close(connection, true);
+            if checkpoint_on_close(connection, true).is_ok() {
+                self.checkpointer.bytes.closes(connection);
+            }
         }
     }
 }

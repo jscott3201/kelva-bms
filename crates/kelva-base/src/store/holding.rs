@@ -13,6 +13,10 @@ use super::{Shape, StoreError};
 /// A change that holds the lock for longer than this is a [`LongHold`].
 const LONG: Duration = Duration::from_secs(2);
 
+/// How long a change may hold the lock at the load that a node is made for (`docs/design/data-and-service-patterns.md`, "One
+/// writer per crate, short transactions"). A longer one is [counted](LockTimes::over_the_bound) and not told.
+const BOUND: Duration = Duration::from_millis(50);
+
 /// Who keeps the store from the other writers at this moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Holder {
@@ -36,6 +40,8 @@ pub struct LockTimes {
     pub mean: Duration,
     /// The longest of them.
     pub longest: Duration,
+    /// How many of them took more than 50 ms, which a change is not to take: a person's command may be waiting.
+    pub over_the_bound: u64,
 }
 
 /// That the changes of one crate, or writers outside of this process, held the lock for more than two seconds. It is told
@@ -74,10 +80,33 @@ struct Turn {
 }
 
 #[derive(Debug, Default)]
-struct Times {
+pub(super) struct Times {
     changes: u64,
     all: Duration,
     longest: Duration,
+    over_the_bound: u64,
+}
+
+impl Times {
+    pub(super) fn add(&mut self, lasted: Duration) {
+        self.changes += 1;
+        self.all += lasted;
+        self.longest = self.longest.max(lasted);
+        self.over_the_bound += u64::from(lasted > BOUND);
+    }
+
+    /// As those of the crate `by`.
+    pub(super) fn of(&self, by: &'static str) -> LockTimes {
+        // There is at least one, or the crate had no entry.
+        let mean = self.all.as_nanos() / u128::from(self.changes.max(1));
+        LockTimes {
+            by,
+            changes: self.changes,
+            mean: Duration::from_nanos(u64::try_from(mean).unwrap_or(u64::MAX)),
+            longest: self.longest,
+            over_the_bound: self.over_the_bound,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -154,10 +183,7 @@ impl Holding {
             return;
         };
         let lasted = now().saturating_duration_since(turn.since);
-        let times = self.times.entry(turn.by).or_default();
-        times.changes += 1;
-        times.all += lasted;
-        times.longest = times.longest.max(lasted);
+        self.times.entry(turn.by).or_default().add(lasted);
         if !turn.is_ended_by_the_guard {
             self.tell(Some(turn.by), lasted, true);
         }
@@ -198,19 +224,7 @@ impl Holding {
         .collect()
     }
 
-    pub(super) fn take_times(&mut self) -> Vec<LockTimes> {
-        let times = std::mem::take(&mut self.times).into_iter();
-        times
-            .map(|(by, times)| {
-                // There is at least one, or the crate had no entry.
-                let mean = times.all.as_nanos() / u128::from(times.changes.max(1));
-                LockTimes {
-                    by,
-                    changes: times.changes,
-                    mean: Duration::from_nanos(u64::try_from(mean).unwrap_or(u64::MAX)),
-                    longest: times.longest,
-                }
-            })
-            .collect()
+    pub(super) fn times(&self) -> Vec<LockTimes> {
+        self.times.iter().map(|(by, times)| times.of(by)).collect()
     }
 }

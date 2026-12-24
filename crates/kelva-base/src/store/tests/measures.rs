@@ -49,13 +49,12 @@ fn how_long_a_small_change_waits_behind_three_bulk_jobs() {
             let mut small = store.writer_in(lane, BUSY_TIMEOUT, &[NOTES]).unwrap();
             for _ in 0..500 {
                 thread::sleep(Duration::from_millis(20));
-                let _ = store.take_longest_waits();
-                write(&mut small, "small").unwrap();
-                let longest = store.take_longest_waits();
-                waited.push(match lane {
-                    Lane::Command => longest.command,
-                    Lane::Other => longest.other,
+                let wait = Wait::of(PATIENCE);
+                let stored = small.change(|transaction| {
+                    waited.push(wait.passed());
+                    insert(transaction, "small")
                 });
+                stored.unwrap();
             }
             is_over.store(true, Ordering::Relaxed);
         });

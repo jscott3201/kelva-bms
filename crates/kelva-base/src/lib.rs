@@ -21,6 +21,8 @@
 //!    `fault-injection`.
 //! 9. `time_zone`: the site's time zone, which of the two copies of the zone data its rules come from, and what the
 //!    local time is at an instant. It is there with the feature `time-zone`.
+//! 10. `meter`: the one registry of what the node uses itself, such as the bytes that each writer puts on the disk, and
+//!     how each number was found. It is there with the feature `store`.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -35,6 +37,8 @@ pub mod digest;
 pub mod id;
 #[cfg(feature = "store")]
 pub mod journal;
+#[cfg(feature = "store")]
+pub mod meter;
 pub mod site_revision;
 #[cfg(feature = "store")]
 pub mod store;

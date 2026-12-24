@@ -11,8 +11,10 @@ const TO_1970: i128 = 719_468;
 /// The days of 400 years, which are the same number wherever they begin.
 const ERA: i128 = 146_097;
 
-/// Such as `2027-01-15T08:00:05Z`, with nine digits of a second when it is not a whole one.
-pub fn text(time: SystemTime) -> String {
+/// The civil `time` as a person reads it, such as `2027-01-15T08:00:05Z`, with nine digits of a second when it is not a
+/// whole one.
+#[must_use]
+pub fn utc_text(time: SystemTime) -> String {
     let nanos = match time.duration_since(UNIX_EPOCH) {
         Ok(since) => since.as_nanos() as i128,
         Err(before) => -(before.duration().as_nanos() as i128),

@@ -150,9 +150,9 @@ impl Queue {
         *longest = waited.max(*longest);
     }
 
-    /// The longest waits since this was last asked.
-    pub(super) fn take_longest(&self) -> LongestWaits {
-        std::mem::take(&mut self.lock().longest)
+    /// The longest waits so far.
+    pub(super) fn longest(&self) -> LongestWaits {
+        self.lock().longest
     }
 
     fn lock(&self) -> MutexGuard<'_, Line> {

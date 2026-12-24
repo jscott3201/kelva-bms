@@ -20,10 +20,12 @@ use std::time::{Duration, Instant};
 use rusqlite::wal::CheckpointMode;
 use rusqlite::{Connection, MAIN_DB};
 
+use super::bytes::{Bytes, Moved};
 use super::files::Files;
 use super::said::is_io_error;
 use super::wait::{Retry, Wait, now};
 use super::{BUSY_TIMEOUT, PAUSE, StoreError, another};
+use crate::meter::Written;
 
 /// How many pages the log has when it is moved into the database. SQLite takes as many for its own.
 const MOST_PAGES: i32 = 1000;
@@ -54,10 +56,11 @@ impl Checkpoints {
 }
 
 /// What the thread of the checkpoint shares with the writers and with whoever closes the store.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Checkpointer {
     state: Mutex<State>,
     changed: Condvar,
+    pub(super) bytes: Bytes,
     #[cfg(test)]
     pub(super) seams: super::tests::checkpoint::Seams,
 }
@@ -75,10 +78,22 @@ struct State {
 }
 
 impl Checkpointer {
-    /// Asks for a checkpoint after a commit that left `pages` in the log. It never waits for one.
-    pub(super) fn committed(&self, pages: i32) {
+    /// That of a store which has written `bytes` so far.
+    pub(super) fn new(bytes: Bytes) -> Self {
+        Self {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            bytes,
+            #[cfg(test)]
+            seams: super::tests::checkpoint::Seams::default(),
+        }
+    }
+
+    /// Counts a commit of `writer` that left `pages` in the log, and asks for a checkpoint after it. It never waits for one.
+    pub(super) fn committed(&self, pages: i32, writer: Option<&Written>) {
         #[cfg(test)]
         self.seams.commit();
+        self.bytes.committed(pages.unsigned_abs().into(), writer);
         if pages < MOST_PAGES {
             return;
         }
@@ -118,8 +133,9 @@ impl Checkpointer {
         let _end = End(self);
         let mut connection = None;
         let mut reopening = Retry::default();
+        let mut last = None;
         while self.is_next() {
-            let ended = self.once(files, &mut connection, &mut reopening);
+            let ended = self.once(files, &mut connection, &mut reopening, &mut last);
             let mut state = self.lock();
             let took = state
                 .since
@@ -147,33 +163,40 @@ impl Checkpointer {
         files: &Files,
         connection: &mut Option<Connection>,
         reopening: &mut Retry,
+        last: &mut Option<Moved>,
     ) -> Result<(), StoreError> {
         let open = || another(files, &[], &Wait::of(BUSY_TIMEOUT)).map(|(opened, _)| opened);
         let open = connection
             .take()
             .map_or_else(|| reopening.open(now, open), Ok)?;
+        let before = self.bytes.salts();
         let moved = self.move_log(&open);
+        match &moved {
+            Ok(pages) => self.bytes.moved(&open, before, *pages, last),
+            // It has not begun.
+            Err(error) if is_busy(error) => {}
+            Err(_) => self.bytes.has_failed_to_move(),
+        }
         if !moved.as_ref().is_err_and(is_io_error) {
             *connection = Some(open);
         }
-        Ok(moved?)
+        Ok(moved.map(drop)?)
     }
 
-    /// Moves what it can of the log into the database.
+    /// Moves what it can of the log into the database. Gives how many pages the log had, and how many of them are there now.
     ///
     /// SQLite is "busy" when another connection does the same, and also when a commit changes the index of the log at
     /// this very moment. The second is over at once, so it is tried again for as long as a change waits for the lock.
-    fn move_log(&self, connection: &Connection) -> rusqlite::Result<()> {
+    fn move_log(&self, connection: &Connection) -> rusqlite::Result<(u64, u64)> {
         #[cfg(test)]
         self.seams.checkpoint(connection)?;
         let wait = Wait::of(BUSY_TIMEOUT);
         loop {
             let moved = connection.wal_checkpoint_v2(Some(MAIN_DB), CheckpointMode::PASSIVE);
-            let is_busy = |error: &rusqlite::Error| {
-                error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
-            };
             if !moved.as_ref().is_err_and(is_busy) || wait.left().is_zero() || self.is_to_end() {
-                return moved.map(drop);
+                // Both are there after one that has succeeded.
+                let count = |pages: i32| pages.unsigned_abs().into();
+                return moved.map(|(pages, done)| (count(pages), count(done)));
             }
             thread::sleep(PAUSE);
         }
@@ -187,6 +210,10 @@ impl Checkpointer {
         // Each of its fields says something of its own, so it is whole after a panic.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn is_busy(error: &rusqlite::Error) -> bool {
+    error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
 }
 
 /// Says that the thread is over, however it came to that.

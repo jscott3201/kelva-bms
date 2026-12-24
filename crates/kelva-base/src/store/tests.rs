@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod bytes;
 mod change;
 pub(super) mod checkpoint;
 mod disk_errors;
