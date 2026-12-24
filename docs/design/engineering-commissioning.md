@@ -422,7 +422,7 @@ Decided (owner, 2026-12-19, question 4, not as recommended): the first release h
 - **Diff.** Between two revisions, the engine’s structural diff, which tells “graph equal, parameters differ” from a logic change.
 - **Library programs** open read-only. “Copy to site” makes a site program that records what it was derived from; while its graph stays equal it keeps the library-derived level.
 
-**Owner direction, 2026-12-19:** “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” Site-authored routines are a first-class use of this editor, not an exception. An agent may draft one and propose it; a named person promotes it after the same evidence and shadow run as a library routine (AIO-31). Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
+**Owner direction, 2026-12-19:** “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” Site-authored routines are a first-class use of this editor, not an exception. An agent may draft one, run it in shadow under a grant ([agent-tools.md](agent-tools.md)) and propose it; a named person promotes it after the same evidence and shadow run as a library routine (AIO-31). Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
 
 ### How the canvas edits a program
 
