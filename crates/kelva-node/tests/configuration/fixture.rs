@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId};
-use kelva_node::configuration::{Configuration, Problem, Refused, check};
+use kelva_node::configuration::{At, Configuration, Finding, Place, Problem, Refused, check};
 
 use crate::made_up_zones::none;
 use crate::node_user::{self, Identity};
@@ -219,14 +219,23 @@ pub fn name_of(problem: &Problem) -> String {
     name.into_iter().next().unwrap().to_owned()
 }
 
+/// The place of a finding, which is one in the file.
+pub fn place_of(finding: &Finding) -> &Place {
+    let At::File(place) = &finding.place else {
+        panic!("{finding}");
+    };
+    place
+}
+
 /// Every finding as its line, its key and the name of the problem.
 pub fn found(text: &str) -> Vec<(usize, String, String)> {
     let refused = refused(text);
     assert_eq!(refused.more, 0);
-    let findings = refused.findings.into_iter();
-    findings
-        .map(|it| (it.place.line, it.place.key, name_of(&it.problem)))
-        .collect()
+    let findings = refused.findings.iter().map(|it| {
+        let place = place_of(it);
+        (place.line, place.key.clone(), name_of(&it.problem))
+    });
+    findings.collect()
 }
 
 /// Asserts that this is all that is wrong with the file. Each is the first text in its line, the key and

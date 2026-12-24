@@ -951,6 +951,7 @@ dependencies = [
  "kelva-drivers",
  "kelva-faults",
  "kelva-kernel-clock",
+ "kelva-model",
  "kelva-points",
  "kelva-runtime",
  "open-control-library",

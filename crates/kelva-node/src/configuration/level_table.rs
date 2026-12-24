@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use kelva_points::command::{Level, LevelTable, PersonName, TableRefused};
 use toml::value::{Datetime, Offset};
 
-use super::finding::{Place, Problem};
+use super::finding::{At, Problem};
 use super::section::{Found, Section};
 
 /// That a person confirmed the level table for the site. Nobody checked who wrote it.
@@ -40,7 +40,7 @@ fn priorities(section: &Section<'_>) -> Option<LevelTable> {
         let Found { value, place } = section.required(level.code())?.integer(1..=16)?;
         Some((u8::try_from(value).ok()?, place))
     });
-    let levels: Vec<(u8, Place)> = levels.into_iter().collect::<Option<_>>()?;
+    let levels: Vec<(u8, At)> = levels.into_iter().collect::<Option<_>>()?;
     let mut slots = [0; Level::ALL.len()];
     for (slot, (priority, _)) in slots.iter_mut().zip(&levels) {
         *slot = *priority;

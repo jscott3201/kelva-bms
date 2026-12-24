@@ -14,21 +14,34 @@ use kelva_base::digest::Digest;
 use kelva_base::id::{DeviceId, EquipmentId, NetworkId, PointId};
 use kelva_base::time_zone::{SystemZones, TimeZone, choose_utc};
 use kelva_points::command::LevelTable;
-use kelva_points::point::{Accepts, Kind, PointUnit, Scale, Unit};
+use kelva_points::point::{Accepts, Kind, PointUnit};
 use kelva_points::text::FieldText;
 use kelva_runtime::author::Author;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
 
-use super::finding::{Place, Problem, name_of};
+use super::finding::{At, Findings, Place, Problem};
 use super::level_table;
+use super::names::{
+    DEVICE_FAULT, KINDS, OBJECT_TYPES, OUT_OF_SERVICE, ObjectType, PROPERTIES, SCALES, units,
+};
 use super::section::{Field, Found, Section, is_one_station};
 
-/// The last instance that a BACnet object, and so a device, can have. The driver has the same limit.
-const LAST_INSTANCE: i64 = 4_194_302;
+/// The instances that a BACnet object, and so a device, can have. The driver has the same limit.
+pub(super) const INSTANCES: RangeInclusive<i64> = 0..=4_194_302;
 
-/// The longest stale-after, in seconds: three missed reads at the slowest of the poll classes that the
+/// The stale-after of a point, in seconds. The longest is three missed reads at the slowest of the poll classes that the
 /// driver binding note proposes, which is 5 minutes.
-const LONGEST_STALE_AFTER: i64 = 15 * 60;
+pub(super) const STALE_AFTER: RangeInclusive<i64> = 1..=15 * 60;
+
+/// The numbers that a state of a point can have.
+pub(super) const STATES: RangeInclusive<i64> = 1..=u32::MAX as i64;
+
+/// What the address of a device looks like.
+pub(super) const DEVICE_ADDRESS: &str =
+    "the IPv4 address and the UDP port of one device, such as 192.0.2.20:47808";
+
+/// What the broadcast address of a network looks like.
+pub(super) const BROADCAST: &str = "the IPv4 broadcast address of the network, such as 192.0.2.255";
 
 /// The most commands in a minute that a file can ask for. The ledger keeps about a kilobyte of each for good, so
 /// a program that asks without end makes most of a gigabyte a day with this many.
@@ -36,16 +49,27 @@ const MOST_COMMANDS_PER_MINUTE: i64 = 600;
 
 /// All sections of the file. `None` is one that is missing or is no table.
 pub(super) struct File {
-    pub(super) time_zone: Option<TimeZone>,
+    pub(super) time_zone: Option<Zone>,
+    pub(super) things: Things,
+    pub(super) level_table: Option<LevelTable>,
+    pub(super) store: Option<PathBuf>,
+    pub(super) api: Option<Api>,
+}
+
+/// What the second and the third pass look at.
+pub(super) struct Things {
     pub(super) network: Option<Network>,
     pub(super) device: Option<Device>,
     pub(super) points: Option<Vec<PointRow>>,
     pub(super) rule: Option<Rule>,
-    pub(super) level_table: Option<LevelTable>,
     /// The points that may be commanded. An entry that is no id is left out.
     pub(super) allow_list: Option<Vec<Found<PointId>>>,
-    pub(super) store: Option<PathBuf>,
-    pub(super) api: Option<Api>,
+}
+
+pub(super) struct Zone {
+    pub(super) zone: TimeZone,
+    /// Whether the file names it. If not, it is the default.
+    pub(super) is_named: bool,
 }
 
 pub(super) struct Network {
@@ -93,39 +117,6 @@ pub(super) struct Api {
     pub(super) commands_per_minute: NonZeroU32,
 }
 
-/// A type of BACnet object whose present value can be a point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ObjectType {
-    /// The number of the type in the protocol.
-    pub(super) number: u16,
-    /// The kind of value that the driver makes of its present value.
-    pub(super) kind: Kind,
-    /// Whether an object of this type can have a priority array.
-    pub(super) takes_commands: bool,
-}
-
-const fn object(number: u16, kind: Kind, takes_commands: bool) -> ObjectType {
-    ObjectType {
-        number,
-        kind,
-        takes_commands,
-    }
-}
-
-/// The types under the names that the protocol gives them.
-pub(super) const OBJECT_TYPES: &[(&str, ObjectType)] = &[
-    ("analog-input", object(0, Kind::Number, false)),
-    ("analog-output", object(1, Kind::Number, true)),
-    ("analog-value", object(2, Kind::Number, true)),
-    ("binary-input", object(3, Kind::Boolean, false)),
-    ("binary-output", object(4, Kind::Boolean, true)),
-    ("binary-value", object(5, Kind::Boolean, true)),
-    ("multi-state-input", object(13, Kind::Multistate, false)),
-    ("multi-state-output", object(14, Kind::Multistate, true)),
-    ("multi-state-value", object(19, Kind::Multistate, true)),
-    ("characterstring-value", object(40, Kind::Text, true)),
-];
-
 /// Reads the whole file, whose bytes have this digest. `zones` is the zone data of the operating system.
 pub(super) fn read(file: &Section<'_>, digest: Digest, zones: &SystemZones) -> File {
     let time_zone = match file.optional("site") {
@@ -142,37 +133,41 @@ pub(super) fn read(file: &Section<'_>, digest: Digest, zones: &SystemZones) -> F
     let api = file.required("api");
     File {
         time_zone,
-        network: network.and_then(|field| field.table(self::network)),
-        device: device.and_then(|field| field.table(self::device)),
-        points: points.and_then(|field| self::points(&field)),
-        rule: rule.and_then(|field| field.table(|section| self::rule(section, digest))),
+        things: Things {
+            network: network.and_then(|field| field.table(self::network)),
+            device: device.and_then(|field| field.table(self::device)),
+            points: points.and_then(|field| self::points(&field)),
+            rule: rule.and_then(|field| field.table(|section| self::rule(section, digest))),
+            allow_list: allow_list.and_then(|field| field.table(self::allow_list)?),
+        },
         level_table: level_table.and_then(|field| field.table(level_table::read)?),
-        allow_list: allow_list.and_then(|field| field.table(self::allow_list)?),
         store: store.and_then(|field| field.table(self::store)?),
         api: api.and_then(|field| field.table(self::api)?),
     }
 }
 
-fn time_zone(section: &Section<'_>, zones: &SystemZones) -> Option<TimeZone> {
+fn time_zone(section: &Section<'_>, zones: &SystemZones) -> Option<Zone> {
     const KEY: &str = "time_zone";
     match section.optional(KEY) {
-        Some(field) => Some(field.time_zone(zones)?.value),
+        Some(field) => Some(Zone {
+            zone: field.time_zone(zones)?.value,
+            is_named: true,
+        }),
         None => Some(utc(section, KEY, zones)),
     }
 }
 
 /// The time zone of a site that names none, by `key` in this table. That of the operating system is not asked: whoever
 /// set up the machine may have had another place in mind, or none.
-fn utc(section: &Section<'_>, key: &'static str, zones: &SystemZones) -> TimeZone {
-    let utc = choose_utc(zones);
-    section.apply_default(key, format!("{:?}", utc.name().as_str()));
-    utc
+fn utc(section: &Section<'_>, key: &'static str, zones: &SystemZones) -> Zone {
+    let zone = choose_utc(zones);
+    section.apply_default(key, format!("{:?}", zone.name().as_str()));
+    let is_named = false;
+    Zone { zone, is_named }
 }
 
 fn network(section: &Section<'_>) -> Network {
     const STATION: &str = "the IPv4 address of one interface of this machine, such as 192.0.2.10";
-    const BROADCAST: &str = "the IPv4 broadcast address of the network, such as 192.0.2.255";
-    let is_broadcast = |address: &Ipv4Addr| is_one_station(*address) || address.is_broadcast();
     Network {
         id: section.required("id").and_then(|field| field.id()),
         interface: section
@@ -189,18 +184,25 @@ fn network(section: &Section<'_>) -> Network {
 }
 
 fn device(section: &Section<'_>) -> Device {
-    const ADDRESS: &str =
-        "the IPv4 address and the UDP port of one device, such as 192.0.2.20:47808";
-    let is_device = |address: &SocketAddrV4| is_one_station(*address.ip()) && address.port() != 0;
     Device {
         id: section.required("id").and_then(|field| field.id()),
         instance: section
             .required("instance")
-            .and_then(|field| whole(&field, 0..=LAST_INSTANCE)),
+            .and_then(|field| whole(&field, INSTANCES)),
         address: section
             .required("address")
-            .and_then(|field| field.parsed(ADDRESS, is_device)),
+            .and_then(|field| field.parsed(DEVICE_ADDRESS, is_device)),
     }
+}
+
+/// Whether a broadcast can go there.
+pub(super) fn is_broadcast(address: &Ipv4Addr) -> bool {
+    is_one_station(*address) || address.is_broadcast()
+}
+
+/// Whether one device can be there.
+pub(super) fn is_device(address: &SocketAddrV4) -> bool {
+    is_one_station(*address.ip()) && address.port() != 0
 }
 
 fn points(field: &Field<'_>) -> Option<Vec<PointRow>> {
@@ -211,50 +213,53 @@ fn points(field: &Field<'_>) -> Option<Vec<PointRow>> {
 }
 
 fn point(section: &Section<'_>) -> PointRow {
-    const KINDS: &[(&str, Kind)] = &[
-        (name_of(Kind::Number), Kind::Number),
-        (name_of(Kind::Boolean), Kind::Boolean),
-        (name_of(Kind::Multistate), Kind::Multistate),
-        (name_of(Kind::Text), Kind::Text),
-    ];
     let id = section.required("id").and_then(|field| field.id());
     let name = section.required("name").and_then(|field| field.words());
     let device = section.required("device").and_then(|field| field.id());
-    let mut object = section
+    let object = section
         .required("object_type")
         .and_then(|field| field.one_of(OBJECT_TYPES));
     let instance = section
         .required("object_instance")
-        .and_then(|field| whole(&field, 0..=LAST_INSTANCE));
-    // The driver reads the unit of a present value and of no other property, so nobody would notice a
-    // number in the wrong unit there.
+        .and_then(|field| whole(&field, INSTANCES));
     if let Some(field) = section.required("property") {
-        field.one_of(&[("present-value", ())]);
+        field.one_of(PROPERTIES);
     }
-    let kind_field = section.required("kind");
-    let mut kind = kind_field.as_ref().and_then(|field| field.one_of(KINDS));
-    if let (Some(field), Some(given), Some(of_object)) = (&kind_field, &kind, &object)
-        && of_object.value.kind != given.value
-    {
-        field.refuse(Problem::KindOfObject(of_object.value.kind));
-        // One of the two is wrong, and nobody knows which. So nothing is told that follows from either.
-        (kind, object) = (None, None);
-    }
+    let kind = section
+        .required("kind")
+        .and_then(|field| field.one_of(KINDS));
+    let (object, kind) = fitting(object, kind, section.context.findings);
     let stale_after = section
         .required("stale_after_seconds")
-        .and_then(|field| whole(&field, 1..=LONGEST_STALE_AFTER));
+        .and_then(|field| whole(&field, STALE_AFTER));
     PointRow {
         id,
         name,
         device,
         object,
         instance,
-        accepts: accepts(section, kind.map(|found| found.value)),
+        accepts: accepts(section, kind),
         stale_after: stale_after.map(|Found { value, place }| Found {
             value: Duration::from_secs(value),
             place,
         }),
     }
+}
+
+/// The type of the object and the kind of the point, when an object of the type has values of the kind.
+pub(super) fn fitting(
+    object: Option<Found<ObjectType>>,
+    kind: Option<Found<Kind>>,
+    findings: &Findings,
+) -> (Option<Found<ObjectType>>, Option<Kind>) {
+    if let (Some(object), Some(kind)) = (&object, &kind)
+        && object.value.kind != kind.value
+    {
+        findings.add(&kind.place, Problem::KindOfObject(object.value.kind));
+        // One of the two is wrong, and nobody knows which. So nothing is told that follows from either.
+        return (None, None);
+    }
+    (object, kind.map(|found| found.value))
 }
 
 /// The values that a point of this kind takes: its unit, and the lowest and the highest that can be true.
@@ -271,7 +276,7 @@ fn accepts(section: &Section<'_>, kind: Option<Kind>) -> Option<Accepts> {
         Some(Kind::Multistate) => {
             section.forbid("unit", "`kind = \"multistate\"`");
             section.forbid("scale", "`kind = \"multistate\"`");
-            let range = range(section, |field| whole(field, 1..=u32::MAX.into()));
+            let range = range(section, |field| whole(field, STATES));
             Some(Accepts::Multistate {
                 range: Some(range?),
             })
@@ -300,18 +305,9 @@ fn accepts(section: &Section<'_>, kind: Option<Kind>) -> Option<Accepts> {
 
 /// `None` is a mistake, and `Some(None)` a number that has no unit, which the file has to say.
 fn unit(section: &Section<'_>) -> Option<Option<PointUnit>> {
-    const SCALES: &[(&str, Scale)] = &[
-        ("absolute", Scale::Absolute),
-        ("difference", Scale::Difference),
-    ];
-    let units: Vec<(&str, Option<Unit>)> = Unit::ALL
-        .iter()
-        .map(|unit| (unit.code(), Some(*unit)))
-        .chain([("none", None)])
-        .collect();
     let unit = section
         .required("unit")
-        .and_then(|field| field.one_of(&units));
+        .and_then(|field| field.one_of(&units()));
     match unit.map(|found| found.value) {
         Some(Some(unit)) => {
             let scale = section.needed("scale", "a unit")?.one_of(SCALES)?.value;
@@ -340,13 +336,16 @@ fn range<T: PartialOrd>(
         return None;
     };
     let (lowest, highest) = (read(lowest), read(highest));
-    let (lowest, highest) = (lowest?.value, highest?.value);
-    if lowest < highest {
-        Some(lowest..=highest)
-    } else {
+    let rising = rising(lowest?.value, highest?.value);
+    if rising.is_none() {
         field.refuse(Problem::NotARange);
-        None
     }
+    rising
+}
+
+/// The range from the one to the other, when the first is below the second.
+pub(super) fn rising<T: PartialOrd>(lowest: T, highest: T) -> Option<RangeInclusive<T>> {
+    (lowest < highest).then_some(lowest..=highest)
 }
 
 fn rule(section: &Section<'_>, file: Digest) -> Rule {
@@ -365,10 +364,10 @@ fn rule(section: &Section<'_>, file: Digest) -> Rule {
         Some(Found {
             value: rows.map(Option::unwrap_or_default).collect(),
             // An input that is not bound is missing from the rule, so its line is that of the rule.
-            place: Place {
+            place: At::File(Place {
                 line: section.place.line,
                 key: field.place.key,
-            },
+            }),
         })
     });
     Rule {
@@ -400,7 +399,7 @@ fn device_fault(section: &Section<'_>, file: Digest) -> Option<DeviceFault> {
     const PASS: &str = "`device_fault = \"pass\"`";
     const HOLD: &str = "`device_fault = \"hold\"`, which is the default";
     let passes = match section.optional(KEY) {
-        Some(field) => field.one_of(&[("hold", false), ("pass", true)]),
+        Some(field) => field.one_of(DEVICE_FAULT),
         None => {
             section.forbid(REASON, HOLD);
             let default = DeviceFault::default();
@@ -436,8 +435,7 @@ fn device_fault(section: &Section<'_>, file: Digest) -> Option<DeviceFault> {
 fn out_of_service(section: &Section<'_>) -> Option<OutOfService> {
     const KEY: &str = "out_of_service";
     if let Some(field) = section.optional(KEY) {
-        let choices = [("pass", OutOfService::Pass), ("hold", OutOfService::Hold)];
-        return Some(field.one_of(&choices)?.value);
+        return Some(field.one_of(OUT_OF_SERVICE)?.value);
     }
     let default = OutOfService::default();
     let name = match default {

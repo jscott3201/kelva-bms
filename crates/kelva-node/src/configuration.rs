@@ -42,9 +42,11 @@ mod document;
 mod file;
 mod finding;
 mod level_table;
+mod names;
 mod references;
 mod schema;
 mod section;
+mod site;
 mod whole_file;
 
 use std::cell::RefCell;
@@ -56,8 +58,8 @@ use std::sync::Arc;
 use kelva_base::digest::Digest;
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_base::time_zone::{SystemZones, TimeZone};
-use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
-use kelva_drivers::contract::{PointAddress, PointSource, StationAddress};
+use kelva_drivers::bacnet::{IpPort, NetworkSettings};
+use kelva_drivers::contract::PointSource;
 use kelva_points::command::LevelTable;
 use kelva_points::point::Point;
 use kelva_runtime::binding::InputBinding;
@@ -66,8 +68,9 @@ use kelva_runtime::rule::FaultRule;
 pub use self::document::MAX_BYTES;
 pub use self::file::{Unreadable, read_file};
 use self::finding::Findings;
-pub use self::finding::{Finding, MAX_FINDINGS, Place, Problem, Refused};
+pub use self::finding::{At, Finding, MAX_FINDINGS, Place, Problem, Refused};
 use self::section::Context;
+pub use self::site::Site;
 
 /// The most points that a file may have, and the most entries of every other list in it. It bounds the work
 /// of the check, and is no promise that a device can be read for so many within the poll interval.
@@ -82,12 +85,7 @@ pub const MAX_POINTS: usize = 256;
 pub struct Configuration {
     file: Digest,
     time_zone: TimeZone,
-    port: IpPort,
-    network: NetworkSettings,
-    points: Vec<ConfiguredPoint>,
-    rule: Arc<FaultRule>,
-    equipment: EquipmentId,
-    inputs: Vec<InputBinding>,
+    site: Site,
     level_table: LevelTable,
     allow_list: Vec<PointId>,
     store: PathBuf,
@@ -120,6 +118,12 @@ impl Configuration {
         self.file
     }
 
+    /// What the file says of the site.
+    #[must_use]
+    pub const fn site(&self) -> &Site {
+        &self.site
+    }
+
     /// The time zone that the file names, and `Etc/UTC` when it names none. It has the zone data that the check has chosen.
     ///
     /// The node has one place that says which zone the site has, and only that one asks here.
@@ -131,38 +135,38 @@ impl Configuration {
     /// The UDP port of the node on the BACnet/IP network.
     #[must_use]
     pub const fn port(&self) -> IpPort {
-        self.port
+        self.site.port()
     }
 
     /// The network and its one device, with the limits of the driver. The file sets none of the limits:
     /// they are the driver's own.
     #[must_use]
     pub const fn network(&self) -> &NetworkSettings {
-        &self.network
+        self.site.network()
     }
 
     /// The points, in the order of the file. Each is collected.
     #[must_use]
     pub fn points(&self) -> &[ConfiguredPoint] {
-        &self.points
+        self.site.points()
     }
 
     /// The fault rule, loaded from the library of this build.
     #[must_use]
     pub const fn rule(&self) -> &Arc<FaultRule> {
-        &self.rule
+        self.site.rule()
     }
 
     /// The piece of equipment that the rule watches.
     #[must_use]
     pub const fn equipment(&self) -> EquipmentId {
-        self.equipment
+        self.site.equipment()
     }
 
     /// What feeds each input of the rule: each one once, in the order of the file.
     #[must_use]
     pub fn inputs(&self) -> &[InputBinding] {
-        &self.inputs
+        self.site.inputs()
     }
 
     /// The level table, with who confirmed it if somebody has. Without that every write is refused.
@@ -221,10 +225,10 @@ pub fn check(file: &[u8], zones: &SystemZones) -> Result<Configuration, Refused>
         // Something was refused and nobody said so. The file is not taken all the same.
         (None, None) => Err(Refused {
             findings: vec![Finding {
-                place: Place {
+                place: At::File(Place {
                     line: 1,
                     key: String::new(),
-                },
+                }),
                 problem: Problem::Unfinished,
             }],
             more: 0,
@@ -246,71 +250,20 @@ fn run(file: &[u8], zones: &SystemZones, findings: &Findings) -> Option<Configur
     let read = |section: &section::Section<'_>| schema::read(section, digest, zones);
     let file = section::read_document(&document, &context, read);
 
-    let (points, rule) = references::check(&file, findings);
+    // A zone that is a default is no part of what the file says: it must not take away the one that a site has.
+    let named = file.time_zone.as_ref().filter(|it| it.is_named);
+    let named = named.map(|it| it.zone.name().clone());
+    let site = site::checked(&file.things, named, findings);
 
-    let limits = Limits::default();
-    whole_file::check(&file, &points, rule.as_deref(), &limits, findings);
-    drop(points);
-
-    let defaults = context.defaults.into_inner();
-    accepted(digest, file, rule?, limits, defaults)
-}
-
-/// Puts the sound parts together. `None` when one is not there.
-fn accepted(
-    digest: Digest,
-    file: schema::File,
-    rule: Arc<FaultRule>,
-    limits: Limits,
-    defaults: Vec<AppliedDefault>,
-) -> Option<Configuration> {
-    let network = file.network?;
-    let device = file.device?;
-    let rows = file.points?;
-    let section = file.rule?;
-    // The key was compared with that of the rule.
-    section.program_key?;
+    let allow_list = file.things.allow_list?.into_iter().map(|it| it.value);
     Some(Configuration {
         file: digest,
-        time_zone: file.time_zone?,
-        port: IpPort {
-            interface: network.interface?.value,
-            port: network.port?.value,
-            broadcast: network.broadcast?.value,
-        },
-        network: NetworkSettings {
-            network: network.id?.value,
-            device: DeviceSettings {
-                id: device.id?.value,
-                instance: device.instance?.value,
-                address: StationAddress::Ip(device.address?.value),
-            },
-            limits,
-        },
-        points: rows.iter().map(configured).collect::<Option<_>>()?,
-        rule,
-        equipment: section.equipment?.value,
-        inputs: section
-            .inputs?
-            .value
-            .iter()
-            .map(whole_file::binding)
-            .collect::<Option<_>>()?,
+        time_zone: file.time_zone?.zone,
+        site: site?,
         level_table: file.level_table?,
-        allow_list: file.allow_list?.iter().map(|entry| entry.value).collect(),
+        allow_list: allow_list.collect(),
         store: file.store?,
         api: file.api?,
-        defaults,
+        defaults: context.defaults.into_inner(),
     })
-}
-
-fn configured(row: &schema::PointRow) -> Option<ConfiguredPoint> {
-    let point = whole_file::point(row)?;
-    let object = row.object.as_ref()?.value;
-    let source = PointSource {
-        point: point.id,
-        device: row.device.as_ref()?.value,
-        address: PointAddress::present_value(object.number, row.instance.as_ref()?.value),
-    };
-    Some(ConfiguredPoint { point, source })
 }

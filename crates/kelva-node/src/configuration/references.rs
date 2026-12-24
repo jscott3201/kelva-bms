@@ -10,8 +10,8 @@ use kelva_base::id::PointId;
 use kelva_faults::journal::{EventTooLong, longest_event_fits};
 use kelva_runtime::rule::FaultRule;
 
-use super::finding::{Findings, Problem, shown};
-use super::schema::{File, PointRow, Rule};
+use super::finding::{At, Findings, Problem, shown};
+use super::schema::{PointRow, Rule, Things};
 use super::section::Found;
 
 /// The points of the file by their ids.
@@ -37,16 +37,16 @@ impl<'f> Points<'f> {
 
 /// Checks the references, and gives the points and the rule that they lead to.
 pub(super) fn check<'f>(
-    file: &'f File,
+    file: &'f Things,
     findings: &Findings,
 ) -> (Points<'f>, Option<Arc<FaultRule>>) {
     let points = points(file, findings);
-    let mut allowed = BTreeMap::new();
+    let mut allowed: BTreeMap<PointId, &At> = BTreeMap::new();
     for entry in file.allow_list.iter().flatten() {
         if let Some(first) = allowed.get(&entry.value) {
-            findings.add(&entry.place, Problem::Duplicate(*first));
+            findings.add(&entry.place, Problem::Duplicate((*first).clone()));
         } else {
-            allowed.insert(entry.value, entry.place.line);
+            allowed.insert(entry.value, &entry.place);
             points.resolve(entry, findings);
         }
     }
@@ -67,19 +67,19 @@ pub(super) fn check<'f>(
     (points, built_in)
 }
 
-fn points<'f>(file: &'f File, findings: &Findings) -> Points<'f> {
+fn points<'f>(file: &'f Things, findings: &Findings) -> Points<'f> {
     let device = file.device.as_ref().and_then(|device| device.id.as_ref());
     let mut rows = BTreeMap::new();
-    let mut lines = BTreeMap::new();
+    let mut places: BTreeMap<PointId, &At> = BTreeMap::new();
     let mut is_complete = file.points.is_some();
     for row in file.points.iter().flatten() {
         if let Some(id) = &row.id {
-            if let Some(first) = lines.get(&id.value) {
-                findings.add(&id.place, Problem::Duplicate(*first));
+            if let Some(first) = places.get(&id.value) {
+                findings.add(&id.place, Problem::Duplicate((*first).clone()));
                 rows.remove(&id.value);
                 is_complete = false;
             } else {
-                lines.insert(id.value, id.place.line);
+                places.insert(id.value, &id.place);
                 rows.insert(id.value, row);
             }
         } else {
@@ -130,7 +130,7 @@ fn inputs(rule: &Rule, built_in: &FaultRule, findings: &Findings) {
     let Some(inputs) = &rule.inputs else {
         return;
     };
-    let mut bound: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut bound: BTreeMap<&str, &At> = BTreeMap::new();
     let mut is_complete = true;
     for row in &inputs.value {
         let Some(input) = &row.input else {
@@ -143,9 +143,9 @@ fn inputs(rule: &Rule, built_in: &FaultRule, findings: &Findings) {
             let names = built_in.inputs().map(str::to_owned).collect();
             findings.add(&input.place, Problem::NoSuchInput(names));
         } else if let Some(first) = bound.get(&*input.value) {
-            findings.add(&input.place, Problem::Duplicate(*first));
+            findings.add(&input.place, Problem::Duplicate((*first).clone()));
         } else {
-            bound.insert(&input.value, input.place.line);
+            bound.insert(&input.value, &input.place);
         }
     }
     for name in built_in.inputs() {
@@ -172,7 +172,7 @@ mod tests {
         let section = Rule {
             library_id: Some(Found {
                 value: "AHU-0039".to_owned(),
-                place: place.clone(),
+                place: At::from(&place),
             }),
             program_key: None,
             equipment: None,
@@ -193,7 +193,7 @@ mod tests {
             panic!("{refused}");
         };
         assert!(matches!(finding.problem, Problem::EventTooLong(_)));
-        assert_eq!(finding.place, place);
+        assert_eq!(finding.place, At::File(place));
         assert_eq!(
             finding.to_string(),
             "line 7, rule.library_id: this node does not run the rule: an event of the rule AHU-0039 can have 16385 bytes, \
