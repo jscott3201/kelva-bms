@@ -72,6 +72,7 @@ use std::time::SystemTime;
 use kelva_base::digest::Digest;
 use kelva_base::id::DraftId;
 use kelva_base::journal::{Act, Actor, ActorWords, Body, Entry, Outcome, Stamp, Subject, append};
+use kelva_base::redacted::Personal;
 use rusqlite::Transaction;
 
 pub(crate) use self::digest::digest;
@@ -299,7 +300,7 @@ impl fmt::Debug for DraftChange {
 pub struct Prepared {
     id: DraftId,
     step: Step,
-    who: String,
+    who: Personal<String>,
     at_utc_us: i64,
     entry: Option<Entry>,
 }
@@ -614,7 +615,7 @@ impl Prepared {
                 raised
             }
             Step::Discard { on } => {
-                let by = Some((&**who, self.at_utc_us));
+                let by = Some((who, self.at_utc_us));
                 raise(change, *id, *on, State::Discarded, by)?
             }
         };
@@ -661,7 +662,7 @@ fn raise(
     id: DraftId,
     revision: u64,
     state: State,
-    discarded: Option<(&str, i64)>,
+    discarded: Option<(&Personal<String>, i64)>,
 ) -> Result<DraftRef, DraftRefused> {
     expect_open(change, DraftRef { id, revision })?;
     table::raise(change, id, state, discarded)?;

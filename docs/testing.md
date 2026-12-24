@@ -407,6 +407,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   `KELVA_WRITE_JOURNAL_SCHEMAS=1 cargo nextest run -p <crate> each_kind_of_an_entry` writes them anew. For a new kind, add
   its body and its line in the list, and run that. Hygiene refuses a kind that is made outside of a list with
   [`scripts/check-journal-kinds.py`](../scripts/check-journal-kinds.py): nothing would hold its schema.
+- **Raw values.** A secret and a personal value, such as the name of a person, are in the two types of
+  `kelva_base::redacted`, which print a marker. [`scripts/check-raw-values.py`](../scripts/check-raw-values.py) has the
+  files that may make the call for the value itself, each with its reason. Hygiene refuses the call in any other file
+  of `crates/`, and a file on the list that has none. Tests may make it. The script's header says what it does not see.
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a

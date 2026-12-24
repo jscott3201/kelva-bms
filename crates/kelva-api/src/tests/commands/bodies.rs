@@ -1,11 +1,15 @@
 //! What a body may look like. The parser and the OpenAPI document are made from the same types, by two libraries
 //! that do not know of each other.
 
+use std::time::UNIX_EPOCH;
+
 use axum::body::Body;
+use kelva_base::id::ClaimId;
 use serde::de::DeserializeOwned;
 use serde_json::Map;
 
 use super::*;
+use crate::answer::claim::WriterAnswer;
 use crate::body;
 use crate::request::{CommandBody, ReleaseBody};
 use crate::tests::document;
@@ -97,4 +101,20 @@ async fn a_body_is_taken_in_the_forms_that_the_document_shows_and_in_no_other() 
     let release = json!({"by": "Ada", "reason": "It is warm enough."});
     let taken = the_parser_and_the_document_agree::<ReleaseBody>(&path, release).await;
     assert!(taken > 0);
+}
+
+/// The answer is to have the name. A log line about one of these is not.
+#[test]
+fn a_body_and_an_answer_can_be_printed_without_the_name_in_them() {
+    let release = json!({"by": "Ada", "reason": null});
+    let release: ReleaseBody = serde_json::from_value(release).unwrap();
+    let command: CommandBody =
+        serde_json::from_value(with(turn(true), "/by", "Ada".into())).unwrap();
+    let shown = format!("{command:?} {command:#?} {release:?} {release:#?}");
+    let asked = release.of(ClaimId::mint(UNIX_EPOCH, [1; 10]).unwrap());
+    let answer = WriterAnswer::from(&asked.unwrap_or_else(|_| panic!("it is a name")).by);
+    let shown = format!("{shown} {answer:?} {answer:#?}");
+    assert_eq!(shown.matches("[personal]").count(), 6, "{shown}");
+    assert!(!shown.contains("Ada"), "{shown}");
+    assert!(serde_json::to_string(&answer).unwrap().contains("Ada"));
 }

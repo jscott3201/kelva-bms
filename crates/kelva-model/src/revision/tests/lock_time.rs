@@ -84,7 +84,7 @@ fn measure(points: u32, touches_model: bool, writes_out: bool) {
         let publication = Publication {
             base: &base,
             at: clock.now(),
-            publisher: "J. Meyer",
+            publisher: &Personal::new("J. Meyer".to_owned()),
             summary: "One point renamed",
             checked_by: &checked_by,
             sections: &sections,

@@ -15,7 +15,6 @@ use super::schema::{File, PointRow, Rule};
 use super::section::Found;
 
 /// The points of the file by their ids.
-#[derive(Debug)]
 pub(super) struct Points<'f> {
     rows: BTreeMap<PointId, &'f PointRow>,
     /// Whether every point of the file is in `rows`. One with an id that cannot be read, or that is there

@@ -163,7 +163,7 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
     let signed_in = |id, name| Actor {
         who: Who::Person { id, name },
         session: Some(Mark::new("session-1").unwrap()),
-        origin: Some(Mark::new("site").unwrap()),
+        origin: Some(Personal::new(Mark::new("192.0.2.7").unwrap())),
     };
     let of_agent = |id, name, sponsor| Who::Agent { id, name, sponsor }.into();
     let of_application = |id, name| Who::Application { id, name }.into();
@@ -171,7 +171,7 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
     let actors: [(Actor, String); 7] = [
         (
             signed_in(person, name()),
-            format!("person {person} Ada - session-1 site signed_in"),
+            format!("person {person} Ada - session-1 192.0.2.7 signed_in"),
         ),
         (
             Who::PersonAsNamed(name()).into(),
@@ -201,23 +201,29 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
     let (actors, expected): (Vec<_>, Vec<_>) = actors.into_iter().unzip();
     for (actor, expected) in actors.into_iter().zip(&expected) {
         let words = actor.words();
-        let or_dash = |word: &Option<String>| word.clone().unwrap_or_else(|| "-".to_owned());
         let ActorWords { kind, .. } = &words;
+        let raw = |word: &Option<Personal<String>>| Some(word.as_ref()?.reveal_personal().clone());
         let others = [
-            &words.id,
-            &words.name,
-            &words.sponsor,
-            &words.session,
-            &words.origin,
-            &words.known,
+            words.id.clone(),
+            raw(&words.name),
+            words.sponsor.clone(),
+            words.session.clone(),
+            raw(&words.origin),
+            words.known.clone(),
         ];
-        let others = others.map(or_dash).join(" ");
+        let others = others.map(|word| word.unwrap_or("-".to_owned())).join(" ");
         assert_eq!(&format!("{kind} {others}"), expected);
         // Another table keeps exactly these, and says nothing of what is missing.
         let kept = actor.to_stored();
-        assert!(!kept.contains("null"), "{kept}");
-        assert_eq!(ActorWords::from_stored(&kept).unwrap(), words);
-        assert!(!format!("{words:?}").contains("Ada"));
+        assert!(!kept.reveal_personal().contains("null"));
+        assert_eq!(
+            ActorWords::from_stored(kept.reveal_personal()).unwrap(),
+            words
+        );
+        let shown = format!("{words:?} {actor:?} {actor:#?} {kept:?}");
+        for hidden in ["Ada", "192.0.2.7"] {
+            assert!(!shown.contains(hidden), "{shown}");
+        }
         let entry = altered(|act| act.actor = actor).unwrap();
         writer.change(|change| append(change, &entry)).unwrap();
     }
@@ -241,15 +247,16 @@ fn a_stored_actor_that_the_node_cannot_have_written_is_refused() {
             sponsor: Some(person),
         },
         session: mark.clone(),
-        origin: mark,
+        origin: mark.map(Personal::new),
     };
     let stored = longest.to_stored();
+    let stored = stored.reveal_personal();
     assert!(
         stored.len() <= ActorWords::LONGEST_STORED,
         "{}",
         stored.len()
     );
-    assert_eq!(ActorWords::from_stored(&stored), Ok(longest.words()));
+    assert_eq!(ActorWords::from_stored(stored), Ok(longest.words()));
 
     let ada = format!(r#"{{"id":"{person}","kind":"person","known":"signed_in","name":"Ada"}}"#);
     assert!(ActorWords::from_stored(&ada).is_ok());
@@ -357,7 +364,7 @@ fn only_what_the_note_lists_may_be_missing_in_the_table() {
 #[test]
 fn a_name_and_a_mark_are_bounded_and_have_something_to_see() {
     for good in [&*"ü".repeat(128), "👨\u{200D}🔧", "Ada \u{FFFD}L.", "-"] {
-        assert_eq!(Name::new(good).unwrap().as_str(), good);
+        assert_eq!(Name::new(good).unwrap().reveal_personal(), good);
     }
     let unseen = ["", " ", "\u{200D}", "\u{FFFD}", "\u{3164}"];
     let not_safe = ["Ada\0", "Ada\u{85}", "a\u{202E}b", "a\u{200B}b"];
