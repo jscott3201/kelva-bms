@@ -93,7 +93,8 @@ when there are more. The rest are read by id.
 
 ### How many, and when
 
-**One writer.** The request service writes every event of both topics. A comfort call's event is written
+**One writer.** The request service writes every event of both topics. Both begin at v0.15. Until then a
+comfort call leaves its journal entries, and a page reads calls through their operations. A comfort call's event is written
 in the transaction that changes the call. A request's row belongs to `kelva-points`, which journals the
 change itself in the same transaction. The service writes the event right after it, in its own
 transaction, together with the row of the table above.
@@ -149,14 +150,28 @@ and nothing else.
 
 | Release | What |
 | --- | --- |
-| v0.5.2 Install (AIO-1251, AIO-1252) | The record with the shipped kinds and the sources phone, walk-in and email; the snapshot; note, follow-up, resolve with an outcome, open again; the right Comfort calls; caller text and its retention; the tab with the open calls, the short form, a call's page, and follow-ups on Now |
-| v0.8.1 Operate (AIO-325, AIO-331) | The site's own and hidden kinds, groups with their counts and one act on a group, the resolved ones by filter, linked work, the monthly report |
+| v0.5.2 Install (AIO-1251, AIO-1252) | The record with the shipped kinds and the sources phone, walk-in and email; the snapshot; note, follow-up, resolve with an outcome, open again; the right Comfort calls; caller text and its retention; the tab with the open calls and the resolved ones by filter; the calls of a space on its page, with "log a call"; the short form, a call's page, and follow-ups on Now |
+| v0.8.1 Operate (AIO-325, AIO-331) | The site's own and hidden kinds, groups with their counts and one act on a group, the monthly report |
+| v0.9 Notify (AIO-442, AIO-944) | Linked work, with the work items |
 | v0.11 Agents | The note an agent may add |
 | v0.15 Tenants | Calls from requests and reports, `adjusted`, the occupant reference and the events for apps |
 
 Each step adds the fields it needs. A site that goes from v0.5.2 to v0.12 keeps its calls, because the one
-conversion between the two carries them over (AIO-1167). A store that comes back from a backup may
-hold caller text past its retention: the node blanks it before anybody can read it.
+conversion between the two carries them over (AIO-1167).
+
+### Blanking waits for a clock that can be trusted
+
+Blanked text is gone for good, so a wrong clock must not decide it. The guard is the one that the log
+store has ([logging.md](logging.md)), and it holds for the occupant reference too.
+
+- **Nothing is blanked for its age** while the clock is not trusted, or within 24 hours after a step of
+  more than an hour.
+- **A text that the node can't show to be inside its retention is not shown.** So a store that comes
+  back from a backup shows no text past its retention, and the node blanks it as soon as the first rule
+  lets it. While the clock is not trusted, only text typed since the node started is shown, its age
+  counted on the boot clock.
+- **A text typed while the clock was not trusted** counts its age from the moment the clock is trusted
+  again, because the time it was written with means nothing.
 
 ### Who creates one
 
@@ -258,7 +273,8 @@ may do it. The tab works the same with AI off.
 
 ### Comfort calls
 
-Follow-ups that are due come first, then the open groups by their latest call. Until v0.8.1 the open calls
+Follow-ups that are due come first, then the open groups by their latest call. A follow-up leaves that
+place, and Now, when it is moved or cleared or the call is resolved. Until v0.8.1 the open calls
 are not grouped, and the newest come first. Resolved ones, of the
 last 30 days, come by filter; older ones are in the monthly report. A person can log a call, add a
 note, set a follow-up, link work, resolve one or a group with an outcome, and open one again. One act
@@ -426,6 +442,9 @@ through the site link", like the other types. The space read is a read, under th
   published is refused. A kind in use cannot be deleted.
 - A snapshot with a stale temperature holds no number. An agent's read of a call holds no caller text.
 - A reference older than 13 months and a caller text past its retention are gone.
+- A start with a clock a year ahead that is not trusted: nothing is blanked, however long it lasts. A step
+  of two hours: nothing is blanked for 24 hours. In neither is a text past its retention shown. A text typed before the clock was
+  trusted keeps its whole retention.
 
 **The staff page**
 

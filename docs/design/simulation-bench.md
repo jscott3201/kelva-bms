@@ -223,7 +223,7 @@ place to look, shows it here before a building's own operator finds it.
 
 | Release, closing test | What the day gains |
 | --- | --- |
-| v0.5.2 Install (AIO-1162) | The start of the day on Now; one list with an alarm and a fault case; the case opened and its cause found; a complaint logged at phone width, its follow-up coming due; the end of the day |
+| v0.5.2 Install (AIO-1162) | The start of the day on Now; one list with an alarm and a fault case; the case opened and its cause found; a complaint logged at phone width, its follow-up coming due; the end of the day, which is the shift note written |
 | v0.6 Command (AIO-526) | The complaint answered with a temporary setpoint change that ends by itself; an override that the end of the day shows as still running |
 | v0.8.1 Operate (AIO-528) | The full day decided on 2026-12-21: ten alarms, three complaints, a failed sensor and a filter change |
 | v0.9 Notify (AIO-529) | A bad alarm hour with a device lost; a night in which only what may wake somebody does; a contractor's visit; the handover. Messages are counted |
@@ -234,10 +234,11 @@ place to look, shows it here before a building's own operator finds it.
   planted (a fault, a lost device, a caller) comes from the scenario, and the person learns of it only from a page or a message.
 - **Desk and phone width,** where the workspace offers the act on a phone.
 - **What it writes down,** for each moment: steps (a press, a typed field), pages opened, messages received, and what was
-  planted and not found. The figures of each release stand beside those before, in one file in the repository.
+  planted and not found. The figures of each release stand beside those before, in one file in the repository,
+  and are compared moment by moment, because the total grows with the day.
 - **What fails it:** a moment without a screen, or a planted problem that was not found. With the assistant on, a
-  problem missed that was found with it off, or an alarm that comes later, fails too. More steps than the
-  release before is a finding to explain in the pull request, not a red test.
+  problem missed that was found with it off, or an alarm that comes later, fails too. More steps for a moment
+  than the release before is a finding to explain in the pull request, not a red test.
 - **No minutes.** A script does not read or hesitate, so it says nothing about how long a person takes. That needs
   people, and no release claims it.
 

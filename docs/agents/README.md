@@ -69,7 +69,7 @@ crates.
 | v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 29, web 5 |
 | v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2 | web 26, services 26, platform 1 |
 | v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
-| v0.5.2 Install | `kelva-platform` | `kelva-platform` on another crate | `kelva-services`, then `kelva-web`, then `kelva-field` for the closing scenario on the bench | platform 9, web 2, services 1, API 1 |
+| v0.5.2 Install | `kelva-platform` | `kelva-platform` on another crate | `kelva-services`, then `kelva-api`, `kelva-web`, then `kelva-field` for the closing scenario on the bench | platform 9, web 2, services 1, API 1 |
 | v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 9, web 7, field 3, API 1 |
 | v0.7 Diagnose | `kelva-field` | `kelva-web` | `kelva-platform`, then `kelva-command`, `kelva-control` | field 9, web 7, platform 4, command 1, control 1, API 1 |
 | v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | platform 10, model 11, web 9, services 4, field 4, command 3, API 2 |
