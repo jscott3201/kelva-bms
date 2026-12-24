@@ -490,7 +490,7 @@ Both switches sit in the header of every page for anyone who may trip that switc
 
 | Switch | The sheet lists | Then |
 | --- | --- | --- |
-| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); agents' open proposals that will be withdrawn (owner, 2026-12-21, [agent-tools.md](agent-tools.md)); agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
+| Stop agents | Agent claims that will be released, by equipment; agent-made schedule one-offs that will be removed (AIO-183); agents' open proposals that will be withdrawn (owner, 2026-12-21, [agent-tools.md](agent-tools.md)); the count of agent runs, the shadow runs that agents started and nobody has taken over, and the request rate they add, which go on unless the person ends them here; agents that will drop to level 0 | One press to confirm. The header turns to a red band on every page: “Agents stopped by (name) at 14:02” |
 | Stop automation | Everything above, plus Demand, Request, Sequence and Schedule claims that will be released; points whose behaviour on loss is Hold, which keep their value; that people can still command | Same, with its own band |
 
 The sheet shows counts first and the full list behind them, so a large site does not turn the confirmation into a scroll. While releases are paced out, the band shows progress (“312 of 480 released”). Resetting is not in the header: it is an administration page that needs the Administrator right and a fresh sign-in, and it shows what will resume before it does.
