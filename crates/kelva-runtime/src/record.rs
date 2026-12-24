@@ -1,8 +1,8 @@
-//! What names whatever runs: the programs and their revisions.
+//! What names whatever runs: the programs, their revisions, and the bindings.
 //!
 //! A deployment, a fault event or a case has to say for good what ran. It names the [revision of the
-//! program](program::ProgramRevision) by the key of its source, and the card that was read by its digest. Both are here,
-//! and stay as they are.
+//! program](program::ProgramRevision) by the key of its source, the card that was read by its digest, and the
+//! [binding](binding::BindingRevision) by its id. All three are here, and stay as they are.
 //!
 //! # The tables
 //!
@@ -13,26 +13,30 @@
 //! - `runtime_program_engine` has what each version of the engine calls a revision, and `runtime_program_file` the cards
 //!   and the vectors that came with its source, each by its digest (both of the record kind append-only log). A library
 //!   that corrects a card and leaves the program alone adds a row there.
+//! - `runtime_binding` has the bindings in the order in which they were saved, and `runtime_binding_input` the inputs of
+//!   each (record kind: content revision).
 //!
 //! # Nothing is changed
 //!
-//! There is no function here that changes or removes a row. A change of a program is another revision.
+//! There is no function here that changes or removes a row. A change of a program or a binding is another revision.
 //!
 //! SQLite lets anybody who may write to the file change one all the same. So each row has a digest of what it says, and the
 //! source and each file are held against theirs. What does not match is [`Unreadable::Altered`], and nothing of it comes
 //! out. A row that somebody took away, or whose id or key was altered, is a row that is not there. Nobody notices here
-//! when somebody works the digests out again. The [journal](crate::journal) has an entry for each revision.
+//! when somebody works the digests out again. The [journal](crate::journal) has an entry for each revision and
+//! each binding.
 //!
 //! # Inside a change
 //!
 //! Everything here runs in a transaction of the caller, whose [writer](kelva_base::store::Writer) has the tables of
-//! [`SHAPES`] and those of the journal. So a program and whatever names it can be one change: when one of them is refused,
-//! give all of it up.
+//! [`SHAPES`] and those of the journal. So a program and its binding can be one change: when one of them is refused, give
+//! all of it up.
 //!
 //! The design is the sequence deployment note, `docs/design/sequence-deployment.md` (AIO-31), "What the node stores", and
 //! the configuration and identity note, `docs/design/configuration-identity.md` (AIO-17), "Site, node and program
 //! identity".
 
+pub mod binding;
 pub mod program;
 mod row;
 
@@ -40,7 +44,7 @@ use std::error::Error;
 use std::fmt;
 
 use kelva_base::digest::Digest;
-use kelva_base::id::{EntityId, ProgramId};
+use kelva_base::id::{BindingId, EntityId, ProgramId};
 use kelva_base::journal::{
     self, Act, Actor, Body, Entry, NotAnEntry, NotAppended, Outcome, Stamp, Subject,
 };
@@ -50,11 +54,13 @@ use rusqlite::Transaction;
 use crate::rule::ProgramKey;
 
 /// The tables of the records.
-pub const SHAPES: [Shape; 4] = [
+pub const SHAPES: [Shape; 6] = [
     program::PROGRAMS.shape,
     program::REVISIONS.shape,
     program::ENGINES.shape,
     program::FILES.shape,
+    binding::BINDINGS.shape,
+    binding::INPUTS.shape,
 ];
 
 /// Who stores something here, and when. The entry in the journal is theirs.
@@ -72,6 +78,7 @@ impl By {
         &self,
         change: &Transaction<'_>,
         subject: impl Into<EntityId>,
+        others: Vec<Subject>,
         body: impl Body,
     ) -> Result<(), Refused> {
         let entry = Entry::of(Act {
@@ -80,7 +87,7 @@ impl By {
             operation: None,
             actor: self.actor.clone(),
             subject: Subject::of(subject),
-            others: Vec::new(),
+            others,
             outcome: Some(Outcome::Applied),
             body,
         });
@@ -102,6 +109,10 @@ pub enum Record {
     ContentId(ProgramKey),
     /// A card or a vector file of the program revision with this key.
     File(ProgramKey),
+    /// The binding with this id.
+    Binding(BindingId),
+    /// The binding that was saved last.
+    NewestBinding,
 }
 
 /// Why a record cannot be read. Nothing of what it says came out.
@@ -115,7 +126,7 @@ pub enum Unreadable {
     Gone(Record),
 }
 
-/// Why a program was not stored. The change is to be given up then.
+/// Why a program or a binding was not stored. The change is to be given up then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// The store itself, or a record that is there already and cannot be read.
@@ -140,6 +151,8 @@ pub enum Refused {
         /// The version of the engine.
         engine_version: String,
     },
+    /// The node has no program revision with this key, so nothing can be bound to it.
+    NoRevision(ProgramKey),
     /// The id is that of a record that is there already. Nothing is written over, whether it says the same or not.
     IdTaken(EntityId),
     /// There can be no entry of it in the journal.
@@ -175,6 +188,8 @@ impl fmt::Display for Record {
             Self::Revision(key) => write!(f, "the program revision {key}"),
             Self::ContentId(key) => write!(f, "a content id of the program revision {key}"),
             Self::File(key) => write!(f, "a card or vector file of the program revision {key}"),
+            Self::Binding(id) => write!(f, "the binding {id}"),
+            Self::NewestBinding => f.write_str("the newest binding"),
         }
     }
 }
@@ -219,6 +234,7 @@ impl fmt::Display for Refused {
                 f,
                 "the engine {engine_version} has another content id for the program {key} than the one that is stored"
             ),
+            Self::NoRevision(key) => write!(f, "the node store has no program revision {key}"),
             Self::IdTaken(id) => write!(f, "the node store has a record {id} already"),
             Self::Entry(why) => why.fmt(f),
             Self::Journal(why) => why.fmt(f),

@@ -68,8 +68,9 @@ impl Table {
         rows.map_err(why)
     }
 
-    /// The digest of these values of a row of this table. Two with the same one are the same, to the last bit of a number.
-    fn digest(&self, row: &[Sql]) -> Digest {
+    /// The digest of these values of a row of this table, and of whatever belongs to it. Two with the same one are the same,
+    /// to the last bit of a number.
+    pub(super) fn digest<'a>(&self, values: impl IntoIterator<Item = &'a Sql>) -> Digest {
         let mut hash = Sha256::new();
         let mut add = |kind: u8, bytes: &[u8]| {
             hash.update([kind]);
@@ -77,7 +78,7 @@ impl Table {
             hash.update(bytes);
         };
         add(0, self.shape.name.as_bytes());
-        for value in row {
+        for value in values {
             match value {
                 Sql::Null => add(1, &[]),
                 Sql::Integer(number) => add(2, &number.to_le_bytes()),
@@ -108,6 +109,22 @@ impl Table {
 
 pub(super) fn blob(digest: &Digest) -> Sql {
     Sql::Blob(digest.as_bytes().to_vec())
+}
+
+/// The digest in a column. `None` when there is none.
+pub(super) fn digest_in(value: &Sql) -> Option<Digest> {
+    match value {
+        Sql::Blob(bytes) => Some(Digest::from_bytes(bytes.as_slice().try_into().ok()?)),
+        _ => None,
+    }
+}
+
+/// The whole number in a column. `None` when there is none.
+pub(super) const fn integer(value: &Sql) -> Option<i64> {
+    match value {
+        Sql::Integer(number) => Some(*number),
+        _ => None,
+    }
 }
 
 /// The text in a column. `None` when there is none.

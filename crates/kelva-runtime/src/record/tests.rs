@@ -2,6 +2,7 @@
 
 mod altered;
 mod at_once;
+mod binding;
 mod killed;
 mod library;
 
@@ -150,10 +151,14 @@ impl Node {
         let (identity, by) = (made.identity(), self.by());
         let files = (made.vectors, made.card);
         let rule = LibraryRule::from_parts(made.bundle_id, made.cxf, files, &identity)?;
-        let taken_in = self
-            .writer
-            .change(|change| take_in(change, &rule, id(fresh), &by));
-        taken_in.map_err(|error| match error {
+        self.changes(|change| take_in(change, &rule, id(fresh), &by))
+    }
+
+    fn changes<T>(
+        &mut self,
+        changes: impl FnOnce(&Transaction<'_>) -> Result<T, Refused>,
+    ) -> Result<T, Refused> {
+        self.writer.change(changes).map_err(|error| match error {
             ChangeError::NotStored(why) => why,
             ChangeError::NotKnown(why) => panic!("{why}"),
         })
@@ -173,10 +178,15 @@ impl Node {
         found.unwrap().map(|file| file.content)
     }
 
-    /// How many rows the four tables have, in their order.
+    /// How many rows the four tables of the programs have, in their order.
     fn rows(&self) -> [i64; 4] {
+        let [programs, revisions, engines, files, ..] = SHAPES;
+        self.rows_of([programs, revisions, engines, files])
+    }
+
+    fn rows_of<const N: usize>(&self, tables: [Shape; N]) -> [i64; N] {
         let reader = Connection::open(self.folder.file()).unwrap();
-        SHAPES.map(|shape| {
+        tables.map(|shape| {
             let count = format!("SELECT count(*) FROM {}", shape.name);
             reader.query_row(&count, [], |row| row.get(0)).unwrap()
         })
@@ -479,6 +489,7 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
             },
             ["0.13.0", &key_text],
         ),
+        (Refused::NoRevision(key), ["no program revision", &key_text]),
         (
             Refused::IdTaken(id::<kelva_base::id::kind::Program>(1).into()),
             [&*program_id(1), "already"],

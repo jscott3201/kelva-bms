@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The node has a new binding of a program to a piece of equipment. The entry is about the binding, and it also names the\nprogram and the equipment. A start of the node that finds nothing new has none.",
+  "properties": {
+    "digest": {
+      "description": "The digest of everything that the record of the binding says.",
+      "type": "string"
+    },
+    "equipment": {
+      "description": "The equipment that the program is about.",
+      "type": "string"
+    },
+    "node_file": {
+      "description": "The digest of the node file, when the binding is from there. It is null when a person saved it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "program_key": {
+      "description": "The SHA-256 of the CXF source of the program, which names its revision for good.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "digest",
+    "equipment",
+    "node_file",
+    "program_key"
+  ],
+  "title": "runtime.binding.stored",
+  "type": "object"
+}
