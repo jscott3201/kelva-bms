@@ -651,7 +651,8 @@ something, so no setting undoes them.
 | Several identity providers marked by party | v0.16 Integrate, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565, to ship with sign-in; both moved here by the owner on 2026-12-22) |
 | BACnet routing sessions and the service role | v0.16 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
 | Passkeys when reached by a name | v0.11.2 Harden |
-| Remote tunnels; the site link | After the first release |
+| The site link | v0.13 Link |
+| Remote tunnels | After the first release |
 
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before

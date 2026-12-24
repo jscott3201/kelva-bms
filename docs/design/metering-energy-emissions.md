@@ -12,7 +12,7 @@ Kelva should treat energy as a ledger: trusted meter intervals first, then energ
 - **What the review found.** The library’s 137 fault cards carry an `emissions` block, but its `scope` field is written six ways and its `method` field has values outside the schema; Brick has meters but no emissions terms; the two common marginal-emissions services cannot be redistributed under their free terms.
 - **What waits on the owner.** All six owner questions were answered on 2026-12-19, each as recommended; the note was accepted the same day.
 
-**Amended on 2026-12-21 (owner; AIO-317, AIO-930, AIO-934, AIO-342).** Modbus meters over TCP are read in the first release. A check for unusually high use and the month’s peak demand join it (“High-use check”, “Rollups and periods”). The energy pages are drawn and split into sized issues (“The energy pages”), and energy work lands on them. A new meter fact, the highest plausible rate, and the sensor check catch a counter that is decoded wrongly. Baselines and savings for one site have their own design note ([energy-baselines.md](energy-baselines.md)) and are built first after the first release.
+**Amended on 2026-12-21 (owner; AIO-317, AIO-930, AIO-934, AIO-342).** Modbus meters over TCP are read in the first release. A check for unusually high use and the month’s peak demand join it (“High-use check”, “Rollups and periods”). The energy pages are drawn and split into sized issues (“The energy pages”), and energy work lands on them. A new meter fact, the highest plausible rate, and the sensor check catch a counter that is decoded wrongly. Baselines and savings for one site have their own design note ([energy-baselines.md](energy-baselines.md)) and are built at v0.14 Savings, after v0.13 Link.
 
 *Diagram: Every figure traces to a meter reading, a fact and a factor edition (energy and emissions data path · 3 inputs, 3 steps, 3 outputs)*
 
@@ -203,7 +203,7 @@ A virtual meter is a signed sum of other meters, for example a building total or
 
 ### Baselines and savings
 
-Settled in [energy-baselines.md](energy-baselines.md) (AIO-930; owner, 2026-12-21): a savings study compares a meter with a weather baseline, a regression of daily energy on outdoor temperature, and gives a saving with its range, “no clear change”, or no result with the reason. The baseline locks when the savings period begins, or the study says there is none. Import of utility interval files and bills is built with it. All of it comes first after the first release, at v0.14 Savings (AIO-931). A study uses neither the degree-day trend above nor its 18 °C base. The demand response baseline (10 of 10) stays its own method for event days, and no screen says “baseline” alone.
+Settled in [energy-baselines.md](energy-baselines.md) (AIO-930; owner, 2026-12-21): a savings study compares a meter with a weather baseline, a regression of daily energy on outdoor temperature, and gives a saving with its range, “no clear change”, or no result with the reason. The baseline locks when the savings period begins, or the study says there is none. Import of utility interval files and bills is built with it. All of it is built at v0.14 Savings, after v0.13 Link (AIO-931). A study uses neither the degree-day trend above nor its 18 °C base. The demand response baseline (10 of 10) stays its own method for event days, and no screen says “baseline” alone.
 
 ### Emissions
 
