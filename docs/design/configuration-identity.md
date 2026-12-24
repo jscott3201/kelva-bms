@@ -848,7 +848,7 @@ The right to use the Emergency level and the right to make an override “until 
 
 A grant is a row of site configuration: a principal, a role or a right, a scope, and for Write a level ceiling. A scope is the site, a building or space with everything under it, an equipment class, one piece of equipment, or a point role within a class. Scopes come from the site model, so a grant follows equipment as it changes. A grant names a role or a right, never both and never neither. The site, a building or space and one piece of equipment are written as the id of the record. How a class, and a point role within a class, are written comes with the grants table (AIO-720); until then validate refuses both as “not known yet” and never lets one pass in silence (AIO-723).
 
-Every grant records who gave it and when it ends. Nobody can grant what they do not hold, and nobody can change a grant that applies to themselves. To end one’s own is allowed, behind the check on the last Administrator.
+Every grant records who gave it and when it ends. Nobody can grant what they do not hold, but for the right Shadow own draft, which only agents hold and an Administrator grants ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). Nobody can change a grant that applies to themselves. To end one’s own is allowed, behind the check on the last Administrator.
 
 ### One decision function
 
@@ -1003,7 +1003,7 @@ Nothing in this note needs an agent, and an agent gains no path that a person do
 
 | Task | AI off | AI on |
 | --- | --- | --- |
-| Change configuration | Workspace, command line or text apply, through draft and publish | An agent may also open a draft, fill it and run the plan. It may publish a draft of its own label and additive changes where it holds the right; a person publishes the rest |
+| Change configuration | Workspace, command line or text apply, through draft and publish | An agent may also open a draft, fill it and run the plan. It may publish a draft of its own label and additive changes, and a shadow run of its own draft, where it holds the right; a person publishes the rest |
 | Review a change | The plan and the diff | An agent may explain the plan in words. The plan itself is built by the node |
 | Find drift | Drift findings and `kelva site diff` | An agent may sort and summarise findings and propose a draft that resolves them |
 | Access | People, roles and grants | Each agent is a principal with a sponsor, an expiry and a token, never above its sponsor |

@@ -91,7 +91,7 @@ A **deployment** joins one program revision, one binding revision and a cadence.
 
 For a fault rule, shadow means its verdicts are recorded and raise no alarm.
 
-An agent may start a shadow run of a routine that it wrote, under a grant and with an end date (owner, 2026-12-24, AIO-157; [agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). A point that it named itself is marked, and the run counts toward a promotion only once a person has confirmed that binding.
+An agent may start a shadow run of a routine that it wrote, under a grant and with an end date (owner, 2026-12-24, AIO-157; [agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). A point that it named itself is marked, and the run counts toward a promotion only once a person has confirmed it. The confirmation is a record beside the binding revision and makes no new one.
 
 ### 6. Promote to active
 
@@ -122,9 +122,9 @@ During the soak period, rollback is the same swap in reverse, warm on both sides
 | Active | Yes, on live inputs | Command authority as leased claims | A recorded promotion |
 | Held | No frame accepted | Nothing new. Leases lapse and command authority applies each point’s fail-safe | Input qualification fails or the engine refuses a frame. A refused write does not hold (see below) |
 | Suspended | No | Nothing | Not a mode; see below |
-| Retired | No | Nothing. Claims released | A person, or replacement after the soak period |
+| Retired | No | Nothing. Claims released | A person, or replacement after the soak period; for a shadow run that an agent started, its end date or that agent |
 
-The table mixes two fields, which the runtime host note keeps apart. The deployment mode (shadow, active, retired; a draft before its first start) is configured and changes only by publish; the retirement at the end of a soak period was published with the promotion that set it. The instance state (loading, warming, running, holding, parked) is runtime, owned by the runtime host (AIO-7), and never published. Held above is the instance’s holding state: entered when input qualification fails or the engine refuses a frame, and cleared by itself when inputs recover. One refused or failed write is a recorded outcome, not a state change; repeated refusals park the instance (AIO-7); any other hold is a person’s or the host’s act. Suspended is not a mode: when a site model publish undercuts a binding, fault rules and shadows keep running flagged “needs rebinding”, and the publisher chooses hold or run for each active sequence (decided on AIO-9).
+The table mixes two fields, which the runtime host note keeps apart. The deployment mode (shadow, active, retired; a draft before its first start) is configured and changes only by publish; the retirement at the end of a soak period was published with the promotion that set it, and the end date of a shadow run that an agent started with its start. The instance state (loading, warming, running, holding, parked) is runtime, owned by the runtime host (AIO-7), and never published. Held above is the instance’s holding state: entered when input qualification fails or the engine refuses a frame, and cleared by itself when inputs recover. One refused or failed write is a recorded outcome, not a state change; repeated refusals park the instance (AIO-7); any other hold is a person’s or the host’s act. Suspended is not a mode: when a site model publish undercuts a binding, fault rules and shadows keep running flagged “needs rebinding”, and the publisher chooses hold or run for each active sequence (decided on AIO-9).
 
 ## What the node stores
 
@@ -134,7 +134,7 @@ These records are all in the node store, the one SQLite file the node’s crates
 | --- | --- | --- | --- |
 | Program | A name, a kind (sequence or fault rule), the library bundle id if it has one | A minted `pg_` id. The bundle id is a second, unique name that only a library program has | Renamed or retired |
 | Program revision | CXF bytes, I/O inventory, semantic records, provenance; for a site sequence its authoring source and receipts; for a library program its card and vectors | Program key: the SHA-256 of the CXF source | Never. A change is a new revision. Beside the row are two tables that only grow: one row for each engine version with its content id, and one row for each card and vector file that came with these bytes, by its digest (AIO-282) |
-| Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision |
+| Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision. Beside the row is a table that only grows: each point that an agent named and a person confirmed, with name and date |
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
 | Layout record | Block positions, the viewport, named frames, notes and folds for one program revision; presentation only, bounded, each save journaled ([graph-views.md](graph-views.md), amended 2026-12-21) | Program and program key | Saved; never part of the program key, the content id or a site revision |
 | Written sequence, answers to checks, kept comparisons | The words of a site program by clause, a person’s answer to each check on the drawing, and the figures of a comparison with another revision ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | Program revision and a number | Appended; never part of the program key, the content id or a site revision |
@@ -307,7 +307,7 @@ Every step above works from the workspace and the API with no model involved. AI
 | Step | AI off | AI on |
 | --- | --- | --- |
 | Author | A person writes the text form, or fills in the event action form | An agent drafts the text form from a description. The same validator and admission apply |
-| Bind | A person resolves the inputs the binder refused | An agent proposes a point for each refused input with its reasons. A person confirms. An agent’s proposal is never binder evidence |
+| Bind | A person resolves the inputs the binder refused | An agent proposes a point for each refused input with its reasons. A person confirms. In a shadow run of its own draft the agent may use the point before that, marked as named by it. An agent’s proposal is never binder evidence |
 | Start shadow | A person publishes the deployment in shadow | Under a grant, an agent starts a shadow run of its own draft |
 | Review shadow | A person reads the divergence report | An agent summarises where shadow and actual differ and what likely explains it |
 | Promote | A named person promotes | An agent may prepare the promotion and its evidence. It may not promote |

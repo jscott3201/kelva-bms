@@ -548,7 +548,7 @@ An agent uses the same API under its own grant. The owner decided the limits on 
 
 | An agent may | An agent may not |
 | --- | --- |
-| Read everything above | Make a rule live, pause or retire one |
+| Read everything above | Make a rule live, pause or retire one, but for ending a silent run that it started and that is still its own |
 | Add notes, attach analysis, and propose a diagnosis with its reasoning | Record a gate, an installation fact or a waiver |
 | Draft a work item for a person to send, and propose rules to enable, a retune, or a dismissal or snooze of a case of severity 1 or 2 or one that holds a posted alarm | Close a case, or acknowledge, snooze or dismiss one of severity 1 or 2 or one that holds a posted alarm |
 | Under a grant, acknowledge, snooze and dismiss cases of severity 3 and 4 that hold no posted alarm, with a reason and, for a snooze, an end date | Label an episode as a real fault or a false alarm in the field evidence |
@@ -570,7 +570,7 @@ A failed comparison is a **conformance finding**: “the controller’s supply a
 
 ### Shadow execution beside an existing controller
 
-A shadow deployment computes what a sequence would command and writes nothing. Its divergence report is the bar a sequence must pass before a person promotes it. The fault service takes one thing from it: a shadow that diverges persistently after promotion-grade agreement is a finding, usually that something on site changed. Before that point, divergence is trial data for the sequence and belongs to its own report, not to the case list.
+A shadow deployment computes what a sequence would command and writes nothing. Its divergence report is the bar a sequence must pass before a person promotes it. The fault service takes one thing from it: a shadow that diverges persistently after promotion-grade agreement is a finding, usually that something on site changed. A shadow run that an agent started never makes one: its divergence stays in its report ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). Before that point, divergence is trial data for the sequence and belongs to its own report, not to the case list.
 
 Fault rules get the same treatment in reverse. A new revision of a rule, or a retune, runs silently beside the live one. The service reports where their answers differ before the new one replaces the old.
 

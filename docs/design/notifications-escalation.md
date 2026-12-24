@@ -576,7 +576,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | AIO-971 | No recipient has a verified address | Journaled as skipped; the tab says that security notices reach nobody |
 | AIO-971 | An account whose name holds markup and a web address is locked | The name comes out as plain text with neither |
 | All | Agent calls any send, mute, pause or preference operation | Refused; not offered as a tool |
-| AIO-157 | An agent proposes a notice for the person it works for, who has allowed it | On at once, journaled with the agent and the person, shown with an undo |
+| AIO-157 | An agent proposes a notice for the person it works for, who has allowed it | Turned on without a press, in the digest and never at once; journaled with the agent and the person, shown with an undo |
 | AIO-157 | The same with the permission off, for somebody else, for a security notice, or after an undo | Not added. It waits as a proposal, or is refused where agents may not propose it |
 
 ## Owner questions
