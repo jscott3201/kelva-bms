@@ -22,8 +22,7 @@ pub fn ask(building: &Building, question: &str) -> Vec<String> {
     answers.map(Result::unwrap).collect()
 }
 
-/// The last entry of the journal. That is the second one, or the third when the scan thread lost a frame: the clock of the
-/// node goes on so fast here that it can.
+/// The last entry of the journal, whichever that is.
 const IS_LAST: &str = "sequence = (SELECT max(sequence) FROM base_journal)";
 
 /// The numbers of the starts that the store has counted.
@@ -103,10 +102,11 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
             "faults_newest_event",
             "ALTER TABLE faults_newest_event ADD COLUMN note TEXT",
         ),
-        // That of an earlier build, with the events that it has stored.
+        // That of an earlier build, with the events that it has stored. It misses a table that this build has, and does not
+        // get it.
         (
             "faults_event",
-            "CREATE TABLE faults_event (sequence INTEGER PRIMARY KEY)",
+            "CREATE TABLE faults_event (sequence INTEGER PRIMARY KEY); DROP TABLE faults_newest_event",
         ),
         (
             "points_claim",
@@ -118,7 +118,9 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
         ),
     ] {
         let building = after(does).await;
+        let before = tables(&building.store());
         let why = refused(&building).await;
+        assert_eq!(tables(&building.store()), before, "{table}");
         let is_named =
             matches!(why, StartFailed::Store(StoreError::OtherShape(name)) if name == table);
         assert!(is_named, "{table}: {why:?}");

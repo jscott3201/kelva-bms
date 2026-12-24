@@ -6,7 +6,7 @@
 //! the row are one change of the [node store](kelva_base::store), which says how the file is opened and what happens to a
 //! table of another shape. An event is on the disk, and not only with the operating system, before it counts as stored.
 //!
-//! # When somebody takes a part away by hand
+//! # When somebody alters a part by hand
 //!
 //! - Without its row a rule has no newest event until the next one. The recorder of the next start begins at session 1 again
 //!   and does not know when the rule was last evaluated. The events of before are where they were, and a new one is behind
@@ -15,6 +15,9 @@
 //!   because there is no row to compare it with. But two events can have the same session and the same due time now, and only
 //!   their numbers tell them apart. When the row is taken away between two tries of an event of which nobody knew whether it
 //!   was stored, the second try stores it once more.
+//! - With a higher `session` or `due_ns` than that of the newest event, the row is ahead of the journal. The recorder that runs
+//!   stores nothing then: each event waits, the row is the error that its status has, and what is given up is counted. The
+//!   recorder of the next start gets over it by itself, because its session is one above that of the row.
 //! - Without its entry an event is [unreadable](StoreError::Unreadable) for whoever asks for the newest of each rule. A page
 //!   of the events goes past its number, because the numbers of the events have gaps anyway. The recorder goes on from the
 //!   row. The check of the whole journal finds that an entry is missing, but not when it was the last one: the next entry has

@@ -378,6 +378,25 @@ mod tests {
         }
     }
 
+    /// The store has more of them than it gives at once, and no news comes that would make the stream ask again.
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_has_missed_more_than_two_pages_of_events_gets_each_of_them_at_once() {
+        let mut site = Site::new();
+        site.until_clear();
+        site.events_again(2 * PAGE.get(), 2_000);
+        let api = Api::new(&site);
+        let (_desk, mut said) = follow(&api, Start::After(EventId::parse("0")), desk(None));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for number in 1..=2 * PAGE.get() as u64 + 3 {
+            let event = timeout(Duration::from_secs(60), said.recv()).await;
+            let is_next =
+                matches!(&event, Ok(Some(Item::Event { stored, .. })) if stored.sequence == number);
+            assert!(is_next, "{number}: {event:?}");
+        }
+        says_nothing(&mut said).await;
+    }
+
     /// More entries of other kinds are on the way back than one question looks at events.
     #[tokio::test(start_paused = true)]
     async fn a_stream_that_begins_before_the_first_answer_goes_back_over_the_events_alone() {

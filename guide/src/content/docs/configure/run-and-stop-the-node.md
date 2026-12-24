@@ -206,8 +206,8 @@ No page or API shows the other entries yet.
   entry a minute. What comes sooner goes into the next entry, and so does what the disk did not take. What has no entry
   when the node stops is in the last lines of the log. After a kill, or an end with exit code 3, the journal misses what the
   thread lost after its last entry: up to a minute of it, or more if that entry says that the thread was still behind.
-- **A fault rule that says something else than before** has an entry, the fault event. It has the time at which the node
-  found the change. It also says whether the disk took it late.
+- **A fault rule that says something else than before** has an entry, the fault event. It also has two things that the API
+  does not show: the time at which the node found the change, and whether the disk took the entry late.
 - **The clock was set** by more than 2 seconds: the entry has the direction, how far, and why as far as the node can tell.
   The reason is `first_synchronisation` after a start of the machine, `while_the_node_was_down`, or `clock_set` for every
   other.

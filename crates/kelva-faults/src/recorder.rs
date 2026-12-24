@@ -32,7 +32,8 @@
 //! that. A file that somebody writes over is still the same file, and that is not noticed.
 //!
 //! Sometimes nobody can know whether an event was stored, because the file went away at that moment. It
-//! waits like the others, and each try stores it only when it is not there. So no event is in the file twice.
+//! waits like the others, and each try stores it only when it is not there. So no event is in the file twice. It counts as
+//! stored only when the file says that it is the newest event of its rule and equipment.
 //!
 //! An event that is longer than the journal takes would never be stored. A rule that can have one
 //! [does not run](crate::journal::longest_event_fits). Should there be one all the
@@ -311,9 +312,18 @@ impl Recorder {
                 let newest = self
                     .writer
                     .read(|moment| Newest::of(moment, &event.subject));
-                // It is only for the log. The event is stored, whatever comes of this, and a newer one can be as well.
-                let newest: Option<Newest> = newest.unwrap_or_default();
-                newest.filter(|it| it.is(event)).map(|it| it.entry)
+                match newest {
+                    Ok(Some(newest)) if newest.is(event) => Some(newest.entry),
+                    // Somebody has raised the row, or has taken it away since. This event may be in no entry.
+                    Ok(newest) => {
+                        let sequence = newest.map_or(0, |newest| newest.entry);
+                        return Some(Err(StoreError::Unreadable {
+                            sequence,
+                            what: "row",
+                        }));
+                    }
+                    Err(error) => return Some(Err(error)),
+                }
             }
             Err(error) => return Some(Err(error)),
         };

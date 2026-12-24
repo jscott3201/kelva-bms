@@ -41,17 +41,25 @@ fn an_earlier_session(folder: &Folder, frames: &[Frame]) {
     }
 }
 
-/// A recorder that has met a store which is held, and the connection that holds it. The table is there already. The writer
-/// has failed so often that it leaves the store alone for half a minute.
-pub(super) fn meets_a_held_store(folder: &Folder) -> (Connection, Recorder) {
-    let lock = other(folder);
+/// A recorder whose generation the store did not take when it opened, and has tried nothing since. The next try gets one.
+pub(super) fn is_refused_at_open(folder: &Folder) -> Recorder {
+    let other = other(folder);
     // Nobody can raise the highest number there is, and the refusal comes at once. While the store is held, the first try
     // would wait for five seconds.
     let highest = "UPDATE base_writer SET generation = 9223372036854775807";
-    lock.execute_batch(highest).unwrap();
-    let mut waits = recorder(folder);
-    lock.execute_batch("UPDATE base_writer SET generation = 1; BEGIN IMMEDIATE")
-        .unwrap();
+    other.execute_batch(highest).unwrap();
+    let recorder = recorder(folder);
+    let first = "UPDATE base_writer SET generation = 1";
+    other.execute_batch(first).unwrap();
+    recorder
+}
+
+/// A recorder that has met a store which is held, and the connection that holds it. The table is there already. The writer
+/// has failed so often that it leaves the store alone for half a minute.
+pub(super) fn meets_a_held_store(folder: &Folder) -> (Connection, Recorder) {
+    let mut waits = is_refused_at_open(folder);
+    let lock = other(folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let busy = StoreError::NoGeneration(Box::new(StoreError::Busy));
     for _ in 0..5 {
         waits.writer.pass_over_the_pause();

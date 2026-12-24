@@ -2,12 +2,12 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
-use kelva_base::journal::{Body, StoredEntry, entry_of_kind};
+use kelva_base::journal::{Body, Mark, Outcome, StoredEntry, Subject as Journalled, entry_of_kind};
 use proptest::prelude::*;
 
 use super::*;
 use crate::tests::events::{by_hand, event, every_answer, read_after};
-use crate::tests::fan::{Folder, held};
+use crate::tests::fan::{Folder, held, recorder_id};
 
 /// The events as they are in a file that was closed and opened again.
 fn there_and_back(events: &[AnswerEvent]) -> Vec<AnswerEvent> {
@@ -65,6 +65,43 @@ fn a_word_stands_for_one_case_and_another_word_for_none() {
     check::<Said>();
     check::<Reason>();
     check::<Halt>();
+}
+
+/// They are in the journal of every node, so none of them may come to stand for another case. Other tests hold those of the
+/// types that are not here.
+#[test]
+fn the_stored_words_are_these() {
+    fn words<T: Code + PartialEq + std::fmt::Debug>(expected: &[(T, &str)]) {
+        let all: Vec<_> = T::ALL.iter().map(|case| (*case, case.code())).collect();
+        assert_eq!(all, expected);
+    }
+    words(&[
+        (Halt::Loading, "loading"),
+        (Halt::Warming, "warming"),
+        (Halt::UnableToStart, "unable_to_start"),
+        (Halt::ClockOutOfRange, "clock_out_of_range"),
+        (Halt::Panicked, "panicked"),
+        (Halt::EngineNotBuilt, "engine_not_built"),
+        (Halt::EngineBuildStalled, "engine_build_stalled"),
+    ]);
+    words(&[
+        (Quality::Ok, "ok"),
+        (Quality::Stale, "stale"),
+        (Quality::Bad, "bad"),
+        (Quality::Down, "down"),
+        (Quality::Disabled, "disabled"),
+        (Quality::NeverRead, "never_read"),
+    ]);
+    words(&[
+        (RunStart::Load, "load"),
+        (RunStart::InputsBack, "inputs_back"),
+        (RunStart::FrameMissed, "frame_missed"),
+        (RunStart::FrameLate, "frame_late"),
+        (RunStart::ClockStep, "clock_step"),
+        (RunStart::InputGap, "input_gap"),
+        (RunStart::Panicked, "panicked"),
+        (RunStart::NotContinuous, "not_continuous"),
+    ]);
 }
 
 #[test]
@@ -208,6 +245,7 @@ proptest! {
 /// The entry of an event with an input and an output that says that the rule was not evaluated.
 fn entry() -> StoredEntry {
     let mut event = event(held("x", HoldCause::Stale));
+    event.due = Duration::from_secs(40);
     event.inputs = vec![number_input(21.5)];
     event.outputs = vec![Output {
         name: "yFault".into(),
@@ -265,6 +303,8 @@ fn a_body_that_says_two_things_or_nothing_is_an_error_and_never_an_answer() {
         to(r#""session":1"#, r#""session":01"#),
         to(r#""session":1"#, r#""session":18446744073709551616"#),
         to(r#""due_ns":"#, r#""due_ns":1844674407370955"#),
+        // One more than an integer of the store holds, which the row of state has for it.
+        to(":40000000000", ":9223372036854775808"),
         to(r#""run_cause":"inputs_back""#, r#""run_cause":"other""#),
         to(r#""continuous":true"#, r#""continuous":1"#),
         to(r#""program_key":""#, r#""program_key":"0"#),
@@ -292,6 +332,30 @@ fn a_body_that_says_two_things_or_nothing_is_an_error_and_never_an_answer() {
 #[test]
 fn an_entry_about_something_that_is_no_equipment_is_an_error() {
     let mut entry = entry();
-    entry.subject = kelva_base::journal::Subject::of(crate::tests::fan::recorder_id());
+    entry.subject = Journalled::of(recorder_id());
     assert_eq!(read(&entry), Err("subject"));
+}
+
+#[test]
+fn an_entry_that_the_recorder_cannot_have_written_is_an_error_whatever_its_body_says() {
+    let changes: [fn(&mut StoredEntry); 9] = [
+        |entry| entry.start = None,
+        |entry| entry.source = Some(entry.civil),
+        |entry| entry.operation = Some("points.command".into()),
+        |entry| entry.others = vec![entry.subject.clone()],
+        |entry| entry.outcome = Some(Outcome::Applied),
+        |entry| entry.actor.session = Some(Mark::new("s").unwrap()),
+        |entry| entry.actor.origin = Some(Mark::new("o").unwrap()),
+        |entry| entry.actor = Who::AtTheDevice.into(),
+        |entry| {
+            let service = NodeService::Node;
+            let id = recorder_id();
+            entry.actor = Who::Service { service, id }.into();
+        },
+    ];
+    for change in changes {
+        let mut entry = entry();
+        change(&mut entry);
+        assert_eq!(read(&entry), Err("entry"), "{entry:?}");
+    }
 }

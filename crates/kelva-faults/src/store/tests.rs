@@ -8,14 +8,14 @@ use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use kelva_base::journal::PageEnd;
+use kelva_base::journal::{Body, EntryKind, NodeService, PageEnd};
 use kelva_base::store::{ChangeError, Done};
 use kelva_runtime::frame::Answer;
 
 use super::*;
 use crate::event::AnswerEvent;
 use crate::reader::EventReader;
-use crate::tests::events::{by_hand, event, found, others, read_after, store};
+use crate::tests::events::{append, by_hand, event, found, others, read_after, store};
 use crate::tests::fan::{Folder, equipment, recorder_id, start};
 
 fn clear() -> AnswerEvent {
@@ -25,6 +25,13 @@ fn clear() -> AnswerEvent {
 fn numbers(folder: &Folder) -> Vec<u64> {
     let events = read_after(&folder.file(), 0).unwrap();
     events.iter().map(|stored| stored.sequence).collect()
+}
+
+/// Of the page after `sequence`: its numbers, that of the newest event and why it ends.
+fn page(reader: &EventReader, sequence: u64) -> Result<(Vec<u64>, u64, PageEnd), StoreError> {
+    let page = reader.after(sequence, NonZeroUsize::MAX)?;
+    let numbers = page.events.iter().map(|stored| stored.sequence);
+    Ok((numbers.collect(), page.newest, page.end))
 }
 
 /// The number that each row names, in the order of the rules.
@@ -242,11 +249,7 @@ fn an_event_that_cannot_be_read_hides_none_of_the_others() {
     file.execute_batch("UPDATE base_journal SET body = '{}' WHERE sequence = 4")
         .unwrap();
     let reader = EventReader::open(&folder.file()).unwrap();
-    let after = |sequence| {
-        let page = reader.after(sequence, NonZeroUsize::MAX)?;
-        let numbers = page.events.iter().map(|stored| stored.sequence);
-        Ok((numbers.collect::<Vec<u64>>(), page.newest, page.end))
-    };
+    let after = |sequence| page(&reader, sequence);
     let unreadable = |sequence| StoreError::Unreadable {
         sequence,
         what: "entry",
@@ -265,6 +268,35 @@ fn an_event_that_cannot_be_read_hides_none_of_the_others() {
         .unwrap();
     assert_eq!(reader.latest(), Err(unreadable(5)));
     assert_eq!(reader.newest(), Ok(5));
+}
+
+/// An event as another build may write it, with a field that this one does not know.
+#[derive(serde::Serialize)]
+struct OfAnotherBuild {
+    said: &'static str,
+}
+
+impl Body for OfAnotherBuild {
+    const KIND: EntryKind = EntryKind::listed("faults.rule.answered");
+}
+
+/// Nothing is wrong with its hash.
+#[test]
+fn an_event_whose_body_this_build_does_not_know_hides_none_of_the_others_and_is_named() {
+    let folder = Folder::new();
+    drop(by_hand(&folder, &[clear(), clear()]));
+    let body = OfAnotherBuild { said: "clear" };
+    append(&folder, NodeService::EventRecorder, [body]);
+    drop(by_hand(&folder, &[clear()]));
+    let reader = EventReader::open(&folder.file()).unwrap();
+    let unreadable = StoreError::Unreadable {
+        sequence: 3,
+        what: "body",
+    };
+    assert_eq!(page(&reader, 0), Ok((vec![1, 2], 4, PageEnd::Damage)));
+    assert_eq!(page(&reader, 2), Err(unreadable.clone()));
+    assert_eq!(page(&reader, 3), Ok((vec![4], 4, PageEnd::Newest)));
+    assert_eq!(reader.up_to(3), Err(unreadable));
 }
 
 #[test]

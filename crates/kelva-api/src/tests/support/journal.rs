@@ -8,8 +8,9 @@ use kelva_base::id::ServiceId;
 use kelva_base::journal::{self, Act, Body, Entry, EntryKind, NodeService, Stamps, Subject, Who};
 use kelva_base::store::Store;
 use serde::Serialize;
+use serde_json::value::RawValue;
 
-use super::{Folder, Site, equipment, nowhere};
+use super::{FAN_STATUS, Folder, Site, equipment, nowhere};
 
 /// The times that the recorder of the events writes, on this clock.
 pub fn stamps(clock: Clock) -> Stamps {
@@ -31,30 +32,51 @@ impl Body for Other {
     const KIND: EntryKind = EntryKind::listed("api.other.said");
 }
 
+/// The text of an event.
+#[derive(Clone, Serialize)]
+#[serde(transparent)]
+struct Told(Box<RawValue>);
+
+impl Body for Told {
+    const KIND: EntryKind = EntryKind::listed("faults.rule.answered");
+}
+
 /// Appends as many entries of another kind.
 pub fn others(folder: &Folder, clock: Clock, count: u64) {
+    let bodies = (0..count).map(|number| Other { number });
+    append(folder, clock, NodeService::Node, bodies);
+}
+
+/// Appends entries about the fan, by this part of the node.
+fn append<B: Body>(
+    folder: &Folder,
+    clock: Clock,
+    service: NodeService,
+    bodies: impl IntoIterator<Item = B>,
+) {
     let store = Store::open(&folder.file()).unwrap();
     let mut writer = store
         .writer(&[journal::SHAPE, journal::SUBJECT_SHAPE])
         .unwrap();
     let stamps = stamps(clock);
-    let entry = |number| {
+    let entry = |body| {
         Entry::of(Act {
             stamp: stamps.now(),
             source: None,
             operation: None,
             actor: Who::Service {
-                service: NodeService::Node,
+                service,
                 id: recorder_id(),
             }
             .into(),
             subject: Subject::of(equipment(1)),
             others: Vec::new(),
             outcome: None,
-            body: Other { number },
+            body,
         })
     };
-    let entries: Vec<_> = (0..count).map(|number| entry(number).unwrap()).collect();
+    let entries = bodies.into_iter().map(|body| entry(body).unwrap());
+    let entries: Vec<_> = entries.collect();
     let appended = writer.change(|change| {
         entries
             .iter()
@@ -68,6 +90,24 @@ impl Site {
     /// Appends as many entries of another kind, now.
     pub fn others(&self, count: u64) {
         others(&self.folder, self.clock.clock(), count);
+    }
+
+    /// Appends the last event as many times again, each with as many bytes. The name of an input is longer for it.
+    pub fn events_again(&self, count: usize, bytes: usize) {
+        let last = "SELECT body FROM base_journal WHERE kind = 'faults.rule.answered' \
+                    ORDER BY sequence DESC LIMIT 1";
+        let body: String = self.sqlite().query_row(last, [], |row| row.get(0)).unwrap();
+        let longer = format!("{}{FAN_STATUS}", "x".repeat(bytes - body.len()));
+        let body = body.replacen(FAN_STATUS, &longer, 1);
+        assert_eq!(body.len(), bytes);
+        let event = Told(RawValue::from_string(body).unwrap());
+        let events = vec![event; count];
+        append(
+            &self.folder,
+            self.clock.clock(),
+            NodeService::EventRecorder,
+            events,
+        );
     }
 
     /// The highest number that any entry has, and 0 when there is none.

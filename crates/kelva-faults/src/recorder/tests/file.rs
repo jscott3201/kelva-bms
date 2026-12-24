@@ -3,6 +3,7 @@
 use std::fs::{self, OpenOptions, Permissions};
 use std::os::unix::fs::{FileExt, PermissionsExt};
 
+use super::log::Log;
 use super::*;
 
 /// Takes the right to write to the file away. False for a user who may write to anything all the same.
@@ -203,6 +204,55 @@ fn an_event_waits_and_the_table_is_named_when_somebody_alters_it_while_the_node_
     let change = recorder.changes.take(frame).unwrap();
     recorder.keep(change);
     let alters = "ALTER TABLE faults_newest_event RENAME COLUMN session TO meeting";
+    other(&folder).execute_batch(alters).unwrap();
+    let altered = StoreError::OtherShape("faults_newest_event");
+    assert_eq!(recorder.store_next(), Some(Err(altered)));
+    assert_eq!(recorder.waiting.len(), 1);
+}
+
+/// The events wait as for a full disk, and nobody is told that they are stored.
+#[test]
+fn no_event_counts_as_stored_when_somebody_raises_the_row_and_the_next_start_gets_over_it() {
+    for raises in ["session = session + 1", "due_ns = due_ns + 3600000000000"] {
+        let (log, _guard) = Log::new();
+        let folder = Folder::new();
+        let mut fan = Fan::new();
+        let (mut queue, mut worker, stop) = worker(recorder(&folder), ROOM, fan.clock());
+        deliver(&mut queue, each_an_event(&mut fan, 1));
+        catch_up(&mut worker);
+        let raises = format!("UPDATE faults_newest_event SET {raises}");
+        assert_eq!(other(&folder).execute(&raises, []), Ok(1));
+        deliver(&mut queue, each_an_event(&mut fan, 3));
+        assert!(worker.goes_on());
+        let status = worker.live.monitor().status();
+        let row = StoreError::Unreadable {
+            sequence: 1,
+            what: "row",
+        };
+        assert_eq!(status.last_error.unwrap().error, row);
+        assert_eq!(status.events_waiting, 3);
+        drop((queue, stop));
+        assert_eq!(worker.run().unstored, 3);
+        assert_eq!((stored(&folder).len(), log.lines().len()), (1, 1));
+
+        let (mut queue, mut worker, _stop) = self::worker(recorder(&folder), ROOM, fan.clock());
+        deliver(&mut queue, each_an_event(&mut fan, 2));
+        catch_up(&mut worker);
+        assert_eq!((stored(&folder).len(), log.lines().len()), (3, 3));
+    }
+}
+
+/// It is the second try, and the first had stored the event.
+#[test]
+fn an_event_waits_while_nobody_can_read_whether_the_row_is_about_it() {
+    let folder = Folder::new();
+    let mut recorder = recorder(&folder);
+    let change = recorder.changes.take(Fan::new().frame_as_is()).unwrap();
+    recorder.keep(change);
+    store_and_leave_in_doubt(&mut recorder);
+    let alters = "PRAGMA writable_schema = ON; \
+        UPDATE sqlite_schema SET sql = replace(sql, 'entry INTEGER', 'entry ANY') WHERE name = 'faults_newest_event'; \
+        PRAGMA writable_schema = RESET; UPDATE faults_newest_event SET entry = 'one'";
     other(&folder).execute_batch(alters).unwrap();
     let altered = StoreError::OtherShape("faults_newest_event");
     assert_eq!(recorder.store_next(), Some(Err(altered)));

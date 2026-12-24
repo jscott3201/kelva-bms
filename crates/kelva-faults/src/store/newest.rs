@@ -16,7 +16,8 @@ use crate::journal::{RuleAnswered, micros, nanos, time_from_micros};
 /// The row has the number that the entry gets right after it. Nobody else appends before the change is over.
 ///
 /// It changes nothing when the event is the newest one already, or when a newer one is stored: a session has no two events
-/// that were due at the same time, and stores them in their order.
+/// that were due at the same time, and stores them in their order. It changes nothing either when somebody has raised the row.
+/// So whoever hears that the event is there asks the row whether it is about this one.
 static RAISE: LazyLock<String> = LazyLock::new(|| {
     format!(
         "INSERT INTO faults_newest_event (
