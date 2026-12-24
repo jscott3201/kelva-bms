@@ -150,7 +150,8 @@ fixed at its cause, never merged past.
 runs is a part of it. Beside it, the workflows only install the tools, publish the coverage reports and the
 user guide, and run the scripts that choose the lanes, name the Rust caches, decide `CI OK` and say whether
 a commit's guide may be published, and the ARM64 run's check of the commit it tests. Do not restate its commands in another document: point at the script. Its
-parts (`hygiene`, `rust`, `web`, and `rust` split as `lint` and `test`) can be run alone while you work.
+parts (`hygiene`, `rust`, `web`, `rust` split as `lint` and `test`, and `clocks`, which `lint` ends with) can be
+run alone while you work.
 Two more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, and
 `pages` builds the user guide for GitHub Pages.
 Change a gate command in the script; the workflow only chooses which part a job runs, and `scripts/ci-lanes.sh`

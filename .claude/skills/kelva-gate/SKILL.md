@@ -20,9 +20,9 @@ paste what it printed.
 | Only docs, `.claude/` or `changelog.d/` | `bash .agents/gate.sh hygiene` |
 
 Parts can be run alone while you work: `hygiene`, `rust` (or its halves `lint` and `test`),
-`web`. `coverage <crate>...` is a part of its own, not among the ones a whole run takes: it measures
-what the tests reach and is no check. `pages` checks and builds the user guide as it is published; the
-`web` part covers the same links. CI skips the lanes a change cannot affect; `docs/testing.md`
+`clocks` (the end of `lint`, which the ARM64 run has too), `web`. `coverage <crate>...` is a part of its
+own, not among the ones a whole run takes: it measures what the tests reach and is no check. `pages` checks
+and builds the user guide as it is published; the `web` part covers the same links. CI skips the lanes a change cannot affect; `docs/testing.md`
 says how, and how tests stay fast.
 
 ## Rules

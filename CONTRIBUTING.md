@@ -53,6 +53,7 @@ script, the gate, runs every check that GitHub runs on a pull request:
 bash .agents/gate.sh            # everything
 bash .agents/gate.sh hygiene    # the rules for files, dependencies and documents
 bash .agents/gate.sh lint       # Rust: format, lints and API documentation
+bash .agents/gate.sh clocks     # the end of lint: no clock is read around the node's own
 bash .agents/gate.sh test       # Rust: the tests
 bash .agents/gate.sh web        # the web workspace and the guide
 ```
