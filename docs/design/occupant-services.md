@@ -94,8 +94,8 @@ when there are more. The rest are read by id.
 ### How many, and when
 
 **One writer.** The request service writes every event of both topics. Both begin at v0.15. Until then a
-comfort call leaves its journal entries, and a page reads calls through their operations. A comfort call's event is written
-in the transaction that changes the call. A request's row belongs to `kelva-points`, which journals the
+comfort call leaves its journal entries, and a page reads calls through their operations. A comfort
+call's event is written in the transaction that changes the call. A request's row belongs to `kelva-points`, which journals the
 change itself in the same transaction. The service writes the event right after it, in its own
 transaction, together with the row of the table above.
 
@@ -275,8 +275,9 @@ may do it. The tab works the same with AI off.
 
 Follow-ups that are due come first, then the open groups by their latest call. A follow-up leaves that
 place, and Now, when it is moved or cleared or the call is resolved. Until v0.8.1 the open calls
-are not grouped, and the newest come first. Resolved ones, of the
-last 30 days, come by filter; older ones are in the monthly report. A person can log a call, add a
+are not grouped, and the newest come first. Resolved ones come by
+filter, newest first: those of the last 30 days, or of an earlier span a person asks for, so none is out of
+reach. The monthly report counts them from v0.8.1. A person can log a call, add a
 note, set a follow-up, link work, resolve one or a group with an outcome, and open one again. One act
 resolves a group, and each app hears about its own.
 
@@ -443,8 +444,8 @@ through the site link", like the other types. The space read is a read, under th
 - A snapshot with a stale temperature holds no number. An agent's read of a call holds no caller text.
 - A reference older than 13 months and a caller text past its retention are gone.
 - A start with a clock a year ahead that is not trusted: nothing is blanked, however long it lasts. A step
-  of two hours: nothing is blanked for 24 hours. In neither is a text past its retention shown. A text typed before the clock was
-  trusted keeps its whole retention.
+  of two hours: nothing is blanked for 24 hours. In neither is a text past its
+  retention shown. A text typed before the clock was trusted keeps its whole retention.
 
 **The staff page**
 
