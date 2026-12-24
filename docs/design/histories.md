@@ -8,9 +8,9 @@ Accepted 2026-12-19. Design only: nothing here is built. The size figures marked
 
 **Amended by the storage pass (AIO-1041, owner, 2026-12-22).** The hot store keeps one compressed record per batch, not one row a sample, and reads of the hot span come from a compressed copy in memory. Measured, the row layout wrote about 580 MB a day at the edge load, over the 400 MB share of all history; the batch layout writes about 150 MB. With it go changes of the design lead: every batch is synced, sealed files use smaller row groups and are synced before the batches of their day are deleted, and “Expected size” follows the measurement.
 
-**Amended by the alignment review (AIO-135, owner, 2026-12-20).** The copy to a site-owned archive target is a push the node makes (since 2026-12-21 it also carries scheduled bundles, owner, AIO-827, [configuration-identity.md](configuration-identity.md)), and [site-link.md](site-link.md) names it as the second scoped exception to its pull rule, beside log destinations. It goes through the egress guard. A hosted retention service still pulls through the two read calls.
+**Amended by the alignment review (AIO-135, owner, 2026-12-20).** The copy to the site's archive target is a push the node makes (since 2026-12-21 it also carries scheduled bundles, owner, AIO-827, [configuration-identity.md](configuration-identity.md)), and [site-link.md](site-link.md) names it as the second scoped exception to its pull rule, beside log destinations. It goes through the egress guard. *(A hosted retention service still pulled then; see the next amendment.)*
 
-**Amended for copies that another party keeps (AIO-135, owner, 2026-12-24).** The archive target is the one path or bucket the site names, and the bucket may be run by somebody else for it, so a hosted service may also be that target. An option seals each history file to the site recovery key before it leaves (“Sealed archive copies”).
+**Amended for copies that another party keeps (AIO-135, owner, 2026-12-24).** The archive target is the one path or bucket the site names, and the bucket may be run by somebody else for it, so a hosted service either pulls through the two read calls or is that target. An option encrypts each history file to the site recovery key before it leaves (“Encrypted archive copies”). With it the design lead settled how a copy is checked, and what a read gets for a span that only the archive holds.
 
 ## At a glance
 
@@ -141,7 +141,8 @@ One SQLite database, separate from the node store (the one SQLite file for confi
 | `series_epoch` | From-time, unit, recording policy, binding reference (bn\_ id), site revision number and model section digest, reason for the new epoch |
 | `hot_batch` | One row per batch, in arrival order: UTC day, first and last time, start counter, first and last sequence number, sample count, and a body. The body is its format revision (1), then one zstd frame with its content checksum, holding the samples in columns (series number, time, sequence number, value, quality, flags, origin, time source), sorted by series and time |
 | `damaged_batch` | One row per batch that could not be read: its number, when that was found |
-| `segment` | One row per sealed file: name, tier, time range, row count, number of the last batch row it holds (day and late files only), SHA-256, previous digest, state (sealed, superseded, archived, removed), when it was last checked |
+| `segment` | One row per sealed file: name, tier, time range, row count, number of the last batch row it holds (day and late files only), SHA-256, previous digest, state (sealed, superseded, archived, removed), until when a file fetched from the archive stays, when it was last checked |
+| `archive_copy` | One row per copy at the archive target, catalog and rollup files included: file name, target, object name, digest of the plain file, digest and size of the bytes sent, every recipient's key id or none, state (sending, verified, lost), when it was last read back |
 | `seal_job` | The note of the seal job under way, at most one row (“Sealed files”) |
 | `annotation` | Series, time range, kind (invalid, note), reason, who, when |
 | `log_cursor` | Per device log or import job: where the last read ended |
@@ -269,6 +270,8 @@ One read call serves the workspace, the API, export and replay: a list of series
 | Aligned | One value per series at each instant of a grid, with a per-cell state: value, held, or unknown | Raw samples, held forward under the rule below |
 | Rollup | Per bucket: minimum, maximum, time-weighted mean, last, count, coverage | Rollup files for whole buckets, raw samples for the edges and for today |
 
+A span that only the archive target holds is named in every answer and never looks like a gap in recording (“Reading what only the archive holds”).
+
 ### Rules a reader can rely on
 
 - **Hold, do not interpolate.** An aligned value is the latest sample at or before the instant. It is held for at most the series’ heartbeat plus a margin, or until a status mark. After that the cell is unknown. Linear interpolation is offered for charts only and is labelled in the result.
@@ -368,22 +371,58 @@ The alternative at the last step is to delete the oldest files to keep recording
 
 ### Archive targets and hosted retention
 
-Sealed files and the manifest are the whole interface. Apart from the site's own archive target, which the node pushes to (below), anything that holds history off the node does two things: list the manifest after a cursor, and fetch a file by its digest. Both are ordinary read calls on the node’s API, under a read grant, and work over the site link.
+Sealed files and the manifest are the whole interface. Apart from the archive target that the site names, which the node pushes to (below), anything that holds history off the node does two things: list the manifest after a cursor, and fetch a file by its digest. Both are ordinary read calls on the node’s API, under a read grant, and work over the site link.
 
-- **Open, on site.** The node can copy sealed files to the one archive target the site names: a mounted path or an S3-compatible bucket, its own or one that somebody else runs for it. The node treats every bucket alike and knows none by name. The copy is verified against the digest. Scheduled bundles use the same target and client: each is verified by digest after the copy and removed from the box only then, unless the bundle retention cap forces it earlier with a node alarm, and the target keeps them under its own retention ([configuration-identity.md](configuration-identity.md)). The bucket's client goes through the egress guard and is an outbound row of the exposure statement; its trust anchors are the key register's archive target purpose, and the target and its credentials are an Administrator's authority change ([settings-and-rights.md](settings-and-rights.md)). A store beside the node or on another machine of the site is at a private address: the target may allow exact private addresses of its own, never loopback, link-local, the node's own addresses or a field subnet, as a log destination may ([logging.md](logging.md)). A mounted path, NFS or SMB included, is the operating system's mount: the node writes files to it, and no node-side guard sees that traffic. A site rule may then drop the local copy after N years, and the catalog keeps listing the archived span and where it went.
+- **Open, on site.** The node can copy sealed files to the one archive target the site names: a mounted path or an S3-compatible bucket, its own or one that somebody else runs for it. The node treats every bucket alike and knows none by name. The copy is read back and verified against the digest. Scheduled bundles use the same target and client: each is verified by digest after the copy and removed from the box only then, unless the bundle retention cap forces it earlier with a node alarm, and the target keeps them under its own retention ([configuration-identity.md](configuration-identity.md)). The bucket's client goes through the egress guard and is an outbound row of the exposure statement; its trust anchors are the key register's archive target purpose, and the target and its credentials are an Administrator's authority change ([settings-and-rights.md](settings-and-rights.md)). A store beside the node or on another machine of the site is at a private address: the target may allow exact private addresses of its own, never loopback, link-local, the node's own addresses or a field subnet, as a log destination may ([logging.md](logging.md)). A mounted path, NFS or SMB included, is the operating system's mount: the node writes files to it, and no node-side guard sees that traffic. A site rule may then drop the local copy after N years, once the copy has been read back again, and the catalog keeps listing the archived span and where it went.
 - **Commercial, hosted.** A hosted retention service pulls through the same two calls, or is the bucket that the owner names as the archive target. It gets no private hook and no format of its own. What is paid for is the storage, the long horizon and whatever is built on many sites’ data.
 
-The archive target is in open core (owner decision, question 8), sealed copies included. It follows the pattern already set for remote access: self-hosting open, the hosted service commercial. The node speaks the S3 protocol as a client, proposed through the object\_store crate (0.14.3, MIT or Apache-2.0), so any S3-compatible store works. It is taken with `default-features = false`, `aws-base` and `aws-lc-rs` and given the node's own HTTP client as its `HttpConnector`; its `aws` feature brings `reqwest` and a licence that `deny.toml` refuses (checked 2026-12-23). RustFS, an S3-compatible object store written in Rust, is the first candidate for a site to keep buckets on, and is the store the bench should test against. From its repository page (a copy dated 2026-10-30): RustFS is a server, not a library to embed, licensed Apache-2.0, with a single-node mode, and its build targets Linux on x86-64 and arm64. The page states no minimum hardware, and its S3 coverage is tracked in a compatibility matrix that was not read. So it runs beside the node or on another machine, and the node stays a plain S3 client. Its footprint on a small machine and its release maturity are still to check on the bench.
+The archive target is in open core (owner decision, question 8), encrypted copies included. It follows the pattern already set for remote access: self-hosting open, the hosted service commercial. The node speaks the S3 protocol as a client, proposed through the object\_store crate (0.14.3, MIT or Apache-2.0), so any S3-compatible store works. It is taken with `default-features = false`, `aws-base` and `aws-lc-rs` and given the node's own HTTP client as its `HttpConnector`; its `aws` feature brings `reqwest` and a licence that `deny.toml` refuses (checked 2026-12-23). RustFS, an S3-compatible object store written in Rust, is the first candidate for a site to keep buckets on, and is the store the bench should test against. From its repository page (a copy dated 2026-10-30): RustFS is a server, not a library to embed, licensed Apache-2.0, with a single-node mode, and its build targets Linux on x86-64 and arm64. The page states no minimum hardware, and its S3 coverage is tracked in a compatibility matrix that was not read. So it runs beside the node or on another machine, and the node stays a plain S3 client. Its footprint on a small machine and its release maturity are still to check on the bench.
 
-### Sealed archive copies
+### Copies at the archive target
 
-A history file says when a building is empty and how it is run, and whoever holds the bucket can read it. So the archive target has an option, off unless chosen, that seals each file before it leaves. The form that adds a bucket asks for the choice and says what it means. “Sealed” here means encrypted; a sealed file above is one that is finished.
+The owner decided that a site has an archive target of its choice, that somebody else may run its bucket, and that the copies may be encrypted (AIO-135). The rules in this section and the two after it are the design lead's (2026-12-24).
 
-- **How.** Each sealed, late, catalog and rollup file is encrypted whole with age, to the same recipients as a bundle ([configuration-identity.md](configuration-identity.md), “Who can open a bundle”), and goes out under its own name with `.age` added. File names, sizes and times stay visible to whoever holds the bucket.
-- **Verified as before.** The manifest keeps the digest of the plain file, so the chain does not change. The archive record beside it adds the digest of the encrypted bytes and the recovery key's id. Encrypting twice gives different bytes, so the node first writes the encrypted file to its own disk, one at a time and under the free-space floor, and a retry after a lost connection or a restart sends those same bytes.
-- **The node cannot open them.** It holds only the public half. A range whose local copy is gone stays in the catalog as “archived, sealed”, and a read of it answers with that state, never with an empty series. A person opens the file with the recovery key and an age tool on another computer, checks it against the listed digest, and may take it back in as any file that the store does not list (AIO-1056).
-- **Before a local copy goes.** The preview of a retention rule over sealed copies says that the range can then be read only with the recovery sheet, and shows when the sheet was last confirmed to exist. If the sheet and the local copy are both lost, that history is lost.
-- **A new recovery key.** Copies already made stay sealed to the old key. They stop counting as archived for a retention rule until a person confirms that the old sheet is still held, or has the node copy the files it still holds again. The archive view lists how many copies each key opens.
+Whoever runs the bucket can delete, change or hold back a file at any time, so what comes back from it is hostile input.
+
+- **Names.** Every object lies in a folder with the site's id, history and bundles apart, so two sites in one bucket never meet, and a copy of a site has an id of its own. The node writes an object only where none exists and never overwrites one. If the name is taken, it reads that object back: the bytes it meant to send count as its copy, for a lost connection may have hidden that they arrived, and anything else stays as it is while the copy goes out under the next free number. A store that cannot refuse to overwrite is refused when it is set up, by a test with a small object.
+- **The record.** `archive_copy` has one row per copy (“Hot store”). The row, with the digest of the bytes to send, is committed before the first byte leaves.
+- **The check.** After sending, the node reads the whole object back and compares its digest. A checksum that the bucket reports is not enough. Only then is the copy verified.
+- **Before a local file goes,** for a retention rule or at the end of a fetch, the node reads the whole object back again, in the same run. A copy that is missing or different no longer counts, raises a Medium node alarm, and is made again from the local file, which stays. If the target cannot be reached, the file stays too and the run tries again the next day.
+- **After it went,** nothing on the box can bring it back. The form that adds a bucket, and the preview of a retention rule, say that whoever runs the bucket can still delete the only copy.
+
+### Reading what only the archive holds
+
+An ordinary read never waits for the archive: a month's file is about 0.7 GB at a mid-size site and up to 7 GB at a large one, and its digest covers the whole file. A read answers at once with what the box holds and names each span that it does not, with the reason: `archived`, `archived, encrypted`, or `archived, copy lost` when the last attempt found it missing or different.
+
+| Reader | What it gets for such a span |
+| --- | --- |
+| Raw | The span with its start, end and reason, and no samples |
+| Aligned | Unknown cells with the reason. No value is held into the span or out of it |
+| Rollup | Whole buckets from the local rollup files where a rule kept them. Otherwise the span is not covered, so it lowers the coverage and a minimum coverage works as for any hole |
+| Charts | A marked stretch with the reason and, where it can be fetched, the act that does so |
+| Energy figures | What rollups give: a figure under its minimum coverage has no value. A month already closed keeps its figures |
+| Exports | The span and its reason in the manifest, or as a row in the long CSV and empty cells in the wide one. An export says at the start that it is not complete |
+| `hisRead` | One `NA` row at the start of the span |
+| Replay of a program or a fault rule | Refused before the first frame, naming the span and the reason, as is the daily conformance check |
+
+**Fetching a span.** Whoever may read history can ask for a span to be fetched, an agent under its grant. It is a job: one runs at a time, two may wait, and it survives a restart by starting again at the first file not yet checked.
+
+- **Bounds.** The sizes are known from the record, so a job that does not fit is refused before it starts, with the limit named: 2 GB in any 24 hours on the edge class and 20 GB on the others, and never so much that the history budget would have under 20 % free. A file is given up when it brings less than 1 MB in a minute, and tried three times. The node stops reading at the recorded size.
+- **Digest first.** The file goes to a temporary name, and its digest is compared before a byte of it is parsed. Then the reader for sealed files opens it, with its own bounds. A file that differs is deleted, the span becomes `archived, copy lost`, and a Medium node alarm says so.
+- **For seven days** after the job the span reads like any other. Then the local file goes again, after the read-back above.
+
+### Encrypted archive copies
+
+A history file shows when a building is empty and how it is run, and whoever holds the bucket can read it. So the archive target has an option, off unless chosen, that encrypts each file before it leaves. The form that adds a bucket asks for the choice and says what it means.
+
+- **How.** Each sealed, late, catalog and rollup file is encrypted whole with age, to the same recipients as a bundle ([configuration-identity.md](configuration-identity.md), “Who can open a bundle”), and goes out under its own name with `.age` added.
+- **What stays visible.** Names, sizes and times. A name has the day, the kind, the node version and a number. Points are recorded on change, so a quiet day makes a smaller file, and sizes can still show when a building is empty. The form says so. Files are not padded, because hiding that would make every day as large as the busiest.
+- **The same bytes on every try.** Encrypting twice gives different bytes. So the node writes the encrypted file to its own disk first, under a temporary name, one at a time and never below the free-space floor, and a retry sends that file. The job removes it once the copy is verified. After a restart, a temporary file whose digest is in a row not yet verified is sent again, and any other is removed.
+- **The node cannot open them.** It holds only the public half, so such a span cannot be fetched. A person opens the file with the recovery key and an age tool on another computer, checks it against the listed digest, and may take it back in as any sealed file that the store does not list (“What the job may delete”).
+- **When the box is lost too.** Every bundle carries the history manifest and the rows of `archive_copy`, so the newest one has the digests. With the recovery sheet alone a person can open the files but not prove them: anybody who has the public recipient can make a file that opens.
+- **Recipients.** The row names every recipient of the copy, not only the recovery key. One who is removed later, an integrator for example, can still open the copies made before. The form that removes a recipient says so.
+- **Before a local file goes,** the preview of a retention rule also says that the span can then be read only with the recovery sheet, and shows when the sheet was last confirmed to exist. If the sheet and the local file are both lost, that history is lost.
+- **A new recovery key.** Copies already made stay encrypted to the old one, and stop counting for a retention rule until one of two things happens. The node copies the files that it still holds again, or a person confirms that the old sheet is still held. That confirmation needs Administer access, a fresh sign-in and a reason, and is in the audit trail. Bundles have no such rule ([configuration-identity.md](configuration-identity.md), “Bundle retention”), because a new bundle holds the state again and a history file is the only record of its days. The archive view lists how many copies each key opens.
 - **Changing the option** applies to files copied from then on. Copies already at the target stay as they are, and the view counts both kinds. Turning it off is the looser direction ([settings-and-rights.md](settings-and-rights.md)).
 
 ## Export, and the open and commercial boundary
@@ -397,7 +436,7 @@ Export is open and complete: anything the node holds can leave it in a documente
 | CSV, long form | One row per sample: series, time (ISO 8601 with offset), value, status | Spreadsheets, any tool |
 | CSV, wide form | One row per grid instant, one column per series, from the aligned shape | Utility and report templates, and the engine’s commissioning verifier |
 | JSON over the API | The three read shapes, paged | The workspace, agents, integrations |
-| Haystack history read | `hisRead` on the read-only Haystack view from v0.15 Integrate; every status, gap and overflow mark and the start of each marked-invalid span is an `NA` row (AIO-531) | Haystack clients such as analytics tools |
+| Haystack history read | `hisRead` on the read-only Haystack view from v0.15 Integrate; every status, gap and overflow mark and the start of each marked-invalid span and of each span held only in the archive is an `NA` row (AIO-531) | Haystack clients such as analytics tools |
 
 Every export is logged with who asked and what left. An export of raw samples includes marked-invalid spans with their annotations, so nothing is hidden from the party that owns the data.
 
@@ -409,7 +448,7 @@ Every export is logged with who asked and what left. An export of raw samples in
 | All on-site history, no cap, for as long as the disk lasts | Cross-site history, benchmarking and portfolio analytics (reserved for a paid portfolio service) |
 | Every export format above, and import |  |
 | The manifest and fetch calls any archive or service uses |  |
-| The archive target: one path or bucket that the site names, with the option to seal the copies |  |
+| The archive target: one path or bucket that the site names, with the option to encrypt the copies |  |
 
 Nothing moves from the left column to the right later. The commercial side is built only on calls the open side publishes.
 
@@ -499,7 +538,7 @@ Nine questions, put to the owner one at a time as decision cards. Until a row sa
 | 5 | Are inputs of deployed programs recorded without a dead-band? | Yes, while a deployment binds them | Decided 2026-12-19: record every change |
 | 6 | When does backfill from device logs (BACnet Trend Log, Haystack history) arrive? | Designed now, built for v0.12, not for v0.5 | Decided 2026-12-19: built for v0.12 |
 | 7 | When does import of existing history arrive, and by which routes? | General file import in v0.6. Haystack pull from a BMS in v0.12. Route choice per site left to AIO-19. | Decided 2026-12-19: file import v0.6 (v0.8.1 since the releases were re-cut), BMS pull v0.12 |
-| 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket. Since 2026-12-24 (owner) the bucket may be run by somebody else for the site, and copies may be sealed |
+| 8 | Is a self-managed archive target (the site’s own disk or bucket) in open core? | Yes. Hosted retention stays the commercial offer. | Decided 2026-12-19: open, the site’s own disk or bucket. Since 2026-12-24 (owner) the bucket may be run by somebody else for the site, and copies may be encrypted |
 | 9 | File the four requests to the engine and rusty-bacnet as public issues? | Yes, technical content only | Decided 2026-12-19: file all. Filed as three items. |
 
 ## Follow-up implementation issues
@@ -523,7 +562,7 @@ These are named here and cut in the Site services project once the note is accep
 | v0.10 Sequences | Trend input for the conformance check | Wide CSV bytes to `oce-verify`, or typed columns if the engine adds the entry |
 | v0.12 First release | Compaction and retention rules | Monthly files, rule preview and audit |
 | v0.12 First release | Device log backfill | BACnet Trend Log and Haystack history reads with cursors and clock offset |
-| v0.12 First release | Archive target | Verified copy to a path or bucket, sealed to the recovery key if chosen, catalog of archived spans |
+| v0.12 First release | Archive target | Verified copy to a path or bucket, encrypted to the recovery key if chosen, catalog of archived spans, fetching a span back |
 | On the edge reference box once the bench has it; holds no tag | ARM measurement | Size, write volume and read time on the box (AIO-136). The arm64 virtual machine gives stand-in figures before that |
 
 The thin slice (v0.1) needs no history. Two more issues come from the use cases and tooling sections: a read engine trial on the bench (Arrow kernels, Polars, DataFusion) in v0.8.1 (AIO-124), and timed fast capture for commissioning in v0.7.1 (AIO-129).

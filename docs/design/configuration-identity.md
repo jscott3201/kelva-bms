@@ -500,7 +500,8 @@ One encrypted file holds everything needed to bring a site back on a clean box, 
 | Issued findings reports ([fault-detection.md](fault-detection.md)) | Rows and digests | Yes |
 | Attached files: photos, documents, controller files ([file-store.md](file-store.md), “Backup and handover”) | The rows, with each digest | Yes; a scheduled one carries the files added since the last whole one and names it |
 | Floor plan images | Yes | Yes |
-| History samples | No | Yes |
+| The history manifest, with the record of the copies at the archive target ([histories.md](histories.md)) | Yes | Yes |
+| History samples that the box holds | No | Yes |
 | Node settings file | Reference copy | Reference copy |
 | Engine snapshots | No | No |
 
