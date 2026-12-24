@@ -9,12 +9,9 @@ use super::*;
 fn of_two_that_take_the_same_rule_in_at_once_one_makes_the_program_and_both_name_it() {
     for round in 0..20 {
         let node = Node::new();
-        let tables = [&SHAPES[..], &[journal::SHAPE, journal::SUBJECT_SHAPE]].concat();
-        let writers = [1, 2].map(|fresh| {
-            // A store of its own, so that nothing but the file keeps the two apart.
-            let store = Store::open(&node.folder.file()).unwrap();
-            (fresh, store.writer(&tables).unwrap())
-        });
+        // Each has a writer of its own, as two parts of a node have. The store gives them their turns.
+        let store = Store::open(&node.folder.file()).unwrap();
+        let writers = [1, 2].map(|fresh| (fresh, store.writer(&tables()).unwrap()));
         let (identity, by) = (MADE.identity(), node.by());
         let files = (MADE.vectors, MADE.card);
         let rule = LibraryRule::from_parts(MADE.bundle_id, MADE.cxf, files, &identity).unwrap();

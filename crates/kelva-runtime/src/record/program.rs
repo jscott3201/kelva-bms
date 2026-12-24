@@ -6,8 +6,8 @@ use kelva_base::digest::Digest;
 use kelva_base::id::ProgramId;
 use kelva_base::store::Shape;
 use open_control_library::Bundle;
-use rusqlite::Transaction;
 use rusqlite::types::Value as Sql;
+use rusqlite::{Params, Transaction};
 
 use super::row::{Table, blob, text_in};
 use super::{By, Record, Refused, Unreadable, digest_of};
@@ -16,6 +16,9 @@ use crate::rule::{ProgramIdentity, ProgramKey};
 
 /// The most bytes in the source of a program and in each file beside it. The largest of the library has 203 KB.
 pub const MAX_FILE: usize = 1024 * 1024;
+
+/// The most versions of the engine that a revision has a content id of. No node lives to see as many.
+pub const MAX_ENGINES: usize = 256;
 
 /// The most bytes in every other text here.
 const MAX_WORD: usize = 256;
@@ -283,19 +286,18 @@ pub fn take_in(
     by: &By,
 ) -> Result<ProgramId, Refused> {
     let key = rule.identity.key;
-    let known = program_of(change, rule.bundle_id)?;
-    let stored = revision(change, key)?;
+    let stored = revision(change, key)?.map(|stored| stored.program);
     let is_new = stored.is_none();
-    let program = match (stored, known) {
-        (Some(stored), Some(known)) if stored.program == known => known.id,
-        (Some(stored), _) => {
+    let program = match stored {
+        Some(stored) if stored.bundle_id.as_deref() == Some(rule.bundle_id) => stored.id,
+        Some(stored) => {
             return Err(Refused::SourceOfAnother {
                 key,
-                program: stored.program.into(),
+                program: stored.into(),
             });
         }
-        (None, known) => {
-            let id = match known {
+        None => {
+            let id = match program_of(change, rule.bundle_id)? {
                 Some(known) => known.id,
                 None => add_program(change, rule.bundle_id, fresh)?,
             };
@@ -311,8 +313,10 @@ pub fn take_in(
     };
 
     let engine_version = &rule.identity.engine_version;
-    let mut identities = identities(change, key)?.into_iter();
-    match identities.find(|it| it.engine_version == *engine_version) {
+    // Only the row of this engine: a damaged one of another version is no reason to run nothing.
+    let which = "WHERE program_key = ? AND engine_version = ?";
+    let stored = read_identities(change, key, which, (key.as_bytes(), engine_version), 1)?;
+    match stored.first() {
         Some(stored) if stored.content_id == rule.identity.content_id => {}
         Some(_) => {
             return Err(Refused::OtherContentId {
@@ -355,12 +359,13 @@ pub fn take_in(
     Ok(program)
 }
 
-/// Adds the program of a bundle that has none.
+/// Adds the program of a bundle that has none, as far as the index of the bundles knows.
 fn add_program(
     change: &Transaction<'_>,
     bundle_id: &str,
     id: ProgramId,
 ) -> Result<ProgramId, Refused> {
+    is_without_a_program(change, bundle_id)?;
     if program(change, id)?.is_some() {
         return Err(Refused::IdTaken(id.into()));
     }
@@ -374,6 +379,28 @@ fn add_program(
     ];
     PROGRAMS.insert(change, PROGRAMS.sealed(row))?;
     Ok(id)
+}
+
+/// Looks at every program before a bundle gets one: the row of the one that it has can have been altered so that nobody
+/// finds it by the bundle, or be gone. A second program would come of that, for good.
+fn is_without_a_program(change: &Transaction<'_>, bundle_id: &str) -> Result<(), Unreadable> {
+    let of = |id: Option<ProgramId>| id.map_or(Record::SomeProgram, Record::Program);
+    // Not by an index, which can have lost the row.
+    PROGRAMS.each(change, "NOT INDEXED", [], |row| {
+        let id = text_in(&row[0]).and_then(|id| id.parse().ok());
+        let program = read_program(row).ok_or(Unreadable::Altered(of(id)))?;
+        if program.bundle_id.as_deref() == Some(bundle_id) {
+            return Err(Unreadable::Altered(Record::ProgramOf(bundle_id.to_owned())));
+        }
+        Ok(())
+    })?;
+    let orphans = "WHERE NOT EXISTS (SELECT 1 FROM runtime_program WHERE id = program)";
+    let Some(orphan) = REVISIONS.rows(change, orphans, [], 1)?.pop() else {
+        return Ok(());
+    };
+    let orphan = REVISIONS.opened(orphan);
+    let id = orphan.and_then(|([_, program, _], _)| text_in(&program)?.parse().ok());
+    Err(Unreadable::Gone(of(id)))
 }
 
 /// The program with this id, or `None` when there is none.
@@ -401,21 +428,24 @@ fn find_program(
     name: &str,
     record: Record,
 ) -> Result<Option<Program>, Unreadable> {
-    let rows = PROGRAMS.rows(moment, &format!("WHERE {column} = ?"), [name])?;
-    let Some(row) = rows.into_iter().next() else {
+    let which = format!("WHERE {column} = ?");
+    let Some(row) = PROGRAMS.rows(moment, &which, [name], 1)?.pop() else {
         return Ok(None);
     };
-    let program = |row| {
-        let ([id, kind, name, bundle_id], _) = PROGRAMS.opened(row)?;
-        let kind = text_in(&kind)?;
-        Some(Program {
-            id: text_in(&id)?.parse().ok()?,
-            kind: Some(ProgramKind::FaultRule).filter(|it| it.code() == kind)?,
-            name: text_in(&name)?.to_owned(),
-            bundle_id: text_in(&bundle_id).map(str::to_owned),
-        })
-    };
-    program(row).map(Some).ok_or(Unreadable::Altered(record))
+    let program = read_program(row);
+    program.map(Some).ok_or(Unreadable::Altered(record))
+}
+
+/// The program with this row, when that is as it was stored.
+fn read_program(row: Vec<Sql>) -> Option<Program> {
+    let ([id, kind, name, bundle_id], _) = PROGRAMS.opened(row)?;
+    let kind = text_in(&kind)?;
+    Some(Program {
+        id: text_in(&id)?.parse().ok()?,
+        kind: Some(ProgramKind::FaultRule).filter(|it| it.code() == kind)?,
+        name: text_in(&name)?.to_owned(),
+        bundle_id: text_in(&bundle_id).map(str::to_owned),
+    })
 }
 
 /// The program revision with this key, or `None` when the node has none.
@@ -427,8 +457,8 @@ pub fn revision(
     moment: &Transaction<'_>,
     key: ProgramKey,
 ) -> Result<Option<ProgramRevision>, Unreadable> {
-    let rows = REVISIONS.rows(moment, "WHERE program_key = ?", [key.as_bytes()])?;
-    let Some(row) = rows.into_iter().next() else {
+    let which = "WHERE program_key = ?";
+    let Some(row) = REVISIONS.rows(moment, which, [key.as_bytes()], 1)?.pop() else {
         return Ok(None);
     };
     let read = |row| {
@@ -451,13 +481,27 @@ pub fn revision(
 ///
 /// # Errors
 ///
-/// [`Unreadable`].
+/// [`Unreadable`], also when there are more than [`MAX_ENGINES`].
 pub fn identities(
     moment: &Transaction<'_>,
     key: ProgramKey,
 ) -> Result<Vec<ProgramIdentity>, Unreadable> {
     let which = "WHERE program_key = ? ORDER BY engine_version";
-    let rows = ENGINES.rows(moment, which, [key.as_bytes()])?;
+    let found = read_identities(moment, key, which, [key.as_bytes()], MAX_ENGINES + 1)?;
+    if found.len() > MAX_ENGINES {
+        return Err(Unreadable::Altered(Record::ContentId(key)));
+    }
+    Ok(found)
+}
+
+fn read_identities(
+    moment: &Transaction<'_>,
+    key: ProgramKey,
+    which: &str,
+    values: impl Params,
+    most: usize,
+) -> Result<Vec<ProgramIdentity>, Unreadable> {
+    let rows = ENGINES.rows(moment, which, values, most)?;
     let identity = |row| {
         let ([_, engine_version, content_id], _) = ENGINES.opened(row)?;
         Some(ProgramIdentity {
@@ -483,7 +527,7 @@ pub fn file(
 ) -> Result<Option<ProgramFile>, Unreadable> {
     let which = "WHERE program_key = ? AND kind = ? AND digest = ?";
     let values = (key.as_bytes(), kind.code(), digest.as_bytes());
-    let Some(row) = FILES.rows(moment, which, values)?.into_iter().next() else {
+    let Some(row) = FILES.rows(moment, which, values, 1)?.pop() else {
         return Ok(None);
     };
     let (_, content) = FILES.opened::<3>(row).unzip();

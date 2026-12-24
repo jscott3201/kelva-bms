@@ -86,7 +86,7 @@ fn a_kill_leaves_all_of_a_rule_or_nothing_and_the_next_start_takes_it_in() {
             "{place}"
         );
         let cxf = large(MADE.cxf);
-        let made = Made { cxf: &cxf, ..MADE };
+        let made = MADE.with(|it| it.cxf = &cxf);
         let expected = if is_there { id(1) } else { id(2) };
         assert_eq!(node.takes_in(made, 2), Ok(expected));
         assert_eq!((node.rows(), node.entries().len()), ([1, 1, 1, 2], 1));

@@ -89,6 +89,12 @@ const MADE: Made<'static> = Made {
 };
 
 impl Made<'_> {
+    /// The same with something else in it.
+    fn with(mut self, sets: impl FnOnce(&mut Self)) -> Self {
+        sets(&mut self);
+        self
+    }
+
     fn key(&self) -> ProgramKey {
         ProgramKey::of(self.cxf)
     }
@@ -100,6 +106,11 @@ impl Made<'_> {
             engine_version: self.engine_version.to_owned(),
         }
     }
+}
+
+/// The tables of a writer that stores records.
+fn tables() -> Vec<Shape> {
+    [&SHAPES[..], &[journal::SHAPE, journal::SUBJECT_SHAPE]].concat()
 }
 
 /// A node with its store.
@@ -115,9 +126,15 @@ impl Node {
         Self::at(Folder::new())
     }
 
+    /// One that has the rule for these tests.
+    fn with_a_program() -> Self {
+        let mut node = Self::new();
+        node.takes_in(MADE, 1).unwrap();
+        node
+    }
+
     /// The one in this folder, as it starts.
     fn at(folder: Folder) -> Self {
-        let tables = [&SHAPES[..], &[journal::SHAPE, journal::SUBJECT_SHAPE]].concat();
         let store = Store::open(&folder.file()).unwrap();
         let start = Duration::from_micros(START.unsigned_abs());
         let clock = SimulatedClock::starting_at(UNIX_EPOCH + start);
@@ -125,7 +142,7 @@ impl Node {
         let boot = BootId::new("boot-1").unwrap();
         Self {
             folder,
-            writer: store.writer(&tables).unwrap(),
+            writer: store.writer(&tables()).unwrap(),
             stamps: Stamps::new(clock.clock(), trust, boot, Some(7)).unwrap(),
             clock,
         }
@@ -182,14 +199,16 @@ impl Node {
         })
     }
 
-    /// The kind, the actor and the subject of every entry in the journal, and its body.
-    fn entries(&self) -> Vec<([String; 3], Value)> {
+    /// The kind, the actor, the subject and the outcome of every entry in the journal, and its body.
+    fn entries(&self) -> Vec<([String; 4], Value)> {
         let reader = Connection::open(self.folder.file()).unwrap();
-        let sql = "SELECT kind, actor, subject, body FROM base_journal ORDER BY sequence";
+        let sql = "SELECT kind, actor, subject, outcome, body FROM base_journal ORDER BY sequence";
         let mut query = reader.prepare(sql).unwrap();
         let entries = query.query_map([], |row| {
             let body: String = row.get("body")?;
-            let head = [row.get("kind")?, row.get("actor")?, row.get("subject")?];
+            let head = ["kind", "actor", "subject", "outcome"].map(|name| row.get(name));
+            let [kind, actor, subject, outcome] = head;
+            let head = [kind?, actor?, subject?, outcome?];
             Ok((head, serde_json::from_str(&body).unwrap()))
         });
         entries.unwrap().map(Result::unwrap).collect()
@@ -244,7 +263,8 @@ fn a_rule_that_is_taken_in_twice_is_one_program_with_one_revision_and_one_entry(
     });
     // The actor is the one that whoever called has named.
     let actor = id::<kelva_base::id::kind::Service>(9).to_string();
-    let head = ["runtime.program.stored".to_owned(), actor, program_id(1)];
+    let [kind, outcome] = ["runtime.program.stored", "applied"].map(str::to_owned);
+    let head = [kind, actor, program_id(1), outcome];
     assert_eq!(node.entries(), [(head, body)]);
 }
 
@@ -263,12 +283,8 @@ fn what_the_node_does_not_have_is_no_error() {
 
 #[test]
 fn a_corrected_card_is_a_second_file_of_the_same_revision_and_the_first_stays_readable() {
-    let corrected = Made {
-        card: b"---\nseverity: 2\n---\n",
-        ..MADE
-    };
-    let mut node = Node::new();
-    node.takes_in(MADE, 1).unwrap();
+    let corrected = MADE.with(|it| it.card = b"---\nseverity: 2\n---\n");
+    let mut node = Node::with_a_program();
     assert_eq!(node.takes_in(corrected, 2), Ok(id(1)));
     assert_eq!(node.rows(), [1, 1, 1, 3]);
     for card in [MADE.card, corrected.card] {
@@ -285,12 +301,8 @@ fn a_corrected_card_is_a_second_file_of_the_same_revision_and_the_first_stays_re
 
 #[test]
 fn one_changed_byte_of_the_source_is_another_revision_of_the_same_program() {
-    let changed = Made {
-        cxf: b"{\"a\": \"sourcf\"}",
-        ..MADE
-    };
-    let mut node = Node::new();
-    node.takes_in(MADE, 1).unwrap();
+    let changed = MADE.with(|it| it.cxf = b"{\"a\": \"sourcf\"}");
+    let mut node = Node::with_a_program();
     assert_eq!(node.takes_in(changed, 2), Ok(id(1)));
     // The engine gave both the same content id, and they are two all the same.
     assert_eq!(node.rows(), [1, 2, 2, 4]);
@@ -313,8 +325,7 @@ fn another_version_of_the_engine_adds_what_it_calls_the_program_and_renames_noth
         engine_version: "0.14.0",
         ..MADE
     };
-    let mut node = Node::new();
-    node.takes_in(MADE, 1).unwrap();
+    let mut node = Node::with_a_program();
     assert_eq!(node.takes_in(later, 2), Ok(id(1)));
     assert_eq!(node.rows(), [1, 1, 2, 2]);
     let found = node.read(|moment| identities(moment, MADE.key()));
@@ -324,16 +335,9 @@ fn another_version_of_the_engine_adds_what_it_calls_the_program_and_renames_noth
 
 #[test]
 fn what_is_stored_is_never_written_over_and_a_refusal_leaves_nothing_behind() {
-    let mut node = Node::new();
-    node.takes_in(MADE, 1).unwrap();
-    let another = Made {
-        bundle_id: "TST-0002",
-        ..MADE
-    };
-    let new = Made {
-        cxf: b"{}",
-        ..another
-    };
+    let mut node = Node::with_a_program();
+    let another = MADE.with(|it| it.bundle_id = "TST-0002");
+    let new = another.with(|it| it.cxf = b"{}");
     let key = MADE.key();
     let program = Box::new(program_with(id(1), MADE));
     let other_program = Refused::SourceOfAnother { key, program };
@@ -341,15 +345,8 @@ fn what_is_stored_is_never_written_over_and_a_refusal_leaves_nothing_behind() {
         key,
         engine_version: "0.13.0".to_owned(),
     };
-    let renamed = Made {
-        content_id: "another content id",
-        ..MADE
-    };
     // Its card is a new one, which has to be gone too.
-    let renamed = Made {
-        card: b"",
-        ..renamed
-    };
+    let renamed = MADE.with(|it| (it.content_id, it.card) = ("another content id", b""));
     let taken = Refused::IdTaken(id::<kelva_base::id::kind::Program>(1).into());
     for (made, fresh, why) in [
         (another, 2, &other_program),
@@ -362,7 +359,7 @@ fn what_is_stored_is_never_written_over_and_a_refusal_leaves_nothing_behind() {
 
     // The other way round: the bundle of a stored program with the source of another one.
     node.takes_in(new, 2).unwrap();
-    let swapped = Made { cxf: b"{}", ..MADE };
+    let swapped = MADE.with(|it| it.cxf = b"{}");
     let program = Box::new(program_with(id(2), new));
     let key = new.key();
     let refused = Refused::SourceOfAnother { key, program };
@@ -386,18 +383,9 @@ fn a_rule_that_is_past_a_bound_or_whose_content_id_is_of_another_source_is_refus
     assert_eq!(node.file(whole, FileKind::Card, &longest), Some(longest));
 
     let too_long = &*vec![b' '; MAX_FILE + 1];
-    let cxf = Made {
-        cxf: too_long,
-        ..MADE
-    };
-    let card = Made {
-        card: too_long,
-        ..MADE
-    };
-    let vectors = Made {
-        vectors: too_long,
-        ..MADE
-    };
+    let cxf = MADE.with(|it| it.cxf = too_long);
+    let card = MADE.with(|it| it.card = too_long);
+    let vectors = MADE.with(|it| it.vectors = too_long);
     for (made, what) in [
         (cxf, "CXF source"),
         (card, "card"),
@@ -408,18 +396,9 @@ fn a_rule_that_is_past_a_bound_or_whose_content_id_is_of_another_source_is_refus
 
     let (long, longer) = ("i".repeat(256), "i".repeat(257));
     for word in ["", "two\nlines", "\u{202e}", &longer] {
-        let bundle = Made {
-            bundle_id: word,
-            ..MADE
-        };
-        let content_id = Made {
-            content_id: word,
-            ..MADE
-        };
-        let engine = Made {
-            engine_version: word,
-            ..MADE
-        };
+        let bundle = MADE.with(|it| it.bundle_id = word);
+        let content_id = MADE.with(|it| it.content_id = word);
+        let engine = MADE.with(|it| it.engine_version = word);
         for (made, what) in [
             (bundle, "id of the bundle"),
             (content_id, "content id"),
@@ -438,7 +417,7 @@ fn a_rule_that_is_past_a_bound_or_whose_content_id_is_of_another_source_is_refus
     let found = node.read(|moment| identities(moment, MADE.key()));
     assert_eq!(found, Ok(vec![long.identity()]));
 
-    let of_another = Made { cxf: b"{}", ..MADE }.identity();
+    let of_another = MADE.with(|it| it.cxf = b"{}").identity();
     let files = (MADE.vectors, MADE.card);
     let rule = LibraryRule::from_parts(MADE.bundle_id, MADE.cxf, files, &of_another);
     let refused = Refused::OtherSource(of_another.key, MADE.key());
@@ -453,6 +432,7 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
     for (record, name) in [
         (by_id.clone(), program_id(1)),
         (Record::ProgramOf("TST-0001".to_owned()), "TST-0001".into()),
+        (Record::SomeProgram, "whose id cannot be read".into()),
         (Record::Revision(key), key_text.clone()),
         (Record::ContentId(key), key_text.clone()),
         (Record::File(key), key_text.clone()),
@@ -487,6 +467,31 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
     ] {
         let text = refused.to_string();
         assert!(names.iter().all(|name| text.contains(name)), "{text}");
+    }
+}
+
+#[test]
+fn a_source_and_a_file_are_in_no_debug_text() {
+    let mut node = Node::with_a_program();
+    let found = node.read(|moment| revision(moment, MADE.key())).unwrap();
+    let digest = Digest::of(MADE.card);
+    let card = node.read(|moment| file(moment, MADE.key(), FileKind::Card, digest));
+    let (key, bytes) = (MADE.key().to_string(), format!("bytes: {}", MADE.cxf.len()));
+    let shown = [format!("{found:?}"), format!("{card:?}")];
+    assert!(
+        shown[0].contains(&key) && shown[0].contains(&bytes),
+        "{shown:?}"
+    );
+    assert!(shown[1].contains(&digest.to_string()), "{shown:?}");
+    for part in ["source", "severity"] {
+        // Neither as text nor as the numbers of its bytes.
+        let numbers = format!("{:?}", part.as_bytes());
+        let numbers = numbers.trim_matches(['[', ']']);
+        assert!(
+            shown
+                .iter()
+                .all(|it| !it.contains(part) && !it.contains(numbers))
+        );
     }
 }
 
