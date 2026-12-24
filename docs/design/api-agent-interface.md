@@ -395,7 +395,7 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 | Command a point | `commands.plan`, then `commands.commit` with the plan token. Command authority decides. | A person, or an agent at level 3 inside its bounds. |
 | Release a point | One call and no plan: `claims.release` for one claim, or its form for a list of at most 100 claims. It has the line of its own of “How the node serves a request”. “Release every override on this air handler” is such a list. The definition of the action gives the right for this list. | Whoever command authority lets end the claim; an agent only its own, and it proposes the release of another writer's. |
 | Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. It never carries a release. | Any holder of Invoke on that action; an agent only where the action’s definition gives it the commit road ([agent-tools.md](agent-tools.md), “Named actions”). |
-| Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts. A person publishes; an agent at level 4 with the Publish right may publish a draft of its own label and additive changes. |
+| Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts. A person publishes; an agent at level 4 with the Publish right may publish a draft of its own label and additive changes. A shadow run that an agent starts changes no site model. |
 | Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |
 | Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. One exception for people: a person holding Connect own agent makes one sponsored agent for themselves at Observe ([agent-experience.md](agent-experience.md)). |
 
@@ -744,7 +744,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 2. An approved proposal performs the act the approver chose, as that person, and links the proposal (G8).
 3. The stream and describe operations cite the site revision number and the model section’s digest, never a bare model revision (DF3).
 4. The stream resumes from the node’s one journal in a bottom crate (DF17, decided; AIO-79).
-5. A standalone agent publishes only label and additive changes, inside its own grants (C6; AIO-114).
+5. A standalone agent publishes only label and additive changes, inside its own grants (C6; AIO-114). Since 2026-12-24 also a shadow run of its own draft, under a grant (AIO-157).
 6. One rights register lists every right with its note, default roles and whether an agent may hold it (G4; AIO-113).
 7. The stop switch state the API shows is the state held in the command ledger (plan check; AIO-157, AIO-183).
 8. The Cedar trial (AIO-59) and the rights register (AIO-113) move to v0.2 (plan check). Amended 2026-12-20 (design lead, AIO-548): the trial is done, and the rights register is built with sign-in and the permission check in v0.4 Serve, as the milestones re-cut on 20 December place them; v0.2 Core and v0.3 Collect open no listener.

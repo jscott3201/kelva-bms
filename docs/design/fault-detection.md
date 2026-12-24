@@ -284,7 +284,7 @@ The report states what happened and does not claim an accuracy.
 
 ### Going live
 
-A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may replay a rule over history and read reports, and may propose enabling a rule or a set of them, to start a trial or to go live, and a retune. It labels nothing and makes nothing live, and it starts no trial but a silent run of a rule that it wrote itself, under a grant (owner, 2026-12-24, AIO-157; [agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
+A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may replay a rule over history and read reports, and may propose enabling a rule or a set of them, to start a trial or to go live, and a retune. It labels nothing and makes nothing live, and it starts no trial but a silent run of a rule that it wrote itself, under a grant (owner, 2026-12-24, AIO-157; [agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). Making that rule live removes the run’s end date in the same publish. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
 
 A rule that is live keeps its trial report, and the same figures keep accumulating as running statistics, so the question “is this rule still worth its noise” has a standing answer.
 
@@ -570,7 +570,7 @@ A failed comparison is a **conformance finding**: “the controller’s supply a
 
 ### Shadow execution beside an existing controller
 
-A shadow deployment computes what a sequence would command and writes nothing. Its divergence report is the bar a sequence must pass before a person promotes it. The fault service takes one thing from it: a shadow that diverges persistently after promotion-grade agreement is a finding, usually that something on site changed. A shadow run that an agent started never makes one: its divergence stays in its report ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). Before that point, divergence is trial data for the sequence and belongs to its own report, not to the case list.
+A shadow deployment computes what a sequence would command and writes nothing. Its divergence report is the bar a sequence must pass before a person promotes it. The fault service takes one thing from it: a shadow that diverges persistently after promotion-grade agreement is a finding, usually that something on site changed. An agent run, one that an agent started and that is still its own, never makes one: its divergence stays in its report ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). Before that point, divergence is trial data for the sequence and belongs to its own report, not to the case list.
 
 Fault rules get the same treatment in reverse. A new revision of a rule, or a retune, runs silently beside the live one. The service reports where their answers differ before the new one replaces the old.
 

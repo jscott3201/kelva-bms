@@ -124,7 +124,7 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 
 | Agent road | Kinds |
 | --- | --- |
-| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; none of these when it would move a point that is closed to agents ([command-authority.md](command-authority.md), "Points that agents keep off"); acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing"), and start, end or replace a shadow run of its own draft ("Shadow runs of its own drafts") |
+| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; none of these when it would move a point that is closed to agents ([command-authority.md](command-authority.md), "Points that agents keep off"); acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing"), and start or end a shadow run of its own draft ("Shadow runs of its own drafts") |
 | Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; an acknowledgement of one to 50 alarms, none of them Critical, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a meter's high-use limit; after v0.12, a savings study or an adjustment to one; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
 | Direct | The list in "Writes that need no plan" |
 | None | The table "Not for agents" |
@@ -199,14 +199,21 @@ wrote, when a person has granted it, within a limit on runs at once. For a fault
 the silent part of its trial. It commands nothing and raises no alarm. Making a rule live and promoting a routine
 stay with people. The rest of this section is the design lead's, and its numbers are first guesses.
 
+An **agent run** is a shadow run that an agent started, until it ends or a person takes it over, makes it live or
+promotes it. From that publish on it is an ordinary deployment, and nothing below but "Who sees it" holds
+for it. A run that a person starts from an agent's proposal is that person's, and never an agent run.
+
 - **The right.** Shadow own draft, held only under a grant and at level 4
   ([settings-and-rights.md](settings-and-rights.md)). An Administrator may grant it, though no person holds
-  it. For it, the check on the sponsor asks for the right to start the run as a person: Fault work for a
-  rule, Publish for a routine, at that place. A standalone agent may hold it. Start and end are
-  operations of their own, outside Fault work.
-- **The road.** Both are kinds of change on the commit road, so `kelva_plan` comes first. The plan shows the
-  binding, what the run adds to memory and load, and the request rate of each network whose polling it
-  raises. Above a network's budget it is refused, as every publish is ([driver-model.md](driver-model.md)).
+  it, and must hold Fault work and Publish at every place of that grant. For it, the check on the sponsor
+  asks for the right to start the run as a person: Fault work for a rule, Publish for a routine, at that
+  place. A standalone agent may hold it. Start and end are operations of their own, outside Fault work.
+- **The site's switch.** With agent publishing off, no agent run starts. Where the site asks that the
+  publisher is not the author, the start is a proposal.
+- **The road.** Start and end are kinds of change on the commit road, so `kelva_plan` comes first. The plan
+  shows the binding, what the run adds to memory and load, and the request rate of each network whose
+  polling it raises. Above a network's budget it is refused, as every publish is
+  ([driver-model.md](driver-model.md)).
 - **What it may start.** One program revision on one piece of equipment, or on one point for a rule that
   runs per point. The agent wrote every row of the draft. It holds the program, its binding, its tuned
   values and the deployment in shadow, and nothing else: no fact, gate, waiver, limit or setting. The
@@ -217,38 +224,40 @@ stay with people. The rest of this section is the design lead's, and its numbers
   missing, the plan says which. The agent then proposes the start, and the person who takes it up records
   what is missing.
 - **It reads only what the agent may read.** The agent and its sponsor must both be able to read every
-  point that the run names, by whomever it was chosen. This is checked at the plan and at the commit. When
-  either loses that, the agent no longer sees the run's values, trends or report.
+  point that the run names, by whomever it was chosen. This is checked at the plan and at the commit.
+- **Who sees it.** The values, trends and report of the run, also after its end, are only for whoever may
+  read every point that it names. An agent or a sponsor who loses that sees no more of them. Every list,
+  report and journal entry says which agent started the run and for whom.
 - **A point that no person confirmed.** Where the binder refuses an input, or for a routine's output,
   the agent may name the point itself. The checks of kind, unit and range apply. The run and its report
-  carry the mark "point named by the agent", and count toward going live or promotion only once a person
-  with Fault work, or Publish for a routine, has confirmed each such point. The confirmation is a record
-  beside the binding revision, with name and date. It makes no new revision, so the days already run count.
-- **No alarm and no case.** A run that an agent started posts no condition and opens no finding. Parking,
-  shedding and divergence stand in its report. Its trial cases notify nobody.
-- **Limits.** 2 runs at once for each agent, 4 for all agents on the node (a setting, 0 to 20; 0 turns
-  it off), and 5 starts in any 24 hours for each agent. Beyond a limit the plan and the commit are refused with
-  `shadow_limit`.
-- **Its end.** Every run has an end date, 14 days by default and 30 at most, published with its start. At
-  that date the deployment is retired and its report is kept; with no trusted clock the run goes on and says so
-  until the clock is trusted. All runs of one draft on one piece of equipment, whatever the revision, last
-  30 days together. After that none starts until a person has marked a report of them as read.
-- **What the agent may end.** Only a shadow run that it started and that nobody has taken over, made
-  live or promoted. A new revision of the same draft on the same equipment replaces such a run, and
-  its time starts again. A person with Fault work, or Publish for a routine, may extend, end or take over any of them. Taking
-  over is a publish. It removes the end date, and the run no longer counts toward the limits or as the agent's.
-- **When something changes during a run.** Stop agents, a suspension, a disabled or expired agent, AI off
-  for the site, and a sponsor who is disabled or loses the right all refuse new runs. Runs that are going
-  stay until their end date, since they command nothing and a stop would throw away days of evidence. The
-  Stop agents sheet shows their count and the request rate they add, and whoever may trip the switch may end
-  them there.
-- **Beside other rules of publishing.** The site's switch for agent publishing does not block a start; the
-  setting above does. Where the site asks that the publisher is not the author, the start becomes a
-  proposal. A rollback never brings back a run that ended. A shadow run moves nothing, so starting one closes no
-  point that is open to agents.
-- **Where it shows.** Every list, report and journal entry says which agent started the run and for whom.
-  At the end the agent may propose to make the rule live or to promote the routine, with the report as
-  evidence.
+  carry the mark "point named by the agent". It is not made live or promoted until a person with Fault work, or
+  Publish for a routine, has confirmed each such point. The confirmation is a record beside the binding
+  revision, with name and date. It makes no new revision, so the days already run count. It is taken back
+  by a second record. A deployment that is live or active by then is flagged "needs rebinding", and people go on as with
+  any binding that no longer holds.
+- **No alarm and no case.** An agent run posts no condition and opens no finding. Parking, shedding and
+  divergence stand in its report. Its trial cases notify nobody.
+- **Limits.** 2 agent runs at once for each agent, 4 for all agents on the node (a setting, 0 to 20; 0
+  turns them off), and 5 starts in any 24 hours for each agent. Beyond a limit the plan and the commit are
+  refused with `shadow_limit`. The commit checks them in the transaction that publishes the start.
+
+What happens to an agent run from its start to its end:
+
+| Step | What holds |
+| --- | --- |
+| Start | The end date is published with it: 14 days by default, 30 at most, and never more than the days that its program has left |
+| Days in all | The agent runs of one program (`pg_`) on one piece of equipment, or one point, last 30 days together, whatever the revision. After that none starts, until a person who may extend a run has marked a report of them as read or has extended one. Then the count begins again. A program that the agent writes anew has days of its own, and the limit on runs at once still bounds the load |
+| New version | A start of another revision of the same program on the same equipment ends the agent run before it in the same publish. A run that a person took over, a live rule, an active routine and one in its soak period stay as they are, and the new run goes beside them |
+| Extension | Only a person with Fault work, or Publish for a routine: a new end date at most 30 days ahead. It stays an agent run |
+| Taking over, making live, promoting | Each removes the end date in the same publish, by a person with the right for it. From then on the deployment posts conditions like any other, no longer counts toward the limits, and neither the agent nor the Stop agents sheet can end it. Only a run that is still going can be made live or promoted, so the agent proposes that before the end date. The proposal does not extend the run, and closes when the run ends |
+| Ending by hand | The agent ends only its own agent runs. A person with Fault work, or Publish for a routine, ends any. Whoever may trip Stop agents ends them on that sheet: that right publishes this one change and nothing else, and a run that was taken over in the meantime is left alone and named |
+| The end date | The deployment is retired and its report is kept, also when the run is parked, shed or held. It needs no publish of its own and is journaled. An end that passes while the node is off counts at the next start, before the run is loaded. With no trusted clock the run goes on and says so until the clock is trusted |
+| A right goes | A grant that ends or shrinks, a sponsor who is disabled or loses the right, a disabled, suspended or expired agent, agent publishing switched off, AI off for the site: nothing new starts, a new version included. Runs that are going stay until their end date, since they command nothing and a stop would throw away days of evidence |
+| Stop agents, Stop automation | The same. The sheet shows the count of agent runs and the request rate that they add. After the reset nothing starts by itself |
+| Rollback | It never brings back an agent run that ended, or an end date that a person's act removed. The deployment is then an ordinary shadow run |
+| Restore | A run comes back with the end date that the bundle holds. One that has passed is retired at the start |
+
+An agent run moves nothing, so its start and its end close no point that is open to agents.
 
 ### A notice for the person it works for
 
@@ -530,22 +539,29 @@ Made in the same pull request:
   rule; with a gate that nobody recorded; with a vector that fails; with a sponsor whose right ended after
   the plan. Each is refused and nothing is published.
 - The right: granted by an Administrator, who does not hold it; to a standalone agent; to a sponsored one
-  whose sponsor has Fault work in another building only, which refuses the start.
+  whose sponsor has Fault work in another building only, which refuses the start; by an Administrator of one
+  building for the whole site, refused. With agent publishing off: refused, and a run that is going goes on.
 - A run that names a point the agent may not read, and one that only its sponsor may not: refused at the
   plan, and at the commit when the right ended in between. A right that ends during the run: the agent
   reads no value, trend or report of it.
 - The third run of one agent, the fifth on the node, the sixth start in 24 hours, and the setting at 0. A
-  start that would take a network over its budget. The 31st day of one draft on one unit over three
-  revisions, before and after a person marks a report as read.
+  start that would take a network over its budget. Two starts at once
+  for the last place: one is refused. The 31st day of one program on one unit over three revisions, each from a
+  draft of its own, before and after a person marks a report as read.
 - A run that is parked, shed, or diverges after long agreement: no condition, no case, all in its report.
-- The agent ends or replaces a run that a person took over, a rule that went live, and a promoted
-  routine's old revision in its soak period: each refused.
-- A shadow run at its end date, also across a restart and with no trusted clock (it goes on and says
-  so); replaced by a new revision; taken over by a person; going on through Stop agents, and ended from
-  that sheet by an Operator; not brought back by a rollback. None of them ever writes to a device.
+- An agent run that is taken over, made live or promoted on day 12: on day 14, and on day 30, it still runs. A
+  promoted one keeps its claims. Each posts a condition when it is parked. Rolling that publish back brings no
+  end date back.
+- The agent, and an Operator on the Stop agents sheet, end a run that a person took over, a rule that went
+  live, an active routine, and its old revision in the soak period: each refused. A run taken over
+  between the opening of the sheet and the press: left alone. The Operator publishes nothing else.
+- A new version beside a run that a person took over: both run. Beside an agent run: the old one ends.
+- An agent run at its end date, also while the node is off, while it is parked, after a restore, and with no
+  trusted clock (it goes on and says so); extended by a person; going on through Stop agents, and ended from
+  that sheet by an Operator; not brought back by a rollback; with a proposal to promote it still open. None of them ever writes to a device.
 - A point named by the agent: the run carries the mark, and going live or promotion is refused until a
   person has confirmed it. The confirmation leaves the binding revision, the deployment and its days as
-  they were.
+  they were. Taken back after a promotion, the deployment is flagged.
 - A notice: with the permission off; for another person; by a standalone agent; a security notice; the
   monthly site summary; turning one off; the fourth in 7 days; again after an undo; while agents are
   stopped; one that asks to be told at once; a proposal to turn the permission on. None is added. After a
