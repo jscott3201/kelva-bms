@@ -216,7 +216,7 @@ Each table lists a threat, who mounts it (the K-numbers of the adversaries above
 
 ### 6. The site link (after the first release)
 
-The site link (FS-29, AIO-51) is designed in [site-link.md](site-link.md), with a spike (AIO-356) on its transport. These are its security requirements, which that note answers one by one.
+The site link (FS-29, AIO-51) is designed in [site-link.md](site-link.md), and a trial (AIO-356) settled its transport. These are its security requirements, which that note answers one by one.
 
 | # | Requirement | Why |
 | --- | --- | --- |
