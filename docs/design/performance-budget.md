@@ -72,7 +72,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | Whole node, mean over a day | 25 % of all cores | 25 % | 25 % | Chosen | v0.6 Command (AIO-400) |
 | Whole node, worst minute (daily seal aside) | 60 % | 60 % | 60 % | Chosen | v0.6 Command (AIO-400) |
 | Daily seal of history | 10 min of one core | 10 min | 15 min | Chosen | v0.6 Command (AIO-400) |
-| Logical writes to storage a day | 1 GB (64 GB eMMC or SSD) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”) | v0.6 Command (AIO-400) |
+| Logical writes to storage a day | 1 GB (64 GB eMMC or SSD) | 10 GB | 50 GB | Derived: flash endurance (“Assumptions on top”). Fetching history back from the archive target is counted by itself, with a limit for the year ([histories.md](histories.md), “Reading what only the archive holds”) | v0.6 Command (AIO-400) |
 | Disk for node versions, store and journal | 4 GB | 8 GB | 16 GB | Chosen | v0.12 First release |
 | Disk for the log store, beside the row above | 1 GB | 5 GB | 20 GB | Chosen: the log store's default size limit ([logging.md](logging.md)) | v0.3 Collect (AIO-799) |
 | Disk for the file store, beside the rows above | 2 GB | 10 GB | 50 GB | Chosen: the file store's default size limit ([file-store.md](file-store.md)) | v0.7.1 Commission (AIO-979) |
