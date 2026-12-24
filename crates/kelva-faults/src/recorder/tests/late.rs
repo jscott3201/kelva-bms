@@ -8,9 +8,7 @@ fn of(folder: &Folder, fan: &Fan) -> Recorder {
     let store = folder.store();
     let mut recorder = super::open(&store).unwrap();
     recorder.held().changes.has_stamps(stamps(fan.clock()));
-    recorder
-        .writer
-        .at_the_store(|store| store.wait_at_most(SHORT));
+    recorder.writer.wait_at_most(SHORT);
     recorder
 }
 
@@ -129,9 +127,7 @@ fn an_event_that_a_second_try_finds_stored_keeps_the_mark_and_the_time_of_the_fi
     let found = find(&mut recorder, &mut fan);
     let first_try = change_of_the_oldest(&recorder);
     assert_eq!(
-        recorder
-            .writer
-            .at_the_store(|store| store.change(&first_try)),
+        recorder.writer.change(&first_try),
         Ok(Done::Stored(Some(1)))
     );
     let lock = other(&folder);

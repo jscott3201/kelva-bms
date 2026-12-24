@@ -1,5 +1,6 @@
 //! What a test of a crate above puts into the changes of a service, and that each place is where it says.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::channel;
 
 use super::super::faults::At;
@@ -56,4 +57,24 @@ fn a_service_that_hangs_in_its_commit_holds_the_store_and_one_that_waits_for_its
         write(&mut core, "after").unwrap();
         assert!(notes(&folder).contains(&"late".to_owned()));
     }
+}
+
+/// Whoever watches the service asks this of one that is silent. A reading and the look for the files are at the store too.
+#[test]
+fn a_service_is_at_the_store_during_each_call_that_can_wait_for_the_disk_and_not_after_it() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let mut service = service(&store, PATIENCE);
+    let place = service.whereabouts();
+    let was_there = Arc::new(AtomicBool::new(false));
+    let (seen, looks) = (Arc::clone(&was_there), place.clone());
+    store.put_in(At::TheCommit, move || {
+        seen.store(looks.is_the_store(), Ordering::Relaxed);
+    });
+    assert!(!place.is_the_store());
+    assert!(service.change(&notes_with(&["one"])).is_ok());
+    assert!(was_there.load(Ordering::Relaxed) && !place.is_the_store());
+    let reads = service.read(|_| Ok::<_, StoreError>(place.is_the_store()));
+    assert_eq!((reads, place.is_the_store()), (Ok(true), false));
+    assert!(service.has_its_files() && !place.is_the_store());
 }
