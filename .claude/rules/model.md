@@ -85,8 +85,8 @@ wins: tell the lead so this file is corrected.
   pack fixed by the engine and library pins.
 - A site type (v0.7.1, AIO-1185) is the site's own name under exactly one released class. A row that
   names a type always holds that class as an accepted one too, checked at acceptance and at publish.
-  The binder request, rules, sequences and every protective list read released classes only and never
-  see a type or a subclass statement.
+  The binder request, rules and sequences read released classes only and never see a type or a
+  subclass statement. A type may put points on a list that protects, never take one off.
 - A site tag is declared before it is used (v0.7.1, AIO-1186): one spelling, set kinds and values. It
   never drives binding. A type or tag that an alarm scope, a schedule target, a route or a grant
   selects by is no label change; the plan names what it moves.

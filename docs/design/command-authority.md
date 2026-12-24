@@ -346,6 +346,22 @@ A value outside the limits is refused, not clamped. The refusal states the allow
 
 Budgets count real device writes, not requests. Because the node writes only on change, a renewal that repeats the same value costs nothing. Releases are exempt from every budget and are paced instead, so a mass release cannot flood a serial trunk.
 
+### Points that agents keep off
+
+The owner decided on 2026-12-19 that a shipped list of point roles is off limits to every agent grant: freeze protection, high and low static limits, smoke and fire interlocks, lab and clinic pressurization, refrigerant safety ([threat-model.md](threat-model.md), question 4). A list by class is needed and is not enough. Brick gives a smoke damper’s command the same class as any other damper’s, a unit may carry only a general class such as `Equipment`, a site type says nothing to the list, and a class can be corrected later. In each case a point would be off the list with nobody told (design lead, 2026-12-24).
+
+So the point says it, not only its class:
+
+- **Closed until a person opens it.** An allow list entry has one more field, “agents may command this”. It starts as no, whatever the class. While it is no, no agent grant covers the point, a grant for the whole site included.
+- **Opening is an authority change**: Administer access, a fresh sign-in, and a set of points shown one by one before it is saved. The page asks whether the point, or the unit it belongs to, protects people, the building or a machine, and “not sure” leaves it closed.
+- **What the list still does.** A point whose role is on the list cannot be opened. The entry must first come off the list, by the owner’s rule: an Administrator, a fresh sign-in and a reason. The list is asked again at every command, so an entry that is added later closes points that were open.
+- **A class that says too little.** A point without an accepted class cannot be opened. One whose class, or whose unit’s class, is general is opened by itself, never in a set, and with a reason. A class is general when it is `Point`, `Command`, `Setpoint` or `Equipment`, or when a class with a role on the list is a kind of it.
+- **A site type can only add.** A site may put one of its types on the list. No type takes a point off it.
+- **An opening holds for what the person saw.** It names the point’s classes and type, its unit, and the unit’s classes and type. While any of these differs in the revision that runs, the opening does not count. The plan of the change names each point that closes this way, and an Administrator may open it again. A class that a new vocabulary pack only renames is the same class.
+- **Everything an agent can ask for** is held to this: a command, a proposal of one, and each point that a named action would command. The refusal says “off limits to agents”, and whether the list, a missing opening or a changed class is the cause. Once command authority runs the revision that closes a point, an agent’s claim on it is not renewed and lapses with its lease.
+
+The absence of the field only takes authority away, so a rollback or an older draft never opens a point again ([configuration-identity.md](configuration-identity.md), “Acts that only take authority away”). The field and the list ship with v0.11, before the first agent can command. What stays with people is the answer itself: a person who opens a smoke damper as an ordinary damper is stopped by nothing but the question.
+
 ### Leases
 
 Every agent write carries a lease that the node enforces locally. The agent renews it while it is alive and working. If the agent, its model or the network goes away, the lease runs out and the node releases the point to the level beneath. No message from the agent is needed for that.
