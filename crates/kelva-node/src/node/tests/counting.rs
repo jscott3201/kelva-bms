@@ -96,28 +96,26 @@ async fn the_samples_of_a_later_start_have_a_higher_number_also_when_the_clock_w
 /// counted either.
 #[tokio::test(start_paused = true)]
 async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_written() {
-    for (table, does) in [
-        ("base_start", "ALTER TABLE base_start ADD COLUMN note TEXT"),
-        (
-            "faults_newest_event",
-            "ALTER TABLE faults_newest_event ADD COLUMN note TEXT",
-        ),
-        // That of an earlier build, with the events that it has stored. It misses a table that this build has, and does not
-        // get it.
-        (
-            "faults_event",
-            "CREATE TABLE faults_event (sequence INTEGER PRIMARY KEY); DROP TABLE faults_newest_event",
-        ),
-        (
-            "points_claim",
-            "ALTER TABLE points_claim ADD COLUMN note TEXT",
-        ),
-        (
-            "base_journal",
-            "ALTER TABLE base_journal ADD COLUMN note TEXT",
-        ),
-    ] {
-        let building = after(does).await;
+    let altered = [
+        "base_start",
+        "faults_newest_event",
+        "points_claim",
+        "base_journal",
+        "runtime_program",
+        "runtime_program_revision",
+        "runtime_program_engine",
+        "runtime_program_file",
+    ];
+    let altered = altered.map(|table| {
+        let does = format!("ALTER TABLE {table} ADD COLUMN note TEXT");
+        (table, does)
+    });
+    // That of an earlier build, with the events that it has stored. It misses a table that this build has, and does not get it.
+    let does =
+        "CREATE TABLE faults_event (sequence INTEGER PRIMARY KEY); DROP TABLE faults_newest_event";
+    let of_before = ("faults_event", does.to_owned());
+    for (table, does) in altered.into_iter().chain([of_before]) {
+        let building = after(&does).await;
         let before = tables(&building.store());
         let why = refused(&building).await;
         assert_eq!(tables(&building.store()), before, "{table}");

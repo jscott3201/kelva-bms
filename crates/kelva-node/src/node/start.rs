@@ -21,6 +21,7 @@ use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
 use kelva_runtime::losses::Losses;
+use kelva_runtime::record;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
@@ -52,16 +53,23 @@ const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 8] = [
-    WRITER_SHAPE,
-    start_counter::SHAPE,
-    journal::SHAPE,
-    journal::SUBJECT_SHAPE,
-    journal::SERVICE_SHAPE,
-    journal::IDENTITY_SHAPE,
-    EVENTS_SHAPE,
-    LEDGER_SHAPE,
-];
+pub(super) const TABLES: [Shape; 12] = {
+    let [programs, program_revisions, program_engines, program_files] = record::SHAPES;
+    [
+        WRITER_SHAPE,
+        start_counter::SHAPE,
+        journal::SHAPE,
+        journal::SUBJECT_SHAPE,
+        journal::SERVICE_SHAPE,
+        journal::IDENTITY_SHAPE,
+        EVENTS_SHAPE,
+        LEDGER_SHAPE,
+        programs,
+        program_revisions,
+        program_engines,
+        program_files,
+    ]
+};
 
 /// The tables of an earlier build that no part has any more. A store with one of them is refused, because what is in it would
 /// be missing without a word.
