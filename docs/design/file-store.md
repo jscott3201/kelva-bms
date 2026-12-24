@@ -168,7 +168,7 @@ Journal kinds: `attachment.added`, `attachment.replaced`, `attachment.removed`, 
 - **Site directory export** carries no attachments except floor plan images: it is configuration, and photos are evidence.
 - **Nothing else leaves the box by itself.** The archive target takes sealed history and scheduled bundles, as the owner decided, and no attached file on its own. A photo reaches it only inside an encrypted full bundle.
 
-Bundles and the package are built at v0.12. Until then a photo has no copy but the box's, as with every other record on it.
+Full bundles come with v0.5.2 (AIO-1159), each of them whole; attached files join them when the file store arrives at v0.7.1. Bundles that build on a whole one, the handover package and the archive target come at v0.12 or with their own notes. Before v0.5.2 no record has a copy but the box's.
 
 ## When things go wrong
 

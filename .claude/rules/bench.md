@@ -56,7 +56,7 @@ wins: tell the lead so this file is corrected.
   box (16 KB pages). Flash wear, real power cuts, the hardware watchdog and heat have no stand-in figure. The box boots from eMMC or an SSD, never a microSD card. 4 GB is recorded
   once by the boundary search and is never a gate.
 - Resident memory is the process RSS; logical writes are the bytes the node's writers hand to
-  files. Until the resource meter (AIO-394) lands, read the kernel's per-process bytes written.
+  files, as the resource meter counts them (AIO-394). Read the kernel's per-process bytes beside it.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
   sample, and check a soak run against the class's budget file in the repository
   (`bench/budgets/<class>.json`, AIO-396).

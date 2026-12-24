@@ -69,6 +69,8 @@ corrected.
   (`data-and-service-patterns.md`, "File formats").
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
+- From the tag of v0.5.2 to `v0.12` a pull request that changes a table which v0.5.2 has adds a line to
+  `docs/layout-1-to-2.md`: what becomes of its old rows (`configuration-identity.md`, AIO-1167).
 - A change, its journal entry and any outbox row it causes are one transaction. A change is
   stored, not stored or not known.
 - A write that raises authority goes to equipment only if its change is stored. A release, an
