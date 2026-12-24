@@ -383,7 +383,8 @@ fn steps(folder: &Folder) -> [u64; 3] {
 
 #[test]
 fn ten_thousand_entries_of_other_kinds_after_the_newest_event_cost_no_step_more() {
-    // One of them is a neighbour of the events in the index, which SQLite looks at and which takes a step.
+    // It begins with one, because the first is a neighbour of the events in the index and SQLite takes one step to look at it.
+    // From then on the count must not grow.
     let [one, many] = [1, 10_000].map(|count| {
         let folder = Folder::new();
         drop(by_hand(&folder, &[clear(), clear(), clear()]));
