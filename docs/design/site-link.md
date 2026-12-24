@@ -47,7 +47,7 @@ rules.
 | --- | --- |
 | The outbound site link and a self-hosted relay are open; a hosted relay is a separate service | AIO-51 |
 | QUIC first on UDP 443 with a required WebSocket over TLS fallback on TCP 443; a trial chose the QUIC library and kept QUIC ("Transports") | AIO-51, AIO-356 |
-| A blind relay with end-to-end TLS to the node; the node holds a certificate for its relay name, obtained by a delegated ACME DNS challenge, and watches Certificate Transparency for it | AIO-381 |
+| A blind relay with end-to-end TLS to the node; the node holds a certificate for its relay name, obtained by a delegated ACME DNS challenge, and watches Certificate Transparency for it | AIO-381, AIO-1216 |
 | Writes through the site link are a site setting, off by default | Decided by the owner on 2026-12-19 (AIO-51); scoped in "Control in" below |
 | Emergency stays local; restore is refused remotely | [command-authority.md](command-authority.md), owner question 8; [configuration-identity.md](configuration-identity.md), case 35 |
 | Requirements L1 to L7 | [threat-model.md](threat-model.md), section 6 |
@@ -172,7 +172,7 @@ change, and one handshake for many sessions. The rest were weighed and set aside
 | A VPN | Already a remote road (`host-vpn`, `site-vpn`); the link exists so a site need not run one |
 | iroh with a self-hosted relay | Tried. It works and falls back faster, but it adds 11.0 MB to the ARM64 program against 2.2 MB, needs two to three times the relay's memory, and needs a second endpoint beside its relay to route a browser by name |
 | One WebSocket alone, with streams of our own on it | Tried. The smallest, but every open session is lost at an address change, and requests are slower at 2% loss |
-| NATS, with or without JetStream | Tried. Whoever runs the hub reads the messages, and core NATS has no flow control for one subject. A JetStream server on the node would write about 1.6 GB a day at the edge load, over the 1 GB a day that the edge budget allows for everything. Reading by cursor was as fast: 60 MB in 11.2 s on a 50 Mbit/s line |
+| NATS, with or without JetStream | Tried. Whoever runs the hub reads the messages, and core NATS has no flow control for one subject. A JetStream server on the node would write about 1.6 GB a day at the edge load, over the 1 GB a day that the edge budget allows for everything. Reading by cursor was nearly as fast: 11.2 s against 9.1 s for 60 MB on a 50 Mbit/s line |
 
 The trial (AIO-356, 2026-12-24) chose quinn with our own relay. Enterprise proxies often block UDP 443, so the
 WebSocket path will be the normal path at many commercial buildings, not an edge case. The relay routes a
@@ -449,7 +449,7 @@ holds up a scan thread, a store writer, a lease timer or a release.
 | Back to QUIC | Retry QUIC every 10 minutes while on TCP, and move with the sessions open | Both paths carry the same QUIC connection, so a move ends nothing. TCP-only sites pay little |
 | Keepalive | Every 15 s | Many small routers drop an idle UDP mapping after about 30 s |
 | Idle timeout | 45 s without a packet | Three missed keepalives |
-| Reconnect | 1 s, doubling to 60 s, with full jitter; back to 1 s only once a tunnel has been up for a minute | A relay restart brings no thundering herd, and a relay that refuses or sends bad lists is not dialled in a loop. After a long outage half the nodes are back in 18 s and all in 58 s (calculated), against 91 s and 295 s with a limit of 5 minutes. 1,000 nodes at once cost the relay about a second of processor time |
+| Reconnect | 1 s, doubling to 60 s, with full jitter; back to 1 s only once a tunnel has been up for a minute | A relay restart brings no thundering herd, and a relay that refuses or sends bad lists is not dialled in a loop. After a long outage half the nodes are back in 18 s and all in 58 s (calculated), against 91 s and 295 s with a limit of 5 minutes. 1,000 nodes at once cost the relay 1 to 1.5 s of processor time |
 | Address change | QUIC connection migration; on TCP, a new WebSocket that carries the same QUIC connection on | A DHCP renewal or a failover uplink keeps the sessions on either path. The gap was 0.13 s on UDP and 4.2 s on TCP |
 | Waiting data on the WebSocket path | At most 16 KiB unsent in TCP and 32 packets in the queue | A click does not wait behind a file. A request during a file took 76 ms and not 226 ms, and at 2% loss 243 ms and not 611 ms |
 | 0-RTT | Off on both layers, outer tunnel and inner sessions | Replayable early data has no place on a path that carries commands |
@@ -482,17 +482,29 @@ Watching is `kelva_watch` resumed by cursor, and a site whose link is down reads
 The relay is open: a `kelva-relay` binary in this repository (decided 2026-12-20, owner question 7), the same code any
 operator runs. It holds no site data and no session keys.
 
-**A restart of the relay.** An orderly one closes its tunnels first, so the nodes connect again at once. After a crash a
+**A restart of the relay.** An orderly one closes its tunnels first, so the nodes start to connect again at once, spread out
+by the back-off: in the trial all 1,000 were back in 4.6 s over UDP and in 23.9 s over a WebSocket. After a crash a
 node learns that its tunnel is gone from the relay's stateless reset. For that the relay keeps two secrets of its own across a restart,
 the key for those resets and the key for its connection ids, and raises the library's limit of 50 resets a second.
-In the trial 1,000 nodes were back 15 to 17 s after a crash, against 57 s without this. The two keys open no session and
-name no site. Whoever has them can end tunnels, so they are stored as the relay's own key is.
+In the trial 1,000 nodes were back 15 to 17 s after a crash, against 57 s without this. These are single runs, so they are
+starting values and not limits for a test. The two keys open no session and name no site. Whoever has them can end tunnels, so
+they are stored as the relay's own key is.
 
 The relay keeps a pairing record per node and routes
-client connections by server name. The open relay serves one owner's sites. Two relays of one operator on
-one relay list are designed ("The relay list"); how they share their pairing records is settled with the
-build issues, and a record holds public keys only. Running many relays behind a load balancer is not designed
-here.
+client connections by server name. The open relay serves one owner's sites. Two relays of one operator on one relay list are
+designed ("The relay list"). Running many relays behind a load balancer is not designed here.
+
+**How two relays share their pairing records** (design lead, 2026-12-24). One relay is the record holder, and a person names it
+in the settings of the other. Codes are made and pairings are ended there. The other relay reads the records from it over a TLS connection of its own. Each
+proves itself with its relay key on the operator's signed list, so there is no further secret to hand out. A record holds
+the relay name, the site id and public keys only. It reads changes every few seconds and everything at a start. When the
+holder is away, tunnels and routing go on with the last records ("What the relay reads"), and no pairing can be made or
+ended until it is back or a person makes the other relay the holder.
+
+**Where the code lives** (design lead, 2026-12-24). Two new crates: `kelva-link` has the messages, their readers and the tunnel
+over both paths, and depends on `kelva-base` only. `kelva-relay` is the program, and depends on those two. The node's link
+task is in `kelva-node`, and the site-link listener is in `kelva-api`. The `kelva` tool needs neither crate: it
+opens ordinary TLS to the relay name, and the check of a listener key statement is in `kelva-base`.
 
 ## Exposure and the threat model
 
@@ -526,8 +538,8 @@ own because its pairing and reader tables need a new store layout, which only a 
 store conversions begin"). It is built while v0.12 is on its 30-day run
 ([performance-budget.md](performance-budget.md)) and ships in the release after it. The transport trial
 (AIO-356) and the points this note left open start at once; the trial was planned for v0.7.1. No earlier
-release waits for the link. The trial had its result the same day ("What the trial showed"), so the build issues can be
-cut.
+release waits for the link. The trial had its result the same day ("What the trial showed"), so the build
+issues were cut that day: 24 for step 1 and 8 for step 2, each with its closing test (AIO-1220, AIO-1221).
 
 How the build keeps clear of the run (design lead, 2026-12-24):
 
@@ -541,7 +553,7 @@ How the build keeps clear of the run (design lead, 2026-12-24):
 | Step | Who comes through | What it needs |
 | --- | --- | --- |
 | 1. Read only | Paired off-site readers that are services, with a read grant and the remote flag. The listener refuses everything else but the key statements at `/.well-known/kelva/keys`: sign-in, `/mcp` and every write | The link task, pairing and the relay list, the site-link listener, the listener key statement, the health points (AIO-382) and the lag alarm, `kelva-relay` and the client that dials it |
-| 2. People and agents | Everything this note describes | The relay-name certificate, with the node's first ACME client and its DNS challenge, and the Certificate Transparency watch (AIO-381), all together, the site settings for writes and for occupant requests, and the workspace's pages |
+| 2. People and agents | Everything this note describes | The relay-name certificate, with the node's first ACME client and its DNS challenge, and the Certificate Transparency watch (AIO-381, AIO-1215, AIO-1216), all together, the site settings for writes and for occupant requests, and the workspace's pages |
 
 In step 1 the node needs no public certificate; the relay still has its own ("Pairing and keys", step 4). The
 reader checks the key of the node's own certificate against the listener key statement, and not the name in it,
@@ -558,7 +570,8 @@ as a change as well. For step 2 that means:
 - every value that step 2 adds to a closed list in a table, such as the source of a certificate or the kind of an alarm.
 
 AIO-381 brings the ACME client, whose DNS challenge the relay answers for its own domain; the listener's ACME
-source (AIO-789) builds on that client later. Step 1 is about seven of the twelve issues inside the node (an estimate from this note, not a plan).
+source (AIO-789) builds on that client later. How a self-hosted relay gets the record for that challenge into DNS
+is still open (AIO-1215).
 
 ### Room to leave in earlier releases
 
@@ -582,8 +595,8 @@ simulated network with address translation, 50 Mbit/s at the site and a round tr
 | Relay processor with 1,000 idle nodes | 1.5% of one core | 1.9% of one core |
 | 1,000 nodes connect at once | 1.5 to 2.9 s | 1.8 to 3.8 s |
 
-- An idle tunnel moves about 1.5 MB a day with its network headers. The keepalive of 15 s held behind address translation that
-  forgets after 30 s.
+- An idle tunnel over UDP moves about 1.5 MB a day with its network headers; over the WebSocket this was not measured. The
+  keepalive of 15 s held behind address translation that forgets after 30 s.
 - The limits on a client hello held, hellos in pieces included, and our own clients agreed on X25519MLKEM768 each time.
 - **Not measured:** processor time and memory on real ARM64 hardware, and real building networks. The programs were built for
   ARM64 and worked there under emulation. The board tests (AIO-200) take the first.
