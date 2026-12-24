@@ -78,11 +78,17 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     start_and_kill(&site);
     start_and_kill(&site);
+    // Its number hangs on the machine too: the clock has one entry more before it when it is synchronised.
+    let stop =
+        "SELECT CAST(sequence AS TEXT) FROM base_journal WHERE kind = 'node.process.stopped'";
+    let [stop] = &ask(&site, stop)[..] else {
+        panic!("one start was stopped")
+    };
+    let after_it = format!(r#"2 node.process.started {{"ended":"stopped","entry":{stop}}}"#);
     let expected = [
         r#"1 node.process.started {"ended":"first_start"}"#,
         "1 node.process.stopped asked",
-        // The second one is that of the first look at the clock.
-        r#"2 node.process.started {"ended":"stopped","entry":3}"#,
+        &after_it,
         r#"3 node.process.started {"ended":"without_notice"}"#,
     ];
     assert_eq!(journal(&site), expected);

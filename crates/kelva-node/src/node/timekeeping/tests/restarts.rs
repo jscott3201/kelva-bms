@@ -35,15 +35,13 @@ fn a_clock_that_is_set_between_a_look_and_its_entry_is_not_trusted_after_a_resta
     site.system.says(true);
     let mut node = site.start("first");
     node.is_set_by(5);
-    let (clock, system) = (site.clock.clone(), site.system.clone());
+    let clock = site.clock.clone();
     // The second reading of a look is the one that counts.
-    site.clock.after_reading(2, move || {
-        set_by(&clock, 60);
-        system.says(false);
-    });
-    node.look_after(Duration::ZERO);
+    site.clock.after_reading(2, move || set_by(&clock, 60));
+    node.look_after(SECOND);
     assert_eq!(site.bodies(STEPPED).len(), 1);
     drop(node);
+    site.system.says(false);
     assert_eq!(site.start("first").reason(), TrustReason::Stepped);
 }
 
@@ -106,6 +104,22 @@ fn the_order_of_a_change_and_a_step_is_that_of_their_looks() {
     drop(node);
     site.system.says(false);
     assert_eq!(site.start("first").reason(), TrustReason::Kept);
+}
+
+/// The boot clock begins again with each boot, so the step was found later by it than anything in the next one.
+#[test]
+fn a_step_of_an_earlier_boot_is_none_of_this_one() {
+    let mut site = Site::new();
+    site.system.says(true);
+    let mut node = site.start("first");
+    node.is_set_by(5);
+    node.look_after(HOUR);
+    drop(node);
+    assert_eq!(site.bodies(STEPPED).len(), 1);
+    site.clock = SimulatedClock::starting_at(noon() + 2 * HOUR);
+    site.start("second").look_after(2 * HOUR);
+    site.system.says(false);
+    assert_eq!(site.start("second").reason(), TrustReason::Kept);
 }
 
 /// The server is away and both are started again, ten days after the last change.
@@ -290,6 +304,7 @@ fn a_chip_counts_again_in_a_boot_only_when_its_first_look_has_no_entry() {
         }
     };
     let unknown = another(|body| body["after"]["reason"] = json!("of_tomorrow"));
+    let unknown_wait = another(|body| body["after"]["wait"] = json!("of_tomorrow"));
     let without = another(|body| drop(body.as_object_mut().unwrap().remove("found_at")));
     // The boot was further on than it is.
     let later = another(|body| body["found_at"]["boot_ns"] = json!(u64::MAX));
@@ -298,10 +313,11 @@ fn a_chip_counts_again_in_a_boot_only_when_its_first_look_has_no_entry() {
         let at = json!({"boot_ns": u64::MAX, "utc_us": 0});
         site.write("first", OfAnotherBuild::<true>(json!({ "found_at": at })));
     };
-    let cases: [(Happens<'_>, _); 7] = [
+    let cases: [(Happens<'_>, _); 8] = [
         (&away, TrustReason::BatteryBackedClock),
         (&altered, TrustReason::JournalUnreadable),
         (&unknown, TrustReason::JournalUnreadable),
+        (&unknown_wait, TrustReason::JournalUnreadable),
         (&without, TrustReason::JournalUnreadable),
         (&later, TrustReason::JournalUnreadable),
         (&step, TrustReason::JournalUnreadable),

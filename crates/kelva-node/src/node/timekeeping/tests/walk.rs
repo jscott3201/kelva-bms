@@ -1,4 +1,5 @@
-//! A node that is killed, stopped and started again at random, held against a judge that sees the same and never forgets.
+//! A node that is killed, stopped and started again at random, held against a judge that sees the same. That one forgets
+//! only when the journal has nothing of the trust: then a node may look at the clock chip again.
 
 use super::*;
 
@@ -207,7 +208,8 @@ impl Walk {
 }
 
 /// After a kill the node can know less, and then it says no where the judge says yes. It never does so after a stop that the
-/// store has taken, and it never says yes where the judge says no.
+/// store has taken. It says yes where the judge says no in one case, which `goes` names. That the system cannot say is no part
+/// of a walk: when that change is lost, the clock counts as kept (`entries`).
 #[test]
 fn a_node_that_forgets_at_a_kill_never_trusts_a_clock_that_it_would_not_trust_otherwise() {
     for seed in 1..=WALKS {

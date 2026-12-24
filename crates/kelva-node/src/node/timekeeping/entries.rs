@@ -1,10 +1,14 @@
 //! What the journal has of the clock: its steps, and why it is trusted or not. A process that starts again in the same boot
 //! goes on from there.
 //!
-//! What has no entry is not known to it, and then it trusts the clock no more than the process before, with one exception. A
-//! first synchronisation that a kill or the store has kept out of the journal leaves the clock chip as the reason, which has
-//! no end after seven days. That clock is no worse than one that was never synchronised, and when the time service had to
-//! step it, the step shows.
+//! What a kill or the store has kept out of the journal is not known to it. Mostly it trusts the clock less then than the
+//! process before. It can trust it more in three cases:
+//!
+//! - The first synchronisation is missing. The clock chip stays the reason, and that has no end after seven days. It has none
+//!   either for a clock that was never synchronised. A step since the look that the journal has still shows.
+//! - The change to [`CannotSay`](TrustReason::CannotSay) is missing. The clock counts as kept, for seven days from the last
+//!   synchronisation that the journal has. A step shows here too.
+//! - Everything of this boot is missing. The chip is looked at again, and holds the clock as it does at a first look.
 
 use std::fmt;
 use std::time::{Duration, UNIX_EPOCH};
