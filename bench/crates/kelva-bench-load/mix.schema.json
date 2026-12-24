@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "How the points of a simulated device change and are read",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string", "maxLength": 1024 },
+    "note": {
+      "description": "Anything that a person who reads the file should know. The program does not show it.",
+      "type": "string",
+      "maxLength": 1024
+    },
+    "classes": {
+      "description": "The points of one device, at most 500 in all.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/class" }
+    }
+  },
+  "required": ["classes"],
+  "additionalProperties": false,
+  "$defs": {
+    "class": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the points are. No two classes share a name.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 40
+        },
+        "points": {
+          "description": "How many of them each device has.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "object": {
+          "description": "The object type. An accumulator only rises, and the others go up and down.",
+          "enum": ["analog-input", "binary-input", "multi-state-input", "accumulator"]
+        },
+        "change_every_seconds": {
+          "description": "The mean time between two changes of one point.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "low": {
+          "description": "The lowest value.",
+          "type": "number",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "high": {
+          "description": "The highest value. An accumulator begins at or below it and rises past it.",
+          "type": "number",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "change": {
+          "description": "How far each change moves the value. It fits between low and high at least once, and is at least a millionth of the larger of the two for an analog-input, whose COV_Increment is half of it.",
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 1000000000
+        },
+        "read_by": { "enum": ["cov", "polling"] },
+        "read_every_seconds": {
+          "description": "The time between two polls, or between two check reads of a point with a subscription.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "required": [
+        "name",
+        "points",
+        "object",
+        "change_every_seconds",
+        "low",
+        "high",
+        "change",
+        "read_by",
+        "read_every_seconds"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "object": { "const": "binary-input" } }, "required": ["object"] },
+          "then": {
+            "properties": { "low": { "const": 0 }, "high": { "const": 1 }, "change": { "const": 1 } }
+          }
+        },
+        {
+          "if": { "properties": { "object": { "const": "multi-state-input" } }, "required": ["object"] },
+          "then": {
+            "properties": {
+              "low": { "const": 1 },
+              "high": { "type": "integer", "minimum": 2, "maximum": 1024 },
+              "change": { "const": 1 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "object": { "const": "accumulator" } }, "required": ["object"] },
+          "then": {
+            "properties": {
+              "low": { "type": "integer", "minimum": 0 },
+              "high": { "type": "integer" },
+              "change": { "type": "integer" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
