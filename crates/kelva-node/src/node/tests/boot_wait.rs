@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use bacnet_encoding::apdu::{Apdu, decode_apdu};
@@ -178,6 +179,78 @@ async fn a_kill_during_the_wait_makes_it_no_longer_and_no_claim_is_decided_twice
     let node = building.start("second").await;
     building.is_released_once(RESTARTED).await;
     assert_eq!(log.with("a write is to end").len(), 1);
+    let _ = node.node.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_orderly_stop_during_the_wait_releases_the_value_once_and_leaves_nothing() {
+    let (building, claim) = after_a_loss_of_power(60).await;
+    let node = building.start("second").await;
+    building.pass(20 * SECOND).await;
+    building.is_looked_at().await;
+    building.is_undecided(&node, &claim).await;
+    let stopped = node.node.stop().await;
+    assert!(stopped.is_in_order(), "{:?}", stopped.claims);
+    assert_eq!(building.ledger(), ["over released kelva-node released"]);
+    assert_eq!((building.slot(FAN).await, building.writes()), (None, 2));
+}
+
+/// The third boot has a wait of its own, and what is left of the claim is counted from when it was made.
+#[tokio::test(start_paused = true)]
+async fn a_second_restart_of_the_machine_during_the_wait_begins_it_again_and_gives_no_time() {
+    let (building, claim) = after_a_loss_of_power(60).await;
+    let right = building.right();
+    let node = building.start("second").await;
+    building.pass(100 * SECOND).await;
+    building.is_looked_at().await;
+    building.is_undecided(&node, &claim).await;
+    node.crash().await;
+    let node = building.start("third").await;
+    building.pass(100 * SECOND).await;
+    building.is_looked_at().await;
+    building.is_undecided(&node, &claim).await;
+    building.is_behind(Duration::ZERO, right);
+    building.system.says(true);
+    let decided = "SELECT ends_in_boot FROM points_claim";
+    until("the claim is decided", || {
+        ask(&building, decided) == ["third"]
+    })
+    .await;
+    // 60 minutes, of which 20 went by without power and 200 seconds since.
+    let left = left(&node, &claim).await;
+    assert!((36 * 60..37 * 60).contains(&left), "{left}");
+    building.pass(3 * MINUTE).await;
+    assert_eq!((building.slot(FAN).await, building.writes()), (Some(ON), 1));
+    let _ = node.node.stop().await;
+}
+
+/// The question to the kernel has no answer any more, and only the thread that asks it could say that the wait is over.
+#[tokio::test(start_paused = true)]
+async fn a_look_at_the_clock_that_hangs_during_the_wait_keeps_no_value_for_longer_than_ten_minutes()
+{
+    let log = Log::new();
+    let (building, claim) = after_a_loss_of_power(10).await;
+    let node = building.start("second").await;
+    building.is_looked_at().await;
+    let (hangs, has_begun) = mpsc::channel();
+    // The thread goes on when this is dropped, also when the test fails.
+    let (goes_on, hears) = mpsc::channel::<()>();
+    building.system.after_an_answer(move || {
+        let _ = hangs.send(());
+        let _ = hears.recv();
+    });
+    until("the look hangs", || has_begun.try_recv().is_ok()).await;
+    building.pass(599 * SECOND).await;
+    building.is_undecided(&node, &claim).await;
+    let warns = "claims from before the machine started wait no longer";
+    assert_eq!(log.with(warns), [""; 0]);
+    building.pass(SECOND).await;
+    building.is_released_once(RESTARTED).await;
+    assert_eq!(log.with(warns).len(), 1);
+    drop(goes_on);
+    building.is_looked_at().await;
+    building.is_released_once(RESTARTED).await;
+    assert_eq!(log.with(warns).len(), 1);
     let _ = node.node.stop().await;
 }
 
