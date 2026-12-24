@@ -32,9 +32,9 @@ enum Step {
     Look,
     /// Another connection begins or ends to keep the file locked.
     Lock(bool),
-    /// The recorder is given up, and the next one begins. The store takes the generation of that one at once, or at a later
-    /// look.
-    Replace(Fails, bool),
+    /// The recorder is given up, and the next one begins. Somebody asks what is lost in between, or nobody does. The store
+    /// takes the generation of the next one at once, or at a later look.
+    Replace(Fails, bool, bool),
     /// The one that was given up last with a copy in its hand comes to the store.
     ComesLate,
 }
@@ -53,7 +53,8 @@ fn any_step() -> impl Strategy<Value = Step> {
         2 => any::<(bool, bool, bool)>().prop_map(|(on, runs, flag)| Step::Frame(on, runs, flag)),
         4 => Just(Step::Look),
         1 => any::<bool>().prop_map(Step::Lock),
-        3 => (fails, any::<bool>()).prop_map(|(fails, at_once)| Step::Replace(fails, at_once)),
+        3 => (fails, any::<(bool, bool)>())
+            .prop_map(|(fails, (is_asked, at_once))| Step::Replace(fails, is_asked, at_once)),
         1 => Just(Step::ComesLate),
     ]
 }
@@ -125,7 +126,7 @@ impl Case {
         }
     }
 
-    fn replace(&mut self, fails: Fails, at_once: bool) {
+    fn replace(&mut self, fails: Fails, is_asked: bool, at_once: bool) {
         let backlog = self.site.backlog.clone();
         let mut on_its_way = None;
         match fails {
@@ -162,6 +163,11 @@ impl Case {
             self.site.store.put_in(at, || ());
         }
         self.site.backlog.end_turn();
+        if is_asked {
+            let lost = self.site.backlog.left();
+            assert_eq!(self.site.backlog.left(), lost);
+            self.taken = self.recorded.len();
+        }
         // A recorder that opens while the file is locked waits for five seconds.
         self.lock(false);
         let generation = |value: i64| {
@@ -213,7 +219,7 @@ impl Case {
                 self.look();
             }
             Step::Lock(lock_it) => self.lock(lock_it),
-            Step::Replace(fails, at_once) => self.replace(fails, at_once),
+            Step::Replace(fails, is_asked, at_once) => self.replace(fails, is_asked, at_once),
             Step::ComesLate => self.comes_late(),
         }
     }
