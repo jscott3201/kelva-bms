@@ -140,6 +140,9 @@ pub(crate) enum ParkedAnswer {
     EngineNotBuilt,
     /// Building an engine of the program did not come to its end, and the node builds none of it any more.
     EngineBuildStalled,
+    /// The store of the node has the program of the rule, and what it has cannot be read. So the rule has not run since the
+    /// node started. The log says what cannot be read.
+    ProgramUnreadable,
 }
 
 /// An input that a rule cannot use.
@@ -450,6 +453,7 @@ impl From<&NotEvaluated> for NotEvaluatedReason {
                         (ParkedAnswer::EngineNotBuilt, Some(message))
                     }
                     Parked::EngineBuildStalled => (ParkedAnswer::EngineBuildStalled, None),
+                    Parked::ProgramUnreadable => (ParkedAnswer::ProgramUnreadable, None),
                 };
                 Self::Parked {
                     because,

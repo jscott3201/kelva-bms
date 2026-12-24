@@ -314,8 +314,8 @@ impl Served {
         self.due = None;
     }
 
-    /// Stops what runs, which is nothing when the part has failed and was not started again. The service itself is over with
-    /// that, and lets go of what it was to be started with, such as the store.
+    /// Stops what runs, which is nothing when the part has failed and was not started again. Nothing starts it any more, and
+    /// whatever a start still hands over is dropped.
     pub(super) fn stop(self) -> End {
         match self.run {
             Some(run) => run.stop(),

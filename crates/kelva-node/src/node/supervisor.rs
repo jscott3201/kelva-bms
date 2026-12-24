@@ -369,7 +369,7 @@ impl Supervisor {
 
     /// Takes a part that the supervisor [has](Self::serves) away from it, for its step of the stop. Gives what stops it.
     /// That does nothing when nothing of it runs: the node goes on without such a part, and has said so. `None` when the
-    /// part never was up.
+    /// part never was up. What starts it again is gone then, with all that it held, such as the store.
     pub(super) fn take(&self, part: Part) -> Option<End> {
         let now = self.clock.now().monotonic();
         let mut children = lock(&self.children);

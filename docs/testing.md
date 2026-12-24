@@ -222,10 +222,10 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has six of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
-  and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/supervision/faults.rs`
-  and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`, and `src/journal/schemas.rs`
-  is under `any(test, feature = "journal-schemas")`.
+  on for a build too. `kelva-base` has seven of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/store/faults.rs`,
+  `src/supervision/faults.rs` and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`, and
+  `src/journal/schemas.rs` is under `any(test, feature = "journal-schemas")`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.

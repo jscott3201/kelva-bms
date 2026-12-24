@@ -204,6 +204,99 @@ fn the_next_session_has_a_number_above_every_event_that_waits() {
     assert!(late.eq([true, true, false]));
 }
 
+/// It says the same as the last event of the recorder before, and its run is the same one.
+#[test]
+fn the_first_frame_of_the_next_recorder_is_an_event_and_its_session_counts_from_the_run_that_goes_on()
+ {
+    let mut site = Site::new(ROOM);
+    let (mut first, _tells) = site.next();
+    let mut frames = site.fan.until_clear();
+    // Another run begins, so that the one that goes on is not the first of the session.
+    site.fan.clock.advance(PERIOD);
+    frames.extend(site.fan.until_clear());
+    deliver(&mut site.queue, frames);
+    catch_up(&mut first);
+    let before = stored(&site.folder);
+    let last = &before.last().unwrap().event;
+    assert_eq!((last.session, &last.answer), (1, &Answer::Clear));
+    assert!(last.run.origin > Duration::ZERO);
+
+    let (mut next, _tells) = site.next();
+    let frames = site.fan.frames(2, false, false);
+    deliver(&mut site.queue, frames);
+    catch_up(&mut next);
+    let events = stored(&site.folder);
+    let new: Vec<_> = events[before.len()..].iter().map(|it| &it.event).collect();
+    assert_eq!(new.len(), 1);
+    assert_eq!((new[0].session, &new[0].answer), (2, &Answer::Clear));
+    assert_eq!(new[0].run.number, last.run.number);
+    assert_eq!(new[0].run.origin, Duration::ZERO);
+}
+
+/// The node logs an error once the storage fails, and a look can come before the first try.
+#[test]
+fn a_recorder_that_has_only_taken_over_says_of_the_storage_what_the_one_before_it_found() {
+    let site = Site::new(ROOM);
+    let stands = || {
+        let status = site.backlog.monitor().status();
+        (status.session, status.storage_fails)
+    };
+    let takes_over = || site.backlog.next_turn().takes_over();
+    drop(site.next());
+    takes_over();
+    assert_eq!(stands(), (None, false));
+    let raise = other(&site.folder);
+    let sets = |generation: i64| {
+        let sets = "UPDATE base_writer SET generation = ?";
+        raise.execute(sets, [generation]).unwrap();
+    };
+    sets(i64::MAX);
+    drop(site.next());
+    assert_eq!(stands(), (None, true));
+    takes_over();
+    assert_eq!(stands(), (None, true));
+    sets(9);
+    drop(site.next());
+    // The first one had learnt its number.
+    assert_eq!(stands(), (Some(2), false));
+}
+
+/// It was on its way to the store with a copy. What it hears there is about its own writer, and the next recorder has tried
+/// the same event by then.
+#[test]
+fn a_recorder_that_comes_back_from_the_store_after_its_turn_says_nothing_of_how_it_went() {
+    let mut site = Site::new(ROOM);
+    let (mut late, _tells) = site.next();
+    site.finds(1);
+    let tries = |worker: &Worker| {
+        while worker.take_next() == Some(Look::Took) {}
+        match worker.recorder.turn.act(|held| held.next()).flatten() {
+            Some(Next::Event(change)) => change,
+            other => panic!("{other:?}"),
+        }
+    };
+    let change = tries(&late);
+    site.backlog.end_turn();
+    let (next, _tells) = site.next();
+    tries(&next);
+    let stands = || {
+        let held = site.held();
+        let waiting = held.waiting.iter().map(|it| (it.may_be_stored, it.is_late));
+        (
+            held.has_failed,
+            held.changes.session(),
+            waiting.collect::<Vec<_>>(),
+        )
+    };
+    let before = (site.backlog.monitor().status(), stands());
+    assert_eq!(before.1, (false, Some(2), vec![(true, true)]));
+    let insertion = late.recorder.insertion(&change).unwrap();
+    let done = late.recorder.store(&change, &insertion);
+    assert!(done.is_err());
+    late.recorder.has_tried(Some(&done));
+    assert_eq!((site.backlog.monitor().status(), stands()), before);
+}
+
 /// The store takes no generation, and the recorder is replaced twice in that time.
 #[test]
 fn an_event_that_was_found_without_a_session_gets_the_next_one_also_after_another_recorder() {
@@ -235,20 +328,45 @@ fn an_event_that_was_found_without_a_session_gets_the_next_one_also_after_anothe
     assert!(due.is_sorted_by(|one, next| one < next));
 }
 
+/// One event waits, and the recorder dies with another one in hand. Gives when the frame of that one was read.
+fn dies_with_one_in_hand(site: &mut Site) -> SystemTime {
+    let (mut dies, _tells) = site.next();
+    site.finds(1);
+    while dies.take_next() == Some(Look::Took) {}
+    site.held().changes.has_a_period(Duration::ZERO);
+    site.finds(1);
+    assert!(catch_unwind(AssertUnwindSafe(|| dies.goes_on())).is_err());
+    site.held().changes.has_a_period(PERIOD);
+    site.found.pop().unwrap()
+}
+
+/// The frames go on after the panic, and the node stops, so somebody asks what is lost before another recorder comes.
+#[test]
+fn an_event_that_a_panic_had_in_hand_is_counted_with_a_frame_behind_it_and_the_next_event_still_tells_of_it()
+ {
+    let mut site = Site::new(ROOM);
+    dies_with_one_in_hand(&mut site);
+    site.finds(1);
+    let lost = site.backlog.left();
+    assert_eq!(lost.unstored, 3);
+    assert_eq!(site.backlog.left(), lost);
+    assert_eq!(site.backlog.monitor().status().events_lost, 1);
+    let (mut next, _tells) = site.next();
+    site.finds(1);
+    catch_up(&mut next);
+    site.has_stored_all_in(&[1, 1, 2]);
+    let events = stored(&site.folder);
+    let told = events.iter().map(|it| it.event.lost.events);
+    assert!(told.eq([0, 1, 0]));
+    assert_eq!(site.backlog.left(), Stopped::default());
+}
+
 #[test]
 fn a_panic_loses_the_one_event_that_it_had_in_hand_and_the_next_one_says_so() {
     for another_comes in [true, false] {
         let mut site = Site::new(ROOM);
-        let (mut first, _tells) = site.next();
-        site.finds(1);
-        while first.take_next() == Some(Look::Took) {}
-        site.held().changes.has_a_period(Duration::ZERO);
-        site.finds(1);
-        assert!(catch_unwind(AssertUnwindSafe(|| first.goes_on())).is_err());
-        site.held().changes.has_a_period(PERIOD);
-        let lost = site.found.pop().unwrap();
-        drop(first);
-        // The one that waited is not lost, and neither is what is still in the queue.
+        let lost = dies_with_one_in_hand(&mut site);
+        // The one that waited is not lost.
         let gone = site.backlog.left();
         assert_eq!(gone.unstored, 2);
         let (mut next, _tells) = site.next();
@@ -371,6 +489,20 @@ fn a_recorder_does_nothing_before_it_is_told_to_begin_and_nothing_at_all_when_it
     recording.begin();
     assert_eq!(recording.stop(), Ok(Stopped::default()));
     site.has_stored_all_in(&[2]);
+}
+
+/// Else a recorder with nothing to do would look a thousand times a second.
+#[test]
+fn each_wait_for_a_frame_is_twice_as_long_as_the_one_before_up_to_a_tenth_of_a_second() {
+    let millis = |waits: &[u64]| -> Vec<_> {
+        let waits = waits.iter().copied();
+        waits.map(Duration::from_millis).collect()
+    };
+    let of = |all| waits(Duration::from_millis(all)).collect::<Vec<_>>();
+    assert_eq!(of(350), millis(&[1, 2, 4, 8, 16, 32, 64, 100, 100, 23]));
+    assert_eq!(of(5), millis(&[1, 2, 2]));
+    assert_eq!(of(0), []);
+    assert_eq!(waits(LONGEST_WAIT).sum::<Duration>(), LONGEST_WAIT);
 }
 
 /// Nobody wakes it for a frame. Without the sleep between two looks it would keep a processor busy.

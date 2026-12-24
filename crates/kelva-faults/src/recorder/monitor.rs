@@ -60,6 +60,9 @@ pub struct Status {
     /// How many events were given up since the node started, because the storage failed for too long or because they were
     /// longer than the journal takes. One that was lost in a panic of the recorder is among them once another one runs.
     pub events_lost: u64,
+    /// Whether the last try to store an event, or to read the ones of the sessions before, has failed. Another recorder that
+    /// takes over changes nothing here before its own first try.
+    pub storage_fails: bool,
     /// The last time that the storage did not take an event. It stays when the storage works again.
     pub last_error: Option<WriteError>,
     /// Whether the file or its log is no longer at its path, because it was deleted, moved or replaced. It is
@@ -131,6 +134,7 @@ impl Monitor {
             frames_refused: held.changes.all_refused(),
             events_waiting: held.waiting.len(),
             events_lost: held.given_up,
+            storage_fails: held.has_failed,
             last_error: held.last_error.clone(),
             file_is_gone: held.file_is_gone,
         };

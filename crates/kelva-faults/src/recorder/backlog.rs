@@ -101,15 +101,14 @@ impl Backlog {
 
     /// What is lost when nobody stores anything any more. Ask it at the end, once the scan thread has stopped.
     ///
-    /// It counts what waits and what is in the queue, also when no recorder has a turn. One that still has its turn, because
+    /// It counts what waits, what is in the queue and what a panic had in hand, also when no recorder has a turn. One that still has its turn, because
     /// it is slow or hangs, can store some of that afterwards. So the count can be too high then, and it is never too low.
     pub fn left(&self) -> Stopped {
         let mut held = self.0.turns.lock();
         // It is taken over as a recorder does it, for one that goes on after this.
+        held.is_none_in_hand();
         while held.take_next(true) == Look::Took {}
-        let mut missing = held.changes.missing();
-        // Nobody has counted it yet.
-        missing.events += u64::from(held.is_in_hand);
+        let missing = held.changes.missing();
         let mut stopped = Stopped {
             unstored: missing.events,
             frames_lost: self.0.queue.dropped_at_end() + missing.frames,
@@ -137,6 +136,10 @@ impl Turn {
     /// It waits for the disk, and up to five seconds for another connection. When the store does not take the generation of
     /// this recorder in that time, or the disk fails, the recorder is there all the same and
     /// [says why](Recorder::cannot_store).
+    ///
+    /// Whoever starts the next recorder must not do so while this is still under way. It looks at its turn first and takes
+    /// its place at the store a moment later. When the turn ends between the two, and the next recorder opens in that moment,
+    /// this one shuts it out: no event is lost or stored twice by that, but the next recorder ends, and none is left.
     ///
     /// # Errors
     ///
@@ -243,17 +246,23 @@ impl Held {
         }
     }
 
-    /// What was found and not stored waits on, in its session. What a panic had in hand is lost, and the next event says so.
+    /// What was found and not stored waits on, in its session.
     fn is_taken_over_by(&mut self, recorder: Number) {
         self.by = Some(recorder);
         self.last = None;
         self.changes.goes_on_in_another_session();
+        self.is_none_in_hand();
+        // Nobody knows how the last try has ended.
+        self.are_late();
+    }
+
+    /// What a panic had in hand is lost, and the next event says so. This comes before the next frame, which is in hand
+    /// itself for a moment.
+    fn is_none_in_hand(&mut self) {
         if mem::take(&mut self.is_in_hand) {
             self.given_up += 1;
             self.changes.is_missing_one();
         }
-        // Nobody knows how the last try has ended.
-        self.are_late();
     }
 
     fn are_late(&mut self) {

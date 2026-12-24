@@ -188,12 +188,14 @@ fn a_ledger_that_cannot_store_has_a_line_for_each_reason_and_none_while_that_sta
 /// Without a session the recorder has no writer that stores, and it knows that before there is an event.
 #[test]
 fn a_recorder_that_cannot_store_does_not_say_that_storing_works_also_when_no_event_waits() {
-    for (session, events_waiting, has_failed, level, storage) in [
+    for (session, events_waiting, storage_fails, level, storage) in [
         (Some(1), 0, false, "INFO", "works"),
-        // It failed once, and nothing waits for it any more.
-        (Some(1), 0, true, "INFO", "works"),
+        // It failed once, and this one came later.
+        (Some(1), 1, false, "INFO", "works"),
         (Some(1), 1, true, "ERROR", "fails"),
-        (None, 0, false, "ERROR", "fails"),
+        // It has just taken the place of another one, and has not tried yet.
+        (None, 0, false, "INFO", "works"),
+        (None, 0, true, "ERROR", "fails"),
         (None, 1, true, "ERROR", "fails"),
     ] {
         let log = Log::new();
@@ -205,7 +207,8 @@ fn a_recorder_that_cannot_store_does_not_say_that_storing_works_also_when_no_eve
             frames_refused: 0,
             events_waiting,
             events_lost: 0,
-            last_error: has_failed.then_some(WriteError {
+            storage_fails,
+            last_error: Some(WriteError {
                 error: EventsError::Busy,
                 at: UNIX_EPOCH,
             }),
