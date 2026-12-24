@@ -40,6 +40,9 @@ it releases them.
 refused, and with 2 when there was no file to check.";
 
 fn main() -> ExitCode {
+    // Planted for one run of the ARM64 workflow, and taken out by the next commit.
+    #[cfg(target_arch = "aarch64")]
+    let _ = std::time::Instant::now();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if let [name, file] = args.as_slice()
         && name == "--config"
