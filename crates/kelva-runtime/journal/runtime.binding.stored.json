@@ -17,6 +17,10 @@
         "null"
       ]
     },
+    "previous_unreadable": {
+      "description": "Whether it was saved because the newest binding before it could not be read. It can say the same as that one then.",
+      "type": "boolean"
+    },
     "program_key": {
       "description": "The SHA-256 of the CXF source of the program, which names its revision for good.",
       "type": "string"
@@ -26,6 +30,7 @@
     "digest",
     "equipment",
     "node_file",
+    "previous_unreadable",
     "program_key"
   ],
   "title": "runtime.binding.stored",

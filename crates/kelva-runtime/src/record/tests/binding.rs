@@ -12,8 +12,8 @@ use kelva_points::text::FieldText;
 use super::*;
 use crate::binding::{InputBinding, OutOfService};
 use crate::record::binding::{
-    BindingContent, BindingRevision, ChosenInput, MAX_INPUTS, NotABinding, binding, newest_binding,
-    save,
+    BindingContent, BindingRevision, ChosenInput, MAX_INPUTS, NotABinding, Previous, binding,
+    newest_binding, save,
 };
 
 const PERSON: &str = "Ada Example";
@@ -82,8 +82,18 @@ fn content() -> BindingContent {
 
 impl Node {
     fn saves(&mut self, content: &BindingContent, by: &Author, fresh: u8) -> Result<(), Refused> {
+        self.saves_after(Previous::Known, content, by, fresh)
+    }
+
+    fn saves_after(
+        &mut self,
+        previous: Previous,
+        content: &BindingContent,
+        by: &Author,
+        fresh: u8,
+    ) -> Result<(), Refused> {
         let who = self.by();
-        self.changes(|change| save(change, id(fresh), content, by, &who))
+        self.changes(|change| save(change, id(fresh), content, by, previous, &who))
     }
 
     fn binding(&mut self, number: u8) -> Result<Option<BindingRevision>, Unreadable> {
@@ -133,7 +143,9 @@ fn a_binding_is_as_it_was_saved_also_after_a_restart_and_has_an_entry() {
     {
         let binding = id::<kelva_base::id::kind::Binding>(number).to_string();
         assert_eq!((&*head[0], &head[2]), ("runtime.binding.stored", &binding));
+        assert_eq!(head[3], "applied");
         assert_eq!(body["node_file"], node_file);
+        assert_eq!(body["previous_unreadable"], false);
         assert_eq!(body["program_key"], MADE.key().to_string());
         assert_eq!(body["equipment"], equipment().to_string());
     }
@@ -261,7 +273,7 @@ fn too_many() -> Result<BindingContent, NotABinding> {
 
 /// Also for whoever writes into the file with another program, as long as the rules of the table hold.
 #[test]
-fn the_table_takes_no_pass_without_a_reason_and_one_approver() {
+fn the_tables_take_no_id_twice_and_no_pass_without_a_reason_and_one_approver() {
     let mut node = Node::with_a_program();
     node.saves(&content(), &node_file(b"a node file"), 1)
         .unwrap();
@@ -288,6 +300,14 @@ fn the_table_takes_no_pass_without_a_reason_and_one_approver() {
         assert!(!is_taken(refused), "{refused}");
     }
     assert!(is_taken("fault_reason = 'Another one'"));
+    let columns = "program_key, equipment, saved_utc_us, saved_by_file, digest";
+    let second = |id: &str| {
+        let head = format!("INSERT INTO runtime_binding (id, {columns})");
+        let sql = format!("{head} SELECT {id}, {columns} FROM runtime_binding LIMIT 1");
+        other.execute(&sql, []).is_ok()
+    };
+    assert!(!second("id"));
+    assert!(second("'x'"));
 }
 
 #[test]

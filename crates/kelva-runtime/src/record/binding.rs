@@ -289,10 +289,20 @@ pub struct BindingRevision {
     pub saved_utc_us: i64,
 }
 
+/// What the one who saves a binding knows of the newest one before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Previous {
+    /// It was read, or there was none.
+    Known,
+    /// It could not be read. So nobody can say whether the new one says the same.
+    Unreadable,
+}
+
 /// Saves a binding inside `change`, as the newest one. `id` was minted for this call.
 ///
 /// It saves what it is given, also when the newest binding says the same: whoever wants no second one
-/// [asks](BindingContent::is_same_as) before that.
+/// [asks](BindingContent::is_same_as) before that. It reads no other binding, so one that is damaged is in nobody's way and
+/// stays as it is.
 ///
 /// # Errors
 ///
@@ -302,6 +312,7 @@ pub fn save(
     id: BindingId,
     content: &BindingContent,
     saved_by: &Author,
+    previous: Previous,
     by: &By,
 ) -> Result<(), Refused> {
     let program = revision(change, content.program)?;
@@ -309,10 +320,8 @@ pub fn save(
     if find(change, "id = ?", &id.to_string())?.is_some() {
         return Err(Refused::IdTaken(id.into()));
     }
-    let newest = Unreadable::Altered(Record::NewestBinding);
-    let number = last_number(change)?.checked_add(1).ok_or(newest)?;
     let mut head = vec![
-        number.into(),
+        next_number(change)?.into(),
         id.to_string().into(),
         blob(&digest_of(content.program)),
         content.equipment.to_string().into(),
@@ -333,6 +342,7 @@ pub fn save(
             Author::NodeFile(file) => Some(file.to_string()),
             Author::Person { .. } => None,
         },
+        previous_unreadable: previous == Previous::Unreadable,
         program_key: content.program.to_string(),
     };
     let others = vec![Subject::of(program.id), Subject::of(content.equipment)];
@@ -382,6 +392,19 @@ fn find(
 ) -> Result<Option<Vec<Sql>>, Unreadable> {
     let rows = BINDINGS.rows(moment, &format!("WHERE {which}"), [value], 1);
     Ok(rows?.pop())
+}
+
+/// The number of the next binding: above all that there are, also when somebody has altered the highest that SQLite keeps.
+fn next_number(change: &Transaction<'_>) -> Result<i64, Unreadable> {
+    let last = match last_number(change) {
+        Err(Unreadable::Altered(_)) => 0,
+        last => last?,
+    };
+    let sql = "SELECT max(number) FROM runtime_binding";
+    let highest = change.query_row(sql, [], |row| row.get::<_, Option<i64>>(0));
+    let highest = highest.map_err(|error| BINDINGS.shape.why(change, error))?;
+    let next = last.max(highest.unwrap_or(0)).checked_add(1);
+    next.ok_or(Unreadable::Altered(Record::NewestBinding))
 }
 
 /// The highest number that a binding ever had, and 0 before the first.

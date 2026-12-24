@@ -1,6 +1,7 @@
 //! That whoever reads a binding learns when it is not the one that was saved.
 
 use super::*;
+use crate::record::binding::{BINDINGS, INPUTS};
 
 /// Two bindings, after somebody did this to the file. The first has the id 3, and the newest the id 2, so that
 /// no order of the ids is that of the bindings.
@@ -165,4 +166,65 @@ fn a_newest_binding_that_is_gone_is_noticed_and_no_older_one_stands_in_for_it() 
     let refused = node.saves(&content(), &node_file(b"a node file"), 4);
     let why = Unreadable::Altered(Record::NewestBinding);
     assert_eq!(refused, Err(Refused::Unreadable(why)));
+}
+
+/// The start has to go on with one that it can name, and the damaged one is there for whoever looks into it.
+#[test]
+fn a_new_binding_can_be_saved_beside_a_damaged_one_which_stays_as_it_is() {
+    let [newest, older] = [2, 3].map(id::<kelva_base::id::kind::Binding>);
+    let sequence = |does: &str| format!("{does} WHERE name = 'runtime_binding'");
+    let seq = |to: &str| sequence(&format!("UPDATE sqlite_sequence SET seq = {to}"));
+    let point = "UPDATE runtime_binding_input SET point = replace(point, '0', '1')";
+    let others = |node: &mut Node| {
+        node.read(|moment| {
+            let bindings = BINDINGS.rows(moment, "WHERE number < 3 ORDER BY number", [], 9)?;
+            let inputs = "WHERE binding <> ? ORDER BY binding, ordinal";
+            let new = id::<kelva_base::id::kind::Binding>(1).to_string();
+            Ok((bindings, INPUTS.rows(moment, inputs, [new], 9)?))
+        })
+    };
+    for (does, newest_is_there) in [
+        (format!("{point} WHERE binding = '{newest}'"), false),
+        (
+            format!("DELETE FROM runtime_binding_input WHERE binding = '{newest}' AND ordinal = 2"),
+            false,
+        ),
+        (
+            format!("DELETE FROM runtime_binding WHERE id = '{newest}'"),
+            false,
+        ),
+        (
+            format!("UPDATE runtime_binding SET id = 'x' WHERE id = '{newest}'"),
+            false,
+        ),
+        (seq("7"), false),
+        (seq("1"), false),
+        (seq("-1"), false),
+        (seq("'many'"), false),
+        (sequence("DELETE FROM sqlite_sequence"), false),
+        // One that was replaced long ago is read by nobody.
+        (format!("{point} WHERE binding = '{older}'"), true),
+        (
+            format!("DELETE FROM runtime_binding WHERE id = '{older}'"),
+            true,
+        ),
+    ] {
+        let mut node = after(&does);
+        assert_eq!(node.newest().is_ok(), newest_is_there, "{does}");
+        let (before, both) = (others(&mut node), [2, 3].map(|number| node.binding(number)));
+        let previous = [Previous::Unreadable, Previous::Known][usize::from(newest_is_there)];
+        let file = node_file(b"a node file");
+        node.saves_after(previous, &content(), &file, 1).unwrap();
+
+        let mut node = node.restarted();
+        let saved = node.newest().unwrap().unwrap();
+        assert_eq!((saved.id, saved.content), (id(1), content()), "{does}");
+        assert_eq!(others(&mut node), before, "{does}");
+        assert_eq!([2, 3].map(|number| node.binding(number)), both, "{does}");
+        let (_, body) = node.entries().pop().unwrap();
+        assert_eq!(body["previous_unreadable"], !newest_is_there);
+        // And the next one is an ordinary one again.
+        node.saves(&content(), &file, 4).unwrap();
+        assert_eq!(node.newest().unwrap().unwrap().id, id(4), "{does}");
+    }
 }

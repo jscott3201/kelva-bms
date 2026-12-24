@@ -92,6 +92,8 @@ pub(crate) struct BindingStored {
     pub(crate) equipment: String,
     /// The digest of the node file, when the binding is from there. It is null when a person saved it.
     pub(crate) node_file: Option<String>,
+    /// Whether it was saved because the newest binding before it could not be read. It can say the same as that one then.
+    pub(crate) previous_unreadable: bool,
     /// The SHA-256 of the CXF source of the program, which names its revision for good.
     pub(crate) program_key: String,
 }
