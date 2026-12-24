@@ -82,7 +82,7 @@ crates.
 | v0.11.1 Energy | `kelva-services` | `kelva-field` | `kelva-web`, then `kelva-api` | services 7, field 4, web 4, API 2, model 1 |
 | v0.11.2 Harden | `kelva-platform` | `kelva-platform` on another crate | `kelva-web` | platform 13, web 1 |
 | v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 26, API 5, services 5, field 2, web 2, control 1 |
-| v0.13 Link | `kelva-api` | `kelva-platform` | `kelva-web` | set when its build issues are cut, after the transport trial (AIO-356) |
+| v0.13 Link | `kelva-api` | `kelva-platform` | `kelva-web` | set when its build issues are cut |
 | v0.14 Savings | `kelva-services` | `kelva-api` | `kelva-web` | services 4, API 1, web 1 |
 | v0.15 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
 | v0.16 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |

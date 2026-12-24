@@ -16,8 +16,12 @@ restored box pairs again ("Restoring a box"); relay names are random ("The relay
 two steps, a read-only one for services first ("Two steps"); and what the relay reads of a client before it
 routes it ("What the relay reads").
 
-Design only: nothing here is built or
-measured but for one small trial ("What a first trial showed"), and every timing and count is a starting value for the bench to confirm.
+**Amended after the transport trial (AIO-356, 2026-12-24).** The link uses quinn with our own relay, and the same
+QUIC packets over one WebSocket where UDP is blocked. The trial confirmed the shape and corrected starting values in
+"Behaviour on a bad network" and rules for the relay ("What the trial showed").
+
+Design only: nothing here is built. A trial with throwaway programs on a simulated network gave the measured values, and
+every timing and count stays a starting value for the bench to confirm.
 
 The site link lets people, agents and services off site reach a node without a VPN and without an
 inbound port. It is an outbound connection from the node to a relay. Everything that crosses it is
@@ -42,7 +46,7 @@ rules.
 | Settled | Where |
 | --- | --- |
 | The outbound site link and a self-hosted relay are open; a hosted relay is a separate service | AIO-51 |
-| QUIC first on UDP 443 with a required WebSocket over TLS fallback on TCP 443; a bench spike chooses the QUIC library and may drop QUIC if its burden outweighs its use | AIO-51, AIO-356 |
+| QUIC first on UDP 443 with a required WebSocket over TLS fallback on TCP 443; a trial chose the QUIC library and kept QUIC ("Transports") | AIO-51, AIO-356 |
 | A blind relay with end-to-end TLS to the node; the node holds a certificate for its relay name, obtained by a delegated ACME DNS challenge, and watches Certificate Transparency for it | AIO-381 |
 | Writes through the site link are a site setting, off by default | Decided by the owner on 2026-12-19 (AIO-51); scoped in "Control in" below |
 | Emergency stays local; restore is refused remotely | [command-authority.md](command-authority.md), owner question 8; [configuration-identity.md](configuration-identity.md), case 35 |
@@ -87,7 +91,9 @@ A client hello with a post-quantum key share is larger than one packet, so it of
 - The relay collects bytes until it can read the server name, at most 16 KiB and 10 seconds, and then
   passes on every byte it collected, unchanged.
 - A hello that is too long, too slow, without a server name or for a name with no tunnel gets no answer:
-  the relay closes the connection, the same way each time, so the answer does not say which names exist.
+  the relay closes the connection, the same way each time, so the answer does not say which names exist. A
+  connection that is closed with unread bytes ends in a reset and not in a normal close, which told a hello that is too
+  long from an unknown name in the trial. So the relay makes every one of these closes alike, and a test compares them.
 - The relay holds its pairing records locally. When the place it gets them from cannot be reached, it goes on
   with the last ones it had for 24 hours at most, and then closes its tunnels. From the first hour on it warns
   its operator, in its log and in its health answer, with the time at which the tunnels will close. Two relays
@@ -164,12 +170,14 @@ change, and one handshake for many sessions. The rest were weighed and set aside
 | WebTransport | Built for a browser talking to a server; no browser talks to the node over the tunnel itself, and its HTTP/2 form is still a draft |
 | HTTP reverse tunnels, MASQUE | Drafts with no maintained Rust implementation yet |
 | A VPN | Already a remote road (`host-vpn`, `site-vpn`); the link exists so a site need not run one |
+| iroh with a self-hosted relay | Tried. It works and falls back faster, but it adds 11.0 MB to the ARM64 program against 2.2 MB, needs two to three times the relay's memory, and needs a second endpoint beside its relay to route a browser by name |
+| One WebSocket alone, with streams of our own on it | Tried. The smallest, but every open session is lost at an address change, and requests are slower at 2% loss |
+| NATS, with or without JetStream | Tried. Whoever runs the hub reads the messages, and core NATS has no flow control for one subject. A JetStream server on the node would write about 1.6 GB a day at the edge load, over the 1 GB a day that the edge budget allows for everything. Reading by cursor was as fast: 60 MB in 11.2 s on a 50 Mbit/s line |
 
-The spike (AIO-356) chooses between quinn with our own relay and iroh with a self-hosted relay, and
-measures the WebSocket path at 2% loss and behind a TLS-inspecting proxy. Enterprise proxies often
-block UDP 443, so the WebSocket path will be the normal path at many commercial buildings, not an
-edge case. The spike also confirms that the chosen library lets the relay route a browser's TLS
-connection by server name onto a stream of the node's tunnel, as the two layers need.
+The trial (AIO-356, 2026-12-24) chose quinn with our own relay. Enterprise proxies often block UDP 443, so the
+WebSocket path will be the normal path at many commercial buildings, not an edge case. The relay routes a
+browser's TLS connection by server name onto a stream of the node's tunnel on either path, as the two layers need;
+the trial did so with a real browser.
 
 ## Pairing and keys
 
@@ -335,6 +343,10 @@ anchor with purpose "site link, outer tunnel only", under the Manage certificate
 locally only, removable remotely. The inner sessions never consult it, so the proxy sees tunnel
 framing and still-encrypted sessions.
 
+**A proxy that removes the WebSocket upgrade.** A common proxy with TLS inspection and otherwise default settings does so,
+and then the link cannot connect until the site allows the upgrade there. The node tells this case apart from the
+others: the health point names it, and the guide says what to ask the site's network team for.
+
 **Key exchange policy** (decided 2026-12-20, owner question 5), a per-surface setting in the safety group "Certificates
 and cryptography":
 
@@ -360,6 +372,10 @@ the node pushes to (decided 2026-12-20, owner question 1). One API, one set of r
 | History | The sealed-file manifest after a cursor; each file by digest | Manifest cursor; a half-fetched file restarts by byte range |
 | Site model, settings, reports | Ordinary read operations | Revision numbers |
 | Node log | `logs.read` by cursor and `logs.tail` on the event stream ([logging.md](logging.md)) | The log store's cursor |
+
+The size of a page decides how fast a reader catches up: in the trial, pages of 1,000 journal events filled about 60% of a
+50 Mbit/s line at a round trip of 40 ms, and pages of 10,000 filled it. The build weighs that against the memory
+of a page when it sets the node's cap ([api-agent-interface.md](api-agent-interface.md)).
 
 A reader states its cursor on each read. The node keeps three health points for the link (AIO-382):
 link state and path (QUIC or TCP), each per tunnel, and, per paired off-site reader, how far its copy lags. A Node alarm
@@ -428,20 +444,27 @@ holds up a scan thread, a store writer, a lease timer or a release.
 
 | Behaviour | Starting value | Why |
 | --- | --- | --- |
-| First try | QUIC; if no handshake within 500 ms, start the WebSocket path too and keep the first to finish | A blocked UDP path costs half a second, not a timeout |
-| Back to QUIC | Retry QUIC every 10 minutes while on TCP; move only between sessions | TCP-only sites pay nothing |
+| First try | QUIC; if no handshake within 250 ms, start the WebSocket path too and keep the first to finish | A blocked UDP path costs a quarter of a second, not a timeout. Over open UDP the trial connected in 61 to 113 ms at a round trip of 40 ms; the 250 ms are a judgement from that and not measured |
+| Path that stops working | After 3 s without an answer and at least 3 unanswered packets the node takes the path as dead and sends on the other at once. The sessions stay open | UDP that a network blocks in the middle of a session. The gap was 3.2 s in the trial, and 30 s without this rule |
+| Back to QUIC | Retry QUIC every 10 minutes while on TCP, and move with the sessions open | Both paths carry the same QUIC connection, so a move ends nothing. TCP-only sites pay little |
 | Keepalive | Every 15 s | Many small routers drop an idle UDP mapping after about 30 s |
 | Idle timeout | 45 s without a packet | Three missed keepalives |
-| Reconnect | 1 s, doubling to 5 minutes, with full jitter; back to 1 s only once a tunnel has been up for a minute | A relay restart brings no thundering herd, and a relay that refuses or sends bad lists is not dialled in a loop |
-| Address change | QUIC connection migration; on TCP, reconnect | A DHCP renewal or a failover uplink keeps sessions on QUIC |
+| Reconnect | 1 s, doubling to 60 s, with full jitter; back to 1 s only once a tunnel has been up for a minute | A relay restart brings no thundering herd, and a relay that refuses or sends bad lists is not dialled in a loop. After a long outage half the nodes are back in 18 s and all in 58 s (calculated), against 91 s and 295 s with a limit of 5 minutes. 1,000 nodes at once cost the relay about a second of processor time |
+| Address change | QUIC connection migration; on TCP, a new WebSocket that carries the same QUIC connection on | A DHCP renewal or a failover uplink keeps the sessions on either path. The gap was 0.13 s on UDP and 4.2 s on TCP |
+| Waiting data on the WebSocket path | At most 16 KiB unsent in TCP and 32 packets in the queue | A click does not wait behind a file. A request during a file took 76 ms and not 226 ms, and at 2% loss 243 ms and not 611 ms |
 | 0-RTT | Off on both layers, outer tunnel and inner sessions | Replayable early data has no place on a path that carries commands |
 | Streams accepted (amended 2026-12-22, AIO-1055) | 64 at once on the edge class, 128 on an industrial PC, 256 on a server. A quarter of them are entry places, and one client address that the relay reports has at most a quarter without a person's session. When they are full, the four rules of “Places for connections” say who gives way | Each is a connection with buffers of its own, which count in the API's memory ([api-agent-interface.md](api-agent-interface.md), “How the node serves a request”). Over HTTP/2 a browser needs one, so an office behind one NAT fits; one noisy client cannot crowd out the rest |
 | Priority | Sessions and `/mcp`, then the event stream, then history files | A backfill never delays a click or a release |
 | Bulk rate | Capped by a setting in the Remote access group, 25% of the measured path by default | The link shares the building's uplink |
+| Congestion control | The library's default | At 2% loss it gives one file only 2 to 3 Mbit/s. BBR reached 43, but the library marks it as experimental, so the build looks at it again |
 
 QUIC's own flow control works per stream and per connection, so a slow reader stalls only its own
 stream. On the WebSocket path the same flow control rides inside, with TCP's head-of-line blocking
-across streams; the spike measures that cost. The link's memory counts in the line
+across streams, which the limit on waiting data keeps small.
+
+**When a relay of two goes away,** a session does not move to the other one, and the client connects again ("The relay
+list"). In one run with a browser, an open page went on through the other relay within about 1.5 s when a relay
+stopped. When a relay vanished without a word, an open page needed tens of seconds and a new page about one. The link's memory counts in the line
 "API, event stream, TLS, agents' route, web files" of [performance-budget.md](performance-budget.md),
 "Edge memory, line by line".
 
@@ -457,7 +480,15 @@ Watching is `kelva_watch` resumed by cursor, and a site whose link is down reads
 ## The self-hosted relay
 
 The relay is open: a `kelva-relay` binary in this repository (decided 2026-12-20, owner question 7), the same code any
-operator runs. It holds no site data and no session keys. It keeps a pairing record per node and routes
+operator runs. It holds no site data and no session keys.
+
+**A restart of the relay.** An orderly one closes its tunnels first, so the nodes connect again at once. After a crash a
+node learns that its tunnel is gone from the relay's stateless reset. For that the relay keeps two secrets of its own across a restart,
+the key for those resets and the key for its connection ids, and raises the library's limit of 50 resets a second.
+In the trial 1,000 nodes were back 15 to 17 s after a crash, against 57 s without this. The two keys open no session and
+name no site. Whoever has them can end tunnels, so they are stored as the relay's own key is.
+
+The relay keeps a pairing record per node and routes
 client connections by server name. The open relay serves one owner's sites. Two relays of one operator on
 one relay list are designed ("The relay list"); how they share their pairing records is settled with the
 build issues, and a record holds public keys only. Running many relays behind a load balancer is not designed
@@ -495,7 +526,8 @@ own because its pairing and reader tables need a new store layout, which only a 
 store conversions begin"). It is built while v0.12 is on its 30-day run
 ([performance-budget.md](performance-budget.md)) and ships in the release after it. The transport trial
 (AIO-356) and the points this note left open start at once; the trial was planned for v0.7.1. No earlier
-release waits for the link. Build issues are cut when the trial has its result.
+release waits for the link. The trial had its result the same day ("What the trial showed"), so the build issues can be
+cut.
 
 How the build keeps clear of the run (design lead, 2026-12-24):
 
@@ -536,21 +568,32 @@ source (AIO-789) builds on that client later. Step 1 is about seven of the twelv
 - Pairing and reader rows are new tables, which v0.13 adds. No stored format of v0.12 has to
   change for the link.
 
-### What a first trial showed
+### What the trial showed
 
-On 2026-12-24 a throwaway relay, node and client with quinn 0.11.12 and rustls 0.23.49 ran on one x86-64 machine
-over loopback. TLS from client to node went through the blind relay by server name with X25519MLKEM768; a hello
-in 16 pieces was joined; and the same QUIC packets ran over a WebSocket, with bulk transfer at about a third of
-the speed. The relay's memory grew by about 45 MB for each 1,000 idle tunnels, and by about 40 MB for 200 on the
-WebSocket path. An idle tunnel moved about 0.6 MB a day, or 1 MB on the WebSocket path, before network
-headers. Real networks, packet loss, ARM64, iroh and many nodes that reconnect at once are still for AIO-356.
+The transport trial (AIO-356) ran on 2026-12-24 with throwaway programs, none of which goes into the node: quinn
+0.11.12, iroh 1.7.0, a WebSocket with streams of its own, and NATS. They ran on one x86-64 machine with four cores over a
+simulated network with address translation, 50 Mbit/s at the site and a round trip of 40 ms. It took the place of a smaller trial of the same day.
+
+| Measured | quinn over UDP | The same over a WebSocket |
+| --- | --- | --- |
+| Added to an ARM64 program | 2.2 MB | The same program |
+| Request at 2% loss each way, median and 95th percentile | 41 and 43 ms | 42 and 91 ms |
+| Relay memory with 1,000 nodes | 51 MB | 85 MB |
+| Relay processor with 1,000 idle nodes | 1.5% of one core | 1.9% of one core |
+| 1,000 nodes connect at once | 1.5 to 2.9 s | 1.8 to 3.8 s |
+
+- An idle tunnel moves about 1.5 MB a day with its network headers. The keepalive of 15 s held behind address translation that
+  forgets after 30 s.
+- The limits on a client hello held, hellos in pieces included, and our own clients agreed on X25519MLKEM768 each time.
+- **Not measured:** processor time and memory on real ARM64 hardware, and real building networks. The programs were built for
+  ARM64 and worked there under emulation. The board tests (AIO-200) take the first.
 
 ## Owner questions
 
 | # | Question | Recommendation | Decision |
 | --- | --- | --- | --- |
 | 1 | How does data reach a copy off site? | The reader pulls through the link by cursor; the node reports the lag | Decided 2026-12-20, as recommended |
-| 2 | What does the TCP fallback carry? | The same QUIC packets over one WebSocket; the spike confirms | Decided 2026-12-20, as recommended |
+| 2 | What does the TCP fallback carry? | The same QUIC packets over one WebSocket; the spike confirms | Decided 2026-12-20, as recommended; confirmed by the trial of 2026-12-24 |
 | 3 | Who pairs a node with a relay, and from where? | An Administrator on site, with a one-time code; a separate site-link key | Decided 2026-12-20, as recommended |
 | 4 | What happens to a person's override placed through the link when it drops? | It keeps its own end date; agent writes release by lease | Decided 2026-12-20, as recommended |
 | 5 | How strict is post-quantum key exchange? | Outer tunnel prefers hybrid; inner sessions between our own ends require it | Decided 2026-12-20, as recommended |
@@ -566,3 +609,4 @@ Read on 2026-12-20: quinn 0.11.12 and iroh 1.0.3 on docs.rs; the iroh 1.0 announ
 default with the aws-lc-rs provider); wtransport 0.7; the IETF QUIC-LB draft 22 and the HTTP reverse
 tunnel draft; RFC 8441; APNIC, *A QUIC progress report* (June 2025). Accepted notes at
 `development` 3fa2233, with remote-administration.md, agent-experience.md and certificates-and-keys.md as merged on 2026-12-20.
+The trial's versions of 2026-12-24 are in "What the trial showed".
