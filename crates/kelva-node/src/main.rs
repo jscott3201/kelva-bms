@@ -123,7 +123,7 @@ fn read(path: &Path) -> Result<Configuration, (u8, String)> {
 fn summary(configuration: &Configuration) -> String {
     let mut text = match configuration.level_table().confirmation() {
         Some(confirmation) => {
-            let by = confirmation.by.as_str();
+            let by = confirmation.by.reveal_personal();
             format!("The level table is confirmed by {by:?}.")
         }
         None => "The level table is NOT CONFIRMED. The node may start, and every write will be \

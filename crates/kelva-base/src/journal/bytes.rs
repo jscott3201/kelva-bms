@@ -22,8 +22,9 @@ use super::entry::Subject;
 /// How many columns the hash covers.
 pub(super) const COVERED: usize = 23;
 
-/// One value of a row. What is hashed is what is stored, because both are made from this.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One value of a row. What is hashed is what is stored, because both are made from this. It has no debug form,
+/// because it can be the name of a person.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Value<'a> {
     /// Not the same as an empty text.
     Missing,

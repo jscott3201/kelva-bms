@@ -8,6 +8,7 @@ use serde_json::{Map, Value as Json};
 use super::bytes::Value;
 use super::service::NodeService;
 use crate::id::{AgentId, ApplicationId, PersonId, ServiceId};
+use crate::redacted::Personal;
 use crate::text::{can_be_seen, is_unsafe};
 
 /// Who acted, as an entry keeps it: the name is the one of that moment, and nobody has to look it up later.
@@ -19,8 +20,8 @@ pub struct Actor {
     pub who: Who,
     /// The id of the session or the token with which the call came. Never the secret of either.
     pub session: Option<Mark>,
-    /// Where the call came from.
-    pub origin: Option<Mark>,
+    /// Where the call came from. It can be the network address of a person.
+    pub origin: Option<Personal<Mark>>,
 }
 
 /// Who acted, and how the node knows it.
@@ -93,19 +94,19 @@ impl Actor {
             // It is never missing.
             kind: kind.unwrap_or_default(),
             id,
-            name,
+            name: name.map(Personal::new),
             sponsor,
             session,
-            origin,
+            origin: origin.map(Personal::new),
             known,
         }
     }
 
     /// The text that a table of another crate keeps of who did something: a JSON object with the
-    /// [words](Self::words) that there are. [`ActorWords::from_stored`] reads it.
+    /// [words](Self::words) that there are. [`ActorWords::from_stored`] reads it. The name is in it.
     #[must_use]
-    pub fn to_stored(&self) -> String {
-        self.words().stored()
+    pub fn to_stored(&self) -> Personal<String> {
+        Personal::new(self.words().stored())
     }
 
     /// The columns `actor_kind` to `actor_known`, in the order of the table.
@@ -114,9 +115,9 @@ impl Actor {
         let (kind, id, name, known) = match &self.who {
             Who::Person { id, name } => {
                 let id = Some(id.to_string());
-                (PERSON, id, Some(name.as_str()), Some(SIGNED_IN))
+                (PERSON, id, Some(name.reveal_personal()), Some(SIGNED_IN))
             }
-            Who::PersonAsNamed(name) => (PERSON, None, Some(name.as_str()), Some(GIVEN)),
+            Who::PersonAsNamed(name) => (PERSON, None, Some(name.reveal_personal()), Some(GIVEN)),
             Who::Agent {
                 id,
                 name,
@@ -124,11 +125,16 @@ impl Actor {
             } => {
                 sponsor = person.map(|person| person.to_string());
                 let id = Some(id.to_string());
-                (AGENT, id, Some(name.as_str()), Some(SIGNED_IN))
+                (AGENT, id, Some(name.reveal_personal()), Some(SIGNED_IN))
             }
             Who::Application { id, name } => {
                 let id = Some(id.to_string());
-                (APPLICATION, id, Some(name.as_str()), Some(SIGNED_IN))
+                (
+                    APPLICATION,
+                    id,
+                    Some(name.reveal_personal()),
+                    Some(SIGNED_IN),
+                )
             }
             Who::Service { service, id } => {
                 let id = Some(id.to_string());
@@ -142,7 +148,10 @@ impl Actor {
             name.into(),
             sponsor.into(),
             self.session.as_ref().map(Mark::as_str).into(),
-            self.origin.as_ref().map(Mark::as_str).into(),
+            self.origin
+                .as_ref()
+                .map(|origin| origin.reveal_personal().as_str())
+                .into(),
             known.into(),
         ]
     }
@@ -167,7 +176,7 @@ impl Actor {
                 name,
             },
             (NODE_SERVICE, Some(id), Some(name), Some(OWN)) => Who::Service {
-                service: NodeService::called(name.as_str())?,
+                service: NodeService::called(name.reveal_personal())?,
                 id: id.parse().ok()?,
             },
             (AT_THE_DEVICE, None, None, None) => Who::AtTheDevice,
@@ -176,7 +185,7 @@ impl Actor {
         let actor = Self {
             who,
             session: session.map(Mark::new).transpose().ok()?,
-            origin: origin.map(Mark::new).transpose().ok()?,
+            origin: origin.map(Mark::new).transpose().ok()?.map(Personal::new),
         };
         // Nothing of the columns is left out, such as a sponsor of somebody who is no agent.
         (actor.columns() == *columns).then_some(actor)
@@ -185,21 +194,21 @@ impl Actor {
 
 /// An [`Actor`] in the words in which the journal has one.
 ///
-/// Its debug form does not show the name.
-#[derive(Clone, PartialEq, Eq)]
+/// Its debug form shows neither the name nor where the call came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActorWords {
     /// `person`, `agent`, `application`, `node_service` or `at_the_device`.
     pub kind: String,
     /// The id. There is none for a person whose name the caller gave and for somebody at the device.
     pub id: Option<String>,
     /// The name of that moment. It is somebody's text: show it as data.
-    pub name: Option<String>,
+    pub name: Option<Personal<String>>,
     /// The id of the person whose agent it was.
     pub sponsor: Option<String>,
     /// The id of the session or the token.
     pub session: Option<String>,
     /// Where the call came from.
-    pub origin: Option<String>,
+    pub origin: Option<Personal<String>>,
     /// How the node knows it: `signed_in`, `given_by_caller` or `own`. There is none for somebody at the device.
     pub known: Option<String>,
 }
@@ -226,10 +235,10 @@ impl ActorWords {
         let words = Self {
             kind: word("kind").unwrap_or_default(),
             id: word("id"),
-            name: word("name"),
+            name: word("name").map(Personal::new),
             sponsor: word("sponsor"),
             session: word("session"),
-            origin: word("origin"),
+            origin: word("origin").map(Personal::new),
             known: word("known"),
         };
         // Whatever else is in the text is not in this one.
@@ -246,8 +255,8 @@ impl ActorWords {
             ("id", self.id.as_deref()),
             ("kind", Some(&*self.kind)),
             ("known", self.known.as_deref()),
-            ("name", self.name.as_deref()),
-            ("origin", self.origin.as_deref()),
+            ("name", raw(&self.name)),
+            ("origin", raw(&self.origin)),
             ("session", self.session.as_deref()),
             ("sponsor", self.sponsor.as_deref()),
         ];
@@ -261,14 +270,18 @@ impl ActorWords {
         [
             Some(&*self.kind),
             self.id.as_deref(),
-            self.name.as_deref(),
+            raw(&self.name),
             self.sponsor.as_deref(),
             self.session.as_deref(),
-            self.origin.as_deref(),
+            raw(&self.origin),
             self.known.as_deref(),
         ]
         .map(Value::from)
     }
+}
+
+fn raw(word: &Option<Personal<String>>) -> Option<&str> {
+    word.as_ref().map(|word| &**word.reveal_personal())
 }
 
 /// A text is not what [`Actor::to_stored`] gives of anybody. The error does not repeat it, because a name can be in it.
@@ -283,23 +296,13 @@ impl fmt::Display for NotAnActor {
 
 impl Error for NotAnActor {}
 
-/// Without the name, because this goes into the log.
-impl fmt::Debug for ActorWords {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ActorWords")
-            .field("kind", &self.kind)
-            .field("id", &self.id)
-            .field("known", &self.known)
-            .finish_non_exhaustive()
-    }
-}
-
 /// What somebody or something is called: at most 256 bytes, with a character that can be seen and none that is
 /// [unsafe](is_unsafe).
 ///
-/// It is somebody's text: show it as data. Its debug form does not show it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Name(Box<str>);
+/// It is somebody's text: show it as data. Its debug form does not show it, also when it is the name of an agent or an
+/// application: a person chose that, and often it has their own in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Name(Personal<Box<str>>);
 
 impl Name {
     /// Takes `raw` as a name.
@@ -310,23 +313,16 @@ impl Name {
     /// character. Nothing is replaced here: whoever takes the name from outside does that.
     pub fn new(raw: &str) -> Result<Self, NotKept> {
         if raw.len() <= 256 && can_be_seen(raw) && !raw.contains(is_unsafe) {
-            Ok(Self(raw.into()))
+            Ok(Self(Personal::new(raw.into())))
         } else {
             Err(NotKept::Name)
         }
     }
 
-    /// The name.
+    /// The name itself, by [the one call](Personal::reveal_personal) that the gate looks for.
     #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// Without the name, because this goes into the log.
-impl fmt::Debug for Name {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Name({} bytes)", self.0.len())
+    pub fn reveal_personal(&self) -> &str {
+        self.0.reveal_personal()
     }
 }
 

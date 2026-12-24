@@ -12,6 +12,7 @@ use tracing::subscriber::{DefaultGuard, NoSubscriber, set_default};
 
 use super::*;
 use crate::command::claim::{Attempt, Ending, Failed, Made, Refused, Sent};
+use crate::command::level::LevelTable;
 use crate::command::request::{AskedEnd, PersonName, RequestKey, Writer};
 use crate::sample::Value;
 
@@ -109,7 +110,7 @@ fn ending(cause: EndCause) -> Option<Ending> {
     Some(Ending {
         cause,
         at: UNIX_EPOCH,
-        by: None,
+        by: Some(Writer::PersonAsNamed(PersonName::new("Grace").unwrap())),
         reason: None,
     })
 }
@@ -324,6 +325,24 @@ fn from_any_state_to_any_other_there_is_one_line_or_none() {
             assert_eq!(said, lines(code), "{from:?} {state:?}");
         }
     }
+}
+
+/// The lines name nobody: the tests here compare them whole, for a claim that Ada made and Grace ended.
+#[test]
+fn a_claim_and_a_level_table_can_be_printed_without_the_name_of_anybody() {
+    let released = in_state(ClaimState::Over(EndCause::Released));
+    let end = released.ending.clone().unwrap();
+    let [ada, grace] = [&released.writer, end.by.as_ref().unwrap()].map(Writer::name);
+    assert_eq!(ada.reveal_personal(), "Ada");
+    assert_eq!(grace.reveal_personal(), "Grace");
+    let table = LevelTable::new([7, 8, 10, 12, 13, 14, 15]).unwrap();
+    let table = table.confirmed(ada.clone(), UNIX_EPOCH);
+    let shown = format!("{released:?} {released:#?} {table:?} {table:#?}");
+    assert_eq!(shown.matches("[personal]").count(), 6, "{shown}");
+    assert!(
+        !shown.contains("Ada") && !shown.contains("Grace"),
+        "{shown}"
+    );
 }
 
 /// An end that nobody asked for is a warning, so that a person looks at the point.

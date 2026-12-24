@@ -144,9 +144,83 @@ impl Write for &Log {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 mod tests {
+    use std::env;
+    use std::error::Error;
+    use std::fmt::{self, Debug, Display};
+    use std::hint::black_box;
+    use std::process::Command;
     use std::sync::mpsc::RecvTimeoutError;
 
+    use kelva_base::redacted::{Personal, Secret};
+    use tracing::info;
+
     use super::*;
+
+    /// Tells the test below that it is the process that logs, and which value it is to wrap.
+    const WRAPPED: &str = "KELVA_TEST_WRAPPED";
+
+    /// An error that has the value it is about, as one of the node's own could.
+    #[derive(Debug)]
+    struct Refuses<T>(T);
+
+    impl<T: Display> Display for Refuses<T> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "refuses {}", self.0)
+        }
+    }
+
+    impl<T: Debug + Display> Error for Refuses<T> {}
+
+    /// Every road into the log.
+    fn log_in_every_form<T: Debug + Display + Send + Sync + 'static>(value: T) {
+        info!(%value, debug = ?value, "a field");
+        info!("a message {value} {value:?} {value:#?}");
+        let held = Some(&value);
+        info!(?held, "a type that holds it");
+        let error = Refuses(value);
+        info!(%error, debug = ?error, "an error");
+        let error: Box<dyn Error + Send + Sync> = Box::new(error);
+        info!(error = &*error as &dyn Error, "an error by its trait");
+        let panics = thread::spawn(move || {
+            let words = format!("{error} {error:?}");
+            let _ = panic::catch_unwind(|| panic!("{words}"));
+            black_box(Err::<(), _>(error)).unwrap();
+        });
+        assert!(panics.join().is_err());
+    }
+
+    /// In a process of its own, because the log and the hook for panics are those of the whole process.
+    #[test]
+    fn no_line_of_the_log_has_a_secret_or_a_personal_value_in_any_form() {
+        if let Ok(value) = env::var(WRAPPED) {
+            let log = Log::start().unwrap();
+            info!(control = value, "it is not wrapped");
+            log_in_every_form(Personal::new(value.clone()));
+            log_in_every_form(Secret::new(value));
+            log.finish(Duration::from_secs(10));
+            return;
+        }
+        // Another one in each run, and nothing in the source looks like a password.
+        let value = format!("value-{}-of-this-run", std::process::id());
+        let name = "no_line_of_the_log_has_a_secret_or_a_personal_value_in_any_form";
+        let output = Command::new(env::current_exe().unwrap())
+            .args(["--exact", &format!("log::tests::{name}"), "--nocapture"])
+            .env(WRAPPED, &value)
+            .output()
+            .unwrap();
+        let log = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{log}");
+        // The panics are in the log through the hook, and nothing but the log writes to stderr.
+        assert_eq!(log.matches(" a panic ").count(), 4, "{log}");
+        for marker in ["[personal]", "[secret]"] {
+            assert_eq!(log.matches(marker).count(), 12, "{log}");
+        }
+        let with_it: Vec<_> = log.lines().filter(|line| line.contains(&value)).collect();
+        assert!(
+            matches!(*with_it, [line] if line.contains("it is not wrapped")),
+            "{log}"
+        );
+    }
 
     /// Gives every write to the test, and waits until the test has taken it.
     struct Slow(SyncSender<String>);

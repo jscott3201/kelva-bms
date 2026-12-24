@@ -169,6 +169,38 @@ fn no_finding_repeats_the_value_of_a_key_that_the_node_does_not_know() {
     }
 }
 
+/// Whoever confirmed the level table is a person. Neither a finding nor the parser's own mistake may say who.
+#[test]
+fn no_finding_repeats_the_name_of_whoever_confirmed_the_table() {
+    let name = "Ada Lovelace";
+    let long = name.repeat(30);
+    let lines = [
+        "confirmed_by = \"Ada Lovelace\\u0000\"".to_owned(),
+        "confirmed_by = \"Ada Lovelace\\n\"".to_owned(),
+        format!("confirmed_by = \"{long}\""),
+        format!("confirmed_by = [\"{name}\"]"),
+        format!("confirmed_by = {{ name = \"{name}\" }}"),
+        format!("confirmed_by = \"{name}\"\nconfirmed_by = \"{name}\""),
+        format!("confirmed_by = \"{name}\"\nconfirmed_in = \"{name}\""),
+        format!("confirmed_by = \"{name}"),
+        format!("confirmed_by = {name}"),
+        format!("confirmed_by \"{name}\""),
+        format!("confirmed_by = \"\\q{name}\""),
+        format!("confirmed_by = \"{name}\" {name}"),
+    ];
+    let broken = lines.map(|line| set("[level_table]", "confirmed_by", &line));
+    let unconfirmed = set("[level_table]", "confirmed", "confirmed = false");
+    let unconfirmed = edit(&unconfirmed, "A. Person", name);
+    for text in broken.into_iter().chain([unconfirmed]) {
+        let refused = refused(&text);
+        let shown = format!("{refused} {refused:?} {refused:#?}");
+        assert!(
+            !shown.contains("Ada") && !shown.contains("Lovelace"),
+            "{shown}"
+        );
+    }
+}
+
 /// The file with one entry of each list that is a number and no table. Nothing follows from what the entry
 /// may have been.
 #[test]

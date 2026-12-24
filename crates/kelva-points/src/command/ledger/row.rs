@@ -175,7 +175,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
             text(claim.key.as_ref().map(RequestKey::as_str)),
         ),
         ("writer_kind", "person_as_named".to_owned().into()),
-        ("writer", writer.as_str().to_owned().into()),
+        ("writer", writer.reveal_personal().to_owned().into()),
         ("point", claim.point.to_string().into()),
         ("level", claim.level.code().to_owned().into()),
         ("value", claim.value.to_stored().into()),
@@ -219,7 +219,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
             text(
                 ending
                     .and_then(|ending| ending.by.as_ref())
-                    .map(Writer::name),
+                    .map(|by| by.name().reveal_personal()),
             ),
         ),
         (

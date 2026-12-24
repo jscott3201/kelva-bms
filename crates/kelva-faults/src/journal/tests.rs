@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use kelva_base::journal::{Body, Mark, Outcome, StoredEntry, Subject as Journalled, entry_of_kind};
+use kelva_base::redacted::Personal;
 use proptest::prelude::*;
 
 use super::*;
@@ -346,7 +347,7 @@ fn an_entry_that_the_recorder_cannot_have_written_is_an_error_whatever_its_body_
         |entry| entry.others = vec![entry.subject.clone()],
         |entry| entry.outcome = Some(Outcome::Applied),
         |entry| entry.actor.session = Some(Mark::new("s").unwrap()),
-        |entry| entry.actor.origin = Some(Mark::new("o").unwrap()),
+        |entry| entry.actor.origin = Some(Personal::new(Mark::new("o").unwrap())),
         |entry| entry.actor = Who::AtTheDevice.into(),
         |entry| {
             let service = NodeService::Node;
