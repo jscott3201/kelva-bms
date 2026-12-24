@@ -7,7 +7,7 @@ use std::time::Duration;
 use kelva_base::store::Store;
 use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
-use kelva_faults::recorder::{self, Recording};
+use kelva_faults::recorder::{self, Backlog, Recording};
 use kelva_points::command::{NodeCommands, Writer};
 use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
@@ -44,7 +44,9 @@ pub(super) struct Parts {
     pub(super) driver: Option<RunningDriver>,
     pub(super) authority: Option<Authority>,
     pub(super) collection: Option<Task>,
-    pub(super) recording: Option<Recorded>,
+    /// The fault events that wait, with the end of the queue of the frames. They outlive the recorder, so that another one
+    /// goes on with them. The supervisor has the recorder itself.
+    pub(super) fault_events: Option<Backlog>,
     pub(super) scan: Option<ScanPool>,
     /// The orders for engines. They outlive the loader, so that another one goes on with those that are left. The
     /// supervisor has the loader itself.
@@ -71,13 +73,6 @@ pub(super) struct Authority {
     pub(super) by: Writer,
     /// The one command path. It never ends by itself. `None` until it runs.
     pub(super) path: Option<Task>,
-}
-
-/// The recorder.
-pub(super) struct Recorded {
-    pub(super) recording: Recording,
-    /// Asks whether its thread has ended. That takes the lock of its monitor.
-    pub(super) has_ended: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// The API.
@@ -141,7 +136,7 @@ impl Parts {
             driver: None,
             authority: None,
             collection: None,
-            recording: None,
+            fault_events: None,
             scan: None,
             engines: OrderBook::default(),
             captures: None,
@@ -190,10 +185,8 @@ impl Parts {
             stopping.step(Part::StateWriter, stop).await;
         }
         self.captures.iter().for_each(snapshots::tell_of_the_lost);
-        if let Some(Recorded { recording, .. }) = self.recording {
-            let stop = move || recording.stop().map_err(|died| died.to_string());
-            stopped.events = stopping.thread(Part::Recorder, stop).await;
-            tell_of_lost_events(stopped.events);
+        if let Some(events) = self.fault_events {
+            stopped.events = stopping.recorder(move || events.left()).await;
         }
         if let Some(authority) = self.authority {
             let read = self.driver.as_ref().map(|driver| Arc::clone(&driver.read));
@@ -240,20 +233,6 @@ impl Parts {
         // It goes on counting until the process has ended.
         stopped.supervisor = Some(stopping.supervisor);
         stopped
-    }
-}
-
-/// Says what is missing in the store at the end. The next start cannot know of it.
-fn tell_of_lost_events(events: Option<recorder::Stopped>) {
-    let recorder::Stopped {
-        unstored,
-        frames_lost,
-    } = events.unwrap_or_default();
-    if unstored > 0 || frames_lost > 0 {
-        error!(
-            unstored,
-            frames_lost, "the store does not have every fault event"
-        );
     }
 }
 
@@ -335,6 +314,39 @@ impl Stopping {
         self.step(part, in_a_thread(work)).await
     }
 
+    /// Stops the recorder, if one runs, and asks `left` how many events are lost then. They are counted whatever became of
+    /// it: it can be parked or wait for its next start, and it can hang. The count has its time out of that of the part.
+    /// `None` when nobody knows, which is no stop in order.
+    async fn recorder(
+        &mut self,
+        left: impl FnOnce() -> recorder::Stopped + Send + 'static,
+    ) -> Option<recorder::Stopped> {
+        if let Some(stop) = self.supervisor.take(Part::Recorder) {
+            let limit = specs::stop_limit(Part::Recorder) - READ;
+            self.step_within(limit, Part::Recorder, stop).await;
+        }
+        let left = aside(READ, left).await;
+        if let Some(recorder::Stopped {
+            unstored,
+            frames_lost,
+        }) = left
+        {
+            if unstored > 0 || frames_lost > 0 {
+                error!(
+                    unstored,
+                    frames_lost, "the store does not have every fault event"
+                );
+            }
+            return left;
+        }
+        let cause = "nobody knows whether the store has every fault event";
+        error!("{cause}");
+        if let Some((Part::Recorder, end @ StepEnd::InOrder)) = self.steps.last_mut() {
+            *end = StepEnd::NotStored(cause.to_owned());
+        }
+        None
+    }
+
     /// Releases every claim and ends the command path.
     async fn authority(&mut self, authority: Authority, driver: Option<Arc<dyn ReadHalf>>) {
         let Authority {
@@ -407,6 +419,61 @@ impl Running for Loader {
     }
 }
 
+/// What the recorder is started again with: the events that wait, and the store that is open.
+///
+/// A start that hangs at the store is waited for, however long that takes. It is not given up, its turn goes on, and no other
+/// start begins, because [two at the same time](kelva_faults::recorder::Turn::open) could leave the node without a recorder.
+/// Until the store is free the rule says that its recording has ended, and the frames wait in their queue.
+///
+/// While the file of the store is away, a recorder that runs waits for it, but a start fails. So one that has to be started
+/// again meanwhile is parked after a few seconds, and it stays down when the file is back: the node has to be started again.
+pub(super) struct FaultRecorder {
+    pub(super) events: Backlog,
+    pub(super) store: Store,
+}
+
+impl Service for FaultRecorder {
+    fn give_up(&mut self) {
+        self.events.end_turn();
+    }
+
+    fn start(&mut self, heartbeat: Heartbeat) -> Start {
+        let (turn, store) = (self.events.next_turn(), self.store.clone());
+        Box::new(move |place| {
+            let recorder = place.at_the_store(|| turn.open(&store));
+            let recorder = recorder.map_err(|error| error.to_string())?;
+            match recorder.start(heartbeat) {
+                Ok(recording) => Ok(Box::new(recording)),
+                Err(error) => Err(error.to_string()),
+            }
+        })
+    }
+}
+
+impl Running for Recording {
+    fn begin(&self) {
+        self.begin();
+    }
+
+    fn has_ended(&self) -> bool {
+        self.has_ended()
+    }
+
+    fn own_trips(&self) -> u64 {
+        self.own_trips()
+    }
+
+    fn is_at_the_store(&self) -> bool {
+        self.is_at_the_store()
+    }
+
+    fn stop(self: Box<Self>) -> End {
+        // What is lost is asked of the events, because nobody may be there to say it.
+        let stop = move || (*self).stop().map(drop).map_err(|died| died.to_string());
+        Box::pin(in_a_thread(stop))
+    }
+}
+
 /// The cause of a part that ended without an error, although it never does.
 pub(super) const ENDED: &str = "it ended by itself";
 
@@ -437,7 +504,7 @@ mod tests {
 
     use super::*;
     use crate::node::supervisor::tests::alone;
-    use crate::node::tests::building::Building;
+    use crate::node::tests::building::{Building, Log};
 
     fn stopping() -> Stopping {
         Stopping {
@@ -482,7 +549,6 @@ mod tests {
         for (part, limit) in [
             (Part::Scan, 3),
             (Part::StateWriter, 8),
-            (Part::Recorder, 15),
             (Part::Loader, 1),
             (Part::Store, 5),
         ] {
@@ -492,7 +558,7 @@ mod tests {
         assert_eq!(seconds_of(stopping.journal(hangs())).await, 12);
         drop(go_on);
         let given_up = |(_, end): &(Part, StepEnd)| *end == StepEnd::TookTooLong;
-        assert_eq!(stopping.steps.len(), 9);
+        assert_eq!(stopping.steps.len(), 8);
         assert!(stopping.steps.iter().all(given_up), "{:?}", stopping.steps);
     }
 
@@ -520,6 +586,88 @@ mod tests {
         assert_eq!(took, 2);
         let given_up = (Part::Commands, StepEnd::TookTooLong);
         assert_eq!(stopping.steps, [given_up]);
+    }
+
+    /// A recorder whose thread never ends.
+    struct Hangs;
+
+    impl Service for Hangs {
+        fn give_up(&mut self) {}
+
+        fn start(&mut self, _: Heartbeat) -> Start {
+            panic!("nobody starts another one")
+        }
+    }
+
+    impl Running for Hangs {
+        fn begin(&self) {}
+
+        fn has_ended(&self) -> bool {
+            false
+        }
+
+        fn stop(self: Box<Self>) -> End {
+            Box::pin(pending())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_recorder_that_hangs_and_the_count_of_its_events_that_hangs_too_have_one_limit() {
+        let mut stopping = stopping();
+        let _heartbeat = stopping.supervisor.watch(Part::Recorder, specs::RECORDER);
+        let supervisor = &stopping.supervisor;
+        supervisor.serves(Part::Recorder, Hangs, Box::new(Hangs));
+        let (go_on, hang) = mpsc::channel::<()>();
+        let counts = move || {
+            let _ = hang.recv();
+            recorder::Stopped::default()
+        };
+        let took = seconds_of(stopping.recorder(counts)).await;
+        drop(go_on);
+        assert_eq!(took, specs::RECORDER.stop_limit.as_secs());
+        let given_up = (Part::Recorder, StepEnd::TookTooLong);
+        assert_eq!(stopping.steps, [given_up]);
+    }
+
+    /// The recorder itself has stopped in order here.
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_that_cannot_count_the_events_that_wait_is_not_in_order_and_says_so() {
+        let (_building, node) = Building::with_node().await;
+        let mut stopping = Stopping {
+            supervisor: node.node.parts.supervisor,
+            ended: None,
+            steps: Vec::new(),
+        };
+        assert_eq!(stopping.recorder(|| panic!("a bug")).await, None);
+        let steps = &*stopping.steps;
+        assert!(
+            matches!(steps, [(Part::Recorder, StepEnd::NotStored(_))]),
+            "{steps:?}"
+        );
+        // The recorder is gone now, and the step before is that of another part.
+        stopping.steps = vec![(Part::Scan, StepEnd::InOrder)];
+        assert_eq!(stopping.recorder(|| panic!("a bug")).await, None);
+        assert_eq!(stopping.steps, [(Part::Scan, StepEnd::InOrder)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_says_that_events_or_frames_are_lost_and_nothing_when_none_are() {
+        for (unstored, frames_lost) in [(0, 0), (1, 0), (0, 1), (2, 3)] {
+            let log = Log::new();
+            let mut stopping = stopping();
+            let lost = recorder::Stopped {
+                unstored,
+                frames_lost,
+            };
+            assert_eq!(stopping.recorder(move || lost).await, Some(lost));
+            let says = format!(
+                "ERROR the store does not have every fault event unstored={unstored} frames_lost={frames_lost}"
+            );
+            let expected = Vec::from_iter((lost != recorder::Stopped::default()).then_some(says));
+            assert_eq!(log.with(""), expected);
+            // No recorder runs, so there was nothing to stop.
+            assert_eq!(stopping.steps, []);
+        }
     }
 
     #[tokio::test]

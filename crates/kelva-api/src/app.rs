@@ -36,6 +36,10 @@ pub struct State {
     pub points: LatestValues,
     /// The fault events. Open it after the recorder has opened the file, and for the API alone.
     pub events: EventReader,
+    /// The number of the [entry](kelva_base::journal::append) in the journal with which this start of the node began, before
+    /// any recorder ran. Every event of this start has a higher number, whichever recorder found it, and no event of an
+    /// earlier start has. It stays the same when the API or a recorder is started again.
+    pub began: u64,
     /// Every fault rule that is recorded into the file of `events`.
     pub rules: Vec<WatchedRule>,
     /// The way to the command path, by the [handle of this start](kelva_points::command::NodeCommands::for_part) of the
@@ -75,6 +79,8 @@ pub(crate) struct App {
     pub(crate) clock: Clock,
     pub(crate) points: LatestValues,
     pub(crate) events: EventStore,
+    /// Every event of this start of the node has a higher number than this.
+    pub(crate) began: u64,
     pub(crate) rules: Vec<WatchedRule>,
     pub(crate) changes: Changes,
     pub(crate) limits: Limits,
@@ -186,7 +192,7 @@ impl App {
     }
 
     /// Whether the event is of a session that runs. One of an earlier session says nothing about what a rule
-    /// says now.
+    /// says now, also when it is of [this start](Self::began) of the node.
     pub(crate) fn is_of_this_session(&self, stored: &StoredEvent) -> bool {
         let event = &stored.event;
         self.rules.iter().any(|watched| {

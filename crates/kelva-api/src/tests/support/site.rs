@@ -28,7 +28,7 @@ use kelva_runtime::losses::Losses;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::{FrameQueue, FrameReceiver, FrameSink, frame_queue};
 
-use super::{nowhere, recorder_id, stamps};
+use super::{last_entry, nowhere, recorder_id, stamps};
 use crate::COMMANDS_PER_MINUTE;
 use crate::app::{State, WatchedRule};
 
@@ -131,8 +131,11 @@ pub struct Site {
     pub clock: SimulatedClock,
     pub intake: Intake,
     pub folder: Folder,
+    /// No event of this start of the node was there yet when the journal had this number.
+    began: u64,
     instance: Instance,
     queue: FrameQueue,
+    backlog: Backlog,
     recording: Recording,
     commands: Commands,
     /// Nobody runs it, so every command waits for good. What is commanded for real is a
@@ -159,7 +162,7 @@ impl Site {
         let clock = SimulatedClock::starting_at(start());
         let intake = Intake::new(records(), clock.clock(), 1).unwrap();
         let folder = Folder::new();
-        let (mut instance, mut queue, recording) = watch_the_fan(&clock, &intake, &folder, 2);
+        let (mut instance, mut queue, _, recording) = watch_the_fan(&clock, &intake, &folder, 2);
         let frame = instance.step(|| read(&clock), &intake.latest_values());
         queue.deliver(frame.unwrap());
         drop(queue);
@@ -168,14 +171,16 @@ impl Site {
     }
 
     fn start(clock: SimulatedClock, intake: Intake, folder: Folder) -> Self {
-        let (instance, queue, recording) = watch_the_fan(&clock, &intake, &folder, 1);
+        let (instance, queue, backlog, recording) = watch_the_fan(&clock, &intake, &folder, 1);
         let (path, commands) = nowhere::path(&folder, clock.clock());
         Self {
+            began: last_entry(&folder),
             clock,
             intake,
             folder,
             instance,
             queue,
+            backlog,
             recording,
             commands,
             _path: path,
@@ -188,6 +193,7 @@ impl Site {
             clock: self.clock.clock(),
             points: self.intake.latest_values(),
             events: self.reader(),
+            began: self.began,
             rules: vec![WatchedRule {
                 rule: RULE.to_owned(),
                 equipment: equipment(1),
@@ -293,6 +299,16 @@ impl Site {
         self.sqlite().execute(statement, [i64::MAX]).unwrap();
     }
 
+    /// Ends that, so that the recorder comes to know its session at its next try.
+    pub fn take_the_recorder(&self) {
+        self.change_by_hand("UPDATE base_writer SET generation = 9");
+    }
+
+    /// Another recorder takes the place of the one that runs, as when that one hangs. The events that wait go on to it.
+    pub fn replace_the_recorder(&mut self) {
+        self.recording = record(&self.backlog, &self.folder);
+    }
+
     /// How the rule and its recording stand.
     pub fn status(&self) -> Status {
         self.recording.monitor().status()
@@ -385,12 +401,11 @@ fn watch_the_fan(
     intake: &Intake,
     folder: &Folder,
     fan: u8,
-) -> (Instance, FrameQueue, Recording) {
+) -> (Instance, FrameQueue, Backlog, Recording) {
     let rule = rule();
-    let store = Store::open(&folder.file()).unwrap();
     let (queue, frames) = frame_queue(NonZeroUsize::new(1000).unwrap());
     let backlog = backlog(&rule, equipment(fan), frames, &clock.clock());
-    let recorder = backlog.next_turn().open(&store).unwrap();
+    let recording = record(&backlog, folder);
     let bindings = INPUTS.map(|(input, number)| InputBinding::new(input, point(number)));
     let bound = rule.bind(bindings, &intake.latest_values()).unwrap();
     let now = clock.clock().now();
@@ -403,9 +418,16 @@ fn watch_the_fan(
     let wait = instance.next_due().checked_duration_since(now.monotonic());
     clock.advance(wait.unwrap());
     clock.set_civil(now.civil());
+    (instance, queue, backlog, recording)
+}
+
+/// Begins the next recorder of these events.
+fn record(backlog: &Backlog, folder: &Folder) -> Recording {
+    let store = Store::open(&folder.file()).unwrap();
+    let recorder = backlog.next_turn().open(&store).unwrap();
     let recording = recorder.start(Heartbeat::default()).unwrap();
     recording.begin();
-    (instance, queue, recording)
+    recording
 }
 
 /// What the recorders of this rule on this equipment have.

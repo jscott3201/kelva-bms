@@ -101,8 +101,9 @@ impl Backlog {
 
     /// What is lost when nobody stores anything any more. Ask it at the end, once the scan thread has stopped.
     ///
-    /// It counts what waits, what is in the queue and what a panic had in hand, also when no recorder has a turn. One that still has its turn, because
-    /// it is slow or hangs, can store some of that afterwards. So the count can be too high then, and it is never too low.
+    /// It counts what waits, what is in the queue and what a panic had in hand, also when no recorder has a turn. One that
+    /// still has its turn, because it is slow or hangs, can store some of that afterwards. So the count can be too high then,
+    /// and it is never too low.
     pub fn left(&self) -> Stopped {
         let mut held = self.0.turns.lock();
         // It is taken over as a recorder does it, for one that goes on after this.
@@ -140,6 +141,9 @@ impl Turn {
     /// Whoever starts the next recorder must not do so while this is still under way. It looks at its turn first and takes
     /// its place at the store a moment later. When the turn ends between the two, and the next recorder opens in that moment,
     /// this one shuts it out: no event is lost or stored twice by that, but the next recorder ends, and none is left.
+    ///
+    /// A disk that hangs can hold this up for as long as it hangs. Then no recorder runs for that long, what is found waits in
+    /// the queue, and a next one would hang at the same disk.
     ///
     /// # Errors
     ///
@@ -194,7 +198,8 @@ pub(super) struct Held {
     pub(super) waiting: VecDeque<Change>,
     /// How many events were given up since the node started.
     pub(super) given_up: u64,
-    /// Whether the last try to learn the session or to store an event failed. An event that is found now waits behind that.
+    /// Whether a try to learn the session or to store an event failed, and no event was stored since while one waited. An
+    /// event that is found now waits behind that.
     pub(super) has_failed: bool,
     /// Whether a frame was taken out of the queue and is not looked at yet. After a panic it stays so.
     pub(super) is_in_hand: bool,
@@ -380,6 +385,7 @@ impl Held {
     pub(super) fn is_stored(&mut self, tried: &Change) {
         if self.oldest_if(tried).is_some() {
             self.waiting.pop_front();
+            self.has_failed = false;
         }
     }
 
@@ -403,12 +409,12 @@ impl Held {
         file_is_gone: bool,
         at: SystemTime,
     ) {
-        if let Some(done) = done {
-            self.has_failed = done.is_err();
-        }
         if let Some(Err(error)) = done {
             let error = error.clone();
             self.last_error = Some(WriteError { error, at });
+            self.has_failed = true;
+        } else if self.waiting.is_empty() {
+            self.has_failed = false;
         }
         if self.has_failed {
             // Those that wait behind it as well.

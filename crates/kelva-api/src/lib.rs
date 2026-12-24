@@ -22,6 +22,7 @@
 //! #     equipment: EquipmentId,
 //! #     recording: Recording,
 //! #     commands: Commands,
+//! #     began: u64,
 //! #     boot: BootId,
 //! #     heartbeat: Heartbeat,
 //! #     stop: tokio::sync::oneshot::Receiver<()>,
@@ -30,6 +31,7 @@
 //!     clock,
 //!     points: intake.latest_values(),
 //!     events: EventReader::open(file)?,
+//!     began,
 //!     rules: vec![WatchedRule {
 //!         rule: "AHU-0039".to_owned(),
 //!         equipment,

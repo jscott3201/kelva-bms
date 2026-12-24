@@ -43,7 +43,9 @@ impl Site {
     /// The next recorder. It ends when the sender is dropped.
     pub(super) fn next(&self) -> (Worker, Sender<()>) {
         let mut recorder = self.backlog.next_turn().open(&self.store).unwrap();
-        recorder.writer.wait_at_most(SHORT);
+        recorder
+            .writer
+            .at_the_store(|store| store.wait_at_most(SHORT));
         its_worker(recorder)
     }
 
@@ -139,7 +141,8 @@ fn each_event_that_waited_is_stored_once_and_in_its_own_session_however_the_chan
         let (mut next, _tells) = next.unwrap_or_else(|| site.next());
         if let (Some(late), Some(first)) = (late, &mut first) {
             let refused = Err(ChangeError::NotStored(InStore::Replaced.into()));
-            assert_eq!(first.recorder.writer.change(&late), refused);
+            let writer = &mut first.recorder.writer;
+            assert_eq!(writer.at_the_store(|store| store.change(&late)), refused);
         }
         next.recorder.writer.pass_over_the_pause();
         catch_up(&mut next);
@@ -165,7 +168,9 @@ fn a_late_commit_that_had_two_events_in_it_leaves_each_of_them_stored_once() {
     while first.take_next() == Some(Look::Took) {}
     for place in [0, 1] {
         let change = change_of(&first.recorder, place);
-        assert!(first.recorder.writer.change(&change).is_ok());
+        let writer = &mut first.recorder.writer;
+        let stored = writer.at_the_store(|store| store.change(&change));
+        assert!(stored.is_ok());
     }
     drop(first);
     let (mut next, _tells) = site.next();
@@ -197,11 +202,11 @@ fn the_next_session_has_a_number_above_every_event_that_waits() {
     catch_up(&mut next);
     assert!(matches!(monitor.status().now, Now::Says { .. }));
     site.has_stored_all_in(&[1, 1, 2]);
-    // They waited for longer than a moment in the queue.
+    // The first two were refused once, and the third was found while they still waited.
     let late = late::entries(&site.folder)
         .into_iter()
         .map(|(_, is_late)| is_late);
-    assert!(late.eq([true, true, false]));
+    assert!(late.eq([true; 3]));
 }
 
 /// It says the same as the last event of the recorder before, and its run is the same one.
@@ -231,6 +236,59 @@ fn the_first_frame_of_the_next_recorder_is_an_event_and_its_session_counts_from_
     assert_eq!((new[0].session, &new[0].answer), (2, &Answer::Clear));
     assert_eq!(new[0].run.number, last.run.number);
     assert_eq!(new[0].run.origin, Duration::ZERO);
+}
+
+/// The node logs an error once the storage fails, and a look can come before the first try.
+#[test]
+fn a_recorder_that_has_only_taken_over_says_of_the_storage_what_the_one_before_it_found() {
+    let site = Site::new(ROOM);
+    let stands = || {
+        let status = site.backlog.monitor().status();
+        (status.session, status.storage_fails)
+    };
+    let takes_over = || site.backlog.next_turn().takes_over();
+    drop(site.next());
+    takes_over();
+    assert_eq!(stands(), (None, false));
+    let raise = other(&site.folder);
+    let sets = |generation: i64| {
+        let sets = "UPDATE base_writer SET generation = ?";
+        raise.execute(sets, [generation]).unwrap();
+    };
+    sets(i64::MAX);
+    drop(site.next());
+    assert_eq!(stands(), (None, true));
+    takes_over();
+    assert_eq!(stands(), (None, true));
+    sets(9);
+    drop(site.next());
+    // The first one had learnt its number.
+    assert_eq!(stands(), (Some(2), false));
+}
+
+/// The next one reads the store well, and only then comes to the event that waits.
+#[test]
+fn the_storage_fails_until_an_event_that_waited_is_stored_and_not_only_until_the_next_recorder_reads_it()
+ {
+    let mut site = Site::new(ROOM);
+    let (mut first, _tells) = site.next();
+    let fails = || site.backlog.monitor().status().storage_fails;
+    let lock = other(&site.folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let frames = each_an_event(&mut site.fan, 2);
+    deliver(&mut site.queue, frames);
+    while first.take_next() == Some(Look::Took) {}
+    assert!(!fails());
+    assert!(first.recorder.store_next().unwrap().is_err());
+    assert!(fails());
+    lock.execute_batch("ROLLBACK").unwrap();
+    let (mut next, _tells) = site.next();
+    let status = site.backlog.monitor().status();
+    assert_eq!((status.session, status.events_waiting), (Some(2), 2));
+    assert!(fails());
+    assert_eq!(next.recorder.store_next(), Some(Ok(())));
+    assert!(!fails());
+    assert_eq!(site.backlog.monitor().status().events_waiting, 1);
 }
 
 /// It was on its way to the store with a copy. What it hears there is about its own writer, and the next recorder has tried
@@ -408,6 +466,30 @@ fn a_turn_ends_and_the_next_one_begins_while_somebody_holds_the_backlog() {
     let next = site.backlog.next_turn();
     assert!(first.recorder.turn.is_over() && !next.is_over());
     drop(held);
+}
+
+/// The supervisor asks all of this once a second, and it tells a recorder to begin.
+#[test]
+fn a_recording_answers_the_supervisor_while_somebody_holds_the_backlog() {
+    let site = Site::new(ROOM);
+    let (worker, tells) = site.next();
+    let recording = recording_of(worker, tells);
+    let (says, said) = channel();
+    let held = site.held();
+    let asks = thread::spawn(move || {
+        recording.begin();
+        let answers = (
+            recording.has_ended(),
+            recording.own_trips(),
+            recording.is_at_the_store(),
+        );
+        says.send(answers).unwrap();
+        recording
+    });
+    let answers = said.recv_timeout(Duration::from_secs(10));
+    drop(held);
+    assert_eq!(answers, Ok((false, 0, false)));
+    assert_eq!(asks.join().unwrap().stop(), Ok(Stopped::default()));
 }
 
 /// It would take the place of the writer that works now.

@@ -47,7 +47,9 @@ const SHORT: Duration = Duration::from_millis(1);
 
 fn recorder(folder: &Folder) -> Recorder {
     let mut recorder = patient(folder);
-    recorder.writer.wait_at_most(SHORT);
+    recorder
+        .writer
+        .at_the_store(|store| store.wait_at_most(SHORT));
     recorder
 }
 
@@ -105,7 +107,7 @@ fn change_of(recorder: &Recorder, place: usize) -> Prepared {
 fn set_up(recorder: &mut Recorder, how: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
     let done = recorder
         .writer
-        .read(|moment| how(moment).map_err(StoreError::from));
+        .at_the_store(|store| store.read(|moment| how(moment).map_err(StoreError::from)));
     done.unwrap();
 }
 
@@ -166,12 +168,18 @@ fn ends(worker: Worker) -> Stopped {
 
 fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, Recording) {
     let (queue, worker, tells) = worker(recorder, room, clock);
-    let recording = Recording {
+    (queue, recording_of(worker, tells))
+}
+
+/// From here on it goes on in a thread of its own.
+fn recording_of(worker: Worker, tells: Sender<()>) -> Recording {
+    Recording {
         tells,
+        trips: worker.recorder.writer.trips(),
+        place: worker.recorder.writer.place(),
         backlog: worker.recorder.turn.backlog.clone(),
         thread: Thread::spawn("recorder", move || worker.run()).unwrap(),
-    };
-    (queue, recording)
+    }
 }
 
 /// Frames with one missed before each of them, so that each is an event.

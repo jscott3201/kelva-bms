@@ -1,8 +1,8 @@
 //! How each part of the node is supervised, and why it has the time that it has to stop.
 //!
-//! The recorder, the loader, the state writer and the API are services, and all others are core. The loader and the state writer
-//! are started again in place when they fail, and [parked](super::supervisor) when they fail too often. The other two services
-//! are not yet, so the node stops when one of them ends. That comes with AIO-1114 and AIO-1115.
+//! The recorder, the loader, the state writer and the API are services, and all others are core. All of them but the API are
+//! started again in place when they fail, and [parked](super::supervisor) when they fail too often. The API is not yet, so the
+//! node stops when it ends. That comes with AIO-1114.
 
 use std::time::Duration;
 
@@ -56,14 +56,15 @@ pub(super) const COMMANDS: ChildSpec = core(184);
 /// It ends with the driver.
 pub(super) const COLLECTION: ChildSpec = core(2);
 
-/// It stores what waits. The limit covers the try that runs and one last one. For each of them another connection can keep
-/// the store busy for five seconds, and then its change may hold the lock for
+/// It stores what waits, and has all of the limit for that but the [two seconds](super::aside::READ) in which the node
+/// counts what is left. That covers the try that runs and one last one. For each of them another connection can keep the
+/// store busy for five seconds, and then its change may hold the lock for
 /// [two seconds](kelva_base::store::SERVICE_LIMIT).
 ///
 /// There can be more tries that wait: when the recorder has as many events as it may keep and more is in the queue, or when
 /// it gets its session only at the stop. Then the limit ends the step, and what is not stored when the process ends is
 /// lost.
-pub(super) const RECORDER: ChildSpec = service_without_a_restart(15);
+pub(super) const RECORDER: ChildSpec = service(17);
 
 /// It finishes one frame, which takes microseconds.
 pub(super) const SCAN: ChildSpec = core(3);
@@ -138,6 +139,7 @@ mod tests {
     use kelva_base::supervision::{ROUND, RestartRule};
 
     use super::*;
+    use crate::node::aside::READ;
     use crate::node::entries::LAST_TRY;
 
     /// One try at the store is one piece of work, and an idle wait may come after it.
@@ -150,12 +152,14 @@ mod tests {
 
     /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.
     #[test]
-    fn the_services_are_known_and_only_the_loader_and_the_state_writer_are_started_again() {
+    fn the_services_are_known_and_only_the_api_is_not_started_again() {
         for part in STEPS.into_iter().filter(|part| of(*part).is_some()) {
             let spec = of(part).unwrap();
             let (class, restart_rule, seconds) = match part {
-                Part::Loader | Part::StateWriter => (Class::Service, RestartRule::Always, 30),
-                Part::Recorder | Part::Api => (Class::Service, RestartRule::Never, 30),
+                Part::Recorder | Part::Loader | Part::StateWriter => {
+                    (Class::Service, RestartRule::Always, 30)
+                }
+                Part::Api => (Class::Service, RestartRule::Never, 30),
                 _ => (Class::Core, RestartRule::Never, 10),
             };
             let expected = (class, restart_rule, Duration::from_secs(seconds));
@@ -169,7 +173,7 @@ mod tests {
     fn the_whole_stop_may_take_as_long_as_its_steps_and_the_last_lines_and_ten_seconds() {
         let steps: Duration = STEPS.into_iter().map(stop_limit).sum();
         assert_eq!(whole_stop(), steps + Duration::from_secs(2 + 1 + 10));
-        assert_eq!(whole_stop(), Duration::from_secs(260));
+        assert_eq!(whole_stop(), Duration::from_secs(262));
         for longer in STEPS {
             let more = |part| u32::from(part == longer) * Duration::from_secs(7);
             let whole = whole_of(|part| stop_limit(part) + more(part));
@@ -184,7 +188,7 @@ mod tests {
             (Part::Api, 12),
             (Part::Scan, 3),
             (Part::StateWriter, 8),
-            (Part::Recorder, 15),
+            (Part::Recorder, 17),
             (Part::Commands, 184),
             (Part::Driver, 5),
             (Part::Collection, 2),
@@ -198,7 +202,7 @@ mod tests {
         // SQLite waits a little longer than it is told to.
         let a_try = BUSY_TIMEOUT + Duration::from_millis(300);
         // The guard gives the change of a service its own time after that.
-        assert!(stop_limit(Part::Recorder) > 2 * (a_try + SERVICE_LIMIT));
+        assert!(stop_limit(Part::Recorder) - READ > 2 * (a_try + SERVICE_LIMIT));
         assert!(stop_limit(Part::Journal) > LAST_TRY + 2 * a_try);
         assert_eq!(steps.map(|(part, _)| part), STEPS);
     }

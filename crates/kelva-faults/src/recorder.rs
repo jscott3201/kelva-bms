@@ -26,7 +26,8 @@
 //!   [generation](kelva_base::store::ServiceWriter#its-generation), and never after that. The next one tries the same event,
 //!   and hears that the store has it.
 //! - **A panic loses one event at most,** which is the one that was being made of a frame. The next event counts it among
-//!   those that are missing before it.
+//!   those that are missing before it. One that was being stored is not lost and stays the first of those that wait. When it
+//!   is what the thread dies of, every next recorder dies of it as well. Whoever begins the turns has to stop at some point.
 //!
 //! Between two recorders the queue fills, and the scan thread counts what it has no room for.
 //!
@@ -37,6 +38,9 @@
 //! tries to store the oldest again, so recording resumes by itself. After a change that
 //! [the disk held up](kelva_base::store::ServiceWriter#whose-doing-it-was) the store is asked again a second later, and then
 //! after pauses that are twice as long each time, up to a minute. The same holds for a generation that it does not take.
+//!
+//! A change that holds the store for too long because it computes is no fault of the disk but a defect of the recorder. The
+//! thread ends after the first one, and [says why](Recording::own_trips). What waited is there for the next recorder.
 //!
 //! The recorder keeps [`MOST_WAITING`] events at
 //! most: past that it gives up the oldest, because the newest say how things stand, and the next event that
@@ -91,6 +95,7 @@
 mod backlog;
 mod changes;
 mod locks;
+mod marked_writer;
 mod monitor;
 mod turns;
 
@@ -102,13 +107,14 @@ use std::mem;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::Duration;
 
-use kelva_base::store::{ChangeError, Done, Prepared, ServiceWriter, Store, Trips};
-use kelva_base::supervision::{Heartbeat, Thread};
+use kelva_base::store::{ChangeError, Done, Prepared, Store, Trips};
+use kelva_base::supervision::{Heartbeat, Place, Thread};
 use tracing::{error, info};
 
 pub use self::backlog::{Backlog, Turn};
 use self::backlog::{Look, Next};
 use self::changes::Change;
+use self::marked_writer::MarkedWriter;
 pub use self::monitor::{Monitor, Now, Status, Unknown, WriteError};
 use crate::event::{AnswerEvent, Subject};
 use crate::journal::answer_code;
@@ -132,12 +138,12 @@ const LOOK: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub struct Recorder {
     turn: Turn,
-    writer: ServiceWriter,
+    writer: MarkedWriter,
 }
 
 impl Recorder {
     fn open(store: &Store, turn: Turn) -> Result<Self, StoreError> {
-        let writer = store::open_to_record(store)?;
+        let writer = MarkedWriter::of(store::open_to_record(store)?);
         turn.takes_over();
         let mut recorder = Self { turn, writer };
         if let Some(Next::Session(subject)) = recorder.turn.act(|held| held.next()).flatten() {
@@ -154,9 +160,14 @@ impl Recorder {
         self.turn.act(|held| held.cannot_store()).flatten()
     }
 
+    fn newest(&mut self, subject: &Subject) -> Result<Option<Newest>, StoreError> {
+        self.writer
+            .at_the_store(|store| store.read(|moment| Newest::of(moment, subject)))
+    }
+
     /// Reads what the sessions before this one leave to know, for which the store has to have the generation.
     fn learn_the_session(&mut self, subject: &Subject) -> Result<(), StoreError> {
-        let newest = self.writer.read(|moment| Newest::of(moment, subject))?;
+        let newest = self.newest(subject)?;
         let learnt = self.turn.act(|held| held.has_learnt(newest.as_ref()));
         learnt.unwrap_or(Ok(()))
     }
@@ -172,6 +183,7 @@ impl Recorder {
     pub fn start(self, heartbeat: Heartbeat) -> io::Result<Recording> {
         let (tells, told) = channel();
         let backlog = self.turn.backlog().clone();
+        let (trips, place) = (self.writer.trips(), self.writer.place());
         let worker = Worker {
             recorder: self,
             told,
@@ -189,15 +201,15 @@ impl Recorder {
         Ok(Recording {
             thread: Thread::spawn("kelva-faults", work)?,
             tells,
+            trips,
+            place,
             backlog,
         })
     }
 
-    /// How many changes were ended because they held the lock of the store for too long. Whoever watches the recorder keeps
-    /// this.
-    #[must_use]
-    pub fn trips(&self) -> Trips {
-        self.writer.trips()
+    /// Whether it stores nothing any more: its turn is over, or a change of its own doing has held the store for too long.
+    fn is_done(&self) -> bool {
+        self.turn.is_over() || self.writer.trips().own() > 0
     }
 
     /// Tries to store the oldest event that waits, or to learn the session while it is not known. `None` when there is
@@ -221,8 +233,9 @@ impl Recorder {
         done
     }
 
-    fn has_tried(&self, done: Option<&Result<(), StoreError>>) {
-        let (file_is_gone, at) = (!self.writer.has_its_files(), self.turn.now());
+    fn has_tried(&mut self, done: Option<&Result<(), StoreError>>) {
+        let has_its_files = self.writer.at_the_store(|store| store.has_its_files());
+        let (file_is_gone, at) = (!has_its_files, self.turn.now());
         self.turn.act(|held| held.has_tried(done, file_is_gone, at));
     }
 
@@ -251,12 +264,10 @@ impl Recorder {
 
     fn store(&mut self, change: &Change, insertion: &Prepared) -> Result<(), StoreError> {
         let event = &change.event;
-        let number = match self.writer.change(insertion) {
+        let number = match self.writer.at_the_store(|store| store.change(insertion)) {
             Ok(Done::Stored(number)) => number,
             Ok(Done::AlreadyThere) => {
-                let newest = self
-                    .writer
-                    .read(|moment| Newest::of(moment, &event.subject))?;
+                let newest = self.newest(&event.subject)?;
                 let is_there = |newest: &Newest| self.turn.act(|held| held.is_there(event, newest));
                 match newest {
                     Some(newest) if is_there(&newest).unwrap_or_default() => {
@@ -305,6 +316,8 @@ pub struct Recording {
     thread: Thread,
     /// The first message lets it begin. It stops when this is dropped.
     tells: Sender<()>,
+    trips: Trips,
+    place: Place,
     backlog: Backlog,
 }
 
@@ -316,10 +329,26 @@ impl Recording {
     }
 
     /// Whether the thread has ended. Before [`stop`](Self::stop) was called, and while its turn goes on, that means that it
-    /// died, or that another writer has taken its place. This waits for nothing.
+    /// died, that another writer has taken its place, or that it has [held the store](Self::own_trips) for too long. This
+    /// waits for nothing.
     #[must_use]
     pub fn has_ended(&self) -> bool {
         self.thread.has_ended()
+    }
+
+    /// How many of its changes were ended because they held the store for too long
+    /// [by their own doing](kelva_base::store::ServiceWriter#whose-doing-it-was). The thread ends after the first one. Those
+    /// that the disk held up are not among them. This waits for nothing.
+    #[must_use]
+    pub fn own_trips(&self) -> u64 {
+        self.trips.own()
+    }
+
+    /// Whether the thread is in a call to the store now. When it is silent there, the disk holds it up. This waits for
+    /// nothing.
+    #[must_use]
+    pub fn is_at_the_store(&self) -> bool {
+        self.place.is_the_store()
     }
 
     /// What the rule says now, and whether its events get to the disk.
@@ -388,7 +417,7 @@ struct Worker {
 }
 
 impl Worker {
-    /// Records until it is told to stop, until its turn is over, or until another writer has taken its place.
+    /// Records until it is told to stop, until it [is done](Recorder::is_done), or until another writer has taken its place.
     fn run(mut self) {
         while self.goes_on() {}
     }
@@ -414,7 +443,7 @@ impl Worker {
             self.recorder.writer.pass_over_the_pause();
         }
         let stored = self.recorder.store_next();
-        if self.recorder.turn.is_over() {
+        if self.recorder.is_done() {
             return false;
         }
         match stored {

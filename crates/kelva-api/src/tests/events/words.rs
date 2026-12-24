@@ -249,6 +249,7 @@ fn a_rule_tells_how_its_recording_goes() {
         frames_refused: 2,
         events_waiting: 3,
         events_lost: 4,
+        storage_fails: false,
         last_error: None,
         file_is_gone: true,
     };
@@ -352,6 +353,7 @@ fn all_is_well() -> Status {
         frames_refused: 0,
         events_waiting: 0,
         events_lost: 0,
+        storage_fails: false,
         last_error: None,
         file_is_gone: false,
     }

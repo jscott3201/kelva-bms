@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::store::{Store, StoreError};
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Heartbeat, Place};
 use kelva_runtime::snapshot::{ThisStart, refused_by_version};
 use kelva_runtime::state_writer::{Captures, Lost, StateWriter, Writing};
 use tracing::{info, warn};
@@ -15,7 +15,7 @@ use tracing::{info, warn};
 use super::journal::Journal;
 use super::parts::in_a_thread;
 use super::start::on_disk;
-use super::supervisor::{End, Place, Running, Service, Start, Supervisor};
+use super::supervisor::{End, Running, Service, Start, Supervisor};
 use super::{Part, StartFailed, specs};
 
 /// The start with this number, for the snapshots.

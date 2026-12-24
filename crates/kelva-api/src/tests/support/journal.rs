@@ -85,6 +85,14 @@ fn append<B: Body>(
     appended.unwrap();
 }
 
+/// The highest number that any entry has, and 0 when there is none.
+pub fn last_entry(folder: &Folder) -> u64 {
+    let last = "SELECT coalesce(max(sequence), 0) FROM base_journal";
+    let store = rusqlite::Connection::open(folder.file()).unwrap();
+    let last: i64 = store.query_row(last, [], |row| row.get(0)).unwrap();
+    last.unsigned_abs()
+}
+
 /// Each of them is for the entries that a condition of SQLite says, such as `sequence = 2`.
 impl Site {
     /// Appends as many entries of another kind, now.
@@ -112,9 +120,7 @@ impl Site {
 
     /// The highest number that any entry has, and 0 when there is none.
     pub fn last_entry(&self) -> u64 {
-        let last = "SELECT coalesce(max(sequence), 0) FROM base_journal";
-        let last: i64 = self.sqlite().query_row(last, [], |row| row.get(0)).unwrap();
-        last.unsigned_abs()
+        last_entry(&self.folder)
     }
 
     /// Makes some entries unreadable, as a disk does that goes bad.

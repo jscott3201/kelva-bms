@@ -313,7 +313,9 @@ part of the node itself.
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is the number of its entry in the [journal](#what-the-store-keeps-of-each-start-and-stop), `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
 | `a fault event cannot be stored and is given up` | The event is longer than an entry of the journal may be. It is lost, and `answer` is what the rule said. The events after it are stored, and the next one says that one is missing. The check of the configuration file refuses a rule that can have such an event, so this line is a defect of the node. Report it. |
-| `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="fails"` means that the store does not take the events now. They wait, and `error` says why. `storage="file is gone"` means that the store was moved or deleted. |
+| `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="fails"` means that the store does not take the events now. They wait, and `error` says why. It stays so until one of them is stored. When the disk is slow, the node waits up to a minute before it tries again. `storage="ended"` means that nobody stores the events: the event recorder is being replaced, or it is [parked](#when-a-part-fails). `storage="file is gone"` means that the store was moved or deleted. Put it back. When the event recorder has to be started again before that, it is soon parked. Then start the node again once the file is back. |
+| `the store does not have every fault event` | The node stopped, and some fault events are not in the store. `unstored` counts the events, and `frames_lost` how often a rule ran and nobody took down what it said. An event also stays out when the node stops while the event recorder is down. |
+| `nobody knows whether the store has every fault event` | The node stopped and could not count them in time. Some may be missing. |
 | `the store has a new binding of the fault rule` | This is the first start with the store, or somebody changed the inputs of the rule in the configuration file. `binding` is the id of the new record. |
 | `the newest binding in the store cannot be read` | The record of what point feeds each input of the rule is damaged, and `error` says what cannot be read. The node has saved a new one from the configuration file, `saved_instead` is its id, and the rule runs. Look for errors of the disk. Without `saved_instead` nothing was saved. Then the program is damaged too, as the next line of this table says, or the [node does not start](#when-the-node-does-not-start). |
 | `what the store has of the fault rule's program cannot be read` | The rule is parked, and `error` says what is damaged. [Put back a copy of the store](#put-back-a-copy-of-the-store). |
@@ -340,9 +342,10 @@ part of the node itself.
 | `the states of the fault rules from earlier starts were not all deleted` | A stop deletes these states, because nobody can use them. The disk did not take that, or there was no time left for it, and `cause` says why. Nothing is lost, and the next stop deletes them. |
 | `the state of a fault rule was not captured for the next start` | The node could not take the last state of the rule that `rule` names, and `why` says the reason. It is a defect of the node: report the line. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
-| `a part is parked and stays down` | The `loader` or the `state writer` failed too often, or two of its threads hang. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
-| `a part was not started` | The next start of the `loader` or the `state writer` failed, and `cause` says why. It counts as a failure of the part. |
-| `a part ended without being asked` | A part of the node failed. `cause` says why, and `before` is the state that the part had. Without the event recorder or the API the node stops in order and ends with 1. Without any other part it [ends itself](#when-the-node-ends-itself). |
+| `a part is parked and stays down` | The `loader`, the `state writer` or the event recorder failed too often, or two of its threads hang, or the changes of the event recorder held the store for too long twice. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
+| `a part was not started` | The next start of the `loader`, the `state writer` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
+| `the store holds up the start of a part, and no other start begins before it is free` | `part` is the event recorder or the `state writer`. It is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Without the event recorder no fault event is stored until then. |
+| `a part ended without being asked` | A part of the node failed. `cause` says why, and `before` is the state that the part had. Without the API the node stops in order and ends with 1. Without any other part it [ends itself](#when-the-node-ends-itself). |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
 | `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. |
 | `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
@@ -390,13 +393,19 @@ asked, the node reports it with an `ERROR` line.
 
 - **The driver, command authority, the collection or a scan thread:** the node cannot go on without it. It
   [ends itself](#when-the-node-ends-itself): at once after an end, and after 10 seconds when the part hangs.
-- **The event recorder or the API:** when it hangs, the node reports it after 30 seconds and goes on. When it ends, the
-  node stops in order.
-- **The `loader` or the `state writer`:** the node starts another one, after 1 second at first. The wait doubles with each
-  failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on all the time and keeps its values.
+- **The API:** when it hangs, the node reports it after 30 seconds and goes on. When it ends, the node stops in order.
+- **The `loader`, the `state writer` or the event recorder:** the node starts another one, after 1 second at first. The wait
+  doubles with each failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on all the time and
+  keeps its values.
 
 After its fourth failure in 10 minutes such a part is **parked**: it stays down until you start the node again. It is
-parked as well when two of its threads hang at the same time.
+parked as well when two of its threads hang at the same time, whatever they wait for. The event recorder is also parked
+when it holds the store for too long twice in 10 minutes.
+
+A slow disk is no failure of the event recorder: it stays, waits up to a minute, and tries again. When a single call to the
+disk takes longer than 30 seconds, the node replaces the event recorder. That is none of the four failures, but the wait
+before the next start doubles as after a failure. When the disk hangs while the event recorder is being started again, the
+node waits for the disk and starts no other one.
 
 If you have asked for a stop already, the stop goes on without the part that failed, and nothing is started again.
 
@@ -406,11 +415,13 @@ If you have asked for a stop already, the stop goes on without the part that fai
 | `silent` | `stalled` | The part has not moved for 10 seconds, or 30 seconds for the event recorder, the `loader`, the `state writer` and the API. |
 | `moved_again` | `running` | The part goes on. |
 | `ended_unasked` | `backing_off` | The part ended by itself. The node waits before it starts the part again. |
-| `given_up` | `backing_off` | The part hung, and the node will start another one in its place. |
+| `held_the_store` | `backing_off` | A change of the part held the store for more than 2 seconds, and the disk was not the reason. |
+| `given_up` | `backing_off` | The part hung, and the node will start another one in its place. A slow disk is the reason when the line `a part of the node held the store for long` comes with it. |
 | `start_failed` | `backing_off` | The part did not start. The node will try again. |
 | `back_off_over` | `starting` | The wait is over, and the part is being started. |
 | `too_many_failures` | `parked` | The part failed a fourth time in 10 minutes. |
 | `too_many_hang` | `parked` | Two threads of the part hang at the same time. |
+| `held_the_store_twice` | `parked` | The part did what `held_the_store` says a second time in 10 minutes. |
 | `node_stops` | `stopping` | The node stops, and it is the turn of this part. |
 
 A slow device does not make a part `stalled`. A write or a release is several calls to the device, and each call may take
@@ -421,11 +432,15 @@ While the `loader` is down, the fault rules that run go on. A rule that waits fo
 The `state writer` stores the last states of the fault rules when the node stops. Without it they are not stored, and
 nothing else is lost.
 
-If the event recorder or the API stays `stalled`, or the `loader` or the `state writer` is `parked`:
+While the event recorder is down, the fault rules go on, but **no fault event is stored**. The API says `ended` for each
+rule. The next recorder stores the events that waited. If too many waited, the next event says how much is missing before
+it.
+
+If the API stays `stalled`, or the `loader`, the `state writer` or the event recorder is `parked`:
 
 1. [Stop the node](#stop-the-node) and start it again.
-2. If the part fails again, report it as a defect of the node. Add the lines that name it, such as `part=loader`, and the
-   names of the rules that say `loading` or `parked`.
+2. If the part fails again, report it as a defect of the node. Add the lines with its name, such as `part=loader`. For the
+   `loader`, add the names of the rules that say `loading` or `parked` too.
 
 ### When the node ends itself
 
