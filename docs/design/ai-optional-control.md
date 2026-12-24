@@ -133,7 +133,7 @@ Guesses made in this draft:
 
 Questions for the owner:
 
-- [ ] Decided 2026-12-18: the open core ships the level 3 mechanism (bounded writes, limits, expiry, rollback, kill switch). Predictive and learning optimizers that use it are commercial. Later decisions replaced the kill switch with two stop switches and the rollback with release on expiry and a person’s rollback; the mechanism stays open core. The decision first made the agents commercial too; since 2026-12-19 the assistant’s role runner and its six specialist roles are open (AIO-345).
+- [ ] Decided 2026-12-18: the open core ships the level 3 mechanism (bounded writes, limits, expiry, rollback, kill switch). Predictive and learning optimizers that use it are commercial. Later decisions replaced the kill switch with two stop switches and the rollback with release on expiry and a person’s rollback; the mechanism stays open core. The decision first made the agents commercial too; since 2026-12-19 the assistant’s role runner and its roles are open, all seven with Front desk (AIO-345; owner, 2026-12-24).
 - [ ] Decided 2026-12-18: an agent may command outputs directly, within bounds, at level 3.
 - [ ] Decided 2026-12-18: version one uses a cloud model behind a provider interface, designed so a local model can be added later. Air-gapped sites run with AI off until then.
 - [ ] Decided 2026-12-18: BACnet priorities for agents are set per site and editable when live. A standard default may come later.

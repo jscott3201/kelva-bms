@@ -44,7 +44,7 @@ that keep AI-off parity true as the catalog grows.
 | Sponsored agents capped by the sponsor at each call; standalone agents created by an administrator | AIO-18 question 4 |
 | Autonomy levels 0 to 4, budgets, expiring credentials, two stop switches; agents never hold administrator operations, never promote, accept model facts or approve; one at level 4 with the Publish right may publish a draft of its own label and additive changes | AIO-18, [command-authority.md](command-authority.md) |
 | Agents read, explain and draft settings and change none; the rights register's agent column, "never" shipped as a Cedar forbid | [settings-and-rights.md](settings-and-rights.md), question 5 |
-| Specialist roles on one shared model run by the assistant package; bring-your-own endpoints are open | AIO-345, questions 1 to 4 |
+| Specialist roles on one shared model run by the assistant package. The role runner and all seven roles are open, Front desk included, with an endpoint the site brings | AIO-345, questions 1 to 4; Front desk confirmed by the owner, 2026-12-24 |
 | Model text quotes server facts and never computes them: a facts bundle per call, a deterministic check, one retry, then the facts without prose | AIO-161, AIO-346, owner card of 2026-12-20 |
 | Per-principal call budgets and per-tool output caps, enforced in the runner and in the node's MCP route; a run record per run | AIO-346, owner card of 2026-12-20 |
 
