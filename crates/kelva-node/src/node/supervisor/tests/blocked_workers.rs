@@ -18,15 +18,15 @@ use crate::node::tests::failing::{CORE, assert_the_next_start_goes_on};
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
 /// A node with so many workers, and what is around it.
-struct Site {
-    outside: Runtime,
-    building: Building,
-    inside: Runtime,
+pub struct Site {
+    pub outside: Runtime,
+    pub building: Building,
+    pub inside: Runtime,
     workers: usize,
 }
 
 impl Site {
-    fn new(workers: usize) -> (Self, Running) {
+    pub fn new(workers: usize) -> (Self, Running) {
         let runtime = |workers| {
             let mut runtime = Builder::new_multi_thread();
             let runtime = runtime.worker_threads(workers).enable_all();

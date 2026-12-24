@@ -48,7 +48,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// not that anybody gets an answer: what reads the points and the stores runs beside it.
 ///
 /// It needs a Tokio runtime with time and I/O, and starts tasks on it. Dropping the future ends all of them
-/// at once. It reads no file and opens no connection to anywhere.
+/// at once, but for a request that blocks its worker. Nothing can end that one, and the log tells of it with its
+/// operation when it is still there five seconds after its time. It reads no file and opens no connection to anywhere.
 ///
 /// # Errors
 ///

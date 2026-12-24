@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::future::pending;
+use std::future::{pending, poll_fn};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -13,9 +13,10 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::sleep;
+use tracing::{error, info};
 
 use super::patient::{Line, Patient};
 use crate::app::App;
@@ -104,13 +105,28 @@ impl Connections {
             silent: self.silent.clone(),
             number,
         };
+        let line = Line::default();
+        let (ends, ended) = oneshot::channel();
         let serving = serve(
             io,
             Arc::clone(&self.front),
             until_it_speaks,
+            line.clone(),
             self.limits,
             self.stopping.clone(),
         );
+        tokio::spawn(tell_of_a_kept_worker(line.clone(), self.limits, ended));
+        let serving = async move {
+            let _ends = ends;
+            let mut serving = pin!(serving);
+            poll_fn(|context| {
+                line.turns();
+                let poll = serving.as_mut().poll(context);
+                line.turns();
+                poll
+            })
+            .await;
+        };
         self.silent.lock().insert(number, None);
         // Not under the lock: a runtime that ends drops the task right here, and the drop takes the lock.
         let task = self.tasks.spawn(serving);
@@ -141,10 +157,10 @@ async fn serve(
     io: impl AsyncRead + AsyncWrite + Unpin,
     front: Arc<Front>,
     until_it_speaks: UntilItSpeaks,
+    line: Line,
     limits: Limits,
     mut stopping: watch::Receiver<bool>,
 ) {
-    let line = Line::default();
     let io = TokioIo::new(Patient::new(io, limits.write_time, line.clone()));
     let service = service_fn(|mut request: Request<Incoming>| {
         until_it_speaks.it_spoke();
@@ -173,6 +189,31 @@ async fn serve(
     }
     connection.as_mut().graceful_shutdown();
     let _ = connection.await;
+}
+
+/// Tells when the connection of `line` does not come to an await past its deadline. Nobody can end it then: not its limit, and
+/// not the end of the API. Its worker of the runtime is lost until it `ended`.
+///
+/// It has a task of its own, which goes on when the API is given up.
+async fn tell_of_a_kept_worker(line: Line, limits: Limits, mut ended: oneshot::Receiver<()>) {
+    let is_kept = async {
+        sleep(limits.request_time).await;
+        line.is_kept_for(limits.late_time).await;
+    };
+    tokio::select! {
+        _ = &mut ended => return,
+        () = is_kept => {}
+    }
+    let operation = line.operation();
+    error!(
+        operation,
+        "a request keeps a worker of the runtime past its deadline"
+    );
+    let _ = ended.await;
+    info!(
+        operation,
+        "a request that kept a worker of the runtime has ended, and the worker is free again"
+    );
 }
 
 /// Says why to a connection that is not served, as far as it goes without waiting. Its request is not read.

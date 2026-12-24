@@ -1,7 +1,6 @@
 //! What an API that is over had ordered, or still orders, and how many commands the next one takes.
 
 use kelva_base::supervision::Place;
-use kelva_points::command::{Answer, Outcome, Refusal};
 use serde_json::{Value as Json, json};
 
 use super::*;
@@ -27,9 +26,8 @@ async fn is_refused(late: &Commands) {
 }
 
 async fn part_is_over(answer: impl Future<Output = Answer>) {
-    let outcome = timeout(SECOND, answer).await.unwrap().outcome;
-    let is_over = matches!(&outcome, Outcome::Refused(why) if why.rule == Refusal::PartEnded);
-    assert!(is_over, "{outcome:?}");
+    let answer = timeout(SECOND, answer).await.unwrap();
+    assert!(is_over(&answer), "{answer:?}");
 }
 
 /// The writes of the node are in front, and nobody has seen that the API is gone when the turn of its order comes.

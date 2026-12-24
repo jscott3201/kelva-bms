@@ -7,9 +7,9 @@ use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::time::{Instant, Sleep, sleep_until};
+use tokio::time::{Instant, Sleep, sleep, sleep_until};
 
-/// What a connection and the stream on it tell each other.
+/// What a connection, the request on it and its stream tell each other.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Line(Arc<Mutex<State>>);
 
@@ -17,9 +17,38 @@ pub(crate) struct Line(Arc<Mutex<State>>);
 struct State {
     stuck_since: Option<Instant>,
     is_stream: bool,
+    /// The name of what is asked for.
+    operation: Option<&'static str>,
+    /// How often a worker has begun with the connection or has let go of it. It is odd while one is at it.
+    turns: u64,
 }
 
 impl Line {
+    pub(crate) fn asks_for(&self, operation: &'static str) {
+        self.lock().operation = Some(operation);
+    }
+
+    pub(super) fn operation(&self) -> Option<&'static str> {
+        self.lock().operation
+    }
+
+    /// A worker begins with the connection, or lets go of it.
+    pub(crate) fn turns(&self) {
+        self.lock().turns += 1;
+    }
+
+    /// Waits until one worker was at the connection for all of `time`.
+    pub(crate) async fn is_kept_for(&self, time: Duration) {
+        let mut before = self.lock().turns;
+        loop {
+            sleep(time).await;
+            let turns = std::mem::replace(&mut before, self.lock().turns);
+            if turns == before && turns % 2 == 1 {
+                return;
+            }
+        }
+    }
+
     /// How long the client has taken nothing although something waits for it.
     ///
     /// Much of what is sent waits in buffers on its way, so a stream can go on for a long time without a sign

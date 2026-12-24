@@ -36,7 +36,7 @@ impl Child {
     /// finds it, when it is started again.
     pub(super) fn look(&mut self, passed: Duration, now: MonotonicTime) -> [Option<Change>; 2] {
         if let Some(served) = &mut self.served {
-            served.look_at_the_given_up(&self.spec, passed);
+            served.look_at_the_given_up(self.part, &self.spec, passed);
         }
         if let Some(cause) = self.failure() {
             return [self.fail(cause, now), None];

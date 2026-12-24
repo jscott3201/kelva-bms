@@ -15,7 +15,7 @@ use kelva_base::clock::MonotonicTime;
 use kelva_base::supervision::ChildState;
 use kelva_base::supervision::faults::{Fault, Injected};
 use kelva_bench_device::Point as Simulated;
-use kelva_points::command::{AskedEnd, WriteRequest};
+use kelva_points::command::{Answer, AskedEnd, Outcome, Refusal, WriteRequest};
 use kelva_points::sample::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -28,6 +28,7 @@ use crate::node::supervisor::tests::{Looker, end_of_the_supervisor};
 use crate::node::tests::building::{Building, Log, ON, Running, SECOND, fan, left, until};
 use crate::node::tests::releasing::request;
 
+mod lost_workers;
 mod orders;
 
 const API: Part = Part::Api;
@@ -174,8 +175,13 @@ impl Site {
     }
 }
 
+/// Whether the command path refused the write because the API that asked for it is over.
+fn is_over(answer: &Answer) -> bool {
+    matches!(&answer.outcome, Outcome::Refused(why) if why.rule == Refusal::PartEnded)
+}
+
 /// Holds the fan by claims of fifteen seconds, and renews them every five. The node does that itself, because no API is there
-/// for a part of the time.
+/// for a part of the time. The clock can be faster than the answer of the device, and the next try is a second later then.
 async fn hold_the_fan(site: &Site) {
     for number in 0.. {
         let request = WriteRequest {
@@ -184,8 +190,8 @@ async fn hold_the_fan(site: &Site) {
         };
         let authority = site.running.node.parts.authority.as_ref().unwrap();
         let answer = authority.commands.write(request).await;
-        assert!(answer.claim.is_some(), "{answer:?}");
-        for _ in 0..5 {
+        let is_applied = answer.outcome == Outcome::Applied;
+        for _ in 0..if is_applied { 5 } else { 1 } {
             assert_eq!(site.building.slot(FAN).await, Some(ON));
             sleep(SECOND).await;
         }
