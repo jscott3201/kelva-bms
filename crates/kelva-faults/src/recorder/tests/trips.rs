@@ -46,23 +46,28 @@ fn a_recorder_that_computes_for_too_long_ends_after_the_first_time_and_the_next_
             spin_loop();
         }
     });
-    // On a busy machine its thread may get less than half of the time, and then this is rightly the disk's doing.
-    let is_its_own = (0..100).any(|_| {
-        let (mut worker, _tells) = next(&site);
-        let goes_on = worker.goes_on();
-        let trips = worker.recorder.writer.trips();
-        assert_eq!(trips.own() + trips.of_the_disk(), 1);
-        assert_eq!(goes_on, trips.own() == 0);
-        !goes_on
+    // On a busy machine its thread may get less than half of the time. Then this is rightly the disk's doing, and it goes on.
+    let ended = (0..100).find_map(|_| {
+        let (worker, tells) = next(&site);
+        let recording = recording_of(worker, tells);
+        wait_until(|| recording.has_ended() || recording.trips.of_the_disk() > 0);
+        if recording.has_ended() {
+            return Some(recording.own_trips());
+        }
+        let _ = recording.stop().unwrap();
+        None
     });
-    assert!(is_its_own);
+    assert_eq!(ended, Some(1));
     let status = site.backlog.monitor().status();
-    let ended = StoreError::HeldTooLong(LIMIT);
-    assert_eq!(status.last_error.unwrap().error, ended);
+    let held = StoreError::HeldTooLong(LIMIT);
+    assert_eq!(status.last_error.unwrap().error, held);
     assert_eq!(status.events_waiting, 1);
     is_quick(&site.store);
-    let (mut worker, _tells) = next(&site);
-    catch_up(&mut worker);
+    let (worker, tells) = next(&site);
+    let recording = recording_of(worker, tells);
+    wait_until(|| recording.monitor().status().events_waiting == 0);
+    assert_eq!(recording.own_trips(), 0);
+    assert_eq!(recording.stop(), Ok(Stopped::default()));
     site.has_stored_all_in(&[1]);
 }
 

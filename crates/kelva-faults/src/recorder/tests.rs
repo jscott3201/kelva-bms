@@ -166,13 +166,17 @@ fn ends(worker: Worker) -> Stopped {
 
 fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, Recording) {
     let (queue, worker, tells) = worker(recorder, room, clock);
-    let recording = Recording {
+    (queue, recording_of(worker, tells))
+}
+
+/// From here on it goes on in a thread of its own.
+fn recording_of(worker: Worker, tells: Sender<()>) -> Recording {
+    Recording {
         tells,
         trips: worker.recorder.writer.trips(),
         backlog: worker.recorder.turn.backlog.clone(),
         thread: Thread::spawn("recorder", move || worker.run()).unwrap(),
-    };
-    (queue, recording)
+    }
 }
 
 /// Frames with one missed before each of them, so that each is an event.

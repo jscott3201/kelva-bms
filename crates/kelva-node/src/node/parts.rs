@@ -324,7 +324,7 @@ impl Stopping {
         }
         let cause = "nobody knows whether the store has every fault event";
         error!("{cause}");
-        if let Some((_, end @ StepEnd::InOrder)) = self.steps.last_mut() {
+        if let Some((Part::Recorder, end @ StepEnd::InOrder)) = self.steps.last_mut() {
             *end = StepEnd::NotStored(cause.to_owned());
         }
         None
@@ -476,7 +476,7 @@ mod tests {
 
     use super::*;
     use crate::node::supervisor::tests::alone;
-    use crate::node::tests::building::Building;
+    use crate::node::tests::building::{Building, Log};
 
     fn stopping() -> Stopping {
         Stopping {
@@ -575,6 +575,30 @@ mod tests {
             matches!(steps, [(Part::Recorder, StepEnd::NotStored(_))]),
             "{steps:?}"
         );
+        // The recorder is gone now, and the step before is that of another part.
+        stopping.steps = vec![(Part::Scan, StepEnd::InOrder)];
+        assert_eq!(stopping.recorder(|| panic!("a bug")).await, None);
+        assert_eq!(stopping.steps, [(Part::Scan, StepEnd::InOrder)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_says_that_events_or_frames_are_lost_and_nothing_when_none_are() {
+        for (unstored, frames_lost) in [(0, 0), (1, 0), (0, 1), (2, 3)] {
+            let log = Log::new();
+            let mut stopping = stopping();
+            let lost = recorder::Stopped {
+                unstored,
+                frames_lost,
+            };
+            assert_eq!(stopping.recorder(move || lost).await, Some(lost));
+            let says = format!(
+                "ERROR the store does not have every fault event unstored={unstored} frames_lost={frames_lost}"
+            );
+            let expected = Vec::from_iter((lost != recorder::Stopped::default()).then_some(says));
+            assert_eq!(log.with(""), expected);
+            // No recorder runs, so there was nothing to stop.
+            assert_eq!(stopping.steps, []);
+        }
     }
 
     #[tokio::test]
