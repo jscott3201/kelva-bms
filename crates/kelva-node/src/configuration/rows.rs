@@ -10,12 +10,13 @@ use std::time::Duration;
 
 use kelva_base::id::{Id, Kind as OfAKind};
 use kelva_base::time_zone::ZoneName;
-use kelva_drivers::contract::{PointAddress, StationAddress};
+use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
+use kelva_drivers::contract::{PointAddress, PointSource, StationAddress};
 use kelva_model::canonical::LARGEST_NUMBER;
 use kelva_model::check;
 use kelva_model::record::{DEVICE, FAULT_RULE, NETWORK, POINT, RULE_INPUT, Record, SETTING};
 use kelva_model::rows::{Fields, RowId, SiteRows};
-use kelva_points::point::{Accepts, Kind, PointUnit};
+use kelva_points::point::{Accepts, Kind, Point, PointUnit};
 use kelva_runtime::author::Author;
 use kelva_runtime::binding::{DeviceFault, InputBinding};
 use serde_json::Value;
@@ -35,14 +36,18 @@ use super::{ConfiguredPoint, MAX_POINTS, Refused, answer};
 /// The setting that names the time zone of the site.
 const TIME_ZONE: &str = "site.time_zone";
 
-/// A row that nobody can write, because this build has no name for something that it would say. No site that
-/// [`check`](super::check) or [`from_rows`] has made has one.
+/// Every record that says something of a site. A row of another one is refused, so that a record which is new here cannot be
+/// passed over in silence.
+const OF_A_SITE: [Record; 6] = [NETWORK, DEVICE, POINT, FAULT_RULE, RULE_INPUT, SETTING];
+
+/// A row that nobody can write: the site has something there that no field of the row holds, or two things that are found by
+/// the same key. No site that [`check`](super::check) or [`from_rows`] has made has one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoRow(RowId);
 
 impl fmt::Display for NoRow {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: this build has no name for a part of it", self.0)
+        write!(f, "{}: a row cannot say all that the site has here", self.0)
     }
 }
 
@@ -58,43 +63,72 @@ impl Error for NoRow {}
 ///
 /// [`NoRow`], with the row that is missing. Nobody may publish the others then: they would take that thing away.
 pub fn rows_of(site: &Site) -> Result<SiteRows, NoRow> {
+    // Here and below, everything is taken apart by name. A new field does not build until somebody has decided which row
+    // says it, or that a site with it has none.
+    let Site {
+        port,
+        network,
+        points,
+        rule,
+        equipment,
+        inputs,
+        time_zone,
+    } = site;
+    // The interface and the port belong to one box, and its file says them.
+    let IpPort {
+        interface: _,
+        port: _,
+        broadcast,
+    } = port;
+    let NetworkSettings {
+        network,
+        device,
+        limits,
+    } = network;
+    let DeviceSettings {
+        id: device,
+        instance,
+        address,
+    } = device;
+
     let mut rows = SiteRows::new();
     let mut add = |record: Record, key: String, fields: Option<Fields>| {
         let record = record.name().to_owned();
         let row = RowId { record, key };
+        // A second thing with this key does not take the place of the first one.
+        let fields = fields.filter(|_| !rows.contains_key(&row));
         let fields = fields.ok_or_else(|| NoRow(row.clone()))?;
         rows.insert(row, fields);
         Ok(())
     };
-    let (network, device) = (&site.network, &site.network.device);
-    let broadcast = text(site.port.broadcast);
-    let of_network = fields([("broadcast", broadcast)]);
-    add(NETWORK, network.network.to_string(), Some(of_network))?;
-    let address = match &device.address {
+    let is_usual = *limits == Limits::default();
+    let of_network = is_usual.then(|| fields([("broadcast", text(broadcast))]));
+    add(NETWORK, network.to_string(), of_network)?;
+    let address = match address {
         StationAddress::Ip(address) => Some(text(address)),
         _ => None,
     };
     let of_device = address.map(|address| {
         fields([
-            ("network", text(network.network)),
-            ("instance", device.instance.into()),
+            ("network", text(network)),
+            ("instance", (*instance).into()),
             ("address", address),
         ])
     });
-    add(DEVICE, device.id.to_string(), of_device)?;
-    for it in &site.points {
+    add(DEVICE, device.to_string(), of_device)?;
+    for it in points {
         add(POINT, it.point.id.to_string(), point_row(it))?;
     }
-    let rule = site.rule.id();
     let of_rule = fields([
-        ("program_key", text(site.rule.identity().key)),
-        ("equipment", text(site.equipment)),
+        ("program_key", text(rule.identity().key)),
+        ("equipment", text(equipment)),
     ]);
-    add(FAULT_RULE, rule.to_owned(), Some(of_rule))?;
-    for it in &site.inputs {
-        add(RULE_INPUT, key_of(rule, &it.input), input_row(rule, it))?;
+    add(FAULT_RULE, rule.id().to_owned(), Some(of_rule))?;
+    for it in inputs {
+        let key = key_of(rule.id(), &it.input);
+        add(RULE_INPUT, key, input_row(rule.id(), it))?;
     }
-    if let Some(zone) = &site.time_zone {
+    if let Some(zone) = time_zone {
         let of_zone = fields([("value", text(zone))]);
         add(SETTING, TIME_ZONE.to_owned(), Some(of_zone))?;
     }
@@ -106,38 +140,56 @@ fn key_of(rule: &str, input: &str) -> String {
     format!("{rule}/{input}")
 }
 
+/// The fields of a point, or `None` when they would not say all of it.
 fn point_row(it: &ConfiguredPoint) -> Option<Fields> {
+    let ConfiguredPoint { point, source } = it;
+    let Point {
+        id,
+        name,
+        accepts,
+        stale_after,
+        enabled,
+    } = point;
+    let PointSource {
+        point: read_for,
+        device,
+        address,
+    } = source;
     let PointAddress::Bacnet {
         object_type,
         instance,
         property,
         index: None,
-    } = it.source.address
+    } = *address
     else {
         return None;
     };
+    // A point of a row is collected, is where its own source says, and lasts whole seconds.
+    if !enabled || read_for != id || stale_after.subsec_nanos() != 0 {
+        return None;
+    }
     let object_type = name_in(OBJECT_TYPES, |object| object.number == object_type)?;
     let property = name_in(PROPERTIES, |it| *it == property)?;
     let mut row = fields([
-        ("name", text(it.point.name.as_str())),
-        ("device", text(it.source.device)),
+        ("name", text(name.as_str())),
+        ("device", text(device)),
         ("object_type", object_type.into()),
         ("object_instance", instance.into()),
         ("property", property.into()),
-        ("kind", name_of(it.point.kind()).into()),
-        ("stale_after_seconds", it.point.stale_after.as_secs().into()),
+        ("kind", name_of(point.kind()).into()),
+        ("stale_after_seconds", stale_after.as_secs().into()),
     ]);
-    match &it.point.accepts {
+    match accepts {
         Accepts::Number { unit, range } => {
             let range = range.as_ref()?;
             let name = name_in(&units(), |it| *it == unit.map(|unit| unit.unit))?;
             row.extend(fields([
                 ("unit", name.into()),
-                ("lowest", number(*range.start())),
-                ("highest", number(*range.end())),
+                ("lowest", number(*range.start())?),
+                ("highest", number(*range.end())?),
             ]));
-            if let Some(unit) = unit {
-                let scale = name_in(SCALES, |scale| *scale == unit.scale)?;
+            if let Some(PointUnit { unit: _, scale }) = unit {
+                let scale = name_in(SCALES, |it| it == scale)?;
                 row.extend(fields([("scale", scale.into())]));
             }
         }
@@ -153,17 +205,35 @@ fn point_row(it: &ConfiguredPoint) -> Option<Fields> {
     Some(row)
 }
 
+/// The fields of an input, or `None` when they would not say all of it.
 fn input_row(rule: &str, it: &InputBinding) -> Option<Fields> {
-    let reason = match &it.device_fault {
+    // An input of a row has no unit, and the age limit and the range of its point.
+    let InputBinding {
+        input,
+        point,
+        unit: None,
+        max_age: None,
+        range: None,
+        device_fault,
+        out_of_service,
+    } = it
+    else {
+        return None;
+    };
+    let reason = match device_fault {
         DeviceFault::Hold => None,
-        DeviceFault::Pass { reason, .. } => Some(reason),
+        // Whoever publishes the row approves it.
+        DeviceFault::Pass {
+            reason,
+            approved_by: _,
+        } => Some(reason),
     };
     let device_fault = name_in(DEVICE_FAULT, |passes| *passes == reason.is_some())?;
-    let out_of_service = name_in(OUT_OF_SERVICE, |does| *does == it.out_of_service)?;
+    let out_of_service = name_in(OUT_OF_SERVICE, |does| does == out_of_service)?;
     let mut row = fields([
         ("rule", rule.into()),
-        ("input", text(&it.input)),
-        ("point", text(it.point)),
+        ("input", text(input)),
+        ("point", text(point)),
         ("device_fault", device_fault.into()),
         ("out_of_service", out_of_service.into()),
     ]);
@@ -185,22 +255,29 @@ fn text(value: impl fmt::Display) -> Value {
 }
 
 /// `number` as a revision gives it back: a whole one as a whole number, and zero without a minus. So rows that were read
-/// and rows that were made are equal when they say the same.
-fn number(number: f64) -> Value {
-    if number.fract() == 0.0 && number.abs() <= LARGEST_NUMBER {
-        // Every whole number up to there is one of both types.
-        Value::from(number as i64)
-    } else {
-        Value::from(number)
-    }
+/// and rows that were made are equal when they say the same. `None` for one that no row can hold.
+fn number(number: f64) -> Option<Value> {
+    let is_held = number.abs() <= LARGEST_NUMBER;
+    is_held.then(|| {
+        if number.fract() == 0.0 {
+            // Every whole number up to there is one of both types.
+            Value::from(number as i64)
+        } else {
+            Value::from(number)
+        }
+    })
 }
 
 /// The site that `rows` say, beside what the file alone says, or everything that is wrong with it.
 ///
 /// The rows are those of the sections `drivers`, `control` and `settings`. They come out of a store that anybody can have
 /// altered, so nothing of them is taken on trust. First they are held against [what is declared](check::of_rows) of them,
-/// then each row is read by itself, and then the site has the two passes that a file has. What the node would run on and a
-/// file could not say is refused.
+/// then each row is read by itself, and then the site has the two passes that a file has. A row of a record that says
+/// nothing of a site is refused.
+///
+/// What the node would run on and a file could not say is refused too, with one exception: the time zone. Its name has the
+/// form of one, and nobody has looked whether the zone data of this machine has it, spelled so. Whoever makes a site of the
+/// rows and runs on it has to ask that first, as [`check`](super::check) does for a file.
 ///
 /// `approved_by` says who published the row of an input that passes the fault of its device, by the row. That is who
 /// approved the pass, and no row says it.
@@ -239,6 +316,15 @@ fn read(
         }
         findings.left_out(wrong.more());
         return None;
+    }
+    let is_read = |row: &RowId| OF_A_SITE.iter().any(|it| it.name() == row.record);
+    for (row, fields) in rows.iter().filter(|(row, _)| !is_read(row)) {
+        let row = Row {
+            row,
+            fields,
+            findings,
+        };
+        findings.add(row.at(None), Problem::NotOfASite);
     }
 
     let network = the_one(rows, NETWORK, findings);
@@ -525,9 +611,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::UNIX_EPOCH;
 
-    use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
-    use kelva_drivers::contract::PointSource;
-    use kelva_points::point::Point;
+    use kelva_base::id::kind;
     use kelva_points::text::FieldText;
     use kelva_runtime::rule::FaultRule;
 
@@ -537,19 +621,22 @@ mod tests {
         Id::mint(UNIX_EPOCH, [1; 10]).unwrap()
     }
 
-    fn site(address: StationAddress, accepts: Accepts, source: PointAddress) -> Site {
+    fn sound() -> Site {
         let bundle = open_control_library::bundle("AHU-0039").unwrap();
         let point = Point {
             id: id(),
             name: FieldText::new("Supply air temperature"),
-            accepts,
+            accepts: Accepts::Number {
+                unit: None,
+                range: Some(0.0..=1.0),
+            },
             stale_after: Duration::from_secs(60),
             enabled: true,
         };
         let source = PointSource {
             point: point.id,
             device: id(),
-            address: source,
+            address: PointAddress::present_value(0, 3),
         };
         Site {
             port: IpPort {
@@ -562,55 +649,75 @@ mod tests {
                 device: DeviceSettings {
                     id: id(),
                     instance: 1001,
-                    address,
+                    address: StationAddress::Ip("192.0.2.20:47808".parse().unwrap()),
                 },
                 limits: Limits::default(),
             },
+            inputs: vec![InputBinding::new("Fan", point.id)],
             points: vec![ConfiguredPoint { point, source }],
             rule: Arc::new(FaultRule::load(bundle).unwrap()),
             equipment: id(),
-            inputs: Vec::new(),
             time_zone: None,
         }
     }
 
-    /// No file says one of these. A later driver or a new kind of address could, and a row that is left out would take the
-    /// point away from the site.
+    /// No file says one of these. A later build could, and a row that leaves it out would give another site back.
     #[test]
-    fn a_site_with_something_that_has_no_name_gives_no_rows_and_says_which() {
-        let ip = || StationAddress::Ip("192.0.2.20:47808".parse().unwrap());
-        let number = |range| Accepts::Number { unit: None, range };
-        let sound = || number(Some(0.0..=1.0));
-        let of = |object_type, property, index| PointAddress::Bacnet {
-            object_type,
-            instance: 3,
-            property,
-            index,
+    fn a_site_with_something_that_no_row_holds_gives_no_rows_and_says_which() {
+        type Alter = fn(&mut Site);
+        const NETWORK: &[Alter] = &[|it| it.network.limits.requests_per_second += 1];
+        const DEVICE: &[Alter] = &[|it| it.network.device.address = StationAddress::Mac(vec![7])];
+        const fn bacnet(object_type: u16, property: u32, index: Option<u32>) -> PointAddress {
+            PointAddress::Bacnet {
+                object_type,
+                instance: 3,
+                property,
+                index,
+            }
+        }
+        const fn number(range: Option<RangeInclusive<f64>>) -> Accepts {
+            Accepts::Number { unit: None, range }
+        }
+        const POINT: &[Alter] = &[
+            |it| it.points[0].point.enabled = false,
+            |it| it.points[0].point.stale_after = Duration::from_millis(1_500),
+            |it| it.points[0].source.point = Id::mint(UNIX_EPOCH, [2; 10]).unwrap(),
+            |it| it.points.push(it.points[0].clone()),
+            |it| it.points[0].source.address = bacnet(8, 85, None),
+            |it| it.points[0].source.address = bacnet(0, 77, None),
+            |it| it.points[0].source.address = bacnet(0, 85, Some(1)),
+            |it| it.points[0].point.accepts = number(None),
+            |it| it.points[0].point.accepts = number(Some(f64::NAN..=1.0)),
+            |it| it.points[0].point.accepts = number(Some(0.0..=3.4e38)),
+            |it| it.points[0].point.accepts = Accepts::Multistate { range: None },
+        ];
+        const INPUT: &[Alter] = &[
+            |it| {
+                it.inputs[0].unit = Some(PointUnit {
+                    unit: kelva_points::point::Unit::DegreesCelsius,
+                    scale: kelva_points::point::Scale::Absolute,
+                });
+            },
+            |it| it.inputs[0].max_age = Some(Duration::from_secs(14)),
+            |it| it.inputs[0].range = Some(0.0..=1.0),
+            |it| it.inputs.push(it.inputs[0].clone()),
+        ];
+        let missing = |alter: Alter| {
+            let mut site = sound();
+            alter(&mut site);
+            rows_of(&site).err().map(|it| it.to_string())
         };
-        let missing = |address, accepts, source| {
-            let rows = rows_of(&site(address, accepts, source));
-            rows.err().map(|it| it.to_string())
-        };
-        assert_eq!(missing(ip(), sound(), of(0, 85, None)), None);
-        let no_name = |id: &str| Some(format!("{id}: this build has no name for a part of it"));
-        let device = no_name(&format!(
-            "device \"{}\"",
-            id::<kelva_base::id::kind::Device>()
-        ));
-        let mac = StationAddress::Mac(vec![7]);
-        assert_eq!(missing(mac, sound(), of(0, 85, None)), device);
-        let point = no_name(&format!(
-            "point \"{}\"",
-            id::<kelva_base::id::kind::Point>()
-        ));
-        for (accepts, source) in [
-            (sound(), of(8, 85, None)),
-            (sound(), of(0, 77, None)),
-            (sound(), of(0, 85, Some(1))),
-            (number(None), of(0, 85, None)),
-            (Accepts::Multistate { range: None }, of(13, 85, None)),
+        assert_eq!(missing(|_| ()), None);
+        for (row, alterations) in [
+            (format!("network \"{}\"", id::<kind::Network>()), NETWORK),
+            (format!("device \"{}\"", id::<kind::Device>()), DEVICE),
+            (format!("point \"{}\"", id::<kind::Point>()), POINT),
+            ("rule_input \"AHU-0039/Fan\"".to_owned(), INPUT),
         ] {
-            assert_eq!(missing(ip(), accepts, source), point);
+            let expected = format!("{row}: a row cannot say all that the site has here");
+            for (at, alter) in alterations.iter().enumerate() {
+                assert_eq!(missing(*alter).as_ref(), Some(&expected), "{at}");
+            }
         }
     }
 }

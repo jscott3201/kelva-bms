@@ -220,6 +220,15 @@ fn a_network_a_device_and_a_rule_are_there_once_and_as_the_node_can_use_them() {
             found(|records| records["pump"] = json!({ "P\n1": {} })),
             &["pump: NotARow"],
         ),
+        // Two records that there are, and that say nothing of what the node runs.
+        (
+            found(|records| records["allow_list_entry"] = json!({ point(1): {} })),
+            &["allow_list_entry: NotOfASite"],
+        ),
+        (
+            found(|records| records["role"] = json!({ "night": { "rights": [] } })),
+            &["role: NotOfASite"],
+        ),
     ] {
         assert_eq!(found, expected);
     }
@@ -260,10 +269,26 @@ fn an_input_without_its_rule_and_a_rule_without_an_input_are_refused() {
             )
         })
     };
+    // The rule and both its inputs, all of them sound, under the name of another rule.
+    let named = |rule: &str| {
+        found(|records| {
+            let row = records["fault_rule"][RULE].take();
+            records["fault_rule"] = json!({ rule: row });
+            let inputs = [COMMAND, STATUS].map(|input| {
+                let mut row = records["rule_input"][format!("{RULE}/{input}")].take();
+                row["rule"] = json!(rule);
+                (format!("{rule}/{input}"), row)
+            });
+            records["rule_input"] = inputs.into_iter().collect();
+        })
+    };
     for (found, expected) in [
+        // The library has the first, and this node does not run it.
+        (named("AHU-0001"), &["fault_rule: RuleNotOffered"][..]),
+        (named("NOPE"), &["fault_rule: NoSuchRule"]),
         (
             gone("fault_rule", RULE.to_owned()),
-            &["rule_input rule: NotARow"; 2][..],
+            &["rule_input rule: NotARow"; 2],
         ),
         (
             gone("rule_input", status.clone()),
@@ -359,6 +384,16 @@ fn more_points_or_inputs_than_a_file_can_have_are_refused_before_they_are_read()
     }
 }
 
+#[test]
+fn rows_with_more_mistakes_than_a_person_reads_say_how_many_there_are() {
+    let mut records = as_json(&rows(), |_| true);
+    for number in 0..150 {
+        records["pump"][format!("{number}")] = json!({});
+    }
+    let refused = read(&from_json(&records), &GOOD).unwrap_err();
+    assert_eq!((refused.findings.len(), refused.more), (100, 50));
+}
+
 /// A person finds the row in a plan by the same words.
 #[test]
 fn a_finding_names_the_row_as_a_plan_does() {
@@ -390,6 +425,12 @@ fn a_finding_names_the_row_as_a_plan_does() {
     let expected =
         format!("network \"{two}\": the node runs one, and network \"{one}\" is there too");
     assert_eq!(networks, expected);
+    // The file has the point, and the rows do not.
+    let allowed = says(&|records| drop(records["point"].as_object_mut().unwrap().remove(&four)));
+    let line = line_of(&good(), "[allow_list]") + 3;
+    let expected =
+        format!("line {line}, allow_list.points[1]: the site configuration has no point {four}");
+    assert_eq!(allowed, expected);
 }
 
 /// A value that somebody may have put into a row.

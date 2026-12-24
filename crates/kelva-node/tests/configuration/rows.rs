@@ -162,10 +162,11 @@ fn a_file_gives_one_row_for_each_thing_that_it_names() {
     assert_eq!(through_a_revision(&rows).unwrap(), rows);
 }
 
-/// A record, what its rows are found by, the classes of a new one and of one that goes away, and its fields: the name, the
-/// type, whether it has to be there, and the class of an edit.
+/// A record, its section, what its rows are found by, the classes of a new one and of one that goes away, and its fields: the
+/// name, the type, whether it has to be there, and the class of an edit.
 type Declared = (
     &'static str,
+    Section,
     KeyType,
     [ChangeClass; 2],
     &'static [(&'static str, ValueType, Presence, ChangeClass)],
@@ -175,12 +176,14 @@ type Declared = (
 const TABLE: &[Declared] = &[
     (
         "network",
+        Section::Drivers,
         KeyType::Own(EntityKind::Network),
         [Additive, BindingBasis],
         &[("broadcast", Ipv4, Needed, ReadBehaviour)],
     ),
     (
         "device",
+        Section::Drivers,
         KeyType::Own(EntityKind::Device),
         [Additive, BindingBasis],
         &[
@@ -191,6 +194,7 @@ const TABLE: &[Declared] = &[
     ),
     (
         "point",
+        Section::Drivers,
         KeyType::Own(EntityKind::Point),
         [Additive, BindingBasis],
         &[
@@ -209,6 +213,7 @@ const TABLE: &[Declared] = &[
     ),
     (
         "fault_rule",
+        Section::Control,
         KeyType::Name,
         [Control, Control],
         &[
@@ -218,6 +223,7 @@ const TABLE: &[Declared] = &[
     ),
     (
         "rule_input",
+        Section::Control,
         KeyType::Name,
         [Control, Control],
         &[
@@ -231,6 +237,7 @@ const TABLE: &[Declared] = &[
     ),
     (
         "setting",
+        Section::Settings,
         KeyType::Name,
         [Authority, Authority],
         &[("value", Text, Needed, Authority)],
@@ -244,7 +251,8 @@ fn the_records_of_a_site_are_those_of_the_table() {
     assert_eq!(declared.clone().count(), TABLE.len());
     for record in declared {
         let line = TABLE.iter().find(|(name, ..)| *name == record.name());
-        let (name, key, classes, fields) = line.unwrap();
+        let (name, section, key, classes, fields) = line.unwrap();
+        assert_eq!(record.section(), *section, "{name}");
         assert_eq!(record.key(), *key, "{name}");
         let of = |change| record.class_of(change).unwrap();
         assert_eq!([of(Change::Added), of(Change::Removed)], *classes, "{name}");

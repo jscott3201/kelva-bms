@@ -260,6 +260,8 @@ pub enum Problem {
     UnusablePoint(InvalidPoint),
     /// The row is none that a site revision can have.
     NotARow(kelva_model::check::Problem),
+    /// The record is declared, and says nothing of a site.
+    NotOfASite,
     /// The node runs one of these, and this is another one. The place is that of the first.
     OnlyOne(At),
     /// The node has no setting with this key.
@@ -387,6 +389,10 @@ impl fmt::Display for Problem {
             Self::NotBindable(error) => error.fmt(f),
             Self::UnusablePoint(error) => error.fmt(f),
             Self::NotARow(problem) => problem.fmt(f),
+            Self::NotOfASite => write!(
+                f,
+                "a row of this record says nothing of the network, the points and the rule, and nothing else is read here"
+            ),
             Self::OnlyOne(first) => {
                 write!(f, "the node runs one, and {} is there too", first.whole())
             }
