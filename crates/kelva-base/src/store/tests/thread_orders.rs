@@ -75,7 +75,7 @@ mod holding {
 }
 
 /// How many orders each test tries, new ones in every run. The rarest of the faults that were planted here on 23 December
-/// 2026 showed in one order of 300.
+/// 2026 showed in about one order of 300.
 const ORDERS: usize = 5_000;
 
 /// More wake-ups than there are.
