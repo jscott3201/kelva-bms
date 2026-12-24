@@ -574,7 +574,7 @@ A restore is treated as the hardest kind of restart. The risk is two nodes comma
 
 Neither kind opens a listener. Listeners, ports and interface roles are in the node settings file, which the bundle holds only as a reference copy, so a restored box listens where its own file says (AIO-896).
 
-A copy gets a new site id so that two sites never share one, and so its history and audit trail can never be mistaken for the original’s. Step 5 is owner question 6.
+A copy gets a new site id so that two sites never share one, and so its history and audit trail can never be mistaken for the original’s. Its archive target is off until an Administrator sets it up again. What a restore does with history files that the bundle did not bring is in [histories.md](histories.md), “Copies at the archive target”. Step 5 is owner question 6.
 
 A bundle written by a newer node is refused with a typed error. The first release’s exit criteria already ask for one backup restored to a clean box. Between such tests the node re-checks each stored bundle against the digest in its header, so a damaged file is found before it is needed.
 

@@ -98,7 +98,7 @@ The binary is `kelva-node`, with the web workspace built into it. The `kelva` co
 | `/var/lib/kelva/updater/`, `/var/lib/kelva/updater-out/` | The updater's root-only state record, lock and preflight records; its result file | No |
 | `/etc/kelva/node.json` | Node settings (AIO-17), including interface roles and listener ports | Yes |
 | `/var/lib/kelva/store/` | The node store: one SQLite file for configuration, ledger, journal and audit (loose ends decision). Beside it, in the same directory, the copies the updater's steps keep: `next/`, `pre-update/`, `failed-<version>/`, `displaced/`, `prepared/`, and the carry-over file | Yes (the live store only) |
-| `/var/lib/kelva/history/` | Sealed, late and catalog files, and in `db/` the hot history store's SQLite file with the updater's copies beside it ([node-updater.md](node-updater.md); AIO-55) | Full bundle only |
+| `/var/lib/kelva/history/` | Sealed, late and catalog files, in `archive/` the temporary files of copies to and from the archive target (left out of a bundle), and in `db/` the hot history store's SQLite file with the updater's copies beside it ([node-updater.md](node-updater.md); AIO-55) | Full bundle only |
 | `/var/lib/kelva/keys/` | Wrapped data key, listener and BACnet/SC private keys, encrypted; mode 0700 | Wrapped to the recovery key only |
 | `/var/lib/kelva/updates/` | The node's inbox for the updater: `request`, and at fixed name the offline release file (a restore's prepared store is in `store/prepared/`); owner `kelva`, mode `0750` | No |
 | `/var/lib/kelva/` itself | Owned by root, mode `0755`, not writable by `kelva`, so the node cannot rename away the updater's directories; each subfolder the node writes is its own | No |

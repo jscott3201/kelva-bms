@@ -694,7 +694,7 @@ The service notes define their own resources. Each lands in the catalog as ordin
 | --- | --- | --- |
 | Alarms and events (AIO-10) | One attention list over alarms and open fault cases; the node-wide journal as the stream’s source; acknowledge, shelve and out of service; agents read, note and propose; signed webhooks with a delivery id | One read operation; the stream resumes from the journal; the actions are Invoke on named actions; matches autonomy levels 1 and 2; same webhook design |
 | Logging (AIO-796; [logging.md](logging.md)) | Read the node log by cursor with a search budget and tail it on the event stream; the Read logs right, with personal fields behind Read audit | `logs.read` and `logs.tail`, at v0.4 Serve (AIO-801) |
-| Histories and trends (AIO-55) | Three read shapes: raw, aligned, and rollup with coverage; a list of history manifests and a fetch by digest; a served Haystack history read | Three read operations, each paged and each with a statistics-only form; two read operations for manifests, the fetch streamed and checked against its digest; the Haystack `hisRead` of the read-only view (AIO-531) uses the raw read’s bounds |
+| Histories and trends (AIO-55) | Three read shapes: raw, aligned, and rollup with coverage; a list of history manifests and a fetch by digest; a served Haystack history read | Three read operations, each paged and each with a statistics-only form; two read operations for manifests, the fetch streamed and checked against its digest; an operation that starts the job of fetching a span back from the archive target; the Haystack `hisRead` of the read-only view (AIO-531) uses the raw read’s bounds |
 
 ## Options rejected
 
