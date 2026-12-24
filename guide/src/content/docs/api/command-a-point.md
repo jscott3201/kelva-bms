@@ -73,7 +73,8 @@ also one that was refused.
 `2027-01-15T10:00:00Z`. Without it the claim lasts 4 hours. The longest is 7 days.
 
 In the answer, `ends.at` is null when the node did not trust the clock of its machine as it took the
-command. Go by `left_ms` then.
+command. Go by `left_ms` then. Just after a restart of the machine, `left_ms` can be null as well, until the
+node [knows how much time is left](/configure/run-and-stop-the-node/#after-a-loss-of-power).
 
 ## See what came of it
 

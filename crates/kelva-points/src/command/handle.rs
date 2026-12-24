@@ -277,6 +277,9 @@ impl Commands {
     ///
     /// Only a loss that was **confirmed** belongs here. A step of the civil clock is none, and moves no end.
     ///
+    /// Nothing is taken off a claim from before a restart of the machine while the node still waits for its clock. Nobody
+    /// knows yet what is left of it, and the civil clock that will tell has gone on while the time was lost.
+    ///
     /// The new ends are stored like any other change. While the [storage fails](Self::storage_error) they are
     /// only in memory. If the node stops then, it finds the old ends when it starts again in the same run of the
     /// boot clock, and the claims last up to `length` too long. So tell it again after such a start.

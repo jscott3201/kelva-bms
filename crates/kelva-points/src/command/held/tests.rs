@@ -3,6 +3,7 @@
 
 mod any_order;
 mod on_its_way;
+mod undecided;
 
 use std::slice::from_ref;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -49,8 +50,9 @@ fn resumed(claim: Claim, earlier: Option<Claim>, boot: &Boot, now: Moment) -> He
     let clock = SimulatedClock::starting_at(start());
     clock.advance(now.monotonic().since_origin());
     clock.set_civil(now.civil());
+    let wait = boot.clock.now().wait;
     let now = boot.clock.read(&clock.clock());
-    Held::resumed(claim, earlier, &boot.id, IN_FLIGHT, now)
+    Held::resumed(claim, earlier, &boot.id, IN_FLIGHT, now, wait)
 }
 
 /// The run of the boot clock that every claim here is made in.
@@ -185,6 +187,7 @@ fn after_a_restart_the_boot_clock_decides_in_the_same_run_and_the_civil_clock_in
     let stepped = other(15 * MINUTE, 1_000_000 * MINUTE);
     assert_eq!(left(&boot("first", true), stepped), Ok(25 * MINUTE));
     assert_eq!(left(&same, after(45 * MINUTE)), Ok(Duration::ZERO));
+    assert_eq!(left(&same, after(10 * MINUTE)), Ok(30 * MINUTE));
     // The clock is behind the time when the claim was made, so it is another one after all.
     assert_eq!(left(&same, after(5 * MINUTE)), Err(EndCause::Restarted));
 

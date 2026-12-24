@@ -13,9 +13,10 @@ use tracing::subscriber::{DefaultGuard, NoSubscriber, set_default};
 use tracing_subscriber::fmt;
 
 use crate::support::{
-    Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, id, lasting, set, turn,
+    Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, end_the_wait, id, in_run, lasting,
+    set, turn, waiting,
 };
-use crate::wire::Fate;
+use crate::wire::{Fate, LONGEST_WAIT};
 
 /// What this thread logs, for as long as it is there. The command path runs on the thread of its test.
 pub struct Log {
@@ -405,5 +406,100 @@ async fn after_a_start_with_a_lost_device_the_log_says_once_which_slot_decides()
         let in_control = line("INFO", "a write is in control", claim, 1, "");
         let expected = if is_emptied { in_control } else { shadowed };
         assert_eq!(log.take(), [expected]);
+    }
+}
+
+/// One line is about the wait, and none about each second of it. What is decided then has the lines of any other end.
+#[tokio::test(start_paused = true)]
+async fn a_start_that_waits_for_its_clock_says_so_once_and_with_how_many_claims() {
+    let log = Log::new();
+    let site = Site::new().await;
+    let node = site.start_node(boot("first", true)).await;
+    let short = lasting(MINUTE, set("a", 21.0));
+    let short = site.claim(&node, short).await.id;
+    site.claim(&node, turn("b", true)).await;
+    node.crash(&site).await;
+    log.take();
+    let (second, trust) = waiting("second");
+    let node = site.start_node(second).await;
+    let waits =
+        "INFO claims from before the machine started wait until its clock is known claims=2";
+    assert_eq!(log.take(), [waits]);
+    site.pass_quickly(2 * MINUTE).await;
+    assert_eq!(log.take(), NOTHING);
+    end_the_wait(&trust, true);
+    site.pass(2 * SECOND).await;
+    assert_eq!(log.take(), ends(short, 1, EndCause::Expired));
+    // The one that is left belongs to this run, so another start in it waits for nothing.
+    node.crash(&site).await;
+    site.start_node(waiting("second").0).await;
+    assert_eq!(log.take(), NOTHING);
+}
+
+/// The clock hangs, and nobody says that the wait is over.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_stops_waiting_for_its_clock_warns_once_and_then_tells_what_it_releases() {
+    let log = Log::new();
+    let site = Site::new().await;
+    let node = site.start_node(boot("first", true)).await;
+    let claim = site.claim(&node, set("a", 21.0)).await.id;
+    node.crash(&site).await;
+    let _node = site.start_node(waiting("second").0).await;
+    // The start takes two seconds.
+    site.pass_quickly(LONGEST_WAIT - 3 * SECOND).await;
+    log.take();
+    site.pass(2 * SECOND).await;
+    let warns = "WARN claims from before the machine started wait no longer, because the wait for the clock does not end \
+                 waited_s=600";
+    let mut expected = vec![warns.to_owned()];
+    expected.extend(ends(claim, 1, EndCause::Restarted));
+    assert_eq!(log.take(), expected);
+    site.pass_quickly(2 * LONGEST_WAIT).await;
+    assert_eq!(log.take(), NOTHING);
+}
+
+/// The setpoint has a claim that waits for nothing, and only the one behind it does. That later claim belongs to this run, or
+/// somebody has released it before the machine lost its power. Nobody knows of either whether it has landed.
+#[tokio::test(start_paused = true)]
+async fn the_line_about_the_wait_counts_no_point_whose_own_claim_does_not_wait() {
+    for is_of_this_run in [true, false] {
+        let log = Log::new();
+        let site = Site::new().await;
+        let mut node = site.start_node(boot("first", true)).await;
+        site.claim(&node, set("a", 21.0)).await;
+        site.claim(&node, turn("b", true)).await;
+        let (second, trust) = waiting("second");
+        if is_of_this_run {
+            node.crash(&site).await;
+            node = site.start_node(second).await;
+        }
+        site.wire.fates_are(Fate::Lost, Fate::Lost);
+        let later = site.claim(&node, set("c", 23.0)).await;
+        assert_eq!(later.state, ClaimState::Unconfirmed);
+        if !is_of_this_run {
+            tokio::spawn(node.release(later.id));
+            site.pass(SECOND / 5).await;
+        }
+        node.crash(&site).await;
+        let own = site.wire.in_ledger(|ledger| {
+            let own = "SELECT made_in_boot || ' ' || state FROM points_claim ORDER BY sequence DESC LIMIT 1";
+            ledger.query_row(own, [], |row| row.get::<_, String>(0)).unwrap()
+        });
+        let expected = if is_of_this_run {
+            "second unconfirmed"
+        } else {
+            "first ending"
+        };
+        assert_eq!(own, expected);
+        log.take();
+        site.start_node(in_run("second", &trust)).await;
+        let waits = "claims from before the machine started wait until its clock is known";
+        let lines = log.take().into_iter().filter(|line| line.contains(waits));
+        let lines: Vec<_> = lines.collect();
+        assert_eq!(
+            lines,
+            [format!("INFO {waits} claims=1")],
+            "{is_of_this_run}"
+        );
     }
 }
