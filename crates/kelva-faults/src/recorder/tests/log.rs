@@ -94,8 +94,8 @@ fn an_event_that_waits_for_the_disk_has_its_line_when_it_is_stored_and_only_one(
     // The last pages of the tables still have room for some.
     while waits < 3 {
         let frame = each_an_event(&mut fan, 1).pop().unwrap();
-        let change = recorder.changes.take(frame).unwrap();
-        recorder.keep(change);
+        let change = recorder.held().changes.take(frame).unwrap();
+        recorder.held().keep(change);
         waits += usize::from(recorder.store_next() == Some(Err(StoreError::Full)));
     }
     let before: Vec<_> = stored(&folder).iter().map(line).collect();
@@ -103,7 +103,7 @@ fn an_event_that_waits_for_the_disk_has_its_line_when_it_is_stored_and_only_one(
 
     other(&folder).execute_batch("DROP TABLE filler").unwrap();
     // One came to the disk after all, and nobody was told.
-    recorder.waiting[0].may_be_stored = true;
+    recorder.held().waiting[0].may_be_stored = true;
     let there = change_of_the_oldest(&recorder);
     let there = recorder.writer.change(&there);
     let number = before.len() as u64 + 1;

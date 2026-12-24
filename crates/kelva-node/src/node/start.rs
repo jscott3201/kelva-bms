@@ -13,7 +13,7 @@ use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::{Monitor, Now, Recorder, Unknown};
+use kelva_faults::recorder::{Backlog, Monitor, Now, Unknown};
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
 use kelva_points::collection::Collector;
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
@@ -145,10 +145,20 @@ where
     go_on(asked)?;
     let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
     let events = store.clone();
-    let recorder = move || Recorder::open(&events, &rule, equipment, stamps, recorder_id);
-    let recorder = on_disk(Part::Recorder, recorder).await?;
+    let (queue, frames) = frame_queue(FRAMES);
+    let clock_of_frames = clock.clone();
+    let backlog = Backlog::of(
+        &rule,
+        equipment,
+        stamps,
+        recorder_id,
+        frames,
+        clock_of_frames,
+    );
+    let turn = backlog.next_turn();
+    let recorder = on_disk(Part::Recorder, move || turn.open(&events)).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
-    match recorder.has_no_generation() {
+    match recorder.cannot_store() {
         None => {}
         // It keeps the events and tries again by itself.
         Some(EventsError::Busy) => {
@@ -231,10 +241,10 @@ where
     let rule = configuration.rule();
     let bound = rule.bind(configuration.inputs().iter().cloned(), &latest);
     let bound = bound.map_err(StartFailed::Rule)?;
-    let (queue, frames) = frame_queue(FRAMES);
     let heartbeat = supervisor.watch(Part::Recorder, specs::RECORDER);
-    let recording = recorder.start(frames, clock.clone(), heartbeat);
+    let recording = recorder.start(heartbeat);
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
+    recording.begin();
     let monitor = recording.monitor();
     parts.recording = Some(Recorded {
         recording,

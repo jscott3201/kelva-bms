@@ -10,11 +10,11 @@ use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::{Now, Unknown};
 use kelva_runtime::frame::{Answer, HoldCause, NotEvaluated};
 use kelva_runtime::scan::ScanPool;
-use kelva_runtime::sink::{FrameSink, frame_queue};
+use kelva_runtime::sink::FrameSink;
 use rusqlite::Connection;
 
-use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, start, warming};
-use crate::support::{open, record, start as start_recording, stored, wait_until};
+use crate::fan::{Fan, Folder, PERIOD, RESTARTED, STATUS, equipment, start, warming};
+use crate::support::{record, start as start_recording, stored, wait_until};
 
 #[test]
 fn the_events_survive_a_restart_and_the_numbers_go_on() {
@@ -154,11 +154,7 @@ fn when_a_rule_last_gave_an_answer_is_known_after_a_restart_and_never_newer_than
         let mut again = Fan::new();
         again.clock.set_civil(fan.clock().now().civil());
         let first = again.frame_as_is();
-        let (queue, frames) = frame_queue(ROOM);
-        let recorder = open(&folder.store(), equipment(1), again.clock());
-        let recording = recorder
-            .start(frames, again.clock(), Heartbeat::default())
-            .unwrap();
+        let (queue, recording) = start_recording(&folder.file(), equipment(1), again.clock());
         let before_any_frame = recording.monitor().status().evaluated;
         assert_eq!(before_any_frame.last, Some(became_clear));
         drop(queue);

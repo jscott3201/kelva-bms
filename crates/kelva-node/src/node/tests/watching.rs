@@ -10,7 +10,7 @@ use kelva_base::journal::Stamps;
 use kelva_base::supervision::Heartbeat;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
-use kelva_faults::recorder::Recorder;
+use kelva_faults::recorder::Backlog;
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
@@ -226,11 +226,11 @@ fn end_the_recorder(building: &Building, parts: &mut Parts) {
     let stamps = Stamps::new(building.clock.clock(), trust, boot, Some(1)).unwrap();
     let id = ServiceId::mint(UNIX_EPOCH, [7; 10]).unwrap();
     let (rule, equipment) = (configuration.rule(), configuration.equipment());
-    let other = Recorder::open(store, rule, equipment, stamps, id);
     let (queue, frames) = frame_queue(NonZeroUsize::MIN);
-    let other = other
-        .unwrap()
-        .start(frames, building.clock.clock(), Heartbeat::default());
+    let clock = building.clock.clock();
+    let backlog = Backlog::of(rule, equipment, stamps, id, frames, clock);
+    let other = backlog.next_turn().open(store).unwrap();
+    let other = other.start(Heartbeat::default());
     let Recorded {
         recording,
         has_ended,

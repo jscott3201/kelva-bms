@@ -62,7 +62,7 @@ pub const SHAPE: Shape = Shape {
 };
 
 /// Every table that an event needs.
-const SHAPES: [Shape; 3] = [journal::SHAPE, journal::SUBJECT_SHAPE, SHAPE];
+pub(crate) const SHAPES: [Shape; 3] = [journal::SHAPE, journal::SUBJECT_SHAPE, SHAPE];
 
 /// The name under which the node has the part that records the events. Its writer is that of a service, so whoever opens
 /// another one takes the place of the last.
@@ -127,6 +127,17 @@ pub enum StoreError {
     },
     /// Any other error, in the words of SQLite or the operating system.
     Sqlite(String),
+}
+
+impl StoreError {
+    /// Whether no later try of this recorder can end otherwise, because another one has taken its place.
+    pub(crate) fn is_for_good(&self) -> bool {
+        match self {
+            Self::NoGeneration(why) => why.is_for_good(),
+            Self::Replaced => true,
+            _ => false,
+        }
+    }
 }
 
 impl From<store::StoreError> for StoreError {

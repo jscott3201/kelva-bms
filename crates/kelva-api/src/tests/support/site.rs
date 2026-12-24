@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_base::store::Store;
 use kelva_base::supervision::Heartbeat;
 use kelva_faults::event::Evaluated;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::{Now, Recorder, Recording, Status};
+use kelva_faults::recorder::{Backlog, Now, Recording, Status};
 use kelva_points::command::{CommandPath, Commands};
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
@@ -25,7 +25,7 @@ use kelva_runtime::instance::Instance;
 use kelva_runtime::loader::OrderBook;
 use kelva_runtime::losses::Losses;
 use kelva_runtime::rule::FaultRule;
-use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
+use kelva_runtime::sink::{FrameQueue, FrameReceiver, FrameSink, frame_queue};
 
 use super::{nowhere, recorder_id, stamps};
 use crate::COMMANDS_PER_MINUTE;
@@ -382,14 +382,9 @@ fn watch_the_fan(
 ) -> (Instance, FrameQueue, Recording) {
     let rule = rule();
     let store = Store::open(&folder.file()).unwrap();
-    let recorder = Recorder::open(
-        &store,
-        &rule,
-        equipment(fan),
-        stamps(clock.clock()),
-        recorder_id(),
-    )
-    .unwrap();
+    let (queue, frames) = frame_queue(NonZeroUsize::new(1000).unwrap());
+    let backlog = backlog(&rule, equipment(fan), frames, &clock.clock());
+    let recorder = backlog.next_turn().open(&store).unwrap();
     let bindings = INPUTS.map(|(input, number)| InputBinding::new(input, point(number)));
     let bound = rule.bind(bindings, &intake.latest_values()).unwrap();
     let now = clock.clock().now();
@@ -402,11 +397,27 @@ fn watch_the_fan(
     let wait = instance.next_due().checked_duration_since(now.monotonic());
     clock.advance(wait.unwrap());
     clock.set_civil(now.civil());
-    let (queue, frames) = frame_queue(NonZeroUsize::new(1000).unwrap());
-    let recording = recorder
-        .start(frames, clock.clock(), Heartbeat::default())
-        .unwrap();
+    let recording = recorder.start(Heartbeat::default()).unwrap();
+    recording.begin();
     (instance, queue, recording)
+}
+
+/// What the recorders of this rule on this equipment have.
+pub fn backlog(
+    rule: &FaultRule,
+    equipment: EquipmentId,
+    frames: FrameReceiver,
+    clock: &Clock,
+) -> Backlog {
+    let stamps = stamps(clock.clone());
+    Backlog::of(
+        rule,
+        equipment,
+        stamps,
+        recorder_id(),
+        frames,
+        clock.clone(),
+    )
 }
 
 /// Waits for what another thread is about to do, however busy the machine is.

@@ -43,7 +43,7 @@ fn a_fault_that_comes_and_goes_in_dropped_frames_leaves_a_gap_in_the_file() {
         catch_up(&mut worker);
     }
     drop((queue, stop));
-    assert_eq!(worker.run(), Stopped::default());
+    assert_eq!(ends(worker), Stopped::default());
 
     let events = stored(&folder);
     let [.., before, after] = &events[..] else {
@@ -71,7 +71,7 @@ fn frames_that_are_dropped_at_the_very_end_are_reported_by_the_stop() {
         unstored: 0,
         frames_lost: 9,
     };
-    assert_eq!(worker.run(), lost);
+    assert_eq!(ends(worker), lost);
     let events = stored(&folder);
     assert!(events.iter().all(|stored| stored.event.lost.frames == 0));
 }
@@ -91,7 +91,7 @@ fn a_gap_that_could_not_be_stored_is_reported_by_the_stop() {
         unstored: 1,
         frames_lost: 9 + 2,
     };
-    assert_eq!(worker.run(), lost);
+    assert_eq!(ends(worker), lost);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn a_disk_that_stalls_again_and_again_leaves_one_gap_for_each_time_that_it_recov
             // Two get in and three do not.
             deliver(&mut queue, fan.frames(5, false, false));
             assert!(worker.goes_on());
-            assert!(worker.recorder.waiting.len() <= 1);
+            assert!(worker.recorder.held().waiting.len() <= 1);
         }
         lock.execute_batch("ROLLBACK").unwrap();
         queue.deliver(fan.frame(false, false));
@@ -138,16 +138,16 @@ fn a_disk_that_stalls_again_and_again_leaves_one_gap_for_each_time_that_it_recov
 fn a_gap_between_two_refused_frames_is_an_event() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
+    let recorder = recorder(&folder);
     let reason = || NotEvaluated::EngineRefused("infinity".to_owned());
     let first = refused(&fan.frame(false, false), 1, reason());
-    assert!(recorder.changes.take(first).is_some());
+    assert!(recorder.held().changes.take(first).is_some());
     let next = refused(&fan.frame(false, false), 2, reason());
-    assert!(recorder.changes.take(next).is_none());
+    assert!(recorder.held().changes.take(next).is_none());
     // The rule may have had an answer in here.
     let _dropped = fan.frames(4, false, false);
     let after = refused(&fan.frame(false, false), 7, reason());
-    let after = recorder.changes.take(after).unwrap();
+    let after = recorder.held().changes.take(after).unwrap();
     assert!(after.is_only_a_gap);
     assert_eq!((after.event.lost.frames, after.event.refused), (4, 2));
 }
@@ -168,7 +168,7 @@ fn once_the_storage_works_again_a_long_queue_loses_nothing() {
     let count = MOST_WAITING * 2 + 7;
     deliver(&mut queue, each_an_event(&mut fan, count));
     drop((queue, stop));
-    assert_eq!(worker.run(), Stopped::default());
+    assert_eq!(ends(worker), Stopped::default());
     assert_eq!(stored(&folder).len(), count + 1);
 }
 
@@ -187,7 +187,7 @@ fn a_stop_whose_first_try_fails_counts_what_is_still_in_the_queue() {
         unstored: count as u64,
         frames_lost: 0,
     };
-    assert_eq!(worker.run(), lost);
+    assert_eq!(ends(worker), lost);
 }
 
 /// What can happen to a recorder between two frames, and the frames.
@@ -267,7 +267,7 @@ proptest! {
             lock.execute_batch("ROLLBACK").unwrap();
         }
         drop((queue, stop));
-        let stopped = worker.run();
+        let stopped = ends(worker);
         prop_assert_eq!(stopped.unstored, 0);
         let events: Vec<_> = stored(&folder).into_iter().map(|stored| stored.event).collect();
 
