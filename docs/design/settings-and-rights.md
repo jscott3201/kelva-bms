@@ -577,10 +577,10 @@ These stay constants, listed as fixed floors: the continuity tolerance of a quar
 | Site ranges and locks, changed from default, posture rows | `v0.8.1` |
 | Workspace settings pages and personal preferences, generated from the register | `v0.8.1` |
 | Settings profiles | `v0.16` |
-| Security administrator, Owner and Analyst with the other built-in roles; a right takes effect when its feature lands (Fault work and Case triage at `v0.5.1`, Accept handover and Energy work with theirs) | `v0.4` |
+| Security administrator, Owner and Analyst with the other built-in roles; a right takes effect when its feature lands (Fault work and Case triage at `v0.5.1`, Comfort calls at `v0.5.2`, Accept handover and Energy work with theirs) | `v0.4` |
 | Site-defined roles | `v0.11.2` |
 | The provider sign-in limit (AIO-269), linking (AIO-469), and roles from a provider group with the list of rights a group never gives, its forbid rule and its proof (AIO-953); cases 173 to 212 and 226 to 228 | `v0.16` |
 
-The settings pages stay at `v0.8.1` (design lead, 2026-12-21, AIO-557). Collection (`v0.3`), alarm (`v0.5`) and command (`v0.6`) settings arrive earlier, but no real site runs before `v0.12`, so until `v0.8.1` they are read and changed with `kelva settings`. The commands follow the tool's rules: JSON on stdout, the node's reason code on a refusal, and a looser change asks for its reason and needs a sign-in fresh enough for the operation; the tool never checks bounds or direction itself.
+The settings pages stay at `v0.8.1` (design lead, 2026-12-21, AIO-557). Collection (`v0.3`), alarm (`v0.5`) and command (`v0.6`) settings arrive earlier, but the only real site before `v0.12` is an install of `v0.5.2`, which reads and commands nothing, so until `v0.8.1` they are read and changed with `kelva settings`, and on that install until it moves to `v0.12`. The commands follow the tool's rules: JSON on stdout, the node's reason code on a refusal, and a looser change asks for its reason and needs a sign-in fresh enough for the operation; the tool never checks bounds or direction itself.
 
 The supervision, node updater, remote administration and certificates notes take their settings groups from this note.

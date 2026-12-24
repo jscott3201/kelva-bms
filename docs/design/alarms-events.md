@@ -482,7 +482,7 @@ Cut in Linear after acceptance. A row that names its issue carries the milestone
 | Acknowledge on device as a device action through command authority (AIO-99) | Points and commands | v0.9 Notify |
 | Orphaned rules in the publish impact, and the Shelve Critical refusal on a publish (AIO-986), with the first release that has alarm rules | Site services | v0.5 Watch |
 | Alarm rules on equipment templates, and bulk rule edits with their plan (AIO-117) | Site model | v0.10 Sequences |
-| Attention list across alarms and fault cases (AIO-100; its screens are AIO-959) | API and agents | v0.8.1 Operate |
+| Attention list across alarms and fault cases (AIO-100; its screens are AIO-959) | API and agents | v0.5.2 Install |
 | Sequence alarm outputs from active deployments | Runtime and sequences | v0.10 Sequences |
 | Chatter, flood and stale handling (AIO-102); it blocks the digests (AIO-432) of the same release | Site services | v0.9 Notify |
 | The attention list grouped during a flood (AIO-987) | Web workspace | v0.9 Notify |

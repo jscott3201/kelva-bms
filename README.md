@@ -120,7 +120,7 @@ The guide takes it from there, step by step:
 | v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
 | v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
 | v0.5.1 Faults | Fault rules and fault cases, a one-command demo, and a preview for developers |
-| v0.5.2 Install | A package to install beside a building's own system, with a backup and a guide. The node only reads |
+| v0.5.2 Install | A package to install beside a building's own system, with a backup and a guide. The node only reads. Its operator has one list of alarms and faults, and a log for comfort complaints |
 | v0.6 Command | The full write path: overrides, the switch that stops automation, and the audit trail |
 | v0.7 Diagnose | Network probes, surveys and captures, engineering writes, and the `kelva` tool's site commands |
 | v0.7.1 Commission | The commissioning job, readiness and point checkout |
