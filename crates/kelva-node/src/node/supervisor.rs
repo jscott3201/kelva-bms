@@ -72,6 +72,7 @@
 //! does not wait for it: that goes on, and nobody ends one that hangs any more. Each step still has a limit of its own, and
 //! what is left after that is the limit of the service manager.
 
+mod child;
 mod ending;
 pub(super) mod pace;
 mod restart;
@@ -88,17 +89,17 @@ use std::thread;
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
-use kelva_base::supervision::{ChildSpec, ChildState, Class, Heartbeat, Pulse, RestartRule};
+use kelva_base::supervision::{ChildSpec, ChildState, Class, Heartbeat};
 use kelva_runtime::scan::Overran;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tracing::field::display;
 use tracing::{error, info};
 
+use self::child::Child;
 use self::ending::Stop;
 pub use self::ending::{CoreFault, Exit};
 use self::pace::Pace;
-use self::restart::Next;
 use self::service::Served;
 pub(super) use self::service::{End, Running, Service, Start};
 use self::wake::Wake;
@@ -482,22 +483,6 @@ fn lock(children: &Mutex<Children>) -> MutexGuard<'_, Children> {
     children.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A part, as the supervisor sees it.
-struct Child {
-    part: Part,
-    spec: ChildSpec,
-    state: ChildState,
-    /// One for each heartbeat that it marks.
-    pulses: Vec<Pulse>,
-    /// The state before the last change.
-    before: ChildState,
-    /// Whether it ended without being asked.
-    has_ended: bool,
-    pace: Pace<Change>,
-    /// What runs of a service that the supervisor starts again. It only watches the other parts.
-    served: Option<Served>,
-}
-
 /// What a scan thread has told of its overruns since it was asked last, and how many frames it has lost in all. The number
 /// has those that it has not told of, too.
 type Lost = (Option<Overran>, u64);
@@ -734,117 +719,6 @@ impl Children {
         }
         if let Some(clock) = &mut self.clock {
             clock.tell_of_the_untold();
-        }
-    }
-}
-
-impl Child {
-    /// Looks at the part, and gives what has changed, one after the other. One that hangs is given up in the look that
-    /// finds it, when it is started again.
-    fn look(&mut self, passed: Duration, now: MonotonicTime) -> [Option<Change>; 2] {
-        if let Some(served) = &mut self.served {
-            served.look_at_the_given_up(&self.spec, passed);
-        }
-        if let Some(cause) = self.failure() {
-            return [self.fail(cause, now), None];
-        }
-        let change = self.judge(passed);
-        let is_given_up = self.state == ChildState::Stalled && self.is_started_again();
-        let given_up = is_given_up.then(|| self.fail(Cause::GivenUp, now));
-        [change, given_up.flatten()]
-    }
-
-    /// Whether the supervisor has it, and its specification says that it is started again.
-    fn is_started_again(&self) -> bool {
-        self.served.is_some() && self.spec.restart_rule != RestartRule::Never
-    }
-
-    /// Whether what the supervisor has of it has ended.
-    fn has_ended_unasked(&self) -> bool {
-        self.served.as_ref().is_some_and(Served::has_ended)
-    }
-
-    /// Why the run that the supervisor has is over, if it is. One that hangs is found by its heartbeat.
-    fn failure(&self) -> Option<Cause> {
-        // This comes first. One that ends because it held the store has counted that before.
-        let has_ended = self.has_ended_unasked();
-        let own_trips = self.served.as_ref().map_or(0, Served::own_trips);
-        if own_trips > 0 && self.is_started_again() {
-            return Some(Cause::HeldTheStore);
-        }
-        has_ended.then_some(Cause::EndedUnasked)
-    }
-
-    /// It has failed. What follows is [decided](restart) by its specification.
-    fn fail(&mut self, cause: Cause, now: MonotonicTime) -> Option<Change> {
-        match self.served.as_mut()?.fail(&self.spec, now) {
-            Next::StartAt(_) => Some(self.go(ChildState::BackingOff, cause)),
-            Next::Park(why) => Some(self.go(ChildState::Parked, why)),
-            Next::StopTheNode => None,
-        }
-    }
-
-    /// Looks at the start that goes on, or begins one that is due.
-    fn look_at_the_start(&mut self, passed: Duration, now: MonotonicTime) -> Option<Change> {
-        let part = self.part;
-        let served = self.served.as_mut()?;
-        let failed = match served.look_at_the_start(part, &self.spec, passed) {
-            Some(Ok(())) => return Some(self.go(ChildState::Running, Cause::Started)),
-            Some(Err(why)) => why,
-            None if !served.is_due(&self.spec, now) => return None,
-            None => {
-                // Each start has its own. What was given up may still mark the one before.
-                let heartbeat = Heartbeat::default();
-                self.pulses = vec![heartbeat.pulse()];
-                match served.start(&self.spec, heartbeat, now) {
-                    Ok(()) => return Some(self.go(ChildState::Starting, Cause::BackOffOver)),
-                    Err(error) => error.to_string(),
-                }
-            }
-        };
-        error!(%part, cause = failed, "a part was not started");
-        self.fail(Cause::StartFailed, now)
-    }
-
-    /// Writes the line of a change, and has its entry stored when one is due. Without a change that can be the entry of
-    /// what was held back.
-    fn tell(&mut self, change: Option<Change>, now: MonotonicTime, entries: &mut Option<Entries>) {
-        change.iter().for_each(Change::tell);
-        let message = match change {
-            Some(change) if change.is_at_once() => Some(self.pace.at_once(change, now)),
-            change => self.pace.look(change, now),
-        };
-        if let (Some(message), Some(entries)) = (message, entries) {
-            entries.put(Telling::Part(message));
-        }
-    }
-
-    /// Looks at its heartbeats, and gives the change that this makes. A silence has grown by `passed`.
-    fn judge(&mut self, passed: Duration) -> Option<Change> {
-        let (ChildState::Running | ChildState::Stalled) = self.state else {
-            return None;
-        };
-        let is_silent = self.silence(passed)? >= self.spec.stall_limit;
-        match (self.state, is_silent) {
-            (ChildState::Running, true) => Some(self.go(ChildState::Stalled, Cause::Silent)),
-            (ChildState::Stalled, false) => Some(self.go(ChildState::Running, Cause::MovedAgain)),
-            _ => None,
-        }
-    }
-
-    /// Looks at each of its heartbeats, and gives how long the most silent one is silent. `None` when it has none.
-    fn silence(&mut self, passed: Duration) -> Option<Duration> {
-        let pulses = self.pulses.iter_mut();
-        pulses.map(|pulse| pulse.look(passed)).max()
-    }
-
-    fn go(&mut self, after: ChildState, cause: Cause) -> Change {
-        self.before = std::mem::replace(&mut self.state, after);
-        Change {
-            part: self.part,
-            before: self.before,
-            after,
-            cause,
         }
     }
 }
