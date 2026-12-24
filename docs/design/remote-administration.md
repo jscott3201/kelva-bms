@@ -346,15 +346,18 @@ person used, never a parent domain, and the node accepts an answer only from exa
 name, or for a new name of the node, can only be made at that name. An Administrator or Engineer who comes in there
 already needs one. So the rule above has one exception, for one person and one passkey at a time, with two ways to it:
 
-- **Somebody who can sign in on site allows it for themselves.** In a local session with a fresh sign-in they name the
-  host, which must be one that the listener certificate covers. For 72 hours their password and one-time code then open
-  a session at that name. It can add one passkey for that name and do nothing else, and it ends with that.
+- **Somebody who can sign in on site allows it for themselves.** In a local session with a fresh sign-in and a fresh
+  second factor, also where the role needs none on site, they name the host, which must be one that the listener
+  certificate covers. For 72 hours their password and one-time code then open a session at that name. It can add one
+  passkey for that name and do nothing else, and it ends with that.
 - **Somebody who never comes on site gets an invite code** that was marked for use from outside
   ([configuration-identity.md](configuration-identity.md), "Invite codes"). At such a name they make the passkey with
-  the code as its proof. A person who has an account already gets the code by a reset.
+  the code as its proof, beside a password and a one-time code. A person who has an account already gets the code by a
+  reset.
 
-Nobody allows it for another person in any other way. The permission ends with its first use, after the 72 hours
-(counted as for an invite code), with a reset of the sign-in and when the person's access or remote flag ends. A new
+Nobody allows it for another person in any other way. Only storing the passkey spends the permission, so of two
+sessions one succeeds. It also ends after the 72 hours (counted as for an invite code), with a reset of the sign-in, when
+the person's access or remote flag ends, and in every store that comes from a restore, a return or a rollback. A new
 one replaces the one before. Allowing it and using it are audit records and security notices to that person, with the
 address that used it, and who finds it spent knows that somebody else was there. Where neither way is open, the site
 setting for the kind of second factor is left, and it holds for everybody.
