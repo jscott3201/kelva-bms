@@ -252,6 +252,33 @@ async fn a_disk_that_hangs_again_and_again_has_the_recorder_replaced_and_never_p
     assert_eq!(failures(&building), Vec::<Json>::new());
 }
 
+/// Each has ended before the next one hangs. All of it is within ten minutes.
+#[tokio::test(start_paused = true)]
+async fn a_recorder_that_hangs_and_is_not_at_the_store_is_parked_by_its_fourth_failure() {
+    let (building, running, looker) = a_node().await;
+    let monitor = monitor(&running.node);
+    for count in 1..=4 {
+        until("it works", || monitor.status().session == Some(count)).await;
+        let is_parked = count == 4;
+        let then = if is_parked {
+            ChildState::Parked
+        } else {
+            ChildState::BackingOff
+        };
+        drop(looker.hangs(RECORDER, &building, then).await);
+        until("it has ended", || {
+            looker.look_now();
+            looker.service(RECORDER).1 == 0
+        })
+        .await;
+        if !is_parked {
+            looker.until(RECORDER, ChildState::Running).await;
+        }
+    }
+    let _ = ends_well(&running.node.stop().await, &building).await;
+    assert_eq!(failures(&building), ["too_many_failures"]);
+}
+
 /// Each one has a session of its own, and the API shows the one that runs.
 #[tokio::test(start_paused = true)]
 async fn a_recorder_that_panics_is_replaced_three_times_and_parked_after_that_while_a_claim_is_renewed()

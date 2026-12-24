@@ -118,14 +118,21 @@ fn a_second_hold_of_the_store_in_ten_minutes_parks_a_part_that_may_be_parked_and
 }
 
 /// Each run falls silent after half a minute, `s` at the store and `e` elsewhere, and has ended before the next failure.
+/// After a dot it falls silent when the window since its start is just over, and not after half a minute.
 #[test]
 fn a_hang_at_the_store_makes_the_next_wait_longer_and_never_counts_for_the_limit() {
     let follows = |failures: &str| {
-        let (mut counted, mut now) = (Restarts::default(), 0);
+        let (mut counted, mut now, mut in_a_row) = (Restarts::default(), 0, 0);
         for (count, place) in failures.chars().enumerate() {
+            if place == '.' {
+                now += WINDOW.as_secs() - 30;
+                in_a_row = 0;
+                continue;
+            }
             now += 30;
             let next = counted.after_a_failure(&specs::RECORDER, 1, place == 's', at(now));
-            let wait = 60.min(1 << count);
+            let wait = 60.min(1 << in_a_row);
+            in_a_row += 1;
             if next != Next::StartAt(at(now + wait)) {
                 return (count + 1, Some(next));
             }
@@ -134,7 +141,7 @@ fn a_hang_at_the_store_makes_the_next_wait_longer_and_never_counts_for_the_limit
         }
         (failures.len(), None)
     };
-    for goes_on in ["sssssssss", "eeesssss", "sesese"] {
+    for goes_on in ["sssssssss", "eeesssss", "sesese", "ssss.ss", "eee.sss.eee"] {
         assert_eq!(follows(goes_on), (goes_on.len(), None), "{goes_on}");
     }
     let parks = Some(Next::Park(Cause::TooManyFailures));
