@@ -289,6 +289,9 @@ pub struct Building {
     modes: u32,
     /// What somebody has edited in the file of the node: each text that is taken away, and the one in its place.
     pub edits: Vec<(String, String)>,
+    /// Held while a claim is renewed. Whoever moves the clock on by more than the time of that claim takes it too, or the
+    /// claim has no time left on its way to the device.
+    pub commands: tokio::sync::Mutex<()>,
 }
 
 impl Drop for Building {
@@ -327,6 +330,7 @@ impl Building {
             time: time.abort_handle(),
             modes: 0,
             edits: Vec::new(),
+            commands: tokio::sync::Mutex::default(),
         }
     }
 

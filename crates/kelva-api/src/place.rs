@@ -2,7 +2,6 @@
 
 use std::num::NonZeroUsize;
 
-use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::{EventReader, Page};
 use kelva_faults::store::StoreError;
 
@@ -41,7 +40,7 @@ impl Place {
     /// After the newest event that the store has now.
     pub(crate) fn newest(events: &EventReader) -> Result<Self, StoreError> {
         let number = events.newest()?;
-        let landmark = match look_back(events, number, |_| true)? {
+        let landmark = match look_back(events, number)? {
             LookBack::Found(id) => id,
             // So many that cannot be read: a client that comes back begins with the first event. It misses
             // none then.
@@ -89,20 +88,13 @@ pub(crate) enum LookBack {
     Further(u64),
 }
 
-/// Looks for the last event up to `number` that is one of `those`. An event that cannot be read is none of
-/// them. It looks at a hundred events at most, so that no question holds the store for long.
-pub(crate) fn look_back(
-    events: &EventReader,
-    mut number: u64,
-    those: impl Fn(&StoredEvent) -> bool,
-) -> Result<LookBack, StoreError> {
+/// Looks for the last event up to `number` that can be read. It passes over a hundred at most, so that no question holds the
+/// store for long.
+pub(crate) fn look_back(events: &EventReader, mut number: u64) -> Result<LookBack, StoreError> {
     for _ in 0..PAGE.get() {
         let sequence = match events.up_to(number) {
             Ok(None) => return Ok(LookBack::Found(EventId::Beginning)),
-            Ok(Some(stored)) if those(&stored) => {
-                return Ok(LookBack::Found(EventId::of(&stored)));
-            }
-            Ok(Some(stored)) => stored.sequence,
+            Ok(Some(stored)) => return Ok(LookBack::Found(EventId::of(&stored))),
             Err(StoreError::Unreadable { sequence, .. }) => sequence,
             Err(error) => return Err(error),
         };

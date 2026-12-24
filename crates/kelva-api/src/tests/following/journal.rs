@@ -87,11 +87,12 @@ async fn a_stream_begins_right_after_the_newest_event_however_many_other_entries
     follower.expect("snapshot").await;
     assert_eq!(follower.last_id, Some(place.landmark.to_string()));
 
-    // One look goes over all of them too, from the event behind them to the first.
+    // One look goes over all of them too, from an event behind them that cannot be read to the one before them.
     site.until_fault();
     assert_eq!(reader.newest(), Ok(10_004));
-    let all = look_back(&reader, 10_004, |_| false);
-    assert_eq!(all, Ok(LookBack::Found(EventId::Beginning)));
+    site.spoil("sequence = 10004");
+    let found = look_back(&reader, 10_004);
+    assert_eq!(found, Ok(LookBack::Found(place.landmark)));
 }
 
 #[tokio::test(start_paused = true)]

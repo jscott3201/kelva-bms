@@ -36,7 +36,7 @@
 //! | API | takes nothing new, and lets the requests that run end | 12 s |
 //! | Scan thread | finishes the frame that runs, and [captures](kelva_runtime::scan::ScanPool::stop_and_capture) the last state of each fault rule | 3 s |
 //! | State writer | stores what was captured, for the next start only, and deletes what earlier starts have left of it | 8 s |
-//! | Recorder | stores the events of the frames that wait | 15 s |
+//! | Recorder | stores the events of the frames that wait, and then the node counts what is left | 17 s |
 //! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 184 s |
 //! | Driver | marks every point down and lets go of its link | 5 s |
 //! | Collection | takes the last marks into the table | 2 s |
@@ -72,23 +72,29 @@
 //! them. The log says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and
 //! again: that one has one entry a minute. When the store does not take an entry, there is another one a minute later.
 //!
-//! The loader or the state writer is given up then, and another one takes its place. Nothing more happens to the recorder
-//! and the API. Every other part is a core part, and the node cannot go on without it: the process
-//! [ends at once](CoreFault).
+//! The recorder, the loader or the state writer is given up then, and another one takes its place. Nothing more happens to
+//! the API. Every other part is a core part, and the node cannot go on without it: the process [ends at once](CoreFault).
 //!
 //! The same thread watches [the clock](Timekeeping): whether its time of day can be trusted, and whether somebody has set
 //! it. The answer is one for the whole node, and the journal has each change of it.
 //!
 //! # A part that ends by itself
 //!
-//! When a core part ends without being asked, the process ends as for one that hangs. The loader and the state writer are
-//! started again in place, after a wait that doubles from one second. When one of them fails a fourth time in ten minutes,
-//! or two of its threads hang, it is parked: it stays down until the node is started again. The node and every rule that has
-//! its engine go on.
+//! When a core part ends without being asked, the process ends as for one that hangs. The recorder, the loader and the state
+//! writer are started again in place, after a wait that doubles from one second. When one of them fails a fourth time in ten
+//! minutes, or two of its threads hang, it is parked: it stays down until the node is started again. The node and every rule
+//! that has its engine go on.
 //!
-//! The recorder and the API are not started again. When one of them ends, [`Node::until_it_is_to_stop`] tells of it, and
-//! then the node has to be stopped like any other time. What is left of it would show old values or find no fault. The
-//! fence of the API is closed as soon as the node learns that it has ended.
+//! The next recorder [goes on](kelva_faults::recorder) with the events that wait. While none runs, the frames wait in their
+//! queue, and those that find no room are counted. When the disk hangs while the next one starts, the node waits for that
+//! start and begins no other, so it has no recorder until the disk goes on. One that holds the store for too long by its own
+//! doing ends, and is parked for the second time in ten minutes. When the disk is what holds it up, it stays and tries again
+//! by itself. A call to the disk that takes longer than the thirty seconds has it replaced as when it hangs elsewhere, and the
+//! wait before the next one doubles, but this is none of the four failures.
+//!
+//! The API is not started again. When it ends, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be
+//! stopped like any other time. What is left of it would show old values. Its fence is closed as soon as the node learns
+//! that it has ended.
 //!
 //! # The end of the process at once
 //!
@@ -344,7 +350,7 @@ impl Node {
         }
     }
 
-    /// Waits until the node is to stop: somebody asks for it, or the recorder or the API ends without being asked.
+    /// Waits until the node is to stop: somebody asks for it, or the API ends without being asked.
     /// [Stop](Self::stop) it then in either case. It does not come back when the node cannot go on, because the process
     /// [ends](CoreFault) then.
     ///
@@ -537,8 +543,8 @@ pub struct Stopped {
     pub steps: Vec<(Part, StepEnd)>,
     /// What is left of the claims, or why nobody knows how many there are.
     pub claims: Result<ClaimsLeft, ClaimsNotKnown>,
-    /// What was lost of the fault events and that no event in the store tells of. `None` when the recorder did not
-    /// say.
+    /// What is lost of the fault events and that no event in the store tells of, also when no recorder ran any more. One that
+    /// was given up may still store some of them. `None` when no recorder was started, or when nobody knows.
     pub events: Option<recorder::Stopped>,
     locks: Vec<lock::StoreLock>,
     /// It counts the time until the process ends. `None` when nothing was started.

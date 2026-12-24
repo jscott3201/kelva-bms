@@ -120,6 +120,10 @@ fn while_the_store_fails_each_frame_is_shown_and_its_event_is_counted() {
         assert!(worker.goes_on());
         let tried = monitor.status();
         assert_eq!(tried.last_error.as_ref().unwrap().error, StoreError::Busy);
+        assert_eq!(
+            (taken.storage_fails, tried.storage_fails),
+            (waiting > 1, true)
+        );
         let shown = [taken, tried].map(|status| (read_at(&status), status.events_waiting));
         assert_eq!(shown, [expected; 2]);
     }

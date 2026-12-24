@@ -1,5 +1,7 @@
 //! Events of a made-up rule with so many inputs that the journal has no room for one. No rule of the library is like that.
 
+use std::time::UNIX_EPOCH;
+
 use super::log::Log;
 use super::*;
 
@@ -114,6 +116,32 @@ fn an_event_that_is_too_long_with_none_behind_it_is_told_by_the_next_one_or_by_t
             assert_eq!(ends(worker), stopped);
         }
     }
+}
+
+/// It was the only one that waited, so there is nothing left that a try could store.
+#[test]
+fn the_storage_no_longer_fails_once_the_last_event_that_waited_is_given_up_as_too_long() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let mut recorder = made_up(&folder);
+    let frame = too_long(each_an_event(&mut fan, 1).remove(0));
+    let change = recorder.held().changes.take(frame).unwrap();
+    recorder.held().keep(change);
+    recorder
+        .held()
+        .has_tried(Some(&Err(StoreError::Busy)), false, UNIX_EPOCH);
+    let monitor = recorder.turn.backlog.monitor();
+    let stands = || {
+        let status = monitor.status();
+        (
+            status.storage_fails,
+            status.events_waiting,
+            status.events_lost,
+        )
+    };
+    assert_eq!(stands(), (true, 1, 0));
+    assert_eq!(recorder.store_next(), None);
+    assert_eq!(stands(), (false, 0, 1));
 }
 
 #[test]

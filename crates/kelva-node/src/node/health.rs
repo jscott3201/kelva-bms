@@ -315,12 +315,14 @@ const fn frames(status: &recorder::Status) -> &'static str {
     }
 }
 
-/// How the events are stored. A recorder without a session can store none, also while none waits.
+/// How the events are stored. A recorder can know that it stores none also while none waits. When none runs, the rest is
+/// what the last one found, and nobody stores anything.
 const fn storage(status: &recorder::Status) -> &'static str {
-    let one_waits = status.events_waiting > 0 && status.last_error.is_some();
-    if status.file_is_gone {
+    if matches!(status.now, Now::Unknown(Unknown::Ended)) {
+        "ended"
+    } else if status.file_is_gone {
         "file is gone"
-    } else if one_waits || status.session.is_none() {
+    } else if status.storage_fails {
         "fails"
     } else {
         "works"

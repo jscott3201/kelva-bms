@@ -2,17 +2,18 @@
 
 use std::future::pending;
 use std::panic::panic_any;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
-use kelva_base::supervision::RestartRule;
+use kelva_base::supervision::{Place, RestartRule};
 use tokio::sync::Notify;
 use tokio::task::{AbortHandle, spawn};
 use tokio::time::{sleep, timeout};
 
 use super::hanging::wait_until;
 use super::*;
-use crate::node::supervisor::service::Place;
+
+mod holding;
 
 /// How a start goes.
 enum Way {
@@ -47,6 +48,11 @@ struct Run {
     heartbeat: Heartbeat,
     has_begun: AtomicBool,
     has_ended: AtomicBool,
+    /// How often it has held the store for too long.
+    own_trips: AtomicU64,
+    /// It holds the store for too long and ends for that, right when somebody asks whether it has ended.
+    ends_when_asked: AtomicBool,
+    is_at_the_store: AtomicBool,
     is_gone: AtomicBool,
 }
 
@@ -70,8 +76,12 @@ fn seen(shared: &Shared) -> MutexGuard<'_, Seen> {
 }
 
 impl Service for Kit {
+    /// What is given up can leave the store at once.
     fn give_up(&mut self) {
-        seen(&self.0).given_up += 1;
+        let mut seen = seen(&self.0);
+        seen.given_up += 1;
+        let run = seen.runs.last().unwrap();
+        run.is_at_the_store.store(false, Ordering::Relaxed);
     }
 
     fn start(&mut self, heartbeat: Heartbeat) -> Start {
@@ -111,7 +121,19 @@ impl super::super::Running for OfTheKit {
     }
 
     fn has_ended(&self) -> bool {
+        if self.0.ends_when_asked.load(Ordering::Relaxed) {
+            self.0.own_trips.store(1, Ordering::Relaxed);
+            self.0.has_ended.store(true, Ordering::Relaxed);
+        }
         self.0.has_ended.load(Ordering::Relaxed)
+    }
+
+    fn own_trips(&self) -> u64 {
+        self.0.own_trips.load(Ordering::Relaxed)
+    }
+
+    fn is_at_the_store(&self) -> bool {
+        self.0.is_at_the_store.load(Ordering::Relaxed)
     }
 
     fn stop(self: Box<Self>) -> End {
@@ -196,10 +218,21 @@ impl Tried {
         Arc::clone(&seen(&self.shared).runs[at])
     }
 
+    fn newest(&self) -> Arc<Run> {
+        Arc::clone(seen(&self.shared).runs.last().unwrap())
+    }
+
     /// The newest run ends, and a look finds that.
     fn ends(&mut self) -> ChildState {
-        let runs = seen(&self.shared).runs.len();
-        self.run(runs - 1).has_ended.store(true, Ordering::Relaxed);
+        self.newest().has_ended.store(true, Ordering::Relaxed);
+        self.look_after(Duration::ZERO)
+    }
+
+    /// The newest run has held the store so many times when a look comes. It has ended for that, or it goes on.
+    fn holds(&mut self, times: u64, has_ended: bool) -> ChildState {
+        let run = self.newest();
+        run.has_ended.store(has_ended, Ordering::Relaxed);
+        run.own_trips.store(times, Ordering::Relaxed);
         self.look_after(Duration::ZERO)
     }
 
@@ -638,7 +671,8 @@ async fn a_task_that_hangs_is_cancelled_and_aborted_when_its_stop_limit_is_over(
     }
 }
 
-/// The first change of the minute has its entry, and so has what is never held back. The rest waits.
+/// The first change of the minute has its entry, and so has what is never held back. The rest waits. One of the ends is
+/// because the part held the store.
 #[test]
 fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a_count() {
     let mut tried = Tried::new(SPEC);
@@ -654,8 +688,8 @@ fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a
     let mut entries = Entries::start(tried.watched.clock.clock()).unwrap();
     entries.keep(journal.unwrap().1);
     tried.watched.children.entries = Some(entries);
-    for seconds in [1, 2, 4] {
-        tried.ends();
+    for (seconds, times) in [(1, 0), (2, 1), (4, 0)] {
+        tried.holds(times, true);
         tried.backs_off(seconds);
         tried.until(ChildState::Running);
     }
@@ -677,7 +711,7 @@ fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a
     // The two that follow each end, the start and that it is up, are held back.
     let expected = [
         "running backing_off ended_unasked 0",
-        "backing_off backing_off ended_unasked 2",
+        "backing_off backing_off held_the_store 2",
         "backing_off backing_off ended_unasked 2",
         "backing_off parked too_many_failures 2",
     ];

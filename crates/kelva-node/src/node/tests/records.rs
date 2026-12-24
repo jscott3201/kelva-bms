@@ -272,6 +272,8 @@ async fn a_store_that_refuses_the_binding_refuses_the_start_and_leaves_no_record
         .filter(|part| !matches!(part, Part::Api | Part::Scan | Part::StateWriter));
     let expected: Vec<_> = started.map(|part| (*part, StepEnd::InOrder)).collect();
     assert_eq!(not_started.stopped.steps, expected);
+    // The recorder ran already, and nothing was found.
+    assert_eq!(not_started.stopped.events, Some(Default::default()));
     assert_eq!(building.slot(FAN).await, None);
     let stopped = last(&building);
     let said = ["cause", "part", "claims_left"].map(|field| stopped[field].clone());

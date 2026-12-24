@@ -74,7 +74,7 @@ fn spare_equipment() -> EquipmentId {
 async fn until_the_rule(building: &Building, node: &mut Node, is_judged: bool) {
     building.time.abort();
     let parts = &mut node.node.parts;
-    let monitor = parts.recording.as_ref().unwrap().recording.monitor();
+    let monitor = parts.fault_events.as_ref().unwrap().monitor();
     let pool = parts.scan.as_mut().unwrap();
     let mut spare = Some(a_spare(building));
     until("the rule has such a frame", || {

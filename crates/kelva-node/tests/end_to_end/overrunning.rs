@@ -99,7 +99,10 @@ async fn a_kill_in_the_middle_of_an_entry_leaves_nothing_of_it_and_no_frame_wait
     let mut node = site.start();
     let other = Connection::open(site.store()).unwrap();
     other.busy_timeout(LONG).unwrap();
-    other.execute_batch(NEVER).unwrap();
+    // The recorder would be parked for its second event, and nobody would say what the rule does.
+    let of_an_overrun = "ON base_journal WHEN new.kind = 'runtime.scan.overran'";
+    let never = NEVER.replace("ON base_journal", of_an_overrun);
+    other.execute_batch(&never).unwrap();
     other.busy_timeout(Duration::ZERO).unwrap();
     let is_free = || other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").is_ok();
     let frame = a_frame(&node);

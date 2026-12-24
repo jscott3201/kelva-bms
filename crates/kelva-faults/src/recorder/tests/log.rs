@@ -105,7 +105,7 @@ fn an_event_that_waits_for_the_disk_has_its_line_when_it_is_stored_and_only_one(
     // One came to the disk after all, and nobody was told.
     recorder.held().waiting[0].may_be_stored = true;
     let there = change_of_the_oldest(&recorder);
-    let there = recorder.writer.change(&there);
+    let there = recorder.writer.at_the_store(|store| store.change(&there));
     let number = before.len() as u64 + 1;
     assert_eq!(there, Ok(Done::Stored(Some(number))));
     while recorder.store_next() == Some(Ok(())) {}

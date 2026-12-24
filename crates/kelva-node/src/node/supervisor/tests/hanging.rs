@@ -108,7 +108,7 @@ fn a_task_and_a_thread_that_end_or_panic_or_hang_are_seen_and_go_on_when_the_tes
 }
 
 /// The parts that the node goes on without, and that are not started again.
-const SERVICES: [Part; 2] = [Part::Recorder, Part::Api];
+const SERVICES: [Part; 1] = [Part::Api];
 
 /// Makes `parts` of a node that holds the fan hang at the same time, for as long as the node may leave them alone.
 ///
@@ -261,8 +261,7 @@ pub async fn start_with_the_loader_at(
 /// Whether the rule says that it is loading. `None` before its first frame.
 pub fn is_loading(parts: &Parts) -> Option<bool> {
     let loading = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
-    let recorded = parts.recording.as_ref().unwrap();
-    match recorded.recording.monitor().status().now {
+    match parts.fault_events.as_ref().unwrap().monitor().status().now {
         Now::Says { answer, .. } => Some(answer == loading),
         Now::Unknown(_) => None,
     }

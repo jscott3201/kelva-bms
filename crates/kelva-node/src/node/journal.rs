@@ -81,6 +81,7 @@ pub(super) struct Journal {
     stamps: Stamps,
     by: ServiceId,
     recorder: ServiceId,
+    began: u64,
 }
 
 impl Journal {
@@ -129,18 +130,19 @@ impl Journal {
                     newest(change, Stopped::KIND.name())?,
                 ),
             };
-            append(change, &entry(stamps.now(), by, started)?)?;
+            let began = append(change, &entry(stamps.now(), by, started)?)?;
             if let Some(zone_data) = zone_data {
                 append(change, &entry(stamps.now(), by, zone_data)?)?;
             }
-            Ok((start, stamps, by, recorder))
+            Ok((start, stamps, by, recorder, began))
         });
-        let (start, stamps, by, recorder) = counted.map_err(StartFailed::NotCounted)?;
+        let (start, stamps, by, recorder, began) = counted.map_err(StartFailed::NotCounted)?;
         let journal = Self {
             writer,
             stamps,
             by,
             recorder,
+            began,
         };
         Ok((start, journal))
     }
@@ -158,6 +160,11 @@ impl Journal {
     /// The one who writes the entries of the fault events.
     pub(super) fn recorder(&self) -> ServiceId {
         self.recorder
+    }
+
+    /// The number of the entry with which this start began. Every fault event of this start has a higher one.
+    pub(super) const fn began(&self) -> u64 {
+        self.began
     }
 
     /// Writes an entry of the node about itself, of what was at `stamp`. It tries once.
@@ -296,7 +303,8 @@ pub(super) struct PartChanged {
     cause: &'static str,
     /// How many changes of this part since its entry before this one have waited for an entry: because the part keeps
     /// changing, or because the store refused the entry that was to have them. The one that this entry tells of counts
-    /// too when it has. An end without being asked never counts itself, and neither does a park.
+    /// too when it has. An end without being asked never counts itself, and neither does a park or an end because the part
+    /// held the store.
     ///
     /// Nobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next
     /// one of the part has the same state before and counts its changes again.

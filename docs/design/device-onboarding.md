@@ -129,7 +129,7 @@ a person to review and take over. It never edits the file. An agent has no road 
 - **What a scan cannot know is marked.** Stale-after gets the driver's default for the poll class. A range
   is proposed only where the device gives one. The scan puts each value through the file's own check of
   its form, and one that the check would refuse counts as not given: a name without a letter or a digit,
-  or a range whose limits are not finite, equal or the wrong way round. A field the file requires and the
+  or a range whose limits are not finite, beyond ±9,007,199,254,740,991, equal or the wrong way round. A field the file requires and the
   device did not give is left out and named in the `note` of its entry, never guessed. `--check` refuses
   the entry for it once the point is enabled.
 - **Ids stay.** Each entry carries a fresh id. The id counts from the moment a person takes it over: a

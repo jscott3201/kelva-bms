@@ -185,34 +185,46 @@ fn a_ledger_that_cannot_store_has_a_line_for_each_reason_and_none_while_that_sta
     }
 }
 
-/// Without a session the recorder has no writer that stores, and it knows that before there is an event.
+/// Without a session it has no writer that stores. It knows that from its first try on, before there is an event.
 #[test]
-fn a_recorder_that_cannot_store_does_not_say_that_storing_works_also_when_no_event_waits() {
-    for (session, events_waiting, has_failed, level, storage) in [
-        (Some(1), 0, false, "INFO", "works"),
-        // It failed once, and nothing waits for it any more.
-        (Some(1), 0, true, "INFO", "works"),
-        (Some(1), 1, true, "ERROR", "fails"),
-        (None, 0, false, "ERROR", "fails"),
-        (None, 1, true, "ERROR", "fails"),
+fn a_recorder_that_cannot_store_or_has_ended_does_not_say_that_storing_works_also_when_no_event_waits()
+ {
+    let runs = (Unknown::NoFrameYet, "none yet");
+    let ended = (Unknown::Ended, "ended");
+    for ((why, frames), session, events_waiting, fails, is_gone, level, storage) in [
+        (runs, Some(1), 0, false, false, "INFO", "works"),
+        // It failed once, and this one came later.
+        (runs, Some(1), 1, false, false, "INFO", "works"),
+        (runs, Some(1), 1, true, false, "ERROR", "fails"),
+        (runs, Some(1), 1, true, true, "ERROR", "file is gone"),
+        // It has just taken the place of another one, and has not tried yet.
+        (runs, None, 0, false, false, "INFO", "works"),
+        (runs, None, 0, true, false, "ERROR", "fails"),
+        (runs, None, 1, true, false, "ERROR", "fails"),
+        // None runs, whatever the last one found.
+        (ended, Some(1), 0, false, false, "ERROR", "ended"),
+        (ended, Some(1), 1, false, false, "ERROR", "ended"),
+        (ended, Some(1), 1, true, false, "ERROR", "ended"),
+        (ended, Some(1), 1, true, true, "ERROR", "ended"),
     ] {
         let log = Log::new();
         tell_rule(&Status {
             session,
-            now: Now::Unknown(Unknown::NoFrameYet),
+            now: Now::Unknown(why),
             evaluated: Evaluated::default(),
             frames_dropped: 0,
             frames_refused: 0,
             events_waiting,
             events_lost: 0,
-            last_error: has_failed.then_some(WriteError {
+            storage_fails: fails,
+            last_error: Some(WriteError {
                 error: EventsError::Busy,
                 at: UNIX_EPOCH,
             }),
-            file_is_gone: false,
+            file_is_gone: is_gone,
         });
         let line = log.with("").pop().unwrap();
-        let says = format!("{level} fault rule frames=\"none yet\" storage=\"{storage}\"");
+        let says = format!("{level} fault rule frames=\"{frames}\" storage=\"{storage}\"");
         assert!(line.starts_with(&says), "{says}: {line}");
     }
 }

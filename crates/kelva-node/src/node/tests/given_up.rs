@@ -175,6 +175,7 @@ async fn what_waits_or_comes_free_of_an_api_that_was_given_up_writes_nothing_dur
 #[tokio::test(start_paused = true)]
 async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_still_does() {
     for way in WAYS {
+        let log = Log::new();
         let (building, mut node) = Building::with_node().await;
         node.turn_on_the_fan().await;
         let late = node.handle_of_the_api();
@@ -196,26 +197,10 @@ async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_
         assert_eq!(left(&stopped), []);
         assert_eq!(building.refused(), [REFUSED]);
         assert_eq!(building.slot(SETPOINT).await, None);
+        // What the node has used is in the log after such a stop too.
+        let lines = log.with("INFO ");
+        assert!(lines.last().unwrap().contains("bytes written part="));
     }
-}
-
-/// The node stops after that. Until it does, the API is there for whoever has to act.
-#[tokio::test(start_paused = true)]
-async fn the_end_of_another_service_takes_nothing_from_the_api() {
-    let log = Log::new();
-    let (building, mut node) = Building::with_node().await;
-    take_away(Part::Recorder, None, &building, &mut node.node.parts).await;
-    let why = timeout(3 * SECOND, node.node.until_it_is_to_stop()).await;
-    assert!(matches!(why, Ok(Why::Ended(ended)) if ended.part == Part::Recorder));
-    node.turn_on_the_fan().await;
-    assert_eq!(building.slot(FAN).await, Some(ON));
-    let stopped = node.node.stop().await;
-    assert_eq!(left(&stopped), []);
-    assert_eq!(building.refused(), [""; 0]);
-    assert_eq!(building.slot(FAN).await, None);
-    // What the node has used is in the log after such a stop too.
-    let lines = log.with("INFO ");
-    assert!(lines.last().unwrap().contains("bytes written part="));
 }
 
 /// Somebody alters the table of the claims after the ledger was opened. The node cannot give the API a handle then, and
@@ -246,6 +231,8 @@ async fn a_start_that_can_make_no_handle_for_the_api_stops_in_order_and_leaves_n
         .map(|part| (*part, StepEnd::InOrder))
         .collect();
     assert_eq!(stopped.steps, steps);
+    // The recorder ran already.
+    assert_eq!(stopped.events, Some(Default::default()));
     assert_eq!(left(stopped), []);
     assert_eq!(building.slot(FAN).await, None);
     assert_eq!(building.released(), 1);

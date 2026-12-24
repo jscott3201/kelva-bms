@@ -14,7 +14,7 @@ use serde_json::{Value as Json, json};
 use super::*;
 use crate::node::Why;
 use crate::node::journal;
-use crate::node::parts::{Parts, Recorded, RunningDriver};
+use crate::node::parts::{Parts, RunningDriver};
 use crate::node::tests::building::{
     Building, Exits, Folder, Log, Running, SECOND, boot, until, untrusted,
 };
@@ -26,6 +26,7 @@ mod gone;
 pub mod hanging;
 mod keeps_changing;
 mod overruns;
+mod recorder;
 mod replacing;
 mod restarting;
 mod told_later;
@@ -405,8 +406,7 @@ async fn only_these_are_silent(parts: &Parts, gone: &[Part]) {
     }
 }
 
-/// The parts are taken away one after another. The threads wait in real time, so they go first, and the recorder before
-/// the scan thread, because it ends with that.
+/// The parts are taken away one after another. The threads wait in real time, so they go first.
 #[tokio::test(start_paused = true)]
 async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     let (_building, mut running) = Building::with_node().await;
@@ -415,8 +415,8 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     end_of_the_supervisor(parts).await;
 
     only_these_are_silent(parts, &[]).await;
-    let Recorded { recording, .. } = parts.recording.take().unwrap();
-    let _ = recording.stop().unwrap();
+    let recorder = parts.supervisor.take(Part::Recorder);
+    recorder.unwrap().await.unwrap();
     only_these_are_silent(parts, &[Part::Recorder]).await;
     parts.scan.take().unwrap().stop().unwrap();
     let mut gone = vec![Part::Recorder, Part::Scan];

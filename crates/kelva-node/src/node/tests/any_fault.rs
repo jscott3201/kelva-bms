@@ -98,8 +98,13 @@ async fn a_life(failures: Vec<(u32, Part, Fault)>, asked: u32) {
     let (building, running) = Building::with_node().await;
     running.turn_on_the_fan().await;
     let (end, taken) = live(&building, running, &failures, asked).await;
-    // The driver opens its link again after the first one, and needs nobody for it. The other two are started again.
-    let goes_on = [Part::Driver, Part::Loader, Part::StateWriter];
+    // The driver opens its link again after the first one, and needs nobody for it. The others are started again.
+    let goes_on = [
+        Part::Driver,
+        Part::Loader,
+        Part::StateWriter,
+        Part::Recorder,
+    ];
     let has_ended = |(part, fault, _): &(Part, Fault, Injected)| {
         *fault == Fault::Panic && !goes_on.contains(part)
     };

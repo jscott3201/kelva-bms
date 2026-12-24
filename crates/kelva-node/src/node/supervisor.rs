@@ -16,8 +16,11 @@
 //! # A service that fails
 //!
 //! Its specification says whether it is [started again](service) in place. Then the supervisor has the part itself, and
-//! looks once a second whether it has ended. When it has, or hangs, it is given up in that look. A [back-off](restart)
-//! follows, then its next start. One that fails too often is parked, and so is one of which too many threads hang.
+//! looks once a second whether it has ended, or has held the store for too long by its own doing. When it has, or hangs, it
+//! is given up in that look. A [back-off](restart) follows, then its next start. One that fails too often is parked, and so
+//! is one of which too many threads hang, or that has held the store twice. A disk that is slow does none of that to it. One
+//! that holds up a single call for the whole stall limit has the run given up like any other that hangs. That does not count
+//! as [one failure too many](restart), and makes the next back-off longer.
 //!
 //! Nothing happens to another service that is stalled, and when one ends the node stops in order.
 //!
@@ -97,7 +100,7 @@ pub use self::ending::{CoreFault, Exit};
 use self::pace::Pace;
 use self::restart::Next;
 use self::service::Served;
-pub(super) use self::service::{End, Place, Running, Service, Start};
+pub(super) use self::service::{End, Running, Service, Start};
 use self::wake::Wake;
 use super::codes::codes;
 use super::entries::{Entries, Telling};
@@ -123,6 +126,8 @@ pub(super) enum Cause {
     MovedAgain,
     /// It ended, and nobody had asked it to.
     EndedUnasked,
+    /// A change of it held the store for too long, by its own doing.
+    HeldTheStore,
     /// It was given up, because it was stalled.
     GivenUp,
     /// A start of it failed.
@@ -133,6 +138,8 @@ pub(super) enum Cause {
     TooManyFailures,
     /// Too many threads of it hang at the same time.
     TooManyHang,
+    /// Changes of it held the store for too long twice in ten minutes, by its own doing.
+    HeldTheStoreTwice,
 }
 
 codes! {
@@ -143,11 +150,13 @@ codes! {
         Silent => "silent",
         MovedAgain => "moved_again",
         EndedUnasked => "ended_unasked",
+        HeldTheStore => "held_the_store",
         GivenUp => "given_up",
         StartFailed => "start_failed",
         BackOffOver => "back_off_over",
         TooManyFailures => "too_many_failures",
         TooManyHang => "too_many_hang",
+        HeldTheStoreTwice => "held_the_store_twice",
     }
 }
 
@@ -162,9 +171,10 @@ pub(super) struct Change {
 
 impl Change {
     /// Whether it has its entry in the journal at once, however many there were before: the part ended without being
-    /// asked, or it is parked.
+    /// asked, is over because it held the store, or is parked.
     pub(super) fn is_at_once(&self) -> bool {
-        self.cause == Cause::EndedUnasked || self.after == ChildState::Parked
+        let is_over = matches!(self.cause, Cause::EndedUnasked | Cause::HeldTheStore);
+        is_over || self.after == ChildState::Parked
     }
 
     /// Writes its one line.
@@ -367,9 +377,11 @@ impl Supervisor {
         let mut children = lock(&self.children);
         let Children { list, entries, .. } = &mut *children;
         let child = list.iter_mut().find(|child| child.part == part)?;
-        if child.has_ended_unasked() && child.is_started_again() {
+        if child.is_started_again()
+            && let Some(cause) = child.failure()
+        {
             // Nobody has told of it yet.
-            let change = child.fail(Cause::EndedUnasked, now);
+            let change = child.fail(cause, now);
             child.tell(change, now, entries);
         }
         child.served.take().map(Served::stop)
@@ -628,7 +640,7 @@ impl Children {
             stop.goes_on(passed, self.is_starting);
         }
         for child in &mut self.list {
-            if child.has_ended_unasked() && !child.is_started_again() {
+            if !child.is_started_again() && child.has_ended_unasked() {
                 // Whoever stops the node tells of it.
                 self.lost.send_replace(Some(child.part));
             }
@@ -733,8 +745,8 @@ impl Child {
         if let Some(served) = &mut self.served {
             served.look_at_the_given_up(&self.spec, passed);
         }
-        if self.has_ended_unasked() {
-            return [self.fail(Cause::EndedUnasked, now), None];
+        if let Some(cause) = self.failure() {
+            return [self.fail(cause, now), None];
         }
         let change = self.judge(passed);
         let is_given_up = self.state == ChildState::Stalled && self.is_started_again();
@@ -750,6 +762,17 @@ impl Child {
     /// Whether what the supervisor has of it has ended.
     fn has_ended_unasked(&self) -> bool {
         self.served.as_ref().is_some_and(Served::has_ended)
+    }
+
+    /// Why the run that the supervisor has is over, if it is. One that hangs is found by its heartbeat.
+    fn failure(&self) -> Option<Cause> {
+        // This comes first. One that ends because it held the store has counted that before.
+        let has_ended = self.has_ended_unasked();
+        let own_trips = self.served.as_ref().map_or(0, Served::own_trips);
+        if own_trips > 0 && self.is_started_again() {
+            return Some(Cause::HeldTheStore);
+        }
+        has_ended.then_some(Cause::EndedUnasked)
     }
 
     /// It has failed. What follows is [decided](restart) by its specification.

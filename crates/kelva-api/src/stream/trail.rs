@@ -30,7 +30,7 @@ pub(super) enum Start {
     /// After the event that the client named. `None` when that was no id.
     After(Option<EventId>),
     /// With now, and the store has not answered yet. No event since the start of the node may be left out
-    /// then, because nobody knows which one was the newest.
+    /// then, because nobody knows which one was the newest. A recorder that was replaced has found some of them.
     Unknown,
 }
 
@@ -100,7 +100,7 @@ impl Trail {
             Start::From(place) => place,
             Start::After(Some(id)) => Place::after(id),
             Start::After(None) => self.begin_again().await?,
-            Start::Unknown => self.before_this_session().await?,
+            Start::Unknown => self.before_this_start().await?,
         };
         loop {
             // It counts as seen before the question, so that what comes meanwhile is asked for as well.
@@ -190,18 +190,13 @@ impl Trail {
         }
     }
 
-    /// The place right before the first event of the sessions that run, once the store can be read.
-    async fn before_this_session(&mut self) -> Option<Place> {
-        let mut from = None;
+    /// The place right before the first event of this start of the node, once the store can be read.
+    async fn before_this_start(&mut self) -> Option<Place> {
+        let mut from = self.app.began;
         loop {
-            let app = Arc::clone(&self.app);
-            let question = move |events: &EventReader| {
-                let from = from.map_or_else(|| events.newest(), Ok)?;
-                look_back(events, from, |stored| !app.is_of_this_session(stored))
-            };
-            match self.ask(question).await {
+            match self.ask(move |events| look_back(events, from)).await {
                 Ok(LookBack::Found(id)) => return Some(Place::after(id)),
-                Ok(LookBack::Further(number)) => from = Some(number),
+                Ok(LookBack::Further(number)) => from = number,
                 Err(no_answer) => self.try_later(no_answer).await?,
             }
         }
@@ -397,9 +392,43 @@ mod tests {
         says_nothing(&mut said).await;
     }
 
-    /// More entries of other kinds are on the way back than one question looks at events.
+    /// They are of the start before this one, and more than one question passes over.
     #[tokio::test(start_paused = true)]
-    async fn a_stream_that_begins_before_the_first_answer_goes_back_over_the_events_alone() {
+    async fn a_stream_that_begins_before_the_first_answer_goes_back_over_events_that_cannot_be_read()
+     {
+        let mut site = Site::new();
+        site.until_clear();
+        site.events_again(150, 2_000);
+        site.spoil("sequence > 2");
+        let mut site = site.restart();
+        site.until_clear();
+        let api = Api::new(&site);
+        let (_desk, mut said) = follow(&api, Start::Unknown, desk(None));
+        let readable = said.recv().await;
+        let is_after = |id: &EventId| id.sequence() == 2;
+        assert!(
+            matches!(&readable, Some(Item::Readable(id)) if is_after(id)),
+            "{readable:?}"
+        );
+        for number in 3..=153 {
+            let next = said.recv().await;
+            assert!(
+                matches!(next, Some(Item::Unreadable(it)) if it == number),
+                "{number}: {next:?}"
+            );
+        }
+        for number in 154..157 {
+            let next = said.recv().await;
+            let is_next =
+                matches!(&next, Some(Item::Event { stored, .. }) if stored.sequence == number);
+            assert!(is_next, "{number}: {next:?}");
+        }
+        says_nothing(&mut said).await;
+    }
+
+    /// More entries of other kinds are behind them than one question passes over.
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_begins_before_the_first_answer_begins_with_the_events_of_this_start() {
         let mut site = Site::new();
         site.until_clear();
         let mut site = site.restart();
