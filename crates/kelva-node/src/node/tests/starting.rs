@@ -64,7 +64,8 @@ async fn a_node_starts_while_the_store_is_held_at_the_recorder_and_stores_its_ev
         all.lock().unwrap().push(line.to_owned());
     });
     let mut node = building.start("first").await;
-    let stored = "SELECT CAST(count(*) AS TEXT) FROM faults_event WHERE session = 1";
+    let stored = "SELECT CAST(count(*) AS TEXT) FROM base_journal \
+                  WHERE kind = 'faults.rule.answered' AND body ->> 'session' = 1";
     until("an event is stored", || ask(&building, stored) != ["0"]).await;
     node.run_for(3).await;
     drop(held);

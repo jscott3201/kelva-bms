@@ -94,7 +94,7 @@ async fn a_start_that_fails_after_it_was_counted_says_at_which_part_and_what_it_
     for (when, table, part, claims) in [
         (
             "this start has its number",
-            "faults_event",
+            "faults_newest_event",
             "event_recorder",
             json!("not_known"),
         ),
@@ -106,7 +106,7 @@ async fn a_start_that_fails_after_it_was_counted_says_at_which_part_and_what_it_
         ),
         (
             "part=scan thread before=starting after=running",
-            "faults_event",
+            "faults_newest_event",
             "api",
             json!(0),
         ),

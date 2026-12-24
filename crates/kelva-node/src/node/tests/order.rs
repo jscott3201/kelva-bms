@@ -12,6 +12,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, ON, SECOND, left, on_each_line, until};
+use super::counting::ask;
 use super::recording::changes;
 use crate::node::{ClaimsNotKnown, Part, StartFailed, StepEnd};
 
@@ -108,10 +109,13 @@ async fn what_the_rule_said_last_is_in_the_store_after_a_stop() {
     let stopped = node.node.stop().await;
     assert_eq!(stopped.events, Some(Default::default()));
     drop(stopped);
-    let store = rusqlite::Connection::open(building.store()).unwrap();
-    let count = "SELECT count(*) FROM faults_event";
-    let count: i64 = store.query_row(count, [], |row| row.get(0)).unwrap();
-    assert!(count > 0, "the recorder has stored no event");
+    let of_the_recorder = "SELECT DISTINCT concat_ws(' ', start, boot, actor_name, \
+            actor = (SELECT id FROM base_service WHERE code = 'event_recorder'), recorded_late) \
+        FROM base_journal WHERE kind = 'faults.rule.answered'";
+    assert_eq!(
+        ask(&building, of_the_recorder),
+        ["1 first Event recorder 1 0"]
+    );
 }
 
 /// The points go down when the device falls silent, so the rule gives no answer any more. That is an event, and nobody

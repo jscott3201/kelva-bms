@@ -303,7 +303,10 @@ impl Building {
     pub fn has_stored_the_offset(&self) -> bool {
         let store = Connection::open(self.folder.0.join("node.db")).unwrap();
         let mut offsets = store
-            .prepare("SELECT DISTINCT run_offset_ms FROM faults_event")
+            .prepare(
+                "SELECT DISTINCT body ->> 'run_offset_ms' FROM base_journal
+                WHERE kind = 'faults.rule.answered'",
+            )
             .unwrap();
         let offsets = offsets.query_map([], |row| row.get(0)).unwrap();
         let offsets: Vec<i64> = offsets.collect::<Result<_, _>>().unwrap();

@@ -8,7 +8,7 @@
 //! 1. The [store](Part::Store) is locked against a second node and opened. When its path turns out to lead
 //!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
 //!    and the store [counts this start](kelva_base::store::start) and has its [entry in the journal](kelva_base::journal), both
-//!    or neither. Then the table of the fault events is opened.
+//!    or neither. Then the recorder of the fault events opens its table.
 //! 2. The [loader](Part::Loader), which makes the engine of the rule. No later step waits for it: a rule without its
 //!    engine says that it is loading.
 //! 3. The [driver](Part::Driver). It opens its link and asks nothing.

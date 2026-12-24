@@ -100,8 +100,13 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
     for (table, does) in [
         ("base_start", "ALTER TABLE base_start ADD COLUMN note TEXT"),
         (
+            "faults_newest_event",
+            "ALTER TABLE faults_newest_event ADD COLUMN note TEXT",
+        ),
+        // That of an earlier build, with the events that it has stored.
+        (
             "faults_event",
-            "ALTER TABLE faults_event ADD COLUMN note TEXT",
+            "CREATE TABLE faults_event (sequence INTEGER PRIMARY KEY)",
         ),
         (
             "points_claim",

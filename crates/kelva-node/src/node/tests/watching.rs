@@ -1,8 +1,12 @@
 //! What makes a node stop that runs. A core part that ends does not: [`failing`](super::failing).
 
 use std::num::NonZeroUsize;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
+use kelva_base::clock::BootId;
+use kelva_base::clock::trust::SimulatedTrust;
+use kelva_base::id::ServiceId;
+use kelva_base::journal::Stamps;
 use kelva_base::supervision::Heartbeat;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
@@ -217,7 +221,12 @@ fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
 fn end_the_recorder(building: &Building, parts: &mut Parts) {
     let configuration = building.configuration();
     let store = parts.store.as_ref().unwrap();
-    let other = Recorder::open(store, configuration.rule(), configuration.equipment());
+    let trust = SimulatedTrust::untrusted().trust();
+    let boot = BootId::new("first").unwrap();
+    let stamps = Stamps::new(building.clock.clock(), trust, boot, Some(1)).unwrap();
+    let id = ServiceId::mint(UNIX_EPOCH, [7; 10]).unwrap();
+    let (rule, equipment) = (configuration.rule(), configuration.equipment());
+    let other = Recorder::open(store, rule, equipment, stamps, id);
     let (queue, frames) = frame_queue(NonZeroUsize::MIN);
     let other = other
         .unwrap()

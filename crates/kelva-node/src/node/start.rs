@@ -63,6 +63,10 @@ pub(super) const TABLES: [Shape; 8] = [
     LEDGER_SHAPE,
 ];
 
+/// The tables of an earlier build that no part has any more. A store with one of them is refused, because what is in it would
+/// be missing without a word.
+const NO_LONGER: [&str; 1] = ["faults_event"];
+
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.
 pub(super) async fn start<Connect>(
@@ -120,6 +124,7 @@ where
     let (trust, for_stamps) = (trust.trust(), trust.trust());
     let count = move || count_this_start(&counted, by_clock, for_stamps, in_boot);
     let (start, journal) = on_disk(Part::Store, count).await??;
+    let (stamps, recorder_id) = (journal.stamps(), journal.recorder());
     supervisor.keep(journal);
     info!(start, "this start has its number");
     supervisor.runs(Part::Store);
@@ -127,7 +132,7 @@ where
     go_on(asked)?;
     let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
     let events = store.clone();
-    let recorder = move || Recorder::open(&events, &rule, equipment);
+    let recorder = move || Recorder::open(&events, &rule, equipment, stamps, recorder_id);
     let recorder = on_disk(Part::Recorder, recorder).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
     match recorder.has_no_generation() {
@@ -344,7 +349,10 @@ fn count_this_start(
     trust: ClockTrust,
     boot: BootId,
 ) -> Result<(u64, Journal), StartFailed> {
-    store.check(&TABLES).map_err(StartFailed::Store)?;
+    let is_ours = store.refuse_tables(&NO_LONGER);
+    is_ours
+        .and_then(|()| store.check(&TABLES))
+        .map_err(StartFailed::Store)?;
     drop(store.writer(&TABLES).map_err(StartFailed::Store)?);
     Journal::start(store, clock, trust, boot)
 }
