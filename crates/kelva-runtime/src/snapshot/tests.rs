@@ -22,7 +22,8 @@ const WRITTEN_BY: u64 = 7;
 /// Some of the columns, by their place among the values of a row.
 const START: usize = 4;
 const ENGINE_VERSION: usize = 5;
-const STATE: usize = 13;
+const SILENCE_LEFT: usize = 13;
+const STATE: usize = 14;
 
 /// The instance that most of the snapshots here are of.
 static NAME: LazyLock<InstanceName> = LazyLock::new(|| name(1));
@@ -50,13 +51,16 @@ pub(crate) fn name(equipment_number: u16) -> InstanceName {
     InstanceName::of(&BOUND, equipment(equipment_number))
 }
 
-fn mark() -> Mark {
-    static MARK: LazyLock<Mark> = LazyLock::new(|| {
+fn last_frame() -> LastFrame {
+    static LAST: LazyLock<LastFrame> = LazyLock::new(|| {
         let table = Table::new();
         table.clock.advance(Duration::from_secs(61));
-        Mark::of(&start(WRITTEN_BY).boot, table.reads())
+        LastFrame {
+            mark: Mark::of(&start(WRITTEN_BY).boot, table.reads()),
+            silence_left: Some(Duration::from_secs(9)),
+        }
     });
-    MARK.clone()
+    LAST.clone()
 }
 
 /// A snapshot with this for the engine's bytes, after the frame 12 of a rule that runs each 5 s.
@@ -67,7 +71,7 @@ fn snapshot(name: &InstanceName, state: &[u8]) -> Snapshot {
 /// The same from the start with this number.
 pub(crate) fn written_by(number: u64, name: &InstanceName, state: &[u8]) -> Snapshot {
     let frame = (12, Duration::from_secs(60));
-    Snapshot::of(name, &start(number), frame, &mark(), state.to_vec())
+    Snapshot::of(name, &start(number), frame, &last_frame(), state.to_vec())
 }
 
 /// Its row, with the right digest behind it, after `alters` did something to the values.
@@ -197,10 +201,38 @@ fn a_value_that_no_node_writes_there_is_damage_whatever_the_digest_says() {
         (10, number(-1)),
         (11, Sql::Real(1.0)),
         (12, number(2)),
+        (SILENCE_LEFT, number(-1)),
+        (SILENCE_LEFT, number(900_000_000_001)),
+        (SILENCE_LEFT, Sql::Real(9.0)),
         (STATE, text("a state")),
     ] {
         let refusal = judge(row(|values| values[column] = value.clone()));
         assert_eq!(refusal.err(), Some(Refusal::Altered), "{column}: {value:?}");
+    }
+}
+
+/// Nothing left is zero, and the most is what a node file can give. Without an input that has a check of its own there is no
+/// number, and that is another thing than nothing left.
+#[test]
+fn the_silence_that_was_left_comes_back_as_it_was_and_a_longer_one_as_the_longest() {
+    let (nano, longest) = (Duration::from_nanos(1), Duration::from_secs(900));
+    for (left, comes_back) in [
+        (None, None),
+        (Some(Duration::ZERO), Some(Duration::ZERO)),
+        (Some(nano), Some(nano)),
+        (Some(longest), Some(longest)),
+        (Some(longest + nano), Some(longest)),
+        (Some(Duration::MAX), Some(longest)),
+    ] {
+        let last = LastFrame {
+            silence_left: left,
+            ..last_frame()
+        };
+        let frame = (12, Duration::from_secs(60));
+        let snapshot = Snapshot::of(&NAME, &start(WRITTEN_BY), frame, &last, vec![]);
+        let found = snapshot.passes(&NAME, &next_start()).unwrap();
+        assert_eq!(found.last_frame().silence_left, comes_back, "{left:?}");
+        assert_eq!(found.last_frame().mark, last.mark);
     }
 }
 
@@ -253,9 +285,10 @@ fn the_digest_of_a_stored_snapshot_is_made_of_the_same_bytes_for_good() {
         number(61_000_000_000),
         number(-1),
         number(1),
+        number(9_000_000_000),
         Sql::Blob(b"a state".to_vec()),
     ];
-    let digest = "5dfe1582d4c92596b6633d9f07e0ce05300bd51aba0a71668647fff2dc53ee60";
+    let digest = "833166139ae057084f113902a1f5767094d43d24510f809f2f8866be7d1f748e";
     let digest: Digest = digest.parse().unwrap();
     assert_eq!(SNAPSHOTS.sealed(values).last(), Some(blob(&digest)));
 }

@@ -48,6 +48,15 @@ pub enum RestartClass {
 pub(super) type Row = (&'static str, &'static str, RestartClass);
 
 impl RestartClass {
+    /// Whether a rule of this class ever goes on from a stored state. Of one that does not, nobody looks for a snapshot.
+    #[must_use]
+    pub const fn may_go_on(self) -> bool {
+        match self {
+            Self::DelayAndWindow | Self::Daily => true,
+            Self::Counter => false,
+        }
+    }
+
     /// The class that `rows` gives to the rule with this id and this program.
     ///
     /// # Errors

@@ -43,7 +43,8 @@ fn leaves_nothing(instance: &Instance, table: &Table, why: NotCaptured) {
 #[track_caller]
 fn has_the_mark(instance: &Instance, table: &Table, reading: trust::Reading) {
     let mark = Mark::of(&node(1).boot, reading);
-    assert_eq!(captured(instance, table).unwrap().mark(), &mark);
+    let captured = captured(instance, table).unwrap();
+    assert_eq!(captured.last_frame().mark, mark);
 }
 
 /// Waits a period, and runs the frame that is due then.
@@ -292,6 +293,46 @@ fn a_clock_that_was_set_back_after_the_last_frame_is_not_trusted() {
     let reading = table.reads();
     frame(&mut instance, &table, HIGH);
     has_the_mark(&instance, &table, reading);
+}
+
+/// `x` goes stale after 15 s, and the rule runs every 5.
+#[test]
+fn the_silence_that_is_left_counts_from_the_last_frame_and_not_from_the_capture() {
+    let table = Table::new();
+    table.clock.advance(SECOND * 60);
+    let mut instance = after(&table, 2);
+    let left = |instance: &Instance| {
+        let captured = captured(instance, &table).unwrap();
+        captured.last_frame().silence_left
+    };
+    assert_eq!(left(&instance), Some(SECOND * 15));
+    // The next two frames are on the same reading. The thread is held up for a second in each of them.
+    for wait in [PERIOD, PERIOD - SECOND] {
+        table.clock.advance(wait);
+        let mut held_up_for = [SECOND, Duration::ZERO].into_iter();
+        let now = || {
+            let reading = table.reads();
+            table.clock.advance(held_up_for.next().unwrap());
+            reading
+        };
+        assert!(instance.step(now, &table.latest).unwrap().continuous);
+    }
+    table.clock.advance(SECOND * 3);
+    assert_eq!(left(&instance), Some(SECOND * 5));
+
+    // It has no age when it came after the frame had looked at the clock.
+    let received = |instance: &mut Instance, at| {
+        instance.readings[0].as_mut().unwrap().received = at;
+    };
+    received(&mut instance, table.now().monotonic());
+    assert_eq!(left(&instance), Some(SECOND * 15));
+    // No frame runs on a reading as old as this, or on none. Nothing is left then, which is not the same as no number.
+    received(&mut instance, MonotonicTime::from_origin(Duration::ZERO));
+    assert_eq!(left(&instance), Some(Duration::ZERO));
+    instance.readings[0] = None;
+    assert_eq!(left(&instance), Some(Duration::ZERO));
+    instance.readings.clear();
+    assert_eq!(left(&instance), Some(Duration::ZERO));
 }
 
 /// What the node gives to its scan threads is what ends up in the snapshot: the trust in the clock and the equipment.

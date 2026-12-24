@@ -9,44 +9,15 @@ use kelva_points::text::FieldText;
 
 use super::*;
 use crate::binding::InputBinding;
-use crate::tests::made_up_rule::{load, program_on, read, start as start_of_the_clock};
+use crate::tests::made_up_rule::{MIXED_AIR, mixed_air, read, start as start_of_the_clock};
 
 const MINUTE: Duration = Duration::from_secs(60);
 
-const INPUTS: [&str; 3] = ["outside", "return", "mixed"];
-
-/// It reports a mixed air that has been warmer than both others for a quarter of an hour, and runs once a minute.
+/// The rule of the mixed air, once a minute.
 fn bound(latest: &LatestValues) -> BoundRule {
-    let blocks = [
-        ("above_outside", "Reals.Greater", &[][..]),
-        ("above_return", "Reals.Greater", &[]),
-        ("both", "Logical.And", &[]),
-        ("held", "Logical.TrueDelay", &[("delayTime", 900.0)]),
-    ];
-    let wires = [
-        ("mixed", "above_outside.u1"),
-        ("outside", "above_outside.u2"),
-        ("mixed", "above_return.u1"),
-        ("return", "above_return.u2"),
-        ("above_outside.y", "both.u1"),
-        ("above_return.y", "both.u2"),
-        ("both.y", "held.u"),
-        ("held.y", "yFault"),
-    ];
-    let card = "---
-severity: 3
-params:
-  proof_time:
-    default: 900.0
-    unit: s
-    cxf: held.delayTime
----
-";
-    let graph = program_on(&INPUTS, &blocks, &wires);
-    let rule = load(&graph, r#"{"clock": {"step_s": 60}}"#, card, &[]).unwrap();
-    let bindings = INPUTS.iter().zip(0..);
+    let bindings = MIXED_AIR.iter().zip(0..);
     let bindings = bindings.map(|(input, place)| InputBinding::new(*input, point_of(place)));
-    rule.bind(bindings, latest).unwrap()
+    mixed_air(60).bind(bindings, latest).unwrap()
 }
 
 fn point_of(input: u8) -> PointId {
@@ -68,7 +39,7 @@ impl MixingBox {
         let clock = SimulatedClock::starting_at(start_of_the_clock());
         let points = [0, 1, 2].map(|input| Point {
             id: point_of(input),
-            name: FieldText::new(INPUTS[usize::from(input)]),
+            name: FieldText::new(MIXED_AIR[usize::from(input)]),
             accepts: Accepts::Number {
                 unit: None,
                 range: None,
