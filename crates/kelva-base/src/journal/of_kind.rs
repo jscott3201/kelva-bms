@@ -32,11 +32,11 @@ use crate::store::StoreError;
 pub(super) const AFTER: &str =
     "SELECT sequence FROM base_journal WHERE kind = ? AND sequence > ? ORDER BY sequence";
 
-/// The two nearest numbers of a kind up to one, and the two after that. The nearest is the first.
+/// The two nearest numbers of a kind up to one, the nearest first, and the one after that.
 pub(super) const NEAREST: [&str; 2] = [
     "SELECT sequence FROM base_journal WHERE kind = ? AND sequence <= ? \
      ORDER BY sequence DESC LIMIT 2",
-    "SELECT sequence FROM base_journal WHERE kind = ? AND sequence > ? ORDER BY sequence LIMIT 2",
+    "SELECT sequence FROM base_journal WHERE kind = ? AND sequence > ? ORDER BY sequence LIMIT 1",
 ];
 
 /// The last record of the same index before those of a kind, and the first one behind them.
@@ -97,7 +97,7 @@ pub fn page_of_kind(
             break;
         }
         let behind = following(moment, &mut numbers);
-        let entry = in_order(last, next, &behind, newest).and_then(|number| {
+        let entry = in_order(next, &behind).and_then(|number| {
             let (entry, bytes) = whole(moment, &mut entries, number)?;
             if *entry.kind == *kind {
                 Ok((entry, bytes))
@@ -213,8 +213,7 @@ fn around(
     let (up_to, after) = (numbers(0, at)?, numbers(1, at)?);
     let mut is_right = up_to.iter().all(|number| *number <= at)
         && after.iter().all(|number| *number > at)
-        && up_to.is_sorted_by(|near, far| near > far)
-        && after.is_sorted_by(|near, far| near < far);
+        && up_to.is_sorted_by(|near, far| near > far);
     for (side, nearest, others, end) in
         [(0, &up_to, &after, i64::MIN), (1, &after, &up_to, i64::MAX)]
     {
@@ -269,26 +268,19 @@ fn following(moment: &Connection, numbers: &mut Rows<'_>) -> Result<Option<u64>,
     Ok(next.map(|number| u64::try_from(number).unwrap_or_default()))
 }
 
-/// The number `next`, when it is above `last` and the record behind it is above it in turn, or it is that of the newest.
+/// The number `next`, when the record behind it says a higher one, or there is none.
 ///
 /// A record that says too much is found out by the one behind it. Whoever took it would go on from there and pass over all
-/// between the two.
+/// between the two. That the first one is above the place where the page begins is known from the look [`around`] it.
 fn in_order(
-    last: u64,
     next: Result<Option<u64>, StoreError>,
     behind: &Result<Option<u64>, StoreError>,
-    newest: u64,
 ) -> Result<u64, NoEntry> {
     let next = next?.ok_or_else(out_of_order)?;
-    let is_followed = match behind {
-        Ok(Some(behind)) => next < *behind,
-        Ok(None) => next == newest,
-        Err(error) => return Err(error.clone().into()),
-    };
-    if next > last && is_followed {
-        Ok(next)
-    } else {
-        Err(out_of_order().into())
+    match behind {
+        Ok(Some(behind)) if *behind <= next => Err(out_of_order().into()),
+        Ok(_) => Ok(next),
+        Err(error) => Err(error.clone().into()),
     }
 }
 
