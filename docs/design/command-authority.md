@@ -10,6 +10,8 @@ Status: accepted by the owner on 2026-12-19 with all eight decisions answered, a
 
 **Amended by the building occupants review (AIO-159, owner, 2026-12-21).** Overlapping after-hours requests are all kept behind one Request claim, which ends at the latest of their ends. By the design lead’s call, requests end with their claim and are never brought back (“Two writers at one level”; [after-hours-requests.md](after-hours-requests.md)).
 
+**Amended on 2026-12-24 (owner, AIO-157).** Every point starts closed to agents until an Administrator opens it (“Points that agents keep off”).
+
 **Amended by the priority array pass (AIO-780, owner, 2026-12-20).** Every commandable point has one priority array of sixteen slots with a relinquish default. A device array is the device's own, mirrored as before; a virtual array is kept by the node where the protocol has none. The section “One priority array for every point” states the model, and the level table maps levels to slots used on every point.
 
 ## Summary and recommendation
@@ -348,19 +350,38 @@ Budgets count real device writes, not requests. Because the node writes only on 
 
 ### Points that agents keep off
 
-The owner decided on 2026-12-19 that a shipped list of point roles is off limits to every agent grant: freeze protection, high and low static limits, smoke and fire interlocks, lab and clinic pressurization, refrigerant safety ([threat-model.md](threat-model.md), question 4). A list by class is needed and is not enough. Brick gives a smoke damper’s command the same class as any other damper’s, a unit may carry only a general class such as `Equipment`, a site type says nothing to the list, and a class can be corrected later. In each case a point would be off the list with nobody told (design lead, 2026-12-24).
+The owner decided on 2026-12-19 that a shipped list of point roles is off limits to every agent grant: freeze protection, high and low static limits, smoke and fire interlocks, lab and clinic pressurization, refrigerant safety ([threat-model.md](threat-model.md), question 4). A list by class is needed and is not enough. Brick gives a smoke damper’s command the same class as any other damper’s, a unit may carry only a general class such as `Equipment`, a site type says nothing to the list, and a class can be corrected later. In each case a point would be off the list with nobody told. So the owner decided on 2026-12-24 that **every point starts closed to agents until an Administrator opens it**, whatever its class. That replaces the part of the first decision by which a grant covered every point off the list. The list stays.
 
-So the point says it, not only its class:
+**One rule covers every way round it.** A point is open only while one stored act of an Administrator says so, for exactly what that person saw. Nothing else opens a point, and whatever changes what the person saw takes the opening out for good (design lead, 2026-12-24).
 
-- **Closed until a person opens it.** An allow list entry has one more field, “agents may command this”. It starts as no, whatever the class. While it is no, no agent grant covers the point, a grant for the whole site included.
-- **Opening is an authority change**: Administer access, a fresh sign-in, and a set of points shown one by one before it is saved. The page asks whether the point, or the unit it belongs to, protects people, the building or a machine, and “not sure” leaves it closed.
-- **What the list still does.** A point whose role is on the list cannot be opened. The entry must first come off the list, by the owner’s rule: an Administrator, a fresh sign-in and a reason. The list is asked again at every command, so an entry that is added later closes points that were open.
-- **A class that says too little.** A point without an accepted class cannot be opened. One whose class, or whose unit’s class, is general is opened by itself, never in a set, and with a reason. A class is general when it is `Point`, `Command`, `Setpoint` or `Equipment`, or when a class with a role on the list is a kind of it.
-- **A site type can only add.** A site may put one of its types on the list. No type takes a point off it.
-- **An opening holds for what the person saw.** It names the point’s classes and type, its unit, and the unit’s classes and type. While any of these differs in the revision that runs, the opening does not count. The plan of the change names each point that closes this way, and an Administrator may open it again. A class that a new vocabulary pack only renames is the same class.
-- **Everything an agent can ask for** is held to this: a command, a proposal of one, and each point that a named action would command. The refusal says “off limits to agents”, and whether the list, a missing opening or a changed class is the cause. Once command authority runs the revision that closes a point, an agent’s claim on it is not renewed and lapses with its lease.
+**What opens a point**
 
-The absence of the field only takes authority away, so a rollback or an older draft never opens a point again ([configuration-identity.md](configuration-identity.md), “Acts that only take authority away”). The field and the list ship with v0.11, before the first agent can command. What stays with people is the answer itself: a person who opens a smoke damper as an ordinary damper is stopped by nothing but the question.
+- One operation of its own, from v0.11, writes the field `agents` of an allow list entry. It takes Administer access, a fresh sign-in, and a set of points shown point by point. The page asks whether the point, or what it belongs to, protects people, the building or a machine. “Not sure” leaves it closed.
+- Closed is the absence of the field. A new entry has none, one for a point that comes back to the allow list included.
+- No draft, bulk edit, sheet, file, template, pack or import can write the field, and an apply names each opening that its file holds and leaves it out.
+- A point whose role is on the list cannot be opened. The entry must first come off the list, by the owner’s rule: an Administrator, a fresh sign-in and a reason. That opens nothing by itself.
+- A point without an accepted class or owner cannot be opened, and neither can one whose owner has no accepted class. Where the class of either is general, the point is opened alone, never in a set, and with a reason. A class is general when it is `Point`, `Command`, `Setpoint` or `Equipment`, or when a class with a role on the list is a kind of it. An owner may be a unit, a space or a group.
+- A site may put one of its types on the list. No type takes a point off it.
+
+**What an opening is for.** It holds the point’s classes and type; its owner, with that one’s classes and type; the device, the object and the property that the point writes; and the points that the running programs can move from it, through however many programs. The page shows them all, the last as “this also moves”.
+
+**What closes a point.** A revision that changes any of these takes the field out in the same revision, and so does an entry that joins the list, by hand or with an update. The plan names each point that closes. Changing it back does not open it again. Three things are no change: a new address for the same device and object, a class that a vocabulary pack only renames, and a program that stops. A replaced device closes its points when a person confirms it, as it takes their test writes ([driver-binding.md](driver-binding.md), “Replaced and moved devices”). The check at each command also compares the opening with the revision that runs, so an opening that was left in by mistake does not count.
+
+**A second copy never opens one.** A rollback and an older draft leave the field out ([configuration-identity.md](configuration-identity.md), “Rollback”). After a restore, a return or a rollback of an update, a point is open only where both stores have the same opening. On a clean box, for a copy, and where the replaced store cannot be read, every point is closed; the review after the restore lists what the bundle had open, and an Administrator opens it again.
+
+**The check goes with the cause, not with the level.** A claim made because an agent acted is held to this at whatever level and by whatever service it is made. So an agent is refused:
+
+- a command, a proposal of one, a tuning input, and a named action, for each point that it would command;
+- a one-off change of a schedule, as a whole, when a target of the schedule or of one that follows it is closed. When a target closes later, or a closed one joins, the one-off changes that agents made there are taken out, as Stop agents does;
+- a renewal, once command authority runs the revision that closed the point.
+
+Releasing its own claim always passes. Other proposals, such as a schedule edit or a promotion, become the act of the person who approves them, and the plan that this person sees names each closed point that they would move. A program that a person promoted is that person’s act too. The refusal says “off limits to agents”, and whether the list, a missing opening or a changed fact is the cause.
+
+**An agent’s claim on a point that closes.** The next command is refused at once. The claim itself ends with its lease, at most 60 minutes later, as after the end of a grant. The plan lists such claims and offers to release them at once, with the choice set to yes. Closing a point is also an act that only takes authority away, so no publish that is held up delays it ([configuration-identity.md](configuration-identity.md), “Acts that only take authority away”).
+
+**What stays with people** is the answer itself. A person who opens a smoke damper as an ordinary damper is stopped by nothing but the question, and a controller that somebody programs anew under the same object numbers looks the same to the node.
+
+**Tests the build owes:** a closed point under a grant for the whole site; a role on the list; an entry that leaves the list; a point that is bound to another object of the same class; a class changed and changed back; a point that moves to another unit; a point that leaves the allow list and returns; a rollback; a restore of a bundle from before the closing, on the same box and on a clean one; a file, a sheet and a pack that hold an opening; a one-off change where only a following schedule has a closed target; a program that begins to move a closed point from an open one; a named action over an open and a closed point; the release of a claim on a closed point.
 
 ### Leases
 

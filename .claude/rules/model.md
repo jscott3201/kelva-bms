@@ -86,10 +86,11 @@ wins: tell the lead so this file is corrected.
 - A site type (v0.7.1, AIO-1185) is the site's own name under exactly one released class. A row that
   names a type always holds that class as an accepted one too, checked at acceptance and at publish.
   The binder request, rules and sequences read released classes only and never see a type or a
-  subclass statement. A type may put points on a list that protects, never take one off.
+  subclass statement; nor does any reader outside the note's short list. Only a person accepts a type or
+  its place on a unit.
 - A site tag is declared before it is used (v0.7.1, AIO-1186): one spelling, set kinds and values. It
-  never drives binding. A type or tag that an alarm scope, a schedule target, a route or a grant
-  selects by is no label change; the plan names what it moves.
+  never drives binding. A type or tag change that moves something in an alarm scope or a schedule target
+  is a binding basis change, in a grant's scope (tags only) an authority change; the plan names it.
 - A tenant is a record with dated spaces and dated meter shares (v0.14, AIO-925), not a site tag: one tenant
   or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
   of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack

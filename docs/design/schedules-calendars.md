@@ -140,7 +140,7 @@ A schedule’s targets are written as rules, not as a point list. Each rule has:
 **Resolution happens at publish, never at run time.** When a schedule revision is saved, or a site revision that changes the model section is published, the node resolves each rule against accepted facts in the published model and stores the concrete list. The evaluator only ever reads that stored list.
 
 - Saving a schedule shows the resolved list and what changed since the last revision.
-- Publishing a site revision that changes the model section lists, in its impact report, every schedule whose targets would change: points gained, points lost. The publisher sees it before publishing. Lost points are released; gained points are commanded from the publish.
+- Publishing a site revision that changes the model section lists, in its impact report, every schedule whose targets would change: points gained, points lost. The publisher sees it before publishing. The schedules service answers this question again at the commit; no answer refuses the publish, and another answer sends the change back to be planned again ([site-model.md](site-model.md), “What a label may move”). Lost points are released; gained points are commanded from the publish.
 - A match with no point of the named class is listed as “no target”, not skipped silently.
 
 **One schedule per point.** The Schedule level has one slot per point. A save or publish that would put two schedules on one point is refused, naming both. An operator override is not a second schedule and is unaffected.
@@ -500,7 +500,7 @@ Immutable revisions with digests are the shape the audit and signing design (AIO
 
 - It can read schedules, calendars, the preview, the timeline and drift reports. The preview is the same pure function the node runs, so an agent can test an idea before proposing it.
 - It can propose any edit. A proposal is a draft revision with the agent’s reasons; it does nothing until a person saves it.
-- Decided by the owner on 2026-12-19: an agent with the right may add a one-off change directly, inside tighter limits set per schedule for agents (proposed default: at most 4 hours long, starting within 24 hours). The change is marked as agent-made in the schedule and in the audit record.
+- Decided by the owner on 2026-12-19: an agent with the right may add a one-off change directly, inside tighter limits set per schedule for agents (proposed default: at most 4 hours long, starting within 24 hours). The change is marked as agent-made in the schedule and in the audit record. It is refused as a whole when a target of the schedule, or of one that follows it, is closed to agents, and taken out when a target closes later ([command-authority.md](command-authority.md), “Points that agents keep off”; owner, 2026-12-24).
 - It may never change the weekly table, calendars, targets, limits or a field schedule’s mode.
 - The agent stop switch blocks new agent changes and lists the agent-made one-off changes still in effect, with one action to remove them.
 

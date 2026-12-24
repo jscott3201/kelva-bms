@@ -112,9 +112,10 @@ lead moves the rules in when the release opens.
   person gets the answer, and a start counts a switch as tripped when the store or that file says so.
 - Automation and agent output commands need a device-side fallback or a safe-to-hold flag, and an
   on-site test write before automation may command a point. People are exempt from both.
-- Every point is closed to agents until an Administrator opens it on its allow list entry (v0.11, AIO-157). The
-  opening counts only while the point's and its unit's classes and types are the ones it was given for, and never for a
-  role on the shipped list. No grant, class, type, pack or rollback opens a point.
+- Every point is closed to agents until an Administrator opens it (v0.11, owner, AIO-157): one operation writes the field
+  on its allow list entry, and no draft, file, import, pack, rollback or restore does. A revision that changes the
+  point's or its owner's class or type, the owner, the device or object, or what programs move from it takes the field
+  out. The check goes with the cause: a schedule one-off or a named action by an agent is held to it too.
 - The Emergency level is used only from the site (site network or console), never by an agent.
 - Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
   is an attribute, a short lease is renewed per frame, and the device is written on change only.

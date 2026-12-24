@@ -253,7 +253,7 @@ The view itself is in the first release because the workspace’s filter languag
 
 Brick and the extension do not name every machine in a building: a glycol feeder, a snow melt loop, a pool unit. From v0.7.1 a site may name its own kinds of equipment and points, each as a narrower kind of one released class (owner decision, 2026-12-24, AIO-1185; it replaces the answer of 2026-12-19 that a site may not define its own classes). A released class is one that the pinned vocabulary pack holds.
 
-**The rule.** Everything that makes a decision reads the released class. Everything that talks to a person may use the site type. So a glycol feeder that is a kind of pump is read by the rules for pumps, and its page, its lists and its alarm rules can say “Glycol feeder”.
+**The rule.** A closed list of readers may choose by a site type: lists, saved views and the filters in them, search, reports, the templates of pages, alarms and equipment, and the scope of an alarm rule. **Every reader that is not in this list reads the released class**, a new one too, such as settings by class, retention, sensor tolerances, test scripts and sets of fault rules. So a glycol feeder that is a kind of pump is read by the fault rules for pumps, and its page, its lists and its alarm rules can say “Glycol feeder”. `siteType()` is refused in a schedule target and in a grant, with the reason; a tag may stand in both.
 
 | `site_type` | Meaning |
 | --- | --- |
@@ -262,15 +262,16 @@ Brick and the extension do not name every machine in a building: a glycol feeder
 | key | What a filter writes, such as `glycol-feeder`. Fixed once made |
 | name, meaning | A label, and one sentence on what the thing is |
 | parent | One released class of the same kind, never another site type, an alias or a retired class |
-| lifecycle state | In use or retired |
+| lifecycle state | Proposed, in use or retired |
 
 - **Always beside its class.** An equipment or point meaning row may name one site type, and only one whose parent is among the row’s accepted classes. The class rows stay the stored meaning. The check runs at acceptance and again at publish. It is needed because nothing else would notice: in a trial on 2026-12-24, a unit that had only a site type was refused by the binder, but passed the graph’s shapes unchecked, since no shape applies to a class that nobody released.
-- **Who reads what.** The binder request, fault rules, sequences, derived points, recording defaults, normal bands and command limits read the released classes and are not told of the type. A list that protects something reads them too, and a site type may add to it but never take from it: whether an agent may command a point is a person’s answer on the point itself, which a new class or type takes back ([command-authority.md](command-authority.md), “Points that agents keep off”). Lists, filters, reports, and page, alarm and equipment templates may choose by the type. Where a type has no template of its own, the released class’s is used.
-- **Making one** starts at a class search that found nothing. The page shows the nearest three released classes first, then asks which one the thing is a kind of, and says what follows: “Rules read this as Pump. 2 rules look for pumps.” If no rule should read it, the person picks a general class, such as `Equipment`. The page then says what is lost: no fault rule watches it, and agents stay off its points until an Administrator opens each one. A name that equals a released class’s is refused, and one that is close to it is answered with that class.
-- **Who.** It takes the Accept right. From v0.11 an agent may propose a type, with a reason that names the nearest released classes and says why each does not fit; a proposal without one is refused. Only a person accepts it.
-- **Changing the parent** changes what rules read, so it is a binding basis change. The plan names every unit and binding it touches, and each unit’s new class is a proposed fact that a person accepts. The type and the classes change in one publish, so no unit is ever without a class.
+- **Who reads what.** The binder request, fault rules, sequences, derived points, recording defaults, normal bands and command limits read the released classes and are not told of the type. A list that protects something reads them too, and a site type may add to it but never take from it: whether an agent may command a point is a person’s answer on the point itself, which a new class or type takes back ([command-authority.md](command-authority.md), “Points that agents keep off”). Where a type has no template of its own, the released class’s is used.
+- **Making one** starts at a class search that found nothing. The page shows the nearest three released classes first, then asks which one the thing is a kind of, and says what follows: “Rules read this as Pump. 2 rules look for pumps.” If no rule should read it, the person picks a general class, such as `Equipment`. The page then says what is lost: no fault rule watches it, no list of protected roles knows it, its sensors get no tolerance and its points no normal band of their class, and agents stay off its points until an Administrator opens each one alone.
+- **Close names.** A name is compared after case, spaces and punctuation are taken away. One that then equals the name of a released class, another type or an own word is refused, and the page names what it equals. One that differs by one or two letters, or has the same words in another order, is answered with that class or type first, and the person may go on. Site tags use the same measure among themselves.
+- **Who.** To make a type, to change its parent and to put it on a unit or a point are facts that need the Accept right, wherever they come from: in a bulk edit, a returned sheet, a template or a file each is a proposal until a person accepts it. So no draft that holds one is an agent’s to publish. From v0.11 an agent may propose a type, with a reason that names the nearest released classes and says why each does not fit; a proposal without one is refused. Only a person accepts it.
+- **Changing the parent** changes what rules read, so it is a binding basis change. The plan names every unit and binding it touches, and each unit’s new class is a proposed fact that a person accepts. The type and the classes change in one publish: the old parent’s row is retired there, a unit’s other classes stay, and no unit is ever without a class.
 - **A unit whose class changes** to one that does not fit its type loses the type in the same draft, and the plan says so.
-- **Leaving a type.** One act takes it off its units, which keep their released class. When a later pack has the class at last, one act proposes that class for every unit of the type, a person accepts, and the type is retired. Ids, history and pages stay. When a pack renames or retires a parent, the type follows the same migration table as any class (“Moving to a new Brick or extension version”).
+- **Leaving a type.** One act takes it off its units, which keep their released class. When a later pack has the class at last, one act proposes that class for every unit of the type, a person accepts, and the type is retired. Ids, history and pages stay. When a pack renames a parent, the type follows the same migration table as any class (“Moving to a new Brick or extension version”). When it retires one with no successor, the type goes back to proposed with the rows of that class, and the units lose the type in that revision. The review list keeps which units had it, so that one act can put it back under a new parent. A type is not retired while an alarm rule’s scope selects by it; the refusal names the rule.
 - **Outside the node.** The served Haystack and Brick views show the released class only. A person who exports the model may ask for the site’s types too: each is written as `urn:kelva:type:` and its id, under its parent, marked as the site’s own, and every unit still carries its released class. An imported file’s unknown class becomes a proposed site type when the file itself places it under a released class of the same kind (AIO-289).
 - **Still closed to a site:** a new relation, a new unit, another parent for a released class, and a new function for derived points. Each would change what a rule computes.
 - **Bounds, proposed.** 200 types a site, 64 characters for a name, 500 for the meaning.
@@ -285,19 +286,21 @@ A site also needs labels that say nothing about what a thing is: a cost centre, 
 
 - **The declaration**, `site_tag`: an id (`tg_`), a key that is fixed once made, a name, an optional meaning, what it applies to (space, equipment, group, point), and its value: none, one of a fixed list, or a short text.
 - **One spelling.** A key or name that differs from an existing one only in case, spaces or punctuation is refused, and the existing tag is named. A tag that is not declared, or a value outside its list, is refused wherever it comes from: the workspace, a bulk edit, a returned sheet or the site directory.
-- **Retiring a tag**, or removing a value in use, names each unit, saved view and scope that reads it. It is refused while an alarm rule, a schedule target, a notification route or a grant reads it.
+- **Retiring a tag**, or removing a value in use, names each unit, saved view and scope that reads it. It is refused while an alarm rule, a schedule target or a grant reads it. A tag is in use or retired, and the key of a retired tag or type stays taken. A saved view that still names one opens with an error that says which, never with an empty list.
 - **Bounds, proposed.** 200 tags a site, 50 fixed values a tag, 16 tags on one entity, 200 characters for a text value.
 
 ### A site’s own word for a class
 
-A site may set one word of its own for a released class, such as “RTU” for a rooftop unit (AIO-1186, v0.7.1). Pages and lists show it, search finds both, and the released name stays beside it on the class’s page and in the picker. It is a label: no filter, rule, export or served view uses it.
+A site may set one word of its own for a released class, such as “RTU” for a rooftop unit (AIO-1186, v0.7.1). Pages and lists show it, search finds both, and the released name stays beside it on the class’s page and in the picker. It is a label: no filter, rule, export or served view uses it. Only a person sets it, in at most 64 characters, and by the measure for close names it may not equal another class’s name, a type’s name or another own word: “Boiler” on a chiller would mislead whoever reads the page.
 
 ### What a label may move
 
-A site type, a tag and a word are labels, and a label change is saved in one action. But a filter may select by a type or a tag, so putting “critical” on a unit can move it into an alarm scope. The publish step computes this like any other impact:
+A type that a person has accepted, a tag and a word are labels, and a label change is saved in one action. But a filter may select by a type or a tag, so putting “critical” on a unit can move it into an alarm scope. What counts is what the change **moves**, not what it could move. The publish step computes it like any other impact:
 
-- If a type or tag change moves something into or out of an alarm rule’s scope, a schedule target or a notification route, the plan names it. It is then a binding basis change and no label change, so an agent cannot publish it on its own. What “Impact” says about an active Critical alarm that a publish would end holds here too.
-- If a grant’s scope reads the type or the tag, the change is of the authority class ([configuration-identity.md](configuration-identity.md), “Change classes”). No release has such a scope yet; the rule holds for the first one that does.
+- If the change moves something into or out of an alarm rule’s scope or a schedule target, the plan names it. It is then a binding basis change and no label change, so an agent cannot publish it on its own. It flags no binding and asks for no choice between hold and run, since no binding reads a type or a tag. What “Impact” says about an active Critical alarm that a publish would end holds here too.
+- If it moves something into or out of a grant’s scope, which only a tag can, the change is of the authority class ([configuration-identity.md](configuration-identity.md), “Change classes”). No release has such a scope yet; the rule holds for the first one that does.
+
+Alarm rules and schedules are operated outside revisions, so what they select can change between the plan and the publish. The schedules service therefore answers the same question as the alarm service (“Impact”), at the plan and again at the commit. No answer refuses the publish, and a class that comes out differently at the commit sends the change back to be planned again. Notification routes offer neither a type nor a tag to select by ([notifications-escalation.md](notifications-escalation.md)).
 
 ## Revisions and change history
 
@@ -319,7 +322,7 @@ Undo is a new draft that reverses a revision’s changes. There are no branches 
 
 ### What needs a draft
 
-Everything goes through a draft, so there is one history. Edits that change no meaning (a name, a description, a site type, a site tag, a floor plan position) can be saved with one action that drafts and publishes together. The publish step decides which kind an edit is by computing its impact, not by trusting the screen it came from (“What a label may move” says when a type or a tag is more than a label).
+Everything goes through a draft, so there is one history. Edits that change no meaning (a name, a description, a site tag, a floor plan position) can be saved with one action that drafts and publishes together. The publish step decides which kind an edit is by computing its impact, not by trusting the screen it came from (“What a label may move” says when a type or a tag is more than a label). A site type on a unit is a fact that a person accepts first (“Site types”).
 
 ### Impact
 
@@ -328,7 +331,7 @@ Before a publish goes through, the node works out what it touches:
 - **Bindings.** Each binding records the model facts it relied on, in a `binding_basis` table: the points, their classes and owners, the part and feeds edges, the pairings, populations and derivations. If the revision changes or retires any of them, the binding is listed. The basis cites the site revision number and the model section digest it was built from.
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
-- **Saved views, alarm rules and schedules** that name a retired entity. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, and `kelva-node` wires the two. If the answer does not come, the publish is refused, never let through unasked.
+- **Saved views, alarm rules and schedules** that name a retired entity, or whose scope or target a type or a tag change moves. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, the schedules service answers the same way for its targets, and `kelva-node` wires them. If the answer does not come, the publish is refused, never let through unasked.
 - **Unit values** that a running deployment reads, with the old and new number; one taken away while it is read blocks the publish (“Values for each unit” above).
 - **Open tenancies** on a space or meter the revision retires, which block it (“Tenants” above).
 
@@ -383,7 +386,7 @@ The node does not choose these versions freely. The binder inside the pinned eng
 A new pack arrives only with a node release that also moves the engine and library pins. On update:
 
 1. Every class in the model is looked up in the new pack. A renamed or replaced class follows a migration table shipped with the pack.
-2. A class with no successor sends its rows back to proposed, with the old class kept as the basis. They show up on the review list.
+2. A class with no successor sends its rows back to proposed, with the old class kept as the basis. A site type under it goes back to proposed too, and its units lose the type in that revision. All of them show up on the review list, with the units that had the type.
 3. The result is published as a new revision that records the new pack.
 4. Every binding is decided again, as part of the requalification pass a node update already runs (AIO-64).
 
@@ -488,7 +491,7 @@ Some BMS products ask an integrator to build a navigation file or a tag-based hi
 
 ### Search and filters
 
-Search covers names, descriptions, classes with their site’s own words, site types and site tags. Beyond search there is one filter language for lists, saved views, alarm scopes and permission scopes: Haystack filter syntax over the generated tag view, extended with a class test that includes subclasses, `siteTag(key)` for a declared tag and `siteType(key)` for a site type. An example: `point and temp and sensor and equipRef->ahu and siteTag(critical)`. A class test finds a unit through its released class, whether or not it has a site type. A key that the site has not declared is refused with the nearest one named, never answered with an empty list (AIO-207). Integrators already know this syntax, and it stays readable in a configuration file.
+Search covers names, descriptions, classes with their site’s own words, site types and site tags. Beyond search there is one filter language for lists, saved views, alarm scopes and permission scopes: Haystack filter syntax over the generated tag view, extended with a class test that includes subclasses, `siteTag(key)` for a declared tag and `siteType(key)` for a site type, which a schedule target and a permission scope refuse (“Site types”). An example: `point and temp and sensor and equipRef->ahu and siteTag(critical)`. A class test finds a unit through its released class, whether or not it has a site type. A key that the site has not declared is refused with the nearest one named, never answered with an empty list (AIO-207). Integrators already know this syntax, and it stays readable in a configuration file.
 
 The exact grammar and the resource shapes belong to the API note (AIO-18). This note asks only that the API use one filter language everywhere.
 
