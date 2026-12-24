@@ -24,8 +24,8 @@ lead so this file is corrected.
   itself: JSON on stdout (code `wrong_argument`, outcome refused), text on stderr, exit code 2. Clean the
   typed values in clap's text with the character classes in `kelva-base`, since it repeats them, control characters
   included. `--help` and `--version` print text on stdout and exit 0.
-- `kelva login` signs a person in through the browser with a device code, so the session is theirs and
-  carries their origin and, on a remote road, a fresh second factor (v0.4, AIO-814). `kelva settings list`,
+- `kelva login` signs a person in through the browser: over a loopback address with PKCE on the same computer, with
+  a device code only where there is no browser or when asked. The session is theirs and carries their origin and, on a remote road, a fresh second factor (v0.4, AIO-814). `kelva settings list`,
   `explain` and `change` (same issue) call the three settings operations and nothing else; bounds, direction and rights are the node's, and a refusal prints the node's reason code.
 - Terminal screens (`kelva setup`, `kelva console`, `kelva diag watch`) sit behind the `tui` feature,
   on by default. They never write to equipment, have a plain or JSON twin, clean all device text, work

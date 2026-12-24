@@ -310,21 +310,62 @@ the provider").
 ## Stronger sign-in
 
 Decided 2026-12-20 (owner question 8). A passkey's relying party must be a domain name, never an
-IP address, which is why passkeys were left for later in configuration-identity.md. Every remote
+IP address, so the password and the one-time code of configuration-identity.md stay beside it. Every remote
 road can give the node a name: the site's own DNS, a name from a mesh VPN, or the site link's relay name.
 
 - When the node is reached by a DNS name and its listener certificate covers it, the node offers
   passkeys bound to that name.
 - Where such a name exists, remote Administrator and Engineer sign-ins need a passkey, or a factor
-  the identity provider reports as phishing-resistant. A one-time code is the fallback where no
-  name exists, and the posture view says which applies.
+  the identity provider reports as phishing-resistant, with one exception for making the first
+  passkey (below). A one-time code is the fallback where no name exists, and the posture view says
+  which applies.
 - Every remote sign-in needs a second factor, whatever the role's own setting: a fixed floor
   (threat model L4). A site may relax the second factor per role only for local sign-ins.
 - Local sign-in rules do not change.
 
-**No library fits yet** (checked 2026-12-23). `webauthn-rs` 0.6.3 is MPL-2.0, which `deny.toml` refuses. `webauthn_rp`
-0.3.0 has three open advisories. The `passkey` crates are for the client's side. AIO-566 checks again when v0.11.2 is
-shaped. If nothing has changed, the owner decides whether MPL-2.0 is allowed for `webauthn-rs` and the crates of its
+**Each node has passkeys of its own** (owner, 2026-12-24; AIO-1238). The relying party is the whole host name the
+person used, never a parent domain, and the node accepts an answer only from exactly that name. So:
+
+- A person makes a passkey at each node, and one for each name they use it by, such as a local name and a relay name.
+  The browser offers the right one by itself.
+- One passkey shared by many nodes under a relay's domain is refused as a design. It needs the relay, it makes the
+  domain's owner the relying party of every site, and it conflicts with listing that domain as one whose names belong
+  to different parties. In a trial (Chromium 159, 2026-12-24) making it again for the same person at a second node
+  silently replaced the first. A person with many sites uses their company's provider instead ("Identity across sites").
+- The node asks for user verification, a PIN or a fingerprint, and refuses an answer that does not report it. So a
+  passkey is a whole sign-in and counts as both proofs. The user handle is random for each account and
+  says nothing about the person.
+- Adding a passkey needs a fresh sign-in, and from a remote road a fresh second factor. It is a security notice to that
+  person from v0.11.2 on (AIO-971 brings the notices at v0.9).
+- When a node gets another name, passkeys for the old one stop working. The change says so first and counts whom it
+  leaves with a password and a one-time code only. They get a passkey for the new name as below.
+- On a shared station a passkey kept in the station's own login would let anybody there use it. The page says so and
+  points to a hardware key or the password.
+
+**The first passkey for a name that is used only from outside** (owner, 2026-12-24; AIO-566). A passkey for a relay's
+name, or for a new name of the node, can only be made at that name. An Administrator or Engineer who comes in there
+already needs one. So the rule above has one exception, for one person and one passkey at a time, with two ways to it:
+
+- **Somebody who can sign in on site allows it for themselves.** In a local session with a fresh sign-in and a fresh
+  second factor, also where the role needs none on site, they name the host, which must be one that the listener
+  certificate covers. For 72 hours their password and one-time code then open a session at that name. It can add one
+  passkey for that name and do nothing else, and it ends with that.
+- **Somebody who never comes on site gets an invite code** that was marked for use from outside
+  ([configuration-identity.md](configuration-identity.md), "Invite codes"). At such a name they make the passkey with
+  the code as its proof, beside a password and a one-time code. A person who has an account already gets the code by a
+  reset.
+
+Nobody allows it for another person in any other way. Only storing the passkey spends the permission, so of two
+sessions one succeeds. It also ends after the 72 hours (counted as for an invite code), with a reset of the sign-in, when
+the person's access or remote flag ends, and in every store that comes from a restore, a return or a rollback. A new
+one replaces the one before. Allowing it and using it are audit records and security notices to that person, with the
+address that used it, and who finds it spent knows that somebody else was there. Where neither way is open, the site
+setting for the kind of second factor is left, and it holds for everybody.
+
+**The library is chosen when v0.11.2 is shaped** (AIO-566; checked 2026-12-24 with cargo-deny against `deny.toml`).
+`structured-webauthn` 0.1.1, `passki` 0.5.1 and `passkey-auth` 0.3.2 pass, but each is young and has one maintainer, and
+none was tried on a real sign-in. `webauthn-rs` 0.6.3 is MPL-2.0, which `deny.toml` refuses, and `webauthn_rp`
+0.3.0 had three open advisories on 2026-12-23. The `passkey` crates are for the client's side. If none of the first three holds up in review, the owner decides whether MPL-2.0 is allowed for `webauthn-rs` and the crates of its
 project that it brings, about five. It asks for the source of its own files only, so the node's licence would stay as it
 is, and each release would say where that source is. If the answer is no, a remote Administrator or Engineer keeps the
 one-time code also where a name exists, until a library fits, and the posture view says so. That changes the rule above, so
