@@ -81,6 +81,27 @@ proptest! {
 }
 
 #[test]
+fn a_page_of_a_kind_has_as_many_entries_as_were_asked_for_and_never_more_than_the_longest() {
+    const MOST: usize = Reader::LONGEST_PAGE;
+    let folder = mixed(&[0; MOST + 1]);
+    let all = MOST as u64 + 1;
+    for (after, limit, last, end) in [
+        (0, 1, 1, PageEnd::Limit),
+        (0, MOST, all - 1, PageEnd::Limit),
+        (0, MOST + 1, all - 1, PageEnd::Limit),
+        (0, usize::MAX, all - 1, PageEnd::Limit),
+        // The last one is on it, and the page is full.
+        (1, MOST, all, PageEnd::Newest),
+        (all - 3, 2, all - 1, PageEnd::Limit),
+        (all, 1, all, PageEnd::Newest),
+    ] {
+        let expected = Vec::from_iter(after + 1..=last);
+        let page = page(&folder, after, NonZeroUsize::new(limit).unwrap());
+        assert_eq!(page, Ok((expected, all, end)), "{after} {limit}");
+    }
+}
+
+#[test]
 fn a_page_of_a_kind_with_big_bodies_ends_at_a_megabyte_and_the_next_goes_on() {
     let body = json!({ "words": "x".repeat(LONGEST_BODY - 100) });
     let big = Entry::of(act(&stamps().1, Of::<0>(body))).unwrap();
@@ -218,6 +239,26 @@ fn a_row_that_the_file_does_not_give_is_an_error_of_the_store_to_the_newest_and_
         &|folder| drop(tamper(folder, is_no_number)),
         Damage::Unreadable,
     );
+}
+
+/// That entry is whole, and only its kind says that it was not asked for.
+#[test]
+fn an_index_that_leads_to_an_entry_of_another_kind_gives_that_entry_to_nobody() {
+    let folder = mixed(&[1, 0, 1]).as_after_a_kill();
+    let mut file = fs::read(folder.file()).unwrap();
+    let record = [KINDS[0].as_bytes(), &[2, 2]].concat();
+    let is_there = |at: &usize| file[*at..].starts_with(&record);
+    let place = (0..file.len()).find(is_there).unwrap();
+    file[place + record.len() - 1] = 3;
+    fs::write(folder.file(), file).unwrap();
+    assert_eq!(page(&folder, 0, ALL), damaged(3, Damage::Altered));
+    assert_eq!(last(&folder, u64::MAX), damaged(3, Damage::Altered));
+    // And so does whoever has a wrong number from somewhere else.
+    let mut reader = read(&folder);
+    let moment = reader.transaction().unwrap();
+    let of = |kind, sequence| entry_of_kind(&moment, kind, sequence).map(|entry| entry.sequence);
+    assert_eq!(of(KINDS[0], 1), damaged(1, Damage::Altered));
+    assert_eq!((of(KINDS[1], 1), of(KINDS[0], 2)), (Ok(1), Ok(2)));
 }
 
 /// The number in one record of the index is another one than that which the index is sorted by.
