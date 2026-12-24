@@ -5,8 +5,8 @@ use std::fmt;
 
 use rusqlite::Transaction;
 
-use super::check::{Broken, Damage, Entries, why};
-use super::newest;
+use super::check::{Broken, Entries, why};
+use super::of_kind::last_of_kind;
 use super::reader::read;
 use super::stored::StoredEntry;
 use crate::clock::BootId;
@@ -28,18 +28,7 @@ const FROM_THE_END: &str = "SELECT sequence, iif(octet_length(boot) = octet_leng
 /// [`NoEntry::Store`], and [`NoEntry::Damaged`] when that entry is there and cannot be read. An older one is not looked
 /// for then: it says how things stood before.
 pub fn newest_entry(moment: &Transaction<'_>, kind: &str) -> Result<Option<StoredEntry>, NoEntry> {
-    let Some(place) = newest(moment, kind)? else {
-        return Ok(None);
-    };
-    let entry = whole(moment, place.sequence.cast_signed())?;
-    if *entry.kind != *kind {
-        // The index has the kind with the number of another entry.
-        return Err(NoEntry::Damaged(Broken {
-            sequence: place.sequence.cast_signed(),
-            how: Damage::Altered,
-        }));
-    }
-    Ok(Some(entry))
+    last_of_kind(moment, kind, u64::MAX)
 }
 
 /// The newest entry by its number that was made in another run of the boot clock than `boot`, whatever its times say.

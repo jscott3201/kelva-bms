@@ -35,7 +35,8 @@
 //! # Reading it
 //!
 //! A [`Reader`] gives the entries after a [`Cursor`], page by page. The cursor has the [id of the journal](journal_id), so
-//! that nobody goes on in another one by a number alone.
+//! that nobody goes on in another one by a number alone. A crate that wants only the entries of [one kind](page_of_kind)
+//! gets them without a walk through the others.
 //!
 //! # Nothing is deleted
 //!
@@ -59,6 +60,7 @@ mod identity;
 mod kinds;
 mod newest;
 mod numbers;
+mod of_kind;
 mod reader;
 #[cfg(any(test, feature = "journal-schemas"))]
 pub mod schemas;
@@ -83,6 +85,7 @@ pub use self::export::{Filter, Format, NotExported, export};
 pub use self::identity::{SHAPE as IDENTITY_SHAPE, journal_id};
 pub use self::kinds::{Body, EntryKind};
 pub use self::newest::{NoEntry, newest_entry, newest_of_another_boot};
+pub use self::of_kind::{PageOfKind, entry_of_kind, last_of_kind, page_of_kind};
 pub use self::reader::{Cursor, NoPage, Page, PageEnd, Reader};
 pub use self::service::{NodeService, SHAPE as SERVICE_SHAPE};
 pub use self::stamp::{NotAStart, Stamp, Stamps};

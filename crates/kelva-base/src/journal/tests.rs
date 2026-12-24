@@ -10,6 +10,7 @@ mod exporting;
 mod kinds;
 mod known;
 mod newest;
+mod of_kind;
 mod reading;
 mod trying_again;
 
