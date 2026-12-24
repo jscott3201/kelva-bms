@@ -380,7 +380,7 @@ If you have asked for a stop already, the stop goes on without the part that fai
 | `moved_again` | `running` | The part goes on. |
 | `ended_unasked` | `backing_off` | The part ended by itself. The node waits before it starts the part again. |
 | `held_the_store` | `backing_off` | A change of the part held the store for more than 2 seconds, and the disk was not the reason. |
-| `given_up` | `backing_off` | The part hung, and the node will start another one in its place. |
+| `given_up` | `backing_off` | The part hung, and the node will start another one in its place. A slow disk is the reason when the line `a part of the node held the store for long` comes with it. |
 | `start_failed` | `backing_off` | The part did not start. The node will try again. |
 | `back_off_over` | `starting` | The wait is over, and the part is being started. |
 | `too_many_failures` | `parked` | The part failed a fourth time in 10 minutes. |

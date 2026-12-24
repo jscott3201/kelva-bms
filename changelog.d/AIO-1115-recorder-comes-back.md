@@ -6,4 +6,4 @@ section: Added
   second change in ten minutes that held the store for more than two seconds by its own doing. A slow disk is no such
   failure: the recorder waits up to a minute before it tries again, so a fault event can reach the store that much later.
   Only when a call to the disk takes longer than thirty seconds is the recorder replaced, after a wait that doubles each
-  time, and that does not count for the four (AIO-1115).
+  time, up to a minute, and that does not count for the four (AIO-1115).
