@@ -3,9 +3,11 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kelva_base::time_zone::{SystemZones, ZoneName, choose};
 use rusqlite::Connection;
 use rustix::process::Signal;
 
+use crate::made_up_zones::{LATER, MadeUpZones};
 use crate::site::{LONG, Node, PAUSE, Site};
 
 /// Makes the next entry of the journal one that is never written, as a disk does that never answers. The connection
@@ -114,6 +116,26 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
         ask(&site, by),
         ask(&site, "SELECT id FROM base_service WHERE code = 'node'")
     );
+}
+
+/// Whoever starts a node can have `TZ` and `TZDIR` set for a program of their own. The reason in the entry tells a node that
+/// never looks at the installed files from one that found others in use, but not on a machine that has none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_uses_the_zone_data_that_is_installed_whatever_its_environment_says() {
+    let site = Site::new().await;
+    let zones = ["Etc/UTC", "Asia/Tokyo"];
+    let copy = MadeUpZones::at(site.folder.join("zones"), LATER, &zones);
+    let mut command = site.command();
+    command.env("TZ", "Asia/Tokyo").env("TZDIR", &copy.0);
+    let mut node = site.start_by(command);
+    kill(&mut node);
+    let expected = choose(&ZoneName::utc(), &SystemZones::installed()).unwrap();
+    let data = expected.data();
+    let (source, reason) = (data.source().code(), data.reason().code());
+    let entries = "SELECT concat_ws(' ', body ->> 'zone', body ->> 'source', body ->> 'release', body ->> 'reason') \
+                   FROM base_journal WHERE kind = 'node.zone_data.changed'";
+    let expected = format!("Etc/UTC {source} {} {reason}", data.release());
+    assert_eq!(ask(&site, entries), [expected]);
 }
 
 /// Another program has the store while the node compares its tables, and lets go of it when the node waits to write. In

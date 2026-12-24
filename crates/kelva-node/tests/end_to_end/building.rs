@@ -21,7 +21,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
-use kelva_base::time_zone::SystemZones;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_faults::recorder::{Now, Unknown};
@@ -37,6 +36,8 @@ use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
+
+use crate::made_up_zones::none;
 
 /// The step of both clocks.
 const STEP: Duration = Duration::from_millis(50);
@@ -425,8 +426,7 @@ path = {store:?}
 address = "{api}"
 "#
     );
-    check(file.as_bytes(), &SystemZones::at("/no/such/folder"))
-        .unwrap_or_else(|refused| panic!("{refused}"))
+    check(file.as_bytes(), &none()).unwrap_or_else(|refused| panic!("{refused}"))
 }
 
 fn lock(pace: &Mutex<Pace>) -> MutexGuard<'_, Pace> {

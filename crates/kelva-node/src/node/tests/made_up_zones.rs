@@ -1,6 +1,8 @@
-//! A copy of the operating system's zone data that a test makes. The tests of the configuration file use it too.
+//! A copy of the operating system's zone data that a test makes. The two test binaries of this package use it too.
 //!
 //! Every file in it has the rules of Tokyo, so that the offset says which copy a zone comes from.
+
+#![allow(dead_code, reason = "not every one of the three uses all of it")]
 
 use std::fs;
 use std::path::{Path, PathBuf};

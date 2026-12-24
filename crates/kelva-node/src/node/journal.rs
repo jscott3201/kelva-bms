@@ -34,7 +34,7 @@
 //! None holds a text from outside, with three exceptions, and each has a bound. Why a part ended can quote a device, and that
 //! is in the log.
 //!
-//! - The name of the site's time zone is that of the node file, and the zone data has it.
+//! - The name of the site's time zone comes from the node file. The zone data has it, and it has 64 characters at most.
 //! - The release of the zone data can come from a file of the operating system: four digits and one or two letters. The one
 //!   before it was read from the store, where anybody can have written it: 16 letters and digits at most.
 //! - The `engine_version` of the refused snapshots was read from the store too. Only one that looks like a version gets into

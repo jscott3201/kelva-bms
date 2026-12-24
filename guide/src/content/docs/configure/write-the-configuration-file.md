@@ -182,15 +182,16 @@ stays as you wrote it. These name no place and are refused: `right/...`, `posix/
 `localtime` and `Factory`.
 
 The rules of the time zones come from the operating system or from the copy that is a part of the node. At
-each start the node takes the newer one.
+each start the node takes the newer one. A copy of the operating system that does not say its release counts
+as older, so the node never uses it.
 
 The node takes its own copy for every zone when both are the same release, or when the operating system has no
 usable file for the zone of your site. A name that the copy in use does not have is refused, and the check says
 which copy that is.
 
 Governments change these rules at short notice. After you update the time zone data of the operating system,
-restart the node to use it. [The log](/configure/run-and-stop-the-node/#read-the-log) says at each start which
-copy and which release count.
+restart the node, because it chooses only at a start. The log then says which copy and which release it uses,
+and [why](/configure/run-and-stop-the-node/#why-the-node-uses-that-time-zone-data).
 
 ### `[network]`
 

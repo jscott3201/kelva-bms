@@ -305,9 +305,9 @@ part of the node itself.
 | Line | What it tells |
 | --- | --- |
 | `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
-| `the site has its time zone` | `zone` is the [time zone](/configure/write-the-configuration-file/#site) of the site. `source` says where its rules come from: `system` is the operating system, and `bundled` is the copy that is a part of the node. `release` is the version of the rules, and `reason` says why it is that copy. |
+| `the site has its time zone` | `zone` is the [time zone](/configure/write-the-configuration-file/#site) of the site. `source` says where its rules come from: `system` is the operating system, and `bundled` is the copy that is a part of the node. `release` is the version of the rules, and `reason` says [why it is that copy](#why-the-node-uses-that-time-zone-data). |
 | `the site has its time zone, and the zone data of the operating system cannot be used for it` | The node uses its own copy of the rules, and `reason` says why. With `file_missing`, the operating system has newer rules but no file for this zone. Some systems have the old names in a package of their own: on Debian and Ubuntu, install `tzdata-legacy`, or use the new name of the zone. With `file_too_large`, `file_does_not_parse` or `unreadable`, install the time zone data of the operating system again. Restart the node after that. |
-| `the journal cannot say which zone data the node used before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of the zone data is damaged, or another version of the node wrote it, and `error` says which. The node has written a new one and goes on. If the record is damaged, look for errors of the disk. |
+| `the journal cannot say which zone data the node used before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of the zone data is damaged, or another version of the node wrote it, and `error` says which. The start stores a new one. If the disk does not take that either, the [node does not start](#when-the-node-does-not-start). If the record is damaged, look for errors of the disk. |
 | `the API listens` | `api` is the address of the API. The API answers from this line on. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
@@ -370,6 +370,18 @@ The state of a device or of the network can change many times in a second. It ha
 
 If nobody takes the lines, the node goes on without them. It never waits for its log. When somebody takes them again, a
 line says how many are lost.
+
+### Why the node uses that time zone data
+
+`the site has its time zone` has one of these reasons. None of them is an error.
+
+| `reason` | What it means |
+| --- | --- |
+| `system_is_newer` | The copy of the operating system is newer, and the node uses it. |
+| `same_release` | Both copies are the same release. The node uses its own. |
+| `system_is_older` | The copy of the operating system is older. The node uses its own. |
+| `no_release_declared` | The copy of the operating system does not say its release, so it counts as older. The node uses its own, also after an update of the other. |
+| `no_system_files` | The operating system has no time zone files. The node uses its own copy. |
 
 ### When a part fails
 

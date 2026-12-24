@@ -8,7 +8,9 @@
 //! neither has another reason for it. The entry is stored in the change that [counts the start](super::journal::Journal::start),
 //! so no start has a number and zone data that nobody recorded.
 //!
-//! An entry that cannot be read says nothing of what was in use, so the start writes a new one. The next start finds that.
+//! An entry that cannot be read says nothing of what was in use, so the start writes a new one. The next start goes by that,
+//! with one exception: a damaged index can have a number for the old entry that is higher than any in the journal. Then each
+//! start writes one more with `previous_unreadable`, until the numbers of the journal have passed it.
 //!
 //! The design is the units, locale and time note, `docs/design/units-locale-time.md` (AIO-1038), "Zone rules".
 
@@ -56,8 +58,9 @@ pub(super) fn tell(zone: &TimeZone) {
     }
 }
 
-/// The node uses other zone data than at the start before, or this is the first entry of it. Local times can be other ones
-/// from here on, and with them those of a schedule.
+/// The node uses other zone data than the entry of this kind before this one has, there is none before it, or that one cannot
+/// be read. In the last case the data can be the same as before. With other data, local times can be other ones from here on,
+/// and with them those of a schedule.
 //
 // Every field has a bound, and there is no list, so it always fits.
 #[derive(Debug, Serialize)]
@@ -160,7 +163,7 @@ mod tests {
 
     use super::*;
     use crate::node::journal::Journal;
-    use crate::node::tests::building::{Folder, boot, untrusted};
+    use crate::node::tests::building::{Folder, Log, boot, untrusted};
     use crate::node::tests::made_up_zones::none;
 
     // The words of the fields that have a few only, for the schema.
@@ -184,8 +187,8 @@ mod tests {
         }
     }
 
-    /// Whether the start after an entry with these words goes by it. The next entry repeats them, and has to fit into the
-    /// journal.
+    /// The start after an entry goes by its words, or has a line in the log. The next entry repeats them, and has to fit into
+    /// the journal.
     #[test]
     fn an_entry_of_another_build_counts_only_when_this_one_knows_its_words() {
         let folder = Folder::new();
@@ -200,7 +203,15 @@ mod tests {
             (other.source, other.release) = (source.to_owned(), release.to_owned());
             let clock = Clock::system();
             Journal::start(&store, clock, untrusted(), boot("first"), Some(other)).unwrap();
+            let log = Log::new();
             let next = entry();
+            let lines = log.with("");
+            let words = "ERROR the journal cannot say which zone data the node used before error=this build cannot read the entry ";
+            assert!(
+                lines.iter().all(|line| line.starts_with(words)),
+                "{lines:?}"
+            );
+            assert_eq!(lines.len(), usize::from(next.previous_unreadable));
             let before = next.before.map(|it| (it.source, it.release));
             assert_eq!(before.is_none(), next.previous_unreadable);
             assert!(before.is_none_or(|it| it == (source.to_owned(), release.to_owned())));
@@ -214,6 +225,8 @@ mod tests {
                 assert!(!goes_by(source, release), "{source} {release}");
             }
         }
+        // An update of the node can bundle the very release that it took from the operating system until then.
+        assert!(goes_by("system", zone.data().release().as_str()));
         for source in ["", "System", "site", "file_missing"] {
             assert!(!goes_by(source, "1996a"), "{source}");
         }

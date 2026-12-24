@@ -24,7 +24,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The node uses other zone data than at the start before, or this is the first entry of it. Local times can be other ones\nfrom here on, and with them those of a schedule.",
+  "description": "The node uses other zone data than the entry of this kind before this one has, there is none before it, or that one cannot\nbe read. In the last case the data can be the same as before. With other data, local times can be other ones from here on,\nand with them those of a schedule.",
   "properties": {
     "before": {
       "anyOf": [
