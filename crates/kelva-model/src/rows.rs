@@ -27,6 +27,9 @@ pub struct RowId {
     pub key: String,
 }
 
+/// The rows of a site configuration, or of some of its sections. The name of a record says which section a row is in.
+pub type SiteRows = BTreeMap<RowId, Fields>;
+
 /// The rows of a section: by the name of their record, and then by what they are found by.
 pub(crate) type Records = BTreeMap<String, BTreeMap<String, Fields>>;
 

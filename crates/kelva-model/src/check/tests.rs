@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::draft::tests::{fields, text_id};
-use crate::record::{ALLOW_LIST_ENTRY, RECORDS};
+use crate::record::{ALLOW_LIST_ENTRY, POINT, RECORDS};
 use crate::tests::declared;
 use crate::value::LONGEST_TEXT;
 
@@ -178,16 +178,16 @@ fn a_role_needs_its_rights_and_an_allow_list_entry_is_of_a_point() {
     assert_eq!(role(json!({})), ["rights missing"]);
     assert_eq!(role(json!({ "rights": null })), ["rights missing"]);
     for (key, expected) in [
-        (text_id::<kind::Point>(1), None),
-        (text_id::<kind::Device>(1), Some("wrong_kind")),
-        (String::new(), Some("wrong_type")),
+        (text_id::<kind::Point>(1), "leads_nowhere"),
+        (text_id::<kind::Device>(1), "wrong_kind"),
+        (String::new(), "wrong_type"),
     ] {
         let rows = json!({ "allow_list_entry": { key: {} } });
         let mut sections = access(rows);
         let entries = sections.remove(&Section::Access).unwrap();
         let findings = check(RECORDS, &[(Section::Command, entries)].into(), &|_, _| true);
         let codes = findings.first().iter().map(|it| it.problem.code());
-        assert!(codes.eq(expected), "{findings}");
+        assert!(codes.eq([expected]), "{findings}");
     }
 }
 
@@ -357,6 +357,10 @@ fn each_problem_has_words_and_a_code_of_its_own() {
             Problem::NoRoleOrRight,
             "it names neither a role nor a right (no_role_or_right)",
         ),
+        (
+            Problem::KeyNotOfItsFields,
+            "it has to be found by its rule, a slash and its input (key_not_of_its_fields)",
+        ),
     ] {
         assert_eq!(say(problem), format!("grant \"gt_1\", role: {words}"));
     }
@@ -448,13 +452,93 @@ fn a_row_and_a_rule_go_on_after_their_first_finding() {
     assert_eq!(gone, expected);
 }
 
-/// With the records of the node. No revision has a point yet, so nobody can say whether there is one with this id.
+/// The rows of a site with one device, one point and a rule that reads it, after `alter` has changed them.
+fn site(alter: impl FnOnce(&mut Value)) -> SiteRows {
+    let [network, device, point, equipment] = [
+        text_id::<kind::Network>(1),
+        text_id::<kind::Device>(1),
+        text_id::<kind::Point>(1),
+        text_id::<kind::Equipment>(1),
+    ];
+    let mut rows = json!({
+        "allow_list_entry": { &point: {} },
+        "network": { &network: { "broadcast": "192.0.2.255" } },
+        "device": { &device: { "network": network, "instance": 7, "address": "192.0.2.20:47808" } },
+        "point": { &point: {
+            "name": "Fan", "device": device, "object_type": "analog-value", "object_instance": 1,
+            "property": "present-value", "kind": "number", "unit": "DEG_C", "stale_after_seconds": 14,
+        } },
+        "fault_rule": { "FAN-1": { "program_key": "00ff", "equipment": equipment } },
+        "rule_input": { "FAN-1/Status": {
+            "rule": "FAN-1", "input": "Status", "point": point,
+            "device_fault": "hold", "out_of_service": "pass",
+        } },
+    });
+    alter(&mut rows);
+    let records = section(rows).into_iter();
+    let rows = records.flat_map(|(record, rows)| {
+        let id = move |key| RowId {
+            record: record.clone(),
+            key,
+        };
+        rows.into_iter().map(move |(key, row)| (id(key), row))
+    });
+    rows.collect()
+}
+
+/// With the records of the node, each in its own section.
 #[test]
-fn the_point_of_an_allow_list_entry_is_not_checked() {
-    let (point, row) = (text_id::<kind::Point>(1), Fields::new());
-    let places = not_checked(RECORDS, &ALLOW_LIST_ENTRY, &point, &row);
-    let expected = place((ALLOW_LIST_ENTRY.name, &point, None));
-    assert_eq!(places.collect::<Vec<_>>(), [expected]);
+fn the_rows_of_a_site_lead_to_each_other_or_one_of_them_is_named() {
+    let found = |rows: &SiteRows| -> Vec<_> {
+        let findings = of_rows(rows);
+        let findings = findings.first().iter().map(|it| {
+            let field = it.place.field.as_deref().unwrap_or("-");
+            format!("{} {field} {}", it.place.row.record, it.problem.code())
+        });
+        findings.collect()
+    };
+    assert_eq!(found(&site(|_| ())), [""; 0]);
+    for (gone, expected) in [
+        ("network", &["device network leads_nowhere"][..]),
+        ("device", &["point device leads_nowhere"]),
+        (
+            "point",
+            &[
+                "allow_list_entry - leads_nowhere",
+                "rule_input point leads_nowhere",
+            ],
+        ),
+        ("fault_rule", &["rule_input rule leads_nowhere"]),
+        ("rule_input", &[]),
+    ] {
+        let rows = site(|rows| drop(rows.as_object_mut().unwrap().remove(gone)));
+        assert_eq!(found(&rows), expected, "without the {gone}");
+    }
+    for key in ["FAN-1/status", "FAN-1/Status/2", "FAN-1Status", "Status"] {
+        let rows = site(|rows| {
+            let row = rows["rule_input"]["FAN-1/Status"].take();
+            rows["rule_input"] = json!({ key: row });
+        });
+        assert_eq!(found(&rows), ["rule_input - key_not_of_its_fields"]);
+    }
+    let rows = site(|rows| rows["pump"] = json!({ "P-1": {} }));
+    assert_eq!(found(&rows), ["pump - no_such_record"]);
+}
+
+/// A unit and a type of object are names of other registers, and an id of a kind that has a record is looked up.
+#[test]
+fn what_nobody_can_check_of_a_point_is_its_names() {
+    let (rows, point) = (site(|_| ()), text_id::<kind::Point>(1));
+    let places = |record: &Record| -> Vec<_> {
+        let row = RowId {
+            record: record.name.to_owned(),
+            key: point.clone(),
+        };
+        let places = not_checked(RECORDS, record, &point, &rows[&row]);
+        places.map(|it| it.field.unwrap_or_default()).collect()
+    };
+    assert_eq!(places(&ALLOW_LIST_ENTRY), [""; 0]);
+    assert_eq!(places(&POINT), ["kind", "object_type", "property", "unit"]);
 }
 
 /// Most of the rows of a site can have the same thing wrong with them.
