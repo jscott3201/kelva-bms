@@ -9,8 +9,8 @@ use super::*;
 use crate::rule::FaultRule;
 
 /// The blocks that remember something and that a rule may hold when it goes on over a short stop. What they remember is
-/// an earlier reading, or for how long something has been so. Before a class joins them, somebody finds out in the
-/// engine what it remembers and whether that is still true after a stop.
+/// a value of earlier frames, or for how long something has been so. Before a class joins them, somebody finds out in
+/// the engine what it remembers and whether that is still true after a stop.
 const MAY_GO_ON: &[&str] = &[
     "CDL.Discrete.Sampler",
     "CDL.Discrete.UnitDelay",

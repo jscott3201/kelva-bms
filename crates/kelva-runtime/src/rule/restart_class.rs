@@ -14,7 +14,7 @@
 //! - **What the card asks of the host.** It stands in `preconditions` and under "Host requirements": from when on the
 //!   rule may be believed after a start, what a gap does to it, and whether it may go on from a snapshot (the library
 //!   also says checkpoint).
-//! - **What the program remembers.** How long something has lasted and what the last readings were is
+//! - **What the program remembers.** How long something has lasted, what the last readings were and a sum over them are
 //!   [`DelayAndWindow`](RestartClass::DelayAndWindow). A judgement of a whole local day, whose date the host gives as an
 //!   input, is [`Daily`](RestartClass::Daily). A count of events at instants of the program's own is
 //!   [`Counter`](RestartClass::Counter).
@@ -26,8 +26,9 @@ use super::{ProgramKey, RuleError};
 /// What a restart of the node leaves of a rule's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RestartClass {
-    /// Its state is how long something has lasted and a window of its last readings. That stays true over a stop in which
-    /// the rule missed no reading, so it may go on from the state of its last frame. After a longer stop it starts fresh.
+    /// Its state is how long something has lasted, a window of its last readings or a sum over them. That stays true over
+    /// a stop in which the rule missed no reading, so it may go on from the state of its last frame. After a longer stop
+    /// it starts fresh.
     DelayAndWindow,
     /// It judges a whole local day. It may go on as the class above does, and a day of which it missed something is
     /// not judged.
