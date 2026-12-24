@@ -16,7 +16,7 @@ client can use it without Kelva.
 
 | Decision | Issue |
 | --- | --- |
-| One program and one site file. A new type of device is an entry in the file, never new code. | AIO-1138 |
+| One program and one site file. A new type of device is an entry in the file, never new code. It comes with v0.5.1, since the run of the installed node after v0.5.2 needs a building beside it (AIO-1163). | AIO-1138 |
 | Recorded data is read from Parquet in the layout of the node's sealed history files, so the archive of any node can be played back as a building. | AIO-1138, AIO-1139 |
 | A folder on the disk is the default source. An S3-compatible bucket is an option, and nobody needs a cloud account. | AIO-1140 |
 | A replayed point takes a command as a controller does, but nothing else reacts to it. Whatever needs a reaction runs on a modelled device, and the file and every report say which is which. | AIO-1138, AIO-1141 |
