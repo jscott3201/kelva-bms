@@ -307,6 +307,10 @@ services; the core keeps that rule. A child is declared once, when the node is w
   entry an hour, with the state that holds then and how many ends and other changes were held back, until an hour has
   passed without an end. At most one entry of such a part waits for the store, an end as well, and what comes meanwhile is
   counted with the next. The log has each end (design lead, 2026-12-23, AIO-1114).
+  **A service that is replaced because it was silent at the store** keeps the same pace for these restarts, because they do
+  not count toward its limit and so nothing parks it either: on a disk whose every commit hangs it was measured at about
+  1,400 entries a day. An end that does count, a trip by its own doing, a park and a stop by a person still have their
+  entry at once and take the count with them (design lead, 2026-12-24, AIO-1114).
 - **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
   order that hangs shows after one call's time limit and the stall limit (AIO-758).
 - **The exit for a core fault is the supervisor's own act** (design lead, 2026-12-22, AIO-758). Its thread belongs to
