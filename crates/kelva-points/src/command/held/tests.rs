@@ -187,6 +187,7 @@ fn after_a_restart_the_boot_clock_decides_in_the_same_run_and_the_civil_clock_in
     let stepped = other(15 * MINUTE, 1_000_000 * MINUTE);
     assert_eq!(left(&boot("first", true), stepped), Ok(25 * MINUTE));
     assert_eq!(left(&same, after(45 * MINUTE)), Ok(Duration::ZERO));
+    assert_eq!(left(&same, after(10 * MINUTE)), Ok(30 * MINUTE));
     // The clock is behind the time when the claim was made, so it is another one after all.
     assert_eq!(left(&same, after(5 * MINUTE)), Err(EndCause::Restarted));
 

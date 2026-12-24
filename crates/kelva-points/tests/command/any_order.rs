@@ -85,7 +85,8 @@ impl World {
     async fn new() -> Self {
         let log = Log::new();
         let site = Site::new().await;
-        let trust = SimulatedTrust::untrusted();
+        // So the first claims have an end in civil time.
+        let trust = SimulatedTrust::trusted();
         let node = site.start_node(in_run("boot-0", &trust)).await;
         Self {
             log,

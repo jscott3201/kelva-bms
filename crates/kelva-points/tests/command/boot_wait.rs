@@ -498,6 +498,23 @@ async fn what_somebody_else_did_to_the_slot_ends_a_claim_during_the_wait_and_not
     }
 }
 
+/// The slot was read at the start, and somebody writes to it after that. The next read is a minute after the first.
+#[tokio::test(start_paused = true)]
+async fn the_end_of_the_wait_has_no_slot_read_sooner_whose_claim_goes_on() {
+    let (site, [claim]) = after_a_loss_of_power([60]).await;
+    let (second, trust) = waiting("second");
+    let node = site.start_node(second).await;
+    site.pass(10 * SECOND).await;
+    let theirs = PropertyValue::Real(25.0);
+    site.foreign_write(SETPOINT, 8, theirs).await;
+    synchronise(&site, &trust);
+    site.pass(40 * SECOND).await;
+    assert_in_force(&site, &node, &claim).await;
+    site.pass(12 * SECOND).await;
+    let cause = EndCause::ReplacedByAnotherWriter;
+    assert_over(&site, &node, &claim, cause).await;
+}
+
 /// The machine lost its power between the commit of the second claim and its write.
 #[tokio::test(start_paused = true)]
 async fn a_write_that_never_landed_is_found_during_the_wait_and_the_claim_before_it_goes_on_waiting()

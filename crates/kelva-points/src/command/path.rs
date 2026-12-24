@@ -494,7 +494,7 @@ impl CommandPath {
     /// sake of time**.
     ///
     /// All of them are judged by one reading, which is taken after the answer that the wait is over, and stored in one
-    /// change. It looks at every step, because one can come back later: when the claim in its place never landed.
+    /// change. Each step asks for that answer, since nobody tells the path when it comes.
     async fn judge_what_waited(&mut self) {
         let has_one = undecided(&self.spots).next().is_some();
         if !has_one || self.boot.clock.now().wait == BootWait::Waiting {
