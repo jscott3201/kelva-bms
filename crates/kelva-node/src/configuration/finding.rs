@@ -47,6 +47,8 @@ pub enum At {
     File(Place),
     /// A row of a site configuration or a field of it, named as a plan names it.
     Row(kelva_model::check::Place),
+    /// All rows of the record with this name.
+    Record(&'static str),
 }
 
 impl At {
@@ -55,6 +57,7 @@ impl At {
         match self {
             Self::File(place) => format!("line {}", place.line),
             Self::Row(place) => place.row.to_string(),
+            Self::Record(name) => (*name).to_owned(),
         }
     }
 }
@@ -76,6 +79,7 @@ impl fmt::Display for At {
         match self {
             Self::File(place) => place.fmt(f),
             Self::Row(place) => place.fmt(f),
+            Self::Record(name) => f.write_str(name),
         }
     }
 }
@@ -206,8 +210,8 @@ pub enum Problem {
     /// What may be there once is there already: the id of a point, a point of the allow list, or an
     /// input of the rule. The place is that of the first one.
     Duplicate(At),
-    /// The file has no such point.
-    NoSuchPoint(PointId),
+    /// What was checked, which the text names, has no such point.
+    NoSuchPoint(&'static str, PointId),
     /// The file has no such device.
     NoSuchDevice(DeviceId),
     /// The library of this build has no such rule. The id is cleaned and cut.
@@ -254,6 +258,12 @@ pub enum Problem {
     NotBindable(BindingError),
     /// The table of points refuses the point.
     UnusablePoint(InvalidPoint),
+    /// The row is none that a site revision can have.
+    NotARow(kelva_model::check::Problem),
+    /// The node runs one of these, and this is another one. The place is that of the first.
+    OnlyOne(At),
+    /// The node has no setting with this key.
+    NoSuchSetting,
     /// The check itself could not finish. The file may be sound, and is not taken.
     Unfinished,
 }
@@ -319,7 +329,7 @@ impl fmt::Display for Problem {
                  such as 127.0.0.1:8080"
             ),
             Self::Duplicate(first) => write!(f, "{} has the same one already", first.whole()),
-            Self::NoSuchPoint(point) => write!(f, "the file has no point {point}"),
+            Self::NoSuchPoint(what, point) => write!(f, "{what} has no point {point}"),
             Self::NoSuchDevice(device) => write!(f, "the file has no device {device}"),
             Self::NoSuchRule(id) => write!(f, "the library in this build has no rule {id}"),
             Self::RuleNotOffered(error) => write!(f, "this node does not run the rule: {error}"),
@@ -376,6 +386,11 @@ impl fmt::Display for Problem {
             ),
             Self::NotBindable(error) => error.fmt(f),
             Self::UnusablePoint(error) => error.fmt(f),
+            Self::NotARow(problem) => problem.fmt(f),
+            Self::OnlyOne(first) => {
+                write!(f, "the node runs one, and {} is there too", first.whole())
+            }
+            Self::NoSuchSetting => write!(f, "the node has no setting with this key"),
             Self::Unfinished => write!(
                 f,
                 "the check could not finish, which is a defect of the node and not of the file"
@@ -417,8 +432,13 @@ impl Findings {
                 problem,
             });
         } else {
-            self.more.set(self.more.get().saturating_add(1));
+            self.left_out(1);
         }
+    }
+
+    /// Counts so many more that nobody lists.
+    pub(super) fn left_out(&self, more: usize) {
+        self.more.set(self.more.get().saturating_add(more));
     }
 
     /// Gives what was found, or `None` when that is nothing.
@@ -427,7 +447,7 @@ impl Findings {
         // The sort keeps the order of those in one line, and of those in rows.
         findings.sort_by_key(|finding| match &finding.place {
             At::File(place) => place.line,
-            At::Row(_) => 0,
+            At::Row(_) | At::Record(_) => 0,
         });
         (!findings.is_empty()).then(|| Refused {
             findings,

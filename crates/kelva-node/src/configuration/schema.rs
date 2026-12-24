@@ -56,8 +56,11 @@ pub(super) struct File {
     pub(super) api: Option<Api>,
 }
 
-/// What the second and the third pass look at.
+/// What the second and the third pass look at. The file says all of it. With the rows of a site configuration the file
+/// says the interface and the port of the network and the allow list, and the rows say the rest.
 pub(super) struct Things {
+    /// What it was read from, for a person.
+    pub(super) called: &'static str,
     pub(super) network: Option<Network>,
     pub(super) device: Option<Device>,
     pub(super) points: Option<Vec<PointRow>>,
@@ -134,6 +137,7 @@ pub(super) fn read(file: &Section<'_>, digest: Digest, zones: &SystemZones) -> F
     File {
         time_zone,
         things: Things {
+            called: "the file",
             network: network.and_then(|field| field.table(self::network)),
             device: device.and_then(|field| field.table(self::device)),
             points: points.and_then(|field| self::points(&field)),

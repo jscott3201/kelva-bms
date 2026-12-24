@@ -29,6 +29,13 @@
 //! Every pass tells all that it finds, and a later one looks at what the earlier ones left sound. A value
 //! that was refused is not looked at again, so no finding is only the consequence of another one.
 //!
+//! # The site, as rows
+//!
+//! What the file says of the [`Site`] is a site configuration, with one [row](kelva_model::record) for each network,
+//! device, point, rule, input of a rule and setting. [`rows_of`] gives the rows of a site, and [`from_rows`] makes the
+//! site of the rows again. The rows have the second and the third pass of the file, by the same code: a finding names a
+//! row there and a line here.
+//!
 //! # What it cannot see
 //!
 //! The check knows the file and nothing of the site: whether the device is there, whether a point is the
@@ -44,6 +51,7 @@ mod finding;
 mod level_table;
 mod names;
 mod references;
+mod rows;
 mod schema;
 mod section;
 mod site;
@@ -69,8 +77,9 @@ pub use self::document::MAX_BYTES;
 pub use self::file::{Unreadable, read_file};
 use self::finding::Findings;
 pub use self::finding::{At, Finding, MAX_FINDINGS, Place, Problem, Refused};
+pub use self::rows::{NoRow, from_rows, rows_of};
 use self::section::Context;
-pub use self::site::Site;
+pub use self::site::{BesideTheRows, Site};
 
 /// The most points that a file may have, and the most entries of every other list in it. It bounds the work
 /// of the check, and is no promise that a device can be read for so many within the poll interval.
@@ -86,6 +95,7 @@ pub struct Configuration {
     file: Digest,
     time_zone: TimeZone,
     site: Site,
+    beside_the_rows: BesideTheRows,
     level_table: LevelTable,
     allow_list: Vec<PointId>,
     store: PathBuf,
@@ -118,10 +128,16 @@ impl Configuration {
         self.file
     }
 
-    /// What the file says of the site.
+    /// What the file says of the site, which is what its [rows](rows_of) say.
     #[must_use]
     pub const fn site(&self) -> &Site {
         &self.site
+    }
+
+    /// What only the file says and [`from_rows`] needs.
+    #[must_use]
+    pub const fn beside_the_rows(&self) -> &BesideTheRows {
+        &self.beside_the_rows
     }
 
     /// The time zone that the file names, and `Etc/UTC` when it names none. It has the zone data that the check has chosen.
@@ -219,16 +235,22 @@ impl Configuration {
 pub fn check(file: &[u8], zones: &SystemZones) -> Result<Configuration, Refused> {
     let findings = Findings::new();
     let accepted = run(file, zones, &findings);
+    let whole = Place {
+        line: 1,
+        key: String::new(),
+    };
+    answer(findings, accepted, At::File(whole))
+}
+
+/// The answer of a check: what it `accepted`, when it found nothing.
+fn answer<T>(findings: Findings, accepted: Option<T>, whole: At) -> Result<T, Refused> {
     match (findings.into_refused(), accepted) {
-        (None, Some(configuration)) => Ok(configuration),
+        (None, Some(accepted)) => Ok(accepted),
         (Some(refused), _) => Err(refused),
-        // Something was refused and nobody said so. The file is not taken all the same.
+        // Something was refused and nobody said so. It is not taken all the same.
         (None, None) => Err(Refused {
             findings: vec![Finding {
-                place: At::File(Place {
-                    line: 1,
-                    key: String::new(),
-                }),
+                place: whole,
                 problem: Problem::Unfinished,
             }],
             more: 0,
@@ -255,13 +277,15 @@ fn run(file: &[u8], zones: &SystemZones, findings: &Findings) -> Option<Configur
     let named = named.map(|it| it.zone.name().clone());
     let site = site::checked(&file.things, named, findings);
 
-    let allow_list = file.things.allow_list?.into_iter().map(|it| it.value);
+    let beside_the_rows = BesideTheRows::of(&file.things)?;
+    let allow_list = beside_the_rows.allow_list.iter().map(|it| it.value);
     Some(Configuration {
         file: digest,
         time_zone: file.time_zone?.zone,
         site: site?,
         level_table: file.level_table?,
         allow_list: allow_list.collect(),
+        beside_the_rows,
         store: file.store?,
         api: file.api?,
         defaults: context.defaults.into_inner(),

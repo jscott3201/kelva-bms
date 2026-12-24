@@ -14,10 +14,12 @@ use super::finding::{At, Findings, Problem, shown};
 use super::schema::{PointRow, Rule, Things};
 use super::section::Found;
 
-/// The points of the file by their ids.
+/// The points by their ids.
 pub(super) struct Points<'f> {
+    /// What the points are in, for a person.
+    called: &'static str,
     rows: BTreeMap<PointId, &'f PointRow>,
-    /// Whether every point of the file is in `rows`. One with an id that cannot be read, or that is there
+    /// Whether every point that there is, is in `rows`. One with an id that cannot be read, or that is there
     /// twice, is not.
     is_complete: bool,
 }
@@ -27,10 +29,13 @@ impl<'f> Points<'f> {
         self.rows.get(&id).copied()
     }
 
-    /// Refuses a reference to a point that the file does not have.
+    /// Refuses a reference to a point that is not there.
     fn resolve(&self, reference: &Found<PointId>, findings: &Findings) {
         if self.is_complete && !self.rows.contains_key(&reference.value) {
-            findings.add(&reference.place, Problem::NoSuchPoint(reference.value));
+            findings.add(
+                &reference.place,
+                Problem::NoSuchPoint(self.called, reference.value),
+            );
         }
     }
 }
@@ -91,7 +96,11 @@ fn points<'f>(file: &'f Things, findings: &Findings) -> Points<'f> {
             findings.add(&named.place, Problem::NoSuchDevice(named.value));
         }
     }
-    Points { rows, is_complete }
+    Points {
+        called: file.called,
+        rows,
+        is_complete,
+    }
 }
 
 /// The rule that the section names, out of the library that is built in. `fits` says whether the journal takes every event of
