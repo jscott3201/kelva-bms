@@ -20,6 +20,7 @@ use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER
 use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
+use kelva_runtime::losses::Losses;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
@@ -225,7 +226,8 @@ where
         // In this order, because the thread counts a frame before it tells of it.
         supervisor.reads(thread, move || (meter.take_overran(), meter.overruns()));
     }
-    let instance = Instance::start(bound, equipment, clock.now(), &parts.engines);
+    let losses = Losses::new(clock.clone());
+    let instance = Instance::start(bound, equipment, clock.now(), &parts.engines, &losses);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
     added.map_err(|died| ended(Part::Scan, died.to_string()))?;

@@ -134,6 +134,7 @@ fn every_beginning_of_a_run_has_its_own_word() {
         (RunStart::FrameMissed, "frame_missed"),
         (RunStart::FrameLate, "frame_late"),
         (RunStart::ClockStep, "clock_step"),
+        (RunStart::InputGap, "input_gap"),
         (RunStart::Panicked, "panicked"),
         (RunStart::NotContinuous, "not_continuous"),
     ] {

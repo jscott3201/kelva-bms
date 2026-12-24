@@ -7,12 +7,13 @@
 //! 3. [`instance`]: the rule running. It decides which frame is due, checks the inputs at the gate
 //!    and runs the program. It takes the time from its caller and never waits.
 //! 4. [`offset`]: where in its period an instance runs, so that those of one period are spread over it.
-//! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own tracker says.
+//! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own trackers say.
 //!    When it does not, the program starts fresh.
-//! 6. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
-//! 7. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
-//! 8. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
-//! 9. [`journal`]: what the node writes into its journal of all this.
+//! 6. [`losses`]: where a loss is told that no frame can see, such as a step of the clock.
+//! 7. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
+//! 8. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
+//! 9. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
+//! 10. [`journal`]: what the node writes into its journal of all this.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -31,6 +32,7 @@ mod gate;
 pub mod instance;
 pub mod journal;
 pub mod loader;
+pub mod losses;
 pub mod offset;
 pub mod period;
 pub mod rule;

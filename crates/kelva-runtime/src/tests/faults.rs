@@ -19,13 +19,15 @@ impl Drop for DiesAgain {
     }
 }
 
-/// Where an instance works with its program.
+/// Where an instance works with its program, or somebody tells of a loss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     /// Where its engine is made, on the loader or on the scan thread. There is none yet.
     Make,
     /// Where the outputs of an engine that was just made are compared with the program's.
     Compare,
+    /// Between the copy of the inputs and the look at what was lost.
+    Copy,
     /// In the gate, at the first input.
     Gate,
     /// Where the engine's cadence says where a frame lies in its run.
@@ -36,7 +38,15 @@ pub(crate) enum Place {
     Frame,
     /// Where an engine is dropped.
     Drop,
+    /// Where a loss is written into a list of its own, before any lock that a frame takes.
+    Write,
+    /// Where the loss gets its time, just before the clock is read.
+    Clock,
+    /// Where it has its time, just before the frames can hear of it.
+    Swap,
 }
+
+type Act = Box<dyn FnOnce() + Send>;
 
 #[derive(Default)]
 pub(crate) struct Faults(Mutex<Planned>);
@@ -45,6 +55,8 @@ pub(crate) struct Faults(Mutex<Planned>);
 struct Planned {
     /// One panic each, at the next time that its place is met, once the place was passed this many times.
     panics: Vec<(Place, u32)>,
+    /// What happens once, beside the program, when its place is met.
+    acts: Vec<(Place, Act)>,
     /// How many engines are refused from now on.
     refusals: u32,
     /// Whoever makes the next engine waits here until the other end is gone.
@@ -56,6 +68,19 @@ struct Planned {
 impl fmt::Debug for Faults {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Faults")
+    }
+}
+
+/// A thread that stops at a place, and goes on when this is dropped.
+pub(crate) struct Stopped {
+    arrived: Receiver<()>,
+    _goes_on: Sender<()>,
+}
+
+impl Stopped {
+    /// Waits until a thread stands there. When none comes the test fails and does not hang.
+    pub(crate) fn wait(&self) {
+        self.arrived.recv_timeout(Duration::from_secs(10)).unwrap();
     }
 }
 
@@ -89,6 +114,25 @@ impl Faults {
         self.planned().panics.push((place, 1));
     }
 
+    /// Lets this happen, once, when the place is met the next time.
+    pub(crate) fn act_at(&self, place: Place, act: impl FnOnce() + Send + 'static) {
+        self.planned().acts.push((place, Box::new(act)));
+    }
+
+    /// Stops whoever comes to this place next, until what this gives is dropped.
+    pub(crate) fn stop_at(&self, place: Place) -> Stopped {
+        let ((arrives, arrived), (goes_on, until)) = (channel(), channel::<()>());
+        self.act_at(place, move || {
+            // Both end with an error when the test has let go.
+            let _ = arrives.send(());
+            let _ = until.recv();
+        });
+        Stopped {
+            arrived,
+            _goes_on: goes_on,
+        }
+    }
+
     /// How many of the panics have not come yet.
     pub(crate) fn panics_left(&self) -> usize {
         self.planned().panics.len()
@@ -116,7 +160,7 @@ impl Faults {
         }
     }
 
-    /// Panics or hangs when a test wants that here.
+    /// Panics, hangs or does something else when a test wants that here.
     pub(crate) fn meet(&self, place: Place) {
         let mut planned = self.planned();
         if place == Place::Make {
@@ -134,7 +178,12 @@ impl Faults {
             !is_passed
         });
         let hangs = (place == Place::Make).then(|| planned.hangs.take());
+        let act = planned.acts.iter().position(|(it, _)| *it == place);
+        let act = act.map(|at| planned.acts.remove(at).1);
         drop(planned);
+        if let Some(act) = act {
+            act();
+        }
         if let Some(Some((begins, until))) = hangs {
             begins.send(()).unwrap();
             // It ends with an error, when the test lets go.

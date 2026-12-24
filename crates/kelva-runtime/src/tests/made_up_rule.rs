@@ -19,6 +19,7 @@ use oce_api::{Engine, FrameSlots};
 use serde_json::{Value as Json, json};
 
 use crate::binding::{BoundRule, InputBinding};
+use crate::losses::Losses;
 use crate::rule::{FaultRule, RuleError};
 
 pub const VECTORS: &str = r#"{"clock": {"step_s": 5}}"#;
@@ -108,14 +109,20 @@ pub type Block<'a> = (&'a str, &'a str, &'a [(&'a str, f64)]);
 /// The CXF of a program with the one input `x`, a number. A wire leads from an output to an input, and
 /// the targets that are no block's are the outputs of the program.
 pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
-    let mut ports = vec![("x".to_owned(), "RealInput")];
+    program_on(&["x"], blocks, wires)
+}
+
+/// The same with these inputs, all of them numbers.
+pub fn program_on(own_inputs: &[&str], blocks: &[Block], wires: &[(&str, &str)]) -> Json {
+    let of_a_number = |input: &&str| ((*input).to_owned(), "RealInput");
+    let mut ports: Vec<_> = own_inputs.iter().map(of_a_number).collect();
     let mut nodes = Vec::new();
     for (name, class, parameters) in blocks {
         let full = |own: &str| format!("{name}.{own}");
         let (inputs, output) = ports_of(class);
-        let mut own_inputs = Vec::new();
+        let mut block_inputs = Vec::new();
         for (own, port_type) in inputs {
-            own_inputs.push(full(own));
+            block_inputs.push(full(own));
             ports.push((full(own), *port_type));
         }
         ports.push((full("y"), output));
@@ -124,7 +131,7 @@ pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
             "@id": id(name),
             "@type": format!("http://example.org#Buildings.Controls.OBC.CDL.{class}"),
             "S231:hasParameter": ids(own_parameters),
-            "S231:hasInput": ids(own_inputs),
+            "S231:hasInput": ids(block_inputs),
             "S231:hasOutput": ids([full("y")]),
         }));
         nodes.extend(parameters.iter().map(|(own, value)| {
@@ -139,7 +146,7 @@ pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
     let outputs = wires.iter().filter(|(_, to)| !to.contains('.'));
     for (from, to) in outputs.clone() {
         let (_, port_type) = ports.iter().find(|(name, _)| name == from).unwrap();
-        // The input `x` can be an output of the program as well.
+        // An input can be an output of the program as well.
         let is_number = port_type.starts_with("Real");
         let port_type = if is_number {
             "RealOutput"
@@ -165,7 +172,7 @@ pub fn program(blocks: &[Block], wires: &[(&str, &str)]) -> Json {
     nodes.push(json!({
         "@id": "urn:made-up",
         "@type": "S231:Block",
-        "S231:hasInput": ids(["x"]),
+        "S231:hasInput": ids(own_inputs),
         "S231:hasOutput": ids(outputs.map(|(_, to)| to)),
         "S231:containsBlock": ids(blocks.iter().map(|(name, ..)| name)),
     }));
@@ -206,19 +213,20 @@ fn ids(names: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<Json> {
         .collect()
 }
 
-/// A table with the one point that feeds `x`, a temperature between 0 and 100 that goes stale after
-/// 15 s, and the clock it runs on.
+/// A table with the point that feeds `x` and another one of its kind, a temperature between 0 and 100 that goes stale
+/// after 15 s, and the clock it runs on.
 pub struct Table {
     pub clock: SimulatedClock,
     pub intake: Intake,
     pub latest: LatestValues,
+    pub losses: Losses,
 }
 
 impl Table {
     pub fn new() -> Self {
         let clock = SimulatedClock::starting_at(start());
-        let point = Point {
-            id: point(),
+        let points = [point(), other_point()].map(|id| Point {
+            id,
             name: FieldText::new("Supply air temperature"),
             accepts: Accepts::Number {
                 unit: Some(TEMPERATURE),
@@ -226,13 +234,15 @@ impl Table {
             },
             stale_after: Duration::from_secs(15),
             enabled: true,
-        };
-        let intake = Intake::new([point], clock.clock(), 1).unwrap();
+        });
+        let intake = Intake::new(points, clock.clock(), 1).unwrap();
         let latest = intake.latest_values();
+        let losses = Losses::new(clock.clock());
         Self {
             clock,
             intake,
             latest,
+            losses,
         }
     }
 
@@ -241,18 +251,41 @@ impl Table {
     }
 
     pub fn take(&self, x: f64, flags: Option<DeviceFlags>) {
+        self.take_of(point(), x, flags);
+    }
+
+    /// The same for the point with this id.
+    pub fn take_of(&self, point: PointId, x: f64, flags: Option<DeviceFlags>) {
         let observation = Observation {
             value: Ok(Value::Number(x)),
             flags,
             via: Via::Poll,
             arrived: self.now(),
         };
-        self.intake.take(point(), observation).unwrap();
+        self.intake.take(point, observation).unwrap();
+    }
+
+    /// Tells of an hour that the boot clock did not count, as after a machine was paused. The time of day is set right
+    /// now, so what is taken at this instant is from before.
+    pub fn lose_an_hour(&self) {
+        let before = self.now();
+        self.clock
+            .set_civil(before.civil() + Duration::from_secs(3600));
+        self.losses.clock_stepped(before, self.now());
     }
 
     /// The made-up rule on this table.
     pub fn bound(&self) -> BoundRule {
         rule().bind([binding()], &self.latest).unwrap()
+    }
+
+    /// The same, fed by the other point.
+    pub fn bound_to_the_other_point(&self) -> BoundRule {
+        let binding = InputBinding {
+            point: other_point(),
+            ..binding()
+        };
+        rule().bind([binding], &self.latest).unwrap()
     }
 
     /// The same with frames that are due once in this many seconds.
@@ -269,6 +302,11 @@ pub fn start() -> SystemTime {
 
 pub fn point() -> PointId {
     PointId::mint(UNIX_EPOCH, [1; 10]).unwrap()
+}
+
+/// The point that feeds `x` in no rule but [`Table::bound_to_the_other_point`].
+pub fn other_point() -> PointId {
+    PointId::mint(UNIX_EPOCH, [9; 10]).unwrap()
 }
 
 /// `x`, bound as its point is.

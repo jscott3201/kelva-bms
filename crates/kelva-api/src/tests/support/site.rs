@@ -23,6 +23,7 @@ use kelva_runtime::binding::InputBinding;
 use kelva_runtime::frame::{Answer, Frame};
 use kelva_runtime::instance::Instance;
 use kelva_runtime::loader::OrderBook;
+use kelva_runtime::losses::Losses;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
@@ -370,7 +371,8 @@ fn watch_the_fan(
     let bound = rule.bind(bindings, &intake.latest_values()).unwrap();
     let now = clock.clock().now();
     let book = OrderBook::default();
-    let instance = Instance::start(bound, equipment(1), now, &book);
+    let losses = Losses::new(clock.clock());
+    let instance = Instance::start(bound, equipment(1), now, &book, &losses);
     book.work_off();
     // Nobody can choose the offset of an instance, so the clock goes on to its first instant instead. By the time of
     // day it is as before then.
