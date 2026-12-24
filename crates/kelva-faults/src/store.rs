@@ -105,8 +105,9 @@ pub enum StoreError {
     /// The disk had an error, and the file could not be opened again after it, for this reason. It is tried again
     /// after a while.
     NotOpen(Box<Self>),
-    /// The change with the event held the lock of the store for longer than this, which is what it may, and was ended. The
-    /// event is not stored by that.
+    /// The change with the event held the lock of the store for longer than this, which is what it may, and was ended. Or
+    /// the disk had held up one before it, and the writer still
+    /// [leaves the store alone](store::ServiceWriter#whose-doing-it-was). The event is not stored by that.
     HeldTooLong(Duration),
     /// The event is longer than an entry of the journal may be. It is given up, because no other try would store it.
     TooMuch,

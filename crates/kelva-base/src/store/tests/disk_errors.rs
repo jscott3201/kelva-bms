@@ -313,8 +313,9 @@ fn a_change_whose_last_step_the_disk_fails_is_not_known_and_the_next_has_a_new_c
         .args(["--exact", "--nocapture", "--test-threads=1"])
         .arg("store::tests::disk_errors::a_change_whose_last_step_the_disk_fails_is_not_known_and_the_next_has_a_new_connection")
         .env(INSIDE, "1")
-        // What a run that measures coverage writes is longer than the limit.
-        .env_remove("LLVM_PROFILE_FILE")
+        // What a run that measures coverage writes is longer than the limit. Without the variable it would write
+        // that into the crate's folder.
+        .env("LLVM_PROFILE_FILE", "/dev/null")
         .output()
         .unwrap();
     let said = [output.stdout, output.stderr].concat();

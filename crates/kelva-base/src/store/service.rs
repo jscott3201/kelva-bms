@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rusqlite::{OptionalExtension, Transaction};
 
-use super::guard::{Guard, Trips};
+use super::guard::{DoingOf, Guard, Trips};
 use super::prepared::{Done, Prepared};
 use super::queue::Lane;
 use super::wait::{Retry, Wait, now};
@@ -44,8 +44,9 @@ const GENERATION: &str = "SELECT generation FROM base_writer WHERE part = ?";
 /// because the service can do nothing about either.
 ///
 /// When the time is over before everything is done, the change is ended with [`StoreError::HeldTooLong`], also in the
-/// middle of a statement. Nothing of it is stored, [`trips`](Self::trips) counts it, and the next change goes on as if
-/// nothing had been. The last step, in which the disk takes the change, is never ended, however long it lasts.
+/// middle of a statement. Nothing of it is stored, and [`trips`](Self::trips) counts it. When the next change may go on
+/// depends on [whose doing it was](Self#whose-doing-it-was). The last step, in which the disk takes the change, is never
+/// ended, however long it lasts.
 ///
 /// The guard ends a statement between two of its steps, and never within one. A step can wait for the disk, and it can have
 /// much to do: a `DELETE` without a condition gives back all pages of the table in one step, so does a statement that takes
@@ -53,8 +54,22 @@ const GENERATION: &str = "SELECT generation FROM base_writer WHERE part = ?";
 /// its own with a condition that names its rows. It empties no table and takes none away, and it hands no large value to a
 /// function.
 ///
-/// A disk that stalls within a statement takes the time of the change. The change is ended when the disk answers too late,
-/// and [`trips`](Self::trips) counts it as well. So the count alone does not tell a slow disk from a slow service.
+/// # Whose doing it was
+///
+/// A disk that stalls within a statement takes the time of the change, and so does a machine that gives its thread no
+/// processor. So [`trips`](Self::trips) has two counts. A change that was ended is the service's own doing when its thread
+/// was computing for at least half of the time for which it had the lock. Every other one is the disk's, also when the
+/// system does not say for how long the thread was computing.
+///
+/// One of its own is a fault of the service, and whoever watches the service ends it for that. The writer makes no pause.
+///
+/// After one of the disk's the writer leaves the store alone, because each try holds it for all of the time. For a second
+/// it refuses every change with the error of that one, and asks the store for nothing. The first change after that is a
+/// try. When the disk holds that one up as well, the pause is twice as long, up to a minute. A change that is stored, or
+/// that was there already, ends this, and no other error changes it. A reading waits for none of it.
+///
+/// The store has no log. Whoever logs this compares whether the service can store, and not the error: a try after a pause
+/// can fail for another reason, and the one after that can be held up again.
 ///
 /// # Its generation
 ///
@@ -78,6 +93,8 @@ pub struct ServiceWriter {
     /// `None` until the store has it.
     generation: Option<i64>,
     raising: Retry,
+    /// Since the disk has held up a change past the guard, until one is stored.
+    held_up: Retry,
 }
 
 impl ServiceWriter {
@@ -102,6 +119,7 @@ impl ServiceWriter {
             place: store.next_place(part),
             generation: None,
             raising: Retry::default(),
+            held_up: Retry::default(),
         };
         let tried = match opened {
             Ok(()) => writer.raised(wait),
@@ -129,14 +147,17 @@ impl ServiceWriter {
         self.writer.wait_at_most(limit);
     }
 
-    /// Makes the next change or reading ask the store in any case, for a service that ends and has no later try. Without
-    /// this it is refused with the last error while a pause runs, although the store may be free again: the pause after a
-    /// try at the [generation](Self#its-generation), or at a connection in the place of one that has ended.
+    /// Makes the next change ask the store in any case, for a service that ends and has no later try. Without this it is
+    /// refused with the last error while a pause runs, although the store may be free again. The pause after a try at the
+    /// [generation](Self#its-generation), or at a connection in the place of one that has ended, holds up a reading too, so
+    /// this lets the next change or reading through, whichever comes first. The one after a change that
+    /// [the disk held up](Self#whose-doing-it-was) is for changes alone: a reading neither waits for it nor uses this up.
     ///
-    /// It holds for one try. A service that calls this again and again takes the pauses away, which keep it from asking a
-    /// store that has just refused.
+    /// Each pause is passed over for one try. A service that calls this again and again takes the pauses away, which keep it
+    /// from asking a store that has just refused.
     pub fn pass_over_the_pause(&mut self) {
         self.raising.pass_over_the_pause();
+        self.held_up.pass_over_the_pause();
         self.writer.pass_over_the_pause();
     }
 
@@ -146,19 +167,22 @@ impl ServiceWriter {
     /// # Errors
     ///
     /// [`ChangeError`], as for [`Writer::change`]. [`StoreError::HeldTooLong`], [`StoreError::NoGeneration`] and
-    /// [`StoreError::Replaced`] are always [`ChangeError::NotStored`].
+    /// [`StoreError::Replaced`] are always [`ChangeError::NotStored`]. The first of them is also the answer while the writer
+    /// leaves the store alone after a change that [the disk held up](Self#whose-doing-it-was).
     pub fn change(&mut self, change: &Prepared) -> Result<Done, ChangeError<NotAppended>> {
+        let not_begun = |error: StoreError| ChangeError::NotStored(error.into());
         let wait = self.writer.wait();
-        let own = self.raised(&wait);
-        let own = own.map_err(|error| ChangeError::NotStored(error.into()))?;
+        let own = self.raised(&wait).map_err(not_begun)?;
+        self.held_up.may_begin(now()).map_err(not_begun)?;
         let Self {
             writer,
             guard,
             part,
             shapes,
+            held_up,
             ..
         } = self;
-        writer.change_within(&wait, |transaction| {
+        let done = writer.change_within(&wait, |transaction| {
             guard.during(|| {
                 guard.look()?;
                 let newest = transaction.query_row(GENERATION, [*part], |row| row.get(0));
@@ -168,7 +192,18 @@ impl ServiceWriter {
                 }
                 change.run(transaction, shapes, &|| guard.look())
             })
-        })
+        });
+        match &done {
+            Ok(_) => held_up.has_succeeded(),
+            // Only the guard gives this error, so it has ended this change and no earlier one.
+            Err(ChangeError::NotStored(NotAppended::Store(why @ StoreError::HeldTooLong(_))))
+                if guard.has_ended_it() == Some(DoingOf::TheDisk) =>
+            {
+                held_up.has_failed(now(), why);
+            }
+            Err(_) => {}
+        }
+        done
     }
 
     /// Gives `read` a transaction that sees the tables as they are at one moment, as [`Writer::read`] does. It takes no
@@ -197,7 +232,8 @@ impl ServiceWriter {
         self.writer.has_its_files()
     }
 
-    /// How many changes the [guard](Self#the-guard) has ended. Whoever watches the service keeps this.
+    /// How many changes the [guard](Self#the-guard) has ended, by [whose doing](Self#whose-doing-it-was) it was. Whoever
+    /// watches the service keeps this.
     #[must_use]
     pub fn trips(&self) -> Trips {
         self.guard.trips()
@@ -256,6 +292,11 @@ impl Store {
 impl ServiceWriter {
     pub(super) fn guard(&self) -> Arc<Guard> {
         Arc::clone(&self.guard)
+    }
+
+    /// How long it leaves the store alone after the last change, which the disk held up. `None` when it does not.
+    pub(super) fn rests_for(&self) -> Option<Duration> {
+        self.held_up.pause()
     }
 
     /// The writer in it, for what only a test does with the connection of a service.

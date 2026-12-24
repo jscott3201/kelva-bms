@@ -1,5 +1,6 @@
 //! How long a change may wait, and how long the store is left alone after it did not take something.
 
+use std::mem;
 use std::time::{Duration, Instant};
 
 use super::StoreError;
@@ -64,12 +65,6 @@ struct Failed {
     why: StoreError,
 }
 
-impl Failed {
-    fn keeps_waiting(&self, now: Instant) -> bool {
-        !self.is_passed_over && now.saturating_duration_since(self.at) < self.pause
-    }
-}
-
 impl Retry {
     /// Does `what`, unless the last try failed a short while ago. `now` reads the clock.
     ///
@@ -81,20 +76,47 @@ impl Retry {
         now: impl Fn() -> Instant,
         what: impl FnOnce() -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let pause = match &self.failed {
-            None => FIRST_PAUSE,
-            Some(last) if last.keeps_waiting(now()) => return Err(last.why.clone()),
-            Some(last) => (last.pause * 2).min(LONGEST_PAUSE),
-        };
+        self.may_begin(now())?;
         let done = what();
-        self.failed = done.as_ref().err().map(|why| Failed {
-            // The pause begins at the end of the try, which may have taken long.
-            at: now(),
-            pause,
+        match &done {
+            Ok(_) => self.has_succeeded(),
+            Err(why) => self.has_failed(now(), why),
+        }
+        done
+    }
+
+    /// Whether a try may begin `now`. For whoever says itself what came of it, because not every error of it is a reason
+    /// for a pause.
+    ///
+    /// # Errors
+    ///
+    /// The error of the last try, while the pause after it runs. A pause that is
+    /// [passed over](Self::pass_over_the_pause) lets one try through.
+    pub(super) fn may_begin(&mut self, now: Instant) -> Result<(), StoreError> {
+        let Some(last) = &mut self.failed else {
+            return Ok(());
+        };
+        let is_passed_over = mem::take(&mut last.is_passed_over);
+        if is_passed_over || now.saturating_duration_since(last.at) >= last.pause {
+            Ok(())
+        } else {
+            Err(last.why.clone())
+        }
+    }
+
+    /// A try has failed `now`. The pause begins at its end, because it may have taken long.
+    pub(super) fn has_failed(&mut self, now: Instant, why: &StoreError) {
+        let last = self.failed.as_ref();
+        self.failed = Some(Failed {
+            at: now,
+            pause: last.map_or(FIRST_PAUSE, |last| (last.pause * 2).min(LONGEST_PAUSE)),
             is_passed_over: false,
             why: why.clone(),
         });
-        done
+    }
+
+    pub(super) fn has_succeeded(&mut self) {
+        self.failed = None;
     }
 
     /// The same for a connection in the place of one that has ended.
@@ -122,5 +144,13 @@ impl Retry {
     /// Why the last try failed. `None` when it did not.
     pub(super) fn why(&self) -> Option<&StoreError> {
         self.failed.as_ref().map(|failed| &failed.why)
+    }
+}
+
+#[cfg(test)]
+impl Retry {
+    /// How long the pause after the last try is. `None` when that one succeeded.
+    pub(super) fn pause(&self) -> Option<Duration> {
+        self.failed.as_ref().map(|failed| failed.pause)
     }
 }
