@@ -530,6 +530,11 @@ node's signed statement for its site-link key, and whether the pairing has ended
   relay. For each key a relay keeps one end that is not lifted from each relay that signed one, and of several from
   one relay the one with the lowest id. So `unpair` adds an end of its own to a key that another relay has ended, and
   a new one after a lift.
+- **Which signers count.** An end counts only when the operator has signed a list, the newest or an earlier one, that
+  names the key of its signer. So each relay keeps for every relay key one list that names it, and hands these lists
+  on with the records. A list signed by an earlier operator key counts through the statements of its successors, which
+  every relay keeps. Taking a relay off the list does not undo the ends that it signed before. From another relay, a
+  relay reads ends, statements and records only while that relay is on the newest list.
 - **Only the operator can lift an end,** with a statement signed by the operator key (`kelva-relay operator lift`).
   This is for a relay that was broken into: it can end every pairing at both relays. The operator first takes that
   relay's key off the list, so that it can add no more ends, and then lifts the false ones. No site needs a visit,
