@@ -4,7 +4,7 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all seven owner questions decided. Design only: nothing here is built or measured, and the one run it cites, a bench prototype for the first gate set, is recorded on AIO 77. Library read at `15707e3` (engine pin `2fc24871`, engine 0.12.0); engine read at `a6f44d6f` (development, 0.13.0). Amended on 2026-12-19 with the corrections of the cross-feature reviews and the site rule amendment (AIO-178); the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 by the priority array pass (AIO-780: an outside value on a virtual array counts as an override for AHU-0027) and on 2026-12-21 after its cross-note pass (a field schedule’s slot never counts; AIO-818).
 
-**Amended on 2026-12-21 (owner, analytics provider review).** A person can issue a findings report on chosen cases from v0.8.1 (AIO-924, “The findings report”), start a chosen set of rules in trial with one step (AIO-949, “Enabling in bulk”), and carry a site’s rule choices and tuned values to another site in a file pack from v0.15 (AIO-951, [engineering-commissioning.md](engineering-commissioning.md), “Fault rule choices in a pack”).
+**Amended on 2026-12-21 (owner, analytics provider review).** A person can issue a findings report on chosen cases from v0.8.1 (AIO-924, “The findings report”), start a chosen set of rules in trial with one step (AIO-949, “Enabling in bulk”), and carry a site’s rule choices and tuned values to another site in a file pack from v0.16 (AIO-951, [engineering-commissioning.md](engineering-commissioning.md), “Fault rule choices in a pack”).
 
 ## Recommendation in brief
 

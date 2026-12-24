@@ -191,7 +191,7 @@ session (`setting_remote_cannot_widen`):
    the owner's side is in [configuration-identity.md](configuration-identity.md), "Outside parties and
    handover".
 5. Loosening who may open an access window, the window length, or remote update apply.
-6. From v0.15, setting up, marking, changing or removing the owner's identity provider or its group rows, as
+6. From v0.16, setting up, marking, changing or removing the owner's identity provider or its group rows, as
    [configuration-identity.md](configuration-identity.md), "Outside parties and handover", says, and
    never from a remote session. Before the site is owner-held, that section lets an outside party
    set it up.
@@ -402,7 +402,7 @@ tool look, and a change goes through engineering mode or a device action's own r
 
 ### BACnet routing sessions
 
-Decided 2026-12-20 (question 6b); built at v0.15 Integrate, after the first release (owner, 2026-12-22). This amends the lifecycle note's rule that the node never routes
+Decided 2026-12-20 (question 6b); built at v0.16 Integrate, after the first release (owner, 2026-12-22). This amends the lifecycle note's rule that the node never routes
 between management and field, for application-layer BACnet routing only. IP forwarding stays off,
 and the firewall profile keeps every other protocol apart.
 
@@ -648,10 +648,11 @@ something, so no setting undoes them.
 | Toolbox engineering mode: property writes, BBMD, foreign-device and routing tables, the alarm recipient entry | v0.7 Diagnose |
 | Toolbox engineering mode: controller backup and restore, object create, delete and configuration, File objects | v0.7.1 Commission, with the file store |
 | Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8.1 Operate |
-| Several identity providers marked by party | v0.15 Integrate, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565, to ship with sign-in; both moved here by the owner on 2026-12-22) |
-| BACnet routing sessions and the service role | v0.15 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
+| Several identity providers marked by party | v0.16 Integrate, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565, to ship with sign-in; both moved here by the owner on 2026-12-22) |
+| BACnet routing sessions and the service role | v0.16 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
 | Passkeys when reached by a name | v0.11.2 Harden |
-| Remote tunnels; the site link | After the first release |
+| The site link | v0.13 Link |
+| Remote tunnels | After the first release |
 
 The gaps between these milestones are intended. Until v0.6 the HTTPS listener knows no remote
 origin, so a VPN onto the management network counts as local; no real equipment is written before
@@ -659,7 +660,7 @@ v0.12 First release, and no node before v0.6 Command opens a command path. Until
 windows and no setting for standing outside access, so outside parties hold no remote flag at all: a
 grant's remote flag is for owner staff only until then. From v0.8.1 a window, and the check on an
 outside grant's remote flag, read the outside-party mark on the person, application, service or
-standalone agent. Until v0.15 adds trusted issuers marked by party, that mark is the only one. Who may set or
+standalone agent. Until v0.16 adds trusted issuers marked by party, that mark is the only one. Who may set or
 change it is in [configuration-identity.md](configuration-identity.md), "Outside parties and
 handover". Clearing an outside mark is also refused from a remote session, as every change that
 widens remote reach is.

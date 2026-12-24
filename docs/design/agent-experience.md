@@ -25,7 +25,7 @@ that keep AI-off parity true as the catalog grows.
 | --- | --- |
 | Surfaces | Four doors, one catalog: HTTP and JSON, MCP at `/mcp`, the `kelva` tool, the workspace assistant. No door has an operation the HTTP door lacks. |
 | SDK | `rmcp`, server role, Streamable HTTP, stateless for every protocol revision, default features off, exact pin with a two-week ageing rule, only in `kelva-api` and `kelva-cli`. |
-| Agent sign-in | From v0.4: a read-only application token marked as an agent's (owner, 2026-12-21). v0.11: an agent credential made in the workspace is a renewal secret the host exchanges for access tokens of at most an hour, with protected resource metadata published. v0.15: browser sign-in for sponsored agents (owner question 1, decided). |
+| Agent sign-in | From v0.4: a read-only application token marked as an agent's (owner, 2026-12-21). v0.11: an agent credential made in the workspace is a renewal secret the host exchanges for access tokens of at most an hour, with protected resource metadata published. v0.16: browser sign-in for sponsored agents (owner question 1, decided). |
 | Self-serve | A person holding the Connect own agent right may connect their own agent host as a sponsored agent at Observe; a site setting turns this off (question 2, decided). |
 | Assistant | Conversations are node records; the node never connects to the assistant (question 3, decided). |
 | Laptop hosts | `kelva mcp connect` bridges a stdio host to `/mcp` and holds no tools (question 4, decided). |
@@ -118,14 +118,14 @@ and answers `server/discover`, which the SDK supplies.
 - **Discovery.** The node serves OAuth protected resource metadata (RFC 9728) for `/mcp` and answers
   an unauthenticated call with 401 and `WWW-Authenticate` naming it, as the specification requires of
   a protected HTTP server. A refused right is 403 with the operation's code.
-- **v0.15, browser sign-in for sponsored agents.** The node acts as an OAuth 2.1 authorization server
+- **v0.16, browser sign-in for sponsored agents.** The node acts as an OAuth 2.1 authorization server
   for its own `/mcp` only: authorization code with PKCE, Client ID Metadata Documents, no dynamic
   client registration, the resource indicator checked. The person signs in as they do for the
   workspace and the result is a sponsored agent capped by that person, with no remote flag unless an
   administrator sets it as "Agents off the site network" says. Standalone agents keep
   credentials. A client metadata document is fetched through the S6 egress guard of
   [threat-model.md](threat-model.md): private ranges refused, the address checked at connect time,
-  no redirects, at most 5 seconds and 16 kB. This passes the v0.15 security gate before it ships.
+  no redirects, at most 5 seconds and 16 kB. This passes the v0.16 security gate before it ships.
 - A token the node did not issue is never accepted, and a node token is never passed on.
 
 ### Self-serve sponsored agents (owner question 2, decided)
@@ -334,13 +334,13 @@ rusty-bacnet.
 | v0.7 Diagnose | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
 | v0.11 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva" |
 | v0.12 First release | Alarm watch, Fault analyst and Network doctor |
-| v0.15 Integrate | Browser sign-in for sponsored agents (AIO-574) |
+| v0.16 Integrate | Browser sign-in for sponsored agents (AIO-574) |
 
 ## Owner questions
 
 | # | Question | Recommendation | Status |
 | --- | --- | --- | --- |
-| 1 | How does an outside agent host sign in to `/mcp`? | Credentials in v0.11 with protected resource metadata; browser sign-in for sponsored agents in v0.15, the node as authorization server for its own `/mcp` only | Decided 2026-12-20, as recommended |
+| 1 | How does an outside agent host sign in to `/mcp`? | Credentials in v0.11 with protected resource metadata; browser sign-in for sponsored agents in v0.16, the node as authorization server for its own `/mcp` only | Decided 2026-12-20, as recommended |
 | 2 | May a person connect their own agent host without an administrator? | Yes, as a sponsored agent at Observe; a site setting turns it off | Decided 2026-12-20, as recommended |
 | 3 | How does the workspace reach the assistant? | Conversations are node records; the node never connects to the assistant | Decided 2026-12-20, as recommended |
 | 4 | Does the `kelva` tool bridge stdio hosts to `/mcp`? | Yes, `kelva mcp connect`, with no tools of its own | Decided 2026-12-20, as recommended |

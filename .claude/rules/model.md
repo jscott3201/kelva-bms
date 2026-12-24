@@ -91,7 +91,7 @@ wins: tell the lead so this file is corrected.
 - A site tag is declared before it is used (v0.7.1, AIO-1186): one spelling, set kinds and values. It
   never drives binding. A type or tag change that moves something in an alarm scope or a schedule target
   is a binding basis change, in a grant's scope (tags only) an authority change; the plan names it.
-- A tenant is a record with dated spaces and dated meter shares (v0.14, AIO-925), not a site tag: one tenant
+- A tenant is a record with dated spaces and dated meter shares (v0.15, AIO-925), not a site tag: one tenant
   or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
   of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack
   view or the Turtle export.

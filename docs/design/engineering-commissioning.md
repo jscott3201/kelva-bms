@@ -14,7 +14,7 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered (a 
 
 **Amended: sensor checks (AIO-929, owner, 2026-12-21).** Point checkout at v0.7.1 also covers the sensors in the job's scope. A person on site records an instrument's reading beside the node's, the node judges the difference by a tolerance per class, and readiness counts it. Before this, the list held only the points the node may write, so equipment could be signed off with no sensor ever compared with an instrument ("Sensor checks").
 
-**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.15; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.15 Integrate, after the first release (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
+**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.16; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.16 Integrate, after the first release (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
 
 **Amended on 2026-12-23 (owner, AIO-864).** A device profile travels alone as one file from v0.11.1, before the packs ([driver-binding.md](driver-binding.md), “Device profiles”).
 
@@ -371,7 +371,7 @@ The first templates are generated from the library’s point dictionaries and ar
 
 #### Fault rule choices in a pack
 
-A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951; at v0.15 since 2026-12-22). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
+A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951; at v0.16 since 2026-12-22). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
 
 **What the part holds**, one row per rule and equipment class: the rule’s bundle id and content id, the suggested gate it ran with, named by its digest, and each tuned parameter with its unit, the card’s default and the value. The part has its own format, `kelva/fault-choices/v1`. A site that has tuned nothing, which is every site until a rule can be tuned there (AIO-950), exports choices only.
 
@@ -650,7 +650,7 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.10 Sequences |
 | A site’s own equipment templates (AIO-1187) | Site model | v0.10.1 Engineer |
 | Site types, declared site tags and own words (AIO-1185, AIO-1186), and their screens (AIO-1188) | Site model, Web workspace | v0.7.1 Commission |
-| Integrator templates, naming rules and profiles as file packs | Site model | v0.15 Integrate |
+| Integrator templates, naming rules and profiles as file packs | Site model | v0.16 Integrate |
 | Handover package, printable report and owner acceptance | Node platform | v0.12 First release |
 | The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.7 Diagnose for site commands (AIO-262), `plan` and `apply` at v0.7.1 (AIO-468); complete by v0.12 |
 
