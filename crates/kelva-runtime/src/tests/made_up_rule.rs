@@ -96,6 +96,42 @@ pub fn graph() -> Json {
     )
 }
 
+/// The inputs of [`mixed_air`].
+pub const MIXED_AIR: [&str; 3] = ["outside", "return", "mixed"];
+
+/// Another rule in no library, with three inputs. It reports a mixed air that has been warmer than both others for a
+/// quarter of an hour, and runs once in this many seconds.
+pub fn mixed_air(period: u64) -> FaultRule {
+    let blocks = [
+        ("above_outside", "Reals.Greater", &[][..]),
+        ("above_return", "Reals.Greater", &[]),
+        ("both", "Logical.And", &[]),
+        ("held", "Logical.TrueDelay", &[("delayTime", 900.0)]),
+    ];
+    let wires = [
+        ("mixed", "above_outside.u1"),
+        ("outside", "above_outside.u2"),
+        ("mixed", "above_return.u1"),
+        ("return", "above_return.u2"),
+        ("above_outside.y", "both.u1"),
+        ("above_return.y", "both.u2"),
+        ("both.y", "held.u"),
+        ("held.y", "yFault"),
+    ];
+    let card = "---
+severity: 3
+params:
+  proof_time:
+    default: 900.0
+    unit: s
+    cxf: held.delayTime
+---
+";
+    let graph = program_on(&MIXED_AIR, &blocks, &wires);
+    let vectors = json!({"clock": {"step_s": period}}).to_string();
+    load(&graph, &vectors, card, &[]).unwrap()
+}
+
 /// A fresh engine of `program` and the order of its slots. An instance runs it in place of its own engine
 /// to see an answer of another shape than its rule's program gives.
 pub fn engine_of(program: &Json) -> (Engine, FrameSlots) {

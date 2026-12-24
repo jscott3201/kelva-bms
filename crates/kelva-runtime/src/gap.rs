@@ -19,6 +19,14 @@
 //! machine by its hypervisor. So a confirmed [loss](LostTime) is added to what it measures. It is not added to what the
 //! time of day measures, which has the pause in it already.
 //!
+//! # A loss that nobody has told of
+//!
+//! Whoever goes on only when no reading was missed cannot do with a gap that may be too short. For a fault rule there is
+//! [`Mark::certain_gap_until`]. In the same run of the boot clock it holds both clocks of the mark against both of now.
+//! When the time of day went ahead of the other by more than 2 s, that can be a pause or somebody who set the clock, and
+//! nobody can tell. The gap is then unknown. This finds a step between two processes too, of which no report tells the
+//! second. It asks for no trust: a step counts whether the clock is trusted or not.
+//!
 //! # A clock that is behind
 //!
 //! A machine without a time server takes the time from its clock chip when it starts, and that can have fallen behind
@@ -135,6 +143,36 @@ impl Mark {
         }
     }
 
+    /// The same for whoever goes on only when nothing was missed, as a fault rule does: unknown as well when time
+    /// [may have been lost](self#a-loss-that-nobody-has-told-of) since the mark and it is not known how much. After a
+    /// reboot nothing is compared, because the time of day has every loss in it.
+    pub fn certain_gap_until(
+        &self,
+        next_due: MonotonicTime,
+        boot: &BootId,
+        now: Reading,
+        lost: LostTime,
+    ) -> Gap {
+        match self.gap_until(next_due, boot, now, lost) {
+            Gap::Known(_) if *boot == self.boot && self.may_be_before_a_loss(now.moment, lost) => {
+                Gap::Unknown(WhyUnknown::TimeMayBeLost)
+            }
+            gap => gap,
+        }
+    }
+
+    /// Whether the time of day went further since the mark than the boot clock and the confirmed losses together, by more
+    /// than a clock may be off. A possible loss that was told of counts too, because the clock can have been set back since.
+    /// `now` is in the same run of the boot clock, and not from before the mark.
+    fn may_be_before_a_loss(&self, now: Moment, lost: LostTime) -> bool {
+        let counted = now.monotonic().checked_duration_since(self.monotonic);
+        let counted = counted.unwrap_or_default().saturating_add(lost.confirmed);
+        let furthest = counted.saturating_add(LARGEST_STEP).as_nanos();
+        let then = i128::from(self.at_utc_us) * NANOS_PER_MICRO;
+        let went = nanos_since_1970(now.civil()) - then;
+        !lost.possible.is_zero() || went > furthest.cast_signed()
+    }
+
     /// The time between the mark and `now` by the time of day.
     fn passed_by_the_time_of_day(&self, now: Reading) -> Result<Duration, WhyUnknown> {
         // The trust comes first: a time that was not trusted is not earlier or later than another.
@@ -218,16 +256,20 @@ pub enum WhyUnknown {
     ClockReadsEarlier,
     /// The boot clock reads earlier than at the mark, in the same run. It never goes back, so the mark is wrong.
     BootClockReadsEarlier,
+    /// Time may have been lost since the mark, in the same run of the boot clock: the time of day went further than that
+    /// clock, or such a loss was told of and the two agree again. Only [`Mark::certain_gap_until`] asks for that.
+    TimeMayBeLost,
 }
 
 impl WhyUnknown {
     /// Every cause.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::ClockNotTrustedThen,
         Self::ClockNotTrustedNow,
         Self::ClockNeverTrusted,
         Self::ClockReadsEarlier,
         Self::BootClockReadsEarlier,
+        Self::TimeMayBeLost,
     ];
 
     /// Its one spelling, for the entries of the journal, which stay for good.
@@ -239,6 +281,7 @@ impl WhyUnknown {
             Self::ClockNeverTrusted => "clock_never_trusted",
             Self::ClockReadsEarlier => "clock_reads_earlier",
             Self::BootClockReadsEarlier => "boot_clock_reads_earlier",
+            Self::TimeMayBeLost => "time_may_be_lost",
         }
     }
 }
