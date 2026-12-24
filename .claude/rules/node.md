@@ -40,7 +40,8 @@ lead moves the rules in when the release opens.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
   store cannot take is logged and counted in the next one; a minute later one with the state of then is tried
   (AIO-745). At most one entry a minute for each
-  part, with the count of those held back; ended unasked, parked and stopped by a person go at once.
+  part, with the count of those held back; ended unasked, its own trip of the store guard, parked and stopped by a
+  person go at once.
   A part without a restart limit has one entry an hour from its fourth end in an hour on (AIO-1114).
   The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
@@ -54,8 +55,8 @@ lead moves the rules in when the release opens.
   for the store without a limit. The tasks that wait for a stop or run it take no lock of a part either: such a read runs where it can
   be given up at a limit. Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
   only when the whole stop passes its limit (all steps and 10 s, about four minutes). A service fault restarts the service in place; past its limit, or at its second own trip of the
-  store guard inside the window, it is parked and the core runs on. Until a service has the restart rule (the loader with
-  AIO-756, the API with AIO-1114, the recorder with AIO-1115), its unasked end stops the node in order. A second thread of
+  store guard inside the window, it is parked and the core runs on. Silence at the store counts for the back-off alone.
+  Until AIO-1114 the API's unasked end stops the node in order, and until AIO-1115 the recorder's too. A second thread of
   one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
   connection and starts the thread. A start that hangs on the store is no failure and gets no second helper. A
   replacement never calls `Store::open`. The API is never parked, by anybody: back-off
