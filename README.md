@@ -64,8 +64,8 @@ takes the same path.
 ![Four steps: ask, check, record, write. A command that fails a check is refused with the rule that refused it. The command is recorded before anything is sent. The node reads the priority first, writes, and reads back. The result is applied, shadowed, refused or failed.](docs/images/how-a-write-reaches-equipment.svg)
 
 - **You choose what may be commanded.** A point is off limits until you put it on the site's allow list, and
-  a person tests it on site before a schedule or a sequence may command it. For an AI agent it stays closed
-  until an administrator opens that point to agents as well.
+  a person tests it on site before a schedule, a sequence or an AI agent may command it. An agent also needs an
+  administrator to open that point to agents.
 - **It respects what others wrote.** A BACnet point takes commands at sixteen priorities, and the
   strongest one in use wins. Automation and agents never overwrite a value that another system holds at one
   of them. Only a person with a specific right can, and that is recorded. Kelva can write at a stronger
