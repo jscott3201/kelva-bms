@@ -25,6 +25,13 @@ It reads what cargo resolved with every feature on, and refuses:
   either. Cargo leaves dev-dependencies out of a binary's build, and
   scripts/check-bench-containment.py keeps the bench out of the node, so kelva-node and kelva-cli
   never build with them.
+- A crate of this repository, the bench's and one that the workspace excludes too, that does not take
+  the workspace's lints, which forbid unsafe code. The one exception is kelva-kernel-clock, which has a
+  list of its own: it says "deny" there, so that its one call can be allowed where it stands, and has
+  everything else as the workspace has it (AGENTS.md, rule 3). scripts/check-unsafe-code.py holds the
+  code to that one place.
+- Any crate but kelva-node that names kelva-kernel-clock, for its tests too. What the kernel says of
+  its clock is not yet an answer: kelva-node alone decides whether the time can be trusted.
 
 A crate in crates/ that no layer names, and a crate a layer names that cargo does not resolve in
 crates/, are failures too, so the table and the tree cannot drift apart. The bench is outside the
@@ -40,6 +47,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 # From the top. Each layer: its name, its crates, and whether its crates may use each other. Only
@@ -52,7 +60,7 @@ LAYERS = (
     ("the services", ("kelva-alarms", "kelva-faults", "kelva-history", "kelva-schedules"), False),
     ("the core", ("kelva-model", "kelva-points", "kelva-runtime"), True),
     ("the drivers", ("kelva-drivers",), False),
-    ("the base", ("kelva-base",), False),
+    ("the base", ("kelva-base", "kelva-kernel-clock"), False),
 )
 TOOL, TOOL_BUILDS_WITH = "kelva-cli", ("kelva-base",)
 # The features that are for tests only, each under the key of its rule in HINTS.
@@ -61,6 +69,10 @@ BASE, FOR_TESTS = "kelva-base", {
     "faults": "fault-injection",
     "schemas": "journal-schemas",
 }
+# The one crate that may have unsafe code.
+WITH_UNSAFE = "kelva-kernel-clock"
+# The one crate that decides whether the clock is trusted, and so the only one that asks the kernel.
+DECIDES = "kelva-node"
 KINDS = {None: "normal", "build": "build", "dev": "dev"}
 SECTIONS = {None: "dependencies", "build": "build-dependencies"}
 UNREAD = "FAIL: the crate graph cannot be read"
@@ -76,6 +88,11 @@ HINTS = {
     rule: f"To fix: turn {feature} on under [dev-dependencies] only (docs/testing.md, Keeping tests "
     "fast and independent)."
     for rule, feature in FOR_TESTS.items()
+} | {
+    "lints": "To fix: [lints] is workspace = true in every crate, and the workspace forbids unsafe_code "
+    f"(AGENTS.md, rule 3). {WITH_UNSAFE} alone has a list of its own: the workspace's, with unsafe_code "
+    'at "deny".',
+    "trust": f"To fix: ask kelva_base::clock::trust. Only {DECIDES} names {WITH_UNSAFE}.",
 }
 
 
@@ -161,6 +178,33 @@ def findings(metadata: dict) -> list[tuple[str, str]]:
     for rule, feature in FOR_TESTS.items():
         lines = places_of(feature, packages, crates[BASE], lambda p: under(p, "bench"))
         found += [(rule, line) for line in lines]
+    for user in sorted(packages, key=lambda user: packages[user]["name"]):
+        name = packages[user]["name"]
+        if name not in (DECIDES, WITH_UNSAFE) and any(d["pkg"] == crates[WITH_UNSAFE] for d in deps[user]):
+            found.append(("trust", f"{name} -> {WITH_UNSAFE}: only {DECIDES} asks the kernel about its clock"))
+    ours = [package for package in packages.values() if package["source"] is None]
+    return found + [("lints", line) for line in without_the_lints(root, ours)]
+
+
+def without_the_lints(root: str, ours: list) -> list[str]:
+    """Each of our crates that does not take the workspace's lints, and the workspace if it allows unsafe code."""
+
+    def manifest(path: str) -> dict:
+        try:
+            return tomllib.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            sys.exit(f"{UNREAD}: {error}")
+
+    lints = manifest(os.path.join(root, "Cargo.toml")).get("workspace", {}).get("lints", {})
+    rust = lints.get("rust", {})
+    found = [] if rust.get("unsafe_code") == "forbid" else ["Cargo.toml: unsafe_code is not forbidden"]
+    own = lints | {"rust": rust | {"unsafe_code": "deny"}}
+    for package in sorted(ours, key=lambda package: package["name"]):
+        name, has = package["name"], manifest(package["manifest_path"]).get("lints")
+        if name == WITH_UNSAFE and has != own:
+            found.append(f"{name}: its own lints differ from the workspace's in more than unsafe_code")
+        elif name != WITH_UNSAFE and has != {"workspace": True}:
+            found.append(f"{name}: does not take the workspace's lints")
     return found
 
 
@@ -214,7 +258,10 @@ def check() -> None:
                 + [hint for rule, hint in HINTS.items() if rule in rules]
             )
         )
-    print("The crate graph keeps its layers, and what is for tests only stays out of the binaries.")
+    print(
+        "The crate graph keeps its layers, what is for tests only stays out of the binaries, every crate "
+        f"takes the workspace's lints, and only {DECIDES} asks the kernel about its clock."
+    )
 
 
 def members() -> None:
@@ -229,9 +276,9 @@ def members() -> None:
 # Each case is the graph a stub cargo prints, so no case needs a toolchain or the network.
 # DEVELOPMENT_GRAPH is development's graph when this check was written, as far as the rules read
 # it: each entry is (crate, dependency, kind) with the features it turns on, or a dict that also
-# gives a rename or a target. A case changes entries (None removes one), feature tables and
-# folders, then names what is refused: each rule broken, with every line it must print and no
-# other. A case that names nothing is accepted.
+# gives a rename or a target. A case changes entries (None removes one), feature tables, folders
+# and the lints of a manifest, then names what is refused: each rule broken, with every line it must
+# print and no other. A case that names nothing is accepted.
 FOLDERS = {name: f"crates/{name}" for _, names, _ in LAYERS for name in names} | {
     "kelva-bench-device": "bench/crates/kelva-bench-device",
     "tokio": "../registry/tokio",
@@ -271,12 +318,22 @@ DEVELOPMENT_GRAPH = {
     ("kelva-node", "kelva-base", None): ["store"],
     ("kelva-node", "kelva-drivers", None): [],
     ("kelva-node", "kelva-faults", None): [],
+    ("kelva-node", "kelva-kernel-clock", None): [],
     ("kelva-node", "kelva-points", None): [],
     ("kelva-node", "kelva-runtime", None): [],
     ("kelva-node", "kelva-base", "dev"): ["fault-injection", "simulated-clock", "store"],
     ("kelva-node", "kelva-bench-device", "dev"): [],
     ("kelva-cli", "kelva-base", None): [],
 }
+# The lints as each manifest has them; "" is the one of the workspace.
+LINTS = {
+    "": '[workspace.lints]\nrust = { unsafe_code = "forbid", missing_docs = "deny" }\nclippy.todo = "deny"\n',
+    WITH_UNSAFE: '[lints]\nrust = { unsafe_code = "deny", missing_docs = "deny" }\nclippy.todo = "deny"\n',
+}
+TAKES_THEM = "[lints]\nworkspace = true\n"
+NO_LINTS = "does not take the workspace's lints"
+OTHER_LINTS = f"{WITH_UNSAFE}: its own lints differ from the workspace's in more than unsafe_code"
+ASKS = f"{WITH_UNSAFE}: only {DECIDES} asks the kernel about its clock"
 CLOCK_ON = ["simulated-clock"]
 NO_LAYER = "in crates/, but in no layer of scripts/check-crate-graph.py"
 GONE = "in a layer of scripts/check-crate-graph.py, but cargo resolves no such crate in crates/"
@@ -490,6 +547,43 @@ CASES = {
             "faults": ["kelva-cli: [dependencies] kelva-base turns on fault-injection"],
         },
     },
+    "a_second_crate_with_the_lints_of_the_one_that_may_have_unsafe_code": {
+        "lints": {"kelva-drivers": LINTS[WITH_UNSAFE]},
+        "refused": {"lints": [f"kelva-drivers: {NO_LINTS}"]},
+    },
+    "a_crate_without_lints": {
+        "lints": {"kelva-model": ""},
+        "refused": {"lints": [f"kelva-model: {NO_LINTS}"]},
+    },
+    "a_bench_crate_without_lints": {
+        "lints": {"kelva-bench-device": "[lints]\nworkspace = false\n"},
+        "refused": {"lints": [f"kelva-bench-device: {NO_LINTS}"]},
+    },
+    "a_crate_that_the_workspace_excludes": {
+        "folders": {"kelva-aside": "aside/kelva-aside"},
+        "excluded": ("kelva-aside",),
+        "lints": {"kelva-aside": '[lints]\nrust.unsafe_code = "allow"\n'},
+        "refused": {"lints": [f"kelva-aside: {NO_LINTS}"]},
+    },
+    "the_core_and_the_bench_asking_the_kernel": {
+        "entries": {
+            ("kelva-points", WITH_UNSAFE, "dev"): [],
+            ("kelva-bench-device", WITH_UNSAFE, None): [],
+        },
+        "refused": {"trust": [f"kelva-bench-device -> {ASKS}", f"kelva-points -> {ASKS}"]},
+    },
+    "the_one_with_unsafe_code_that_allows_it_everywhere": {
+        "lints": {WITH_UNSAFE: LINTS[WITH_UNSAFE].replace('"deny", missing', '"allow", missing')},
+        "refused": {"lints": [OTHER_LINTS]},
+    },
+    "the_one_with_unsafe_code_that_lets_go_of_another_lint": {
+        "lints": {WITH_UNSAFE: LINTS[WITH_UNSAFE].replace('clippy.todo = "deny"', "")},
+        "refused": {"lints": [OTHER_LINTS]},
+    },
+    "a_workspace_that_forbids_no_unsafe_code": {
+        "lints": {"": LINTS[""].replace("forbid", "deny")},
+        "refused": {"lints": ["Cargo.toml: unsafe_code is not forbidden"]},
+    },
     "a_misplaced_crate_stops_the_other_rules": {
         "entries": {
             ("kelva-drivers", "kelva-api", None): [],
@@ -558,12 +652,15 @@ def graph(root: str, case: dict) -> dict:
     return {
         "workspace_root": root,
         "workspace_members": [
-            f"id of {name}" for name, folder in folders.items() if not folder.startswith("..")
+            f"id of {name}"
+            for name, folder in folders.items()
+            if not folder.startswith("..") and name not in case.get("excluded", ())
         ],
         "packages": [
             {
                 "id": f"id of {name}",
                 "name": name,
+                "source": "a registry" if folder.startswith("..") else None,
                 "manifest_path": f"{root}/{folder}/Cargo.toml",
                 "features": features[name],
                 "dependencies": [
@@ -582,6 +679,17 @@ def graph(root: str, case: dict) -> dict:
         ],
         "resolve": {"nodes": [{"id": f"id of {name}", "deps": resolved(name)} for name in folders]},
     }
+
+
+def write_manifests(tree: Path, case: dict) -> None:
+    """Writes what this check reads of each manifest itself, which is the lints."""
+    folders = {"": ""} | FOLDERS | {k: v for k, v in case.get("folders", {}).items() if v}
+    for name, folder in folders.items():
+        if not folder.startswith(".."):
+            manifest = tree / folder / "Cargo.toml"
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            lints = LINTS | case.get("lints", {})
+            manifest.write_text(lints.get(name, TAKES_THEM), encoding="utf-8")
 
 
 def self_test() -> None:
@@ -633,6 +741,7 @@ def self_test() -> None:
                 )
 
         for name, case in CASES.items():
+            write_manifests(tree, case)
             expect(name, run(graph(str(tree), case)), case.get("refused"))
         expect("a_cargo_that_fails", run(None), f"{UNREAD}: cargo metadata failed")
         expect("a_cargo_that_prints_nothing", run(""), f"{UNREAD}: cargo metadata printed no JSON")

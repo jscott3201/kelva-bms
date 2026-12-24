@@ -11,8 +11,9 @@
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
 #                                   CI OK, guide source, bench containment, crate graph, shipped build, npm
 #                                   licence and coverage table rules, the exceptions from the check
-#                                   of clock reads, the place of the files that only tests use, the
-#                                   design index; needs no toolchain and no network
+#                                   of clock reads, the one place with unsafe code, the place of the
+#                                   files that only tests use, the design index; needs no toolchain
+#                                   and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -64,6 +65,7 @@ hygiene() {
   python3 scripts/check-crate-graph.py --self-test
   python3 scripts/rust_text.py
   python3 scripts/check-clock-exceptions.py
+  python3 scripts/check-unsafe-code.py
   python3 scripts/check-shipped-build.py --self-test
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
@@ -223,6 +225,7 @@ web() (
 guide() (
   cd guide
   npm ci --no-audit --no-fund
+  npm test
   npm run check
   npm run build
   make_maps_folder

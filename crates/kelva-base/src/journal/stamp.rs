@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::clock::trust::{ClockTrust, Reading};
 use crate::clock::{BootId, Clock, MonotonicTime};
 
 /// Stamps the acts of one start of the node.
@@ -12,6 +13,7 @@ use crate::clock::{BootId, Clock, MonotonicTime};
 #[derive(Clone, Debug)]
 pub struct Stamps {
     clock: Clock,
+    trust: ClockTrust,
     boot: BootId,
     start: Option<i64>,
 }
@@ -20,29 +22,38 @@ impl Stamps {
     /// The stamps of the start with the number `start`, which the store has [counted](crate::store::start::raise).
     /// It is `None` only for a step of the command line tool that writes while no node runs.
     ///
-    /// `boot` is the run of the boot clock that `clock` reads.
+    /// `boot` is the run of the boot clock that `clock` reads. `trust` is asked for each stamp.
     ///
     /// # Errors
     ///
     /// [`NotAStart`] when no store can have counted `start`. No entry with it could be stored.
-    pub fn new(clock: Clock, boot: BootId, start: Option<u64>) -> Result<Self, NotAStart> {
+    pub fn new(
+        clock: Clock,
+        trust: ClockTrust,
+        boot: BootId,
+        start: Option<u64>,
+    ) -> Result<Self, NotAStart> {
         let start = match start {
             None => None,
             Some(0) => return Err(NotAStart),
             Some(start) => Some(i64::try_from(start).map_err(|_| NotAStart)?),
         };
-        Ok(Self { clock, boot, start })
+        Ok(Self {
+            clock,
+            trust,
+            boot,
+            start,
+        })
     }
 
     /// The stamp of an act that happens now.
     #[must_use]
     pub fn now(&self) -> Stamp {
-        let now = self.clock.now();
-        let since_origin = now.monotonic().since_origin();
+        let Reading { moment, is_trusted } = self.trust.read(&self.clock);
+        let since_origin = moment.monotonic().since_origin();
         Stamp {
-            at_utc_us: micros(now.civil()),
-            // Nothing in the node can tell yet whether the time of day is right (AIO-83).
-            clock_trusted: false,
+            at_utc_us: micros(moment.civil()),
+            clock_trusted: is_trusted,
             start: self.start,
             boot: self.boot.clone(),
             // The column holds 292 years.

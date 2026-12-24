@@ -394,7 +394,7 @@ fn the_debug_form_of_an_act_and_of_its_entry_shows_no_body_and_no_name() {
 fn a_stamp_has_a_number_that_a_store_can_have_counted_or_none() {
     let of = |start| {
         let boot = BootId::new("boot-1").unwrap();
-        Stamps::new(stamps().0.clock(), boot, start)
+        Stamps::new(stamps().0.clock(), untrusted(), boot, start)
     };
     assert_eq!(of(None).unwrap().now().at_utc_us(), 100_000_000);
     let highest = i64::MAX.unsigned_abs();

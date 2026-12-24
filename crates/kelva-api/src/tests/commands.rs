@@ -7,6 +7,7 @@ mod repeats;
 mod same_key;
 mod unknown;
 
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_bench_device::Point as Simulated;
 use serde_json::{Value as Json, json};
 
@@ -182,7 +183,7 @@ async fn an_end_can_be_a_time_with_any_offset() {
 async fn while_the_clock_is_not_trusted_the_end_is_told_as_a_length_alone() {
     let building = Building::new().await;
     let mut settings = settings();
-    settings.boot.clock_is_trusted = false;
+    settings.boot.clock = SimulatedTrust::untrusted().trust();
     let mut node = building.start(settings).await;
     let claim = node.set("a", 21.0).await;
     assert_eq!(claim["ends"]["at"], Json::Null);

@@ -5,6 +5,7 @@
 #   kelva-node -> kelva-api -> services (alarms, history, schedules, faults)
 #              -> core (model, points, runtime) -> kelva-drivers -> kelva-base
 #   kelva-cli  -> kelva-base
+#   kelva-node -> kelva-kernel-clock, the one crate with unsafe code (AGENTS.md, rule 3)
 # The engine, library, ontology and protocol stacks are separate repositories, pinned by commit.
 
 [workspace]

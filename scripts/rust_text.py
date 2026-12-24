@@ -3,13 +3,17 @@
 
     python3 scripts/rust_text.py    check its cases (gate hygiene)
 
-check-clock-exceptions.py, check-journal-kinds.py and check-test-modules.py import `blanked`.
+check-clock-exceptions.py, check-journal-kinds.py, check-test-modules.py and check-unsafe-code.py import
+`blanked`. The last two import `sources_of` too, and check-test-modules.py checks it.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import sys
+from pathlib import Path
 
 # A comment, or what can hold a quote or a bracket that means nothing: a raw string, a string, a character. A
 # block comment can hold others, so only its beginning is here.
@@ -29,6 +33,15 @@ def blanked(text: str) -> str:
         code += [text[at : piece.start()], re.sub(r"[^\n]", " ", text[piece.start() : end])]
         at = end
     return "".join(code) + text[at:]
+
+
+def sources_of(root: Path, environment: dict[str, str] | None = None) -> dict[str, str]:
+    """The Rust files of the repository at `root`, by name."""
+    listing = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.rs"]
+    run = subprocess.run(listing, cwd=root, env=environment, check=True, stdout=subprocess.PIPE)
+    names = [os.fsdecode(name) for name in sorted(run.stdout.split(b"\0")) if name]
+    # A file that was deleted and not staged is still listed.
+    return {name: (root / name).read_text(encoding="utf-8") for name in names if (root / name).is_file()}
 
 
 # Each case: a source, and the words that are left of it. A quote that is taken for the beginning or the end of a

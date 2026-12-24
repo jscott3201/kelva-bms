@@ -57,6 +57,7 @@ mod entry;
 mod export;
 mod identity;
 mod kinds;
+mod newest;
 mod numbers;
 mod reader;
 #[cfg(any(test, feature = "journal-schemas"))]
@@ -81,6 +82,7 @@ pub use self::entry::{
 pub use self::export::{Filter, Format, NotExported, export};
 pub use self::identity::{SHAPE as IDENTITY_SHAPE, journal_id};
 pub use self::kinds::{Body, EntryKind};
+pub use self::newest::{NoEntry, newest_entry, newest_of_another_boot};
 pub use self::reader::{Cursor, NoPage, Page, PageEnd, Reader};
 pub use self::service::{NodeService, SHAPE as SERVICE_SHAPE};
 pub use self::stamp::{NotAStart, Stamp, Stamps};

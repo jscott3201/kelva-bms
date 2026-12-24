@@ -572,7 +572,7 @@ Three kinds of evidence exist and the interface keeps them apart on every rule: 
 
 ### Collecting field evidence
 
-Every label a person puts on an episode, and every case outcome, is a field record: the rule and its content id, the equipment class, the climate and season, the gate used, real fault or false alarm, the confirmed cause, and whether the repair cleared it. A site can export these records with identifying detail removed. The library’s card format already has a `validation` list for simulation sweeps; a field kind beside it would let confirmed outcomes flow back to the rules. That is the fourth library request. No pilot building is chosen, so until one is, the evidence comes from the simulation bench: a simulated plant with injected faults behind simulated BACnet controllers, with the caveat that an injected fault is known in advance in a way a real one is not.
+Every label a person puts on an episode, and every case outcome, is a field record: the rule and its content id, the equipment class, the climate and season, the gate used, real fault or false alarm, the confirmed cause, and whether the repair cleared it. A site can export these records with identifying detail removed. The library’s card format already has a `validation` list for simulation sweeps; a field kind beside it would let confirmed outcomes flow back to the rules. That is the fourth library request. No real building is part of the release plan, so until a site shares its records, the evidence comes from the simulation bench: a simulated plant with injected faults behind simulated BACnet controllers, with the caveat that an injected fault is known in advance in a way a real one is not.
 
 ### Outages
 

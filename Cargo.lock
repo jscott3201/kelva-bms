@@ -903,6 +903,13 @@ name = "kelva-history"
 version = "0.1.0"
 
 [[package]]
+name = "kelva-kernel-clock"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "kelva-model"
 version = "0.1.0"
 dependencies = [
