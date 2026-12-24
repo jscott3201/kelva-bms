@@ -1,4 +1,7 @@
-//! The names that the file has for things. The rows of a site configuration have the same names.
+//! The names that the file and the rows of the site configuration have for the same things.
+//!
+//! Each table is read in both directions: by whoever reads the file, by whoever writes a row and by whoever reads one. So
+//! no name means one thing in a file and another in a row.
 
 use kelva_drivers::contract::PointAddress;
 use kelva_points::point::{Kind, Scale, Unit};
@@ -74,4 +77,13 @@ pub(super) fn named<T: Copy>(table: &[(&'static str, T)], text: &str) -> Result<
         found: shown(text),
         allowed: table.iter().map(|&(name, _)| name).collect(),
     })
+}
+
+/// The name in this table of the first that `is_it` is true of.
+pub(super) fn name_in<T>(
+    table: &[(&'static str, T)],
+    is_it: impl Fn(&T) -> bool,
+) -> Option<&'static str> {
+    let named = table.iter().find(|(_, it)| is_it(it));
+    named.map(|&(name, _)| name)
 }

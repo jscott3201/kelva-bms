@@ -1,4 +1,4 @@
-//! The third pass: the parts of the file fit together, and the crates that will take them do.
+//! The third pass: the parts of the file, or of the rows of a site, fit together, and the crates that will take them do.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -23,7 +23,7 @@ use super::section::Found;
 /// note, "How fresh an input must be").
 pub(super) const READS_PER_DELAY: u32 = 3;
 
-/// Checks how the parts of the file fit together.
+/// Checks how the parts fit together.
 pub(super) fn check(
     file: &Things,
     points: &Points<'_>,

@@ -17,9 +17,12 @@ mod made_up_zones;
 #[path = "../node_user/mod.rs"]
 mod node_user;
 mod properties;
+mod random_sites;
 mod reading;
 mod refused_fields;
 mod refused_references;
+mod refused_rows;
 mod refused_whole;
+mod rows;
 mod simulated;
 mod time_zone;
