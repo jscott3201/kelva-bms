@@ -362,8 +362,8 @@ security feed (threat model H8).
   needs a site anchor or a trusted key digest.
 - The log client certificate has one source: the site authority's listener issuing CA issues it by signing
   batch, with client-authentication usage only (never server use, so it cannot serve as a listener; the listener issuing CA's profile permits that use), a subject that names the node's id, which a collector matches, a one-year life, renewal at the register's lead time and the usual expiry alarm. No ACME source
-  and no imported reply serves this purpose. The signing batch comes at v0.16 Integrate (AIO-1025) and destinations at v0.9
-  Notify, so before v0.16 a destination that asks for a client certificate cannot be used: the node says so by name when the
+  and no imported reply serves this purpose. The signing batch comes at v0.17 Integrate (AIO-1025) and destinations at v0.9
+  Notify, so before v0.17 a destination that asks for a client certificate cannot be used: the node says so by name when the
   connection is tried, and sends no record.
 - Destinations offer `prefer-hybrid`. X25519MLKEM768 is TLS 1.3 only, so a receiver on TLS 1.2 gets
   classical key exchange, and such receivers are listed on the security posture view. RFC 9662 updated RFC 5425's mandatory suite; the node's floor is stricter than both. A receiver that

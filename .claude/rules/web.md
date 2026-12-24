@@ -111,7 +111,7 @@ decision, the note wins: tell the lead so this file is corrected.
   `/help/`, to its guide page or the nearest guide section (AIO-612).
 - Units, locale and clock format are personal settings on the node. Layout choices (rail, simple or
   detailed, theme) stay in the browser under the person's id until v0.8.1, then on the node (AIO-484).
-- Occupants (v0.5.2) is an Operations tab after Schedules. It holds Comfort calls, and gains a Requests list at v0.15. Ending
+- Occupants (v0.5.2) is an Operations tab after Schedules. It holds Comfort calls, and gains a Requests list at v0.16. Ending
   a request shows the node's plan first, which says whether the air keeps running for others. The
   occupant reference and caller text show only with the right to them. Request types are edited on
   their own page in Settings (`occupant-services.md`).

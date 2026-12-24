@@ -135,8 +135,9 @@ The guide takes it from there, step by step:
 | v0.12 First release | Project Haystack reads, signed updates, backups that a later version can open, and the way over for a building on v0.5.2 |
 | v0.13 Link | The site link: reach a building from elsewhere with no inbound port open, through a relay that passes on encrypted traffic. Services that only read come first, then people and agents |
 | v0.14 Savings | Energy savings measured against a weather baseline |
-| v0.15 Tenants | Occupant requests, after-hours use and tenant records |
-| v0.16 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
+| v0.15 Peak | Peak control for one building: the coming peak worked out from the billing meter, a load cut that staff start and end, a limit in kW that Kelva cuts load to stay under, within comfort bounds, and a report of what each cut did |
+| v0.16 Tenants | Occupant requests, after-hours use and tenant records |
+| v0.17 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
 Each version is to be proven against [simulated equipment](docs/design/simulation-bench.md), not in a real
 building. Before v0.12 goes out, it has to pass two runs with a

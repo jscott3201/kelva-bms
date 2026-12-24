@@ -88,5 +88,5 @@ lead moves the rules in when the release opens.
 | v0.11 Agents | The agent road of every change, publishing by an agent, shadow runs of its own drafts, proposals and notes | [`agent-tools.md`](../../docs/design/agent-tools.md) |
 | v0.11 Agents | Point tagging tools | [`device-onboarding.md`](../../docs/design/device-onboarding.md) |
 | v0.11 Agents | The assistant's socket, turn queue and tokens | [`assistant-process.md`](../../docs/design/assistant-process.md) |
-| v0.15 Tenants | Occupant requests, their stream topics and `spaces.summary`; the comfort call topic | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`occupant-services.md`](../../docs/design/occupant-services.md) |
-| v0.16 Integrate | The read-only Haystack and Brick view, and `model.graph` | [`api-agent-interface.md`](../../docs/design/api-agent-interface.md), [`site-model.md`](../../docs/design/site-model.md) |
+| v0.16 Tenants | Occupant requests, their stream topics and `spaces.summary`; the comfort call topic | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`occupant-services.md`](../../docs/design/occupant-services.md) |
+| v0.17 Integrate | The read-only Haystack and Brick view, and `model.graph` | [`api-agent-interface.md`](../../docs/design/api-agent-interface.md), [`site-model.md`](../../docs/design/site-model.md) |
