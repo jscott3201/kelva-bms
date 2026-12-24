@@ -73,12 +73,13 @@ branches in a checkout that others use:
    `SECURITY.md` gets a row that says that v0.5.2 gets fixes until v0.12 is released. The release notes and the
    install page say that the node only reads, that no real building has run it and no outside party has tested
    it, how to check the SHA-256, and that the building stays on v0.5.2 and its patches until v0.12, which takes
-   over everything it has. Until v0.5.2
+   over everything it has. Once the outside test is done (AIO-1249), the next patch says which version was
+   tested and what was not. Until v0.5.2
    the banner names the version that the guide describes, from v0.2.0 on. For v0.2.0, do "Once" in
    step 6 as well. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page, and
-   the release notes say that no real building has run the version, whether an outside penetration test
-   was made, which rows of [the performance budget](design/performance-budget.md) are still open, and what
-   the 30 day run left out. Whether "Kelva is not ready for a building" stays in `README.md` and
+   the release notes say that no real building has run the version, what an outside party has tested, in
+   which version, and what nobody outside has tested, which rows of
+   [the performance budget](design/performance-budget.md) are still open, and what the 30 day run left out. Whether "Kelva is not ready for a building" stays in `README.md` and
    `SECURITY.md` then is the owner's decision.
 6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
    deleted fragments, run the gate, and open a pull request into `development` titled
