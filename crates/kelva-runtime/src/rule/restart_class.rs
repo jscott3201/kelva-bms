@@ -37,8 +37,8 @@ pub enum RestartClass {
     /// a stop in which the rule missed no reading, so it may go on from the state of its last frame. After a longer stop
     /// it starts fresh.
     DelayAndWindow,
-    /// It judges a whole local day, at the end of it. It may go on as the class above does. After a fresh start, the day
-    /// that has begun is not judged.
+    /// It judges a whole local day, at the end of it. After a fresh start, the day that has begun is not judged. It is
+    /// fresh after every stop for now: what it needs beside its state to go on comes with AIO-464.
     Daily,
     /// It counts events, and looks at their total at instants of its own. It starts fresh after every stop, however short.
     Counter,
@@ -49,11 +49,14 @@ pub(super) type Row = (&'static str, &'static str, RestartClass);
 
 impl RestartClass {
     /// Whether a rule of this class ever goes on from a stored state. Of one that does not, nobody looks for a snapshot.
+    ///
+    /// A [daily](Self::Daily) rule does not. Without the node's own records of the day, one that went on could close a day
+    /// wrongly. AIO-464 brings them and decides when it may.
     #[must_use]
     pub const fn may_go_on(self) -> bool {
         match self {
-            Self::DelayAndWindow | Self::Daily => true,
-            Self::Counter => false,
+            Self::DelayAndWindow => true,
+            Self::Daily | Self::Counter => false,
         }
     }
 

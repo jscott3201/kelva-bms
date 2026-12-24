@@ -262,7 +262,7 @@ impl Case {
             limit.as_micros() as i64 > whole && gap > left.as_micros() as i64
         };
         let is_too_long = gap * 4 > whole * 5 || self.inputs.iter().any(is_silent);
-        (self.class != RestartClass::Counter && !is_too_long).then_some((left_out, gap))
+        (self.class == RestartClass::DelayAndWindow && !is_too_long).then_some((left_out, gap))
     }
 }
 
@@ -293,7 +293,7 @@ fn a_rule_goes_on_exactly_when_its_class_and_a_measured_gap_allow_it_and_no_inpu
         prop_assert_eq!(went_on, Some((at, gap)));
 
         // The same without the model, for clocks that nobody has set.
-        prop_assert_ne!(case.class, RestartClass::Counter);
+        prop_assert_eq!(case.class, RestartClass::DelayAndWindow);
         prop_assert!(gap <= whole * 5 / 4, "{:?}", gap);
         if case.set_by == 0 {
             // A loss of up to 2 s that nobody has told of cannot be seen.
@@ -310,7 +310,7 @@ fn a_rule_goes_on_exactly_when_its_class_and_a_measured_gap_allow_it_and_no_inpu
     if let Err(failure) = result {
         panic!("{failure}");
     }
-    // About 250, 90 and 1160.
+    // About 230, 80 and 1190.
     let seen = seen.map(Cell::into_inner);
     assert!(seen.iter().all(|count| *count > 30), "{seen:?}");
 }

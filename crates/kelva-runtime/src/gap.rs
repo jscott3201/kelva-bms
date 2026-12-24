@@ -256,8 +256,8 @@ pub enum WhyUnknown {
     ClockReadsEarlier,
     /// The boot clock reads earlier than at the mark, in the same run. It never goes back, so the mark is wrong.
     BootClockReadsEarlier,
-    /// The time of day went further than the boot clock since the mark, in the same run. Only
-    /// [`Mark::certain_gap_until`] asks for that.
+    /// Time may have been lost since the mark, in the same run of the boot clock: the time of day went further than that
+    /// clock, or such a loss was told of and the two agree again. Only [`Mark::certain_gap_until`] asks for that.
     TimeMayBeLost,
 }
 

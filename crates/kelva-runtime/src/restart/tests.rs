@@ -194,6 +194,10 @@ fn it_is_the_instant_that_comes_too_soon_and_not_the_frame_that_runs_late_for_it
     late(seconds(290), seconds(85) + MICRO).is_too_long(seconds(375) + MICRO);
     // It is left out also when it runs late, and the gap goes on to the next one.
     late(seconds(40), seconds(70)).goes_on(seconds(340), 1);
+    // That one can be over too when somebody asks. The frame for it runs at once, so the gap ends now.
+    late(seconds(40), seconds(305)).goes_on(seconds(345), 1);
+    late(seconds(40), seconds(335)).goes_on(seconds(375), 1);
+    late(seconds(40), seconds(335) + MICRO).is_too_long(seconds(375) + MICRO);
 }
 
 /// Each period that a rule can have. In the same boot the times are exact to the nanosecond.
@@ -335,16 +339,16 @@ fn a_gap_that_no_clock_can_measure_starts_the_rule_fresh() {
 
 /// Everything else is as good as it can be: the same boot, and a gap of a period.
 #[test]
-fn a_rule_that_counts_events_never_goes_on_and_the_others_do() {
-    let decides = |class| Stop {
+fn a_rule_that_counts_events_or_judges_a_day_does_not_go_on_and_the_others_do() {
+    let stop = |class| Stop {
         class,
         passed: seconds(300),
         ..STOP
     };
-    decides(RestartClass::DelayAndWindow).goes_on(seconds(300), 0);
-    decides(RestartClass::Daily).goes_on(seconds(300), 0);
-    let counter = decides(RestartClass::Counter).decides();
-    assert_eq!(counter, Decision::ClassStartsFresh);
+    stop(RestartClass::DelayAndWindow).goes_on(seconds(300), 0);
+    for class in [RestartClass::Counter, RestartClass::Daily] {
+        assert_eq!(stop(class).decides(), Decision::ClassStartsFresh);
+    }
 }
 
 /// Every set of what can be wrong at once. What is wrong with a snapshot has an order of its own, in its tests.

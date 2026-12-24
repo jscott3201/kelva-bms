@@ -11,7 +11,7 @@
 //!
 //! The first one that fails counts, and gives the [code](Decision::code) of the start:
 //!
-//! 1. The [class](RestartClass) of the rule. One that counts events never goes on.
+//! 1. The [class](RestartClass) of the rule. One that counts events never goes on, and a daily one does not yet.
 //! 2. The snapshot, whose own checks are in [`snapshot`](crate::snapshot).
 //! 3. The [gap](crate::gap). When no clock can measure it, or time may have been lost in it, it is unknown.
 //! 4. The length of the gap, as below.
@@ -62,7 +62,8 @@ pub enum Decision {
         /// The time from its last accepted frame to the next one.
         gap: Duration,
         /// The instant of that next frame, on the boot clock. When it is a later one than was asked about, that one
-        /// [comes too soon](self#an-instant-that-comes-too-soon) and has no frame.
+        /// [comes too soon](self#an-instant-that-comes-too-soon) and has no frame. It can be in the past when somebody asks
+        /// late: that frame runs at once then, and `gap` ends now.
         at: MonotonicTime,
     },
     /// It starts fresh, because every rule of its class does.

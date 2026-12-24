@@ -527,12 +527,18 @@ fn an_altered_time_in_a_row_gives_a_gap_or_none_and_never_a_panic() {
     }
 }
 
+/// The journal keeps them for good.
 #[test]
-fn no_two_causes_have_one_code() {
-    let codes: BTreeSet<_> = WhyUnknown::ALL.map(WhyUnknown::code).into();
-    assert_eq!(codes.len(), WhyUnknown::ALL.len());
-    let is_a_word = |code: &&str| code.bytes().all(|it| it.is_ascii_lowercase() || it == b'_');
-    assert!(codes.iter().all(is_a_word), "{codes:?}");
+fn each_cause_keeps_its_spelling() {
+    let codes = [
+        "clock_not_trusted_then",
+        "clock_not_trusted_now",
+        "clock_never_trusted",
+        "clock_reads_earlier",
+        "boot_clock_reads_earlier",
+        "time_may_be_lost",
+    ];
+    assert_eq!(WhyUnknown::ALL.map(WhyUnknown::code), codes);
 }
 
 /// A program that stores the mark of each frame, and measures the gap in the first step after a start.

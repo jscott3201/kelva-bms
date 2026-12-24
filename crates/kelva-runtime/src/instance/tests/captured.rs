@@ -306,10 +306,12 @@ fn the_silence_that_is_left_counts_from_the_last_frame_and_not_from_the_capture(
         captured.last_frame().silence_left
     };
     assert_eq!(left(&instance), Some(SECOND * 15));
-    // The next two frames are on the same reading. The thread is held up for a second in each of them.
-    for wait in [PERIOD, PERIOD - SECOND] {
+    // The next two frames are on the same reading, and the thread is held up in each of them. The second comes 1 s after
+    // its instant, which is still on time, and the age is that at its first look at the clock.
+    let a_bit = SECOND / 5;
+    for wait in [PERIOD, PERIOD - a_bit + SECOND] {
         table.clock.advance(wait);
-        let mut held_up_for = [SECOND, Duration::ZERO].into_iter();
+        let mut held_up_for = [a_bit, Duration::ZERO].into_iter();
         let now = || {
             let reading = table.reads();
             table.clock.advance(held_up_for.next().unwrap());
@@ -318,7 +320,7 @@ fn the_silence_that_is_left_counts_from_the_last_frame_and_not_from_the_capture(
         assert!(instance.step(now, &table.latest).unwrap().continuous);
     }
     table.clock.advance(SECOND * 3);
-    assert_eq!(left(&instance), Some(SECOND * 5));
+    assert_eq!(left(&instance), Some(SECOND * 4));
 
     // It has no age when it came after the frame had looked at the clock.
     let received = |instance: &mut Instance, at| {
