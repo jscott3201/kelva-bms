@@ -30,6 +30,9 @@ wins: tell the lead so this file is corrected.
   finding: report it, never edit the file to pass. The file changes only in the pull request that
   changes the cause (a pin, a gate, the plant), with the reason in its description.
 - A fault-free day that is poorly controlled is a plant defect, fixed in the plant.
+- The fidelity plant is BOPTEST's ready built FMU, pinned by digest, on x86-64 Linux only. A sensor
+  fault does not reach the control inside it: such a run drives the model with the bench's own loops,
+  and a fault that the plant cannot apply is refused, never skipped.
 - A closed-loop receipt compares a program revision with the plant's baseline control over the
   same windows, never across different windows, and records the content id, engine version, plant
   source hash and bench binding. Comfort, ventilation and logic that never acted are reported
