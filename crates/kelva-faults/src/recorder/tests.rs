@@ -168,6 +168,7 @@ fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, R
     let (queue, worker, tells) = worker(recorder, room, clock);
     let recording = Recording {
         tells,
+        trips: worker.recorder.writer.trips(),
         backlog: worker.recorder.turn.backlog.clone(),
         thread: Thread::spawn("recorder", move || worker.run()).unwrap(),
     };

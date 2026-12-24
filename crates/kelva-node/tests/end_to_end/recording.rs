@@ -9,7 +9,8 @@ use rustix::process::Signal;
 use crate::site::{LONG, Node, PAUSE, Site};
 
 /// Makes the next entry of the journal one that is never written, as a disk does that never answers. The connection
-/// that writes it keeps the store to itself meanwhile.
+/// that writes it keeps the store to itself meanwhile. An event of the recorder is given up after two seconds, and is the
+/// recorder's own doing, because this computes.
 pub const NEVER: &str = "\
 CREATE VIEW endless AS WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n;
 CREATE TRIGGER never BEFORE INSERT ON base_journal BEGIN SELECT count(*) FROM endless; END;";

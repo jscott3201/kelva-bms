@@ -16,9 +16,10 @@ use crate::problem::other_table;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub(crate) enum EventLog {
-    /// Every event since the start of the node was stored. It does not say that each of them can be read. One
-    /// that cannot is told where it is met: by an `unreadable_event` on a stream, and in the list by
-    /// `ends_before_unreadable`. What is missing from before the start stands in `missing_before` of the events.
+    /// Every event that was found since the start of the node was stored. It does not say that each of them can be read.
+    /// One that cannot is told where it is met: by an `unreadable_event` on a stream, and in the list by
+    /// `ends_before_unreadable`. What is missing from before the start stands in `missing_before` of the events. While the
+    /// recording of a rule has ended, nobody finds an event of it, and `now` of the rule says so.
     AllStored,
     /// Events are missing in the store, or may be. The numbers are those of all rules together since the start
     /// of the node.
@@ -71,11 +72,11 @@ impl EventLog {
 pub(crate) struct RecordingAnswer {
     /// How many events wait to be stored.
     events_waiting: u64,
-    /// How many events of this session were given up.
+    /// How many events were given up since the start of the node.
     events_lost: u64,
     /// How many times the rule ran and nobody took down what it said.
     frames_dropped: u64,
-    /// How many times the engine refused to run the program in this session.
+    /// How many times the engine refused to run the program since the start of the node.
     frames_refused: u64,
     /// Whether the file of the events is no longer at its place. Nothing is stored then.
     file_is_gone: bool,

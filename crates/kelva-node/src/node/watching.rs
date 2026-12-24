@@ -1,12 +1,10 @@
 //! Finds a part that ended without being asked, and that nobody starts again.
 
 use std::future::pending;
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::select;
 use tokio::sync::watch;
-use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 
 use super::parts::{ENDED, Parts, Task};
@@ -21,38 +19,16 @@ impl Parts {
         let Self {
             authority,
             collection,
-            recording,
             scan,
             supervisor,
             api,
             ..
         } = self;
         let path = authority.as_mut().and_then(|it| it.path.as_mut());
-        // It takes no lock.
-        let scan_ended = || scan.as_ref().is_some_and(|scan| scan.has_ended());
         let the_scan = async {
-            while !scan_ended() {
+            // It takes no lock.
+            while !scan.as_ref().is_some_and(|scan| scan.has_ended()) {
                 sleep(LOOK).await;
-            }
-        };
-        let the_recorder = async {
-            let Some(recorded) = recording else {
-                return pending().await;
-            };
-            loop {
-                let has_ended = Arc::clone(&recorded.has_ended);
-                // The lock may never come free. Then this waits here for good and asks no second time, and every other
-                // part is looked at all the same.
-                let has_ended = spawn_blocking(move || has_ended()).await;
-                sleep(LOOK).await;
-                if has_ended.unwrap_or_default() {
-                    // The recorder also says so when the scan thread has ended, a moment before that thread is gone.
-                    return if scan_ended() {
-                        Part::Scan
-                    } else {
-                        Part::Recorder
-                    };
-                }
             }
         };
         let (part, ended) = select! {
@@ -65,7 +41,6 @@ impl Parts {
             },
             () = the_scan => (Part::Scan, Ok(())),
             part = supervisor.lost() => (part, Ok(())),
-            part = the_recorder => (part, Ok(())),
         };
         Ended {
             part,

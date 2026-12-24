@@ -13,7 +13,7 @@ use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::{Backlog, Monitor, Now, Unknown};
+use kelva_faults::recorder::Backlog;
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
 use kelva_points::collection::Collector;
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
@@ -32,7 +32,7 @@ use tracing::{info, warn};
 use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
-use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
+use super::parts::{Api, Authority, FaultRecorder, Parts, RunningDriver, Task, cause_of};
 use super::timekeeping::{Timekeeping, Watch};
 use super::{Ended, Outside, Part, StartFailed, claims, specs};
 use crate::configuration::Configuration;
@@ -146,15 +146,7 @@ where
     let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
     let events = store.clone();
     let (queue, frames) = frame_queue(FRAMES);
-    let clock_of_frames = clock.clone();
-    let backlog = Backlog::of(
-        &rule,
-        equipment,
-        stamps,
-        recorder_id,
-        frames,
-        clock_of_frames,
-    );
+    let backlog = Backlog::of(&rule, equipment, stamps, recorder_id, frames, clock.clone());
     let turn = backlog.next_turn();
     let recorder = on_disk(Part::Recorder, move || turn.open(&events)).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
@@ -244,13 +236,13 @@ where
     let heartbeat = supervisor.watch(Part::Recorder, specs::RECORDER);
     let recording = recorder.start(heartbeat);
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
-    recording.begin();
-    let monitor = recording.monitor();
-    parts.recording = Some(Recorded {
-        recording,
-        has_ended: has_ended(monitor.clone()),
-    });
-    supervisor.runs(Part::Recorder);
+    let monitor = backlog.monitor();
+    parts.fault_events = Some(backlog.clone());
+    let service = FaultRecorder {
+        events: backlog,
+        store: store.clone(),
+    };
+    supervisor.serves(Part::Recorder, service, Box::new(recording));
     supervisor.add(Part::Scan, specs::SCAN);
     let heartbeat = || supervisor.heartbeat(Part::Scan);
     let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, &trust, heartbeat);
@@ -316,11 +308,6 @@ where
     });
     supervisor.runs(Part::Api);
     Ok(sources)
-}
-
-/// Asks whether the recorder has ended. That takes the lock of its monitor.
-pub(super) fn has_ended(monitor: Monitor) -> Arc<dyn Fn() -> bool + Send + Sync> {
-    Arc::new(move || monitor.status().now == Now::Unknown(Unknown::Ended))
 }
 
 fn ended(part: Part, cause: String) -> StartFailed {

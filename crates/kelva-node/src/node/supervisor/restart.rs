@@ -5,6 +5,10 @@
 //! and not the failures: a part that was started again as often as it may be is parked by its next failure. A start that
 //! fails was a restart too.
 //!
+//! A part whose change held the store for too long by [its own doing](kelva_base::store::Trips) has failed as well. The
+//! second one inside of the window parks it at once, whichever of its runs the two were in. What the disk held up counts
+//! for nothing here.
+//!
 //! All of this is plain values, and the times are those of the looks.
 
 use std::collections::VecDeque;
@@ -33,6 +37,8 @@ pub(super) struct Restarts {
     times: VecDeque<MonotonicTime>,
     /// How many there were since the last window without one.
     in_a_row: u32,
+    /// When its own changes held the store for too long, the last two times. The older one is first.
+    holds: [Option<MonotonicTime>; 2],
 }
 
 /// Whether a part may be started while so many of its threads hang.
@@ -41,6 +47,14 @@ pub(super) const fn has_room(spec: &ChildSpec, hanging: usize) -> bool {
 }
 
 impl Restarts {
+    /// Takes in that a run which fails at `now` has held the store for too long so many times. This comes before the
+    /// [decision](Self::after_a_failure).
+    pub(super) fn has_held_the_store(&mut self, times: u64, now: MonotonicTime) {
+        for _ in 0..times.min(2) {
+            self.holds = [self.holds[1], Some(now)];
+        }
+    }
+
     /// Decides what follows on a failure at `now`. `hanging` is how many threads of the part hang, with the one that was
     /// given up for this failure.
     pub(super) fn after_a_failure(
@@ -53,6 +67,9 @@ impl Restarts {
             return Next::StopTheNode;
         }
         if let Some(limit) = spec.restart_limit {
+            if self.holds[0].is_some_and(|first| is_within(limit.window, first, now)) {
+                return Next::Park(Cause::HeldTheStoreTwice);
+            }
             if !has_room(spec, hanging) {
                 return Next::Park(Cause::TooManyHang);
             }

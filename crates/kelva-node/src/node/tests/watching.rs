@@ -1,29 +1,25 @@
 //! What makes a node stop that runs. A core part that ends does not: [`failing`](super::failing).
 
 use std::num::NonZeroUsize;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
-use kelva_base::clock::BootId;
 use kelva_base::clock::trust::SimulatedTrust;
-use kelva_base::id::ServiceId;
-use kelva_base::journal::Stamps;
 use kelva_base::supervision::Heartbeat;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
-use kelva_faults::recorder::Backlog;
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
 use kelva_runtime::loader::OrderBook;
 use kelva_runtime::losses::Losses;
 use kelva_runtime::scan::ScanPool;
-use kelva_runtime::sink::{FrameSink, frame_queue};
+use kelva_runtime::sink::FrameSink;
 use serde_json::json;
 use tokio::time::timeout;
 
 use super::building::{Building, Log, Running, SECOND, left, until};
 use super::recording::{changes, last};
-use crate::node::parts::{Parts, Recorded};
+use crate::node::parts::Parts;
 use crate::node::{Ended, Part, StepEnd, Stopped, Why};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
@@ -66,8 +62,7 @@ pub fn end(part: Part, building: &Building, parts: &mut Parts) {
         Part::Collection => parts.collection.as_ref().unwrap().cut_off(),
         Part::Driver => end_the_driver(building, parts),
         Part::Scan => end_the_scan_thread(building, parts),
-        Part::Recorder => end_the_recorder(building, parts),
-        Part::Loader => panic!("the {part} is started again"),
+        Part::Loader | Part::Recorder => panic!("the {part} is started again"),
         Part::Journal | Part::Store => panic!("the {part} is there until the node stops"),
     }
 }
@@ -76,7 +71,6 @@ pub fn end(part: Part, building: &Building, parts: &mut Parts) {
 pub fn is_gone(part: Part, parts: &Parts) -> bool {
     match part {
         Part::Scan => parts.scan.as_ref().unwrap().has_ended(),
-        Part::Recorder => (parts.recording.as_ref().unwrap().has_ended)(),
         _ => true,
     }
 }
@@ -151,15 +145,13 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     (building, stopped)
 }
 
-/// Their specifications say that they are not started again.
+/// Its specification says that it is not started again.
 #[tokio::test(start_paused = true)]
 async fn a_node_that_loses_a_service_stops_and_releases_its_claims() {
-    for part in [Part::Api, Part::Recorder] {
-        for way in WAYS {
-            let (building, stopped) = lose(part, way).await;
-            assert_eq!(left(&stopped), [], "{part}");
-            assert_eq!(building.slot(FAN).await, None, "{part}");
-        }
+    for way in WAYS {
+        let (building, stopped) = lose(Part::Api, way).await;
+        assert_eq!(left(&stopped), []);
+        assert_eq!(building.slot(FAN).await, None);
     }
 }
 
@@ -217,29 +209,4 @@ fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
     // The old one is stopped, and the recorder sees that nobody sends any frames.
     let old = parts.scan.replace(dying).unwrap();
     old.stop().unwrap();
-}
-
-fn end_the_recorder(building: &Building, parts: &mut Parts) {
-    let configuration = building.configuration();
-    let store = parts.store.as_ref().unwrap();
-    let trust = SimulatedTrust::untrusted().trust();
-    let boot = BootId::new("first").unwrap();
-    let stamps = Stamps::new(building.clock.clock(), trust, boot, Some(1)).unwrap();
-    let id = ServiceId::mint(UNIX_EPOCH, [7; 10]).unwrap();
-    let (rule, equipment) = (configuration.rule(), configuration.equipment());
-    let (queue, frames) = frame_queue(NonZeroUsize::MIN);
-    let clock = building.clock.clock();
-    let backlog = Backlog::of(rule, equipment, stamps, id, frames, clock);
-    let other = backlog.next_turn().open(store).unwrap();
-    let other = other.start(Heartbeat::default());
-    let Recorded {
-        recording,
-        has_ended,
-    } = parts.recording.take().unwrap();
-    let _ = recording.stop().unwrap();
-    parts.recording = Some(Recorded {
-        recording: other.unwrap(),
-        has_ended,
-    });
-    drop(queue);
 }

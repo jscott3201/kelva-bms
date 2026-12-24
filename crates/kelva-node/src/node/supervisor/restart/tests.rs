@@ -78,6 +78,45 @@ fn a_failure_is_followed_by_a_wait_a_park_or_the_stop_of_the_node_as_the_specifi
     }
 }
 
+/// A hold of the store: the second of the look, and how many it found.
+type Hold = (u64, u64);
+
+/// What comes after the last of these holds.
+#[test]
+fn a_second_hold_of_the_store_in_ten_minutes_parks_a_part_that_may_be_parked_and_one_does_not() {
+    const LOADER: ChildSpec = specs::LOADER;
+    let never = ChildSpec {
+        restart_rule: RestartRule::Never,
+        ..LOADER
+    };
+    let start_at = |seconds| Next::StartAt(at(seconds));
+    let twice = Next::Park(Cause::HeldTheStoreTwice);
+    let rows: [(&[Hold], &ChildSpec, usize, Next); 11] = [
+        (&[(100, 1)], &LOADER, 0, start_at(101)),
+        (&[(100, 2)], &LOADER, 0, twice),
+        (&[(100, u64::MAX)], &LOADER, 0, twice),
+        (&[(100, 1), (101, 1)], &LOADER, 0, twice),
+        // The failure after the hold is of another kind.
+        (&[(100, 1), (101, 0)], &LOADER, 0, start_at(102)),
+        (&[(100, 1), (101, 0), (699, 1)], &LOADER, 0, twice),
+        (&[(100, 1), (700, 1)], &LOADER, 0, start_at(701)),
+        (&[(100, 1), (700, 1), (701, 1)], &LOADER, 0, twice),
+        // Two threads that hang would park it as well.
+        (&[(100, 2)], &LOADER, 2, twice),
+        (&[(100, 1), (101, 9)], &NEVER_PARKED, 0, start_at(102)),
+        (&[(100, 2)], &never, 0, Next::StopTheNode),
+    ];
+    for (holds, spec, hanging, expected) in rows {
+        let mut counted = Restarts::default();
+        let mut found = None;
+        for (second, times) in holds {
+            counted.has_held_the_store(*times, at(*second));
+            found = Some(counted.after_a_failure(spec, hanging, at(*second)));
+        }
+        assert_eq!(found, Some(expected), "{holds:?} {hanging}");
+    }
+}
+
 /// How it goes on after a start: the next failure comes this many tenths of a second later, and a thread hangs for this
 /// many seconds, or none does.
 fn failures() -> impl Strategy<Value = Vec<(u32, Option<u32>)>> {

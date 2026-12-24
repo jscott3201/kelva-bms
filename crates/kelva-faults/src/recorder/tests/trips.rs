@@ -1,5 +1,6 @@
-//! A recorder whose changes the disk holds up for so long that the store ends them.
+//! A recorder whose change holds the store for too long: by its own doing, and by that of the disk.
 
+use std::hint::spin_loop;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -32,6 +33,37 @@ fn is_slow(store: &Store) -> Arc<AtomicU64> {
 
 fn is_quick(store: &Store) {
     store.put_in(At::TheWork, || ());
+}
+
+#[test]
+fn a_recorder_that_computes_for_too_long_ends_after_the_first_time_and_the_next_one_stores_the_event()
+ {
+    let mut site = Site::new(ROOM);
+    site.finds(1);
+    site.store.put_in(At::TheWork, || {
+        let began = Instant::now();
+        while began.elapsed() < LIMIT * 2 {
+            spin_loop();
+        }
+    });
+    // On a busy machine its thread may get less than half of the time, and then this is rightly the disk's doing.
+    let is_its_own = (0..100).any(|_| {
+        let (mut worker, _tells) = next(&site);
+        let goes_on = worker.goes_on();
+        let trips = worker.recorder.writer.trips();
+        assert_eq!(trips.own() + trips.of_the_disk(), 1);
+        assert_eq!(goes_on, trips.own() == 0);
+        !goes_on
+    });
+    assert!(is_its_own);
+    let status = site.backlog.monitor().status();
+    let ended = StoreError::HeldTooLong(LIMIT);
+    assert_eq!(status.last_error.unwrap().error, ended);
+    assert_eq!(status.events_waiting, 1);
+    is_quick(&site.store);
+    let (mut worker, _tells) = next(&site);
+    catch_up(&mut worker);
+    site.has_stored_all_in(&[1]);
 }
 
 #[test]

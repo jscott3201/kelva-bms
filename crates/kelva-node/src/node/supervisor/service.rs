@@ -55,6 +55,12 @@ pub(in crate::node) trait Running: Send {
     /// Whether its thread or its task has ended.
     fn has_ended(&self) -> bool;
 
+    /// How many of its changes held the store for too long by [their own doing](kelva_base::store::Trips). One is enough for
+    /// the supervisor to give it up. A run that ends itself after the first one stops doing harm sooner.
+    fn own_trips(&self) -> u64 {
+        0
+    }
+
     /// It was given up, and is to end by itself when it can.
     fn cancel(&mut self) {}
 
@@ -74,13 +80,6 @@ pub(in crate::node) struct Place {
 
 impl Place {
     /// Does `work`, which waits for the store. Only a call to the store belongs in here.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the loader does not use the store, and the next services do"
-        )
-    )]
     pub(in crate::node) fn at_the_store<T>(&self, work: impl FnOnce() -> T) -> T {
         self.is_the_store.store(true, Ordering::Release);
         let done = work();
@@ -219,6 +218,11 @@ impl Served {
         self.run.as_ref().is_some_and(|run| run.has_ended())
     }
 
+    /// How often the run held the store for too long by its own doing. What one that was given up still does is not in it.
+    pub(super) fn own_trips(&self) -> u64 {
+        self.run.as_ref().map_or(0, |run| run.own_trips())
+    }
+
     /// Looks what is left of what was given up. One that has ended counts no more.
     pub(super) fn look_at_the_given_up(&mut self, spec: &ChildSpec, passed: Duration) {
         self.given_up.retain_mut(|it| {
@@ -230,8 +234,12 @@ impl Served {
     /// The part has failed. Decides what follows, and gives up what there is of it. When the node has to stop, that leaves
     /// all as it is for the stop.
     pub(super) fn fail(&mut self, spec: &ChildSpec, now: MonotonicTime) -> Next {
-        let run = self.run.as_ref().is_some_and(|run| !run.has_ended());
-        let hanging = self.hanging() + usize::from(run || self.starting.is_some());
+        let own_trips = self.own_trips();
+        self.restarts.has_held_the_store(own_trips, now);
+        // One that held the store goes on, and is about to end.
+        let run = self.run.as_ref();
+        let run_hangs = run.is_some_and(|run| own_trips == 0 && !run.has_ended());
+        let hanging = self.hanging() + usize::from(run_hangs || self.starting.is_some());
         let next = self.restarts.after_a_failure(spec, hanging, now);
         self.due = match next {
             Next::StartAt(due) => Some(due),
@@ -306,10 +314,10 @@ impl Served {
         self.due = None;
     }
 
-    /// Stops what runs, which is nothing when the part has failed and was not started again.
-    pub(super) fn stop(&mut self) -> End {
-        self.start_no_more();
-        match self.run.take() {
+    /// Stops what runs, which is nothing when the part has failed and was not started again. The service itself is over with
+    /// that, and lets go of what it was to be started with, such as the store.
+    pub(super) fn stop(self) -> End {
+        match self.run {
             Some(run) => run.stop(),
             None => Box::pin(ready(Ok(()))),
         }

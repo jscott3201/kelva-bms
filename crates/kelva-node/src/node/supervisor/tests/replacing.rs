@@ -19,53 +19,58 @@ use crate::node::{Node, StepEnd, Stopped};
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
 impl Looker {
-    /// What the loader does, and how many threads of it hang.
-    fn loader(&self) -> (ChildState, usize) {
+    /// What this service does, and how many threads of it hang.
+    pub fn service(&self, part: Part) -> (ChildState, usize) {
         let children = lock(&self.children);
-        let child = children.child(Part::Loader);
+        let child = children.child(part);
         (child.state, child.served.as_ref().unwrap().hanging())
     }
 
-    /// Changes how the loader is supervised.
-    fn change(&self, change: impl FnOnce(&mut ChildSpec)) {
-        change(&mut lock(&self.children).child_mut(Part::Loader).unwrap().spec);
+    /// Changes how `part` is supervised.
+    pub fn change(&self, part: Part, change: impl FnOnce(&mut ChildSpec)) {
+        change(&mut lock(&self.children).child_mut(part).unwrap().spec);
     }
 
-    /// Has it look until the loader is in `state`.
-    async fn until(&self, state: ChildState) {
-        until("the loader comes to this", || {
+    /// Has it look until `part` is in `state`.
+    pub async fn until(&self, part: Part, state: ChildState) {
+        until("the part comes to this", || {
             self.look_now();
-            self.loader().0 == state
+            self.service(part).0 == state
         })
         .await;
     }
 
-    /// The loader panics, and a look finds that.
-    async fn panics(&self, then: ChildState) {
-        let _panic = self.put_in(Part::Loader, Fault::Panic);
-        self.until(then).await;
+    /// The part panics, and a look finds that.
+    pub async fn panics(&self, part: Part, then: ChildState) {
+        let _panic = self.put_in(part, Fault::Panic);
+        self.until(part, then).await;
     }
 
-    /// The loader hangs until what this gives is dropped, and is given up when its stall limit is over.
-    async fn hangs(&self, building: &Building, then: ChildState) -> Injected {
-        let hangs = self.put_in(Part::Loader, Fault::Block);
-        until("the loader hangs", || hangs.is_taken()).await;
-        self.change(|spec| spec.stall_limit = specs::LOADER.stall_limit);
+    /// The part hangs until what this gives is dropped, and is given up when its stall limit is over.
+    pub async fn hangs(&self, part: Part, building: &Building, then: ChildState) -> Injected {
+        let hangs = self.put_in(part, Fault::Block);
+        until("the part hangs", || hangs.is_taken()).await;
+        self.gives_up(part, building);
+        assert_eq!(self.service(part).0, then);
+        hangs
+    }
+
+    /// Has it look a second apart until `part`, which hangs, is over its stall limit.
+    pub fn gives_up(&self, part: Part, building: &Building) {
+        self.change(part, |spec| spec.stall_limit = specs::LOADER.stall_limit);
         // The first look can find a mark from before.
         let mut looks = 0;
-        while self.loader().0 == ChildState::Running {
-            assert!(looks <= 30, "nobody sees that the loader hangs");
+        while self.service(part).0 == ChildState::Running {
+            assert!(looks <= 30, "nobody sees that the {part} hangs");
             looks += 1;
             assert!(self.look_after(SECOND, &building.clock, &building.exits));
         }
-        self.change(|spec| spec.stall_limit = Duration::MAX);
-        assert_eq!(self.loader().0, then);
-        hangs
+        self.change(part, |spec| spec.stall_limit = Duration::MAX);
     }
 }
 
 /// A node in which no part is stalled: its clock goes on much faster than its threads.
-async fn a_node() -> (Building, Running, Looker) {
+pub async fn a_node() -> (Building, Running, Looker) {
     let (building, node) = Building::with_node().await;
     let supervisor = &node.node.parts.supervisor;
     supervisor.judge_only(&[]);
@@ -73,12 +78,12 @@ async fn a_node() -> (Building, Running, Looker) {
     (building, node, looker)
 }
 
-fn monitor(node: &Node) -> Monitor {
-    node.parts.recording.as_ref().unwrap().recording.monitor()
+pub fn monitor(node: &Node) -> Monitor {
+    node.parts.fault_events.as_ref().unwrap().monitor()
 }
 
 /// What the rule says in a frame that comes after this. The clock goes on so fast here that its frames have gaps.
-async fn next_answer(monitor: &Monitor, building: &Building) -> Answer {
+pub async fn next_answer(monitor: &Monitor, building: &Building) -> Answer {
     let now = building.clock.clock().now().civil();
     let mut said = None;
     until("the rule has a frame", || {
@@ -95,14 +100,14 @@ async fn next_answer(monitor: &Monitor, building: &Building) -> Answer {
 }
 
 /// The rule has a frame that comes after this, and has an engine in it.
-async fn the_rule_goes_on(monitor: &Monitor, building: &Building) {
+pub async fn the_rule_goes_on(monitor: &Monitor, building: &Building) {
     let answer = next_answer(monitor, building).await;
     let does_not_run = matches!(answer, Answer::NotEvaluated(NotEvaluated::NotRunning(_)));
     assert!(!does_not_run, "{answer:?}");
 }
 
 /// Commands the fan every ten seconds, for fifteen seconds each time.
-async fn renew(api: Api, building: &Building) {
+pub async fn renew(api: Api, building: &Building) {
     loop {
         let is_on = json!({"kind": "boolean", "boolean": true});
         let ends = json!({"after_ms": 15_000});
@@ -114,7 +119,7 @@ async fn renew(api: Api, building: &Building) {
 }
 
 /// The cause of each entry of a part.
-fn causes(building: &Building) -> Vec<Json> {
+pub fn causes(building: &Building) -> Vec<Json> {
     let changes = changes(building).into_iter();
     changes.map(|change| change["cause"].clone()).collect()
 }
@@ -133,19 +138,19 @@ async fn a_loader_that_panics_is_replaced_three_times_and_parked_after_that_whil
     let monitor = monitor(&running.node);
     let fails = async {
         for seconds in [1, 2, 4] {
-            looker.panics(ChildState::BackingOff).await;
+            looker.panics(Part::Loader, ChildState::BackingOff).await;
             let since = building.clock.clock().now().monotonic();
-            looker.until(ChildState::Running).await;
+            looker.until(Part::Loader, ChildState::Running).await;
             let now = building.clock.clock().now().monotonic();
             let waited = now.checked_duration_since(since).unwrap();
             assert!(waited + SECOND / 2 >= seconds * SECOND, "{waited:?}");
             the_rule_goes_on(&monitor, &building).await;
         }
-        looker.panics(ChildState::Parked).await;
+        looker.panics(Part::Loader, ChildState::Parked).await;
         the_rule_goes_on(&monitor, &building).await;
         sleep(60 * SECOND).await;
         the_rule_goes_on(&monitor, &building).await;
-        assert_eq!(looker.loader(), (ChildState::Parked, 0));
+        assert_eq!(looker.service(Part::Loader), (ChildState::Parked, 0));
     };
     select! {
         biased;
@@ -174,12 +179,16 @@ async fn a_loader_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_par
     running.turn_on_the_fan().await;
     let monitor = monitor(&running.node);
     let hang = async {
-        let first = looker.hangs(&building, ChildState::BackingOff).await;
-        assert_eq!(looker.loader().1, 1);
-        looker.until(ChildState::Running).await;
+        let first = looker
+            .hangs(Part::Loader, &building, ChildState::BackingOff)
+            .await;
+        assert_eq!(looker.service(Part::Loader).1, 1);
+        looker.until(Part::Loader, ChildState::Running).await;
         the_rule_goes_on(&monitor, &building).await;
-        let second = looker.hangs(&building, ChildState::Parked).await;
-        assert_eq!(looker.loader().1, 2);
+        let second = looker
+            .hangs(Part::Loader, &building, ChildState::Parked)
+            .await;
+        assert_eq!(looker.service(Part::Loader).1, 2);
         the_rule_goes_on(&monitor, &building).await;
         [first, second]
     };
@@ -192,7 +201,7 @@ async fn a_loader_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_par
     drop(hang);
     until("both have ended", || {
         looker.look_now();
-        looker.loader() == (ChildState::Parked, 0)
+        looker.service(Part::Loader) == (ChildState::Parked, 0)
     })
     .await;
     is_in_order(&running.node.stop().await);
@@ -206,16 +215,22 @@ async fn a_loader_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_par
 #[tokio::test(start_paused = true)]
 async fn a_node_stops_in_order_while_its_loader_backs_off_or_is_parked_or_hangs() {
     let backs_off = async |looker: &Looker, _: &Building| {
-        looker.panics(ChildState::BackingOff).await;
+        looker.panics(Part::Loader, ChildState::BackingOff).await;
         None
     };
     let is_parked = async |looker: &Looker, _: &Building| {
-        looker.change(|spec| spec.restart_limit.as_mut().unwrap().restarts = 0);
-        looker.panics(ChildState::Parked).await;
+        looker.change(Part::Loader, |spec| {
+            spec.restart_limit.as_mut().unwrap().restarts = 0
+        });
+        looker.panics(Part::Loader, ChildState::Parked).await;
         None
     };
     let hangs = async |looker: &Looker, building: &Building| {
-        Some(looker.hangs(building, ChildState::BackingOff).await)
+        Some(
+            looker
+                .hangs(Part::Loader, building, ChildState::BackingOff)
+                .await,
+        )
     };
     let has_ended = async |looker: &Looker, _: &Building| {
         let panics = looker.put_in(Part::Loader, Fault::Panic);
@@ -226,7 +241,7 @@ async fn a_node_stops_in_order_while_its_loader_backs_off_or_is_parked_or_hangs(
         let (building, running, looker) = a_node().await;
         running.turn_on_the_fan().await;
         // Nothing is started again before the stop.
-        looker.change(|spec| spec.back_off.first = 60 * SECOND);
+        looker.change(Part::Loader, |spec| spec.back_off.first = 60 * SECOND);
         let _hangs = match at {
             0 => backs_off(&looker, &building).await,
             1 => is_parked(&looker, &building).await,
@@ -277,7 +292,7 @@ async fn an_engine_that_is_ordered_when_the_loader_died_during_the_start_is_made
         is_loading(&parts) == Some(false)
     })
     .await;
-    assert_eq!(looker.loader(), (ChildState::Running, 0));
+    assert_eq!(looker.service(Part::Loader), (ChildState::Running, 0));
     assert!(parts.stop(StopCause::Asked).await.is_in_order());
 }
 
@@ -290,25 +305,25 @@ async fn a_loader_that_was_given_up_and_comes_back_makes_no_engine_and_ends() {
     until("the rule has run", || is_loading(&parts).is_some()).await;
     parts.supervisor.judge_only(&[Part::Loader]);
     let looker = parts.supervisor.looker();
-    looker.change(|spec| spec.back_off.first = BACK_OFF);
-    looker.change(|spec| spec.back_off.longest = BACK_OFF);
-    while looker.loader().0 == ChildState::Running {
+    looker.change(Part::Loader, |spec| spec.back_off.first = BACK_OFF);
+    looker.change(Part::Loader, |spec| spec.back_off.longest = BACK_OFF);
+    while looker.service(Part::Loader).0 == ChildState::Running {
         assert!(looker.look_after(SECOND, &building.clock, &building.exits));
     }
-    looker.change(|spec| spec.stall_limit = Duration::MAX);
-    assert_eq!(looker.loader(), (ChildState::BackingOff, 1));
+    looker.change(Part::Loader, |spec| spec.stall_limit = Duration::MAX);
+    assert_eq!(looker.service(Part::Loader), (ChildState::BackingOff, 1));
     drop(hangs);
     until("it has ended", || {
         looker.look_now();
-        looker.loader().1 == 0
+        looker.service(Part::Loader).1 == 0
     })
     .await;
-    let monitor = parts.recording.as_ref().unwrap().recording.monitor();
+    let monitor = parts.fault_events.as_ref().unwrap().monitor();
     let loading = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
     assert_eq!(next_answer(&monitor, &building).await, loading);
 
     building.clock.advance(BACK_OFF);
-    looker.until(ChildState::Running).await;
+    looker.until(Part::Loader, ChildState::Running).await;
     until("it has its engine", || is_loading(&parts) == Some(false)).await;
     assert!(parts.stop(StopCause::Asked).await.is_in_order());
 }

@@ -44,7 +44,8 @@ pub(crate) struct FaultEvent {
     /// The number of the event's entry in the journal of the node. The order of the events is this number and never a
     /// time. Other entries have numbers too, so the next event can have a much higher one with nothing missing between.
     pub(crate) sequence: u64,
-    /// Which start of the recording it was. The node was down between two sessions.
+    /// Which start of the recording it was. The recording starts with the node, and again when it has failed while the node
+    /// ran on.
     session: u64,
     /// The id of the rule in the library, such as `AHU-0039`.
     rule: String,
@@ -187,7 +188,7 @@ pub(crate) enum MissingBefore {
         /// How many events could not be stored.
         events: u64,
     },
-    /// Nobody knows. The node was down before this event: it is the first of its session, or it may be.
+    /// Nobody knows. The node was down before this event: it is the first since the start of the node, or it may be.
     NotKnown,
 }
 
@@ -195,7 +196,7 @@ pub(crate) enum MissingBefore {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[schemars(rename = "Run")]
 pub(crate) struct RunAnswer {
-    /// The first run of a session is 1.
+    /// The first run since the start of the node is 1.
     number: u64,
     began_because: RunCause,
     /// The place in its run of the frame that the event is. The first is 0.
@@ -296,7 +297,7 @@ pub(crate) struct RuleAnswer {
     /// The id of the equipment that the rule watches.
     equipment: String,
     /// Which start of the recording runs. An event of another session says nothing about now. Null until the recording
-    /// has been able to use the store since the node started.
+    /// has been able to use the store since it started.
     session: Option<u64>,
     now: NowAnswer,
     /// The last time known at which the rule said `fault` or `clear`. Null when none is known.
@@ -326,14 +327,15 @@ pub(crate) enum NowAnswer {
 #[schemars(rename = "UnknownBecause")]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub(crate) enum UnknownAnswer {
-    /// The rule has not run since the node started.
+    /// The rule has not run since its recording started.
     NoFrameYet,
     /// The rule does not run any more, though it should.
     Silent {
         /// When it last ran.
         since: Utc,
     },
-    /// The rule or its recording ended.
+    /// The rule or its recording ended. The node starts a recording that failed again after a moment. When it fails too
+    /// often, it stays down until the node starts again.
     Ended,
     /// The node does not have this rule on this equipment any more, only its events.
     NoSuchRule,
@@ -387,13 +389,14 @@ impl FaultEvent {
 }
 
 impl MissingBefore {
-    /// The recorder counts nothing as lost before the first event of a session, because it cannot know. Only
-    /// the event itself says that it is the first: a session counts its time from the first run that it saw,
+    /// The recorder counts nothing as lost before the first event after a start of the node, because it cannot know.
+    /// Only the event itself says that it is the first: a session counts its time from the first run that it saw,
     /// so the first frame of that run is due at 0.
     ///
     /// When the first instants were missed and an input was held, the first event is a later frame of that
-    /// first run, in which the program has not run yet. Another event of the first run can look the same, so
-    /// both count as not known.
+    /// first run, in which the program has not run yet. Another event of the first run can look the same, and so can the
+    /// first one of a recorder that has taken the place of another, which knows what is missing. All of them count as not
+    /// known.
     fn new(event: &AnswerEvent) -> Self {
         let AnswerEvent {
             run,

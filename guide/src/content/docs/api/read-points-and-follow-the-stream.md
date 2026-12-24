@@ -126,7 +126,7 @@ The second is `event_log`. It says whether the events got into the store:
 
 | `event_log.is` | Meaning |
 | --- | --- |
-| `all_stored` | Every event since the node started was stored. |
+| `all_stored` | Every event that the node found since it started was stored. |
 | `not_all_stored` | Events are missing in the store, or may be. |
 | `unavailable` | The events cannot be read now. Only the stream says this: the list is refused instead. |
 

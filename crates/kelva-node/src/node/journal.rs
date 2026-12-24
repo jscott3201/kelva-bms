@@ -269,7 +269,8 @@ pub(super) struct PartChanged {
     cause: &'static str,
     /// How many changes of this part since its entry before this one have waited for an entry: because the part keeps
     /// changing, or because the store refused the entry that was to have them. The one that this entry tells of counts
-    /// too when it has. An end without being asked never counts itself, and neither does a park.
+    /// too when it has. An end without being asked never counts itself, and neither does a park or an end because the part
+    /// held the store.
     ///
     /// Nobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next
     /// one of the part has the same state before and counts its changes again.

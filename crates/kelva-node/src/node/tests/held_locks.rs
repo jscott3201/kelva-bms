@@ -100,7 +100,9 @@ async fn start_and_hang(part: Part) -> (Building, Running, String, Holder, Injec
     match part {
         // The health asks nearly every part, and the first that hangs holds up the whole answer.
         Part::Driver | Part::Collection => {}
-        Part::Recorder => behind(&lock, &mut node.parts.recording.as_mut().unwrap().has_ended),
+        // It has its lock for microseconds at a time, and never while it marks. The supervisor asks it nothing that takes
+        // the lock.
+        Part::Recorder => {}
         Part::Commands => behind(&lock, &mut node.parts.authority.as_mut().unwrap().ledger),
         _ => panic!("nobody asks the {part}"),
     }
@@ -173,9 +175,10 @@ async fn a_stop_releases_every_claim_while_the_collection_holds_its_lock() {
 
 /// Its step takes the fifteen seconds that the recorder has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_stop_releases_every_claim_while_the_recorder_holds_its_lock() {
+async fn a_stop_releases_every_claim_while_the_recorder_hangs_and_counts_what_is_not_stored() {
     let (building, stopped, _) = stop_past(Part::Recorder, 30 * SECOND).await;
     assert_eq!(given_up(&stopped), [Part::Recorder]);
+    assert!(stopped.events.is_some());
     assert_eq!(left(&stopped), []);
     assert_eq!(building.slot(FAN).await, None);
 }
@@ -356,13 +359,12 @@ async fn a_stop_gives_a_ledger_that_hangs_in_the_middle_of_the_releases_twenty_s
 /// A stop gives up at its first look at a ledger that hangs, so the tests above do not get to the later ones. These are
 /// more claims than the command path takes in at a time, so that the stop also waits for their ends.
 #[tokio::test(start_paused = true)]
-async fn a_node_looks_at_its_ledger_and_its_recorder_only_from_a_thread_that_may_wait() {
+async fn a_node_looks_at_its_ledger_only_from_a_thread_that_may_wait() {
     let building = Building::with_modes(MORE_THAN_TWO_LINES).await;
     let mut running = building.start("first").await;
     running.set_modes(MORE_THAN_TWO_LINES).await;
     building.device.answer_after(SECOND / 10);
     let node = &mut running.node;
-    only_aside(&mut node.parts.recording.as_mut().unwrap().has_ended);
     only_aside(&mut node.parts.authority.as_mut().unwrap().ledger);
     let runs = timeout(2 * SECOND, node.until_it_is_to_stop()).await;
     assert!(runs.is_err(), "{runs:?}");

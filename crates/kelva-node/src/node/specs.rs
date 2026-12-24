@@ -1,8 +1,8 @@
 //! How each part of the node is supervised, and why it has the time that it has to stop.
 //!
-//! The recorder, the loader and the API are services, and all others are core. The loader is started again in place when it
-//! fails, and [parked](super::supervisor) when it fails too often. The other two services are not yet, so the node stops when
-//! one of them ends. That comes with AIO-1114 and AIO-1115.
+//! The recorder, the loader and the API are services, and all others are core. The recorder and the loader are started again
+//! in place when they fail, and [parked](super::supervisor) when they fail too often. The API is not yet, so the node stops
+//! when it ends. That comes with AIO-1114.
 
 use std::time::Duration;
 
@@ -62,7 +62,7 @@ pub(super) const COLLECTION: ChildSpec = core(2);
 /// There can be more tries that wait: when the recorder has as many events as it may keep and more is in the queue, or when
 /// it gets its session only at the stop. Then the limit ends the step, and what is not stored when the process ends is
 /// lost.
-pub(super) const RECORDER: ChildSpec = service_without_a_restart(15);
+pub(super) const RECORDER: ChildSpec = service(15);
 
 /// It finishes one frame, which takes microseconds.
 pub(super) const SCAN: ChildSpec = core(3);
@@ -143,12 +143,12 @@ mod tests {
 
     /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.
     #[test]
-    fn the_recorder_the_loader_and_the_api_are_services_and_only_the_loader_is_started_again() {
+    fn the_recorder_the_loader_and_the_api_are_services_and_only_the_api_is_not_started_again() {
         for part in STEPS.into_iter().filter(|part| of(*part).is_some()) {
             let spec = of(part).unwrap();
             let (class, restart_rule, seconds) = match part {
-                Part::Loader => (Class::Service, RestartRule::Always, 30),
-                Part::Recorder | Part::Api => (Class::Service, RestartRule::Never, 30),
+                Part::Loader | Part::Recorder => (Class::Service, RestartRule::Always, 30),
+                Part::Api => (Class::Service, RestartRule::Never, 30),
                 _ => (Class::Core, RestartRule::Never, 10),
             };
             let expected = (class, restart_rule, Duration::from_secs(seconds));

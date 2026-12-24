@@ -38,6 +38,9 @@
 //! [the disk held up](kelva_base::store::ServiceWriter#whose-doing-it-was) the store is asked again a second later, and then
 //! after pauses that are twice as long each time, up to a minute. The same holds for a generation that it does not take.
 //!
+//! A change that holds the store for too long because it computes is no fault of the disk but a defect of the recorder. The
+//! thread ends after the first one, and [says why](Recording::own_trips). What waited is there for the next recorder.
+//!
 //! The recorder keeps [`MOST_WAITING`] events at
 //! most: past that it gives up the oldest, because the newest say how things stand, and the next event that
 //! is stored says how many are missing [before it](crate::event::Lost::events). While the storage works,
@@ -171,6 +174,7 @@ impl Recorder {
     pub fn start(self, heartbeat: Heartbeat) -> io::Result<Recording> {
         let (tells, told) = channel();
         let backlog = self.turn.backlog().clone();
+        let trips = self.writer.trips();
         let worker = Worker {
             recorder: self,
             told,
@@ -188,15 +192,14 @@ impl Recorder {
         Ok(Recording {
             thread: Thread::spawn("kelva-faults", work)?,
             tells,
+            trips,
             backlog,
         })
     }
 
-    /// How many changes were ended because they held the lock of the store for too long. Whoever watches the recorder keeps
-    /// this.
-    #[must_use]
-    pub fn trips(&self) -> Trips {
-        self.writer.trips()
+    /// Whether it stores nothing any more: its turn is over, or a change of its own doing has held the store for too long.
+    fn is_done(&self) -> bool {
+        self.turn.is_over() || self.writer.trips().own() > 0
     }
 
     /// Tries to store the oldest event that waits, or to learn the session while it is not known. `None` when there is
@@ -304,6 +307,7 @@ pub struct Recording {
     thread: Thread,
     /// The first message lets it begin. It stops when this is dropped.
     tells: Sender<()>,
+    trips: Trips,
     backlog: Backlog,
 }
 
@@ -315,10 +319,19 @@ impl Recording {
     }
 
     /// Whether the thread has ended. Before [`stop`](Self::stop) was called, and while its turn goes on, that means that it
-    /// died, or that another writer has taken its place. This waits for nothing.
+    /// died, that another writer has taken its place, or that it has [held the store](Self::own_trips) for too long. This
+    /// waits for nothing.
     #[must_use]
     pub fn has_ended(&self) -> bool {
         self.thread.has_ended()
+    }
+
+    /// How many of its changes were ended because they held the store for too long
+    /// [by their own doing](kelva_base::store::ServiceWriter#whose-doing-it-was). The thread ends after the first one. Those
+    /// that the disk held up are not among them. This waits for nothing.
+    #[must_use]
+    pub fn own_trips(&self) -> u64 {
+        self.trips.own()
     }
 
     /// What the rule says now, and whether its events get to the disk.
@@ -387,7 +400,7 @@ struct Worker {
 }
 
 impl Worker {
-    /// Records until it is told to stop, until its turn is over, or until another writer has taken its place.
+    /// Records until it is told to stop, until it [is done](Recorder::is_done), or until another writer has taken its place.
     fn run(mut self) {
         while self.goes_on() {}
     }
@@ -413,7 +426,7 @@ impl Worker {
             self.recorder.writer.pass_over_the_pause();
         }
         let stored = self.recorder.store_next();
-        if self.recorder.turn.is_over() {
+        if self.recorder.is_done() {
             return false;
         }
         match stored {

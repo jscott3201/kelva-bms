@@ -2,7 +2,7 @@
 
 use std::future::pending;
 use std::panic::panic_any;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
 use kelva_base::supervision::RestartRule;
@@ -47,6 +47,8 @@ struct Run {
     heartbeat: Heartbeat,
     has_begun: AtomicBool,
     has_ended: AtomicBool,
+    /// How often it has held the store for too long.
+    own_trips: AtomicU64,
     is_gone: AtomicBool,
 }
 
@@ -112,6 +114,10 @@ impl super::super::Running for OfTheKit {
 
     fn has_ended(&self) -> bool {
         self.0.has_ended.load(Ordering::Relaxed)
+    }
+
+    fn own_trips(&self) -> u64 {
+        self.0.own_trips.load(Ordering::Relaxed)
     }
 
     fn stop(self: Box<Self>) -> End {
@@ -196,10 +202,21 @@ impl Tried {
         Arc::clone(&seen(&self.shared).runs[at])
     }
 
+    fn newest(&self) -> Arc<Run> {
+        Arc::clone(seen(&self.shared).runs.last().unwrap())
+    }
+
     /// The newest run ends, and a look finds that.
     fn ends(&mut self) -> ChildState {
-        let runs = seen(&self.shared).runs.len();
-        self.run(runs - 1).has_ended.store(true, Ordering::Relaxed);
+        self.newest().has_ended.store(true, Ordering::Relaxed);
+        self.look_after(Duration::ZERO)
+    }
+
+    /// The newest run has held the store so many times when a look comes. It has ended for that, or it goes on.
+    fn holds(&mut self, times: u64, has_ended: bool) -> ChildState {
+        let run = self.newest();
+        run.has_ended.store(has_ended, Ordering::Relaxed);
+        run.own_trips.store(times, Ordering::Relaxed);
         self.look_after(Duration::ZERO)
     }
 
@@ -424,6 +441,81 @@ fn a_second_thread_that_hangs_at_the_same_time_parks_a_part_and_one_that_came_ba
         let parked = log.with("before=stalled after=parked cause=\"too_many_hang\"");
         assert_eq!(parked.len(), usize::from(!comes_back));
     }
+}
+
+/// The first run is over for that, whether it ends by itself or not. What it does later is not the doing of the next one.
+#[test]
+fn a_run_that_holds_the_store_is_given_up_and_the_next_one_that_does_so_in_ten_minutes_parks_the_part()
+ {
+    for has_ended in [false, true] {
+        let log = Log::new();
+        let mut tried = Tried::new(SPEC);
+        assert_eq!(tried.holds(1, has_ended), ChildState::BackingOff);
+        assert_eq!(tried.hanging(), usize::from(!has_ended));
+        let first = tried.run(0);
+        tried.backs_off(1);
+        tried.until(ChildState::Running);
+        first.own_trips.store(9, Ordering::Relaxed);
+        for _ in 0..500 {
+            tried.newest().heartbeat.mark();
+            assert_eq!(tried.look_after(SECOND), ChildState::Running);
+        }
+        assert_eq!(tried.holds(1, has_ended), ChildState::Parked);
+        let line = |after, cause| format!("before=running after={after} cause=\"{cause}\"");
+        let lines = [
+            line("backing_off", "held_the_store"),
+            line("parked", "held_the_store_twice"),
+        ];
+        assert_eq!(lines.map(|line| log.with(&line).len()), [1, 1]);
+        assert_eq!(log.with("ended_unasked"), [""; 0]);
+    }
+}
+
+#[test]
+fn two_holds_of_the_store_at_one_look_park_a_part_at_once_and_two_with_ten_minutes_between_do_not()
+{
+    let mut tried = Tried::new(SPEC);
+    assert_eq!(tried.holds(2, true), ChildState::Parked);
+
+    let mut tried = Tried::new(SPEC);
+    tried.holds(1, true);
+    tried.backs_off(1);
+    tried.until(ChildState::Running);
+    for _ in 0..600 {
+        tried.newest().heartbeat.mark();
+        assert_eq!(tried.look_after(SECOND), ChildState::Running);
+    }
+    assert_eq!(tried.holds(1, true), ChildState::BackingOff);
+}
+
+/// It is about to end, and only the one from before hangs.
+#[test]
+fn a_run_that_holds_the_store_beside_one_that_hangs_is_no_second_one_that_hangs() {
+    let mut tried = Tried::new(SPEC);
+    while tried.look_after(SECOND) == ChildState::Running {}
+    tried.backs_off(1);
+    tried.until(ChildState::Running);
+    assert_eq!(tried.holds(1, false), ChildState::BackingOff);
+    assert_eq!(tried.hanging(), 2);
+}
+
+/// No look has found it. The supervisor keeps nothing that the service was to be started with.
+#[tokio::test]
+async fn a_stop_tells_of_a_run_that_has_held_the_store_and_lets_go_of_the_service() {
+    let log = Log::new();
+    let mut tried = Tried::new(SPEC);
+    let run = tried.newest();
+    run.own_trips.store(1, Ordering::Relaxed);
+    run.has_ended.store(true, Ordering::Relaxed);
+    let children = std::mem::take(&mut tried.watched.children);
+    let node = super::ending::by_hand(children, &Exits::default());
+    let ends = node.take(CHILD).unwrap();
+    assert_eq!(ends.await, Ok(()));
+    assert_eq!(
+        log.with("after=backing_off cause=\"held_the_store\"").len(),
+        1
+    );
+    assert_eq!(Arc::strong_count(&tried.shared), 1);
 }
 
 /// It fails far more often than another part may, and three of its threads hang.
