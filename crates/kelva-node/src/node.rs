@@ -452,8 +452,7 @@ impl fmt::Display for StartFailed {
             Self::Rule(error) => write!(f, "the fault rule cannot be bound: {error}"),
             Self::NotRecorded(error) => write!(
                 f,
-                "the store does not take what the fault rule runs with: {error}; see that the disk has room and that no \
-                 other program uses the store, and start the node again"
+                "the store does not take what the fault rule runs with: {error}"
             ),
             Self::Thread(part, error) => write!(f, "there is no thread for the {part}: {error}"),
             Self::Listen(error) => {

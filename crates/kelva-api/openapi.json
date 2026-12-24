@@ -1556,7 +1556,7 @@
           },
           {
             "const": "program_unreadable",
-            "description": "The store of the node has the program of the rule, and what it has cannot be read. So the rule has not run since the\nnode started. The log names the record.",
+            "description": "The store of the node has the program of the rule, and what it has cannot be read. So the rule has not run since the\nnode started. The log says what cannot be read.",
             "type": "string"
           }
         ]

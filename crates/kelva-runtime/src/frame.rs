@@ -223,7 +223,8 @@ pub enum Parked {
     /// needs another.
     EngineBuildStalled,
     /// The store has the program, and what it has cannot be read: the program, its revision, or what belongs to that. So
-    /// nobody could say later what ran. The instance is parked from its start, and the log of the node names the record.
+    /// nobody could say later what ran. The instance is parked from its start, and the log of the node says what cannot be
+    /// read.
     ProgramUnreadable,
 }
 
