@@ -18,7 +18,7 @@ use super::*;
 use crate::event::AnswerEvent;
 use crate::store::{StoreError, insertion, open_to_record};
 use crate::tests::events::{event, found, read_after};
-use crate::tests::fan::{Folder, recorder_id, rule};
+use crate::tests::fan::{Fan, Folder, recorder_id, rule};
 
 fn in_json(text: &str) -> usize {
     serde_json::to_string(text).unwrap().len()
@@ -49,8 +49,9 @@ pub(crate) fn any_text() -> impl Strategy<Value = String> {
         any::<char>().prop_map(String::from),
         "[a-z_A-Z]{1,8}",
     ];
+    // The longest are longer than all that the other texts of an event leave free.
     prop_oneof![
-        (piece.clone(), 0..300_usize).prop_map(|(piece, count)| piece.repeat(count)),
+        (piece.clone(), 0..5000_usize).prop_map(|(piece, count)| piece.repeat(count)),
         prop::collection::vec(piece, 0..300).prop_map(|pieces| pieces.concat()),
     ]
 }
@@ -293,7 +294,7 @@ fn a_rule_is_let_in_when_its_longest_event_fits_and_refused_for_one_byte_more() 
 }
 
 #[test]
-fn a_rule_has_the_inputs_and_outputs_that_its_bundle_has() {
+fn a_rule_has_the_inputs_and_outputs_that_its_bundle_and_its_frames_have() {
     let rule = rule();
     let graph = open_control_library::bundle(rule.id()).unwrap().graph();
     let mut names = [
@@ -302,6 +303,10 @@ fn a_rule_has_the_inputs_and_outputs_that_its_bundle_has() {
     ];
     names.iter_mut().for_each(|names| names.sort());
     assert_eq!(names, ports(graph));
+
+    let frame = Fan::new().until_clear().pop().unwrap();
+    let given = { frame.outputs.iter() }.map(|output| (&*output.name, output.value.kind()));
+    assert!(given.eq(rule.outputs()));
 }
 
 /// What stands in an entry beside its body takes nothing of the room for the body, whatever it says.
