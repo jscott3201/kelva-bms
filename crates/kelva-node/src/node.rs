@@ -121,6 +121,7 @@ mod supervisor;
 mod timekeeping;
 mod untold;
 mod watching;
+mod zone_data;
 
 use std::error::Error;
 use std::fmt;

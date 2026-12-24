@@ -308,7 +308,7 @@ async fn a_change_that_the_store_takes_while_the_journal_is_stopped_is_not_among
     let clock = SimulatedClock::starting_at(std::time::UNIX_EPOCH).clock();
     let supervisor = alone(clock.clone());
     supervisor.keep(
-        Journal::start(&store, clock, untrusted(), boot("first"))
+        Journal::start(&store, clock, untrusted(), boot("first"), None)
             .unwrap()
             .1,
     );

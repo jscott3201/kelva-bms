@@ -409,7 +409,7 @@ fn what_a_thread_tells_at_its_stop_has_an_entry_when_its_minute_allows_that_and_
 async fn what_a_thread_has_told_since_the_last_look_is_taken_with_the_entries_at_the_stop() {
     let folder = Folder::new();
     let store = Store::open(&folder.store()).unwrap();
-    let journal = Journal::start(&store, Clock::system(), untrusted(), boot("first"));
+    let journal = Journal::start(&store, Clock::system(), untrusted(), boot("first"), None);
     let supervisor = alone(Clock::system());
     supervisor.keep(journal.unwrap().1);
     let tells = Tells::default();
@@ -458,6 +458,7 @@ async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_sto
     let entries = entries.filter(|(.., body)| body["thread"] != THREAD);
     let kinds: Vec<_> = entries.map(|(kind, ..)| kind).collect();
     let expected = [
+        "node.zone_data.changed",
         "node.clock.trust_changed",
         "runtime.program.stored",
         "runtime.binding.stored",

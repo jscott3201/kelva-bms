@@ -10,6 +10,7 @@ use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
 use kelva_base::supervision::{Fence, Heartbeat};
+use kelva_base::time_zone::TimeZone;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
@@ -37,6 +38,7 @@ use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
 use super::records::{Records, Stored};
 use super::timekeeping::{Timekeeping, Watch};
+use super::zone_data::{self, ZoneDataChanged};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
 use crate::configuration::Configuration;
 
@@ -134,7 +136,8 @@ where
     // No other node can have the store now, and nothing of this one uses it yet.
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
-    let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot);
+    let zone = zone_data::of_the_site(configuration).clone();
+    let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot, &zone);
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     let (stamps, recorder_id) = (journal.stamps(), journal.recorder());
@@ -145,6 +148,7 @@ where
     watch.on_time_lost(move |before, after| told.clock_stepped(before, after));
     supervisor.watches_the_clock(watch);
     info!(start, "this start has its number");
+    zone_data::tell(zone_data::of_the_site(configuration));
     supervisor.runs(Part::Store);
 
     go_on(asked)?;
@@ -383,8 +387,9 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
 }
 
 /// Looks at the clock for the first time, and gives this start [its number and its entry in the
-/// journal](Journal::start), which says whether the clock is trusted. After that it
-/// [looks](snapshots::tell_of_the_refused) at what the last stop has stored of the fault rules.
+/// journal](Journal::start), which says whether the clock is trusted. The zone data of `zone` has an entry in the same
+/// change when it is not that of the newest one. After that it [looks](snapshots::tell_of_the_refused) at what the last
+/// stop has stored of the fault rules.
 ///
 /// Every table is looked at before anything is written, so a store with a table of another shape is left as it was. Then
 /// those that are missing are made: a service starts without its table when the store is busy, and whoever reads that
@@ -394,6 +399,7 @@ fn count_this_start(
     timekeeping: Timekeeping,
     clock: Clock,
     boot: BootId,
+    zone: &TimeZone,
 ) -> Result<(u64, Journal, Watch), StartFailed> {
     let is_ours = store.refuse_tables(&NO_LONGER);
     is_ours
@@ -401,8 +407,10 @@ fn count_this_start(
         .map_err(StartFailed::Store)?;
     let mut writer = store.writer(&TABLES).map_err(StartFailed::Store)?;
     let watch = Watch::begin(timekeeping, clock.clone(), &boot, &mut writer);
+    let zone_data = ZoneDataChanged::since_the_newest(zone, &mut writer);
     drop(writer);
-    let (start, mut journal) = Journal::start(store, clock, watch.trust(), boot.clone())?;
+    let (start, mut journal) =
+        Journal::start(store, clock, watch.trust(), boot.clone(), zone_data)?;
     snapshots::tell_of_the_refused(&mut journal, &snapshots::this_start(start, &boot));
     Ok((start, journal, watch))
 }

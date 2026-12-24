@@ -81,7 +81,7 @@ impl Building {
     }
 
     /// Does something to the store that no node does, while none runs.
-    fn damage(&self, does: &str) {
+    pub fn damage(&self, does: &str) {
         let store = Connection::open(self.store()).unwrap();
         store.pragma_update(None, "foreign_keys", false).unwrap();
         store

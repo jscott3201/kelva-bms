@@ -21,6 +21,9 @@
 //! in order is the exception to the minute: it has an entry of the trust at once when the clock is synchronised or when the
 //! journal misses a change, because the next process goes on from there.
 //!
+//! `node.zone_data.changed` tells of the [zone data](super::zone_data) that the node uses. It is stored in the change that
+//! counts the start too, when the newest entry of the kind does not have the same.
+//!
 //! `runtime.scan.overran` tells of the frames that a scan thread has lost. The kind is one [of the
 //! runtime](kelva_runtime::journal), and the entry is stored in the same way.
 //!
@@ -28,10 +31,14 @@
 //! rule can go on from them. That kind is one of the runtime too. The start that finds them stores it right after it was
 //! counted, and goes on when the store does not take it.
 //!
-//! None holds a text from outside, with one exception. Why a part ended can quote a device, and that is in the log. The
-//! exception is the `engine_version` of the refused snapshots, which was read from the store, where anybody can have
-//! written it. Only one that looks like a version gets into the entry: it has 64 characters at most, and they are letters,
-//! digits, dots, hyphens and plus signs.
+//! None holds a text from outside, with three exceptions, and each has a bound. Why a part ended can quote a device, and that
+//! is in the log.
+//!
+//! - The name of the site's time zone comes from the node file. The zone data has it, and it has 64 characters at most.
+//! - The release of the zone data can come from a file of the operating system: four digits and one or two letters. The one
+//!   before it was read from the store, where anybody can have written it: 16 letters and digits at most.
+//! - The `engine_version` of the refused snapshots was read from the store too. Only one that looks like a version gets into
+//!   the entry: it has 64 characters at most, and they are letters, digits, dots, hyphens and plus signs.
 //!
 //! The design is the data schema note, `docs/design/data-and-service-patterns.md` (AIO-446), "The start and the stop
 //! of the node".
@@ -55,6 +62,7 @@ use serde::Serialize;
 
 use super::supervisor::Change;
 use super::timekeeping::entries::{ClockStepped, ClockTrustChanged};
+use super::zone_data::ZoneDataChanged;
 use super::{ClaimsLeft, Part, StartFailed, StepEnd};
 
 journal_kinds! {
@@ -63,6 +71,7 @@ journal_kinds! {
     ClockTrustChanged = "node.clock.trust_changed";
     PartChanged = "node.part.changed";
     Stopped = "node.process.stopped";
+    ZoneDataChanged = "node.zone_data.changed";
 }
 
 /// What a start that was counted needs for its later entries.
@@ -77,7 +86,7 @@ pub(super) struct Journal {
 impl Journal {
     /// Counts this start and writes the entry of it, in one change. Gives the number of the start, which is higher
     /// than that of every start before it. A journal without an id gets one in the same change, and so does each
-    /// [service of the node](NodeService::ALL).
+    /// [service of the node](NodeService::ALL). `zone_data` is stored in it too, when there is one.
     ///
     /// The number is this start's only once it is stored: without that the next start could get the same one.
     pub(super) fn start(
@@ -85,6 +94,7 @@ impl Journal {
         clock: Clock,
         trust: ClockTrust,
         boot: BootId,
+        zone_data: Option<ZoneDataChanged>,
     ) -> Result<(u64, Self), StartFailed> {
         let writer = store.writer(&[
             start::SHAPE,
@@ -120,6 +130,9 @@ impl Journal {
                 ),
             };
             append(change, &entry(stamps.now(), by, started)?)?;
+            if let Some(zone_data) = zone_data {
+                append(change, &entry(stamps.now(), by, zone_data)?)?;
+            }
             Ok((start, stamps, by, recorder))
         });
         let (start, stamps, by, recorder) = counted.map_err(StartFailed::NotCounted)?;

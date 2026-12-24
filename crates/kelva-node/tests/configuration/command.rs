@@ -13,12 +13,22 @@ use crate::node_user;
 /// Runs the node in the folder, as the node's user ([`node_user`]). Gives its exit code, and what it printed on stdout
 /// and on stderr.
 fn node(folder: &Folder, args: &[&OsStr]) -> (i32, String, String) {
+    node_with(folder, args, &[])
+}
+
+/// The same, with these variables in its environment.
+fn node_with(
+    folder: &Folder,
+    args: &[&OsStr],
+    variables: &[(&str, &OsStr)],
+) -> (i32, String, String) {
     if let Err(refused) = node_user::hand_over(&folder.0, folder.1) {
         panic!("{:?} is not handed over: {refused}", folder.0);
     }
     let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
     let output = node_user::as_the_node_user(&mut command)
         .args(args)
+        .envs(variables.iter().copied())
         .current_dir(&folder.0)
         .output()
         .unwrap();
@@ -79,6 +89,23 @@ fn a_table_that_nobody_confirmed_is_no_error_and_is_said_to_refuse_every_write()
     assert_eq!((code, &*errors), (0, ""));
     let words = "NOT CONFIRMED. The node may start, and every write will be refused.";
     assert!(output.contains(words), "{output}");
+}
+
+/// A machine is often set to the zone of whoever set it up. The check prints the name of the zone alone, and nothing of the
+/// zone data.
+#[test]
+fn the_check_lists_utc_for_a_site_that_names_no_time_zone_whatever_tz_says() {
+    let folder = Folder::new();
+    let text = set("[site]", "time_zone", "");
+    fs::write(folder.at("node.toml"), &text).unwrap();
+    let args = ["--check".as_ref(), "node.toml".as_ref()];
+    let (code, output, errors) = node_with(&folder, &args, &[("TZ", "Asia/Tokyo".as_ref())]);
+    assert_eq!((code, &*errors), (0, ""));
+    let default = format!(
+        "line {}, site.time_zone = \"Etc/UTC\"\n",
+        line_of(&text, "[site]")
+    );
+    assert!(output.contains(&default), "{output}");
 }
 
 #[test]

@@ -8,9 +8,10 @@ use kelva_node::configuration::{MAX_BYTES, MAX_FINDINGS, MAX_POINTS, Refused, ch
 use crate::fixture::{
     accepted, assert_found, assert_found_at, edit, good, id, line_of, name_of, refused,
 };
+use crate::made_up_zones::none;
 
 fn refused_bytes(file: &[u8]) -> Refused {
-    check(file).err().unwrap()
+    check(file, &none()).err().unwrap()
 }
 
 /// The one finding on bytes that are not looked into.
