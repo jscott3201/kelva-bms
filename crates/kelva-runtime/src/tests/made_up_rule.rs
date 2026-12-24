@@ -9,6 +9,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kelva_base::clock::trust::{Reading, SimulatedTrust};
 use kelva_base::clock::{Moment, SimulatedClock};
 use kelva_base::id::PointId;
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
@@ -217,6 +218,7 @@ fn ids(names: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<Json> {
 /// after 15 s, and the clock it runs on.
 pub struct Table {
     pub clock: SimulatedClock,
+    pub trust: SimulatedTrust,
     pub intake: Intake,
     pub latest: LatestValues,
     pub losses: Losses,
@@ -240,6 +242,7 @@ impl Table {
         let losses = Losses::new(clock.clock());
         Self {
             clock,
+            trust: SimulatedTrust::trusted(),
             intake,
             latest,
             losses,
@@ -248,6 +251,11 @@ impl Table {
 
     pub fn now(&self) -> Moment {
         self.clock.clock().now()
+    }
+
+    /// The same, as a frame reads it.
+    pub fn reads(&self) -> Reading {
+        self.trust.trust().read(&self.clock.clock())
     }
 
     pub fn take(&self, x: f64, flags: Option<DeviceFlags>) {
@@ -294,6 +302,11 @@ impl Table {
         let rule = load(&graph(), &vectors, CARD, DESCRIPTIONS).unwrap();
         rule.bind([binding()], &self.latest).unwrap()
     }
+}
+
+/// What a frame reads on this clock, which is trusted.
+pub fn read(clock: &SimulatedClock) -> Reading {
+    SimulatedTrust::trusted().trust().read(&clock.clock())
 }
 
 pub fn start() -> SystemTime {

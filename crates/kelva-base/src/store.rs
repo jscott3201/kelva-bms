@@ -669,7 +669,8 @@ pub enum StoreError {
     /// Nothing was changed. The [writer](Writer#when-the-disk-fails) tries again by itself, after a while.
     NotOpen(Box<StoreError>),
     /// A change of a service held the lock for longer than this, which is what it may, and was ended. Nothing of it is
-    /// stored.
+    /// stored. The changes after one that the disk held up have this error too, for as long as their writer
+    /// [leaves the store alone](ServiceWriter#whose-doing-it-was).
     HeldTooLong(Duration),
     /// The change of a service has more in it than [`MOST_STEPS`] or [`MOST_BYTES`].
     TooMuch,

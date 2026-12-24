@@ -4,7 +4,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use super::disk_errors::{Cut, is_io_error};
-use super::guard::{PART, notes_with, refused, service};
+use super::guard::{PART, all, notes_with, refused, service};
 use super::*;
 
 /// The generation that the store has for a service.
@@ -129,7 +129,7 @@ fn a_writer_that_meets_a_store_which_is_held_reads_and_stores_nothing_until_it_h
     assert_eq!(read_notes(&mut writer), Ok(vec!["one".to_owned()]));
     assert_eq!(notes(&folder), ["one"]);
     assert_eq!(stored(&folder, PART), Some(1));
-    assert_eq!(writer.trips().so_far(), 0);
+    assert_eq!(all(&writer.trips()), 0);
 }
 
 #[test]

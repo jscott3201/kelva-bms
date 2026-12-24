@@ -24,7 +24,9 @@ fn an_event_whose_change_holds_the_store_for_too_long_waits_and_is_stored_at_a_l
     let status = worker.live.monitor().status();
     let ended = StoreError::HeldTooLong(SERVICE_LIMIT);
     assert_eq!(status.last_error.unwrap().error, ended);
-    assert_eq!((status.events_waiting, trips.so_far()), (1, 1));
+    // On a busy machine its thread may get less than half of the time, so nothing here says whose doing it was.
+    let trips = trips.own() + trips.of_the_disk();
+    assert_eq!((status.events_waiting, trips), (1, 1));
     other(&folder).execute_batch("DROP TRIGGER stored").unwrap();
     catch_up(&mut worker);
     assert_eq!(stored(&folder).len(), 1);

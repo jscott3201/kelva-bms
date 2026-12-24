@@ -393,7 +393,7 @@ fn a_panic_in_the_clock_is_no_panic_of_the_instance() {
             || {
                 readings += 1;
                 assert!(readings != 2, "a test wanted this panic, in the clock");
-                table.now()
+                table.reads()
             },
             &table.latest,
         )

@@ -9,9 +9,9 @@ use open_control_library::Bundle;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Params, Transaction};
 
-use super::row::{Table, blob, integer, text_in};
 use super::{By, Record, Refused, Unreadable, digest_of};
 use crate::journal::ProgramStored;
+use crate::row::{Table, blob, integer, text_in};
 use crate::rule::{ProgramIdentity, ProgramKey};
 
 /// The most bytes in the source of a program and in each file beside it. The largest of the library has 203 KB.

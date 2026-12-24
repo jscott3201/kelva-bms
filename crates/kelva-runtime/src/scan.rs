@@ -7,20 +7,22 @@
 //! # A thread never waits
 //!
 //! It waits for the next frame and for nothing else: no device, no disk, and nobody who adds an instance,
-//! takes one back or takes the records. What a thread uses in its frames has four kinds of locks, and
+//! takes one back or takes the records. What a thread uses in its frames has five kinds of locks, and
 //! whoever holds one waits for nothing:
 //!
 //! - The latest-value table has one for each point. A reader holds it while it copies one pointer, and a
 //!   writer while it swaps one ([`kelva_points::table`], "How readers and writers share it").
 //! - The list of the [losses](crate::losses) that somebody told of has one. Every frame takes it once. It holds it while
 //!   it compares a number and copies one pointer, and whoever tells of a loss while it reads the clock and swaps one.
+//! - The answer to whether the clock is [trusted](kelva_base::clock::trust) has one. Every frame takes it twice, and copies
+//!   the answer. The node changes it under the same lock.
 //! - A queue of the standard library has one inside, for the list of those who wait at the queue. It is held to
 //!   put a thread on that list, and to wake one. The requests come through such a queue, and the records, the
 //!   [orders](crate::loader) for engines and the lines of the log leave through others.
 //! - What the thread has to tell of its overruns is in its [`ThreadMeter`] under one. The thread leaves it there when
 //!   nobody has the lock, and otherwise tries again with its next frame. Only when it stops does it wait for it.
 //!
-//! One frame in a start of the node can wait for a fifth: the first in which an instance finds a step of the clock that
+//! One frame in a start of the node can wait for a sixth: the first in which an instance finds a step of the clock that
 //! nobody reported. It tells the others, and takes the lock of those who tell of a loss. Whoever has that copies the list
 //! of the losses, and waits for nothing but the lock of the list.
 //!
@@ -81,6 +83,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::clock::trust::ClockTrust;
 use kelva_base::id::EquipmentId;
 use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
@@ -136,7 +139,8 @@ impl Drop for Requests {
 impl ScanPool {
     /// Starts this many threads, without an instance yet. They run the instances on the values of `latest`.
     ///
-    /// `clock` is the clock that `latest` judges ages with, and that every instance has to be started at.
+    /// `clock` is the clock that `latest` judges ages with, and that every instance has to be started at. `trust` says
+    /// whether its time of day can be trusted.
     /// `heartbeat` is asked once for each thread, and has to give each one that nobody else marks.
     ///
     /// # Errors
@@ -146,10 +150,11 @@ impl ScanPool {
         threads: NonZeroUsize,
         latest: &LatestValues,
         clock: &Clock,
+        trust: &ClockTrust,
         mut heartbeat: impl FnMut() -> Heartbeat,
     ) -> io::Result<Self> {
-        let started =
-            (0..threads.get()).map(|number| ScanThread::start(number, latest, clock, heartbeat()));
+        let start = |number| ScanThread::start(number, latest, clock, trust, heartbeat());
+        let started = (0..threads.get()).map(start);
         Ok(Self {
             clock: clock.clone(),
             placement: Placement::on(threads.get()),
@@ -236,6 +241,7 @@ impl ScanThread {
         number: usize,
         latest: &LatestValues,
         clock: &Clock,
+        trust: &ClockTrust,
         heartbeat: Heartbeat,
     ) -> io::Result<Self> {
         let name = format!("kelva-scan-{number}");
@@ -245,9 +251,15 @@ impl ScanThread {
             queue: Arc::new(queue),
             stops: Arc::default(),
         };
-        let (latest, clock) = (latest.clone(), clock.clone());
-        let stops = Arc::clone(&requests.stops);
-        let worker = Worker::new(name.clone(), latest, clock, meter.clone(), stops, heartbeat);
+        let worker = Worker::new(
+            name.clone(),
+            latest.clone(),
+            clock.clone(),
+            trust.clone(),
+            meter.clone(),
+            Arc::clone(&requests.stops),
+            heartbeat,
+        );
         let work = move || worker.work(|wait| hear(&asked, wait));
         Ok(Self {
             running: thread::Builder::new().name(name.clone()).spawn(work)?,

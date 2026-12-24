@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod captured;
 mod first_instant;
 mod loading;
 mod losses;
@@ -47,7 +48,7 @@ fn start_in(book: &OrderBook, table: &Table) -> Instance {
 /// A new value of `x`, and the frame that is due.
 fn frame(instance: &mut Instance, table: &Table, x: f64) -> Frame {
     table.take(x, None);
-    instance.step(|| table.now(), &table.latest).unwrap()
+    instance.step(|| table.reads(), &table.latest).unwrap()
 }
 
 /// The same for a thread that is held up for this long once it has found the frame. `None` when none is due.
@@ -59,7 +60,7 @@ fn held_up(instance: &mut Instance, table: &Table, x: f64, held_up: Duration) ->
         if readings == 2 {
             table.clock.advance(held_up);
         }
-        table.now()
+        table.reads()
     };
     instance.step(now, &table.latest)
 }
@@ -554,7 +555,7 @@ fn the_time_of_a_frame_is_read_after_its_inputs_were_copied() {
                 table.clock.advance(Duration::from_secs(2));
                 table.take(HIGH * 2.0, None);
             }
-            table.now()
+            table.reads()
         },
         &table.latest,
     );
@@ -573,7 +574,7 @@ fn the_time_of_a_frame_is_read_after_its_inputs_were_copied() {
     let none = instance.step(
         || {
             readings += 1;
-            table.now()
+            table.reads()
         },
         &table.latest,
     );
@@ -591,9 +592,9 @@ fn no_value_stays_in_the_instance_between_frames() {
 #[test]
 fn a_time_before_the_start_has_no_frame() {
     let table = Table::new();
-    let before = table.now();
+    let before = table.reads();
     table.clock.advance(PERIOD);
     let mut instance = start(&table);
     assert_eq!(instance.step(|| before, &table.latest), None);
-    assert!(instance.step(|| table.now(), &table.latest).is_some());
+    assert!(instance.step(|| table.reads(), &table.latest).is_some());
 }

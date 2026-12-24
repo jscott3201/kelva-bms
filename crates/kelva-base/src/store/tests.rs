@@ -15,6 +15,7 @@ mod prepared;
 mod queue;
 mod start;
 mod thread_orders;
+mod trips;
 mod turns;
 
 use std::fs;

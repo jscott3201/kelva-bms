@@ -53,7 +53,9 @@ use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::trust::Reading;
-use kelva_base::clock::{BootId, MonotonicTime};
+use kelva_base::clock::{BootId, Moment, MonotonicTime};
+
+use crate::losses::LARGEST_STEP;
 
 const NANOS_PER_MICRO: i128 = 1000;
 
@@ -89,6 +91,18 @@ impl Mark {
             at_utc_us: nearest as i64,
             clock_trusted: earliest.is_trusted && nearest == micros,
         }
+    }
+
+    /// The mark of the same frame for a state that is saved at `now`, in the same run of the boot clock.
+    ///
+    /// When the time of day was set back by more than 2 s since the frame, it is marked as not trusted. A reboot would
+    /// read the gap too short by as much otherwise. A step forward only makes the gap longer, so nothing is done for one.
+    /// When the boot clock reads earlier than at the frame nobody knows what happened, and that counts as a step back.
+    #[must_use]
+    pub(crate) fn saved_at(boot: &BootId, earliest: Reading, now: Moment) -> Self {
+        let mut mark = Self::of(boot, earliest);
+        mark.clock_trusted &= !was_set_back(earliest.moment, now);
+        mark
     }
 
     /// How long it is from this frame to the one that is due at `next_due`, or to now when that has passed: the instance
@@ -137,6 +151,15 @@ impl Mark {
             .map(Duration::from_nanos_u128)
             .map_err(|_| WhyUnknown::ClockReadsEarlier)
     }
+}
+
+/// Whether the time of day went back between two readings, against the boot clock, by more than a clock may be off.
+fn was_set_back(before: Moment, after: Moment) -> bool {
+    let passed = { after.monotonic() }.checked_duration_since(before.monotonic());
+    passed.is_none_or(|passed| {
+        let expected = nanos_since_1970(before.civil()) + passed.as_nanos().cast_signed();
+        nanos_since_1970(after.civil()) + LARGEST_STEP.as_nanos().cast_signed() < expected
+    })
 }
 
 /// Negative before 1970. A clock that was never set can be there.

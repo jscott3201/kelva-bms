@@ -17,11 +17,11 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Transaction};
 
 use super::program::revision;
-use super::row::{Table, blob, digest_in, integer, text_in};
 use super::{By, Record, Refused, Unreadable, digest_of};
 use crate::author::Author;
 use crate::binding::{DeviceFault, InputBinding, OutOfService, says_something};
 use crate::journal::BindingStored;
+use crate::row::{Table, blob, digest_in, integer, text_in};
 use crate::rule::ProgramKey;
 
 /// The most inputs of a binding.

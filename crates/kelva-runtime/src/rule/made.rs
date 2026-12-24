@@ -3,12 +3,15 @@
 use std::ops::{Deref, DerefMut};
 #[cfg(test)]
 use std::sync::Arc;
+use std::time::Duration;
 
+use kelva_base::clock::trust::Reading;
 use kelva_points::point::Kind;
-use oce_api::{Engine, FrameSlots, OcError, ValueType};
+use oce_api::{Engine, EngineStateSnapshot, FrameSlots, OcError, ValueType};
 
 use super::{Port, Program, kind_of};
-use crate::boundary::keep;
+use crate::boundary::{contain, drop_inside, keep};
+use crate::snapshot::{Checked, Refusal};
 #[cfg(test)]
 use crate::tests::faults::{Faults, Place};
 
@@ -24,8 +27,22 @@ pub(crate) struct Made {
 /// from the moment that there is an engine.
 pub(crate) struct RunEngine {
     engine: Engine,
+    /// The last frame that it accepted for its instance. It goes with the engine, so nobody finds that of another run. One
+    /// that was [restored](Program::restore) has none until it has run a frame itself.
+    pub(crate) accepted: Option<Accepted>,
     #[cfg(test)]
     faults: Arc<Faults>,
+}
+
+/// A frame that an engine accepted.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Accepted {
+    /// The instant of the grid that it ran for.
+    pub(crate) instant: u64,
+    /// The time that the program was told.
+    pub(crate) engine_time: Duration,
+    /// The first reading of the clock that the frame took, before it copied its inputs.
+    pub(crate) looked: Reading,
 }
 
 impl Deref for RunEngine {
@@ -83,6 +100,7 @@ impl Program {
         self.faults.refuse().map_err(NoEngine::Refused)?;
         let engine = RunEngine {
             engine: self.seed.fresh_engine().map_err(NoEngine::Refused)?,
+            accepted: None,
             #[cfg(test)]
             faults: Arc::clone(&self.faults),
         };
@@ -98,6 +116,47 @@ impl Program {
         });
         let slots = slots?;
         Ok(Made { engine, slots })
+    }
+
+    /// Makes an engine that goes on from `snapshot`. Its next frame has to be told a later time than
+    /// [that](Checked::engine_time) of the snapshot.
+    ///
+    /// All of it is inside a [boundary](crate::boundary), and a panic is a refusal too. After one nothing is left of the
+    /// engine, so whoever wants to go on [makes](Self::make) a fresh one.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::RefusedByEngine`], and it is of no use to try the same snapshot again.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "a start takes a snapshot with AIO-685")
+    )]
+    pub(crate) fn restore(&self, snapshot: Checked) -> Result<Made, Refusal> {
+        const PANICKED: &str = "it panicked";
+        let refused = |why: String| Refusal::RefusedByEngine(why);
+        let made = contain(|| self.make()).map_err(|_| refused(PANICKED.to_owned()))?;
+        let mut made = made.map_err(|why| refused(why.to_string()))?;
+        let restored = contain(|| {
+            #[cfg(test)]
+            self.faults.meet(Place::Restore);
+            let state = EngineStateSnapshot::from_bytes(&snapshot.state);
+            let state = state.map_err(|error| error.to_string())?;
+            let restored = made.engine.restore_state(&state);
+            restored.map_err(|error| error.to_string())?;
+            let last = made.engine.last_frame_time();
+            if last == Some(snapshot.engine_time().as_secs_f64()) {
+                Ok(())
+            } else {
+                Err(format!("its last frame is another one, at {last:?}"))
+            }
+        });
+        match restored.unwrap_or_else(|_| Err(PANICKED.to_owned())) {
+            Ok(()) => Ok(made),
+            Err(why) => {
+                let _ = drop_inside(made);
+                Err(refused(why))
+            }
+        }
     }
 
     /// The first output of `slots` that is not this program's in name, type or place, or `None` when all are.

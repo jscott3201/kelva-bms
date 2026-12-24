@@ -175,10 +175,10 @@ fn a_reading_from_before_the_copy_in_the_frame_that_found_a_step_is_not_used_aft
         }
         rules.plant(1, Place::Judge, WentBack::Reading);
         let table = &rules.table;
-        let mut looked = Some(table.now());
+        let mut looked = Some(table.reads());
         let now = || {
             looked.take().map_or_else(
-                || table.now(),
+                || table.reads(),
                 |looked| {
                     table.clock.advance(held_up);
                     table.take(HIGH, None);

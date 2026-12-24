@@ -52,9 +52,9 @@ fn nothing_runs_before_the_first_instant_and_the_programs_time_is_zero_there() {
     assert_eq!(instance.next_due(), first);
 
     table.take(HIGH, None);
-    assert_eq!(instance.step(|| table.now(), &table.latest), None);
+    assert_eq!(instance.step(|| table.reads(), &table.latest), None);
     table.clock.advance(offset.as_duration() - NANO);
-    assert_eq!(instance.step(|| table.now(), &table.latest), None);
+    assert_eq!(instance.step(|| table.reads(), &table.latest), None);
     table.clock.advance(NANO);
     for number in 0..4_u32 {
         let frame = frame(&mut instance, &table, HIGH);
@@ -145,7 +145,7 @@ fn a_machine_that_sleeps_before_the_first_frame_runs_one_frame_after_it_at_its_p
     assert_eq!((woken.late_by(), woken.skipped), (after, 720));
     assert_eq!((woken.number, woken.engine_time), (0, Duration::ZERO));
     assert_eq!(woken.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
-    assert_eq!(instance.step(|| table.now(), &table.latest), None);
+    assert_eq!(instance.step(|| table.reads(), &table.latest), None);
     until_due(&instance, &table);
     let next = frame(&mut instance, &table, HIGH);
     assert_eq!((next.number, next.engine_time), (1, PERIOD));
