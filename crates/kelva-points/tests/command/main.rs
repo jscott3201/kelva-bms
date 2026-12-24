@@ -17,6 +17,7 @@ mod any_order;
 mod closed_handles;
 mod crashes;
 mod edited_ledger;
+mod halting;
 mod heartbeat;
 mod known_orders;
 mod log;
