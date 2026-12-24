@@ -4,15 +4,17 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use kelva_base::clock::Moment;
 use kelva_base::clock::trust::Reading;
+use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::store::MOST_BYTES;
+use kelva_points::sample::Arrival;
 use tracing::error;
 
 use super::{Instance, Running};
+use crate::binding::BoundInput;
 use crate::boundary::contain;
 use crate::gap::Mark;
-use crate::snapshot::{InstanceName, Snapshot, ThisStart};
+use crate::snapshot::{InstanceName, LastFrame, Snapshot, ThisStart};
 #[cfg(test)]
 use crate::tests::faults::Place;
 
@@ -35,8 +37,11 @@ impl Instance {
         now: impl FnOnce() -> Moment,
     ) -> Result<Snapshot, NotCaptured> {
         let last = contain(|| self.last_state()).unwrap_or(Err(NotCaptured::Panicked))?;
-        let mark = Mark::saved_at(&start.boot, last.looked, now());
-        let snapshot = Snapshot::of(&last.name, start, last.frame, &mark, last.state);
+        let last_frame = LastFrame {
+            mark: Mark::saved_at(&start.boot, last.looked, now()),
+            silence_left: last.silence_left,
+        };
+        let snapshot = Snapshot::of(&last.name, start, last.frame, &last_frame, last.state);
         match snapshot.bytes() {
             ..=MOST_BYTES => Ok(snapshot),
             bytes => Err(NotCaptured::TooLong(bytes)),
@@ -89,6 +94,11 @@ impl Instance {
             name: InstanceName::with(&self.rule, self.equipment, run.offset),
             frame: (last.instant - first, last.engine_time),
             looked: last.looked,
+            silence_left: silence_left(
+                &self.rule.inputs,
+                &self.readings,
+                last.looked.moment.monotonic(),
+            ),
             state: state.into_bytes(),
         })
     }
@@ -101,8 +111,38 @@ struct LastState {
     frame: (u64, Duration),
     /// The first reading of the clock that the frame took.
     looked: Reading,
+    /// See [`LastFrame::silence_left`].
+    silence_left: Option<Duration>,
     /// The engine's bytes.
     state: Vec<u8>,
+}
+
+/// How long the inputs may be silent from the last frame on: the least, over those with a [check of their
+/// own](crate::continuity::longest_silence), of the age limit less the age of the reading that the frame used. `None` when
+/// no input has such a check.
+///
+/// `readings` are those of the frame, and `looked` is its first reading of the clock. The [gap](crate::gap) of the next
+/// start runs from the same moment, so the age and the gap together are the silence. A reading that came after it has no
+/// age yet.
+///
+/// The gate lets no reading pass that is older than the limit. If one is, or if there is none, something is wrong. Nothing
+/// is left then, and the next start is a fresh one.
+fn silence_left(
+    inputs: &[BoundInput],
+    readings: &[Option<Arrival>],
+    looked: MonotonicTime,
+) -> Option<Duration> {
+    let watched =
+        { inputs.iter().enumerate() }.filter(|(_, input)| input.longest_silence.is_some());
+    let left = watched.map(|(at, input)| {
+        let reading = readings.get(at).and_then(Option::as_ref);
+        let left = reading.map(|reading| {
+            let age = looked.checked_duration_since(reading.received);
+            input.age_limit.saturating_sub(age.unwrap_or_default())
+        });
+        left.unwrap_or_default()
+    });
+    left.min()
 }
 
 /// Why an instance leaves no snapshot. It starts fresh the next time.

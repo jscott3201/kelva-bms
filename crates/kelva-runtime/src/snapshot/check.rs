@@ -8,8 +8,8 @@ use kelva_base::store::{MOST_BYTES, StoreError};
 use rusqlite::types::Value as Sql;
 use rusqlite::{OptionalExtension, Transaction};
 
-use super::{InstanceName, NUMBER, SNAPSHOTS, ThisStart, VALUES};
-use crate::gap::{Mark, MarkRow};
+use super::{InstanceName, LONGEST_SILENCE, LastFrame, NUMBER, SNAPSHOTS, ThisStart, VALUES};
+use crate::gap::MarkRow;
 use crate::journal::SnapshotsRefused;
 use crate::row::{integer, text_in};
 use crate::rule::engine_version;
@@ -25,18 +25,18 @@ SELECT octet_length(rule) + octet_length(equipment) + octet_length(program_key) 
 FROM runtime_snapshot";
 
 /// How many numbers a row has beside them.
-const NUMBERS: usize = 6;
+const NUMBERS: usize = 7;
 
 /// The most bytes of a version of the engine.
 const LONGEST_VERSION: usize = 64;
 
-/// A snapshot that has passed every check but that of the gap, which its [mark](Self::mark) measures.
+/// A snapshot that has passed every check but that of the gap, which is for its [last frame](Self::last_frame).
 ///
 /// Only [`look_up`] makes one, and whatever goes on from it takes it. But a start that looks again gets another one of the
 /// same snapshot. That only the first engine of an instance in a start goes on from one is up to whoever restores it.
 #[derive(Debug)]
 pub struct Checked {
-    mark: Mark,
+    last_frame: LastFrame,
     frame_number: u64,
     engine_time: Duration,
     /// The engine's bytes. Nothing has looked into them.
@@ -44,10 +44,10 @@ pub struct Checked {
 }
 
 impl Checked {
-    /// When the last accepted frame was.
+    /// When the last accepted frame was, and how long the inputs may be silent from then on.
     #[must_use]
-    pub const fn mark(&self) -> &Mark {
-        &self.mark
+    pub const fn last_frame(&self) -> &LastFrame {
+        &self.last_frame
     }
 
     /// The number of that frame in its run.
@@ -237,6 +237,7 @@ impl Written {
             boot_ns,
             at_utc_us,
             clock_trusted,
+            silence_left,
             state,
         ] = values;
         let mark = MarkRow {
@@ -246,6 +247,13 @@ impl Written {
             clock_trusted: integer(&clock_trusted)?,
         };
         let not_negative = |value| u64::try_from(integer(value)?).ok();
+        let silence_left = match &silence_left {
+            Sql::Null => None,
+            left => {
+                let left = Duration::from_nanos(not_negative(left)?);
+                Some((left <= LONGEST_SILENCE).then_some(left)?)
+            }
+        };
         let Sql::Blob(state) = state else {
             return None;
         };
@@ -256,7 +264,10 @@ impl Written {
                 .filter(|it| is_version(it))?
                 .to_owned(),
             snapshot: Checked {
-                mark: mark.try_into().ok()?,
+                last_frame: LastFrame {
+                    mark: mark.try_into().ok()?,
+                    silence_left,
+                },
                 frame_number: not_negative(&frame_number)?,
                 engine_time: Duration::from_nanos(not_negative(&engine_time)?),
                 state,

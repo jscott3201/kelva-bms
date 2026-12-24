@@ -49,7 +49,10 @@ fn a_stored_snapshot_comes_back_as_it_was_and_every_instance_has_its_own() {
     store(&folder, both);
 
     let found = look(&folder, 1).unwrap();
-    assert_eq!((found.mark(), found.frame_number()), (&mark(), 12));
+    assert_eq!(
+        (found.last_frame(), found.frame_number()),
+        (&last_frame(), 12)
+    );
     assert_eq!(found.engine_time(), Duration::from_secs(60));
     assert!(found.state == state);
     assert_eq!(look(&folder, 2).unwrap().state, b"another");
@@ -65,7 +68,8 @@ fn a_snapshot_takes_the_place_of_the_one_before_and_each_value_is_in_the_column_
     assert_eq!(look(&folder, 2).unwrap().state, b"first");
     let rows = "SELECT count(*) FROM runtime_snapshot WHERE start = 7 AND node_build = '0.1.0' \
                 AND frame_number = 12 AND engine_time_ns = 60000000000 AND boot_ns = 61000000000 \
-                AND at_utc_us = 1800000061000000 AND clock_trusted = 1 AND boot = 'boot-1'";
+                AND at_utc_us = 1800000061000000 AND clock_trusted = 1 AND boot = 'boot-1' \
+                AND silence_left_ns = 9000000000";
     let connection = Connection::open(folder.file()).unwrap();
     assert_eq!(connection.query_row(rows, [], |row| row.get(0)), Ok(2));
 }
@@ -154,6 +158,8 @@ fn whatever_is_altered_in_a_stored_row_is_refused_with_a_code() {
         ("boot_ns = 0", "damaged"),
         ("at_utc_us = at_utc_us + 1", "damaged"),
         ("clock_trusted = 2", "damaged"),
+        ("silence_left_ns = silence_left_ns + 1", "damaged"),
+        ("silence_left_ns = NULL", "damaged"),
         ("state = x''", "damaged"),
         ("state = zeroblob(5000000)", "damaged"),
         ("digest = zeroblob(32)", "damaged"),

@@ -11,7 +11,7 @@ use super::measures::program;
 use super::other_bundles::given;
 use super::*;
 use crate::gap::Mark;
-use crate::snapshot::{Checked, InstanceName, Refusal, Snapshot, ThisStart};
+use crate::snapshot::{Checked, InstanceName, LastFrame, Refusal, Snapshot, ThisStart};
 use crate::tests::faults::Place;
 
 /// The snapshot of a rule whose engine has this state, after a frame at `seconds`. It has passed the checks.
@@ -25,9 +25,12 @@ fn checked(state: Vec<u8>, seconds: u64) -> Checked {
         build: "0.1.0".to_owned(),
     };
     let reading = SimulatedTrust::trusted().trust().read(&table.clock.clock());
-    let mark = Mark::of(&node(1).boot, reading);
+    let last = LastFrame {
+        mark: Mark::of(&node(1).boot, reading),
+        silence_left: None,
+    };
     let frame = (0, Duration::from_secs(seconds));
-    let snapshot = Snapshot::of(&name, &node(1), frame, &mark, state);
+    let snapshot = Snapshot::of(&name, &node(1), frame, &last, state);
     snapshot.passes(&name, &node(2)).unwrap()
 }
 
