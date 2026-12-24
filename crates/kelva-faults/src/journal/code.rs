@@ -103,7 +103,7 @@ pub(super) enum Reason {
     Restarted,
 }
 
-/// Why the program did not run. The last four are why the rule is parked.
+/// Why the program did not run. The last five are why the rule is parked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Halt {
     Loading,
@@ -113,6 +113,7 @@ pub(super) enum Halt {
     Panicked,
     EngineNotBuilt,
     EngineBuildStalled,
+    ProgramUnreadable,
 }
 
 codes!(Said {
@@ -136,6 +137,7 @@ codes!(Halt {
     "panicked" = (Halt::Panicked),
     "engine_not_built" = (Halt::EngineNotBuilt),
     "engine_build_stalled" = (Halt::EngineBuildStalled),
+    "program_unreadable" = (Halt::ProgramUnreadable),
 });
 
 codes!(Quality {

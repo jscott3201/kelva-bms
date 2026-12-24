@@ -91,6 +91,8 @@
 //! before, also when its first frame comes after a missed one. It is parked in the frame that needs another one. When its
 //! first frame comes late, that one runs and has no answer, and the next frame needs another engine. One that waits for
 //! its first engine is parked in its next frame.
+//!
+//! One can be parked [from its start](Instance::start_parked): when the node cannot read what its store has of the program.
 
 use std::mem;
 use std::time::Duration;
@@ -200,7 +202,38 @@ impl Instance {
         Self::start_with(rule, equipment, offset, now, book, losses)
     }
 
+    /// Starts an instance that is [parked](Parked::ProgramUnreadable) already, because the node cannot read what its store
+    /// has of the program. It orders no engine, and none of its frames runs the program. The frames come all the same, each
+    /// at the instant at which that of a [started](Self::start) one would, and say why.
+    #[must_use]
+    pub fn start_parked(
+        rule: BoundRule,
+        equipment: EquipmentId,
+        now: Moment,
+        book: &OrderBook,
+        losses: &Losses,
+    ) -> Self {
+        let offset = Offset::of(&rule.id, equipment, rule.grid.period());
+        let mut parked = Self::without_an_order(rule, equipment, offset, now, book, losses);
+        parked.park(Parked::ProgramUnreadable);
+        parked.shown.set(InstanceState::Parked);
+        parked
+    }
+
     fn start_with(
+        rule: BoundRule,
+        equipment: EquipmentId,
+        offset: Offset,
+        now: Moment,
+        book: &OrderBook,
+        losses: &Losses,
+    ) -> Self {
+        let mut instance = Self::without_an_order(rule, equipment, offset, now, book, losses);
+        instance.ticket = Some(instance.orders.order());
+        instance
+    }
+
+    fn without_an_order(
         rule: BoundRule,
         equipment: EquipmentId,
         offset: Offset,
@@ -227,7 +260,7 @@ impl Instance {
                 begins: RunStart::Load,
                 next: None,
             },
-            ticket: Some(orders.order()),
+            ticket: None,
             orders,
             listener: Listener::new(losses, rule.inputs().map(|input| input.point)),
             rule,

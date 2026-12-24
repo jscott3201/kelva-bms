@@ -13,7 +13,7 @@ use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::{Monitor, Now, Recorder, Unknown};
+use kelva_faults::recorder::{Backlog, Monitor, Now, Unknown};
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
 use kelva_points::collection::Collector;
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
@@ -35,6 +35,7 @@ use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
+use super::records::{Records, Stored};
 use super::timekeeping::{Timekeeping, Watch};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
 use crate::configuration::Configuration;
@@ -137,6 +138,7 @@ where
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     let (stamps, recorder_id) = (journal.stamps(), journal.recorder());
+    let records = Records::of(configuration, &journal);
     supervisor.keep(journal);
     let losses = Losses::new(clock.clone());
     let told = losses.clone();
@@ -148,10 +150,20 @@ where
     go_on(asked)?;
     let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
     let events = store.clone();
-    let recorder = move || Recorder::open(&events, &rule, equipment, stamps, recorder_id);
-    let recorder = on_disk(Part::Recorder, recorder).await?;
+    let (queue, frames) = frame_queue(FRAMES);
+    let clock_of_frames = clock.clone();
+    let backlog = Backlog::of(
+        &rule,
+        equipment,
+        stamps,
+        recorder_id,
+        frames,
+        clock_of_frames,
+    );
+    let turn = backlog.next_turn();
+    let recorder = on_disk(Part::Recorder, move || turn.open(&events)).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
-    match recorder.has_no_generation() {
+    match recorder.cannot_store() {
         None => {}
         // It keeps the events and tries again by itself.
         Some(EventsError::Busy) => {
@@ -234,16 +246,23 @@ where
     let rule = configuration.rule();
     let bound = rule.bind(configuration.inputs().iter().cloned(), &latest);
     let bound = bound.map_err(StartFailed::Rule)?;
-    let (queue, frames) = frame_queue(FRAMES);
     let heartbeat = supervisor.watch(Part::Recorder, specs::RECORDER);
-    let recording = recorder.start(frames, clock.clone(), heartbeat);
+    let recording = recorder.start(heartbeat);
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
+    recording.begin();
     let monitor = recording.monitor();
     parts.recording = Some(Recorded {
         recording,
         has_ended: has_ended(monitor.clone()),
     });
     supervisor.runs(Part::Recorder);
+
+    // Command authority has every claim from before by now, and no frame has run.
+    go_on(asked)?;
+    let (at, path, by_clock) = (store.clone(), Arc::clone(&file), clock.clone());
+    let stored = move || records.store(&at, &path, &by_clock);
+    let told = on_disk(Part::Scan, stored).await?.and_then(Stored::tell);
+    let may_run = told.map_err(StartFailed::NotRecorded)?;
 
     let captures = Captures::of(snapshots::this_start(start, &boot));
     parts.captures = Some(captures.clone());
@@ -259,7 +278,12 @@ where
         // In this order, because the thread counts a frame before it tells of it.
         supervisor.reads(thread, move || (meter.take_overran(), meter.overruns()));
     }
-    let instance = Instance::start(bound, equipment, clock.now(), &parts.engines, &losses);
+    let start = if may_run {
+        Instance::start
+    } else {
+        Instance::start_parked
+    };
+    let instance = start(bound, equipment, clock.now(), &parts.engines, &losses);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
     added.map_err(|died| ended(Part::Scan, died.to_string()))?;

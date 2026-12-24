@@ -16,8 +16,10 @@
 //! 4. [Command authority](Part::Commands): it opens the ledger of the claims with the one write half of the
 //!    driver in its hand. So nothing can be written to a device before the ledger is open.
 //! 5. The [collection](Part::Collection) of the points. From here on the driver reads.
-//! 6. The [recorder](Part::Recorder) of the fault events, the [state writer](Part::StateWriter), which has nothing to store
-//!    before the stop, and the [scan thread](Part::Scan) with the rule.
+//! 6. The [recorder](Part::Recorder) of the fault events. Then the store gets the program and the binding of the rule when
+//!    it does not have them. After that come the [state writer](Part::StateWriter), which has nothing to store before the
+//!    stop, and the [scan thread](Part::Scan) with the rule. So no frame runs before the store has the records, and command
+//!    authority has the claims from before whatever comes of that.
 //! 7. The [API](Part::Api). Its port is taken before the first part starts and listens only now, so nobody
 //!    can even connect before everything behind it is there. The log has the address that it listens on before
 //!    anybody gets an answer, because the operating system may have chosen the port.
@@ -111,6 +113,7 @@ pub mod health;
 mod journal;
 mod lock;
 mod parts;
+mod records;
 mod snapshots;
 mod specs;
 mod start;
@@ -146,6 +149,7 @@ use self::journal::Cause;
 pub use self::journal::NotCounted;
 pub use self::lock::NotLocked;
 use self::parts::Parts;
+pub use self::records::NotRecorded;
 pub use self::specs::{LAST_LINES, LAST_WORK};
 use self::supervisor::Supervisor;
 pub use self::supervisor::{CoreFault, Exit};
@@ -423,6 +427,9 @@ pub enum StartFailed {
     Watch(WatchRefused),
     /// The rule cannot be bound to its points.
     Rule(BindingError),
+    /// The store does not have the program and the binding of the rule, or nobody knows whether it has. Without them nobody
+    /// could say later what ran, so the rule does not run. The next start goes on from what is on the disk then.
+    NotRecorded(NotRecorded),
     /// The operating system gave no thread for this part.
     Thread(Part, io::Error),
     /// The port of the API cannot be listened on.
@@ -457,6 +464,10 @@ impl fmt::Display for StartFailed {
             Self::Point(error) => write!(f, "a point cannot be taken: {error}"),
             Self::Watch(error) => write!(f, "a point cannot be collected: {error}"),
             Self::Rule(error) => write!(f, "the fault rule cannot be bound: {error}"),
+            Self::NotRecorded(error) => write!(
+                f,
+                "the store does not take what the fault rule runs with: {error}"
+            ),
             Self::Thread(part, error) => write!(f, "there is no thread for the {part}: {error}"),
             Self::Listen(error) => {
                 write!(f, "the port of the API cannot be listened on: {error}")

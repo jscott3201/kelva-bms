@@ -321,6 +321,7 @@ impl RuleAnswered {
                 Halt::Panicked => NotRunning::Parked(Parked::Panicked),
                 Halt::EngineNotBuilt => NotRunning::Parked(Parked::EngineNotBuilt(message()?)),
                 Halt::EngineBuildStalled => NotRunning::Parked(Parked::EngineBuildStalled),
+                Halt::ProgramUnreadable => NotRunning::Parked(Parked::ProgramUnreadable),
             })
         };
         Some(Answer::NotEvaluated(match reason {
@@ -397,6 +398,7 @@ impl<'a> Because<'a> {
                     said_by_the_engine(message, halted(Halt::EngineNotBuilt))
                 }
                 Parked::EngineBuildStalled => halted(Halt::EngineBuildStalled),
+                Parked::ProgramUnreadable => halted(Halt::ProgramUnreadable),
             },
         }
     }

@@ -6,6 +6,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::*;
+use crate::event::Evaluated;
 
 /// When the frame was read that the monitor shows, however long ago that is.
 fn read_at(status: &Status) -> Option<SystemTime> {
@@ -21,13 +22,13 @@ fn read_at(status: &Status) -> Option<SystemTime> {
 fn a_frame_is_shown_together_with_its_event_and_with_when_the_rule_last_answered() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let (_queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
-    let monitor = worker.live.monitor();
+    let (_queue, worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.monitor();
     // Which frame it was, from its time.
     let which =
         |time: SystemTime| time.duration_since(fan::start()).unwrap().as_secs() / PERIOD.as_secs();
-    let mut shown = |frame: Frame| {
-        worker.take(frame);
+    let shown = |frame: Frame| {
+        worker.held().take(frame);
         let status = monitor.status();
         let Evaluated { last, not_since } = status.evaluated;
         let times = [read_at(&status), last, not_since].map(|time| time.map(which));
@@ -65,8 +66,8 @@ fn a_frame_is_shown_together_with_its_event_and_with_when_the_rule_last_answered
 fn whoever_looks_all_the_time_sees_no_frame_without_its_event() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let (_queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
-    let monitor = worker.live.monitor();
+    let (_queue, worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.monitor();
     let frames = each_an_event(&mut fan, 3000);
     let times: Vec<_> = frames.iter().map(|frame| frame.read_at.civil()).collect();
     thread::scope(|scope| {
@@ -85,7 +86,7 @@ fn whoever_looks_all_the_time_sees_no_frame_without_its_event() {
             }
         });
         for frame in frames {
-            worker.take(frame);
+            worker.held().take(frame);
         }
     });
 }
@@ -94,11 +95,11 @@ fn whoever_looks_all_the_time_sees_no_frame_without_its_event() {
 fn a_frame_for_whose_event_the_oldest_is_given_up_is_shown_with_that_loss() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let (_queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let (_queue, worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
     for frame in each_an_event(&mut fan, MOST_WAITING + 1) {
-        worker.take(frame);
+        worker.held().take(frame);
     }
-    let status = worker.live.monitor().status();
+    let status = worker.monitor().status();
     let counts = (status.events_waiting, status.events_lost);
     assert_eq!(counts, (MOST_WAITING, 1));
 }
@@ -108,13 +109,13 @@ fn while_the_store_fails_each_frame_is_shown_and_its_event_is_counted() {
     let folder = Folder::new();
     let mut fan = Fan::new();
     let (_queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
-    let monitor = worker.live.monitor();
+    let monitor = worker.monitor();
     let lock = other(&folder);
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     for waiting in 1..=3 {
         let frame = each_an_event(&mut fan, 1).pop().unwrap();
         let expected = (Some(frame.read_at.civil()), waiting);
-        worker.take(frame);
+        worker.held().take(frame);
         let taken = monitor.status();
         assert!(worker.goes_on());
         let tried = monitor.status();
@@ -159,19 +160,20 @@ fn while_the_store_hangs_the_end_of_the_frames_is_shown() {
     let recorder = patient(&folder);
     let lock = other(&folder);
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let (mut queue, worker, _stop) = worker(recorder, ROOM, fan.clock());
-    let monitor = worker.live.monitor();
+    let (mut queue, worker, stop) = worker(recorder, ROOM, fan.clock());
+    let monitor = worker.monitor();
     queue.deliver(fan.frame_as_is());
     // The scan thread is gone.
     drop(queue);
     let began = Instant::now();
-    let thread = thread::spawn(move || worker.run());
+    let thread = thread::spawn(move || ends(worker));
     wait_until(|| monitor.status().now == Now::Unknown(Unknown::Ended));
     // The first try at the store is not over yet.
     assert!(began.elapsed() < BUSY_TIMEOUT);
     assert_eq!(monitor.status().events_waiting, 1);
 
     lock.execute_batch("ROLLBACK").unwrap();
+    drop(stop);
     assert_eq!(thread.join().unwrap(), Stopped::default());
 }
 
@@ -179,16 +181,16 @@ fn while_the_store_hangs_the_end_of_the_frames_is_shown() {
 fn nothing_is_shown_of_a_frame_that_the_thread_dies_of() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let (_queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
-    let monitor = worker.live.monitor();
+    let (_queue, worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let monitor = worker.monitor();
     // The defect: without a period nobody can work out what is missing before the second frame.
-    let subject = worker.recorder.changes.subject().clone();
-    worker.recorder.changes = Changes::new(subject, Duration::ZERO, stamps(fan.clock()));
-    worker.take(fan.frame_as_is());
+    let subject = subject(&worker.recorder);
+    worker.recorder.held().changes = Changes::new(subject, Duration::ZERO, stamps(fan.clock()));
+    worker.held().take(fan.frame_as_is());
     let second = fan.frame_as_is();
     let before = monitor.status();
     assert!(read_at(&before).is_some());
-    let died = catch_unwind(AssertUnwindSafe(|| worker.take(second)));
+    let died = catch_unwind(AssertUnwindSafe(|| worker.held().take(second)));
     assert!(died.is_err());
     assert_eq!(monitor.status(), before);
     drop(worker);

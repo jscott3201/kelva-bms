@@ -127,6 +127,24 @@ fn an_instance_that_waits_for_its_engine_or_its_inputs_or_is_held_or_parked_leav
     leaves_nothing(&instance, &table, NotCaptured::NotRunning);
 }
 
+/// It has had no engine at all, and its frames do not change that.
+#[test]
+fn an_instance_that_is_parked_from_its_start_leaves_nothing_before_and_after_its_frames() {
+    let (table, book) = (Table::new(), OrderBook::default());
+    let equipment = EquipmentId::mint(std::time::UNIX_EPOCH, [1; 10]).unwrap();
+    let (now, losses) = (table.now(), &table.losses);
+    let mut instance = Instance::start_parked(table.bound(), equipment, now, &book, losses);
+    leaves_nothing(&instance, &table, NotCaptured::NotRunning);
+    for _ in 0..3 {
+        let parked = NotRunning::Parked(Parked::ProgramUnreadable);
+        let parked = Answer::NotEvaluated(NotEvaluated::NotRunning(parked));
+        assert_eq!(next(&mut instance, &table, HIGH).answer, parked);
+        // Not even an engine that somebody makes for the book reaches it.
+        book.work_off();
+        leaves_nothing(&instance, &table, NotCaptured::NotRunning);
+    }
+}
+
 /// The engine is as it was before that frame. But the next one would find an instant without a frame.
 #[test]
 fn a_frame_that_the_engine_refused_leaves_nothing_although_the_engine_is_still_there() {
