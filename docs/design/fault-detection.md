@@ -323,7 +323,7 @@ A case may skip states: a small site acknowledges and fixes in one step. It may 
 When a case opens, the service freezes what a person or a later audit needs to reproduce the finding.
 
 - The rule’s bundle id, program key, content id, engine version, parameter values and tuning record.
-- The binding revision by its bn\_ id, the site revision number with the model section’s digest, and the gate, with its installation facts.
+- The binding revision by its bn\_ id, the site revision number with the model section’s digest, and the gate, with its installation facts and each waived condition: the reason, the name and the date.
 - The input samples from before the onset, long enough to cover the rule’s warm-up span, through to the first fault answer, with their quality.
 - The answers and reasons over the same span, and every declared output of the rule.
 - From AIO-878 (v0.7 Diagnose), a snapshot of every output connector of the rule instance, read on its scan thread after accept in the frame of the episode's first Fault answer, for the case page's “Why” tab. It is not the frame where the fault output rose, which can come while the answer is still “not evaluated” (AIO-909). One per episode, at most 64 KiB, at most 16 per case (the opening episode's and the 15 most recent); a case opened before then has none ([graph-views.md](graph-views.md), amended 2026-12-21).
