@@ -84,7 +84,7 @@ wins: tell the lead so this file is corrected.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
   key and value pairs that never drive binding.
-- A tenant is a record with dated spaces and dated meter shares (v0.14, AIO-925), not a site tag: one tenant
+- A tenant is a record with dated spaces and dated meter shares (v0.15, AIO-925), not a site tag: one tenant
   or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
   of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack
   view or the Turtle export.

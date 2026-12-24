@@ -86,9 +86,9 @@ Medium on `feeds` is a short closed list: air, chilled water, hot water, condens
 
 ### Tenants
 
-Added on 2026-12-21 (AIO-925). From v0.14 Tenants the model records which tenant held which spaces and meters, from when to when. Who held a suite on a given evening cannot be worked out later, so the node records it before anything reports on it. A site tag cannot do this: it has no dates.
+Added on 2026-12-21 (AIO-925). From v0.15 Tenants the model records which tenant held which spaces and meters, from when to when. Who held a suite on a given evening cannot be worked out later, so the node records it before anything reports on it. A site tag cannot do this: it has no dates.
 
-The owner decided four things that day: tenants are kept with dates from v0.8 (moved to v0.14 on 2026-12-22); the statement per tenant comes after the first release; a tenant’s share of a shared meter is in the open node; rates, lease rules and charges are not. The rest of this section is the design lead’s, and the calls a site would notice are marked.
+The owner decided four things that day: tenants are kept with dates from v0.8 (moved to v0.15 on 2026-12-22); the statement per tenant comes after the first release; a tenant’s share of a shared meter is in the open node; rates, lease rules and charges are not. The rest of this section is the design lead’s, and the calls a site would notice are marked.
 
 **Tenants are operated records, not part of a site revision** (design lead). They change with the people who rent, not with the building; nothing a program, a rule or a graph reads depends on them; and a revision is read, compared, exported and handed over by everyone who holds Read. So a change to a tenancy takes effect when it is saved, moves no site revision, and keeps every earlier version, like the other operated records ([data-and-service-patterns.md](data-and-service-patterns.md), “Record kinds”).
 

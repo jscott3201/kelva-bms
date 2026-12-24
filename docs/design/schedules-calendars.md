@@ -381,9 +381,9 @@ Neither changes a schedule. Both read it and act at their own level.
 
 ### After-hours use records
 
-Added on 2026-12-21 (AIO-926). From v0.14 Tenants the node keeps one list of the air that ran outside the schedule, with the tenant it was for. Comparing scheduled with effective occupancy gives the hours, but not who asked, and that cannot be worked out later.
+Added on 2026-12-21 (AIO-926). From v0.15 Tenants the node keeps one list of the air that ran outside the schedule, with the tenant it was for. Comparing scheduled with effective occupancy gives the hours, but not who asked, and that cannot be worked out later.
 
-The owner decided that day that these records are kept from v0.8 (moved to v0.14 on 2026-12-22, owner), that they outlive the occupant request behind them, that overlapping requests are all kept, and that the statement per tenant follows the first release. The rest is the design lead’s, and the calls a site would notice are marked.
+The owner decided that day that these records are kept from v0.8 (moved to v0.15 on 2026-12-22, owner), that they outlive the occupant request behind them, that overlapping requests are all kept, and that the statement per tenant follows the first release. The rest is the design lead’s, and the calls a site would notice are marked.
 
 **Two facts, kept apart: what was asked, and what ran.**
 
@@ -592,7 +592,7 @@ Made on 2026-12-19 from the engine lead’s review of fifteen OCE, OCL and ontol
 
 ## Implementation issues to cut
 
-Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; Linear places the clock trust state (AIO-83) in v0.2 Core, the property write entry (AIO-85) in v0.6 Command, calendar-origin refusal (AIO-89) in v0.5.1 Faults, agent proposals (AIO-108) in v0.11 Agents and every other row in v0.8 Schedules, but for the tenant and after-hours records at v0.14 Tenants; the issue's milestone wins.
+Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AIO-83, AIO-91, AIO-84, AIO-94, AIO-96, AIO-104, AIO-85, AIO-106, AIO-105, AIO-107, AIO-88, AIO-89, AIO-108, AIO-86. Milestones are proposals against the accepted release plan; Linear places the clock trust state (AIO-83) in v0.2 Core, the property write entry (AIO-85) in v0.6 Command, calendar-origin refusal (AIO-89) in v0.5.1 Faults, agent proposals (AIO-108) in v0.11 Agents and every other row in v0.8 Schedules, but for the tenant and after-hours records at v0.15 Tenants; the issue's milestone wins.
 
 | # | Issue | Project | Milestone |
 | --- | --- | --- | --- |
@@ -615,7 +615,7 @@ Cut in Linear on 2026-12-19 after acceptance, in table order: AIO-82, AIO-87, AI
 | 17 | AIO-782 Following schedules: flattening at save, one save for a parent and its followers, refusals | Site services | v0.8 |
 | 18 | AIO-783 One window record and the Ending soon query across window kinds | Site services | v0.8 |
 | 19 | AIO-784 One job timer: next run from the evaluator, catch up once, recorded | Node platform | v0.8 |
-| 20 | AIO-925 Tenant records: tenancies, meter shares, names, corrections and import ([site-model.md](site-model.md), “Tenants”) | Site model | v0.14 |
-| 21 | AIO-926 After-hours use records: asks, runs, tenant assignment and the read by period; after AIO-925 and AIO-159 | Site services | v0.14 |
+| 20 | AIO-925 Tenant records: tenancies, meter shares, names, corrections and import ([site-model.md](site-model.md), “Tenants”) | Site model | v0.15 |
+| 21 | AIO-926 After-hours use records: asks, runs, tenant assignment and the read by period; after AIO-925 and AIO-159 | Site services | v0.15 |
 
 Rows 20 and 21 were added on 2026-12-21. Rows 17 to 19 were added on 2026-12-20. The same pass changes AIO-82 (full date forms, BACnet field names, state maps, follower fields), AIO-87 (pattern tests at month ends, job next-run), AIO-84 (decode every form, State_Text, UTC_Offset sign), AIO-94 (no state map means observed only), AIO-96 (followers take points from their parent), AIO-105 (reads of schedules by place with their source, and a preview across a parent and its followers), AIO-107 and AIO-522 (followers in the editor, Ending soon), AIO-86 (patterns and differently numbered Multi-state Values on the bench) and AIO-430 (personal quiet hours stored as a schedule).

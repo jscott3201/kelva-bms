@@ -213,7 +213,8 @@ On 2026-12-22 the owner split the large releases into smaller ones and moved 40 
 pilot. The releases are now v0.1 Thin slice, v0.1.1 Corrections, v0.2 Core, v0.3 Collect, v0.4 Serve,
 v0.5 Watch, v0.5.1 Faults, v0.6 Command, v0.7 Diagnose, v0.7.1 Commission, v0.8 Schedules, v0.8.1
 Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden and v0.12 First
-release, the pilot. After it come v0.13 Savings, v0.14 Tenants and v0.15 Integrate. The later ones take
+release, the pilot. After it came v0.13 Savings, v0.14 Tenants and v0.15 Integrate, each one number higher since
+2026-12-24 (below). The later ones take
 minor numbers because the store layout may change only at a minor version once it is frozen.
 The notes were converted the same day: every line that says when something ships carries today's name.
 A line that records what was decided, amended or first planned keeps the name it had then. Later that
@@ -233,17 +234,17 @@ Read a dated line this way:
 | --- | --- |
 | v0.5 Watch | v0.5 Watch (alarms, histories, trends, the first pages), or v0.5.1 Faults (fault rules and cases, the device and model review pages, the demo, the developer preview) |
 | v0.7 Commission | v0.7 Diagnose (the toolbox, the `kelva` tool's site commands, the read-only graph canvas, the export to a BMS), or v0.7.1 Commission (the commissioning job, readiness, checkout, the file store) |
-| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day, comfort calls included), v0.14 Tenants (occupant requests, after-hours use, tenant records), or v0.15 Integrate (the Haystack and Brick view, settings profiles) |
+| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day, comfort calls included), v0.15 Tenants (occupant requests, after-hours use, tenant records), or v0.16 Integrate (the Haystack and Brick view, settings profiles) |
 | v0.10 Sequences, for the drawn editor, replay on the canvas, “Open as blocks” and “How it is meant to run” | v0.10.1 Engineer |
 | v0.10 to v0.12, for meters, energy and emissions | v0.11.1 Energy |
 | v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
 | v0.12 First release, for the package, the host firewall, the bundle and the install guide | v0.5.2 Install as far as a node that only reads needs them on one version, the rest v0.12 |
-| v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.15 Integrate |
+| v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.16 Integrate |
 
 Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
 issue's milestone wins.
 
 On 2026-12-24 the owner put v0.13 Link, the site link, straight after v0.12, and the three releases after it
-moved up one number: v0.14 Savings, v0.15 Tenants and v0.16 Integrate. Until the notes are converted in a
-change of their own, a line or a row above that says v0.13 Savings, v0.14 Tenants or v0.15 Integrate, or one of
-those numbers for that work, means the new one.
+moved up one number: v0.14 Savings, v0.15 Tenants and v0.16 Integrate. The notes were converted the same day, their
+dated lines included: a line about 2026-12-22 that says work moved to v0.14, v0.15 or v0.16 gives the number that
+the release has now. Changelog fragments, issues and comments from before keep the number they were written with.

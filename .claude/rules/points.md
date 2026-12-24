@@ -125,4 +125,4 @@ lead moves the rules in when the release opens.
 | --- | --- | --- |
 | v0.6 Command | Virtual arrays: the node's values, outside values, the relinquish default, the write model and start-up | [`command-authority.md`](../../docs/design/command-authority.md) |
 | v0.7.1 Commission | Sensor checks, observations on a test write and checkout runs with a remote writer | [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) |
-| v0.14 Tenants | Request claims and after-hours requests | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`command-authority.md`](../../docs/design/command-authority.md) |
+| v0.15 Tenants | Request claims and after-hours requests | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`command-authority.md`](../../docs/design/command-authority.md) |
