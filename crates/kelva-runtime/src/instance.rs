@@ -95,7 +95,7 @@
 use std::mem;
 use std::time::Duration;
 
-use kelva_base::clock::{Moment, MonotonicTime};
+use kelva_base::clock::{Moment, MonotonicTime, trust};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_points::sample::Arrival;
 use kelva_points::table::{LatestValues, Reading};
@@ -113,15 +113,17 @@ use crate::loader::{Handed, OrderBook, Orders, Ticket};
 use crate::losses::{Listener, Losses};
 use crate::offset::Offset;
 use crate::period::Period;
-use crate::rule::Made;
+use crate::rule::{Accepted, Made};
 #[cfg(test)]
 use crate::tests::faults::{LONG_AFTER, Place};
 #[cfg(test)]
 use oce_api::{Engine, FrameSlots};
 
+mod capture;
 mod outputs;
 mod state;
 
+pub use capture::NotCaptured;
 pub use state::InstanceState;
 pub(crate) use state::Shown;
 
@@ -134,6 +136,7 @@ const WARMING_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// Dropping it retires it.
 pub struct Instance {
     rule: BoundRule,
+    equipment: EquipmentId,
     /// When the first frame is due: instant 0 of the grid.
     first_due: MonotonicTime,
     /// The last instant of the grid that was looked at.
@@ -194,11 +197,12 @@ impl Instance {
         losses: &Losses,
     ) -> Self {
         let offset = Offset::of(&rule.id, equipment, rule.grid.period());
-        Self::start_with(rule, offset, now, book, losses)
+        Self::start_with(rule, equipment, offset, now, book, losses)
     }
 
     fn start_with(
         rule: BoundRule,
+        equipment: EquipmentId,
         offset: Offset,
         now: Moment,
         book: &OrderBook,
@@ -227,6 +231,7 @@ impl Instance {
             orders,
             listener: Listener::new(losses, rule.inputs().map(|input| input.point)),
             rule,
+            equipment,
             first_due,
             last_seen: None,
             was_ok: vec![false; inputs],
@@ -268,19 +273,20 @@ impl Instance {
     /// When several are due it runs the last of them and skips the others. The inputs are copied from
     /// `latest`, all at once and for this frame only.
     ///
-    /// `now` reads the clock that `latest` judges ages with. It is called once to find the frame that is
-    /// due, and once more when the inputs have been copied. The second reading says how late the frame
-    /// is: the thread can be held up between the two, and the inputs then show a later time than the
-    /// first reading does.
+    /// `now` reads the clock that `latest` judges ages with, and whether it is trusted. It is called once to
+    /// find the frame that is due, and once more when the inputs have been copied. The second reading says
+    /// how late the frame is: the thread can be held up between the two, and the inputs then show a later
+    /// time than the first reading does. The first one is when the frame was, for a [capture](Self::capture).
     ///
     /// A panic in what works for this instance does not leave this. One in `now` does, and so does one while the others
     /// are told of a step of the clock that the instance found.
     pub fn step(
         &mut self,
-        mut now: impl FnMut() -> Moment,
+        mut now: impl FnMut() -> trust::Reading,
         latest: &LatestValues,
     ) -> Option<Frame> {
-        let looked = now().monotonic();
+        let first_reading = now();
+        let looked = first_reading.moment.monotonic();
         // `None` is a time from before the first instant.
         let since_first = looked.checked_duration_since(self.first_due)?;
         let instant = self.rule.grid.last_due(since_first);
@@ -295,7 +301,7 @@ impl Instance {
         let mut inputs = Vec::new();
         let passed = self.inside(looked, |it| Ok(it.pass_gate(latest, instant, &mut inputs)));
         let due = self.due(instant);
-        let read_at = now();
+        let read_at = now().moment;
         // The clock never goes back, and it was past this instant at the first reading.
         let late_by = read_at.monotonic().checked_duration_since(due);
         let late_by = late_by.unwrap_or_default();
@@ -333,7 +339,7 @@ impl Instance {
                 if let Some(waits) = found {
                     return Err(waits);
                 }
-                it.run(instant, late_by, placed, judged, read_at)
+                it.run(instant, late_by, placed, judged, first_reading, read_at)
             })
         });
         // What comes of it is no matter of this one instance.
@@ -596,7 +602,8 @@ impl Instance {
     }
 
     /// Runs the program once on `self.values`, in a new run when it cannot go on from its state.
-    /// `read_at` is when the values had been copied, and `late_by` how long after the instant that was.
+    /// `looked` and `read_at` are from before and after the values were copied, and `late_by` is how long after the
+    /// instant the later one was.
     /// `placed` is where that is in the current run, and `judged` what the trackers of that run say of it.
     fn run(
         &mut self,
@@ -604,6 +611,7 @@ impl Instance {
         late_by: Duration,
         mut placed: Placed,
         mut judged: Judged,
+        looked: trust::Reading,
         read_at: Moment,
     ) -> Result<Ran, NotEvaluated> {
         let made = match &mut self.program.engine {
@@ -651,6 +659,11 @@ impl Instance {
             }
         };
         let continuous = judged.continuous;
+        made.engine.accepted = Some(Accepted {
+            instant,
+            engine_time: placed.engine_time,
+            looked,
+        });
         self.program.continuity.accept();
         self.listener.step_since_frame = false;
         self.program.is_late = !placed.is_on_time();
@@ -803,7 +816,8 @@ impl Instance {
         now: Moment,
     ) -> Self {
         let offset = Offset::due_at(now.monotonic(), rule.grid.period());
-        Self::start_with(rule, offset, now, book, losses)
+        let equipment = EquipmentId::mint(std::time::UNIX_EPOCH, [1; 10]).unwrap();
+        Self::start_with(rule, equipment, offset, now, book, losses)
     }
 
     /// Gives the frames of the current run, from the next one on, to `engine` in place of the instance's

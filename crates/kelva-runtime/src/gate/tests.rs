@@ -127,7 +127,7 @@ fn a_frame_on_another_table_than_the_bound_one_is_held_for_the_kind_and_records_
     };
     other.take(point(), observation).unwrap();
 
-    let frame = { instance.step(|| table.now(), &other.latest_values()) }.unwrap();
+    let frame = { instance.step(|| table.reads(), &other.latest_values()) }.unwrap();
     let waiting_for = HeldInput {
         input: "x".into(),
         cause: HoldCause::WrongKind,

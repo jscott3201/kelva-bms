@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::trust::{Reading, SimulatedTrust};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_base::store::Store;
 use kelva_base::supervision::Heartbeat;
@@ -159,7 +160,7 @@ impl Site {
         let intake = Intake::new(records(), clock.clock(), 1).unwrap();
         let folder = Folder::new();
         let (mut instance, mut queue, recording) = watch_the_fan(&clock, &intake, &folder, 2);
-        let frame = instance.step(|| clock.clock().now(), &intake.latest_values());
+        let frame = instance.step(|| read(&clock), &intake.latest_values());
         queue.deliver(frame.unwrap());
         drop(queue);
         assert_eq!(recording.stop().unwrap().unstored, 0);
@@ -299,7 +300,7 @@ impl Site {
 
     fn next_frame(&mut self) -> Frame {
         let latest = self.intake.latest_values();
-        let frame = self.instance.step(|| self.clock.clock().now(), &latest);
+        let frame = self.instance.step(|| read(&self.clock), &latest);
         frame.unwrap()
     }
 
@@ -372,6 +373,11 @@ impl Site {
         assert_eq!(self.recording.stop().unwrap().unstored, 0);
         (self.clock, self.intake, self.folder)
     }
+}
+
+/// What a frame reads on this clock.
+fn read(clock: &SimulatedClock) -> Reading {
+    SimulatedTrust::untrusted().trust().read(&clock.clock())
 }
 
 fn watch_the_fan(

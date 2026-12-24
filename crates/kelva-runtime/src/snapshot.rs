@@ -1,0 +1,222 @@
+//! The state of a fault rule from its last frame, for the next start of the node.
+//!
+//! A rule that starts fresh waits for its delays to run again. When the node was stopped in order and is back before a
+//! reading was missed, there is no need for that: the engine can go on from the state that it had. So each instance is
+//! [captured](crate::instance::Instance::capture) once, after its last frame, and that is a [`Snapshot`]. The next start
+//! [looks it up](look_up), and gets a [`Checked`] or a [`Refusal`]. Only a checked one goes into an engine.
+//!
+//! Whether the rule may go on is not decided here. That hangs on the [gap](crate::gap), which is the last check, and on the
+//! kind of the rule. Nothing in the node uses any of this yet.
+//!
+//! # Good for the next start only
+//!
+//! A snapshot has the number of the start that wrote it, and a start takes only those of the one right before it. So no
+//! later start uses the same state again: after a crash soon after a restore the snapshot is two starts old, and nothing had
+//! to be written before the restored engine ran. A copy of the store that somebody puts back brings its counter and its rows
+//! with it. Those pass here once more, and only the gap refuses them.
+//!
+//! Within one start nothing here counts. [`look_up`] gives the same snapshot as often as it is asked. Whoever restores has to
+//! see to it that only the first engine of an instance in a start is a restored one: after a hold or a panic the rule starts
+//! fresh (AIO-685).
+//!
+//! # The order of the checks
+//!
+//! The first one that fails counts: whether there is a row, how long it is, its digest, the start that wrote it, the
+//! version of the engine, and the [name](InstanceName) of the instance. The engine's bytes are decoded after all of them,
+//! in the [restore](crate::rule). The length is asked of the store, so a row that no node can have written is never read.
+//!
+//! The digest has no key. It is there against damage and mix-ups, not against somebody who may write to the store. What such
+//! a row says can get into the log and the journal, so a version of the engine that could be none is damage too.
+//!
+//! # The table
+//!
+//! `runtime_snapshot` has one row for each instance (record kind: runtime). A row is written as a whole with its digest, in
+//! [one statement](Snapshot::into_statement) that replaces the one of the same instance. Nothing here runs it. Whoever does
+//! puts as many into a change as [fit](Snapshot::bytes), and deletes what an earlier start has left.
+//!
+//! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), "State snapshot and restart".
+
+mod check;
+mod name;
+
+use std::time::Duration;
+
+use kelva_base::clock::BootId;
+use kelva_base::store::{MOST_BYTES, Shape, Statement};
+use rusqlite::types::Value as Sql;
+
+use crate::gap::{Mark, MarkRow};
+use crate::row::Table;
+use crate::rule::engine_version;
+
+pub use check::{Checked, Refusal, look_up};
+pub use name::InstanceName;
+
+/// How many values a row has in front of its digest.
+const VALUES: usize = 14;
+
+/// The bytes that a number and a digest count for in a change.
+const NUMBER: usize = size_of::<i64>();
+const DIGEST: usize = 32;
+
+/// The snapshots. The name of the instance comes first, and the start before everything that can be long, so that the rows
+/// of an earlier start are found without the engine's bytes.
+const SNAPSHOTS: Table = Table {
+    shape: SHAPE,
+    columns: &[
+        "rule",
+        "equipment",
+        "program_key",
+        "bound",
+        "start",
+        "engine_version",
+        "node_build",
+        "frame_number",
+        "engine_time_ns",
+        "boot",
+        "boot_ns",
+        "at_utc_us",
+        "clock_trusted",
+        "state",
+        "digest",
+    ],
+    longest: MOST_BYTES,
+};
+
+/// The table of the snapshots.
+pub const SHAPE: Shape = Shape {
+    name: "runtime_snapshot",
+    table: "\
+CREATE TABLE runtime_snapshot (
+    rule TEXT NOT NULL,
+    equipment TEXT NOT NULL,
+    program_key BLOB NOT NULL CHECK (length(program_key) = 32),
+    bound BLOB NOT NULL CHECK (length(bound) = 32),
+    start INTEGER NOT NULL CHECK (start > 0),
+    engine_version TEXT NOT NULL,
+    node_build TEXT NOT NULL,
+    frame_number INTEGER NOT NULL CHECK (frame_number >= 0),
+    engine_time_ns INTEGER NOT NULL CHECK (engine_time_ns >= 0),
+    boot TEXT NOT NULL,
+    boot_ns INTEGER NOT NULL CHECK (boot_ns >= 0),
+    at_utc_us INTEGER NOT NULL,
+    clock_trusted INTEGER NOT NULL CHECK (clock_trusted IN (0, 1)),
+    state BLOB NOT NULL,
+    digest BLOB NOT NULL CHECK (length(digest) = 32)
+) STRICT",
+    indexes: &[(
+        "runtime_snapshot_by_instance",
+        "CREATE UNIQUE INDEX runtime_snapshot_by_instance ON runtime_snapshot (rule, equipment)",
+    )],
+};
+
+/// Stores a row, in the place of the one of the same instance.
+const STORE: &str = "\
+INSERT OR REPLACE INTO runtime_snapshot (
+    rule, equipment, program_key, bound, start, engine_version, node_build, frame_number, engine_time_ns,
+    boot, boot_ns, at_utc_us, clock_trusted, state, digest
+) VALUES (
+    :rule, :equipment, :program_key, :bound, :start, :engine_version, :node_build, :frame_number, :engine_time_ns,
+    :boot, :boot_ns, :at_utc_us, :clock_trusted, :state, :digest
+)";
+
+/// The parameters of [`STORE`], in the order of the columns.
+const PARAMETERS: [&str; VALUES + 1] = [
+    ":rule",
+    ":equipment",
+    ":program_key",
+    ":bound",
+    ":start",
+    ":engine_version",
+    ":node_build",
+    ":frame_number",
+    ":engine_time_ns",
+    ":boot",
+    ":boot_ns",
+    ":at_utc_us",
+    ":clock_trusted",
+    ":state",
+    ":digest",
+];
+
+/// The start of the node that captures, or that looks for what the one before it has captured.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThisStart {
+    /// Its number, from the [start counter](kelva_base::store::start).
+    pub number: u64,
+    /// The run of the boot clock that it is in.
+    pub boot: BootId,
+    /// The build of the node. It is for whoever reads the table, and refuses nothing.
+    pub build: String,
+}
+
+/// The state of one instance after its last frame, and what a start has to know of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot([Sql; VALUES]);
+
+impl Snapshot {
+    /// The snapshot that `start` writes of the instance `name`. `state` is the engine's after the frame `number` of its run,
+    /// which was told `engine_time`. `mark` says when that frame was.
+    pub(crate) fn of(
+        name: &InstanceName,
+        start: &ThisStart,
+        (number, engine_time): (u64, Duration),
+        mark: &Mark,
+        state: Vec<u8>,
+    ) -> Self {
+        let [rule, equipment, program_key, bound] = name.columns();
+        let MarkRow {
+            boot,
+            boot_ns,
+            at_utc_us,
+            clock_trusted,
+        } = mark.into();
+        // None of the numbers gets as high as a column holds: the engine time alone would need 292 years.
+        let number_of = |it: u128| Sql::Integer(i64::try_from(it).unwrap_or(i64::MAX));
+        Self([
+            rule,
+            equipment,
+            program_key,
+            bound,
+            number_of(start.number.into()),
+            engine_version().into(),
+            start.build.clone().into(),
+            number_of(number.into()),
+            number_of(engine_time.as_nanos()),
+            boot.into(),
+            boot_ns.into(),
+            at_utc_us.into(),
+            clock_trusted.into(),
+            state.into(),
+        ])
+    }
+
+    /// How much of the [most bytes of a change](MOST_BYTES) it takes, with its digest. One that takes more than all of them
+    /// cannot be stored.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        let bytes = |value: &Sql| match value {
+            Sql::Null | Sql::Integer(_) | Sql::Real(_) => NUMBER,
+            Sql::Text(text) => text.len(),
+            Sql::Blob(bytes) => bytes.len(),
+        };
+        self.0.iter().map(bytes).sum::<usize>() + DIGEST
+    }
+
+    /// What stores it, in the place of the snapshot that the instance had before. It works out the digest of all of it, so
+    /// it is not for a thread that has frames to run.
+    #[must_use]
+    pub fn into_statement(self) -> Statement {
+        let sealed = SNAPSHOTS.sealed(self.0);
+        Statement::new(STORE, PARAMETERS.into_iter().zip(sealed).collect())
+    }
+
+    /// The same checks as for one from the store, without a store.
+    #[cfg(test)]
+    pub(crate) fn passes(self, name: &InstanceName, this: &ThisStart) -> Result<Checked, Refusal> {
+        check::judge(SNAPSHOTS.sealed(self.0).collect(), name, this)
+    }
+}
+
+#[cfg(test)]
+mod tests;

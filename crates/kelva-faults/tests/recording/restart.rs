@@ -4,6 +4,7 @@ use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::supervision::Heartbeat;
 use kelva_faults::event::{Evaluated, StoredEvent};
 use kelva_faults::reader::EventReader;
@@ -230,8 +231,9 @@ fn a_node_that_stops_in_order_stores_the_last_frame_and_shows_no_answer_after_it
     let clock = fan.clock();
     let (queue, recording) = start_recording(&folder.file(), equipment(1), clock.clone());
     let monitor = recording.monitor();
-    let mut scan =
-        ScanPool::start(NonZeroUsize::MIN, &fan.latest, &clock, Heartbeat::default).unwrap();
+    let (one, trust) = (NonZeroUsize::MIN, SimulatedTrust::untrusted().trust());
+    let scan = ScanPool::start(one, &fan.latest, &clock, &trust, Heartbeat::default);
+    let mut scan = scan.unwrap();
     scan.add(equipment(1), fan.instance, queue).unwrap();
     wait_until(|| matches!(monitor.status().now, Now::Says { .. }));
 
