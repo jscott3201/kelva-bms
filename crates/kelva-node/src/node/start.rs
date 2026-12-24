@@ -134,7 +134,7 @@ where
     let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot);
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
-    let (stamps, recorder_id) = (journal.stamps(), journal.recorder());
+    let (stamps, recorder_id, began) = (journal.stamps(), journal.recorder(), journal.began());
     let records = Records::of(configuration, &journal);
     supervisor.keep(journal);
     let losses = Losses::new(clock.clone());
@@ -290,6 +290,7 @@ where
         clock,
         points: latest,
         events: events.map_err(|error| StartFailed::Events(Part::Api, error))?,
+        began,
         rules: vec![WatchedRule {
             rule: rule.id().to_owned(),
             equipment,

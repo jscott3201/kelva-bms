@@ -41,7 +41,7 @@ struct Says {
     out_of_service_input: bool,
 }
 
-/// What is known of the frames of one session so far.
+/// What is known of the frames so far. The recorders of one start of the node have it one after the other.
 #[derive(Debug)]
 pub(super) struct Changes {
     subject: Subject,
@@ -61,7 +61,7 @@ pub(super) struct Changes {
     refused: u64,
     /// What is missing since the last event because an event was given up when no other one waited behind it.
     missing: Lost,
-    /// The frames that the engine refused in this session.
+    /// The frames that the engine refused since the start of the node, whichever recorder ran.
     all_refused: u64,
     stamps: Stamps,
 }

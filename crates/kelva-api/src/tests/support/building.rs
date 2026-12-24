@@ -229,6 +229,7 @@ impl Building {
             clock: clock.clone(),
             points: points.clone(),
             events: EventReader::open(&file).unwrap(),
+            began: 0,
             rules: Vec::new(),
             commands,
             boot: boot.clone(),

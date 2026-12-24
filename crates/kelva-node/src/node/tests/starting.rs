@@ -1,7 +1,9 @@
 //! What keeps a node from starting, and what does not.
 
-use std::fs;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use std::{fs, thread};
 
 use super::building::{Building, ON, SECOND, fan, on_each_line, tables, until};
 use super::counting::{after, ask};
@@ -10,6 +12,8 @@ use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
 use kelva_faults::store::StoreError as EventsError;
 use kelva_points::command::{LedgerError, StartRefused};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::time::sleep;
 
 /// The driver is there by then, because the ledger is opened with its write half. Nothing may have been sent.
@@ -151,6 +155,81 @@ async fn a_store_has_one_lock_whatever_path_leads_to_it() {
     let lock = crate::node::lock::StoreLock::take(&alias);
     assert!(matches!(lock, Err(NotLocked::InUse(_))), "{lock:?}");
     let _ = node.node.stop().await;
+}
+
+/// The numbers of the fault events of this start of the node.
+fn events_of(store: &Path, start: u32) -> Vec<String> {
+    let events = format!(
+        "SELECT CAST(sequence AS TEXT) FROM base_journal \
+         WHERE kind = 'faults.rule.answered' AND start = {start} ORDER BY sequence"
+    );
+    let store = rusqlite::Connection::open(store).unwrap();
+    let mut events = store.prepare(&events).unwrap();
+    let numbers = events.query_map([], |row| row.get(0)).unwrap();
+    numbers.map(Result::unwrap).collect()
+}
+
+/// Nobody can read the journal when the API begins, so it knows no event then.
+#[tokio::test(start_paused = true)]
+async fn a_stream_from_before_the_first_answer_of_the_store_begins_with_the_events_of_this_start() {
+    let (building, node) = Building::with_node().await;
+    let store = building.store();
+    until("an event is stored", || !events_of(&store, 1).is_empty()).await;
+    assert!(node.node.stop().await.is_in_order());
+
+    let rename = {
+        let store = store.clone();
+        move |change: &str| {
+            let other = rusqlite::Connection::open(&store).unwrap();
+            let renames = format!("ALTER TABLE base_journal RENAME COLUMN {change}");
+            other.execute_batch(&renames).unwrap();
+        }
+    };
+    let hides = rename.clone();
+    let hiding = on_each_line(move |line| {
+        if line.contains("the API listens") {
+            hides("kind TO hidden");
+        }
+    });
+    let node = building.try_start("second").await.unwrap();
+    drop(hiding);
+    let mut stream = TcpStream::connect(node.api.0).await.unwrap();
+    let host = node.api.0;
+    let follow = format!("GET /api/v0/stream HTTP/1.1\r\nHost: {host}\r\n\r\n");
+    stream.write_all(follow.as_bytes()).await.unwrap();
+    let text = Arc::new(Mutex::new(String::new()));
+    let hears = Arc::clone(&text);
+    tokio::spawn(async move {
+        let mut bytes = [0; 4096];
+        while let Ok(count @ 1..) = stream.read(&mut bytes).await {
+            let words = String::from_utf8_lossy(&bytes[..count]);
+            hears.lock().unwrap().push_str(&words);
+        }
+    });
+    let told = |event: &str| -> Vec<String> {
+        let text = text.lock().unwrap();
+        let (whole, _) = text.rsplit_once("\n\n").unwrap_or_default();
+        let messages = whole.split("\n\n").filter(|it| it.contains(event));
+        messages.map(str::to_owned).collect()
+    };
+    until("the stream begins", || !told("event: snapshot").is_empty()).await;
+    let snapshot = &told("event: snapshot")[0];
+    assert!(snapshot.contains("\"newest\":null"), "{snapshot}");
+
+    let waits = "an event waits for the store";
+    until(waits, || node.node.health().rule.events_waiting > 0).await;
+    rename("hidden TO kind");
+    // The thread of the recorder goes on here and the stream does not, so the event is there when the stream looks.
+    let mut is_stored = (0..30_000).map(|_| {
+        thread::sleep(Duration::from_millis(1));
+        !events_of(&store, 2).is_empty()
+    });
+    assert!(is_stored.any(|is_so| is_so));
+    until("an event comes", || !told("event: fault_event").is_empty()).await;
+    let first = &told("event: fault_event")[0];
+    let number = format!("\"sequence\":{},", events_of(&store, 2)[0]);
+    assert!(first.contains(&number), "{number} {first}");
+    assert!(node.node.stop().await.is_in_order());
 }
 
 /// The path of the store is a link to a file that the first start makes. Only then can anybody tell which file it is, so

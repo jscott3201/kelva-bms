@@ -65,6 +65,7 @@ pub(super) struct Journal {
     stamps: Stamps,
     by: ServiceId,
     recorder: ServiceId,
+    began: u64,
 }
 
 impl Journal {
@@ -112,15 +113,16 @@ impl Journal {
                     newest(change, Stopped::KIND.name())?,
                 ),
             };
-            append(change, &entry(stamps.now(), by, started)?)?;
-            Ok((start, stamps, by, recorder))
+            let began = append(change, &entry(stamps.now(), by, started)?)?;
+            Ok((start, stamps, by, recorder, began))
         });
-        let (start, stamps, by, recorder) = counted.map_err(StartFailed::NotCounted)?;
+        let (start, stamps, by, recorder, began) = counted.map_err(StartFailed::NotCounted)?;
         let journal = Self {
             writer,
             stamps,
             by,
             recorder,
+            began,
         };
         Ok((start, journal))
     }
@@ -138,6 +140,11 @@ impl Journal {
     /// The one who writes the entries of the fault events.
     pub(super) fn recorder(&self) -> ServiceId {
         self.recorder
+    }
+
+    /// The number of the entry with which this start began. Every fault event of this start has a higher one.
+    pub(super) const fn began(&self) -> u64 {
+        self.began
     }
 
     /// Writes an entry of the node about itself, of what was at `stamp`. It tries once.

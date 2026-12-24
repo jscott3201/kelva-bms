@@ -211,8 +211,8 @@ async fn one_that_begins_with_now_while_the_store_hangs_misses_nothing_from_then
 }
 
 #[tokio::test(start_paused = true)]
-async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_this_session() {
-    // More of them than one look back takes, and those of an earlier session before them.
+async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_this_start() {
+    // More of them than a page takes, and those of an earlier start before them.
     let (site, earlier) = with_many_events();
     let mut site = site.restart();
     for number in 0..120 {
@@ -246,6 +246,100 @@ async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_
     let all: Vec<u64> = (earlier + 1..=newest).collect();
     assert!(all.len() > 200);
     assert_eq!(numbers(&said), all);
+}
+
+/// Opens a stream before the store has answered anything, does `act`, and lets the store go on. Gives the number of each event
+/// that the stream tells of then, with its session.
+async fn told_from_the_start(site: &mut Site, act: impl FnOnce(&mut Site)) -> Vec<(u64, u64)> {
+    let api = Api::new(site);
+    let hanging = api.app.events.hang().await;
+    let mut tap = Tap::open(&api, None).await;
+    let snapshot = tap.next().await.unwrap();
+    assert_eq!(
+        (&snapshot.id, &snapshot.data["newest"]),
+        (&None, &Json::Null)
+    );
+    act(site);
+    drop(hanging);
+    let readable = next_of(&mut tap, "event_log").await;
+    assert_eq!(readable.data["event_log"], json!({"is": "all_stored"}));
+    let said = of_events(listen(&mut tap, Duration::from_secs(20)).await);
+    let session = |said: &Said| said.data["event"]["session"].as_u64().unwrap();
+    let sessions: Vec<_> = said.iter().map(session).collect();
+    numbers(&said).into_iter().zip(sessions).collect()
+}
+
+/// An event waits for the disk when the recorder is replaced for the first time, and the next one stores it.
+#[tokio::test(start_paused = true)]
+async fn one_that_begins_before_the_first_answer_misses_no_event_of_a_recorder_that_was_replaced() {
+    for replacements in [1, 2] {
+        let mut site = Site::new();
+        site.until_clear();
+        let mut site = site.restart();
+        site.until_clear();
+        let told = told_from_the_start(&mut site, |site| {
+            site.let_storing_fail(true);
+            site.until_fault_waits();
+            site.let_storing_fail(false);
+            for _ in 0..replacements {
+                site.replace_the_recorder();
+                // The first frame of each is an event.
+                site.frame_as_is();
+            }
+        });
+        // The first three are of the start of the node before this one.
+        let mut expected = vec![(4, 2), (5, 2), (6, 2), (7, 2)];
+        expected.extend((1..=replacements).map(|it| (7 + it, 2 + it)));
+        assert_eq!(told.await, expected);
+        assert_eq!(site.status().session, Some(2 + replacements));
+    }
+}
+
+/// Without the row of the newest event the sessions begin at 1 again.
+#[tokio::test(start_paused = true)]
+async fn one_that_begins_before_the_first_answer_gets_no_event_of_an_earlier_start_with_its_session()
+ {
+    let mut site = Site::new();
+    site.until_clear();
+    site.change_by_hand("DELETE FROM faults_newest_event");
+    let mut site = site.restart();
+    assert_eq!(site.status().session, Some(1));
+    let told = told_from_the_start(&mut site, Site::until_clear).await;
+    assert_eq!(told, [(4, 1), (5, 1), (6, 1)]);
+}
+
+/// Another program holds the store while the node starts, so its recorder does not know its session.
+#[tokio::test(start_paused = true)]
+async fn one_that_begins_before_any_session_is_known_gets_all_events_from_this_start_on_and_no_other()
+ {
+    for is_replaced in [false, true] {
+        let mut site = Site::new();
+        site.until_clear();
+        site.refuse_the_next_recorder();
+        let mut site = site.restart();
+        let api = Api::new(&site);
+        let hanging = api.app.events.hang().await;
+        let mut tap = Tap::open(&api, None).await;
+        tap.expect("snapshot").await;
+        site.frame_unstored();
+        if is_replaced {
+            site.replace_the_recorder();
+            site.frame_unstored();
+        }
+        assert_eq!(site.status().session, None);
+        drop(hanging);
+        let readable = next_of(&mut tap, "event_log").await;
+        assert!(readable.id.unwrap().starts_with("3.1."));
+        let said = listen(&mut tap, Duration::from_secs(5)).await;
+        assert!(said.iter().all(|said| said.event != "fault_event"));
+
+        site.take_the_recorder();
+        let events = if is_replaced { 5 } else { 4 };
+        site.wait_for_events(events);
+        let mut said = listen(&mut tap, Duration::from_secs(5)).await;
+        said.retain(|said| said.event == "fault_event");
+        assert_eq!(numbers(&said), Vec::from_iter(4..=events));
+    }
 }
 
 #[tokio::test(start_paused = true)]
