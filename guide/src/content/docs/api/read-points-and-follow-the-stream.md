@@ -88,6 +88,9 @@ comes at once: a message that waits in a buffer gets older without a sign.
    curl "http://127.0.0.1:8470/api/v0/events?after=4.1.1800000040000000"
    ```
 
+The number of an event is its `sequence`. A later event has a higher number, but not always the next one, because
+the node numbers other records along with the events. Whether something is missing, `missing_before` says.
+
 A rule says `fault`, `clear` or `not_evaluated`. The last one is not `clear`: nobody knows whether there
 is a fault, and `reason` says why.
 

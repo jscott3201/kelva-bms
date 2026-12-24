@@ -144,7 +144,8 @@ Systems other than Linux do not tell the two apart. There the node releases the 
 ## What the store keeps of each start and stop
 
 The node store has a journal: a record of what happened, in the order in which it happened. The node never deletes or
-changes an entry. No page or API shows the journal yet.
+changes an entry. The API shows the [fault events](/api/read-points-and-follow-the-stream/#read-the-fault-events) in it.
+No page or API shows the other entries yet.
 
 - **Each start** has the versions of the node and of its engine. It also says whether the run before it stopped, ended
   without notice, or that this is not known. Without notice means a loss of power, a kill, a second signal, an
@@ -160,6 +161,8 @@ changes an entry. No page or API shows the journal yet.
   entry a minute. What comes sooner goes into the next entry, and so does what the disk did not take. What has no entry
   when the node stops is in the last lines of the log. After a kill, or an end with exit code 3, the journal misses what the
   thread lost after its last entry: up to a minute of it, or more if that entry says that the thread was still behind.
+- **A fault rule that says something else than before** has an entry, the fault event. It has the time at which the node
+  found the change. It also says whether the disk took it late.
 
 A part that keeps changing has at most one entry a minute. It has the state that holds then, and how many changes were
 held back. An end without being asked and a park have their entry at once. If the disk does not take an entry, the node writes
@@ -187,7 +190,8 @@ part of the node itself.
 | `the API listens` | `api` is the address of the API. The API answers from this line on. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
-| `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is its number, `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
+| `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is the number of its entry in the [journal](#what-the-store-keeps-of-each-start-and-stop), `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
+| `a fault event cannot be stored and is given up` | The event is longer than an entry of the journal may be. It is lost, and `answer` is what the rule said. The events after it are stored, and the next one says that one is missing. `rule` has too many inputs, or their names are too long, so report it to whoever made the rule. |
 | `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="fails"` means that the store does not take the events now. They wait, and `error` says why. `storage="file is gone"` means that the store was moved or deleted. |
 | `a scan thread fell behind` | The thread that runs the fault rules was so busy that a rule lost frames: the next one was due before the last had its turn. They are not made up for. `thread` is the name of the thread, `frames` counts the lost frames, and `longest_delay_s` is the longest time in seconds that a rule had to wait. `run="ended"` means that the thread has caught up. `run="goes_on"` means that it has been behind for a minute. There is a second line when it catches up, with the frames that it lost since the first one. `run="stopped"` means that the node stopped before it had. If the line comes again and again, the machine is too busy. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
