@@ -1,5 +1,6 @@
 //! Releasing a claim. Nothing holds it back.
 
+use kelva_base::supervision::Fence;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio::time::{Instant, sleep};
@@ -100,6 +101,26 @@ async fn commands_have_a_limit_and_releases_have_none() {
     let wait = answer.json()["retry_after_s"].as_u64().unwrap();
     sleep(u32::try_from(wait).unwrap() * SECOND).await;
     assert_eq!(node.set("d", 22.0).await["outcome"]["is"], "applied");
+}
+
+/// The node starts another one each time, as after a failure.
+#[tokio::test(start_paused = true)]
+async fn an_api_that_is_started_again_goes_on_with_the_count_and_takes_a_release() {
+    let (_building, mut node) = Building::with_node().await;
+    node.serve_with(Limits::default(), 2);
+    let claim = node.set("a", 21.0).await;
+    node.command(FAN, "b", &turn(true)).await;
+    for _ in 0..3 {
+        let fence = Fence::default();
+        node.serve_for(&fence);
+        let answer = node.command(SETPOINT, "c", &to(22.0)).await;
+        assert_eq!(answer.code(), "too_many_commands");
+        assert_eq!(node.release(&claim).await.status, 200);
+    }
+    sleep(60 * SECOND).await;
+    let fence = Fence::default();
+    node.serve_for(&fence);
+    assert_eq!(node.set("c", 22.0).await["outcome"]["is"], "applied");
 }
 
 #[tokio::test(start_paused = true)]

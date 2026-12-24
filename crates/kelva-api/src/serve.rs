@@ -169,14 +169,14 @@ impl Parts {
             rules,
             commands,
             boot,
-            commands_per_minute,
+            command_count,
         } = state;
         let (stopping, is_stopping) = watch::channel(false);
         let (desk, news) = News::new(Tick::read(&clock, &points, &rules));
         let changes = Changes::new(
             commands,
             boot,
-            commands_per_minute,
+            command_count,
             clock.clone(),
             limits,
             is_stopping.clone(),

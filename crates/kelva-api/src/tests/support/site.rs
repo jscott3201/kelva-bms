@@ -29,8 +29,8 @@ use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::{FrameQueue, FrameReceiver, FrameSink, frame_queue};
 
 use super::{last_entry, nowhere, recorder_id, stamps};
-use crate::COMMANDS_PER_MINUTE;
 use crate::app::{State, WatchedRule};
+use crate::{COMMANDS_PER_MINUTE, CommandCount};
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 pub const RULE: &str = "AHU-0039";
@@ -201,7 +201,7 @@ impl Site {
             }],
             commands: self.commands.clone(),
             boot: nowhere::boot(),
-            commands_per_minute: COMMANDS_PER_MINUTE,
+            command_count: CommandCount::new(COMMANDS_PER_MINUTE),
         }
     }
 

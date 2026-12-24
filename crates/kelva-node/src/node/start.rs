@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_api::{State, WatchedRule, serve};
+use kelva_api::{CommandCount, State, WatchedRule, serve};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
@@ -310,7 +310,7 @@ where
         }],
         commands: of_the_api,
         boot,
-        commands_per_minute: configuration.commands_per_minute(),
+        command_count: CommandCount::new(configuration.commands_per_minute()),
     };
     go_on(asked)?;
     let listener = port.listen(BACKLOG).map_err(StartFailed::Listen)?;

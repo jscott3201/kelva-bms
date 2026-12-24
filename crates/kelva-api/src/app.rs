@@ -1,7 +1,7 @@
 //! What the operations do. Each one is a function here that takes and gives plain types and knows nothing of
 //! HTTP, so that every other way into the node can call the same one.
 
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,6 +21,7 @@ use crate::answer::fault::{EventPage, FaultEvent, RuleAnswer};
 use crate::answer::point::{PointAnswer, PointPage};
 use crate::answer::recording::{EventLog, StoreCause, StoreTrouble};
 use crate::changes::Changes;
+use crate::command_count::CommandCount;
 use crate::event_id::EventId;
 use crate::limits::Limits;
 use crate::place::Place;
@@ -48,10 +49,9 @@ pub struct State {
     pub commands: Commands,
     /// The run of the boot clock, the same as in the settings of the command path.
     pub boot: BootId,
-    /// How many commands the node takes in a minute, from all callers together.
-    /// [`COMMANDS_PER_MINUTE`](crate::COMMANDS_PER_MINUTE) unless the settings of the node say otherwise. A release
-    /// counts for none.
-    pub commands_per_minute: NonZeroU32,
+    /// The commands of the last minute, from all callers together, and how many the node takes. Whoever starts the API
+    /// again gives the next one a clone of the same count. A release counts for none.
+    pub command_count: CommandCount,
 }
 
 /// A fault rule on a piece of equipment, with what says how it stands now. The monitor itself does not say
