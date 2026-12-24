@@ -223,11 +223,16 @@ fn check(port: &Port, binding: &InputBinding, point: &Point) -> Result<(), Bindi
         }
     }
     if let DeviceFault::Pass { reason, .. } = &binding.device_fault
-        && !reason.as_str().contains(char::is_alphanumeric)
+        && !says_something(reason)
     {
         return Err(BindingCause::NoReason);
     }
     Ok(())
+}
+
+/// Whether a reason has a letter or a digit.
+pub(crate) fn says_something(reason: &FieldText) -> bool {
+    reason.as_str().contains(char::is_alphanumeric)
 }
 
 /// Why a rule cannot be bound as asked.

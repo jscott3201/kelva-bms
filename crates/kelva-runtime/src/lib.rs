@@ -16,7 +16,7 @@
 //! 9. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
 //! 10. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //! 11. [`journal`]: what the node writes into its journal of all this.
-//! 12. [`record`]: the programs in the node store, whose revisions never change. Its tables are of the record kinds
+//! 12. [`record`]: the programs and the bindings in the node store, whose revisions never change. Its tables are of the record kinds
 //!     entity, content revision and append-only log.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
