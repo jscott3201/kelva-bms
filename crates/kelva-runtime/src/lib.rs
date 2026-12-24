@@ -10,10 +10,11 @@
 //! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own trackers say.
 //!    When it does not, the program starts fresh.
 //! 6. [`losses`]: where a loss is told that no frame can see, such as a step of the clock.
-//! 7. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
-//! 8. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
-//! 9. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
-//! 10. [`journal`]: what the node writes into its journal of all this.
+//! 7. [`gap`]: how long an instance was away when the node had stopped, or that nobody can tell.
+//! 8. [`scan`]: the few threads that wait for the frames and run them. Each instance has its place on one.
+//! 9. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
+//! 10. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
+//! 11. [`journal`]: what the node writes into its journal of all this.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -28,6 +29,7 @@ pub mod binding;
 mod boundary;
 pub mod continuity;
 pub mod frame;
+pub mod gap;
 mod gate;
 pub mod instance;
 pub mod journal;
