@@ -33,8 +33,7 @@ CREATE TABLE base_service (
 pub enum NodeService {
     /// The process of the node: it starts and it stops.
     Node,
-    /// The part that stores the fault events, by the code that it has as a part. Its table is not in the journal yet, so
-    /// nobody asks for its id (AIO-621).
+    /// The part that stores the fault events, by the code that it has as a part.
     EventRecorder,
 }
 

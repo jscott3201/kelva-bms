@@ -7,7 +7,6 @@ use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
 use kelva_runtime::frame::{Answer, HoldCause, InputRecord, Output, RunStart};
 use rusqlite::Connection;
-use rusqlite::types::Value as Cell;
 
 use crate::fan::{
     COMMAND, Fan, Folder, PERIOD, RESTARTED, STATUS, equipment, held, rule, start, warming,
@@ -278,10 +277,10 @@ fn the_same_frames_give_the_same_events() {
     assert_eq!(events_of(&frames, fan.clock()), first);
 }
 
-/// The row as a person finds it in the file. This is the format, and nothing in it says how bad the fault is
+/// The entry as whoever exports the journal finds it. This is the format, and nothing in it says how bad the fault is
 /// or which way round it is.
 #[test]
-fn a_fault_is_stored_as_this_row() {
+fn a_fault_is_stored_as_this_entry() {
     let folder = Folder::new();
     let mut fan = Fan::new();
     let mut frames = fan.until_clear();
@@ -292,66 +291,50 @@ fn a_fault_is_stored_as_this_row() {
     record(&folder.file(), &frames, fan.clock());
 
     let file = Connection::open(folder.file()).unwrap();
-    let mut statement = file
-        .prepare("SELECT * FROM faults_event WHERE answer = 'fault'")
-        .unwrap();
-    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
-    let row = statement
-        .query_row([], |row| {
-            let cell = |(at, name): (usize, &String)| {
-                let cell = match row.get(at)? {
-                    Cell::Null => "null".to_owned(),
-                    Cell::Integer(number) => number.to_string(),
-                    Cell::Real(number) => format!("{number:?}"),
-                    Cell::Text(text) => text,
-                    Cell::Blob(bytes) => bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
-                };
-                Ok(format!("{name}: {cell}"))
-            };
-            names
-                .iter()
-                .enumerate()
-                .map(cell)
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .unwrap();
+    let find = "SELECT concat_ws(' ', sequence, kind, subject, actor_name, recorded_late, body) \
+                FROM base_journal WHERE body ->> 'answer' = 'fault'";
+    let entry: String = file.query_row(find, [], |row| row.get(0)).unwrap();
     let rule = rule();
     let program = rule.identity();
     let expected = format!(
-        r#"sequence: 5
-session: 1
-rule: AHU-0039
-equipment: {}
-program_key: {}
-content_id: {}
-engine_version: {}
-answer: fault
-reason: null
-not_running: null
-held_input: null
-held_cause: null
-engine_message: null
-run_number: 2
-run_cause: inputs_back
-run_offset_ms: 1813
-run_origin_ns: 5000000000
-frame_number: 7
-engine_time_ns: 35000000000
-due_ns: 40000000000
-read_utc_us: 1800000040000000
-continuous: 1
-out_of_service_input: 1
-inputs: [{{"name":"Fan_On_Off_Status__Supply_Fan","value":{{"boolean":false}},"quality":"ok","flags":{{"in_alarm":true,"fault":false,"overridden":true,"out_of_service":true}}}},{{"name":"Start_Stop_Command__Supply_Fan","value":{{"boolean":true}},"quality":"ok","flags":null}}]
-outputs: [{{"name":"yFailToStart","value":{{"boolean":true}}}},{{"name":"yFault","value":{{"boolean":true}}}},{{"name":"yUnexpectedRun","value":{{"boolean":false}}}}]
-last_evaluated_utc_us: 1800000040000000
-not_evaluated_since_utc_us: null
-frames_refused: 0
-frames_lost: 0
-events_lost: 0"#,
+        r#"5 faults.rule.answered {} Event recorder 0 {{
+"rule":"AHU-0039",
+"program_key":"{}",
+"content_id":"{}",
+"engine_version":"{}",
+"session":1,
+"answer":"fault",
+"reason":null,
+"not_running":null,
+"held_input":null,
+"held_cause":null,
+"engine_message":null,
+"run_number":2,
+"run_cause":"inputs_back",
+"run_offset_ms":1813,
+"run_origin_ns":5000000000,
+"frame_number":7,
+"engine_time_ns":35000000000,
+"due_ns":40000000000,
+"read_utc_us":1800000040000000,
+"continuous":true,
+"out_of_service_input":true,
+"inputs":[
+{{"name":"Fan_On_Off_Status__Supply_Fan","value":"boolean:false","quality":"ok","flags":{{"in_alarm":true,"fault":false,"overridden":true,"out_of_service":true}}}},
+{{"name":"Start_Stop_Command__Supply_Fan","value":"boolean:true","quality":"ok","flags":null}}],
+"outputs":[
+{{"name":"yFailToStart","value":"boolean:true"}},
+{{"name":"yFault","value":"boolean:true"}},
+{{"name":"yUnexpectedRun","value":"boolean:false"}}],
+"last_evaluated_utc_us":1800000040000000,
+"not_evaluated_since_utc_us":null,
+"frames_refused":0,
+"frames_lost":0,
+"events_lost":0}}"#,
         equipment(1),
         program.key,
         program.content_id,
         program.engine_version,
     );
-    assert_eq!(row.join("\n"), expected);
+    assert_eq!(entry, expected.replace('\n', ""));
 }

@@ -9,22 +9,29 @@
 mod file;
 mod gaps;
 mod generation;
+mod late;
 mod log;
 mod told;
+mod too_long;
 
 use std::num::NonZeroUsize;
 use std::time::{Instant, SystemTime};
 
-use kelva_base::store::BUSY_TIMEOUT;
+use kelva_base::clock::SimulatedClock;
+use kelva_base::store::{BUSY_TIMEOUT, Prepared};
 use kelva_base::supervision::ChildSpec;
 use kelva_points::sample::DeviceFlags;
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning, Parked};
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
+use rusqlite::Connection;
+
 use super::*;
 use crate::event::{Lost, StoredEvent};
 use crate::reader::EventReader;
-use crate::tests::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule};
+use crate::tests::fan::{
+    self, Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, recorder_id, rule, stamps,
+};
 
 const SHORT: Duration = Duration::from_millis(1);
 
@@ -36,7 +43,19 @@ fn recorder(folder: &Folder) -> Recorder {
 
 /// One that waits as long as it does in the node when the file is locked.
 fn patient(folder: &Folder) -> Recorder {
-    Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap()
+    open(&folder.store()).unwrap()
+}
+
+/// One whose stamps are of a clock that stands still.
+fn open(store: &Store) -> Result<Recorder, StoreError> {
+    let clock = SimulatedClock::starting_at(fan::start()).clock();
+    Recorder::open(store, &rule(), equipment(1), stamps(clock), recorder_id())
+}
+
+/// The change that stores the oldest event that waits, for a test that does it behind the recorder's back.
+fn change_of_the_oldest(recorder: &Recorder) -> Prepared {
+    let oldest = &recorder.waiting[0];
+    store::insertion(&oldest.event, &oldest.found, recorder.id, oldest.is_late).unwrap()
 }
 
 /// Changes a setting of the recorder's connection, which stays.

@@ -93,9 +93,10 @@ pub struct Status {
     /// How many events wait to be stored. While this is not zero the last stored event is not the last one
     /// that there is.
     pub events_waiting: usize,
-    /// How many events of this session were given up because the storage failed for too long.
+    /// How many events of this session were given up, because the storage failed for too long or because they were longer than
+    /// the journal takes.
     pub events_lost: u64,
-    /// The last time that an event could not be stored. It stays when the storage works again.
+    /// The last time that the storage did not take an event. It stays when the storage works again.
     pub last_error: Option<WriteError>,
     /// Whether the file or its log is no longer at its path, because it was deleted, moved or replaced. It is
     /// looked at with every frame and around every event. While this is true nothing is stored, and the last

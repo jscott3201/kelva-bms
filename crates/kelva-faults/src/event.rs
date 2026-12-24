@@ -137,8 +137,8 @@ pub struct Lost {
     /// left of it. Frames that were lost after the last one that was recorded are in no event:
     /// [`Stopped`](crate::recorder::Stopped::frames_lost) has them.
     pub frames: u64,
-    /// How many events could not be stored and were given up, because the storage failed for too long.
-    /// They were between the event before and this one.
+    /// How many events could not be stored and were given up, because the storage failed for too long or because they were longer
+    /// than the journal takes. They were between the event before and this one.
     ///
     /// One of which nobody knows whether it was stored counts too. If it was, it is the event before, and
     /// what it tells of the frames that were refused and lost before it is told by this one once more.

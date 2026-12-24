@@ -1,104 +1,78 @@
-//! The table of the events, and what can go wrong with it.
+//! Where the events are, and what can go wrong with that.
 //!
-//! The table is `faults_event`, in the [node store](kelva_base::store), which says how the file is opened
-//! and what happens to a table of another shape. An event is on the disk, and not only with the operating
-//! system, before it counts as stored.
+//! An event is an entry `faults.rule.answered` of the [node journal](kelva_base::journal), about its equipment. Beside the
+//! journal this crate has one table of its own, `faults_newest_event`, with a row for each rule and equipment. It is runtime
+//! state: the row says which event is the newest, and so an event is stored once, whatever is tried again. The entry and
+//! the row are one change of the [node store](kelva_base::store), which says how the file is opened and what happens to a
+//! table of another shape. An event is on the disk, and not only with the operating system, before it counts as stored.
+//!
+//! # When somebody takes a part away by hand
+//!
+//! - Without its row a rule has no newest event until the next one. The recorder of the next start begins at session 1 again
+//!   and does not know when the rule was last evaluated. The events of before are where they were, and a new one is behind
+//!   them with the next number of the journal, although its session is lower. So whoever reads by the numbers, a page or a
+//!   follower, gets each of them once and in the order in which they happened. No new event is taken for a stored one,
+//!   because there is no row to compare it with. But two events can have the same session and the same due time now, and only
+//!   their numbers tell them apart. When the row is taken away between two tries of an event of which nobody knew whether it
+//!   was stored, the second try stores it once more.
+//! - Without its entry an event is [unreadable](StoreError::Unreadable) for whoever asks for the newest of each rule. A page
+//!   of the events goes past its number, because the numbers of the events have gaps anyway. The recorder goes on from the
+//!   row. The check of the whole journal finds that an entry is missing, but not when it was the last one: the next entry has
+//!   its number then.
 
-mod code;
-mod row;
+mod newest;
 
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
-use kelva_base::journal::NotAppended;
+use kelva_base::journal::{self, NoEntry, NotAnEntry, NotAppended};
 use kelva_base::store::{self, SERVICE_LIMIT, ServiceWriter, Shape, Store};
-use kelva_points::text::FieldText;
 use rusqlite::Connection;
 
-pub(crate) use self::row::{
-    COLUMNS, answer_code, insertion, number_of, read, time_from_micros, to_the_microsecond,
-};
+pub(crate) use self::newest::{Newest, insertion};
+use crate::journal::bounded;
 
-/// The table, as SQLite keeps its text.
+/// The newest event of each rule and equipment, as SQLite keeps the text of the table.
 ///
-/// - Times from the monotonic clock and the engine are in nanoseconds, and civil times are in microseconds
-///   since 1970, as in history. The offset of an instance is a whole number of milliseconds.
-/// - `reason` is there exactly when the answer is `not_evaluated`, so that no row can say neither. Its words
-///   are those of the fault detection note's closed list, and the columns up to `engine_message` say more.
-///   Of the words of `not_running` the last four are why the rule is parked.
-/// - `inputs` and `outputs` are JSON. They go into the body of a journal entry later (AIO-79).
+/// - `session` and `due_ns` are those of the event, and `entry` is its number in the journal.
+/// - The last two say when the rule was last evaluated by that event. They are for the first event after a start.
+/// - It is written with an event and never without one.
 const TABLE: &str = "\
-CREATE TABLE faults_event (
-    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-    session INTEGER NOT NULL CHECK (session > 0),
+CREATE TABLE faults_newest_event (
     rule TEXT NOT NULL,
     equipment TEXT NOT NULL,
-    program_key BLOB NOT NULL CHECK (length(program_key) = 32),
-    content_id TEXT NOT NULL,
-    engine_version TEXT NOT NULL,
-    answer TEXT NOT NULL CHECK (answer IN ('fault', 'clear', 'not_evaluated')),
-    reason TEXT CHECK (reason IN ('not_running', 'input_held', 'engine_refused', 'restarted')),
-    not_running TEXT CHECK (not_running IN ('loading', 'warming', 'unable_to_start', \
-'clock_out_of_range', 'panicked', 'engine_not_built', 'engine_build_stalled')),
-    held_input TEXT,
-    held_cause TEXT,
-    engine_message TEXT,
-    run_number INTEGER NOT NULL,
-    run_cause TEXT NOT NULL,
-    run_offset_ms INTEGER NOT NULL,
-    run_origin_ns INTEGER NOT NULL,
-    frame_number INTEGER NOT NULL,
-    engine_time_ns INTEGER NOT NULL,
-    due_ns INTEGER NOT NULL,
-    read_utc_us INTEGER NOT NULL,
-    continuous INTEGER NOT NULL CHECK (continuous IN (0, 1)),
-    out_of_service_input INTEGER NOT NULL CHECK (out_of_service_input IN (0, 1)),
-    inputs TEXT NOT NULL,
-    outputs TEXT NOT NULL,
+    session INTEGER NOT NULL CHECK (session > 0),
+    due_ns INTEGER NOT NULL CHECK (due_ns >= 0),
+    entry INTEGER NOT NULL CHECK (entry > 0),
     last_evaluated_utc_us INTEGER,
     not_evaluated_since_utc_us INTEGER,
-    frames_refused INTEGER NOT NULL,
-    frames_lost INTEGER NOT NULL,
-    events_lost INTEGER NOT NULL,
-    CHECK ((answer = 'not_evaluated') = (reason IS NOT NULL))
-) STRICT";
+    PRIMARY KEY (rule, equipment)
+) STRICT, WITHOUT ROWID";
 
-/// Finds the last event of a rule and equipment.
-const INDEX: &str = "\
-CREATE INDEX faults_event_by_subject ON faults_event (rule, equipment)";
-
-/// The table of the events and its index.
+/// The table of this crate.
 pub const SHAPE: Shape = Shape {
-    name: "faults_event",
+    name: "faults_newest_event",
     table: TABLE,
-    indexes: &[("faults_event_by_subject", INDEX)],
+    indexes: &[],
 };
+
+/// Every table that an event needs.
+const SHAPES: [Shape; 3] = [journal::SHAPE, journal::SUBJECT_SHAPE, SHAPE];
 
 /// The name under which the node has the part that records the events. Its writer is that of a service, so whoever opens
 /// another one takes the place of the last.
 pub const PART: &str = "event_recorder";
 
-/// Opens the file for the recorder. The table is made when it is not there.
+/// Opens the file for the recorder. The tables are made when they are not there.
 pub(crate) fn open_to_record(store: &Store) -> Result<ServiceWriter, StoreError> {
-    Ok(store.service_writer(PART, &[SHAPE], SERVICE_LIMIT)?)
+    Ok(store.service_writer(PART, &SHAPES, SERVICE_LIMIT)?)
 }
 
 /// Opens the file for a reader, which can change nothing.
 pub(crate) fn open_to_read(path: &Path) -> Result<Connection, StoreError> {
-    Ok(store::open_to_read(path, &[SHAPE])?)
-}
-
-/// Why a statement on the table failed, asked of the connection on which it did. It says so when somebody has
-/// altered the table since it was opened.
-pub(crate) fn why(connection: &Connection, error: rusqlite::Error) -> StoreError {
-    SHAPE.why(connection, error).into()
-}
-
-/// Text from outside as it may be stored: short, and with nothing in it that cannot be seen.
-pub(crate) fn bounded(text: &str) -> String {
-    FieldText::new(text).as_str().to_owned()
+    Ok(store::open_to_read(path, &SHAPES)?)
 }
 
 /// Why something could not be stored or read.
@@ -131,20 +105,21 @@ pub enum StoreError {
     /// The change with the event held the lock of the store for longer than this, which is what it may, and was ended. The
     /// event is not stored by that.
     HeldTooLong(Duration),
-    /// The event is larger than a change of the store may be.
+    /// The event is longer than an entry of the journal may be. It is given up, because no other try would store it.
     TooMuch,
     /// The store has not taken the [generation](store::ServiceWriter#its-generation) of this recorder yet, for this
     /// reason. It is tried again after a while.
     NoGeneration(Box<Self>),
     /// Another recorder has taken the place of this one, which stores nothing any more.
     Replaced,
-    /// This event has something in this column that the node does not write, and nobody has altered the table. It is
-    /// not left out silently, and nothing is put in its place.
+    /// The event with this number is damaged or missing, or it has something in it that the node does not write, and nobody
+    /// has altered a table. It is not left out silently, and nothing is put in its place.
     Unreadable {
-        /// The event's number.
+        /// The event's number, which is that of its entry.
         sequence: u64,
-        /// The name of the column.
-        column: &'static str,
+        /// What cannot be read: the `entry` as a whole, its `subject` or its `body`, or the `row` that says that it is the
+        /// newest and the `session` in it.
+        what: &'static str,
     },
     /// Any other error, in the words of SQLite or the operating system.
     Sqlite(String),
@@ -175,8 +150,30 @@ impl From<NotAppended> for StoreError {
     fn from(error: NotAppended) -> Self {
         match error {
             NotAppended::Store(error) => error.into(),
-            // The change of an event has no entry of the journal.
+            // The journal takes no entry of anybody then.
             other => Self::Sqlite(bounded(&other.to_string())),
+        }
+    }
+}
+
+impl From<NotAnEntry> for StoreError {
+    fn from(error: NotAnEntry) -> Self {
+        match error {
+            NotAnEntry::TooBig { .. } => Self::TooMuch,
+            other => Self::Sqlite(bounded(&other.to_string())),
+        }
+    }
+}
+
+impl From<NoEntry> for StoreError {
+    fn from(error: NoEntry) -> Self {
+        match error {
+            NoEntry::Store(error) => error.into(),
+            NoEntry::Damaged(broken) => Self::Unreadable {
+                sequence: broken.sequence.unsigned_abs(),
+                what: "entry",
+            },
+            other @ NoEntry::TooFarBack => Self::Sqlite(bounded(&other.to_string())),
         }
     }
 }
@@ -201,9 +198,9 @@ impl fmt::Display for StoreError {
             }
             Self::OtherShape(table) => write!(
                 f,
-                "the table of the events, {table}, has another shape than this node's"
+                "the table {table}, which the events need, has another shape than this node's"
             ),
-            Self::NoTable => f.write_str("the file has no table of events yet"),
+            Self::NoTable => f.write_str("the file has no tables for the events yet"),
             Self::Setting(name) => {
                 write!(f, "the file of the events does not take the setting {name}")
             }
@@ -222,8 +219,8 @@ impl fmt::Display for StoreError {
                 "the store has not taken the generation of this recorder yet: {why}"
             ),
             Self::Replaced => f.write_str("another recorder has taken the place of this one"),
-            Self::Unreadable { sequence, column } => {
-                write!(f, "the event {sequence} cannot be read: {column}")
+            Self::Unreadable { sequence, what } => {
+                write!(f, "the event {sequence} cannot be read: {what}")
             }
             Self::Sqlite(error) => write!(f, "the file of the events: {error}"),
         }

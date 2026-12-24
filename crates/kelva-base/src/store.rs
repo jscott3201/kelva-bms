@@ -111,7 +111,7 @@ const LONGEST_TEXT: usize = 256;
 /// give an index.
 #[derive(Clone, Copy, Debug)]
 pub struct Shape {
-    /// The name of the table. It begins with the crate's, as `faults_event` does.
+    /// The name of the table. It begins with the crate's, as `points_claim` does.
     pub name: &'static str,
     /// `CREATE TABLE ...`, without a semicolon.
     pub table: &'static str,
