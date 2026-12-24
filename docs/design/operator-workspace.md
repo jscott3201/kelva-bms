@@ -406,7 +406,7 @@ Story S14 asks for a morning brief. Its manual path is a factual summary from th
 | Equipment and devices | Devices down and back; points that went stale and stayed stale; cases closed, with re-test pass or fail |
 | Schedules | One-offs and holiday changes affecting today and tomorrow; schedule edits and who made them |
 | Configuration | Model revisions published; alarm rules changed; grants changed (shown only to those who may read the audit trail) |
-| Agents | Shown only with AI on: proposals waiting, agent claims placed and released, refusals, suspensions |
+| Agents | Shown only with AI on: agents’ proposals waiting, agent claims placed and released, refusals, suspensions |
 | Shift note | A free-text note the previous person left for the next, journaled with their name |
 
 Each row links to its subject. A person sees only rows they may read. “Mark as seen” moves the bookmark to the newest entry shown; it never moves on its own, so a summary is not lost by opening the page in passing. The node builds the summary from the journal in one operation, so an API client gets the same list.
@@ -645,7 +645,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 | Attention list | Order, counts, detail, response steps | Grouping by likely cause and a suggested next step, labelled; it may add a note and propose, never acknowledge or shelve |
 | Search | Names, ids, classes and the filter language | A question in words, answered with links to the pages and points it used |
 | Cases | Card diagnoses and playbook | A ranked diagnosis with evidence links, labelled |
-| Changes | Override dialog, schedule editor | Proposals in the inbox, approved by a person (S15) |
+| Changes | Override dialog, schedule editor; from v0.11 the inbox, with proposals between people | Agents’ proposals in the same inbox, approved by a person (S15) |
 | Reports | The report view | A narrative summary beside the report, never inside it |
 
 The rules from the AI-optional note hold on every row: AI output is labelled with its evidence and confidence, proposals look like diffs, undo is one action, and an AI panel that cannot answer links to the manual tool. Core tasks keep their direct controls so skills stay current and an outage is routine.

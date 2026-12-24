@@ -76,8 +76,9 @@ are its **cause**. It holds one **line** for each agent that wrote about that ca
 - **When its author loses the right** to read the subject or a cited record, the line stays for the people who
   may read it. The agent can then only withdraw it, and no message goes out for it.
 - **Limits.** 10 open lines for an agent and 30 on the node, of which 10 are kept for the watching agent. In
-  any 24 hours an agent may write 20 new ones and make 60 changes. Beyond one, the call is refused with
-  `remark_limit` and the ids of its open ones.
+  any 24 hours an agent may write 20 new ones and make 60 changes, and a line changes at most once in 10
+  minutes. Beyond one, the call is refused with `remark_limit` and the ids of its open ones. Withdrawing a line
+  is no change: it never counts and is never refused.
 
 ### A look-again
 
@@ -97,7 +98,7 @@ A **look-again** (`la_`) says what an agent will come back to, why, and when.
   that right dismisses it. If the watching agent may no longer read the subject, it is missed at once, and
   the line says why. Several that were missed, as after a weekend without the model, are one line, "The
   assistant did not look at 12 things again, as it said it would". It opens the list, and one act dismisses
-  all that this person may dismiss.
+  those on the screen that this person may dismiss.
 - **Which clock.** Within one run of the node, the boot clock. The screen shows the time of day that this
   comes to, so a corrected clock changes the time shown and not the wait. One that fell due while the node
   was down is handed over at the start. After a restart the node waits until it knows whether its clock can be
@@ -127,13 +128,20 @@ people make proposals to each other.
 - **Not in the counters.** The header counts alarms and cases, as before.
 - **Nothing moves under a finger.** While the pointer, the focus or a finger is on the list, a new assistant
   row waits behind a line that says "1 more from the assistant". Alarm rows come in as they do today.
-- **Putting a remark away** asks one thing, "useful" or "not useful", and either answer closes the lines that
-  this person sees, for everybody. It needs the right Acknowledge at the subject's place, or for the site
-  where the subject has no place, and the history names who did it. If two people do it at once, the first
-  answer counts and the second person is told so. An agent whose line was put away may not write about that
-  cause again for 7 days, unless there is a new fact. Another agent still may, so nobody is silenced by what
-  a different agent wrote. The answers show as two counts on the page of each agent whose line it was. They
-  change no right, level or limit by themselves.
+- **Putting a remark away** asks one thing, "useful" or "not useful", and either answer closes it for
+  everybody. The act names each line with the version that was on the screen, and closes those and no others.
+  A line that was added or changed since stays open, and the page says so and shows the new text. It needs
+  the right Acknowledge at the subject's place, or for the site where the subject has no place, and the
+  history names who did it. If two people do it at once, the first answer counts and the second person is
+  told so. The answers show as two counts on the page of each agent whose line it was. They change no right,
+  level or limit by themselves.
+- **What was put away stays away.** No agent may open a line about that cause for 7 days without a new fact.
+  It is refused with `remark_closed`, and may still put a note on the case or the alarm. The one exception is
+  the watching agent, once, if none of its own lines about the cause was put away in that time. So a person
+  closes the same thing twice at most, and nobody silences the watching agent by what another agent wrote. A
+  line that the person could not see stays open. Naming another watching agent gives that one its one time
+  too. An agent can still come back under another kind or about a neighbouring point. The 20 a day bound that,
+  and the counts on its page show it.
 - **A cited record that is gone** shows as "no longer there". One that this reader may not see hides that line
   from them, so that a headline does not tell what the record would not. With no line left there is no row.
 
@@ -145,13 +153,14 @@ One line, written by the node and shown only where a watching agent is set:
 > at 3.
 
 - **The number is the node's own.** The node keeps, for the watching agent, when it last read each open
-  alarm, case, comfort call, equipment and device, at most 5,000 of them. Every 15 minutes it saves those that
-  changed. A reader's line counts only what that reader may read. "Since" is their last set time, or the start
-  of the node while its clock is not trusted. It says "looked at", never "all is well": the node knows what was read, not
-  whether it was understood.
+  alarm, case, comfort call, equipment and device, at most 5,000 of them. Every 15 minutes it saves those
+  that changed. A reader's line counts only what that reader may read. "Since" is their last set time, or the
+  start of the node while its clock is not trusted. It says "looked at", never "all is well": the node knows
+  what was read, not whether it was understood.
 - **When it is not looking**, the line says that instead: "The assistant has not looked since 08:10" after 3
-  hours without a read between this reader's two set times, or the state that
-  [assistant-process.md](assistant-process.md) gives it.
+  hours without a read within the site's hours for it ("Who does what"), or the state that
+  [assistant-process.md](assistant-process.md) gives it. Outside those hours it says "Last look 15:50. The next
+  round is at 07:00".
 - **What was held.** "2 more waited, because today's 3 messages were used", with the rows marked.
 - "It will look again at 3" opens the list, each with its time, its reason and a control to remove it.
 
@@ -160,6 +169,10 @@ One line, written by the node and shown only where a watching agent is set:
 A person has two set times, the start and the end of their day. The start is their Digest time, 07:00 as
 shipped. The end is a new preference, 16:00 as shipped, both in the site's time zone. They belong to a
 person, not to the site, so people on different shifts each have their own.
+
+**No agent learns a person's set time.** On a site with one operator it would be that person's working day,
+and it would go to whatever model the site uses. The node alone uses it. An agent does see when somebody puts
+its remark away or acknowledges an alarm that it may read; that is so for every record that people act on.
 
 At a set time the node can send its brief. The morning brief exists from v0.9. This note adds an **end of
 day brief**, built in the same way without a model: what still needs somebody, what ends or falls due before
@@ -188,16 +201,22 @@ Between set times the node sends a message for a remark or a proposal only when 
 | **Something it did has not worked**, or something another agent on the site did | A claim, a one-off schedule change or a job of an agent, or an act that a person approved from an agent's proposal. The watching agent must be able to read it | The ledger says so: the command was not confirmed, the claim was lost to a fault, the change or job failed. A person who overrides it is not a failure |
 | **It can no longer see** a network, a device or 10 or more points of what it watches | The subjects | Its own health records say the same. A right that somebody took from the agent is an act of a person, and not this |
 
-- **A time and its state** belong together, and these are all: the start of an occupied period, with equipment
-  that serves the space and is down, out of service or commanded off; the end of an out of service window, with
-  its equipment not yet back; the start of a demand event, with equipment that takes part and is down or
-  overridden. An open case by itself is no such state, or it would be true every evening.
+- **A time and its state** belong together, and these are all:
+  - the start of an occupied period, with equipment that serves the space and is down, under a maintenance mark,
+    or held off by an override or an agent's claim that lasts past that start;
+  - the end of a maintenance mark, with its equipment down or still held off;
+  - from v0.15, the start of a demand event, with equipment that takes part and is down or overridden.
+
+  A schedule's or a sequence's own "off" is no such state, and neither is an open case by itself. Both would be
+  true every evening.
 - **When it checks.** When the agent writes, for each person with their own set times. The message then
   waits 5 minutes, and everything on this page is checked again before it goes: the reason, the rights, the
   preference, the limits and the switches. For a proposal it checks 2 hours before the end, so that somebody
   who has just read their brief is not told twice.
 - **Not confirmed means held.** The remark stays on Now, its row says "the node could not confirm the
   reason", and it goes into the next brief.
+- **The agent is not told** whether a message was held or sent, to whom, when, or why not. From the answers it
+  could read a person's set times and quiet hours. People see the reason on the row.
 - **On its own judgement.** Not everything that cannot wait has a limit or a time. For the first reason
   alone the agent may say that it is a judgement. The message then says that the node has not checked it,
   and a person gets at most 1 such message in any 24 hours, inside the limit of 3.
@@ -210,8 +229,11 @@ Between set times the node sends a message for a remark or a proposal only when 
 - **Only people who turned it on.** "Let the assistant interrupt me" is off as shipped. Only the person
   turns it on; an Administrator may turn it off for them. No agent may propose it, and a restore brings it
   back off. Turning it off drops what is waiting. While it is off, a row that would have gone out says so
-  once, with a link to the preference. Personal quiet hours are none as shipped, so turning it on asks for
-  them and offers 22:00 to 06:00. The person may say none.
+  once, with a link to the preference.
+- **Its own quiet hours.** Turning it on asks for the hours in which the assistant stays quiet, and offers 22:00
+  to 06:00. The person may say none. These hours hold only the assistant's messages. The person's quiet hours
+  for alarms are another preference, which this one never changes: whoever says that the assistant should be
+  quiet at night has not said so about alarms.
 - **Who, among them.** The people responsible for the place, found as for an alarm route; if none of them
   has it on, those with the Operator role who do, for that place. Each must be able to read the remark with
   all it cites, or to approve the proposal, and have a role with the assistant. If that is nobody, it waits
@@ -224,7 +246,7 @@ Between set times the node sends a message for a remark or a proposal only when 
 - **3 to a person in any 24 hours** (a setting, 0 to 10; 0 turns interruptions off for the site). A person
   may set a lower number for themselves. What comes up for that person during the 5 minutes of waiting goes
   in the same message and counts once.
-- **Quiet hours always hold it,** on call or not, and it goes into the next digest. The exceptions for
+- **Quiet hours of both kinds hold it,** on call or not, and it goes into the next digest. The exceptions for
   alarms do not apply.
 - **Not during a flood.** While `alarm.flood_on` stands, every one is held until it is off, then checked
   again.
@@ -245,13 +267,21 @@ Between set times the node sends a message for a remark or a proposal only when 
 ### Beside alarm planning, never in it
 
 The planner of alarm notices is one loop with one durable cursor, so a slow check inside it would hold up the
-next alarm. The checks on this page therefore run in a supervised part of their own, the **message check**,
-with a cursor of its own and 5 seconds for each check.
+next alarm. The same holds for the sender of a destination, which takes its rows in order. The checks on this
+page therefore run in a supervised part of their own, the **message check**, with a cursor of its own and 5
+seconds for each check.
 
-- Alarm planning reads no remark, and waits for no check and no lock that a check holds.
+- Alarm planning reads no remark and waits for no check. A check holds no write transaction while it reads; its
+  result is one short write.
+- **No sender runs a check or waits for one.** The message check repeats the checks before every attempt, and
+  then releases the row for that one attempt. A release lasts 1 minute and carries the journal
+  number of the last stop or AI off. The sender only compares these two, and a row whose release is over goes
+  back to the message check.
+- For each destination the assistant's rows have a sender of their own, so an attempt that hangs at the mail
+  relay holds up no alarm behind it.
 - A check that is late counts as not confirmed, and the message is held.
-- While the outbox is at its cap, no row is written for the assistant, and those that wait
-  in it are dropped before any alarm notice is folded. They are in the next brief.
+- While the outbox is at its cap, no row is written for the assistant. The planner drops those that wait in it
+  before it folds any other notice, in its own write. They are in the next brief.
 - If the part ends or is given up, messages for the assistant stop, and the line under the list says so. Alarms
   go on.
 
@@ -285,7 +315,9 @@ for a name are strict:
 3. **Otherwise a neutral name stands there:** the released class in the node's words, "an air handler", or "a
    device" where there is no class. The same when the name holds a web or mail address, or 7 or more digits in
    all, in any script and whatever stands between them. A place name is added only if it passes the same rules.
-   The message still goes, and Now shows the full name.
+   The message still goes, and Now shows the full name. A site whose names are long numbers, such as
+   `B01-L03-VAV-0312`, always reads "a VAV box", so the setting of the watching agent shows how many names
+   would be replaced, and why.
 4. **Other subjects.** An alarm or a case gives the name of its equipment, never the alarm's own text. A
    comfort call gives the room, never the caller. A proposal gives the kind of act and the equipment, never its
    title or reason.
@@ -329,15 +361,19 @@ case, a work item.
 
 **Alarm watch comes at v0.11,** no longer v0.12 (owner, 2026-12-24). Beside what
 [alarm-handling.md](alarm-handling.md) gives it, it wakes when a case opens or is tested again, when a
-comfort call is logged, when a look-again is due, 30 minutes before each set time of the people who turned a
-brief on, and for a round every 2 hours between the first and the last set time of the day, with at most one
-round in an hour. For this `kelva_my_work` tells the watching agent the set times of the day as bare times,
-with no person beside them.
+comfort call is logged, when a look-again is due, and for its rounds.
 
-A round goes over the open alarms and cases, calls without an answer, equipment that runs when nobody is in, and its own earlier
-acts. The assistant package holds this as the role's configuration; the node knows nothing of it. Its
-ceiling stays level 2, so the third reason is mostly about an act that a person approved from a proposal, or
-one of another agent.
+**The hours for its rounds** are a setting of the site, beside the watching agent: 07:00 to 16:00 as shipped,
+in the site's time zone. An Administrator sets them, and they belong to no person. They may run past midnight
+or be the whole day, for a site with a night shift. A round comes every 2 hours within them, 30 minutes before
+they begin and 30 minutes before they end, with at most one in an hour. Whatever else wakes the role does so
+at any hour. A person whose set time lies outside these hours gets the brief as always, with the time of the
+last look in its line.
+
+A round goes over the open alarms and cases, calls without an answer, equipment that runs when nobody is in,
+and its own earlier acts. The assistant package holds this as the role's configuration, and reads the hours
+from the node. Its ceiling stays level 2, so the third reason is mostly about an act that a person approved
+from a proposal, or one of another agent.
 
 Its suite plays the operator's day of the closing tests, with the assistant on: what it should say, what it
 should keep to itself, and a bad alarm hour in which it should be quiet.
@@ -375,36 +411,49 @@ told early is an alarm rule or a subscription. Agents save the looking, never th
   held, sent and received by the `notify.*` kinds that exist; `notify.planned` gains the reasons for
   holding: not confirmed, check late, limit, quiet hours, flood, outbox full, past its end, already told by an
   alarm.
-- Two settings join the AI and agents group: the watching agent (none as shipped) and assistant messages for
-  each person in 24 hours (3, from 0 to 10; lower is safer).
-- Four preferences join a person's own: end of day (16:00), end of day brief (off, on for the Operator role
-  if the site says so), let the assistant interrupt me (off), and my own lower number of messages.
+- Three settings join the AI and agents group: the watching agent (none as shipped), the hours for its rounds
+  (07:00 to 16:00) and assistant messages for each person in 24 hours (3, from 0 to 10; lower is safer).
+- Five preferences join a person's own: end of day (16:00), end of day brief (off, on for the Operator role
+  if the site says so), let the assistant interrupt me (off), the hours in which the assistant stays quiet
+  (none; 22:00 to 06:00 is offered), and my own lower number of messages.
 
 ## Cases the tests must cover
 
 - The same cause by one agent twice, by two agents, after it was put away, and after each kind of new fact:
   one row and one message. A new fact that the agent made by withdrawing its own proposal: no message.
 - A second agent that adds a line citing a record the operator may not read, opens the cause first, or fills
-  20 lines with two others: the watching agent's line is still written, seen and sent. Its line after somebody
-  put another agent's line away: written.
+  20 lines with two others: the watching agent's line is still written, seen and sent.
+- Three agents in turn on a cause that was put away: refused. Then the watching agent: written, and after that
+  was put away, refused. The same after a new fact: written.
+- A line changed, and a second agent's line added, between the drawing of the row and the press: both stay open
+  and are shown. A line that its agent changes at every press: the second press within 10 minutes closes it.
+  A line withdrawn within those 10 minutes, and after 60 changes: withdrawn.
 - A remark on equipment whose alarm opens a minute later, and closes; on equipment with an alarm and a case.
   The alarm row's words, place and count are those of a node with AI off.
 - A proposal that ends in the night after a brief: one message 2 hours before its end, or none in quiet
   hours.
 - Each reason, true and false, and a value that is stale, falls away from its limit or has two samples. An
   early end that the agent chose. A claim that a person overrode, and another agent's claim that failed. Three
-  samples within two seconds; an evening setback that crosses a room's setpoint; an open case and tomorrow's
-  start of occupancy with nothing down: each not confirmed.
+  samples within two seconds; an evening setback that crosses a room's setpoint; tomorrow's start of occupancy
+  with an open case and nothing down, and with an air handler that its schedule has off: each not confirmed. An
+  override that holds it off and ends before that start: not confirmed; after it: confirmed.
 - The fourth message; two within the 5 minutes; a second judgement; a person's own lower number; the setting
   at 0.
 - No trusted clock, with each of the four reasons: nothing goes, and all of it is on Now. A clock that steps
   by a day in each direction.
+- The offer of 22:00 to 06:00 accepted, then a High alarm at 23:00 and a Critical one for somebody not on call:
+  both sent at once, as before. A message for the assistant at 23:00: held, and also held by quiet hours for
+  alarms alone.
+- One operator with set times of 05:30 and 14:00: nothing that an agent can read, a refusal included, holds
+  either time or tells whether a message went out. Hours for the rounds past midnight, and the whole day.
 - Quiet hours on call; a flood that begins between the check and the sending; an alarm notice for the same
   device sent a second before.
 - The bad alarm hour with the assistant talking all through: every alarm notice arrives at the same
   simulated moment as with AI off. Simulated time cannot show a blocked loop, so also: a check that hangs, and
-  one that holds a slow read of the history, while an alarm is raised. The alarm is planned before either ends.
-- An outbox at its cap: no row for the assistant.
+  one that holds a slow read of the history, while an alarm is raised; and an attempt for the assistant that
+  hangs at the relay. The alarm is planned and sent before any of them ends.
+- An outbox at its cap: no row for the assistant, and those in it are gone before anything else is folded.
+- A row released for an attempt, then Stop agents, and then a sender that was slow for 2 minutes: not sent.
 - The mail relay down from 11:00 and back at 02:00, in quiet hours and without them; a phone that is off until
   the evening; a right, a preference or a switch that changes between two attempts: nothing late goes out.
 - Instructions, a web address and a telephone number in a headline and a detail. No message between briefs, no

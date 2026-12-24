@@ -273,7 +273,7 @@ export interface AppShellProps {
   section?: WorkspaceSection;
   /** The workspace shown; the header's switch lists those the role can use. */
   workspace?: WorkspaceKey;
-  /** AI on for this site: adds Proposals, Agents and the Stop agents switch. */
+  /** AI on for this site: adds Agents and the Stop agents switch. Proposals is there with AI on or off. */
   ai?: boolean; panel?: React.ReactNode; panelTitle?: string; onClosePanel?: () => void;
   /** Text for the dashed “Early prototype” strip. */
   prototype?: React.ReactNode; children?: React.ReactNode;

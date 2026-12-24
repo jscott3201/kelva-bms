@@ -89,7 +89,7 @@ The site model note already keeps an applicability table: the binder run for eac
 | Ready for trial | Bound and gated | Start the trial |
 | In trial | Running over history or silently on live data | Read the trial report |
 | Live | Opens cases | Pause, retune, retire |
-| Paused or retired | Not running, with a reason and a name | Resume |
+| Paused or retired | Not running, with a reason and a name | Resume; an agent run that ended starts again only as a new deployment ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”) |
 
 **The missing facts, added up** (design lead, 2026-12-24, AIO-699). The report opens with what is missing, most useful first: “Discharge air temperature on 14 units: the only thing missing for 3 rules on each”. It groups the “cannot bind” rows by equipment class, the input’s class and the reason, and gives for each the units, the rules for which it is the only thing missing, and the rules for which it is one of several. It says “the only thing missing to bind” and never that the rules will then run, since each still needs its gate and its trial.
 
