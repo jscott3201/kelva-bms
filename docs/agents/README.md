@@ -84,10 +84,11 @@ crates.
 | v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 26, API 5, services 5, field 2, web 2, control 1 |
 | v0.13 Link | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-web` | platform 26, API 4, web 1 |
 | v0.14 Savings | `kelva-services` | `kelva-api` | `kelva-web` | services 4, API 1, web 1 |
-| v0.15 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
-| v0.16 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |
+| v0.15 Peak | `kelva-services` | `kelva-command`, then `kelva-control` | `kelva-api`, then `kelva-web` | services 5, command 1; its API and web issues are cut when it is shaped |
+| v0.16 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
+| v0.17 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |
 
-The counts are the issues of each release on 2026-12-22, and of v0.5.2, v0.8.1 and v0.13 on 2026-12-24, with
+The counts are the issues of each release on 2026-12-22, and of v0.5.2, v0.8.1, v0.13 and v0.15 on 2026-12-24, with
 the four issues added to v0.7.1 and v0.10.1 for site types, tags and templates that day, without the
 simulation bench's, whose closing test each release has.
 
