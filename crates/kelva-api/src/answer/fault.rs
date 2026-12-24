@@ -27,8 +27,9 @@ pub(crate) struct EventPage {
     /// Whether the page ends here because the next event cannot be read. When you ask for it, the refusal has
     /// its number. Ask for those after that number to go on.
     pub(crate) ends_before_unreadable: bool,
-    /// Whether the events got into the store. Look at it, and at `ends_before_unreadable`, before taking a list
-    /// without a fault for good news.
+    /// Whether the events got into the store. Before taking a list without a fault for good news, look at it, at
+    /// `ends_before_unreadable`, and at `now` of each rule: while that is `unknown` with the code `ended`, nobody
+    /// finds an event of the rule.
     pub(crate) event_log: EventLog,
     /// What each rule says now, and whether its events reach the disk.
     pub(crate) rules: Vec<RuleAnswer>,
@@ -191,7 +192,8 @@ pub(crate) enum MissingBefore {
         /// How many events could not be stored.
         events: u64,
     },
-    /// Nobody knows. The node was down before this event: it is the first since the start of the node, or it may be.
+    /// Nobody knows. The event is the first of its `session`, or it may be. Before it the node was down, or the recording
+    /// had failed while the node ran on.
     NotKnown,
 }
 

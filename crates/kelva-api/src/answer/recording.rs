@@ -12,7 +12,8 @@ use super::fault::RuleAnswer;
 use crate::problem::other_table;
 
 /// Whether the events got into the store since the start of the node, and whether the store can be read. Unless
-/// it is `all_stored`, a fault may have come and gone that no event tells of.
+/// it is `all_stored`, a fault may have come and gone that no event tells of. The same holds for a rule whose `now` is
+/// `unknown` with the code `ended`, also when this is `all_stored`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub(crate) enum EventLog {

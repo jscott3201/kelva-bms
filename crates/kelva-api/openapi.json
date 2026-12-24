@@ -772,7 +772,7 @@
         "type": "object"
       },
       "EventLog": {
-        "description": "Whether the events got into the store since the start of the node, and whether the store can be read. Unless\nit is `all_stored`, a fault may have come and gone that no event tells of.",
+        "description": "Whether the events got into the store since the start of the node, and whether the store can be read. Unless\nit is `all_stored`, a fault may have come and gone that no event tells of. The same holds for a rule whose `now` is\n`unknown` with the code `ended`, also when this is `all_stored`.",
         "oneOf": [
           {
             "description": "Every event that was found since the start of the node was stored. It does not say that each of them can be read.\nOne that cannot is told where it is met: by an `unreadable_event` on a stream, and in the list by\n`ends_before_unreadable`. What is missing from before the start stands in `missing_before` of the events. While the\nrecording of a rule has ended, nobody finds an event of it, and `now` of the rule says so.",
@@ -890,7 +890,7 @@
           },
           "event_log": {
             "$ref": "#/components/schemas/EventLog",
-            "description": "Whether the events got into the store. Look at it, and at `ends_before_unreadable`, before taking a list\nwithout a fault for good news."
+            "description": "Whether the events got into the store. Before taking a list without a fault for good news, look at it, at\n`ends_before_unreadable`, and at `now` of each rule: while that is `unknown` with the code `ended`, nobody\nfinds an event of the rule."
           },
           "events": {
             "description": "What the rules said *then*. For what holds now see `rules`: the node may have been down since.",
@@ -1231,7 +1231,7 @@
             "type": "object"
           },
           {
-            "description": "Nobody knows. The node was down before this event: it is the first since the start of the node, or it may be.",
+            "description": "Nobody knows. The event is the first of its `session`, or it may be. Before it the node was down, or the recording\nhad failed while the node ran on.",
             "properties": {
               "is": {
                 "const": "not_known",

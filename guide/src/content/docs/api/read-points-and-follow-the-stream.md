@@ -115,7 +115,7 @@ After a lost subscription or a jump of the clock the rule first waits for a new 
 An event says what a rule said then. For what it says now, read `rules` in the same answer. There `now`
 can be `unknown`, for example after a restart or when the rule no longer runs.
 
-Look at two things before you take a list without a fault for good news. The first is
+Look at three things before you take a list without a fault for good news. The first is
 `ends_before_unreadable`. When it is true, the list ends early because the next event cannot be read. Ask
 for that event with the last `id`, and the refusal has its number. Ask with `?after=` and that number to go
 on. When the refusal is `events_unavailable` instead, the file of the events is damaged there or the disk had an
@@ -136,6 +136,11 @@ When it is `not_all_stored`, these say why:
 - `events_lost`: so many were given up. They never come.
 - `frames_dropped`: a rule ran so many times and nobody took down what it said.
 - `file_is_gone`: the file of the events was deleted, moved or replaced. No new event is stored.
+
+The third is `now` of each rule in `rules`. When it is `unknown` with the code `ended`, nobody takes down what the rule
+says, and it may be in fault. `event_log` can still say `all_stored`, because it counts only what the event recorder found.
+The node [starts the event recorder again](/configure/run-and-stop-the-node/#when-a-part-fails) by itself, unless it is
+parked.
 
 `all_stored` does not say that every event can be read. A disk can damage one later. You hear of it when you
 get there: by `ends_before_unreadable` in the list, and by an `unreadable_event` in the stream. A stream that
