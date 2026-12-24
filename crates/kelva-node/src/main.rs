@@ -125,10 +125,8 @@ fn read(path: &Path) -> Result<Configuration, (u8, String)> {
 /// What a person has to know of a file that is accepted.
 fn summary(configuration: &Configuration) -> String {
     let mut text = match configuration.level_table().confirmation() {
-        Some(confirmation) => {
-            let by = confirmation.by.as_str();
-            format!("The level table is confirmed by {by:?}.")
-        }
+        // Not by whom: what a command of a service prints is in the system journal.
+        Some(_) => "The level table is confirmed.".to_owned(),
         None => "The level table is NOT CONFIRMED. The node may start, and every write will be \
                  refused."
             .to_owned(),

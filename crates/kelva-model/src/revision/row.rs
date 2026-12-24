@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::digest::Digest;
+use kelva_base::redacted::Personal;
 use kelva_base::store::Shape;
 use rusqlite::{Error, OptionalExtension, Transaction, named_params};
 use serde_json::Value;
@@ -58,7 +59,7 @@ CREATE TABLE model_revision (
 pub(super) struct Row {
     pub(super) number: i64,
     published_utc_us: i64,
-    publisher: String,
+    publisher: Personal<String>,
     summary: String,
     node_version: String,
     pins: String,
@@ -111,7 +112,7 @@ FROM model_revision WHERE number = ?1";
         Ok(Row {
             number: row.get("number")?,
             published_utc_us: row.get("published_utc_us")?,
-            publisher: row.get("publisher")?,
+            publisher: Personal::new(row.get("publisher")?),
             summary: row.get("summary")?,
             node_version: row.get("node_version")?,
             pins: row.get("pins")?,
@@ -164,7 +165,7 @@ impl Row {
         let mut row = Self {
             number,
             published_utc_us: micros(publication.at.civil()),
-            publisher: publication.publisher.to_owned(),
+            publisher: publication.publisher.clone(),
             summary: publication.summary.to_owned(),
             node_version: publication.checked_by.node_version.clone(),
             pins,
@@ -183,7 +184,7 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
         let columns = named_params! {
             ":number": self.number,
             ":published_utc_us": self.published_utc_us,
-            ":publisher": self.publisher,
+            ":publisher": self.publisher.reveal_personal(),
             ":summary": self.summary,
             ":node_version": self.node_version,
             ":pins": self.pins,
@@ -199,7 +200,7 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
         let mut columns = vec![Value::from(self.number), self.published_utc_us.into()];
         let digest = self.digest.to_string();
         let texts = [
-            &self.publisher,
+            self.publisher.reveal_personal(),
             &self.summary,
             &self.node_version,
             &self.pins,

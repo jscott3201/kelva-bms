@@ -50,7 +50,7 @@ fn a_good_file_ends_with_0_and_shows_each_default_and_what_is_fixed() {
     let line = line_of(&text, "# of status");
     let expected = format!(
         "\"node.toml\" is accepted.\n\
-         The level table is confirmed by \"A. Person\".\n\
+         The level table is confirmed.\n\
          Defaults applied, because the file does not set them:\n  \
          line {line}, rule.inputs[1].device_fault = \"hold\"\n  \
          line {line}, rule.inputs[1].out_of_service = \"pass\"\n\
@@ -58,6 +58,26 @@ fn a_good_file_ends_with_0_and_shows_each_default_and_what_is_fixed() {
          rule runs each 5 s.\n"
     );
     assert_eq!(check(&Folder::new(), &text), (0, expected, String::new()));
+}
+
+/// A service runs the check before each start, and what it prints is in the system journal then.
+#[test]
+fn the_check_says_that_the_level_table_is_confirmed_and_not_by_whom() {
+    let text = good();
+    assert!(text.contains("confirmed_by = \"A. Person\""));
+    let refused = set("[network]", "port", "port = 0");
+    for (text, code) in [(text, 0), (refused, 1)] {
+        let (ended, output, errors) = check(&Folder::new(), &text);
+        assert_eq!(ended, code, "{errors}");
+        assert!(
+            !format!("{output}{errors}").contains("Person"),
+            "{output}{errors}"
+        );
+        assert_eq!(
+            output.contains("The level table is confirmed.\n"),
+            code == 0
+        );
+    }
 }
 
 #[test]

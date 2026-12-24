@@ -107,7 +107,7 @@ fn every_field_of_an_entry_comes_back() {
                 sponsor: Some(id(5)),
             },
             session: Some(Mark::new("token-1").unwrap()),
-            origin: Some(Mark::new("10.0.0.7").unwrap()),
+            origin: Some(Personal::new(Mark::new("10.0.0.7").unwrap())),
         },
         subject: Subject::of(id::<kind::Point>(1)),
         others: vec![

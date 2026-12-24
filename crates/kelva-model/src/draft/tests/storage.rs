@@ -237,7 +237,8 @@ fn a_persons_name_is_only_where_somebody_asks_who_it_was() {
         site.changes(id(1))
     );
     assert!(!shown.contains("Ada"), "{shown}");
-    assert_eq!(site.changes(id(1))[0].by.name.as_deref(), Some(PERSON));
+    let name = Personal::new(PERSON.to_owned());
+    assert_eq!(site.changes(id(1))[0].by.name, Some(name));
 
     let reader = Connection::open(site.folder.file()).unwrap();
     let elsewhere = "SELECT (SELECT group_concat(id || title || state) FROM model_draft) || \

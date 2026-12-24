@@ -58,6 +58,7 @@ use std::time::SystemTime;
 
 use kelva_base::clock::Moment;
 use kelva_base::digest::Digest;
+use kelva_base::redacted::Personal;
 use kelva_base::site_revision::SiteRevisionRef;
 use kelva_base::store::{Shape, StoreError};
 use rusqlite::Transaction;
@@ -100,7 +101,7 @@ pub(crate) struct Publication<'a> {
     ///
     /// This and the summary are one line of at most [`MAX_WORDS`] bytes. Whoever takes them from a person cleans
     /// them first, like any text from outside.
-    pub publisher: &'a str,
+    pub publisher: &'a Personal<String>,
     /// What it changes, in the publisher's words.
     pub summary: &'a str,
     /// The build that checked it.
@@ -239,7 +240,7 @@ pub struct RevisionRecord {
     /// When it was published, to the microsecond.
     pub published_at: SystemTime,
     /// Who published it.
-    pub publisher: String,
+    pub publisher: Personal<String>,
     /// What it changed, in the publisher's words.
     pub summary: String,
     /// The build that checked it.
@@ -267,7 +268,7 @@ pub struct Revision {
     /// When it was published, to the microsecond.
     pub published_at: SystemTime,
     /// Who published it.
-    pub publisher: String,
+    pub publisher: Personal<String>,
     /// What it changed, in the publisher's words.
     pub summary: String,
     /// The build that checked it.
@@ -357,7 +358,10 @@ pub(crate) fn digests_of(publication: &Publication<'_>) -> Result<Digests, NotPu
 /// The row of the revision that comes of `publication`. It needs nothing of the store.
 fn next(publication: &Publication<'_>) -> Result<Row, NotPublished> {
     for (what, words) in [
-        ("publisher", publication.publisher),
+        (
+            "publisher",
+            publication.publisher.reveal_personal().as_str(),
+        ),
         ("summary", publication.summary),
         ("node version", &publication.checked_by.node_version),
     ] {
