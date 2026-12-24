@@ -154,7 +154,8 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
-| [Simulation bench](simulation-bench.md) | AIO-212 | How v0.1 to v0.11.2 are proven without a building: the two plants, the adapter and the devices, the gate plant's physics, fault injection and simulated time |
+| [Simulation bench](simulation-bench.md) | AIO-212 | How every release is proven without a building: the two plants, the adapter and the devices, the gate plant's physics, fault injection and simulated time |
+| [The building simulator](building-simulator.md) | AIO-1137 to AIO-1143 | One public program that serves a whole building of BACnet devices from recorded Parquet files, a plant model or a load generator; what a write does to a recorded point; open data sets and their licences; a simulated year |
 | [Haxall as a Haystack test server for the bench](haxall-bench.md) | AIO-422 to AIO-425 | A pinned Haystack server as the nightly interop target and conformance oracle for the Haystack driver, never a dependency |
 
 ## How the notes are kept
@@ -213,11 +214,15 @@ pilot. The releases are now v0.1 Thin slice, v0.1.1 Corrections, v0.2 Core, v0.3
 v0.5 Watch, v0.5.1 Faults, v0.6 Command, v0.7 Diagnose, v0.7.1 Commission, v0.8 Schedules, v0.8.1
 Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden and v0.12 First
 release, the pilot. After it come v0.13 Savings, v0.14 Tenants and v0.15 Integrate. The later ones take
-minor numbers because the store layout may change only at a minor version once a site is installed.
+minor numbers because the store layout may change only at a minor version once it is frozen.
 The notes were converted the same day: every line that says when something ships carries today's name.
 A line that records what was decided, amended or first planned keeps the name it had then. Later that
-day the owner added v0.10.1 Engineer between v0.10 and v0.11, and the notes were amended with it. Read
-a dated line this way:
+day the owner added v0.10.1 Engineer between v0.10 and v0.11, and the notes were amended with it. On
+2026-12-23 the owner took the pilot building out of the plan: v0.12 First release is tagged after the
+simulated runs that [the performance budget](performance-budget.md) names, and the notes were converted
+the same day. So a line with an earlier date may now say "the first candidate of v0.12" where it said
+"the pilot" or "the first real site" for the start of the freeze (moved by the design lead), and "after
+the first release" where it said "after the pilot". Read a dated line this way:
 
 | A dated line says | The work is now in |
 | --- | --- |

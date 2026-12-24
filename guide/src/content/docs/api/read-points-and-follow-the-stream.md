@@ -222,4 +222,4 @@ that there is no room. A request that is no stream lasts 60 seconds at most.
 These limits are for all programs together. One program on the same machine can use them up and keep
 others out, until there is sign-in.
 
-The file `crates/kelva-api/openapi.json` in the repository describes every operation, message and code.
+The [API reference](/reference/) lists every operation, message and code.

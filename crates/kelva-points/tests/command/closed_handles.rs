@@ -106,19 +106,25 @@ fn is_refused(outcome: &Outcome) -> bool {
     matches!(outcome, Outcome::Refused(why) if why.rule == Refusal::PartEnded)
 }
 
-/// It wrote nothing, and is in the ledger without its key.
+/// It wrote nothing, and is in the ledger without its key, from a time at which nobody trusted the clock.
 #[track_caller]
 fn assert_refused(site: &Site, answer: &Answer) {
+    assert_refused_when(site, answer, false);
+}
+
+/// The same, with whether the clock was trusted.
+#[track_caller]
+fn assert_refused_when(site: &Site, answer: &Answer, clock_was_trusted: bool) {
     assert!(is_refused(&answer.outcome), "{answer:?}");
     assert_eq!(answer.sent, Sent::No);
     let claim = answer.claim.as_ref().unwrap();
-    let row = "SELECT outcome_code || ' ' || write_sent || ' ' || coalesce(request_key, 'no key')
+    let row = "SELECT outcome_code || ' ' || write_sent || ' ' || coalesce(request_key, 'no key'), clock_trusted
         FROM points_claim WHERE claim = ?1";
-    let row: String = site.wire.in_ledger(|ledger| {
-        let row = ledger.query_row(row, [claim.id.to_string()], |row| row.get(0));
+    let row: (String, bool) = site.wire.in_ledger(|ledger| {
+        let row = ledger.query_row(row, [claim.id.to_string()], |row| row.try_into());
         row.unwrap()
     });
-    assert_eq!(row, "part_ended no no key");
+    assert_eq!(row, ("part_ended no no key".to_owned(), clock_was_trusted));
 }
 
 /// Something that a task of a part does once it comes free: it hangs until then.
@@ -368,6 +374,8 @@ async fn a_part_that_is_over_is_refused_while_the_disk_or_the_device_is_gone_and
     let answer = part.write(&site, set("a", 22.0)).await;
     assert_eq!(answer.outcome, Outcome::Applied);
     assert_eq!(site.sent(), (1, 0));
+    part.fence.close();
+    assert_refused_when(&site, &part.write(&site, set("b", 22.0)).await, true);
 }
 
 /// A read that hung has a thread and a connection of its own, and the others of its start wait behind it.

@@ -346,8 +346,8 @@
           "priority": {
             "description": "The priority of the slot on the device, from 1 to 16. 1 is the strongest. Null when the request was refused\nbefore that was settled.",
             "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
+            "maximum": 16,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -442,8 +442,8 @@
               "by_priority": {
                 "description": "The priority of the strongest slot in use. It is in control.",
                 "format": "uint8",
-                "maximum": 255,
-                "minimum": 0,
+                "maximum": 16,
+                "minimum": 1,
                 "type": "integer"
               },
               "is": {
@@ -1449,8 +1449,8 @@
               "by_priority": {
                 "description": "The priority of the strongest slot in use. It was in control.",
                 "format": "uint8",
-                "maximum": 255,
-                "minimum": 0,
+                "maximum": 16,
+                "minimum": 1,
                 "type": "integer"
               },
               "is": {
@@ -2989,6 +2989,9 @@
           }
         },
         "summary": "Read what came of a command and how its claim stands now",
+        "tags": [
+          "claims"
+        ],
         "x-effect": "read"
       }
     },
@@ -3209,6 +3212,9 @@
           }
         },
         "summary": "Let a point go before the end of its claim",
+        "tags": [
+          "claims"
+        ],
         "x-effect": "change"
       }
     },
@@ -3452,6 +3458,9 @@
           }
         },
         "summary": "List the fault events, oldest first",
+        "tags": [
+          "events"
+        ],
         "x-effect": "read"
       }
     },
@@ -3650,6 +3659,9 @@
           }
         },
         "summary": "List the points with what is known of them",
+        "tags": [
+          "points"
+        ],
         "x-effect": "read"
       }
     },
@@ -3816,12 +3828,15 @@
           }
         },
         "summary": "Read what is known of one point",
+        "tags": [
+          "points"
+        ],
         "x-effect": "read"
       }
     },
     "/api/v0/points/{id}/commands": {
       "post": {
-        "description": "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value was read in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. `state` says how the claim stands now. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): this request sent nothing. **The write failed** (502): its value is not in force. **Nobody knows** (504 or 500): the value may be in force or come into force. When the answer has a `claim`, read that until its `outcome` is known. When it has none, ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then, so after a 200 the claim may be over already: look at `state`. While the node runs and the claim is open, that answer comes at once: it waits for no other command, and it is not one of the commands that the node takes in a minute. A refusal speaks of the request that it answers. An earlier one with the same key may have sent its value, also when the key comes with another body and is refused for that. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
+        "description": "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. To take it away before that, release the claim with `claims.release`. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value was read in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. `state` says how the claim stands now. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): this request sent nothing. **The write failed** (502): its value is not in force. **Nobody knows** (504 or 500): the value may be in force or come into force. When the answer has a `claim`, read that until its `outcome` is known. When it has none, ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then, so after a 200 the claim may be over already: look at `state`. While the node runs and the claim is open, that answer comes at once: it waits for no other command, and it is not one of the commands that the node takes in a minute. A refusal speaks of the request that it answers. An earlier one with the same key may have sent its value, also when the key comes with another body and is refused for that. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
         "operationId": "points.command",
         "parameters": [
           {
@@ -4201,6 +4216,9 @@
           }
         },
         "summary": "Write one value to a point for a time, and get the claim of it",
+        "tags": [
+          "points"
+        ],
         "x-effect": "change"
       }
     },
@@ -4339,8 +4357,34 @@
           }
         },
         "summary": "Follow the points, the rules and the fault events",
+        "tags": [
+          "stream"
+        ],
         "x-effect": "read"
       }
+    }
+  },
+  "security": [],
+  "servers": [
+    {
+      "description": "Your node",
+      "url": "http://{address}",
+      "variables": {
+        "address": {
+          "default": "127.0.0.1:8470",
+          "description": "The address and port of the API of your node."
+        }
+      }
+    }
+  ],
+  "x-errors-without-operation": {
+    "method_not_allowed": {
+      "description": "The path does not take this method.",
+      "status": 405
+    },
+    "no_such_operation": {
+      "description": "There is no operation at this path.",
+      "status": 404
     }
   }
 }

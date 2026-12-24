@@ -301,7 +301,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   and turns the Rust lane, the web lane or both on. The web lane also covers the user guide in
   `guide/`. The guide page on the configuration file runs the Rust lane too, because a test of
   `kelva-node` checks the sample on it. So does every page in `guide/src/content/docs/api/`,
-  because a test of `kelva-api` sends the requests on it and checks what it says. A change confined
+  because a test of `kelva-api` sends the requests on it and checks what it says. In the other
+  direction, `crates/kelva-api/openapi.json` runs the web lane too, because the guide's build writes
+  the API reference from it. A change confined
   to `docs/`, `changelog.d/`, `.claude/`, the licences and root Markdown runs hygiene only. The
   script fails closed: a path no rule names runs every lane, and so does a push of anything but one
   squash commit: several commits, a new branch, or a merge commit such as a release merged into

@@ -39,8 +39,9 @@ use rusqlite::Transaction;
 
 use super::{
     Bound, By, Draft, DraftRef, DraftRefused, NotAChange, Prepared, RowChange, Source, State, Step,
-    discard, new_rows, open, read_open, table,
+    discard, new_rows, open_for, read_open, table,
 };
+use crate::journal::Reverses;
 use crate::record::{RECORDS, Record};
 
 /// The mark of a draft that is not whole yet.
@@ -127,14 +128,15 @@ pub struct NotFilled {
 }
 
 impl Filler {
-    /// [Opens](super::open) a draft that is filled from now on.
+    /// [Opens](super::open) a draft that is filled from now on. Its entry in the journal names the site revisions that are
+    /// rolled back.
     ///
     /// `read_in` is the number of the site revision that all rows were read in which come into it, as in
     /// [`add`](super::add), and `None` when there was none.
     ///
     /// # Errors
     ///
-    /// [`NotFilled`], with those of [`open`], with [`NotAChange::Nothing`] when no change is to come, with
+    /// [`NotFilled`], with those of [`open`](super::open), with [`NotAChange::Nothing`] when no change is to come, with
     /// [`DraftRefused::TooMuch`] when more are than a draft can have, and with [`DraftRefused::NotInOrder`]. Another draft
     /// that has the id already stays as it is.
     pub fn open(
@@ -145,8 +147,21 @@ impl Filler {
         read_in: Option<u64>,
         by: &By,
     ) -> Result<Self, NotFilled> {
+        Self::open_of(RECORDS, store, id, title, filling, read_in, by)
+    }
+
+    /// Like [`open`](Self::open), for the rows of these records.
+    pub(crate) fn open_of(
+        declared: &'static [Record],
+        store: &mut Writer,
+        id: DraftId,
+        title: &str,
+        filling: Filling,
+        read_in: Option<u64>,
+        by: &By,
+    ) -> Result<Self, NotFilled> {
         let filler = Self {
-            declared: RECORDS,
+            declared,
             at: DraftRef { id, revision: 1 },
             filling,
             read_in,
@@ -177,7 +192,7 @@ impl Filler {
         if first == 0 || last < first || i64::try_from(last).is_err() {
             return Err(DraftRefused::NotInOrder { first, last });
         }
-        open(self.at.id, title, by)
+        open_for(self.at.id, title, Some(Reverses { first, last }), by)
     }
 
     /// Adds `changes`, all of them or none, by the rules of [`add`](super::add), and with the last of them takes the mark

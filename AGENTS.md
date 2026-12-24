@@ -37,7 +37,7 @@ a pull request.
 | Path | Purpose |
 | --- | --- |
 | `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port and the one answer to whether the time of day can be trusted, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat, its states, and the fence behind which a part that ended or was given up can begin no further command. The site's time zone and the zone data that comes with the node (feature `time-zone`). For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), faults to put into a part that runs (feature `fault-injection`), and the check of each kind of journal entry against its checked-in schema (feature `journal-schemas`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
-| `crates/kelva-kernel-clock` | One question to the Linux kernel: is its clock synchronised, and how far off can it be. The only crate with `unsafe` (rule 3). Only `kelva-node` uses it. |
+| `crates/kelva-kernel-clock` | One question to the Linux kernel: is its clock synchronised, and how far off can it be. The only crate with `unsafe` (rule 3). Only `kelva-node` may use it. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
 | `crates/kelva-model` | The site model: typed tables, drafts, published revisions, generated graph. |
@@ -46,7 +46,7 @@ a pull request.
 | `crates/kelva-api` | The one API: HTTP and JSON, the event stream, the agent interface. |
 | `crates/kelva-node` | The binary. The only crate that wires the others together. |
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
-| `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. |
+| `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. `kelva-simulator`, a building of simulated devices that others can use too, joins it (`docs/design/building-simulator.md`). |
 | `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
 | `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by `guide-pages.yml`: until v0.2.0 after each merge that changes the guide or what builds it, then with a release. Meant to be served by the node at `/help/` too, which is not wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
@@ -187,10 +187,11 @@ design note; where they disagree, the note wins and the rule is corrected.
 2. **Hostile input is the default** for anything that parses or listens: bound memory and time,
    refuse with a typed error, never panic.
 3. No `unsafe`, no `todo!`, and no `unwrap`, `expect`, `panic!` or `unreachable!` outside tests;
-   tests may use them, and the root `clippy.toml` says how. The one exception to `unsafe` is
-   `crates/kelva-kernel-clock`: one read-only system call that asks the kernel whether its clock is
-   synchronised, because no safe crate has it yet (owner, 2026-12-22). A production site that must keep one
-   says why at the site with `#[expect(clippy::<lint>, reason = "...")]`. `missing_docs` is deny:
+   tests may use them, and the root `clippy.toml` says how. A production site that must keep one of
+   these last four says why at the site with `#[expect(clippy::<lint>, reason = "...")]`. The one
+   exception to `unsafe` is `crates/kelva-kernel-clock`: one read-only system call that asks the kernel
+   whether its clock is synchronised, because no safe crate has it yet (owner, 2026-12-22);
+   `scripts/check-unsafe-code.py` holds it to that place. `missing_docs` is deny:
    every public item says what it is, its units, its invariants and when it fails.
 4. **The node works with AI off.** No behaviour may depend on an agent or a model being present.
    Agents reach the node only through the API, with the same permission checks as people.
@@ -213,8 +214,8 @@ design note; where they disagree, the note wins and the rule is corrected.
     that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml` are TOML until AIO-1126
     and AIO-1128 (v0.3 Collect).
     Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
-    importer, no dual-read path. One exception begins with the first build installed at a real site,
-    planned as the `v0.12` pilot (the first release): from then the node store, the history store's
+    importer, no dual-read path. One exception begins with the first candidate of
+    `v0.12`, the first release (design lead, 2026-12-23, after the owner took the pilot out of the plan): from then the node store, the history store's
     SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and
     device profiles are frozen per minor version, under one layout number, and change only at a minor
     version's first candidate; patches and later candidates convert nothing. Each layout change ships
@@ -225,7 +226,7 @@ design note; where they disagree, the note wins and the rule is corrected.
     keeps the format revision it was sealed with, a new revision appears only at a minor version's
     first candidate, and every build reads every revision the node has written with a bounded
     hostile-input reader and refuses a newer one it does not know with a typed error. Until 1.0 every
-    build carries every conversion since the first site layout. The node store reads only its own layout;
+    build carries every conversion since the layout of `v0.12`. The node store reads only its own layout;
     an older exchange file is converted when it is loaded, and a sealed file is read in its own
     revision (owner, 2026-12-19,
     2026-12-20 and 2026-12-21; `docs/design/configuration-identity.md`, question 7;

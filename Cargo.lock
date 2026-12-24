@@ -853,12 +853,15 @@ name = "kelva-model"
 version = "0.1.0"
 dependencies = [
  "kelva-base",
+ "kelva-drivers",
+ "kelva-points",
  "proptest",
  "rusqlite",
  "schemars",
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]

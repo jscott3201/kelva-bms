@@ -11,7 +11,8 @@
 //! draft and a number that counts from 1. One that somebody takes back is marked, with who did it and when, and stays.
 //!
 //! The [journal](kelva_base::journal) has an entry when a draft is opened and when it is discarded, stored with it or
-//! not at all. A draft that is published gets none here: the entry of the
+//! not at all. That of a [rollback](crate::rollback) names the site revisions which the draft reverses. A draft that is
+//! published gets no entry here: the one of the
 //! [publication](crate::publish) names it, and [a read](changes) holds the changes against that one. The
 //! changes have none either, because their own rows say who made them and when.
 //!
@@ -64,9 +65,11 @@ pub mod filling;
 mod refused;
 mod table;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::SystemTime;
 
+use kelva_base::digest::Digest;
 use kelva_base::id::DraftId;
 use kelva_base::journal::{Act, Actor, ActorWords, Body, Entry, Outcome, Stamp, Subject, append};
 use rusqlite::Transaction;
@@ -79,7 +82,7 @@ pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
 pub(crate) use self::table::{count, numbers_and_rows, other_open, texts};
 use crate::canonical::{self, Reason};
-use crate::journal::{DraftDiscarded, DraftOpened};
+use crate::journal::{DraftDiscarded, DraftOpened, Reverses};
 use crate::record::{RECORDS, Record, shown};
 use crate::revision::{self, Digests};
 use crate::rows::{Fields, RowId, Rows};
@@ -338,10 +341,20 @@ struct Made {
 ///
 /// [`DraftRefused::Title`].
 pub fn open(id: DraftId, title: &str, by: &By) -> Result<Prepared, DraftRefused> {
+    open_for(id, title, None, by)
+}
+
+/// Like [`open`]. The entry in the journal says which site revisions the draft `reverses`, if it does.
+fn open_for(
+    id: DraftId,
+    title: &str,
+    reverses: Option<Reverses>,
+    by: &By,
+) -> Result<Prepared, DraftRefused> {
     if !is_line(title, LONGEST_TEXT) {
         return Err(DraftRefused::Title);
     }
-    let body = DraftOpened { title };
+    let body = DraftOpened { reverses, title };
     let title = title.to_owned();
     Prepared::journaled(id, Step::Open { title }, by, body)
 }
@@ -413,7 +426,7 @@ fn new_rows(
     let mut seen = Rows::of(moment, seen.as_ref());
     // Of each row, by the draft and then by this call as well.
     let wanted = changes.iter().map(|change| (change.record, change.key));
-    let mut made = table::made(moment, draft.id, wanted)?;
+    let mut made = table::made(moment, draft.id, wanted, |made| made)?;
     let mut rows = Vec::with_capacity(changes.len());
     let mut added = 0;
     for (at, change) in changes.iter().enumerate() {
@@ -520,7 +533,7 @@ pub fn discard(draft: DraftRef, by: &By) -> Result<Prepared, DraftRefused> {
 
 impl RowChange<'_> {
     /// The canonical text of the row that is to be there, when a draft can hold this change.
-    fn checked(&self, record: &Record) -> Result<Option<String>, NotAChange> {
+    pub(crate) fn checked(&self, record: &Record) -> Result<Option<String>, NotAChange> {
         if !is_line(self.key, LONGEST_TEXT) {
             return Err(NotAChange::Key);
         }
@@ -695,6 +708,39 @@ pub(crate) fn read_open(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, 
 /// [`DraftRefused::NoSuchDraft`], and [`DraftRefused::Altered`] when the row is none that the node writes.
 pub fn read(moment: &Transaction<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
     table::find(moment, id)?.ok_or(DraftRefused::NoSuchDraft(id))
+}
+
+/// The digest of the canonical text of a row. `None` is for one that is not there.
+pub(crate) type RowDigest = Option<Digest>;
+
+/// Of each row, by the name of its record and its key.
+pub(crate) type RowDigests<'a> = BTreeMap<(&'a str, &'a str), RowDigest>;
+
+pub(crate) fn digest_of_row(text: Option<&str>) -> RowDigest {
+    text.map(|text| Digest::of(text.as_bytes()))
+}
+
+/// What the site revision with this number has made of each of these rows, for those of which a change of its draft counts.
+/// Never more than one of them is in memory.
+///
+/// `None` when nobody can say so without the sections: the draft is gone, or it is not as it was
+/// [published](altered_since).
+pub(crate) fn made_in<'a>(
+    moment: &Transaction<'_>,
+    site_revision: u64,
+    rows: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Result<Option<RowDigests<'a>>, DraftRefused> {
+    let Some(id) = table::of_site_revision(moment, site_revision)? else {
+        return Ok(None);
+    };
+    let made = read(moment, id).and_then(|draft| match altered_since(moment, &draft)? {
+        None => table::made(moment, id, rows, |made| digest_of_row(made.row.as_deref())).map(Some),
+        Some(_) => Ok(None),
+    });
+    match made {
+        Err(DraftRefused::Altered(_)) => Ok(None),
+        made => made,
+    }
 }
 
 /// Some of the changes of a draft.
