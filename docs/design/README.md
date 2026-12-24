@@ -225,7 +225,9 @@ the same day. So a line with an earlier date may now say "the first candidate of
 the first release" where it said "after the pilot". On 2026-12-24 the owner added v0.5.2 Install between
 v0.5.1 and v0.6: the node as a package that a person installs beside a building's own system, and that only
 reads. It takes a first part of the package, the host firewall, the backup and the guide from v0.12, and the
-rest of each stays there. The freeze of the store layout does not move. Read a dated line this way:
+rest of each stays there. The owner decided the same day that such a site keeps everything when it moves
+to v0.12: the layout of v0.5.2 is layout number 1, and v0.12 converts it once.
+Read a dated line this way:
 
 | A dated line says | The work is now in |
 | --- | --- |

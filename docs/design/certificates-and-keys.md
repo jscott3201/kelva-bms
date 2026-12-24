@@ -308,7 +308,8 @@ Nothing is asked of the engine, library or ontology.
 | v0.4 Serve | New: the key register | `ky_` and `ce_`, read operation, `kelva certs list` and `show` |
 | v0.4 Serve | AIO-1027 data key | In a root-only key file, with the secrets table; the listener’s private key is the first under it; AIO-265 seals it to the TPM and rotates it at v0.11.2 Harden |
 | v0.4 Serve | AIO-551 rights register | Manage certificates |
-| v0.12 First release | AIO-115 bundle and recovery key | `age::pq` only, `legacy` off; recovery key rotation |
+| v0.5.2 Install | AIO-1159 the first full bundle and the recovery key | `age::pq` only, `legacy` off, from the first bundle on |
+| v0.12 First release | AIO-115 the rest of the bundle | Recovery key rotation |
 | v0.11.2 Harden | AIO-471 node authority | Console rotation, 90-day listener certificates |
 | v0.11.2 Harden | AIO-472 node signing key | The Ed25519 and ML-DSA-65 pair and its rotation statement |
 | v0.11.2 Harden | AIO-267 site CA certificates | One signing request for the listener, the upload checked against its key, names and chain, the ceiling on a certificate's life when an outside CA issues it, expiry alarms |

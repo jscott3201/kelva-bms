@@ -32,8 +32,8 @@ Preflight, Apply, Watch**, on the web workspace, the `kelva` tool and the consol
   good.
 - **Sigstore's trusted root stays current without a visit:** each release file carries Sigstore's TUF metadata, and
   the updater walks it offline by the TUF client rules, with version floors in place of expiry.
-- **A site far behind catches up in one switch:** until 1.0 every build carries every store conversion since the
-  layout of `v0.12`, and a layout is frozen across a minor version's candidates, release and patches.
+- **A site far behind catches up in one switch:** from v0.12 until 1.0 every build carries every store conversion since the
+  layout of v0.5.2, and a layout is frozen across a minor version's candidates, release and patches.
 - **Automatic updates are off by default** and go at most as far as security patch releases of the running minor
   version on the node's own channel, in the update window, on an all-same preflight.
 - **The package comes from the GitHub release only** in the first release; an apt repository may follow.
@@ -261,13 +261,14 @@ the newest index the node has seen, for recovery after a bad index was published
 
 Decided 2026-12-20 (owner question 4): until 1.0 every build carries every store conversion since the first store
 layout installed at a real site, and runs them in order, so any newer build converts any older store in one switch.
-Since 2026-12-23 that first layout is the one of the first candidate of `v0.12` (design lead, AIO-1137).
+Since 2026-12-23 that first layout is the one of the first candidate of `v0.12` (design lead, AIO-1137), and since
+2026-12-24 the one of v0.5.2 Install, whose sites `v0.12` takes over with everything they have (owner, AIO-1167).
 
 Conversions are keyed by the **layout number** (the node store, the history SQLite file, the bundle and audit export envelopes, the site directory, canonical documents and device profiles; sealed history files are never converted), not version, and a layout number is frozen from the first candidate of a minor
 version through its release and every patch of it. A change to the store's layout lands only in a new minor version,
 whose first candidate carries the conversion from the previous layout. So a site that follows `candidate`
 and has a store since `0.12.0-rc.N` converts like any other site: its layout is 0.12's, and
-`converts_from_layout` names 0.12's layout until 1.0. A release that keeps its minor version's layout converts
+`converts_from_layout` names v0.5.2's layout, number 1, until 1.0. A release that keeps its minor version's layout converts
 nothing; each new layout adds one forward conversion from the layout before, tested against that release's fixture
 site. The owner chose this on 2026-12-20 after the build lead's review, and the repository's rule 10 and
 [`configuration-identity.md`](configuration-identity.md) are reworded to match. A security fix that needs a layout

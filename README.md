@@ -20,9 +20,12 @@ site. The controllers keep running their own loops.
 > [!IMPORTANT]
 > **Kelva is not ready for a building.** There is no release to install yet, and it has been tried against
 > simulated equipment only. Today it reads one BACnet/IP device and runs one fault rule. It takes commands
-> from programs on its own machine, without sign-in, and writes only to a device on that same machine, such
-> as the simulator. The rest of this page describes what is being built, with the version each part is
-> planned for. The first release is planned as v0.12. Nothing is stable before 1.0.
+> from programs on its own machine, without sign-in, and writes only to a device on that same machine,
+> such as the simulator. The rest of this page describes what is being built, with the version each part
+> is planned for. The first release is planned as v0.12. Before it, v0.5.2 is planned as a package that
+> only reads, to install beside a building's own system. A building that starts with it stays on it until
+> v0.12, which takes over everything it has recorded. None of the versions between them can. Nothing is
+> stable before 1.0.
 
 ## What it is for
 
@@ -128,7 +131,7 @@ The guide takes it from there, step by step:
 | v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
 | v0.11.2 Harden | Certificates, passkeys, secrets sealed to the computer's security chip, and the audit export |
-| v0.12 First release | Project Haystack reads, signed updates, and backups that a later version can open |
+| v0.12 First release | Project Haystack reads, signed updates, backups that a later version can open, and the way over for a building on v0.5.2 |
 | v0.13 Savings | Energy savings measured against a weather baseline |
 | v0.14 Tenants | Occupant requests, after-hours use and tenant records |
 | v0.15 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |

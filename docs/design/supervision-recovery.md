@@ -142,7 +142,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   from there. So a task that wakes a core part and then blocks in the same poll holds that part, and the process ends with
   its claims kept. No code of the node does this, and with two runtimes (AIO-539) no service can.
   While the last wake-up of a runtime has not run, no service on it is judged, stopped or counted.
-- **A frozen service runtime** is given up and a new one is built (design lead, 2026-12-23, AIO-539, for the owner's
+- **A frozen service runtime** is given up and a new one is built (design lead, 2026-12-23, AIO-1165, for the owner's
   decision of 2026-12-22). It is frozen when no wake-up has run on it for 30 s: every worker of it is gone. The silence is
   counted in looks, one second each at most, and any wake-up that runs ends it, so being late is not being frozen. The
   admission limits keep a flood below that. The process, the claims, the sequences and the field reads go on, with a High
@@ -158,7 +158,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   demand response would otherwise stay down until a person comes. While the services are down, their claims end by the
   lease rule above. Once a stop is asked for, no runtime is built, and the node does not restart itself for one. The
   start of the node waits for no service. The core runtime is never replaced: its silence is a core fault. Until AIO-539
-  there is one runtime, so one with every worker blocked is a core fault too.
+  there is one runtime, so one with every worker blocked is a core fault too. Between AIO-539 and AIO-1165, both in v0.2, a
+  frozen service runtime is told at ERROR after 30 s and stays as it is: the core goes on, and the API is away until a
+  person restarts the node.
 - **No frozen service holds up the core.** What the core and a service share is locked only inside the crate that owns
   it, for a copy in or out, never across an await and never while code of a service runs. So what was given up holds no
   lock that the core or a new service needs. A lock that hangs all the same is a core fault.
@@ -349,8 +351,10 @@ The runtimes meet only through bounded channels and the one-way handles that alr
 core future: it sends and waits on its own side with a deadline. Every release, by a person,
 an agent or a service, and the stop switches have a reserved lane: lowering authority is never held back by a budget,
 so their own admission queue on the service runtime admits all of them, within the count and the turns of [`api-agent-interface.md`](api-agent-interface.md) (“How the node serves a request”), and the console socket, on the core runtime,
-offers the same actions to people. The lane runs on the service runtime; while that runtime stands still, for
-about 30 s until it is replaced and for longer after the third, the console socket (from v0.4) is the only route.
+offers the same actions to people. The lane comes with v0.4 (design lead, 2026-12-24, AIO-1166), on top of the limits by
+request (AIO-1044): until then the API counts connections, listens on its own box only and commands nothing but a
+simulator there. It runs on the service runtime; while that runtime stands still, for about 30 s until it is replaced and
+for longer after the third, the console socket (from v0.4) is the only route.
 
 ## The watchdog chain
 
@@ -643,7 +647,7 @@ stops there and this section is settled anew. What it has to show:
 - **Without the unit.** An installed node refuses the file with a typed error and never falls back by itself. The error
   names the way out: a key in the node settings file, `"parser": {"without_unit": true}`, which only a person at the box can
   write and which is off by default. The node then starts the child directly, with the first layer alone, and its status
-  and node page say so for as long as it holds. Before v0.12 no package installs the unit, so a preview node needs that
+  and node page say so for as long as it holds. Before v0.5.2 no package installs the unit, so a preview node needs that
   key to import a file. The key only says what to do where there is no unit. Where the unit is there, the node uses it,
   and the status says that the key is no longer needed. The gate's tests start the child the same way.
 - **On a system that is not Linux** there is no system call filter and no Landlock, so the child is only a process of its
@@ -706,7 +710,9 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | Issue | What | Milestone |
 | --- | --- | --- |
 | AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Core |
-| AIO-539 | Two runtimes, the reserved lane, and a frozen service runtime replaced. Built after AIO-540, AIO-756, AIO-1114 and AIO-1115 | v0.2 Core |
+| AIO-539 | Two runtimes, one for the core and one for the services. Built after AIO-540, AIO-756, AIO-1114 and AIO-1115 | v0.2 Core |
+| AIO-1165 | A frozen service runtime given up and built again. Built after AIO-539 | v0.2 Core |
+| AIO-1166 | The reserved lane of a release. Built after AIO-1044 | v0.4 Serve |
 | AIO-540 | The store guard: service writes without closures, the 2 s interrupt before the commit, a generation for each service writer, the typed busy error for raising writes | v0.2 Core |
 | AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.4 Serve |
 | AIO-758 | The exit for a core fault, the wake-up, the recorder and the API declared as services. Built before AIO-1111, AIO-756 and their followers | v0.2 Core |
