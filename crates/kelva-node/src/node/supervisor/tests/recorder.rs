@@ -11,7 +11,7 @@ use kelva_base::id::ServiceId;
 use kelva_base::journal::Stamps;
 use kelva_base::store::SERVICE_LIMIT;
 use kelva_base::store::faults::At;
-use kelva_faults::recorder::{Backlog, Now, Stopped as Lost, Unknown};
+use kelva_faults::recorder::{Backlog, Monitor, Now, Stopped as Lost, Unknown};
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
 use kelva_runtime::loader::OrderBook;
@@ -73,6 +73,17 @@ fn stored(building: &Building) -> Vec<[u64; 3]> {
         .map(numbers)
         .map(|it: Vec<_>| it.try_into().unwrap())
         .collect()
+}
+
+/// Waits until the recorder of this session has taken a frame and all that it has found is stored. Its first frame is an event.
+/// One that fails before that leaves none of its session, and nobody stores what still waits when the last one fails.
+async fn has_stored_an_event(session: u64, monitor: &Monitor) {
+    until("the session has an event in the store", || {
+        let status = monitor.status();
+        let has_a_frame = matches!(status.now, Now::Says { .. });
+        has_a_frame && status.session == Some(session) && status.events_waiting == 0
+    })
+    .await;
 }
 
 /// The store has events of the sessions from 1 to this one. Each is there once and in its order, and none is missing.
@@ -294,12 +305,8 @@ async fn a_recorder_that_panics_is_replaced_three_times_and_parked_after_that_wh
     let ended = json!({"is": "unknown", "because": {"code": "ended"}});
     let fails = async {
         for session in 1..=4 {
-            until("its events are stored", || {
-                let status = monitor.status();
-                status.session == Some(session) && status.events_waiting == 0
-            })
-            .await;
             the_rule_goes_on(&monitor, &building).await;
+            has_stored_an_event(session, &monitor).await;
             let runs = rule().await;
             assert_eq!(
                 (&runs["session"], &runs["now"]["is"]),
@@ -337,6 +344,8 @@ async fn a_recorder_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_p
  {
     let (building, mut running, looker) = a_node().await;
     let monitor = monitor(&running.node);
+    // Before the claims, because the clock of the node goes on much faster than its threads while this waits.
+    has_stored_an_event(1, &monitor).await;
     let api = running.api;
     let hang = async {
         let unit = json!({"code": "DEG_C", "scale": "absolute"});
@@ -349,8 +358,8 @@ async fn a_recorder_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_p
             .await;
         building.until_slot(SETPOINT, None).await;
         looker.until(RECORDER, ChildState::Running).await;
-        until("the next one works", || monitor.status().session == Some(2)).await;
         the_rule_goes_on(&monitor, &building).await;
+        has_stored_an_event(2, &monitor).await;
         let second = looker.hangs(RECORDER, &building, ChildState::Parked).await;
         assert_eq!(looker.service(RECORDER).1, 2);
         [first, second]
