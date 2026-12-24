@@ -7,6 +7,7 @@
 //!    own. Its [`Monitor`](recorder::Monitor) says what the rule says now.
 //! 3. [`reader`]: gives the events back, in their order.
 //! 4. [`store`]: where they are, which is the journal of the node, and what can go wrong with it.
+//! 5. [`journal`]: what an entry of the journal says of an event, and whether the longest one of a rule fits.
 //!
 //! # Not evaluated is not clear
 //!
@@ -22,7 +23,7 @@
 //! stable surface before 1.0.
 
 pub mod event;
-mod journal;
+pub mod journal;
 pub mod reader;
 pub mod recorder;
 pub mod store;

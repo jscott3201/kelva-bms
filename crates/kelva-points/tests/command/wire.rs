@@ -16,10 +16,12 @@ use bacnet_types::enums::{ConfirmedServiceChoice, PropertyIdentifier};
 use bacnet_types::error::Error;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use bytes::{Bytes, BytesMut};
+use kelva_base::clock::trust::BootWait;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_bench_device::{NodePort, SimulatedDevice};
 use kelva_drivers::contract::Value;
+use kelva_points::command::Boot;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
@@ -35,6 +37,9 @@ pub const LATE: Duration = Duration::from_secs(5);
 /// How long a write may still land after the node gave it up, as the driver says: twice the time that it
 /// waits for an answer.
 pub const IN_FLIGHT: Duration = Duration::from_secs(6);
+
+/// How long the node waits for its clock when nobody says that the wait is over.
+pub const LONGEST_WAIT: Duration = Duration::from_secs(10 * 60);
 
 const WRITE: ConfirmedServiceChoice = ConfirmedServiceChoice::WRITE_PROPERTY;
 
@@ -107,6 +112,8 @@ struct Line {
     ledger: Option<Connection>,
     /// Whether the node can store nothing now, so an end need not be in the ledger.
     storage_fails: bool,
+    /// The run of the boot clock in which the node was started last, the claims whose end was decided by then, and when.
+    start: Option<(Boot, BTreeSet<String>, MonotonicTime)>,
 }
 
 impl Wire {
@@ -125,6 +132,7 @@ impl Wire {
             changed: clock.now().monotonic(),
             ledger: None,
             storage_fails: false,
+            start: None,
         };
         Self {
             clock,
@@ -153,6 +161,24 @@ impl Wire {
     /// Another node runs from now on, and `told` is what its driver tells it.
     pub fn node_is_told(&self, told: Told) {
         self.line().told = told;
+    }
+
+    /// The node starts in this run of the boot clock, with what the ledger has now.
+    pub fn node_starts_in(&self, boot: Boot) {
+        let ended = self.in_ledger(|ledger| {
+            let ended = "SELECT claim FROM points_claim WHERE ending_cause IS NOT NULL";
+            let mut ended = ledger.prepare(ended).unwrap();
+            let ended = ended.query_map([], |row| row.get(0)).unwrap();
+            ended.map(Result::unwrap).collect()
+        });
+        self.line().start = Some((boot, ended, self.clock.now().monotonic()));
+    }
+
+    /// Whether `claim` has ended for `cause` before its time could be known: the node still waits for its clock, and the
+    /// time of the claim belongs to `run` of the boot clock, which is an earlier one.
+    pub fn is_ended_too_early(&self, claim: &str, run: &str, cause: &str) -> bool {
+        let now = self.clock.now().monotonic();
+        self.line().is_ended_too_early(claim, run, cause, now)
     }
 
     /// What `ask` finds in the ledger.
@@ -374,17 +400,18 @@ impl Line {
             }
         }
         let ledger = self.ledger.as_ref().unwrap();
-        let row = "SELECT claim, state, write_sent, sent_value, release_sent FROM points_claim
+        let row = "SELECT claim, state, write_sent, sent_value, release_sent, ends_in_boot,
+                coalesce(ending_cause, '') FROM points_claim
             WHERE place = ?1 AND state NOT IN ('over', 'refused')";
         let row = ledger
             .query_row(row, [place], |row| {
                 let text = |column: usize| row.get::<_, String>(column).unwrap();
-                Ok([text(0), text(1), text(2), text(3), text(4)])
+                Ok([0, 1, 2, 3, 4, 5, 6].map(text))
             })
             .optional()
             .unwrap();
         let claim = match (row, is_release) {
-            (Some([claim, state, sent, held, _]), false) => {
+            (Some([claim, state, sent, held, ..]), false) => {
                 if state != "pending" || sent != "unknown" {
                     wrong.push(format!("the claim {claim} is {state}, and sent {sent}"));
                 }
@@ -399,7 +426,12 @@ impl Line {
                 }
                 Some(claim)
             }
-            (Some([claim, state, _, _, sent]), true) => {
+            (Some([claim, state, _, _, sent, run, cause]), true) => {
+                if self.is_ended_too_early(&claim, &run, &cause, now) {
+                    wrong.push(format!(
+                        "the claim {claim} is {cause}, and the clock is not known"
+                    ));
+                }
                 if !self.storage_fails && (state != "ending" || sent == "no") {
                     wrong.push(format!("the claim {claim} is {state}, and not to end"));
                 }
@@ -414,6 +446,16 @@ impl Line {
         self.wrong
             .extend(wrong.map(|wrong| format!("{object} <- {value:?} at {now:?}: {wrong}")));
         claim
+    }
+
+    fn is_ended_too_early(&self, claim: &str, run: &str, cause: &str, now: MonotonicTime) -> bool {
+        self.start.as_ref().is_some_and(|(boot, ended, began)| {
+            boot.clock.now().wait == BootWait::Waiting
+                && now < began.saturating_add(LONGEST_WAIT)
+                && boot.id.as_str() != run
+                && ["expired", "restarted"].contains(&cause)
+                && !ended.contains(claim)
+        })
     }
 
     /// Whether `held` is a value that the node has in the slot of `object`, which is at `place`.

@@ -234,6 +234,10 @@ missed read would make a point stale.
 A file written for Kelva v0.1 has the key of an older program, and the check refuses it. Copy the key that
 the check prints into `program_key`, and check the file again.
 
+Each new answer of the rule becomes one entry of the
+[journal](/configure/run-and-stop-the-node/#what-the-store-keeps-of-each-start-and-stop). The check refuses a
+rule whose longest possible entry would not fit there. No rule of the library is that large.
+
 ### `[[rule.inputs]]`
 
 One table for each input of the rule. Each input has one point of its own.

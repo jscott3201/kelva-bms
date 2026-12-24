@@ -87,6 +87,9 @@ Do not press Ctrl+C or send `SIGTERM` a second time. If that comes more than a s
 ends at once. Its values then stay on the equipment until the next start. A terminal that closes during the stop does
 not cut it short.
 
+There is one exception. If the node still runs after 5 minutes, its stop hangs, and a second signal is the way to end it.
+That can happen after the line [`claims from before the machine started wait no longer`](#read-the-log).
+
 ### What is left after a stop
 
 | `claims_left` | What it means | What to do |
@@ -175,14 +178,17 @@ node again changes nothing. `date -s` does not set the chip, so what you set is 
 A value that the node wrote stays on the equipment when the node ends without a stop. The next start finds it in the
 store and looks at the device first:
 
-- After a restart of the machine, the value stays until its time is over if the node
-  [trusts the clock](#keep-the-clock-right) as it starts, and trusted it when it took the command. Otherwise the node
-  releases the value.
+- After a restart of the machine, the value stays until the node [trusts the clock](#keep-the-clock-right), but for
+  2 minutes at most. If the node trusts the clock then, and trusted it when it took the command, the value stays until
+  its time is over. Otherwise the node releases it.
 - If only the node ended, the value stays until its time is over or you stop the node.
 - If somebody else wrote another value in the meantime, the node leaves that one alone.
 
-The node does not wait for the time service when it starts. So after a restart of a machine without a clock chip that
-keeps the time, it often releases the value.
+So a value whose time ran out while the machine was off can stay for up to 2 minutes after the node starts. You can
+release it, or write a new one, without waiting. Until the node knows how much time a command has left, the API gives
+`null` for it (`left_ms`).
+
+If no time service answers within the 2 minutes, and no clock chip has kept the time, the node releases the value.
 
 Systems other than Linux do not tell the two restarts apart. There the node releases the value in both cases.
 
@@ -246,7 +252,7 @@ part of the node itself.
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is the number of its entry in the [journal](#what-the-store-keeps-of-each-start-and-stop), `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
-| `a fault event cannot be stored and is given up` | The event is longer than an entry of the journal may be. It is lost, and `answer` is what the rule said. The events after it are stored, and the next one says that one is missing. `rule` has too many inputs, or their names are too long, so report it to whoever made the rule. |
+| `a fault event cannot be stored and is given up` | The event is longer than an entry of the journal may be. It is lost, and `answer` is what the rule said. The events after it are stored, and the next one says that one is missing. The check of the configuration file refuses a rule that can have such an event, so this line is a defect of the node. Report it. |
 | `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="fails"` means that the store does not take the events now. They wait, and `error` says why. `storage="file is gone"` means that the store was moved or deleted. |
 | `a scan thread fell behind` | The thread that runs the fault rules was so busy that a rule lost frames: the next one was due before the last had its turn. They are not made up for. `thread` is the name of the thread, `frames` counts the lost frames, and `longest_delay_s` is the longest time in seconds that a rule had to wait. `run="ended"` means that the thread has caught up. `run="goes_on"` means that it has been behind for a minute. There is a second line when it catches up, with the frames that it lost since the first one. `run="stopped"` means that the node stopped before it had. If the line comes again and again, the machine is too busy. |
 | `the clock is trusted` | [`reason`](#keep-the-clock-right) says why, and `before` has the reason until then. |
@@ -255,6 +261,8 @@ part of the node itself.
 | `the clock was stepped` | Somebody or something has set the clock, `amount_ms` milliseconds `forward` or `back`. With the `reason` `first_synchronisation` it was the time service after a start of the machine, and nothing is wrong. |
 | `the system cannot say whether its clock is synchronised` | `error` says why. The node trusts no clock then. There is one such line in each run of the node. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
+| `claims from before the machine started wait until its clock is known` | The machine has started again, and the node does not trust its clock yet. `claims` counts the points whose value [stays until then](#after-a-loss-of-power). |
+| `claims from before the machine started wait no longer, because the wait for the clock does not end` | After `waited_s` seconds the node still did not know whether its clock is right. It releases each value that still waited. If the line `a look at the parts came late` is right before or after it, the process had stood still for minutes, such as in a paused container. Nothing is wrong with the node then. Otherwise it is a defect of the node: report the line, [stop the node](#stop-the-node) and start it again. That stop may not end. If the node still runs after 5 minutes, send the signal a second time, which ends it at once. The values that are left then stay on the equipment until the next start, so start the node again right away. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` says that another connection keeps the store busy, the disk is well: the node tries each new command. Another program may be writing to the store, or the node itself has a long change under way. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
 | `the store cannot move its log into the database` | The store puts every change into a log file beside it first, and moves it into the database later. The disk did not take that step. No change is lost, and the node tries again after its next change. Until then the log file grows, so look at the disk and the room on it. If `error` ends with `the thread of the checkpoint failed`, the node does not try again before its next start: restart it. |
 | `the store takes long to move its log into the database` | That step has taken more than a minute. The node goes on meanwhile. A disk that slow may be about to fail. |

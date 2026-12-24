@@ -7,7 +7,7 @@ mod repeats;
 mod same_key;
 mod unknown;
 
-use kelva_base::clock::trust::SimulatedTrust;
+use kelva_base::clock::trust::{BootWait, ClockState, SimulatedTrust, TrustReason};
 use kelva_bench_device::Point as Simulated;
 use serde_json::{Value as Json, json};
 
@@ -189,6 +189,34 @@ async fn while_the_clock_is_not_trusted_the_end_is_told_as_a_length_alone() {
     assert_eq!(claim["ends"]["at"], Json::Null);
     assert_eq!(claim["ends"]["after_ms"], 14_400_000);
     assert!(claim["ends"]["left_ms"].is_u64());
+}
+
+/// The machine has started anew, and the node waits for its clock. The end as a time is what it was.
+#[tokio::test(start_paused = true)]
+async fn as_long_as_nobody_can_tell_what_is_left_of_a_claim_the_answer_has_no_number_for_it() {
+    let (building, mut node) = Building::with_node().await;
+    let claim = node.set("a", 21.0).await;
+    node.crash().await;
+    let trust = SimulatedTrust::new(ClockState {
+        reason: TrustReason::NotSynchronised,
+        wait: BootWait::Waiting,
+    });
+    let mut settings = after_a_reboot();
+    settings.boot.clock = trust.trust();
+    let mut node = building.start(settings).await;
+    tokio::time::sleep(60 * SECOND).await;
+    let waits = node.look_up(&claim).await;
+    assert_eq!(waits["state"], json!({"is": "applied"}));
+    assert_eq!(waits["ending"], Json::Null);
+    let mut ends = claim["ends"].clone();
+    ends["left_ms"] = Json::Null;
+    assert_eq!(waits["ends"], ends);
+    trust.set(SimulatedTrust::trusted().trust().now());
+    tokio::time::sleep(2 * SECOND).await;
+    let left = &node.look_up(&claim).await["ends"]["left_ms"];
+    let left = left.as_u64().unwrap();
+    assert!((14_300_000..14_340_000).contains(&left), "{left}");
+    assert_eq!(building.sent(), (1, 0));
 }
 
 #[tokio::test(start_paused = true)]
