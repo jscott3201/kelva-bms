@@ -18,7 +18,9 @@
 //! Its specification says whether it is [started again](service) in place. Then the supervisor has the part itself, and
 //! looks once a second whether it has ended, or has held the store for too long by its own doing. When it has, or hangs, it
 //! is given up in that look. A [back-off](restart) follows, then its next start. One that fails too often is parked, and so
-//! is one of which too many threads hang, or that has held the store twice. A disk that is slow does none of that to it.
+//! is one of which too many threads hang, or that has held the store twice. A disk that is slow does none of that to it. One
+//! that holds up a single call for the whole stall limit has the run given up like any other that hangs. That does not count
+//! as [one failure too many](restart), and makes the next back-off longer.
 //!
 //! Nothing happens to another service that is stalled, and when one ends the node stops in order.
 //!

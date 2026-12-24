@@ -82,7 +82,8 @@
 //! queue, and those that find no room are counted. When the disk hangs while the next one starts, the node waits for that
 //! start and begins no other, so it has no recorder until the disk goes on. One that holds the store for too long by its own
 //! doing ends, and is parked for the second time in ten minutes. When the disk is what holds it up, it stays and tries again
-//! by itself.
+//! by itself. A call to the disk that takes longer than the thirty seconds has it replaced as when it hangs elsewhere, and the
+//! wait before the next one doubles, but this is none of the four failures.
 //!
 //! The API is not started again. When it ends, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be
 //! stopped like any other time. What is left of it would show old values. Its fence is closed as soon as the node learns

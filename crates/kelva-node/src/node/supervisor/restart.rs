@@ -5,9 +5,14 @@
 //! and not the failures: a part that was started again as often as it may be is parked by its next failure. A start that
 //! fails was a restart too.
 //!
+//! One restart does not count for that: the one after a run that was given up while it was [at the
+//! store](kelva_base::supervision::Place). The disk held that run up, and a part that is parked for a slow disk would stay
+//! down when the disk is well again. It counts for the wait, which goes on doubling. But when the threads of as many such
+//! runs as may hang are there at the same time, the part is parked for them as for any others.
+//!
 //! A part whose change held the store for too long by [its own doing](kelva_base::store::Trips) has failed as well. The
-//! second one inside of the window parks it at once, whichever of its runs the two were in. What the disk held up counts
-//! for nothing here.
+//! second one inside of the window parks it at once, whichever of its runs the two were in. A change that the disk held up
+//! counts for nothing here.
 //!
 //! All of this is plain values, and the times are those of the looks.
 
@@ -33,8 +38,12 @@ pub(super) enum Next {
 /// The restarts of a part, as far as they count.
 #[derive(Debug, Default)]
 pub(super) struct Restarts {
-    /// When the last ones were, the oldest first. There are no more than may be in a window.
+    /// When the last ones were that count for the limit, the oldest first. There are no more than may be in a window.
     times: VecDeque<MonotonicTime>,
+    /// When the last one was, for the wait.
+    last: Option<MonotonicTime>,
+    /// Whether the last failure was the disk's. The restart after it does not count for the limit.
+    is_the_disks: bool,
     /// How many there were since the last window without one.
     in_a_row: u32,
     /// When its own changes held the store for too long, the last two times. The older one is first.
@@ -56,13 +65,15 @@ impl Restarts {
     }
 
     /// Decides what follows on a failure at `now`. `hanging` is how many threads of the part hang, with the one that was
-    /// given up for this failure.
+    /// given up for this failure. `is_the_disks` says that this one hung at the store.
     pub(super) fn after_a_failure(
-        &self,
+        &mut self,
         spec: &ChildSpec,
         hanging: usize,
+        is_the_disks: bool,
         now: MonotonicTime,
     ) -> Next {
+        self.is_the_disks = is_the_disks;
         if spec.restart_rule == RestartRule::Never {
             return Next::StopTheNode;
         }
@@ -77,7 +88,7 @@ impl Restarts {
             let in_the_window = times
                 .filter(|at| is_within(limit.window, **at, now))
                 .count();
-            if in_the_window >= many(limit.restarts) {
+            if !is_the_disks && in_the_window >= many(limit.restarts) {
                 return Next::Park(Cause::TooManyFailures);
             }
         }
@@ -90,10 +101,13 @@ impl Restarts {
     /// Counts a restart that begins at `now`.
     pub(super) fn count(&mut self, spec: &ChildSpec, now: MonotonicTime) {
         self.in_a_row = self.in_a_row(spec, now).saturating_add(1);
+        self.last = Some(now);
+        if self.is_the_disks {
+            return;
+        }
         self.times.push_back(now);
-        // The last one is there for the wait too.
-        let room = spec.restart_limit.map_or(1, |limit| many(limit.restarts));
-        while self.times.len() > room.max(1) {
+        let room = spec.restart_limit.map_or(0, |limit| many(limit.restarts));
+        while self.times.len() > room {
             self.times.pop_front();
         }
     }
@@ -101,8 +115,7 @@ impl Restarts {
     /// How many there were in a row, when there was one in the window before `now`.
     fn in_a_row(&self, spec: &ChildSpec, now: MonotonicTime) -> u32 {
         let window = spec.restart_limit.map_or(WINDOW, |limit| limit.window);
-        let last = self.times.back();
-        if last.is_some_and(|last| is_within(window, *last, now)) {
+        if self.last.is_some_and(|last| is_within(window, last, now)) {
             self.in_a_row
         } else {
             0

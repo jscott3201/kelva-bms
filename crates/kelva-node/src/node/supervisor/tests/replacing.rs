@@ -2,6 +2,7 @@
 //! that it need not wait for the real second between two looks. One test has the orders alone, and makes the starts by
 //! hand.
 
+use kelva_base::supervision::Place;
 use kelva_faults::recorder::{Monitor, Now};
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
 use kelva_runtime::loader::OrderBook;
@@ -11,7 +12,6 @@ use tokio::time::sleep;
 use super::hanging::{is_loading, start_with_the_loader_at, wait_until};
 use super::*;
 use crate::node::journal::Cause as StopCause;
-use crate::node::supervisor::service::Place;
 use crate::node::tests::building::{Api, ON, fan, left};
 use crate::node::tests::recording::last;
 use crate::node::{Node, StepEnd, Stopped};

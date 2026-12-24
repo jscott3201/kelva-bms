@@ -443,6 +443,10 @@ impl Running for Recording {
         self.own_trips()
     }
 
+    fn is_at_the_store(&self) -> bool {
+        self.is_at_the_store()
+    }
+
     fn stop(self: Box<Self>) -> End {
         // What is lost is asked of the events, because nobody may be there to say it.
         let stop = move || (*self).stop().map(drop).map_err(|died| died.to_string());

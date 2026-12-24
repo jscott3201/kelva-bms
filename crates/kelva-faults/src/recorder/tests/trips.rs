@@ -1,8 +1,9 @@
 //! A recorder whose change holds the store for too long: by its own doing, and by that of the disk.
 
 use std::hint::spin_loop;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kelva_base::store::faults::At;
 
@@ -96,6 +97,27 @@ fn a_disk_that_holds_up_five_changes_in_a_row_ends_no_recorder_and_others_store_
     worker.recorder.writer.pass_over_the_pause();
     catch_up(&mut worker);
     site.has_stored_all_in(&[1; 5]);
+}
+
+/// The supervisor asks this of one that is silent.
+#[test]
+fn a_recorder_is_at_the_store_while_it_waits_there_and_not_after_that_also_when_it_panics_there() {
+    for panics in [false, true] {
+        let mut site = Site::new(ROOM);
+        let (mut worker, _tells) = site.next();
+        let place = worker.recorder.place.clone();
+        let was_there = Arc::new(AtomicBool::new(false));
+        let (seen, looks) = (Arc::clone(&was_there), place.clone());
+        site.store.put_in(At::TheCommit, move || {
+            seen.store(looks.is_the_store(), Ordering::Relaxed);
+            assert!(!panics, "a test wanted this");
+        });
+        site.finds(1);
+        assert!(!place.is_the_store());
+        let goes_on = catch_unwind(AssertUnwindSafe(|| worker.goes_on()));
+        assert_eq!(goes_on.is_err(), panics);
+        assert!(was_there.load(Ordering::Relaxed) && !place.is_the_store());
+    }
 }
 
 /// The disk may be quick again by then, and nobody waits for the end of the pause to find that out.

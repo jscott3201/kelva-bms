@@ -27,7 +27,7 @@ fn after(restarts: &[u64], spec: &ChildSpec, hanging: usize, now: u64) -> Next {
     for restart in restarts {
         counted.count(spec, at(*restart));
     }
-    counted.after_a_failure(spec, hanging, at(now))
+    counted.after_a_failure(spec, hanging, false, at(now))
 }
 
 #[test]
@@ -111,10 +111,38 @@ fn a_second_hold_of_the_store_in_ten_minutes_parks_a_part_that_may_be_parked_and
         let mut found = None;
         for (second, times) in holds {
             counted.has_held_the_store(*times, at(*second));
-            found = Some(counted.after_a_failure(spec, hanging, at(*second)));
+            found = Some(counted.after_a_failure(spec, hanging, false, at(*second)));
         }
         assert_eq!(found, Some(expected), "{holds:?} {hanging}");
     }
+}
+
+/// Each run falls silent after half a minute, `s` at the store and `e` elsewhere, and has ended before the next failure.
+#[test]
+fn a_hang_at_the_store_makes_the_next_wait_longer_and_never_counts_for_the_limit() {
+    let follows = |failures: &str| {
+        let (mut counted, mut now) = (Restarts::default(), 0);
+        for (count, place) in failures.chars().enumerate() {
+            now += 30;
+            let next = counted.after_a_failure(&specs::RECORDER, 1, place == 's', at(now));
+            let wait = 60.min(1 << count);
+            if next != Next::StartAt(at(now + wait)) {
+                return (count + 1, Some(next));
+            }
+            now += wait;
+            counted.count(&specs::RECORDER, at(now));
+        }
+        (failures.len(), None)
+    };
+    for goes_on in ["sssssssss", "eeesssss", "sesese"] {
+        assert_eq!(follows(goes_on), (goes_on.len(), None), "{goes_on}");
+    }
+    let parks = Some(Next::Park(Cause::TooManyFailures));
+    for parked in ["eeee", "sssseeee", "eeesse", "sesesese"] {
+        assert_eq!(follows(parked), (parked.len(), parks), "{parked}");
+    }
+    let two_hang = Restarts::default().after_a_failure(&specs::RECORDER, 2, true, at(30));
+    assert_eq!(two_hang, Next::Park(Cause::TooManyHang));
 }
 
 /// How it goes on after a start: the next failure comes this many tenths of a second later, and a thread hangs for this
@@ -140,7 +168,7 @@ fn live(spec: &ChildSpec, failures: &[(u32, Option<u32>)]) -> (Vec<[MonotonicTim
         let failed = now();
         hang_until.extend(hangs_for.map(|it| failed.saturating_add(SECOND * it)));
         let hanging = |now| hang_until.iter().filter(|until| **until > now).count();
-        let due = match restarts.after_a_failure(spec, hanging(failed), failed) {
+        let due = match restarts.after_a_failure(spec, hanging(failed), false, failed) {
             Next::StartAt(due) => due,
             Next::Park(_) => return (told, true),
             Next::StopTheNode => panic!("it has the rule"),

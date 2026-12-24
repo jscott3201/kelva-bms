@@ -153,6 +153,42 @@ async fn a_recorder_whose_commit_hangs_is_replaced_and_the_next_one_stores_what_
     assert_eq!(failures(&building), Vec::<Json>::new());
 }
 
+/// Each commit goes on once its recorder was given up, and the disk is quick until the next one hangs. All of it is within ten
+/// minutes.
+#[tokio::test(start_paused = true)]
+async fn a_disk_that_hangs_again_and_again_has_the_recorder_replaced_and_never_parks_it() {
+    let (building, running, looker) = a_node().await;
+    let store = running.node.parts.store.clone().unwrap();
+    let monitor = monitor(&running.node);
+    let now = || building.clock.clock().now().monotonic();
+    let since = |then| now().checked_duration_since(then).unwrap();
+    let began = now();
+    for hang in 1..=5 {
+        let (commit, commits) = hangs(&store, At::TheCommit);
+        until_there_are(&commits, 1).await;
+        looker.gives_up(RECORDER, &building);
+        assert_eq!(looker.service(RECORDER), (ChildState::BackingOff, 1));
+        store.put_in(At::TheCommit, || ());
+        drop(commit);
+        let given_up = now();
+        looker.until(RECORDER, ChildState::Running).await;
+        assert!(since(given_up) >= SECOND * (1 << (hang - 1)), "{hang}");
+        until("it stores what waits", || {
+            looker.look_now();
+            let status = monitor.status();
+            let stores = status.session == Some(hang + 1) && status.events_waiting == 0;
+            stores && looker.service(RECORDER) == (ChildState::Running, 0)
+        })
+        .await;
+    }
+    assert!(since(began) < 600 * SECOND, "{:?}", since(began));
+    the_rule_goes_on(&monitor, &building).await;
+    let lost = ends_well(&running.node.stop().await, &building).await;
+    assert_eq!(lost, Lost::default());
+    are_all_there(&building, 6);
+    assert_eq!(failures(&building), Vec::<Json>::new());
+}
+
 /// Each one has a session of its own, and the API shows the one that runs.
 #[tokio::test(start_paused = true)]
 async fn a_recorder_that_panics_is_replaced_three_times_and_parked_after_that_while_a_claim_is_renewed()

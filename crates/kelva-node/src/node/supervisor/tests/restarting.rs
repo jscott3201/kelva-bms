@@ -5,14 +5,13 @@ use std::panic::panic_any;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
-use kelva_base::supervision::RestartRule;
+use kelva_base::supervision::{Place, RestartRule};
 use tokio::sync::Notify;
 use tokio::task::{AbortHandle, spawn};
 use tokio::time::{sleep, timeout};
 
 use super::hanging::wait_until;
 use super::*;
-use crate::node::supervisor::service::Place;
 
 /// How a start goes.
 enum Way {
@@ -51,6 +50,7 @@ struct Run {
     own_trips: AtomicU64,
     /// It holds the store for too long and ends for that, right when somebody asks whether it has ended.
     ends_when_asked: AtomicBool,
+    is_at_the_store: AtomicBool,
     is_gone: AtomicBool,
 }
 
@@ -74,8 +74,12 @@ fn seen(shared: &Shared) -> MutexGuard<'_, Seen> {
 }
 
 impl Service for Kit {
+    /// What is given up can leave the store at once.
     fn give_up(&mut self) {
-        seen(&self.0).given_up += 1;
+        let mut seen = seen(&self.0);
+        seen.given_up += 1;
+        let run = seen.runs.last().unwrap();
+        run.is_at_the_store.store(false, Ordering::Relaxed);
     }
 
     fn start(&mut self, heartbeat: Heartbeat) -> Start {
@@ -124,6 +128,10 @@ impl super::super::Running for OfTheKit {
 
     fn own_trips(&self) -> u64 {
         self.0.own_trips.load(Ordering::Relaxed)
+    }
+
+    fn is_at_the_store(&self) -> bool {
+        self.0.is_at_the_store.load(Ordering::Relaxed)
     }
 
     fn stop(self: Box<Self>) -> End {
@@ -503,6 +511,41 @@ fn a_run_that_holds_the_store_and_ends_in_the_middle_of_a_look_has_not_ended_una
     assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
     let line = "after=backing_off cause=\"held_the_store\"";
     assert_eq!(log.with(line).len(), 1);
+}
+
+/// Four runs fail one after the other, all of them at the store or all elsewhere. One that hangs ends before the next.
+#[test]
+fn only_a_silence_at_the_store_never_parks_a_part_and_every_other_failure_there_or_elsewhere_does()
+{
+    let is_silent = |tried: &mut Tried| {
+        while tried.look_after(SECOND) == ChildState::Running {}
+        tried.state()
+    };
+    let ends = |tried: &mut Tried| tried.ends();
+    let holds_and_ends = |tried: &mut Tried| tried.holds(1, false);
+    let backs_off = ChildState::BackingOff;
+    type Fails = fn(&mut Tried) -> ChildState;
+    let rows: [(Fails, bool, Fails, ChildState); 4] = [
+        (is_silent, true, is_silent, backs_off),
+        (is_silent, false, is_silent, ChildState::Parked),
+        (ends, true, ends, ChildState::Parked),
+        (holds_and_ends, true, ends, ChildState::Parked),
+    ];
+    for (number, (first, is_there, others, expected)) in rows.into_iter().enumerate() {
+        let mut tried = Tried::new(SPEC);
+        for (count, fails) in [first, others, others, others].into_iter().enumerate() {
+            let run = tried.newest();
+            run.is_at_the_store.store(is_there, Ordering::Relaxed);
+            let state = fails(&mut tried);
+            run.has_ended.store(true, Ordering::Relaxed);
+            if count == 3 {
+                assert_eq!(state, expected, "{number}");
+                break;
+            }
+            tried.backs_off(1 << count);
+            tried.until(ChildState::Running);
+        }
+    }
 }
 
 /// It is about to end, and only the one from before hangs.

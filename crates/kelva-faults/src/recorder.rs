@@ -107,7 +107,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel}
 use std::time::Duration;
 
 use kelva_base::store::{ChangeError, Done, Prepared, ServiceWriter, Store, Trips};
-use kelva_base::supervision::{Heartbeat, Thread};
+use kelva_base::supervision::{Heartbeat, Place, Thread};
 use tracing::{error, info};
 
 pub use self::backlog::{Backlog, Turn};
@@ -136,19 +136,30 @@ const LOOK: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub struct Recorder {
     turn: Turn,
+    /// What waits for the store is asked of it by [`at_the_store`](Self::at_the_store) and in no other way.
     writer: ServiceWriter,
+    place: Place,
 }
 
 impl Recorder {
     fn open(store: &Store, turn: Turn) -> Result<Self, StoreError> {
         let writer = store::open_to_record(store)?;
         turn.takes_over();
-        let mut recorder = Self { turn, writer };
+        let mut recorder = Self {
+            turn,
+            writer,
+            place: Place::default(),
+        };
         if let Some(Next::Session(subject)) = recorder.turn.act(|held| held.next()).flatten() {
             let learnt = recorder.learn_the_session(&subject);
             recorder.has_tried(Some(&learnt));
         }
         Ok(recorder)
+    }
+
+    /// Makes a call to the store. Whoever watches the thread sees that it is there.
+    fn at_the_store<T>(&mut self, call: impl FnOnce(&mut ServiceWriter) -> T) -> T {
+        self.place.at_the_store(|| call(&mut self.writer))
     }
 
     /// Why it stores nothing yet: the store has not taken the generation of this recorder, or what it has of the sessions
@@ -158,9 +169,13 @@ impl Recorder {
         self.turn.act(|held| held.cannot_store()).flatten()
     }
 
+    fn newest(&mut self, subject: &Subject) -> Result<Option<Newest>, StoreError> {
+        self.at_the_store(|store| store.read(|moment| Newest::of(moment, subject)))
+    }
+
     /// Reads what the sessions before this one leave to know, for which the store has to have the generation.
     fn learn_the_session(&mut self, subject: &Subject) -> Result<(), StoreError> {
-        let newest = self.writer.read(|moment| Newest::of(moment, subject))?;
+        let newest = self.newest(subject)?;
         let learnt = self.turn.act(|held| held.has_learnt(newest.as_ref()));
         learnt.unwrap_or(Ok(()))
     }
@@ -176,7 +191,7 @@ impl Recorder {
     pub fn start(self, heartbeat: Heartbeat) -> io::Result<Recording> {
         let (tells, told) = channel();
         let backlog = self.turn.backlog().clone();
-        let trips = self.writer.trips();
+        let (trips, place) = (self.writer.trips(), self.place.clone());
         let worker = Worker {
             recorder: self,
             told,
@@ -195,6 +210,7 @@ impl Recorder {
             thread: Thread::spawn("kelva-faults", work)?,
             tells,
             trips,
+            place,
             backlog,
         })
     }
@@ -225,8 +241,9 @@ impl Recorder {
         done
     }
 
-    fn has_tried(&self, done: Option<&Result<(), StoreError>>) {
-        let (file_is_gone, at) = (!self.writer.has_its_files(), self.turn.now());
+    fn has_tried(&mut self, done: Option<&Result<(), StoreError>>) {
+        let has_its_files = self.at_the_store(|store| store.has_its_files());
+        let (file_is_gone, at) = (!has_its_files, self.turn.now());
         self.turn.act(|held| held.has_tried(done, file_is_gone, at));
     }
 
@@ -255,12 +272,10 @@ impl Recorder {
 
     fn store(&mut self, change: &Change, insertion: &Prepared) -> Result<(), StoreError> {
         let event = &change.event;
-        let number = match self.writer.change(insertion) {
+        let number = match self.at_the_store(|store| store.change(insertion)) {
             Ok(Done::Stored(number)) => number,
             Ok(Done::AlreadyThere) => {
-                let newest = self
-                    .writer
-                    .read(|moment| Newest::of(moment, &event.subject))?;
+                let newest = self.newest(&event.subject)?;
                 let is_there = |newest: &Newest| self.turn.act(|held| held.is_there(event, newest));
                 match newest {
                     Some(newest) if is_there(&newest).unwrap_or_default() => {
@@ -310,6 +325,7 @@ pub struct Recording {
     /// The first message lets it begin. It stops when this is dropped.
     tells: Sender<()>,
     trips: Trips,
+    place: Place,
     backlog: Backlog,
 }
 
@@ -334,6 +350,13 @@ impl Recording {
     #[must_use]
     pub fn own_trips(&self) -> u64 {
         self.trips.own()
+    }
+
+    /// Whether the thread is in a call to the store now. When it is silent there, the disk holds it up. This waits for
+    /// nothing.
+    #[must_use]
+    pub fn is_at_the_store(&self) -> bool {
+        self.place.is_the_store()
     }
 
     /// What the rule says now, and whether its events get to the disk.

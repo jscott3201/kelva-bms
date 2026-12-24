@@ -363,9 +363,13 @@ asked, the node reports it with an `ERROR` line.
   failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on all the time and keeps its values.
 
 After its fourth failure in 10 minutes such a part is **parked**: it stays down until you start the node again. It is
-parked as well when two of its threads hang at the same time. The event recorder is also parked when it holds the store
-for too long twice in 10 minutes. A slow disk is no failure of it: it stays, and tries again. When the disk hangs while
-the event recorder is being started again, the node waits for the disk and starts no other one.
+parked as well when two of its threads hang at the same time, whatever they wait for. The event recorder is also parked
+when it holds the store for too long twice in 10 minutes.
+
+A slow disk is no failure of the event recorder: it stays, waits up to a minute, and tries again. When a single call to the
+disk takes longer than 30 seconds, the node replaces the event recorder. That is none of the four failures, but the wait
+before the next start doubles as after a failure. When the disk hangs while the event recorder is being started again, the
+node waits for the disk and starts no other one.
 
 If you have asked for a stop already, the stop goes on without the part that failed, and nothing is started again.
 

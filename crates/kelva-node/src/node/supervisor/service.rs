@@ -11,6 +11,11 @@
 //! for it, because a second one would hang there too. The log says once that it takes long. The time everywhere else
 //! counts, up to the stall limit of the part. Then the start has failed, and its thread is one that hangs.
 //!
+//! # A run that hangs
+//!
+//! It is given up wherever it is. When it is [at the store](Running::is_at_the_store) then, the restart after it does not
+//! count for the [limit](super::restart).
+//!
 //! # What comes too late
 //!
 //! A run that a start hands over after it was given up, or when a stop has begun, is dropped at once and never becomes the
@@ -19,13 +24,11 @@
 use std::future::ready;
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
-use kelva_base::supervision::{ChildSpec, Heartbeat, Thread};
+use kelva_base::supervision::{ChildSpec, Heartbeat, Place, Thread};
 use tracing::warn;
 
 use super::restart::{Next, Restarts, has_room};
@@ -61,6 +64,11 @@ pub(in crate::node) trait Running: Send {
         0
     }
 
+    /// Whether it is in a call to the store now. A silence there is the disk's.
+    fn is_at_the_store(&self) -> bool {
+        false
+    }
+
     /// It was given up, and is to end by itself when it can.
     fn cancel(&mut self) {}
 
@@ -72,26 +80,10 @@ pub(in crate::node) trait Running: Send {
     fn stop(self: Box<Self>) -> End;
 }
 
-/// Where a start is.
-#[derive(Debug, Default)]
-pub(in crate::node) struct Place {
-    is_the_store: AtomicBool,
-}
-
-impl Place {
-    /// Does `work`, which waits for the store. Only a call to the store belongs in here.
-    pub(in crate::node) fn at_the_store<T>(&self, work: impl FnOnce() -> T) -> T {
-        self.is_the_store.store(true, Ordering::Release);
-        let done = work();
-        self.is_the_store.store(false, Ordering::Release);
-        done
-    }
-}
-
 /// A start that goes on in its helper.
 struct Starting {
     helper: Thread,
-    place: Arc<Place>,
+    place: Place,
     /// What becomes of the start. Once this is gone, whatever still comes is dropped by the helper.
     given: Receiver<Result<Box<dyn Running>, String>>,
     /// How long it is at the store, and how long it was anywhere else.
@@ -113,9 +105,9 @@ enum Found {
 
 impl Starting {
     fn begin(start: Start) -> io::Result<Self> {
-        let place = Arc::new(Place::default());
+        let place = Place::default();
         let (gives, given) = channel();
-        let at = Arc::clone(&place);
+        let at = place.clone();
         let work = move || {
             let _ = gives.send(start(&at));
         };
@@ -136,7 +128,7 @@ impl Starting {
             Err(TryRecvError::Disconnected) => return Found::Failed("it panicked".to_owned()),
             Err(TryRecvError::Empty) => {}
         }
-        if self.place.is_the_store.load(Ordering::Acquire) {
+        if self.place.is_the_store() {
             let was_long = self.at_the_store >= limit;
             self.at_the_store = self.at_the_store.saturating_add(passed);
             if !was_long && self.at_the_store >= limit {
@@ -238,9 +230,12 @@ impl Served {
         self.restarts.has_held_the_store(own_trips, now);
         // One that held the store goes on, and is about to end.
         let run = self.run.as_ref();
-        let run_hangs = run.is_some_and(|run| own_trips == 0 && !run.has_ended());
-        let hanging = self.hanging() + usize::from(run_hangs || self.starting.is_some());
-        let next = self.restarts.after_a_failure(spec, hanging, now);
+        let hangs = run.filter(|run| own_trips == 0 && !run.has_ended());
+        let hanging = self.hanging() + usize::from(hangs.is_some() || self.starting.is_some());
+        let is_the_disks = hangs.is_some_and(|run| run.is_at_the_store());
+        let next = self
+            .restarts
+            .after_a_failure(spec, hanging, is_the_disks, now);
         self.due = match next {
             Next::StartAt(due) => Some(due),
             Next::Park(_) => None,
