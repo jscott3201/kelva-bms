@@ -10,10 +10,10 @@
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
 #                                   CI OK, guide source, bench containment, crate graph, shipped build, npm
-#                                   licence and coverage table rules, that a part which stops early is
-#                                   red, the exceptions from the check of clock reads, the one place with
-#                                   unsafe code, the place of the files that only tests use, the design
-#                                   index; needs no toolchain and no network
+#                                   licence and coverage table rules, that a part with a trap is red when
+#                                   it stops early, the exceptions from the check of clock reads, the one
+#                                   place with unsafe code, the place of the files that only tests use, the
+#                                   design index; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -65,6 +65,7 @@ hygiene() {
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
   bash scripts/guide-source.sh --self-test
+  python3 scripts/check-exit-traps.py --self-test
   python3 scripts/check-exit-traps.py
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test

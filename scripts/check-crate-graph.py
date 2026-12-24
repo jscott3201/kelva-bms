@@ -25,8 +25,9 @@ It reads what cargo resolved with every feature on, and refuses:
   either. Cargo leaves dev-dependencies out of a binary's build, and
   scripts/check-bench-containment.py keeps the bench out of the node, so kelva-node and kelva-cli
   never build with them.
-- shuttle, which runs the threads of a test in many orders, outside [dev-dependencies]. This holds for every
-  package that cargo resolves: the bench's too, and a library from outside that would bring it along.
+- shuttle, which runs the threads of a test in many orders, and the three packages that it is made of, outside
+  [dev-dependencies]. This holds for every package that cargo resolves but these four: the bench's too, and a
+  library from outside that would bring one along.
 - A crate of this repository, the bench's and one that the workspace excludes too, that does not take
   the workspace's lints, which forbid unsafe code. The one exception is kelva-kernel-clock, which has a
   list of its own: it says "deny" there, so that its one call can be allowed where it stands, and has
@@ -71,8 +72,8 @@ BASE, FOR_TESTS = "kelva-base", {
     "faults": "fault-injection",
     "schemas": "journal-schemas",
 }
-# The library that is for tests only.
-TEST_LIBRARY = "shuttle"
+# The library that is for tests only, and its parts, as Cargo.lock has them.
+TEST_LIBRARIES = {"shuttle", "shuttle-engine", "shuttle-schedulers", "shuttle-std"}
 # The one crate that may have unsafe code.
 WITH_UNSAFE = "kelva-kernel-clock"
 # The one crate that decides whether the clock is trusted, and so the only one that asks the kernel.
@@ -93,7 +94,7 @@ HINTS = {
     "fast and independent)."
     for rule, feature in FOR_TESTS.items()
 } | {
-    "library": f"To fix: name {TEST_LIBRARY} under [dev-dependencies] only (docs/testing.md, Thread orders).",
+    "library": "To fix: name shuttle under [dev-dependencies] only (docs/testing.md, Thread orders).",
     "lints": "To fix: [lints] is workspace = true in every crate, and the workspace forbids unsafe_code "
     f"(AGENTS.md, rule 3). {WITH_UNSAFE} alone has a list of its own: the workspace's, with unsafe_code "
     'at "deny".',
@@ -187,9 +188,9 @@ def findings(metadata: dict) -> list[tuple[str, str]]:
         name = packages[user]["name"]
         if name not in (DECIDES, WITH_UNSAFE) and any(d["pkg"] == crates[WITH_UNSAFE] for d in deps[user]):
             found.append(("trust", f"{name} -> {WITH_UNSAFE}: only {DECIDES} asks the kernel about its clock"))
-        built = {d["pkg"] for d in deps[user] if any(kind["kind"] != "dev" for kind in d["dep_kinds"])}
-        if any(packages[dependency]["name"] == TEST_LIBRARY for dependency in built):
-            found.append(("library", f"{name} -> {TEST_LIBRARY}: for tests only"))
+        if name not in TEST_LIBRARIES:
+            built = {packages[d["pkg"]]["name"] for d in deps[user] if any(k["kind"] != "dev" for k in d["dep_kinds"])}
+            found += [("library", f"{name} -> {part}: for tests only") for part in sorted(built & TEST_LIBRARIES)]
     ours = [package for package in packages.values() if package["source"] is None]
     return found + [("lints", line) for line in without_the_lints(root, ours)]
 
@@ -289,9 +290,7 @@ def members() -> None:
 # print and no other. A case that names nothing is accepted.
 FOLDERS = {name: f"crates/{name}" for _, names, _ in LAYERS for name in names} | {
     "kelva-bench-device": "bench/crates/kelva-bench-device",
-    "tokio": "../registry/tokio",
-    "shuttle": "../registry/shuttle",
-}
+} | {n: f"../registry/{n}" for n in ("shuttle", "shuttle-engine", "shuttle-schedulers", "shuttle-std", "tokio")}
 FEATURES = {
     "kelva-base": {
         "fault-injection": ["tokio", "tokio/rt", "tokio/sync"],
@@ -302,6 +301,7 @@ FEATURES = {
 }
 DEVELOPMENT_GRAPH = {
     ("kelva-base", "shuttle", "dev"): [],
+    ("shuttle", "shuttle-engine", None): [],
     ("kelva-drivers", "kelva-base", None): [],
     ("kelva-drivers", "kelva-base", "dev"): ["simulated-clock"],
     ("kelva-drivers", "kelva-bench-device", "dev"): [],
@@ -536,9 +536,9 @@ CASES = {
         "entries": {("kelva-node", "kelva-base", None): ["journal-schemas", "store"]},
         "refused": {"schemas": ["kelva-node: [dependencies] kelva-base turns on journal-schemas"]},
     },
-    "the_library_of_thread_orders_under_dependencies": {
-        "entries": {("kelva-base", "shuttle", None): []},
-        "refused": {"library": ["kelva-base -> shuttle: for tests only"]},
+    "the_library_of_thread_orders_and_its_parts_under_dependencies": {
+        "entries": {("kelva-base", part, None): [] for part in FOLDERS if "shuttle" in part},
+        "refused": {"library": [f"kelva-base -> {part}: for tests only" for part in FOLDERS if "shuttle" in part]},
     },
     "the_library_of_thread_orders_in_the_bench_and_through_another_library": {
         "entries": {("kelva-bench-device", "shuttle", "build"): [], ("tokio", "shuttle", None): []},

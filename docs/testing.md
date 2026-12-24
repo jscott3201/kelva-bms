@@ -317,8 +317,8 @@ written or next changed. Code that only takes a lock and gives it back needs non
   at the end. Each lock or yield that only the scenario adds makes a rare order rarer, so count with a plain atomic.
 - **Plant a fault before you trust it,** and count over 20 runs or more how often the test is red. With two needless
   yields and fewer orders, the queue's first test missed a fault in 18 of 30 runs.
-- **`[dev-dependencies]` only.** No program that ships has shuttle in it. The gate refuses it anywhere else, in the
-  bench too ([`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py)).
+- **`[dev-dependencies]` only.** No program that ships has shuttle in it. The gate refuses it and its parts anywhere
+  else, in the bench too ([`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py)).
 
 **A red test** prints the seed of the order that failed. This runs that order first, with nothing changed in the source:
 
@@ -370,11 +370,13 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
   library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
   it cannot read it. Both hold the BACnet stack's crates to one commit.
-- **A part that stops early.** No part of the gate ends green before its last line.
-  [`scripts/check-exit-traps.py`](../scripts/check-exit-traps.py) plants a variable that nobody set behind each `EXIT`
-  trap of the gate and expects a red result, with every bash that is here: the 3.2 of macOS gives such a trap the
-  status 0. Hygiene runs it, and CI, which has bash 5 alone, cannot see that fault. So a change to a trap needs a run on
-  a Mac.
+- **A part that stops early.** Three functions of the gate remove what they wrote with an `EXIT` trap: the parts for
+  the web workspace and for the guide, and the check of the pins. When a script stops at a variable that nobody set,
+  the bash of macOS (3.2) gives such a trap the status 0, and the part would end green.
+  [`scripts/check-exit-traps.py`](../scripts/check-exit-traps.py) plants such a variable in front of the last line of
+  each of the three and expects a red result, with every bash that is here. It refuses any other trap in `.agents/`
+  and `scripts/`, but for those of two self-tests, which it names and does not try. Hygiene runs it after its own
+  cases. CI has bash 5 alone and cannot see the fault, so a change to a trap needs a run on a Mac.
 - **Bench containment.**
   [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
   `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
