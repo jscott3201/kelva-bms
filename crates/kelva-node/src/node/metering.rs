@@ -50,18 +50,18 @@ impl Metering {
         loop {
             sleep(self.pace.left()).await;
             let hour = Some(self.meter.look());
-            if self.told != hour {
-                self.tell().await;
+            if self.told != hour && self.tell().await {
                 self.told = hour;
             }
         }
     }
 
-    /// Writes the lines as they are now.
-    pub(super) async fn tell(&self) {
+    /// Writes the lines as they are now. `false` when there are none, because no thread came to read the parts in time.
+    pub(super) async fn tell(&self) -> bool {
         let meter = self.meter.clone();
         let readings = aside(READ, move || meter.readings(ANSWER)).await;
         readings.iter().for_each(tell);
+        readings.is_some()
     }
 }
 

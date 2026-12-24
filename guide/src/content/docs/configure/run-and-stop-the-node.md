@@ -388,7 +388,7 @@ A node that [ends itself](#when-the-node-ends-itself) with exit code 3, or is ki
 | `part` | What the bytes are |
 | --- | --- |
 | `log` | What the node has handed to standard error. The program that takes the lines decides how much of it gets to the disk. |
-| `node_store_log` | What the changes have added to the log file of the store. A change of more than about 1.8 MB can write a little more. |
+| `node_store_log` | What the changes have added to the log file of the store. A change of more than about 1.8 MB can write more than that. |
 | `node_store_checkpoint` | What the node has moved from that log file into the database of the store. |
 | `snapshots` | What a stop stores of the fault rules. `part_of` says that `node_store_log` has these bytes too. |
 

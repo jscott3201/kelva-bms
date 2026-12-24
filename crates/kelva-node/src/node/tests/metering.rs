@@ -5,12 +5,17 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kelva_base::meter::{Answer, Found, PartReading, Reading, Readings, Reason, Said, Source};
-use kelva_base::store::{LockTimes, LongestWaits};
-use tokio::task::yield_now;
+use kelva_base::clock::Clock;
+use kelva_base::meter::{
+    Answer, Found, Meter, PartReading, Reading, Readings, Reason, Said, Source,
+};
+use kelva_base::store::{LockTimes, LongestWaits, Store};
+use tokio::runtime::Builder;
+use tokio::task::{spawn_blocking, yield_now};
+use tokio::time::timeout;
 
-use super::building::{Building, Lines, Log};
-use crate::node::metering::tell;
+use super::building::{Building, Folder, Lines, Log};
+use crate::node::metering::{Metering, tell};
 use crate::node::snapshots::tests::until_the_rule_judges;
 use crate::node::start::TABLES;
 
@@ -133,6 +138,29 @@ async fn a_part_that_never_says_what_it_uses_has_a_line_that_says_so_and_holds_u
     let missing = "WARN a part does not say what it uses part=\"hangs\" reason=\"no_answer\"";
     assert_eq!(log.with("does not say what it uses"), [missing; 2]);
     assert_eq!(written(&log, "node_store_log").len(), 2);
+}
+
+/// The only thread that may block is taken, as on a machine that stands still.
+#[test]
+fn lines_that_nobody_could_read_in_time_come_with_a_later_look() {
+    let (log, folder, clock) = (Log::new(), Folder::new(), Clock::system());
+    let store = Store::open(&folder.store()).unwrap();
+    let mut metering = Metering::of(Meter::new(clock.clone()), &store, clock);
+    let mut runtime = Builder::new_current_thread();
+    let runtime = runtime.enable_time().max_blocking_threads(1).build();
+    runtime.unwrap().block_on(async {
+        let (goes, may_go) = mpsc::channel::<()>();
+        spawn_blocking(move || may_go.recv());
+        let _ = timeout(Duration::from_millis(2_500), metering.follow()).await;
+        assert_eq!(log.with(""), Vec::<String>::new());
+        drop(goes);
+        for _ in 0..30 {
+            if log.with("").is_empty() {
+                let _ = timeout(Duration::from_secs(1), metering.follow()).await;
+            }
+        }
+    });
+    assert_eq!(written(&log, "node_store_log").len(), 1);
 }
 
 /// Every part that there is and every crate that can change the store, with the longest number that a reading can have, in
