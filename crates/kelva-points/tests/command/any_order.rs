@@ -261,7 +261,8 @@ impl World {
             }
             Event::WaitHangs => {
                 if self.is_waiting() {
-                    self.site.pass_quickly(LONGEST_WAIT).await;
+                    // A minute more, so that a claim that is left then is late.
+                    self.site.pass(LONGEST_WAIT + MINUTE).await;
                 }
             }
             Event::PartEnds => {

@@ -87,7 +87,7 @@ pub enum Event {
     },
     /// The wait for the clock is over, if there is one, and the clock is trusted or not.
     WaitEnds { is_trusted: bool },
-    /// If the node waits for the clock, nobody says that this is over, for as long as it may wait.
+    /// If the node waits for the clock, nobody says that this is over, for longer than it may wait.
     WaitHangs,
 }
 

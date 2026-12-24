@@ -415,7 +415,8 @@ impl Site {
         self.pass_in_steps_of(STEP, time).await;
     }
 
-    /// The same for a long time in which little happens.
+    /// The same for a long time in which little happens. No order may be under way: a change of the ledger during such a step
+    /// seems to take a second, and a release goes ahead of a store that is so slow.
     pub async fn pass_quickly(&self, time: Duration) {
         self.pass_in_steps_of(SECOND, time).await;
     }
