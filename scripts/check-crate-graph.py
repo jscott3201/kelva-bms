@@ -72,7 +72,8 @@ BASE, FOR_TESTS = "kelva-base", {
     "faults": "fault-injection",
     "schemas": "journal-schemas",
 }
-# The library that is for tests only, and its parts, as Cargo.lock has them.
+# The library that is for tests only, and its parts, as Cargo.lock has them. Nothing compares the names: whoever
+# moves the pin of shuttle looks at them again.
 TEST_LIBRARIES = {"shuttle", "shuttle-engine", "shuttle-schedulers", "shuttle-std"}
 # The one crate that may have unsafe code.
 WITH_UNSAFE = "kelva-kernel-clock"

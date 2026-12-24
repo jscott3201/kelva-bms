@@ -374,9 +374,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   the web workspace and for the guide, and the check of the pins. When a script stops at a variable that nobody set,
   the bash of macOS (3.2) gives such a trap the status 0, and the part would end green.
   [`scripts/check-exit-traps.py`](../scripts/check-exit-traps.py) plants such a variable in front of the last line of
-  each of the three and expects a red result, with every bash that is here. It refuses any other trap in `.agents/`
-  and `scripts/`, but for those of two self-tests, which it names and does not try. Hygiene runs it after its own
-  cases. CI has bash 5 alone and cannot see the fault, so a change to a trap needs a run on a Mac.
+  each of the three and expects a red result, with the bash that `PATH` names and with `/bin/bash`. It refuses any
+  other line with a trap in the shell scripts of `.agents/` and `scripts/`, but for those of two self-tests, which it
+  names and does not try. Hygiene runs it after its own cases. CI has bash 5 alone and cannot see the fault, so a
+  change to a trap needs a run on a Mac.
 - **Bench containment.**
   [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
   `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is

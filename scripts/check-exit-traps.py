@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show that a part of the gate with an EXIT trap is red when it stops early, on every bash that is here.
+"""Show that a part of the gate with an EXIT trap is red when it stops early, with the bash of PATH and /bin/bash.
 
     python3 scripts/check-exit-traps.py               check the scripts of this tree (gate hygiene)
     python3 scripts/check-exit-traps.py --self-test   check the rules below against fixed cases (gate hygiene)
@@ -8,8 +8,8 @@ When `set -u` stops a script at a variable that nobody set, the bash of macOS (3
 status 0 and ends with it. So a part of the gate that has such a trap sets `finished` on its last line, and its
 trap ends red without that. This refuses
 
-- a trap in a shell script of .agents/ or scripts/ that TRAPS does not name. Every line with the word counts that is
-  not a comment, in whatever form it is written.
+- a line with a trap in a shell script of .agents/ or scripts/ that TRAPS does not name. Every line with the word
+  counts that is not a comment, in whatever form it is written.
 - a part that sets `finished` anywhere but on its last line, or not at all.
 - a part that is not red at such a variable, which this plants in front of the last line of a copy, or that is red
   without one.
@@ -218,6 +218,17 @@ def self_test() -> None:
         expect(case, {PART: GOOD.replace(text, other, 1)}, refused if case in CASES or old else None)
     for case, (name, text, refused) in FILES.items():
         expect(case, {PART: GOOD, name: text}, refused)
+    # The whole program, in a tree that has no script but this one: every trap in TRAPS is gone.
+    with tempfile.TemporaryDirectory() as tmp:
+        program = Path(tmp) / "scripts" / Path(__file__).name
+        program.parent.mkdir()
+        program.write_bytes(Path(__file__).read_bytes())
+        done = subprocess.run([sys.executable, str(program)], capture_output=True, text=True)
+    if done.returncode != 1 or not re.match(f"FAIL: .*{UNNAMED}.*: .agents/gate.sh guide", done.stderr):
+        failures.append(
+            f"FAIL: check-exit-traps the_program_on_a_bad_tree: want it red, got status {done.returncode}: "
+            f"{done.stdout}{done.stderr}"
+        )
     if failures:
         sys.exit("\n".join(failures))
     print("Exit trap rules hold.")
