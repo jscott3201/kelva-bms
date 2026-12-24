@@ -55,10 +55,11 @@ has one line, `a fault rule is parked`, with the cause in `why`. The API has it 
 | `panicked` | The rule failed twice within an hour. After the first time the log says `a fault rule has panicked`, and the rule goes on. |
 | `engine_not_built` | The node cannot build what runs the rule. |
 | `engine_build_stalled` | The `loader` hung or failed while it built what runs the rule. The node does not try that again. A rule that still runs goes on, and is parked when it next has to start fresh. That can be days later. |
-| `clock_out_of_range` | The rule cannot work with the time that the node counts in. |
+| `clock_out_of_range` | The rule cannot work with the time that the node counts in, or time went back for it twice within an hour. After the first time the log says `a fault rule has found a step of the clock that nobody reported`, and the rule goes on. |
 
 1. Find what the log says of the cause:
    - For `panicked`, read the hour before that line. It has the text of both failures.
+   - For `clock_out_of_range`, look in the same hour for the line about a step of the clock.
    - For `engine_build_stalled`, search back for lines with `part=loader` and the `cause` `given_up` or `ended_unasked`,
      or with `after=parked`. They can be much older than the line of the rule.
 2. Report it as a defect of the node, with those lines and the name of the rule.
