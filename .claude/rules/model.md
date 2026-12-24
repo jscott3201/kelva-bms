@@ -91,7 +91,7 @@ wins: tell the lead so this file is corrected.
 - A site tag is declared before it is used (v0.7.1, AIO-1186): one spelling, set kinds and values. It
   never drives binding. A type or tag change that moves something in an alarm scope or a schedule target
   is a binding basis change, in a grant's scope (tags only) an authority change; the plan names it.
-- A tenant is a record with dated spaces and dated meter shares (v0.15, AIO-925), not a site tag: one tenant
+- A tenant is a record with dated spaces and dated meter shares (v0.16, AIO-925), not a site tag: one tenant
   or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
   of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack
   view or the Turtle export.
@@ -103,7 +103,7 @@ wins: tell the lead so this file is corrected.
 - A tenant's name and reference are personal data (it may be a sole trader) and can be erased in every
   version. Changes need Tenant work. No agent holds either right, and no agent tool returns tenants.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to
-  Haystack clients from v0.16 Integrate (AIO-531); it shows accepted facts only, never site types or site tags.
+  Haystack clients from v0.17 Integrate (AIO-531); it shows accepted facts only, never site types or site tags.
   The Turtle export of a revision is on neither query path: written on first request after a
   publish into the cache directory, never backed up, removed at the next publish or node update;
   the last revision that passed its check keeps its file until a newer one passes.

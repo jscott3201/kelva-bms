@@ -294,7 +294,7 @@ The demand response note (AIO-58) is blocked on this one. It can assume the foll
 
 - A demand strategy is a program deployed like any other, with the source class “demand”.
 - The site demand state (mode and level) reaches a strategy as ordinary bound inputs. The service that computes it writes those points.
-- A strategy’s level per equipment group is an output written through command authority with a lease, so an event that ends, or a node that stops, releases the shed without a separate expiry mechanism.
+- A strategy’s level per equipment group is an output written through command authority with a lease, so an event that ends releases the shed without a separate expiry mechanism. A node that stops hard does not: BACnet slots do not expire, so the shift stays until the boot sweep of the next start, or until a device-side fallback where the controller has one ([demand-response.md](demand-response.md), “When things stop”).
 - A strategy can be replayed over a past peak day before it runs, and run in shadow through a real event before it is promoted.
 - Fault rules can take the demand state as an input, so a deliberate shed does not raise a comfort fault.
 
