@@ -208,9 +208,10 @@ and the time of signing, and a verifier can chain the link key to the node's pub
 
 **Ending a pairing at the relay.** The operator can end it too, with `kelva-relay unpair <relay name>`, for a box that
 was stolen or that nobody can reach. The relay closes the tunnel, refuses the node's key from then on and never gives
-the name to another node. With several relays each does so once it has read the change ("What the relay reads"), and
-the command says which has ("The self-hosted relay"). The relay keeps the name's site id and signing keys, so a code
-that replaces a node still works after this, for the box that takes the place of a stolen one ("Restoring a box").
+the name to another node. Only a statement signed by the operator key can lift such an end ("The self-hosted relay").
+With several relays each does so once it has read the change ("What the relay reads"), and the command says which has
+("The self-hosted relay"). The relay keeps the name's site id and signing keys, so a code that replaces a node still
+works after this, for the box that takes the place of a stolen one ("Restoring a box").
 
 **Rights.** Pairing and unpairing need the Administer access right and a fresh sign-in; an agent may
 never pair or unpair. Both are authority changes, and neither uses the confirm window of
@@ -241,9 +242,10 @@ relay, so a break-in at a relay does not give it away.
 - **A clock that is not trusted.** The node opens no tunnel then, because the relay's public certificate cannot be
   checked ([certificates-and-keys.md](certificates-and-keys.md), "Clock"). So after a start without a time source the
   site cannot be reached from afar until the clock is trusted, and the health point gives that reason. A tunnel that
-  is up when the clock loses its trust stays up. It may also change to a new WebSocket then: the node checks that the
-  relay's key is the one on the list and not the dates of its certificate, and the QUIC connection inside is proven
-  already. The node does not judge the end of the list meanwhile; the counter holds without a clock.
+  is up when the clock loses its trust stays up. It may also change to a new WebSocket then: the QUIC connection
+  inside has proven the relay already, so the node checks the outer certificate without its dates: its key against the
+  list, or, behind a proxy that inspects TLS, its chain up to the proxy's authority. The node does not judge the end
+  of the list meanwhile; the counter holds without a clock.
 - **How it arrives.** Over a working tunnel, or from a relay at the start of a connection, before that relay's own
   key is checked. At the start of a connection the relay's public certificate is checked first. Then the node reads the
   list, at most 32 KiB and for at most 10 seconds, and checks the operator's two signatures and the counter, and
@@ -491,17 +493,21 @@ of 50 resets a second. In the trial 1,000 nodes were back 15 to 17 s after a cra
 are single runs, so they are starting values and not limits for a test.
 
 - **What they are worth to a thief.** They open no session, prove no identity and name no site. Whoever has the reset
-  key and also sees a tunnel's packets can end that tunnel, and the node dials again. They are stored as the relay's
-  own key is.
+  key and also sees a tunnel's packets can end that tunnel, and the node dials again. Whoever has only the key for the
+  ids can make ids that pass, so the relay answers them up to its limit, and nothing more. They are stored as the
+  relay's own key is.
 - **Each relay has its own.** They are on no list, in no backup and never shared: with one reset key at two relays,
-  one could be made to end the tunnels of the other (RFC 9000, section 21.11). When they are missing the relay makes
-  new ones, which costs one slow return of the nodes. A relay that gets a new key of its own makes both anew.
+  one could be made to end the tunnels of the other (RFC 9000, section 21.11). For the same reason all sockets of one
+  relay belong to one endpoint. When they are missing the relay makes new ones, which costs one slow return of the
+  nodes. A relay that gets a new key of its own makes both anew.
 - **The connection ids are the relay's own kind.** The library's ids have only 24 random bits and a check that is not
   cryptographic, so a stranger could make ids that pass, and an id could come up twice, with a reset that somebody has
   seen. The build uses ids with at least 64 random bits and a 64-bit keyed check. So the relay answers only for ids
-  that it made itself, and a higher limit of resets does not serve strangers.
+  that it made itself, and nobody can make one up.
 - **The limit stays a limit,** 5,000 a second as in the trial. A reset is always smaller than the packet that caused
-  it.
+  it, so nothing is amplified. The limit is one for the whole relay, and a stranger can get a valid id by starting a
+  handshake, or repeat one that they saw. So a stranger can use the limit up after a crash, and then the nodes come
+  back as slowly as without resets.
 
 The relay keeps a pairing record per node and routes
 client connections by server name. The open relay serves one owner's sites. Two relays of one operator on one relay list are
@@ -516,9 +522,21 @@ node's signed statement for its site-link key, and whether the pairing has ended
 - **Who takes a request to pair.** A relay that is not the holder answers with the list, and the node goes to the
   holder that the list names. The first handshake is with the holder too, and the other relay learns of a pairing only
   once it is in force.
-- **An end is final.** A pairing is known by its site-link key. Each relay keeps the ended keys for good, and the two
-  exchange them in both directions. No reading, no change of the holder and no older copy of the records brings one
-  back. Whoever pairs again has a new key.
+- **An end is final for everybody but the operator key.** A pairing is known by its site-link key. An end stops that
+  key at once. Each relay keeps the ends for good, and the two exchange them in both directions. No reading, no change
+  of the holder and no older copy of the records brings a key back. Whoever pairs again has a new key.
+- **Only the operator can lift an end,** with a statement signed by the operator key (`kelva-relay operator lift`).
+  This is for a relay that was broken into: it can end every pairing at both relays. The operator first takes that
+  relay's key off the list, so that it can add no more ends, and then lifts the false ones. No site needs a visit,
+  because a node whose pairing was ended keeps dialling. A statement names the site-link keys and the single ends that
+  it lifts, so a later `unpair` of the same key counts again. The relays keep and exchange these statements as they do
+  the ends. Each end is kept with the relay that it came from and the time it arrived, and the tool lists them for the
+  operator, who leaves out the boxes that really were stolen. It refuses to lift an end where the name has another
+  pairing in force. An operator key that lay on that relay counts as exposed, and then every site pairs again ("The
+  relay list"), so the guide advises to keep it elsewhere.
+- **A limit on ends.** A relay takes every end for a key that it has on record. Of keys that it does not know it keeps
+  10,000 at most (a starting value). Past that it takes none and says so in its health answer, and such an end stays
+  open at the relay that sent it.
 - **An end is done when both relays have it.** `kelva-relay unpair` works at either relay and waits for the other
   one's answer. Without it the command says "ended here only", names the relay that is missing and exits with an
   error, so the operator can run it there too. Until the end is passed on, the relay says so in its health answer. For
@@ -532,17 +550,26 @@ node's signed statement for its site-link key, and whether the pairing has ended
   signs. A relay takes over with the time in its log.
 - **A relay that starts** reads the newest list and the other relay's records before it takes a tunnel. When the other
   one does not answer, it goes on by itself if its own records were in step within the last 24 hours. Otherwise it
-  waits until a person confirms that the other one is gone. That confirmation holds until the other is back. A relay
-  whose records came from a backup always waits for the other relay or a person, and shows the time of the backup,
-  also where there is only one relay.
+  waits until a person confirms that the other one is gone. The health answer asks for that as soon as the other one
+  has been away for an hour, so a person can confirm it before a restart needs it. The confirmation holds until the
+  other is back. A relay that was taken off the list is not waited for. A relay that is not the holder keeps its limit
+  of 24 hours all the same. A relay whose records came from a backup always waits for the other relay or a person, and
+  shows the time of the backup, also where there is only one relay.
 - **An old holder that comes back** makes no codes and drops the ones not used yet, once it has read the newer list.
-  Where one name then has two pairings in force, the one made under the list with the higher counter stays and the
-  other is ended.
+  It may have paired a site before that. The new holder takes over a pairing that only the old one has, unless its key
+  was ended.
+- **Two pairings of one name.** Whoever reads a record checks the node's statement in it against the signing keys that
+  it already has for that name, and refuses the record when they do not fit. Where two pairings of one name are then
+  in force, the one made under the list with the higher counter stays. Under the same counter the one with the later
+  signed statement stays. The other one is ended.
 - **A node that has a newer list than its relay** shows it. The relay checks the operator's signatures and the
   counter, as a node does.
 - **What is left.** An end that was reported as open and that nobody followed up, when the relay that has it is lost
-  for good. And an old holder that still runs, but that neither the operator, nor the other relay, nor a node with the
-  new list reaches. The operator then takes it off the list and its address out of DNS.
+  for good. An old holder that still runs, but that neither the operator, nor the other relay, nor a node with the new
+  list reaches: the operator takes it off the list and its address out of DNS. A relay that runs on from a snapshot of
+  a virtual machine: it cannot see that its records are old, so the guide says to start such a copy only where it
+  reaches the other relay, and to restore a single relay from its own backup. And after a break-in the sites whose
+  pairings were ended are cut off until the operator has lifted the ends.
 
 **Where the code lives** (design lead, 2026-12-24). Two new crates: `kelva-link` has the messages, their readers and
 the tunnel over both paths, and depends on `kelva-base` only. `kelva-relay` is the program, and depends on those two.
