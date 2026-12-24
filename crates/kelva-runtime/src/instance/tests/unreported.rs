@@ -218,7 +218,7 @@ fn a_second_step_within_an_hour_of_the_first_parks_the_rule_and_a_panic_does_not
 /// Each stands where its trackers judge until the other one is there too.
 #[test]
 fn of_two_rules_that_find_a_step_at_the_same_moment_exactly_one_tells_the_node() {
-    for _ in 0..200 {
+    for _ in 0..20 {
         let mut rules = Rules::<3>::running();
         rules.table.take(HIGH, None);
         let together = Arc::new(Barrier::new(2));

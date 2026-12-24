@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -198,6 +199,34 @@ fn of_the_losses_that_many_threads_tell_at_once_none_is_missed() {
     let told = lock(&losses.0.told).newest;
     assert_eq!(told, (points.len() * (EACH + 1)) as u64);
     assert_eq!(hears(&mut instance), []);
+}
+
+/// The two come to each round within some nanoseconds of each other, and there are enough rounds that they overlap in some.
+#[test]
+fn of_two_instances_that_find_a_step_at_the_same_moment_only_one_tells_of_it() {
+    let rounds: Vec<_> = (0..20_000)
+        .map(|_| (simulated().1, AtomicUsize::new(0)))
+        .collect();
+    let finds = || {
+        let numbers = rounds.iter().map(|(losses, here)| {
+            here.fetch_add(1, Ordering::Relaxed);
+            while here.load(Ordering::Relaxed) < 2 {
+                thread::yield_now();
+            }
+            losses.found_by_an_instance()
+        });
+        numbers.collect::<Vec<_>>()
+    };
+    let (one, other) = thread::scope(|scope| {
+        let one = scope.spawn(finds);
+        (finds(), one.join().unwrap())
+    });
+    for told in one.into_iter().zip(other) {
+        assert!(
+            matches!(told, (Some(1), None) | (None, Some(1))),
+            "{told:?}"
+        );
+    }
 }
 
 /// How long a test waits for what must not happen. In a test that fails it happens at once.
