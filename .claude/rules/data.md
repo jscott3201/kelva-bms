@@ -55,7 +55,7 @@ corrected.
   inline on it (the shape check cannot see an automatic index). A ledger may key on
   `sequence INTEGER PRIMARY KEY` and keep its id in a column named for the kind.
 - Civil instants end in `_utc_us`. Monotonic time ends in `_ns` beside the boot id. Engine time
-  ends in `_ns` beside the instance's run (`run_number`). A session offset is comparable only
+  ends in `_ns` beside the instance's run (`run_number`), in a snapshot beside the start that wrote it. A session offset is comparable only
   within its session.
 - The start counter (AIO-457) orders records and restarts, and is never the boot id.
 - A point's value is tagged text with `unit` and `scale`. An enumeration is one snake_case word

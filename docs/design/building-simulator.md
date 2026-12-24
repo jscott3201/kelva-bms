@@ -63,6 +63,10 @@ A file over a bound, two devices with one instance, name or address, an object w
 whose value type does not fit its object are refused at the start, each with the entry that is wrong.
 `kelva-simulator check` finds them all in one run and starts nothing.
 
+The scale bench's file of change rates, which `load` reads, has bounds of its own: 64 KiB, 32 classes of
+points, 500 points for a device, 1 KiB for a `note` and 3 levels. A class of analog inputs or accumulators
+may name its `units`, by the protocol's name as in `types`, and has "no units" without it (AIO-395).
+
 **While it runs**, `kelva-simulator device <name> silent` takes a device off the network and `back` returns
 it, over a local socket. The socket exists only with `--control <path>`, has mode 0600, and takes one short
 line per request; a longer or unknown one is refused. The scenario runner uses it for lost devices. There is

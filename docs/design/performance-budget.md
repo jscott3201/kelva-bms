@@ -53,6 +53,8 @@ The design load is what a class must carry for 30 days with every budget below m
 | Workspace sessions at once | 10 | 25 | 50 |
 | Agent sessions at once | 2 | 5 | 10 |
 
+The samples a second are what the recorder writes. Devices have to change more often than that, because a reader that polls misses a change between two reads, a meter is recorded every 15 minutes, and a point that stands still is written once a heartbeat ([histories.md](histories.md)). So a run at a design load reads the figure from the recorder's own count and chooses its file of change rates to reach it (design lead, 2026-12-24, AIO-395, AIO-400).
+
 The engine is not what limits these counts. The limits are memory, flash writes, startup time and, outside the node, the field networks: a BACnet MS/TP trunk behind a router answers a few requests a second, so 100 devices on MS/TP take minutes to read in full whatever box the node runs on.
 
 ## Budgets per class

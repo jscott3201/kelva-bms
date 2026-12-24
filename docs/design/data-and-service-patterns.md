@@ -191,7 +191,7 @@ The owner looks at it again after Turso's 1.0. The design lead adds: after about
 | Reference | Named for its role, `TEXT` holding the id; a foreign key only inside one crate | `equipment`, `point`, `writer` |
 | Civil instant | Suffix `_utc_us`; `INTEGER` microseconds since 1970 UTC from the clock port | `read_utc_us` |
 | Monotonic time | Suffix `_ns`; `INTEGER` nanoseconds of the boot clock, always beside the boot id it belongs to | `ends_boot_ns` with `ends_in_boot` |
-| Engine time | Suffix `_ns`; `INTEGER` nanoseconds of the instance’s own time, beside the instance’s run it belongs to | `engine_time_ns` with `run_number` and `run_origin_ns` |
+| Engine time | Suffix `_ns`; `INTEGER` nanoseconds of the instance’s own time, beside the instance’s run it belongs to; in a snapshot, beside the number of the node start that wrote it | `engine_time_ns` with `run_number` and `run_origin_ns` |
 | Session offset | Suffix `_ns`; `INTEGER` nanoseconds of the monotonic clock from a session’s origin, comparable only within that session | `due_ns` with `session` in a fault event |
 | Duration | Suffix for its unit, `_ms` or `_ns` | `stale_after_ms` |
 | Value of a point | `TEXT`, tagged, one schema shared with the API (`number:21.5`, `boolean:true`, `state:3`, `bits:<hex>`), so a number is exact and a value that is not a finite number can still be stored; always in the point’s own unit, with the unit as its register code and scale | `value`, `unit`, `scale` |

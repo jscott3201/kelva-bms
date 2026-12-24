@@ -40,7 +40,8 @@ lead moves the rules in when the release opens.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
   store cannot take is logged and counted in the next one; a minute later one with the state of then is tried
   (AIO-745). At most one entry a minute for each
-  part, with the count of those held back; ended unasked, parked and stopped by a person go at once.
+  part, with the count of those held back; ended unasked, its own trip of the store guard, parked and stopped by a
+  person go at once.
   A part without a restart limit has one entry an hour from its fourth end in an hour on (AIO-1114).
   The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot

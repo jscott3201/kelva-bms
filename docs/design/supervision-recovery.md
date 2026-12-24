@@ -92,7 +92,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | --- | --- | --- |
 | Class | Core, service or job | |
 | Restart rule | Always, only after an unasked end, or never | Always |
-| Restart limit | Restarts inside a window before the child is parked, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard by its own doing inside this window parks at once, but for these two |
+| Restart limit | Restarts inside a window before the child is parked, but for one after a silence at the store, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard by its own doing inside this window parks at once, but for these two |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
 | Stop limit | How long a stop may take before the child is cut off | 5 s |
@@ -243,13 +243,17 @@ services; the core keeps that rule. A child is declared once, when the node is w
   commit that has begun runs to its end, keeps its answer and is never a trip of the guard, because nobody can end it and
   a slow disk is no defect of the service. Only the stall limit of the service still judges it, like any call that does
   not come back. A run that is silent for that limit while it is at the store is given up and replaced, but the restart counts
-  only for the back-off and not for the restart limit, so a disk that hangs again and again parks nothing. Silence
-  anywhere else counts as before, and so do two threads that hang at one time (design lead, 2026-12-24, AIO-1115). The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
+  only for the back-off and not for the restart limit, so a disk that hangs, comes back and hangs again parks nothing.
+  It does count in the restarts in 24 h and for the alarm of a service restarted too often in a day, because nothing else
+  then tells a person of the disk. Silence anywhere else counts as before, and two threads that hang at one time still
+  park it (design lead, 2026-12-24, AIO-1115). A service says itself that it is at the store: the recorder does, and the
+  state writer from AIO-1114 on. The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
 - **Whose doing a trip was** (design lead, 2026-12-23, AIO-1115). It is the service's own when its thread was computing for at
   least half of the time, by the thread's own clock, and then a fault of the service. When the computing time
-  cannot be read, the trip is the disk's. On a virtual machine whose kernel does not take off the time that a busy host
-  kept, such time counts as computing, so a trip can look like the service's own. That is not measured; the simulated
-  runs before v0.12 look at it. Every other one is the disk's, or that of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
+  cannot be read, the trip is the disk's. Every other one is the disk's, or that of a busy box: a statement that reads a page can wait for the disk as a commit does.
+  On a virtual machine whose kernel does not take off the time that a busy host kept, such time counts as computing, so a
+  trip can look like the service's own. That is not measured; the simulated runs before v0.12 look at it. A change that
+  tripped for the disk is refused like one
   that was refused as busy and tried again, no sooner than 1 s later, doubling to 60 s until one is stored, because each
   try holds the store for 2 s. It restarts nothing and parks nothing, and the store's health condition tells a person
   when a change of a service has waited for 10 minutes (AIO-266). A service that reads far too much from the disk by its
@@ -295,8 +299,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
   over, one entry is written with the state that holds then and how many were held back; where that state is the one
   the newest entry has, it is written all the same, for the count. Four changes are never held back and take the
-  count with them: ended unasked (but for the parts of the next point), a trip of the store guard by the part's own
-  doing, parked, and stopped by a person. What has no entry yet when the node stops gets one
+  count with them: ended unasked and a trip of the store guard by the part's own doing (both but for the parts of the
+  next point), parked, and stopped by a person. What has no entry yet when the node stops gets one
   line in the log for each part, with the count, so that the stop does not wait for the store (design lead, 2026-12-22).
 - **A part without a restart limit that keeps failing** could still make an entry a minute for ever, because nothing parks
   it. Its first three ends in an hour have their entries at once, like those of any part. From the fourth on it has one

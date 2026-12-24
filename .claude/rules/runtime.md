@@ -72,7 +72,7 @@ that the table at the end names before you build a part of it.
   timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it
   (paused time runs from the end of the lease to a release that restores; a hold past the limit, a
   restart, a suspend or a panic does not count), and so does the third fresh start after a hold within
-  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock too.
+  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock.
   A clock that now reads earlier than at the last accepted frame gives an unknown gap: start fresh.
   A confirmed loss adds to a boot clock gap, never to a UTC gap.
 - A restored state leaves out an instant less than 3/4 period after its last accepted frame; the gap
