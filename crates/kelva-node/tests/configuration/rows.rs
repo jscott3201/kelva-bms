@@ -3,21 +3,26 @@
 use std::collections::BTreeSet;
 
 use kelva_base::digest::Digest;
-use kelva_base::id::kind;
+use kelva_base::id::{EntityKind, kind};
 use kelva_model::canonical;
 use kelva_model::document::SectionDocument;
 use kelva_model::record::ChangeClass::{
     Additive, Authority, BindingBasis, Control, Label, ReadBehaviour,
 };
-use kelva_model::record::{Change, ChangeClass, RECORDS};
+use kelva_model::record::Presence::{Needed, Optional};
+use kelva_model::record::{Change, ChangeClass, Field, Presence, RECORDS};
 use kelva_model::rows::{Fields, RowId, SiteRows};
 use kelva_model::section::Section;
+use kelva_model::value::ValueType::{
+    Id, Ipv4, Ipv4WithPort, KeyOf, Number, RegisterName, Text, Whole, Word,
+};
+use kelva_model::value::{KeyType, ValueType};
 use kelva_node::configuration::{Configuration, Refused, Site, from_rows, rows_of};
 use kelva_runtime::author::Author;
 use kelva_runtime::binding::DeviceFault;
 use serde_json::{Value, json};
 
-use crate::fixture::{COMMAND, RULE, STATUS, accepted, edit, good, id, program_key, set};
+use crate::fixture::{COMMAND, RULE, STATUS, accepted, edit, good, id, program_key, set, set_in};
 
 /// The rows of the site that a file says. Asserts that they are read back as this site.
 #[track_caller]
@@ -157,132 +162,97 @@ fn a_file_gives_one_row_for_each_thing_that_it_names() {
     assert_eq!(through_a_revision(&rows).unwrap(), rows);
 }
 
-/// What a file has to say to change one field and nothing else: the table, the key and the line.
-type Edit = Option<(&'static str, &'static str, &'static str)>;
-
-/// A record, the classes of a new one and of one that goes away, and each field with the class of an edit.
-type Line = (
+/// A record, what its rows are found by, the classes of a new one and of one that goes away, and its fields: the name, the
+/// type, whether it has to be there, and the class of an edit.
+type Declared = (
     &'static str,
+    KeyType,
     [ChangeClass; 2],
-    &'static [(&'static str, ChangeClass, Edit)],
+    &'static [(&'static str, ValueType, Presence, ChangeClass)],
 );
 
 /// The table of the configuration note, "Sections of the site configuration".
-///
-/// `None` is for a field that no file changes alone: the ids and the name of the rule and its input are what other rows
-/// are found by, this build has one property and one program of the rule, a kind goes with a type of object, a unit
-/// brings a scale, and a pass a reason.
-const TABLE: &[Line] = &[
+const TABLE: &[Declared] = &[
     (
         "network",
+        KeyType::Own(EntityKind::Network),
         [Additive, BindingBasis],
-        &[(
-            "broadcast",
-            ReadBehaviour,
-            Some(("[network]", "broadcast", "broadcast = \"192.0.2.127\"")),
-        )],
+        &[("broadcast", Ipv4, Needed, ReadBehaviour)],
     ),
     (
         "device",
+        KeyType::Own(EntityKind::Device),
         [Additive, BindingBasis],
         &[
-            ("network", BindingBasis, None),
-            (
-                "instance",
-                BindingBasis,
-                Some(("[device]", "instance", "instance = 1002")),
-            ),
-            (
-                "address",
-                ReadBehaviour,
-                Some(("[device]", "address", "address = \"192.0.2.20:47809\"")),
-            ),
+            ("network", Id(&[EntityKind::Network]), Needed, BindingBasis),
+            ("instance", Whole, Needed, BindingBasis),
+            ("address", Ipv4WithPort, Needed, ReadBehaviour),
         ],
     ),
     (
         "point",
+        KeyType::Own(EntityKind::Point),
         [Additive, BindingBasis],
         &[
-            ("name", Label, Some(("# mode", "name", "name = \"Mode\""))),
-            ("device", BindingBasis, None),
-            (
-                "object_type",
-                BindingBasis,
-                Some(("# damper", "object_type", "object_type = \"analog-value\"")),
-            ),
-            (
-                "object_instance",
-                BindingBasis,
-                Some(("# mode", "object_instance", "object_instance = 0")),
-            ),
-            ("property", BindingBasis, None),
-            ("kind", BindingBasis, None),
-            ("unit", ReadBehaviour, None),
-            (
-                "scale",
-                ReadBehaviour,
-                Some(("# temperature", "scale", "scale = \"difference\"")),
-            ),
-            (
-                "lowest",
-                ReadBehaviour,
-                Some(("# damper", "range", "range = [-0.5, 100.0]")),
-            ),
-            (
-                "highest",
-                ReadBehaviour,
-                Some(("# mode", "range", "range = [1, 5]")),
-            ),
-            (
-                "stale_after_seconds",
-                ReadBehaviour,
-                Some(("# note", "stale_after_seconds", "stale_after_seconds = 63")),
-            ),
+            ("name", Text, Needed, Label),
+            ("device", Id(&[EntityKind::Device]), Needed, BindingBasis),
+            ("object_type", RegisterName, Needed, BindingBasis),
+            ("object_instance", Whole, Needed, BindingBasis),
+            ("property", RegisterName, Needed, BindingBasis),
+            ("kind", Word, Needed, BindingBasis),
+            ("unit", RegisterName, Optional, ReadBehaviour),
+            ("scale", Word, Optional, ReadBehaviour),
+            ("lowest", Number, Optional, ReadBehaviour),
+            ("highest", Number, Optional, ReadBehaviour),
+            ("stale_after_seconds", Whole, Needed, ReadBehaviour),
         ],
     ),
     (
         "fault_rule",
+        KeyType::Name,
         [Control, Control],
-        &[("program_key", Control, None), ("equipment", Control, None)],
+        &[
+            ("program_key", Text, Needed, Control),
+            ("equipment", Id(&[EntityKind::Equipment]), Needed, Control),
+        ],
     ),
     (
         "rule_input",
+        KeyType::Name,
         [Control, Control],
         &[
-            ("rule", Control, None),
-            ("input", Control, None),
-            ("point", Control, None),
-            ("device_fault", Control, None),
-            (
-                "device_fault_reason",
-                Control,
-                Some((
-                    "# of command",
-                    "device_fault_reason",
-                    "device_fault_reason = \"It is an old board\"",
-                )),
-            ),
-            (
-                "out_of_service",
-                Control,
-                Some((
-                    "# of command",
-                    "out_of_service",
-                    "out_of_service = \"pass\"",
-                )),
-            ),
+            ("rule", KeyOf("fault_rule"), Needed, Control),
+            ("input", Text, Needed, Control),
+            ("point", Id(&[EntityKind::Point]), Needed, Control),
+            ("device_fault", Word, Needed, Control),
+            ("device_fault_reason", Text, Optional, Control),
+            ("out_of_service", Word, Needed, Control),
         ],
     ),
     (
         "setting",
+        KeyType::Name,
         [Authority, Authority],
-        &[(
-            "value",
-            Authority,
-            Some(("[site]", "time_zone", "time_zone = \"America/Denver\"")),
-        )],
+        &[("value", Text, Needed, Authority)],
     ),
 ];
+
+#[test]
+fn the_records_of_a_site_are_those_of_the_table() {
+    let sections = [Section::Drivers, Section::Control, Section::Settings];
+    let declared = RECORDS.iter().filter(|it| sections.contains(&it.section()));
+    assert_eq!(declared.clone().count(), TABLE.len());
+    for record in declared {
+        let line = TABLE.iter().find(|(name, ..)| *name == record.name());
+        let (name, key, classes, fields) = line.unwrap();
+        assert_eq!(record.key(), *key, "{name}");
+        let of = |change| record.class_of(change).unwrap();
+        assert_eq!([of(Change::Added), of(Change::Removed)], *classes, "{name}");
+        let edited = |it: &Field| (it.name, it.value, it.presence, of(Change::Edited(it.name)));
+        let declared: Vec<_> = record.fields().iter().map(edited).collect();
+        assert_eq!(declared, *fields, "{name}");
+    }
+}
 
 /// Every row that is not the same here and there, with the names of the fields that differ.
 fn changed(before: &SiteRows, after: &SiteRows) -> Vec<(RowId, Vec<String>)> {
@@ -301,38 +271,152 @@ fn changed(before: &SiteRows, after: &SiteRows) -> Vec<(RowId, Vec<String>)> {
         .collect()
 }
 
+/// Each edit is of one table of the file: the record, its fields that differ then, the table, and the keys with their new
+/// values. A field stands alone but where the file has no other value without a second one.
 #[test]
-fn each_field_that_is_edited_changes_one_row_with_the_class_of_the_table() {
-    let sections = [Section::Drivers, Section::Control, Section::Settings];
-    let declared = RECORDS.iter().filter(|it| sections.contains(&it.section()));
-    let fields = |record: &str| {
-        let line = TABLE.iter().find(|(name, ..)| *name == record);
-        line.unwrap_or_else(|| panic!("{record} has no line in the table"))
-    };
+fn each_field_that_is_edited_changes_one_row() {
+    let equipment = format!("{:?}", id::<kind::Equipment>(2).to_string());
+    type Edit<'a> = (&'a str, &'a [&'a str], &'a str, &'a [(&'a str, &'a str)]);
+    let edits: &[Edit<'_>] = &[
+        (
+            "network",
+            &["broadcast"],
+            "[network]",
+            &[("broadcast", "\"192.0.2.127\"")],
+        ),
+        ("device", &["instance"], "[device]", &[("instance", "1002")]),
+        (
+            "device",
+            &["address"],
+            "[device]",
+            &[("address", "\"192.0.2.20:47809\"")],
+        ),
+        ("point", &["name"], "# mode", &[("name", "\"Mode\"")]),
+        (
+            "point",
+            &["object_type"],
+            "# damper",
+            &[("object_type", "\"analog-value\"")],
+        ),
+        (
+            "point",
+            &["object_instance"],
+            "# mode",
+            &[("object_instance", "0")],
+        ),
+        (
+            "point",
+            &["kind", "object_type"],
+            "# note",
+            &[("object_type", "\"binary-value\""), ("kind", "\"boolean\"")],
+        ),
+        (
+            "point",
+            &["scale", "unit"],
+            "# damper",
+            &[("unit", "\"DEG_C\"\nscale = \"absolute\"")],
+        ),
+        (
+            "point",
+            &["scale"],
+            "# temperature",
+            &[("scale", "\"difference\"")],
+        ),
+        (
+            "point",
+            &["lowest"],
+            "# damper",
+            &[("range", "[-0.5, 100.0]")],
+        ),
+        ("point", &["highest"], "# mode", &[("range", "[1, 5]")]),
+        (
+            "point",
+            &["stale_after_seconds"],
+            "# note",
+            &[("stale_after_seconds", "63")],
+        ),
+        (
+            "fault_rule",
+            &["equipment"],
+            "[rule]",
+            &[("equipment", &equipment)],
+        ),
+        (
+            "rule_input",
+            &["device_fault", "device_fault_reason"],
+            "# of command",
+            &[("device_fault", "\"hold\""), ("device_fault_reason", "")],
+        ),
+        (
+            "rule_input",
+            &["device_fault_reason"],
+            "# of command",
+            &[("device_fault_reason", "\"An old board\"")],
+        ),
+        (
+            "rule_input",
+            &["out_of_service"],
+            "# of command",
+            &[("out_of_service", "\"pass\"")],
+        ),
+        (
+            "setting",
+            &["value"],
+            "[site]",
+            &[("time_zone", "\"America/Denver\"")],
+        ),
+    ];
     let before = rows(&good());
-    assert_eq!(declared.clone().count(), TABLE.len());
-    for record in declared {
-        let (name, [added, removed], fields) = fields(record.name());
-        assert_eq!(record.class_of(Change::Added), Ok(*added), "{name}");
-        assert_eq!(record.class_of(Change::Removed), Ok(*removed), "{name}");
-        let names = record.fields().iter().map(|field| field.name);
-        assert!(names.eq(fields.iter().map(|it| it.0)), "{name}");
-        for (field, class, line) in *fields {
-            let edited = record.class_of(Change::Edited(field));
-            assert_eq!(edited, Ok(*class), "{name}.{field}");
-            let Some((table, key, line)) = line else {
-                continue;
+    for (record, fields, table, keys) in edits {
+        let text = keys.iter().fold(good(), |text, (key, value)| {
+            let line = if value.is_empty() {
+                String::new()
+            } else {
+                format!("{key} = {value}")
             };
-            let changed = changed(&before, &rows(&set(table, key, line)));
-            let [(row, names)] = &changed[..] else {
-                panic!("{name}.{field}: {changed:?}");
-            };
-            assert_eq!(
-                (&*row.record, &names[..]),
-                (*name, &[(*field).to_owned()][..])
-            );
-        }
+            set_in(&text, table, key, &line)
+        });
+        let changed = changed(&before, &rows(&text));
+        let changed: Vec<_> = changed
+            .iter()
+            .map(|(row, names)| (&*row.record, &names[..]))
+            .collect();
+        let fields: Vec<_> = fields.iter().map(|it| (*it).to_owned()).collect();
+        assert_eq!(changed, [(*record, &fields[..])], "{keys:?}");
     }
+    let is_edited = |record: &str, field: &str| {
+        edits
+            .iter()
+            .any(|it| it.0 == record && it.1.contains(&field))
+    };
+    let all = TABLE
+        .iter()
+        .flat_map(|(record, .., fields)| fields.iter().map(move |it| (*record, it.0)));
+    // By most of these a row is found or leads to another. This build has one property and one program of the rule, and
+    // the file no third point that is on or off.
+    let never = [
+        ("device", "network"),
+        ("point", "device"),
+        ("point", "property"),
+        ("fault_rule", "program_key"),
+        ("rule_input", "rule"),
+        ("rule_input", "input"),
+        ("rule_input", "point"),
+    ];
+    assert!(
+        all.filter(|(record, field)| !is_edited(record, field))
+            .eq(never)
+    );
+}
+
+#[test]
+fn what_the_checks_need_beside_the_rows_is_shown_without_its_lines() {
+    let [command, damper] = [1, 4].map(id::<kind::Point>);
+    let shown = format!("{:?}", accepted(&good()).beside_the_rows());
+    let expected = format!(
+        "BesideTheRows {{ interface: 192.0.2.10, port: 47808, allow_list: [{command:?}, {damper:?}] }}"
+    );
+    assert_eq!(shown, expected);
 }
 
 /// The good file with the block that begins with `block`, up to the empty line, moved before the one with `before`.
