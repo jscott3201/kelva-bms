@@ -54,7 +54,7 @@ needs no screen recording to be fully auditable.
 | A reachability change reverts unless a new session through the changed path confirms it within 10 minutes | configuration-identity.md, The confirm window |
 | Host firewall profile on by default; SSH on management only | threat-model.md, owner question 3 |
 | No inbound path from the internet in v1; the site link is outbound only, with requirements L1 to L7 | [node-lifecycle-security.md](node-lifecycle-security.md); threat-model.md, section 6 |
-| Site link transport: QUIC first with a required WebSocket fallback on TCP 443, chosen by a spike (AIO-356) | AIO-51 |
+| Site link transport: QUIC first with a required WebSocket fallback on TCP 443, confirmed by a trial (AIO-356) | AIO-51 |
 | Node settings, interface roles, recover and decommission stay at the console | node-lifecycle-security.md (AIO-177); settings-and-rights.md |
 | Every tunable is a setting in one register; a looser change needs Administrator, a fresh sign-in and a reason; agents change no setting | settings-and-rights.md (AIO-548, kelva pull request 68) |
 
