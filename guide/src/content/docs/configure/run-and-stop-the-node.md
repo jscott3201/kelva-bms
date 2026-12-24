@@ -175,14 +175,17 @@ node again changes nothing. `date -s` does not set the chip, so what you set is 
 A value that the node wrote stays on the equipment when the node ends without a stop. The next start finds it in the
 store and looks at the device first:
 
-- After a restart of the machine, the value stays until its time is over if the node
-  [trusts the clock](#keep-the-clock-right) as it starts, and trusted it when it took the command. Otherwise the node
-  releases the value.
+- After a restart of the machine, the value stays until the node [trusts the clock](#keep-the-clock-right), but for
+  2 minutes at most. If the node trusts the clock then, and trusted it when it took the command, the value stays until
+  its time is over. Otherwise the node releases it.
 - If only the node ended, the value stays until its time is over or you stop the node.
 - If somebody else wrote another value in the meantime, the node leaves that one alone.
 
-The node does not wait for the time service when it starts. So after a restart of a machine without a clock chip that
-keeps the time, it often releases the value.
+So a value whose time ran out while the machine was off can stay for up to 2 minutes after the node starts. You can
+release it, or write a new one, without waiting. Until the node knows how much time a command has left, the API gives
+`null` for it (`left_ms`).
+
+If no time service answers within the 2 minutes, and no clock chip has kept the time, the node releases the value.
 
 Systems other than Linux do not tell the two restarts apart. There the node releases the value in both cases.
 
@@ -252,6 +255,7 @@ part of the node itself.
 | `the clock was stepped` | Somebody or something has set the clock, `amount_ms` milliseconds `forward` or `back`. With the `reason` `first_synchronisation` it was the time service after a start of the machine, and nothing is wrong. |
 | `the system cannot say whether its clock is synchronised` | `error` says why. The node trusts no clock then. There is one such line in each run of the node. |
 | `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. |
+| `claims from before the machine started wait until its clock is known` | The machine has started again, and the node does not trust its clock yet. `claims` counts the points whose value [stays until then](#after-a-loss-of-power). |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` says that another connection keeps the store busy, the disk is well: the node tries each new command. Another program may be writing to the store, or the node itself has a long change under way. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
 | `the store cannot move its log into the database` | The store puts every change into a log file beside it first, and moves it into the database later. The disk did not take that step. No change is lost, and the node tries again after its next change. Until then the log file grows, so look at the disk and the room on it. If `error` ends with `the thread of the checkpoint failed`, the node does not try again before its next start: restart it. |
 | `the store takes long to move its log into the database` | That step has taken more than a minute. The node goes on meanwhile. A disk that slow may be about to fail. |
