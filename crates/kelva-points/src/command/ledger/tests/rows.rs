@@ -48,22 +48,52 @@ fn whole(column: &'static str) -> UnreadableClaim {
     }
 }
 
+/// Starts with two claims, after somebody has changed the row of the first. The table refuses some changes itself, and the
+/// first value is whether it took this one.
+fn start(change: &str) -> (bool, (Vec<Opened>, Vec<UnreadableClaim>)) {
+    let folder = Folder::new();
+    let store = folder.store();
+    let mut writer = store.writer(&[SHAPE]).unwrap();
+    let rows = writer.change(|change| {
+        row::put(change, &claim(1, 1))?;
+        row::put(change, &claim(2, 2))
+    });
+    rows.unwrap();
+    let change = format!("UPDATE points_claim SET {change} WHERE sequence = 1");
+    let changed = writer.change::<_, StoreError>(|all| Ok(all.execute(&change, [])?));
+    (changed.is_ok(), started(&store))
+}
+
+/// BACnet has the priorities from 1 to 16, and the API promises no other.
+#[test]
+fn a_claim_that_is_shadowed_by_a_priority_that_there_is_not_cannot_be_read() {
+    for (what, column) in [
+        ("outcome", "outcome_shadowed_by"),
+        ("state", "state_shadowed_by"),
+    ] {
+        let by = |priority: u8| start(&format!("{what} = 'shadowed', {column} = {priority}"));
+        for priority in [0, 17, 255] {
+            let (is_changed, (open, unreadable)) = by(priority);
+            assert!(is_changed, "{column} {priority}");
+            assert_eq!(unreadable, [whole(column)], "{priority}");
+            assert_eq!(open, [(claim(2, 2), None)], "{column} {priority}");
+        }
+        for by_priority in [1, 16] {
+            let (_, (open, unreadable)) = by(by_priority);
+            assert_eq!((open.len(), unreadable), (2, Vec::new()), "{column}");
+            let claim = &open[0].0;
+            let found = match (what, claim.outcome.clone(), claim.state) {
+                ("outcome", Outcome::Shadowed { by }, _) => by,
+                ("state", _, ClaimState::Shadowed { by }) => by,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(found, by_priority, "{column}");
+        }
+    }
+}
+
 #[test]
 fn a_row_that_cannot_be_read_is_listed_with_what_it_says_and_the_others_are_taken_up() {
-    let start = |change: &str| {
-        let folder = Folder::new();
-        let store = folder.store();
-        let mut writer = store.writer(&[SHAPE]).unwrap();
-        let rows = writer.change(|change| {
-            row::put(change, &claim(1, 1))?;
-            row::put(change, &claim(2, 2))
-        });
-        rows.unwrap();
-        let change = format!("UPDATE points_claim SET {change} WHERE sequence = 1");
-        let changed = writer.change::<_, StoreError>(|all| Ok(all.execute(&change, [])?));
-        // The table refuses some of them itself.
-        (changed.is_ok(), started(&store))
-    };
     let length = LONGEST_LEASE.as_nanos();
     let longest = format!("length_ns = {length}");
     let too_long = format!("length_ns = {}", length + 1);

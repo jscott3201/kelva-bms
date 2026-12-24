@@ -10,6 +10,7 @@ mod exporting;
 mod kinds;
 mod known;
 mod newest;
+mod of_kind;
 mod reading;
 mod trying_again;
 
@@ -26,6 +27,7 @@ use super::*;
 use crate::clock::trust::{ClockTrust, SimulatedTrust};
 use crate::clock::{BootId, SimulatedClock};
 use crate::id::{AgentId, DeviceId, EquipmentId, Id, Kind, PersonId, PointId, ServiceId};
+use crate::redacted::Personal;
 use crate::store::tests::{Folder, other};
 use crate::store::{ChangeError, Store, Writer, open_to_read};
 
@@ -238,7 +240,7 @@ fn full() -> Entry {
                 sponsor: Some(person),
             },
             session: Some(Mark::new("token-1").unwrap()),
-            origin: Some(Mark::new("10.0.0.7").unwrap()),
+            origin: Some(Personal::new(Mark::new("10.0.0.7").unwrap())),
         };
         act.subject = Subject::of(point);
         act.others = vec![Subject::of(equipment), Subject::of(device)];

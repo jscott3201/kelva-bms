@@ -4,8 +4,8 @@ use kelva_base::digest::Digest;
 use kelva_base::id::PersonId;
 use kelva_base::journal::Name;
 
-/// Who let an input [pass a device's fault](crate::binding::DeviceFault::Pass). Its debug form does not show the name of a
-/// person.
+/// Who chose a point for an input, let the input [pass a device's fault](crate::binding::DeviceFault::Pass), or saved a
+/// [binding](crate::record::binding). Its debug form does not show the name of a person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Author {
     /// A person.

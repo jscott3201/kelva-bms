@@ -4,14 +4,17 @@ use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::supervision::Heartbeat;
-use kelva_faults::event::Evaluated;
-use kelva_faults::recorder::{Now, Recorder, Unknown};
+use kelva_faults::event::{Evaluated, StoredEvent};
+use kelva_faults::reader::EventReader;
+use kelva_faults::recorder::{Now, Unknown};
 use kelva_runtime::frame::{Answer, HoldCause, NotEvaluated};
 use kelva_runtime::scan::ScanPool;
-use kelva_runtime::sink::{FrameSink, frame_queue};
+use kelva_runtime::sink::FrameSink;
+use rusqlite::Connection;
 
-use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule, start, warming};
+use crate::fan::{Fan, Folder, PERIOD, RESTARTED, STATUS, equipment, start, warming};
 use crate::support::{record, start as start_recording, stored, wait_until};
 
 #[test]
@@ -152,11 +155,7 @@ fn when_a_rule_last_gave_an_answer_is_known_after_a_restart_and_never_newer_than
         let mut again = Fan::new();
         again.clock.set_civil(fan.clock().now().civil());
         let first = again.frame_as_is();
-        let (queue, frames) = frame_queue(ROOM);
-        let recorder = Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap();
-        let recording = recorder
-            .start(frames, again.clock(), Heartbeat::default())
-            .unwrap();
+        let (queue, recording) = start_recording(&folder.file(), equipment(1), again.clock());
         let before_any_frame = recording.monitor().status().evaluated;
         assert_eq!(before_any_frame.last, Some(became_clear));
         drop(queue);
@@ -228,8 +227,9 @@ fn a_node_that_stops_in_order_stores_the_last_frame_and_shows_no_answer_after_it
     let clock = fan.clock();
     let (queue, recording) = start_recording(&folder.file(), equipment(1), clock.clone());
     let monitor = recording.monitor();
-    let mut scan =
-        ScanPool::start(NonZeroUsize::MIN, &fan.latest, &clock, Heartbeat::default).unwrap();
+    let (one, trust) = (NonZeroUsize::MIN, SimulatedTrust::untrusted().trust());
+    let scan = ScanPool::start(one, &fan.latest, &clock, &trust, Heartbeat::default);
+    let mut scan = scan.unwrap();
     scan.add(equipment(1), fan.instance, queue).unwrap();
     wait_until(|| matches!(monitor.status().now, Now::Says { .. }));
 
@@ -240,4 +240,44 @@ fn a_node_that_stops_in_order_stores_the_last_frame_and_shows_no_answer_after_it
     assert_eq!(events.len(), 1);
     let expected = warming(STATUS, HoldCause::NeverRead);
     assert_eq!(events[0].event.answer, expected);
+}
+
+/// Somebody took the row of state away by hand, so the next session has the number of the first one again.
+#[test]
+fn sessions_that_begin_at_1_again_lose_no_event_and_whoever_reads_gets_each_of_them_in_order() {
+    let folder = Folder::new();
+    let file = folder.file();
+    for _ in 0..2 {
+        let mut fan = Fan::new();
+        record(&file, &fan.trip_and_clear(), fan.clock());
+    }
+    let before = stored(&file);
+    let reader = EventReader::open(&file).unwrap();
+    let last = before.last().unwrap().sequence;
+    let other = Connection::open(&file).unwrap();
+    other
+        .execute_batch("DELETE FROM faults_newest_event")
+        .unwrap();
+
+    // The same frames once more, with the same due times as those of the first session.
+    let mut fan = Fan::new();
+    record(&file, &fan.trip_and_clear(), fan.clock());
+    let after = stored(&file);
+    assert_eq!(after[..before.len()], before);
+    let session = |stored: &StoredEvent| stored.event.session;
+    let new = &after[before.len()..];
+    let first = &before[..before.len() / 2];
+    assert_eq!((new.len(), session(&new[0])), (first.len(), 1));
+    assert_eq!(session(before.last().unwrap()), 2);
+    for (new, first) in new.iter().zip(first) {
+        let place = |stored: &StoredEvent| (session(stored), stored.event.due);
+        assert_eq!(place(new), place(first));
+        assert_eq!(new.sequence, first.sequence + last);
+    }
+    // Nobody knows any more when the rule was evaluated before.
+    assert_eq!(new[0].event.evaluated.last, None);
+    // Whoever was at the end gets the new ones and nothing else, and the newest of all is the last of them.
+    let page = reader.after(last, NonZeroUsize::MAX).unwrap();
+    assert_eq!(page.events, new);
+    assert_eq!(reader.latest().unwrap(), new[new.len() - 1..]);
 }

@@ -328,7 +328,7 @@ fn publish_next(change: &Transaction<'_>) -> Digests {
     let publication = revision::Publication {
         base: &base,
         at: Clock::system().now(),
-        publisher: "J. Meyer",
+        publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Fan renamed",
         checked_by: &checked_by,
         sections: &[points(&[("pt_1", "Blower"), ("pt_2", "Pump")])],

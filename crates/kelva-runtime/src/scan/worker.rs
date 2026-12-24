@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
+use kelva_base::clock::trust::ClockTrust;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
@@ -20,6 +21,7 @@ use crate::frame::Frame;
 use crate::instance::Instance;
 use crate::period::Period;
 use crate::sink::FrameSink;
+use crate::state_writer::Captures;
 
 /// The longest wait before the clock is read again. The operating system's timers need not count the
 /// time in which the machine was suspended, and the node's clock does. So after a suspend a frame is at
@@ -72,6 +74,7 @@ impl Entry {
 pub(super) struct Worker {
     latest: LatestValues,
     clock: Clock,
+    trust: ClockTrust,
     meter: ThreadMeter,
     overruns: Overruns,
     /// By their turn, and the next one is the last. Nothing is allocated when a frame has run.
@@ -94,6 +97,7 @@ impl Worker {
         thread: String,
         latest: LatestValues,
         clock: Clock,
+        trust: ClockTrust,
         meter: ThreadMeter,
         stops: Arc<AtomicBool>,
         heartbeat: Heartbeat,
@@ -103,6 +107,7 @@ impl Worker {
             overruns: Overruns::on(thread, meter.clone()),
             latest,
             clock,
+            trust,
             meter,
             entries: Vec::new(),
             stops,
@@ -110,9 +115,9 @@ impl Worker {
         }
     }
 
-    /// Works until `hear` says to stop. `hear` waits for a request, for no longer than it is told, and does
-    /// not wait at all when that is zero.
-    pub(super) fn work(mut self, mut hear: impl FnMut(Duration) -> Heard) {
+    /// Works until `hear` says to stop, and gives itself back with the instances that it has then. `hear` waits for a
+    /// request, for no longer than it is told, and does not wait at all when that is zero.
+    pub(super) fn work(mut self, mut hear: impl FnMut(Duration) -> Heard) -> Self {
         while self.listens(&mut hear) {
             self.heartbeat.mark();
             if self.stops.load(Ordering::Acquire) {
@@ -122,6 +127,17 @@ impl Worker {
             self.run_next();
         }
         self.overruns.stop();
+        self
+    }
+
+    /// Captures the state of each instance. No frame may come after it.
+    pub(super) fn capture(&self, captures: &Captures) {
+        for entry in &self.entries {
+            let instance = &entry.instance;
+            if let Some(it) = instance.captured(captures.start(), || self.clock.now()) {
+                captures.put(it);
+            }
+        }
     }
 
     /// Does what is asked until nobody can ask any more. Those who waited for room get their answer too.
@@ -203,7 +219,8 @@ impl Worker {
             return;
         };
         let was_due = entry.instance.next_due();
-        if let Some(frame) = entry.instance.step(|| self.clock.now(), &self.latest) {
+        let reading = || self.trust.read(&self.clock);
+        if let Some(frame) = entry.instance.step(reading, &self.latest) {
             self.meter
                 .count_start(frame.late_by(), entry.instance.period());
             // Before this time nothing was the thread's doing: it slept, or it did not have the instance yet.

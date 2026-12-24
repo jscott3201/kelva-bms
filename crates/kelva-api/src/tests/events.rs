@@ -384,8 +384,7 @@ async fn an_event_that_cannot_be_read_is_named_and_the_others_can_be_got() {
     let mut site = Site::new();
     site.until_clear();
     site.until_fault();
-    let spoil = "UPDATE faults_event SET inputs = 'nonsense' WHERE sequence = 2";
-    site.sqlite().execute(spoil, []).unwrap();
+    site.spoil("sequence = 2");
 
     let mut api = Api::new(&site);
     let page = list(&mut api, "").await;
@@ -395,7 +394,7 @@ async fn an_event_that_cannot_be_read_is_named_and_the_others_can_be_got() {
     assert_eq!((answer.status, &*answer.code()), (500, "unreadable_event"));
     let problem = answer.json();
     assert_eq!(problem["sequence"], 2);
-    for word in ["nonsense", "inputs", "column"] {
+    for word in ["nonsense", "body", "column", "hash"] {
         assert!(!problem.to_string().contains(word), "{problem}");
     }
     let page = list(&mut api, "after=2").await;
@@ -407,8 +406,7 @@ async fn a_store_that_fails_is_an_error_that_tells_nothing_of_the_inside() {
     let mut site = Site::new();
     site.until_clear();
     let mut api = Api::new(&site);
-    let sqlite = site.sqlite();
-    sqlite.execute("DROP TABLE faults_event", []).unwrap();
+    site.change_by_hand("DROP TABLE base_journal");
     let answer = api.get("/api/v0/events").await;
     assert_eq!(
         (answer.status, &*answer.code()),
@@ -417,13 +415,7 @@ async fn a_store_that_fails_is_an_error_that_tells_nothing_of_the_inside() {
     assert_eq!(answer.header("retry-after"), Some("1"));
     let said = String::from_utf8(answer.body).unwrap().to_lowercase();
     for word in [
-        "sqlite",
-        "table",
-        "select",
-        "faults_event",
-        "node.db",
-        "/var",
-        "/tmp",
+        "sqlite", "table", "select", "journal", "node.db", "/var", "/tmp",
     ] {
         assert!(!said.contains(word), "{word} in {said}");
     }
@@ -435,8 +427,7 @@ async fn a_table_of_events_that_was_altered_is_named_and_nothing_else_of_the_ins
     let mut site = Site::new();
     site.until_clear();
     let mut api = Api::new(&site);
-    let alter = "ALTER TABLE faults_event RENAME COLUMN inputs TO secrets";
-    site.sqlite().execute(alter, []).unwrap();
+    site.change_by_hand("ALTER TABLE base_journal RENAME COLUMN body TO secrets");
     let answer = api.get("/api/v0/events").await;
     assert_eq!(
         (answer.status, &*answer.code()),
@@ -445,13 +436,13 @@ async fn a_table_of_events_that_was_altered_is_named_and_nothing_else_of_the_ins
     let said = answer.json()["detail"].as_str().unwrap().to_owned();
     assert_eq!(
         said,
-        "The table faults_event of the node store is not as this version of the node makes it."
+        "The table base_journal of the node store is not as this version of the node makes it."
     );
 
     // An event that comes now cannot be stored, and the recording says why.
     site.until_fault_waits();
     let status = site.status();
-    let altered = StoreError::OtherShape("faults_event");
+    let altered = StoreError::OtherShape("base_journal");
     assert_eq!(status.last_error.unwrap().error, altered);
 }
 

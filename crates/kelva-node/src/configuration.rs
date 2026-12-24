@@ -2,18 +2,23 @@
 //!
 //! [`check`] turns the bytes of a file into a [`Configuration`], or says everything that is wrong with
 //! them. The command `kelva-node --check` and the start of the node both call it, so a file that passes the
-//! one passes the other. It reads nothing else: no store, no network, no device and no other file.
+//! one passes the other. Beside the file it reads the zone data of the operating system, in the folder that it is given,
+//! and nothing else: no store, no network, no device and no other file.
+//!
+//! So the answer is that of the machine on which it runs. Another one can have other zone data, which has other names.
 //!
 //! The file decides what the node commands later. So the check errs on the side of refusing:
 //!
 //! - **A key that the node does not know is refused**, and its value is never shown. A slip of the pen does
 //!   not pass for a setting, and no secret can hide in the file.
 //! - **Nothing is guessed.** A field that is missing is a finding. The only defaults are the two that the
-//!   runtime host note names, for what the flags of a device do to an input, and how many commands the API
-//!   takes in a minute. [`Configuration::defaults`] lists each one that was applied.
+//!   runtime host note names, for what the flags of a device do to an input, how many commands the API
+//!   takes in a minute, and UTC for a site that names no time zone. [`Configuration::defaults`] lists each one that was
+//!   applied.
 //! - **The crates that take the values have the last word.** The points go through the table of
 //!   `kelva-points`, the priorities through its [`LevelTable`], and the bindings through
-//!   [`FaultRule::bind`](kelva_runtime::rule::FaultRule::bind).
+//!   [`FaultRule::bind`](kelva_runtime::rule::FaultRule::bind). `kelva-faults` says
+//!   [whether the journal takes every event](kelva_faults::journal::longest_event_fits) that the rule can have.
 //!
 //! # Three passes
 //!
@@ -50,6 +55,7 @@ use std::sync::Arc;
 
 use kelva_base::digest::Digest;
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::time_zone::{SystemZones, TimeZone};
 use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
 use kelva_drivers::contract::{PointAddress, PointSource, StationAddress};
 use kelva_points::command::LevelTable;
@@ -74,6 +80,8 @@ pub const MAX_POINTS: usize = 256;
 /// while the node runs.
 #[derive(Debug)]
 pub struct Configuration {
+    file: Digest,
+    time_zone: TimeZone,
     port: IpPort,
     network: NetworkSettings,
     points: Vec<ConfiguredPoint>,
@@ -99,13 +107,27 @@ pub struct ConfiguredPoint {
 /// A field that the file does not set, with its default.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppliedDefault {
-    /// Where the field would be. The line is that of its table.
+    /// Where the field would be. The line is that of its table, and 1 when the file does not have the table either.
     pub place: Place,
     /// What the file is taken to say, as it would be written there.
     pub value: String,
 }
 
 impl Configuration {
+    /// The digest of the bytes of the file that say this, for a record of who decided something in it.
+    #[must_use]
+    pub const fn file(&self) -> Digest {
+        self.file
+    }
+
+    /// The time zone that the file names, and `Etc/UTC` when it names none. It has the zone data that the check has chosen.
+    ///
+    /// The node has one place that says which zone the site has, and only that one asks here.
+    #[must_use]
+    pub const fn time_zone(&self) -> &TimeZone {
+        &self.time_zone
+    }
+
     /// The UDP port of the node on the BACnet/IP network.
     #[must_use]
     pub const fn port(&self) -> IpPort {
@@ -181,17 +203,18 @@ impl Configuration {
     }
 }
 
-/// Checks the bytes of a configuration file. See the [module](self) for what that takes.
+/// Checks the bytes of a configuration file, on a machine whose operating system has its zone data in `zones`. See the
+/// [module](self) for what that takes.
 ///
 /// It never panics. Time and memory have a bound, because everything longer than [`MAX_BYTES`] is refused
-/// first. It loads the rule from the library, which takes some milliseconds.
+/// first, and so is a zone file that is longer than any. It loads the rule from the library, which takes some milliseconds.
 ///
 /// # Errors
 ///
 /// [`Refused`], with everything that was found.
-pub fn check(file: &[u8]) -> Result<Configuration, Refused> {
+pub fn check(file: &[u8], zones: &SystemZones) -> Result<Configuration, Refused> {
     let findings = Findings::new();
-    let accepted = run(file, &findings);
+    let accepted = run(file, zones, &findings);
     match (findings.into_refused(), accepted) {
         (None, Some(configuration)) => Ok(configuration),
         (Some(refused), _) => Err(refused),
@@ -211,7 +234,7 @@ pub fn check(file: &[u8]) -> Result<Configuration, Refused> {
 
 /// Runs the passes, and gives the configuration when every part of the file is sound by itself. It counts
 /// only when there are no findings.
-fn run(file: &[u8], findings: &Findings) -> Option<Configuration> {
+fn run(file: &[u8], zones: &SystemZones, findings: &Findings) -> Option<Configuration> {
     let (document, lines) = document::read(file, findings)?;
     let context = Context {
         lines: &lines,
@@ -220,7 +243,7 @@ fn run(file: &[u8], findings: &Findings) -> Option<Configuration> {
     };
     // Of the bytes that are checked here. Nothing reads the file a second time for it.
     let digest = Digest::of(file);
-    let read = |section: &section::Section<'_>| schema::read(section, digest);
+    let read = |section: &section::Section<'_>| schema::read(section, digest, zones);
     let file = section::read_document(&document, &context, read);
 
     let (points, rule) = references::check(&file, findings);
@@ -229,11 +252,13 @@ fn run(file: &[u8], findings: &Findings) -> Option<Configuration> {
     whole_file::check(&file, &points, rule.as_deref(), &limits, findings);
     drop(points);
 
-    accepted(file, rule?, limits, context.defaults.into_inner())
+    let defaults = context.defaults.into_inner();
+    accepted(digest, file, rule?, limits, defaults)
 }
 
 /// Puts the sound parts together. `None` when one is not there.
 fn accepted(
+    digest: Digest,
     file: schema::File,
     rule: Arc<FaultRule>,
     limits: Limits,
@@ -246,6 +271,8 @@ fn accepted(
     // The key was compared with that of the rule.
     section.program_key?;
     Some(Configuration {
+        file: digest,
+        time_zone: file.time_zone?,
         port: IpPort {
             interface: network.interface?.value,
             port: network.port?.value,

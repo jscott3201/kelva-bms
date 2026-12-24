@@ -88,6 +88,9 @@ comes at once: a message that waits in a buffer gets older without a sign.
    curl "http://127.0.0.1:8470/api/v0/events?after=4.1.1800000040000000"
    ```
 
+The number of an event is its `sequence`. A later event has a higher number, but not always the next one, because
+the node numbers other records along with the events. Whether something is missing, `missing_before` says.
+
 A rule says `fault`, `clear` or `not_evaluated`. The last one is not `clear`: nobody knows whether there
 is a fault, and `reason` says why.
 
@@ -115,7 +118,9 @@ can be `unknown`, for example after a restart or when the rule no longer runs.
 Look at two things before you take a list without a fault for good news. The first is
 `ends_before_unreadable`. When it is true, the list ends early because the next event cannot be read. Ask
 for that event with the last `id`, and the refusal has its number. Ask with `?after=` and that number to go
-on.
+on. When the refusal is `events_unavailable` instead, the file of the events is damaged there or the disk had an
+error. Then the list cannot go on from that place. New events are still stored, and a stream that begins with now
+has them. When the damage is among the newest events, no stream has them either: its `event_log` says `unavailable`.
 
 The second is `event_log`. It says whether the events got into the store:
 

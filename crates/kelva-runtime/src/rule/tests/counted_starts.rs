@@ -17,6 +17,7 @@ use super::*;
 use crate::binding::InputBinding;
 use crate::frame::{Answer, Frame, Output};
 use crate::instance::Instance;
+use crate::tests::made_up_rule::read;
 
 const PERIOD: Duration = Duration::from_secs(60);
 
@@ -111,7 +112,7 @@ fn frames(offset_of: impl Fn(u32) -> i32) -> Vec<Frame> {
             };
             intake.take(id, observation).unwrap();
         };
-        let mut step = || instance.step(|| clock.clock().now(), &latest);
+        let mut step = || instance.step(|| read(&clock), &latest);
         let millis = offset_of(number);
         if millis < 0 {
             let early = instant.since_origin().checked_sub(ms(millis)).unwrap();

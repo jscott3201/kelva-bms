@@ -1,12 +1,13 @@
 //! How each part of the node is supervised, and why it has the time that it has to stop.
 //!
-//! The recorder, the loader and the API are services, and all others are core. The loader is started again in place when it
-//! fails, and [parked](super::supervisor) when it fails too often. The other two services are not yet, so the node stops when
-//! one of them ends. That comes with AIO-1114 and AIO-1115.
+//! The recorder, the loader, the state writer and the API are services, and all others are core. The loader and the state writer
+//! are started again in place when they fail, and [parked](super::supervisor) when they fail too often. The other two services
+//! are not yet, so the node stops when one of them ends. That comes with AIO-1114 and AIO-1115.
 
 use std::time::Duration;
 
 use kelva_base::supervision::{ChildSpec, Class, RestartRule};
+use kelva_runtime::state_writer;
 
 use super::Part;
 
@@ -72,6 +73,10 @@ pub(super) const SCAN: ChildSpec = core(3);
 /// that hangs it.
 pub(super) const LOADER: ChildSpec = service(1);
 
+/// It gives each change one try, and begins none that could end after this. The releases wait for it, so the limit is short: what
+/// it cannot store costs a fault rule a fresh start and nothing else.
+pub(super) const STATE_WRITER: ChildSpec = ChildSpec::service(state_writer::STOP_LIMIT);
+
 /// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
 pub(super) const API: ChildSpec = service_without_a_restart(12);
 
@@ -81,6 +86,7 @@ const fn of(part: Part) -> Option<ChildSpec> {
         Part::Api => API,
         Part::Scan => SCAN,
         Part::Loader => LOADER,
+        Part::StateWriter => STATE_WRITER,
         Part::Recorder => RECORDER,
         Part::Commands => COMMANDS,
         Part::Driver => DRIVER,
@@ -101,9 +107,10 @@ pub(super) fn stop_limit(part: Part) -> Duration {
 }
 
 /// The steps of a stop, in their order. A part that is missing here is one that the limit of the whole stop does not count.
-pub(super) const STEPS: [Part; 9] = [
+pub(super) const STEPS: [Part; 10] = [
     Part::Api,
     Part::Scan,
+    Part::StateWriter,
     Part::Recorder,
     Part::Commands,
     Part::Driver,
@@ -143,11 +150,11 @@ mod tests {
 
     /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.
     #[test]
-    fn the_recorder_the_loader_and_the_api_are_services_and_only_the_loader_is_started_again() {
+    fn the_services_are_known_and_only_the_loader_and_the_state_writer_are_started_again() {
         for part in STEPS.into_iter().filter(|part| of(*part).is_some()) {
             let spec = of(part).unwrap();
             let (class, restart_rule, seconds) = match part {
-                Part::Loader => (Class::Service, RestartRule::Always, 30),
+                Part::Loader | Part::StateWriter => (Class::Service, RestartRule::Always, 30),
                 Part::Recorder | Part::Api => (Class::Service, RestartRule::Never, 30),
                 _ => (Class::Core, RestartRule::Never, 10),
             };
@@ -162,6 +169,7 @@ mod tests {
     fn the_whole_stop_may_take_as_long_as_its_steps_and_the_last_lines_and_ten_seconds() {
         let steps: Duration = STEPS.into_iter().map(stop_limit).sum();
         assert_eq!(whole_stop(), steps + Duration::from_secs(2 + 1 + 10));
+        assert_eq!(whole_stop(), Duration::from_secs(260));
         for longer in STEPS {
             let more = |part| u32::from(part == longer) * Duration::from_secs(7);
             let whole = whole_of(|part| stop_limit(part) + more(part));
@@ -175,6 +183,7 @@ mod tests {
         let steps = [
             (Part::Api, 12),
             (Part::Scan, 3),
+            (Part::StateWriter, 8),
             (Part::Recorder, 15),
             (Part::Commands, 184),
             (Part::Driver, 5),

@@ -55,6 +55,7 @@ use std::time::Duration;
 use kelva_base::clock::Clock;
 use kelva_base::id::DraftId;
 use kelva_base::journal::{self, Actor, NotAppended, Stamps};
+use kelva_base::redacted::Personal;
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 
 use self::place::{Place, Turn};
@@ -253,10 +254,11 @@ impl Publisher {
         prepared: Option<&[&'static str]>,
     ) -> Result<Option<Digests>, Refused> {
         let words = request.by.words();
+        let publisher = words.name.unwrap_or(Personal::new(words.kind));
         let publication = Publication {
             base: &what.base,
             at: self.clock.now(),
-            publisher: words.name.as_deref().unwrap_or(&words.kind),
+            publisher: &publisher,
             summary: request.summary,
             checked_by: &self.build,
             sections: &what.sections,

@@ -17,6 +17,7 @@ use crate::binding::InputBinding;
 use crate::frame::{Answer, NotEvaluated};
 use crate::instance::Instance;
 use crate::rule::{FaultRule, Made, RuleError};
+use crate::tests::made_up_rule::read;
 
 /// The rule of the library with this id, which no node can load. `outputs` are those beside `yFault`.
 fn load(id: &str, outputs: &[&str]) -> Result<FaultRule, RuleError> {
@@ -73,7 +74,7 @@ fn a_fault_that_is_there_at_the_start_is_not_called_clear_while_two_delays_run_o
             };
             intake.take(id, observation).unwrap();
         }
-        let frame = instance.step(|| clock.clock().now(), &latest).unwrap();
+        let frame = instance.step(|| read(&clock), &latest).unwrap();
         assert_eq!(frame.engine_time, period * minute);
         let expected = if minute < 45 {
             Answer::NotEvaluated(NotEvaluated::Restarted)
@@ -177,14 +178,17 @@ fn replay(id: &str, clock: &Json, scenario: &Json, (engine, slots): (&mut Engine
     }
 }
 
-/// The value of an input at `time`: one value for all of the scenario, or the last change so far.
 fn at(input: &Json, time: u64) -> f64 {
-    let value = match input {
+    given(input, time).as_f64().unwrap()
+}
+
+/// The value of an input at `time`: one value for all of the scenario, or the last change so far.
+pub(super) fn given(input: &Json, time: u64) -> &Json {
+    match input {
         Json::Array(changes) => {
             let so_far = |change: &&Json| change["t"].as_u64().unwrap() <= time;
             &changes.iter().rfind(so_far).unwrap()["value"]
         }
         constant => constant,
-    };
-    value.as_f64().unwrap()
+    }
 }

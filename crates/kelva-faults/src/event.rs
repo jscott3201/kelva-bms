@@ -31,7 +31,8 @@ pub struct StoredEvent {
 ///
 /// When the next event is of another session, nobody knows what the rule said between the two, or for how long
 /// the node was down. A node that was killed took with it the frames in the queue and the events that waited
-/// for the disk, and no count of them is left: [`lost`](Self::lost) is zero in the first event of a session.
+/// for the disk, and no count of them is left: [`lost`](Self::lost) is zero in the first event after that. When only the
+/// recorder was replaced, the first event of its session has the count.
 ///
 /// A run in which the engine took no frame is no event by itself. A rule that the engine refuses begins a
 /// new run in every frame, and would fill the disk: [`refused`](Self::refused) counts those frames.
@@ -41,8 +42,8 @@ pub struct StoredEvent {
 pub struct AnswerEvent {
     /// The rule and the equipment.
     pub subject: Subject,
-    /// Which start of the recorder for this rule and equipment it was. The first is 1. An event of an
-    /// earlier session than the one that runs says nothing about now.
+    /// Which start of the recorder for this rule and equipment it was, with the node or in the place of one that had
+    /// failed. The first is 1. An event of an earlier session than the one that runs says nothing about now.
     pub session: u64,
     /// What the rule said.
     pub answer: Answer,
@@ -124,7 +125,7 @@ pub struct Evaluated {
     pub not_since: Option<SystemTime>,
 }
 
-/// What is known to be missing between an event and the one before it in the same session.
+/// What is known to be missing between an event and the one before it from the same start of the node.
 ///
 /// In the first event of a session zero means that nobody knows, and not that nothing is missing: see
 /// [`AnswerEvent`].
@@ -137,8 +138,8 @@ pub struct Lost {
     /// left of it. Frames that were lost after the last one that was recorded are in no event:
     /// [`Stopped`](crate::recorder::Stopped::frames_lost) has them.
     pub frames: u64,
-    /// How many events could not be stored and were given up, because the storage failed for too long.
-    /// They were between the event before and this one.
+    /// How many events could not be stored and were given up, because the storage failed for too long or because they were longer
+    /// than the journal takes. They were between the event before and this one.
     ///
     /// One of which nobody knows whether it was stored counts too. If it was, it is the event before, and
     /// what it tells of the frames that were refused and lost before it is told by this one once more.

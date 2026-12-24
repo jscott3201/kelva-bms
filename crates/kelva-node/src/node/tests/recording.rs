@@ -73,7 +73,7 @@ async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
     let started = format!(
         r#"{{"node_version":"{node}","engine_version":"{engine}","run_before":{{"ended":"first_start"}}}}"#
     );
-    let stopped = r#"{"cause":"asked","part":null,"given_up":{"api":false,"scan_thread":false,"event_recorder":false,"command_authority":false,"driver":false,"collection":false,"loader":false},"claims_left":0,"ends_not_stored":0}"#;
+    let stopped = r#"{"cause":"asked","part":null,"given_up":{"api":false,"scan_thread":false,"event_recorder":false,"command_authority":false,"driver":false,"collection":false,"loader":false,"state_writer":false},"claims_left":0,"ends_not_stored":0}"#;
     assert_eq!(bodies, [&*started, stopped]);
 
     let others = "SELECT concat_ws(' ', kind, start, boot, actor_kind, actor_name, actor_known, subject_kind) \
@@ -94,7 +94,7 @@ async fn a_start_that_fails_after_it_was_counted_says_at_which_part_and_what_it_
     for (when, table, part, claims) in [
         (
             "this start has its number",
-            "faults_event",
+            "faults_newest_event",
             "event_recorder",
             json!("not_known"),
         ),
@@ -106,7 +106,7 @@ async fn a_start_that_fails_after_it_was_counted_says_at_which_part_and_what_it_
         ),
         (
             "part=scan thread before=starting after=running",
-            "faults_event",
+            "faults_newest_event",
             "api",
             json!(0),
         ),

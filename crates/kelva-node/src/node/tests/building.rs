@@ -19,6 +19,7 @@ use kelva_base::clock::trust::{ClockTrust, SimulatedTrust};
 use kelva_base::clock::{BootId, Clock, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
 use kelva_base::supervision::Heartbeat;
+use kelva_base::time_zone::SystemZones;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings, start_on};
 use kelva_drivers::contract::Driver;
@@ -32,6 +33,7 @@ use tokio::task::AbortHandle;
 use tokio::time::sleep;
 use tracing::subscriber::DefaultGuard;
 
+use super::made_up_zones;
 use crate::configuration::{Configuration, check};
 use crate::node::{
     ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, Stopped, Timekeeping, bind,
@@ -58,6 +60,10 @@ fn id<K: Kind>(number: u8) -> Id<K> {
 
 pub fn fan() -> PointId {
     id(1)
+}
+
+pub fn status() -> PointId {
+    id(2)
 }
 
 pub fn setpoint() -> PointId {
@@ -270,6 +276,8 @@ impl Drop for Folder {
 pub struct Building {
     pub clock: SimulatedClock,
     pub system: System,
+    /// The zone data of its operating system. It has none until a test sets another.
+    pub zones: SystemZones,
     pub link: InMemoryLink,
     pub device: SimulatedDevice,
     /// The ends of a process that the test expects. It takes them.
@@ -279,6 +287,8 @@ pub struct Building {
     pub time: AbortHandle,
     /// How many operating modes it has.
     modes: u32,
+    /// What somebody has edited in the file of the node: each text that is taken away, and the one in its place.
+    pub edits: Vec<(String, String)>,
 }
 
 impl Drop for Building {
@@ -312,9 +322,11 @@ impl Building {
             link,
             exits: Exits::default(),
             system: System::in_folder(&folder),
+            zones: made_up_zones::none(),
             folder,
             time: time.abort_handle(),
             modes: 0,
+            edits: Vec::new(),
         }
     }
 
@@ -340,12 +352,17 @@ impl Building {
         self.folder.store()
     }
 
-    /// The fan and its status feed the rule. The fan and the setpoint may be commanded.
+    /// The file of the node, which has to pass its check.
     pub fn configuration(&self) -> Configuration {
+        check(self.file().as_bytes(), &self.zones).unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// The fan and its status feed the rule. The fan and the setpoint may be commanded.
+    pub fn file(&self) -> String {
         let network: NetworkId = id(1);
         let device: DeviceId = id(1);
         let equipment: EquipmentId = id(1);
-        let (fan, status, setpoint) = (fan(), id::<kelva_base::id::kind::Point>(2), setpoint());
+        let (fan, status, setpoint) = (fan(), status(), setpoint());
         let bundle = open_control_library::bundle("AHU-0039").unwrap();
         let rule = kelva_runtime::rule::FaultRule::load(bundle).unwrap();
         let key = rule.identity().key;
@@ -375,7 +392,7 @@ stale_after_seconds = 60
             true => ("127.0.0.1", "127.0.0.1"),
             false => ("192.0.2.1", "192.0.2.255"),
         };
-        let file = format!(
+        let mut file = format!(
             r#"
 [network]
 id = "{network}"
@@ -458,7 +475,11 @@ path = "{store}"
 address = "127.0.0.1:8080"
 "#
         );
-        check(file.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+        for (old, new) in &self.edits {
+            assert_eq!(file.matches(old).count(), 1, "{old}");
+            file = file.replace(old, new);
+        }
+        file
     }
 
     /// Starts a node in this run of the boot clock, and waits until it has read its points.
@@ -496,6 +517,23 @@ address = "127.0.0.1:8080"
     where
         Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
+        let configuration = self.configuration();
+        self.start_from(configuration, name, connect, ask, asked)
+            .await
+    }
+
+    /// Starts a node from a configuration that was checked before.
+    pub async fn start_from<Connect>(
+        &self,
+        configuration: Configuration,
+        name: &str,
+        connect: Connect,
+        ask: watch::Sender<bool>,
+        asked: watch::Receiver<bool>,
+    ) -> Result<Running, NotStarted>
+    where
+        Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
+    {
         let port = bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let api = Api(port.local_addr().unwrap());
         let outside = Outside {
@@ -506,7 +544,7 @@ address = "127.0.0.1:8080"
             connect,
             exit: self.exits.door(),
         };
-        let node = Node::start(self.configuration(), outside, asked).await?;
+        let node = Node::start(configuration, outside, asked).await?;
         Ok(Running { node, api, ask })
     }
 
@@ -561,7 +599,7 @@ pub fn tables(store: &Path) -> Vec<String> {
 }
 
 /// Moves a store with the files that belong to it. A store that is closed has no others.
-fn move_store(from: &Path, to: &Path) {
+pub fn move_store(from: &Path, to: &Path) {
     for end in ["", "-wal", "-shm"] {
         let name = |path: &Path| PathBuf::from(format!("{}{end}", path.display()));
         if name(from).exists() {

@@ -1,7 +1,8 @@
 //! What the [journal](kelva_base::journal) says of the runtime. The kinds and what they say are here.
 //!
-//! `kelva-node` writes the entries of the scan threads, because none of those waits for the store. The entry of a
-//! [record](crate::record) is stored in the same change as the record.
+//! `kelva-node` writes the entries of the scan threads, because none of those waits for the store, and the one of the
+//! [snapshots](crate::snapshot) that a start refuses. The entry of a [record](crate::record) is stored in the same change as
+//! the record.
 
 use std::time::Duration;
 
@@ -12,8 +13,10 @@ use serde::Serialize;
 use crate::scan::{Overran, Stage};
 
 journal_kinds! {
+    BindingStored = "runtime.binding.stored";
     ProgramStored<'_> = "runtime.program.stored";
     ScanOverran = "runtime.scan.overran";
+    SnapshotsRefused = "runtime.snapshots.refused";
 }
 
 /// A scan thread lost frames, because it was at work for so long that the next frame of a rule was due before the last
@@ -59,6 +62,17 @@ impl ScanOverran {
     }
 }
 
+/// The start found snapshots of fault rules that another version of the engine stored at the stop before it. No version goes on
+/// from what another one wrote, so these rules start fresh. A start that finds none has no such entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct SnapshotsRefused {
+    /// The version of the engine that wrote them.
+    pub engine_version: String,
+    /// How many there are, one for each fault rule on a piece of equipment.
+    pub snapshots: u64,
+}
+
 /// The node has a new revision of a program. The entry is about the program. The same source a second time has none, and
 /// neither has a card, a vector file or a content id that comes later for the same source.
 #[derive(Serialize)]
@@ -78,4 +92,21 @@ pub(crate) struct ProgramStored<'a> {
     pub(crate) program_key: String,
     /// The digest of the vector file that came with it.
     pub(crate) vectors: String,
+}
+
+/// The node has a new binding of a program to a piece of equipment. The entry is about the binding, and it also names the
+/// program and the equipment. A start of the node that finds nothing new has none.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct BindingStored {
+    /// The digest of everything that the record of the binding says.
+    pub(crate) digest: String,
+    /// The equipment that the program is about.
+    pub(crate) equipment: String,
+    /// The digest of the node file, when the binding is from there. It is null when a person saved it.
+    pub(crate) node_file: Option<String>,
+    /// Whether it was saved because the newest binding before it could not be read. It can say the same as that one then.
+    pub(crate) previous_unreadable: bool,
+    /// The SHA-256 of the CXF source of the program, which names its revision for good.
+    pub(crate) program_key: String,
 }

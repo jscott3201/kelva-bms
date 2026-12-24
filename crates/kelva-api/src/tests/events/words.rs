@@ -74,6 +74,10 @@ fn every_reason_for_no_judgement_has_its_own_code_and_none_says_clear() {
             json!({"code": "parked", "because": "engine_build_stalled", "engine_message": null}),
         ),
         (
+            parked(Parked::ProgramUnreadable),
+            json!({"code": "parked", "because": "program_unreadable", "engine_message": null}),
+        ),
+        (
             warming(false),
             json!({"code": "warming", "waiting_for": waiting}),
         ),
@@ -254,9 +258,9 @@ fn a_rule_tells_how_its_recording_goes() {
         (StoreError::ReadOnly, "read_only", None),
         (StoreError::Gone, "gone", None),
         (
-            StoreError::OtherShape("faults_event"),
+            StoreError::OtherShape("base_journal"),
             "wrong_file",
-            Some("faults_event"),
+            Some("base_journal"),
         ),
         (StoreError::OtherProgram, "wrong_file", None),
         (StoreError::NoTable, "wrong_file", None),
@@ -288,7 +292,7 @@ fn a_rule_tells_how_its_recording_goes() {
         (
             StoreError::Unreadable {
                 sequence: 5,
-                column: "inputs",
+                what: "inputs",
             },
             "failed",
             None,
@@ -500,8 +504,8 @@ fn the_events_are_all_stored_only_when_nothing_is_wrong_with_any_recording() {
     let unavailable = json!({"is": "unavailable", "cause": "busy", "table": null});
     assert_eq!(log(Some(StoreCause::Busy.into()), &[&well]), unavailable);
     assert_eq!(log(Some(StoreCause::Busy.into()), &all), unavailable);
-    let altered = StoreTrouble::from(&StoreError::OtherShape("faults_event"));
-    let unavailable = json!({"is": "unavailable", "cause": "wrong_file", "table": "faults_event"});
+    let altered = StoreTrouble::from(&StoreError::OtherShape("base_journal"));
+    let unavailable = json!({"is": "unavailable", "cause": "wrong_file", "table": "base_journal"});
     assert_eq!(log(Some(altered), &[&well]), unavailable);
 }
 

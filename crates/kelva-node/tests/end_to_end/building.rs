@@ -37,6 +37,8 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
+use crate::made_up_zones::none;
+
 /// The step of both clocks.
 const STEP: Duration = Duration::from_millis(50);
 
@@ -309,7 +311,10 @@ impl Building {
     pub fn has_stored_the_offset(&self) -> bool {
         let store = Connection::open(self.folder.0.join("node.db")).unwrap();
         let mut offsets = store
-            .prepare("SELECT DISTINCT run_offset_ms FROM faults_event")
+            .prepare(
+                "SELECT DISTINCT body ->> 'run_offset_ms' FROM base_journal
+                WHERE kind = 'faults.rule.answered'",
+            )
             .unwrap();
         let offsets = offsets.query_map([], |row| row.get(0)).unwrap();
         let offsets: Vec<i64> = offsets.collect::<Result<_, _>>().unwrap();
@@ -421,7 +426,7 @@ path = {store:?}
 address = "{api}"
 "#
     );
-    check(file.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+    check(file.as_bytes(), &none()).unwrap_or_else(|refused| panic!("{refused}"))
 }
 
 fn lock(pace: &Mutex<Pace>) -> MutexGuard<'_, Pace> {

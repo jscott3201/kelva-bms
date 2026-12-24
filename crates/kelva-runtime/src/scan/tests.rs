@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod capturing;
 mod loading;
 mod losses;
 
@@ -46,7 +47,9 @@ fn table() -> Table {
 fn one_thread(sink: impl FrameSink + 'static) -> ScanPool {
     let table = Table::new();
     let clock = Clock::system();
-    let mut pool = ScanPool::start(some(1), &table.latest, &clock, Heartbeat::default).unwrap();
+    let trust = table.trust.trust();
+    let pool = ScanPool::start(some(1), &table.latest, &clock, &trust, Heartbeat::default);
+    let mut pool = pool.unwrap();
     let instance = Instance::start_due(table.bound(), clock.now());
     pool.add(equipment(1), instance, sink).unwrap();
     pool
@@ -204,9 +207,9 @@ fn watched_threads(count: usize, table: &Table) -> (ScanPool, Vec<Pulse>) {
         pulses.push(heartbeat.pulse());
         heartbeat
     };
-    let clock = table.clock.clock();
-    let pool = ScanPool::start(some(count), &table.latest, &clock, heartbeat).unwrap();
-    (pool, pulses)
+    let (clock, trust) = (table.clock.clock(), table.trust.trust());
+    let pool = ScanPool::start(some(count), &table.latest, &clock, &trust, heartbeat);
+    (pool.unwrap(), pulses)
 }
 
 /// The clock stands, so the next frame of the one never comes due, as if its rule had a period of an hour. The other

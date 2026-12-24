@@ -22,8 +22,7 @@ pub fn ask(building: &Building, question: &str) -> Vec<String> {
     answers.map(Result::unwrap).collect()
 }
 
-/// The last entry of the journal. That is the second one, or the third when the scan thread lost a frame: the clock of the
-/// node goes on so fast here that it can.
+/// The last entry of the journal, whichever that is.
 const IS_LAST: &str = "sequence = (SELECT max(sequence) FROM base_journal)";
 
 /// The numbers of the starts that the store has counted.
@@ -97,19 +96,32 @@ async fn the_samples_of_a_later_start_have_a_higher_number_also_when_the_clock_w
 /// counted either.
 #[tokio::test(start_paused = true)]
 async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_written() {
-    for table in [
+    let altered = [
         "base_start",
-        "faults_event",
+        "faults_newest_event",
         "points_claim",
         "base_journal",
         "runtime_program",
         "runtime_program_revision",
         "runtime_program_engine",
         "runtime_program_file",
-    ] {
+        "runtime_binding",
+        "runtime_binding_input",
+        "runtime_snapshot",
+    ];
+    let altered = altered.map(|table| {
         let does = format!("ALTER TABLE {table} ADD COLUMN note TEXT");
+        (table, does)
+    });
+    // That of an earlier build, with the events that it has stored. It misses a table that this build has, and does not get it.
+    let does =
+        "CREATE TABLE faults_event (sequence INTEGER PRIMARY KEY); DROP TABLE faults_newest_event";
+    let of_before = ("faults_event", does.to_owned());
+    for (table, does) in altered.into_iter().chain([of_before]) {
         let building = after(&does).await;
+        let before = tables(&building.store());
         let why = refused(&building).await;
+        assert_eq!(tables(&building.store()), before, "{table}");
         let is_named =
             matches!(why, StartFailed::Store(StoreError::OtherShape(name)) if name == table);
         assert!(is_named, "{table}: {why:?}");
@@ -333,7 +345,8 @@ async fn a_store_gets_the_table_that_it_misses_unless_another_one_is_not_of_this
 
     let building = after(none).await;
     let node = building.start("first").await;
-    let generation = "SELECT CAST(generation AS TEXT) FROM base_writer";
-    assert_eq!(ask(&building, generation), ["1"]);
+    let generation = "SELECT concat_ws(' ', part, generation) FROM base_writer ORDER BY part";
+    let expected = ["event_recorder 1", "state_writer 1"];
+    assert_eq!(ask(&building, generation), expected);
     assert!(node.node.stop().await.is_in_order());
 }

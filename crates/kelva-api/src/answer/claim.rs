@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use kelva_base::clock::{BootId, MonotonicTime};
+use kelva_base::redacted::Personal;
 use kelva_points::command::{
     Claim, ClaimState, EndCause, Level, Outcome, Refusal, Sent, Slot, Writer,
 };
@@ -117,7 +118,11 @@ pub(crate) struct ClaimAnswer {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum WriterAnswer {
     /// A person, by the name that came with the request. There is no sign-in yet, so nobody has checked it.
-    PersonAsNamed { name: UntrustedText },
+    PersonAsNamed {
+        #[serde(serialize_with = "raw")]
+        #[schemars(with = "UntrustedText")]
+        name: Personal<UntrustedText>,
+    },
 }
 
 /// What came of a write. It says no more than was read back from the device, and stays as it is once it is known.
@@ -277,11 +282,16 @@ impl SlotAnswer {
     }
 }
 
+/// Writes a name into an answer, which is to have it.
+fn raw<S: Serializer>(name: &Personal<UntrustedText>, serializer: S) -> Result<S::Ok, S::Error> {
+    name.reveal_personal().serialize(serializer)
+}
+
 impl From<&Writer> for WriterAnswer {
     fn from(writer: &Writer) -> Self {
         // The ledger knows no other kind yet. One that it gets needs a case of its own here.
         Self::PersonAsNamed {
-            name: UntrustedText::recorded(writer.name()),
+            name: Personal::new(UntrustedText::recorded(writer.name().reveal_personal())),
         }
     }
 }

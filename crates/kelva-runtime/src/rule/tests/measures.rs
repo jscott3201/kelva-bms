@@ -13,7 +13,7 @@ const FIRST_SET: [&str; 8] = [
 ];
 
 /// The program of a rule of the library, with whatever outputs it has, and how many blocks are in it.
-fn program(id: &str) -> (Program, Period, usize) {
+pub(super) fn program(id: &str) -> (Program, Period, usize) {
     let bundle = open_control_library::bundle(id).unwrap();
     let mut engine = Engine::new();
     let (report, loaded) = engine.load_cxf(bundle.graph()).unwrap();

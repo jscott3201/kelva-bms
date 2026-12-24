@@ -36,7 +36,7 @@ a pull request.
 
 | Path | Purpose |
 | --- | --- |
-| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port and the one answer to whether the time of day can be trusted, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat, its states, and the fence behind which a part that ended or was given up can begin no further command. The site's time zone and the zone data that comes with the node (feature `time-zone`). For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), faults to put into a part that runs (feature `fault-injection`), and the check of each kind of journal entry against its checked-in schema (feature `journal-schemas`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
+| `crates/kelva-base` | The bottom crate: entity ids, the one register of their prefixes, content digests and how a record cites a site revision, the clock port and the one answer to whether the time of day can be trusted, the two types that keep a secret and a personal value out of the log, the field-text character classes, how a crate opens the node store, and the node journal (both feature `store`), and how a part of the node is supervised: its child specification, its heartbeat, its states, and the fence behind which a part that ended or was given up can begin no further command. The site's time zone and the zone data that comes with the node (feature `time-zone`). For tests it has a clock to step and the means to write a case about time as rows (feature `simulated-clock`), faults to put into a part that runs (feature `fault-injection`), and the check of each kind of journal entry against its checked-in schema (feature `journal-schemas`). The log record, the log event register and the log segment reader join it, so `kelva logs` reads the log store offline. |
 | `crates/kelva-kernel-clock` | One question to the Linux kernel: is its clock synchronised, and how far off can it be. The only crate with `unsafe` (rule 3). Only `kelva-node` may use it. |
 | `crates/kelva-points` | Point identity, samples, the latest-value table, the command claim ledger. |
 | `crates/kelva-drivers` | The driver contract and the compiled-in drivers (BACnet first). |
@@ -150,7 +150,8 @@ fixed at its cause, never merged past.
 runs is a part of it. Beside it, the workflows only install the tools, publish the coverage reports and the
 user guide, and run the scripts that choose the lanes, name the Rust caches, decide `CI OK` and say whether
 a commit's guide may be published, and the ARM64 run's check of the commit it tests. Do not restate its commands in another document: point at the script. Its
-parts (`hygiene`, `rust`, `web`, and `rust` split as `lint` and `test`) can be run alone while you work.
+parts (`hygiene`, `rust`, `web`, `rust` split as `lint` and `test`, and `clocks`, which `lint` ends with) can be
+run alone while you work.
 Two more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, and
 `pages` builds the user guide for GitHub Pages.
 Change a gate command in the script; the workflow only chooses which part a job runs, and `scripts/ci-lanes.sh`

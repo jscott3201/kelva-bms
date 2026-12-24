@@ -80,7 +80,7 @@ impl Site {
         let mut writer = store.writer(&TABLES).unwrap();
         let (clock, boot) = (self.clock.clock(), boot(name));
         let watch = Watch::begin(self.system.timekeeping(), clock.clone(), &boot, &mut writer);
-        let journal = Journal::start(&store, clock.clone(), watch.trust(), boot);
+        let journal = Journal::start(&store, clock.clone(), watch.trust(), boot, None);
         let (entries, by_hand) = ByHand::start(journal.unwrap().1, clock);
         Process {
             clock: self.clock.clone(),

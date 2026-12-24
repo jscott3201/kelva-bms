@@ -5,11 +5,13 @@
 mod counted_starts;
 mod measures;
 mod other_bundles;
+mod restored;
 
 use serde_json::json;
 
 use super::*;
-use crate::tests::made_up_rule::{self, CARD, DESCRIPTIONS, VECTORS, graph, load};
+use crate::instance::Instance;
+use crate::tests::made_up_rule::{self, CARD, DESCRIPTIONS, Table, VECTORS, graph, load};
 
 #[test]
 fn the_engine_builds_the_very_program_that_the_card_was_verified_for() {
@@ -60,6 +62,25 @@ fn severity_and_timers_are_those_of_the_card_that_is_loaded() {
         let rule = load(&graph(), VECTORS, &card, DESCRIPTIONS).unwrap();
         assert_eq!(rule.severity(), severity);
     }
+}
+
+#[test]
+fn a_rule_says_the_names_and_the_kinds_of_the_outputs_that_its_frames_have() {
+    let table = Table::new();
+    table.take(2.0, None);
+    let mut instance = Instance::start_due(table.bound(), table.now());
+    let frame = instance.step(|| table.reads(), &table.latest).unwrap();
+    let given = { frame.outputs.iter() }.map(|output| (&*output.name, output.value.kind()));
+    let mut given: Vec<_> = given.collect();
+    assert_eq!(made_up_rule::rule().outputs().collect::<Vec<_>>(), given);
+    // Not all of them are of one kind.
+    given.sort_by_key(|(name, _)| *name);
+    let expected = [
+        ("yFault", Kind::Boolean),
+        ("yRatio", Kind::Number),
+        ("yTime", Kind::Number),
+    ];
+    assert_eq!(given, expected);
 }
 
 #[test]

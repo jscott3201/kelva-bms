@@ -9,9 +9,9 @@ use open_control_library::Bundle;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Params, Transaction};
 
-use super::row::{Table, blob, text_in};
 use super::{By, Record, Refused, Unreadable, digest_of};
 use crate::journal::ProgramStored;
+use crate::row::{Table, blob, integer, text_in};
 use crate::rule::{ProgramIdentity, ProgramKey};
 
 /// The most bytes in the source of a program and in each file beside it. The largest of the library has 203 KB.
@@ -354,7 +354,7 @@ pub fn take_in(
             program_key: key.to_string(),
             vectors: vectors.to_string(),
         };
-        by.append(change, program, stored)?;
+        by.append(change, program, Vec::new(), stored)?;
     }
     Ok(program)
 }
@@ -545,13 +545,6 @@ pub fn file(
 fn bytes(content: Vec<Sql>) -> Option<Vec<u8>> {
     match content.into_iter().next()? {
         Sql::Blob(bytes) => Some(bytes),
-        _ => None,
-    }
-}
-
-const fn integer(value: &Sql) -> Option<i64> {
-    match value {
-        Sql::Integer(number) => Some(*number),
         _ => None,
     }
 }

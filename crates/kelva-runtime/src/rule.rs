@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use self::card::Card;
 pub use self::identity::{ProgramIdentity, ProgramKey, engine_version};
-pub(crate) use self::made::{Made, kind_word, type_word};
+pub(crate) use self::made::{Accepted, Made, kind_word, type_word};
 use crate::continuity::Grid;
 use crate::period::Period;
 #[cfg(test)]
@@ -219,6 +219,13 @@ impl FaultRule {
     /// The names of the rule's inputs. Each of them needs a point.
     pub fn inputs(&self) -> impl Iterator<Item = &str> {
         self.program.inputs.iter().map(|input| &*input.name)
+    }
+
+    /// The name of each of the rule's outputs, with the kind that its value always has. A frame with a value of another
+    /// kind counts as one that the engine refused, and has no outputs.
+    pub fn outputs(&self) -> impl Iterator<Item = (&str, Kind)> {
+        let outputs = self.program.outputs.iter();
+        outputs.map(|output| (&*output.name, output.kind))
     }
 
     pub(crate) const fn grid(&self) -> Grid {

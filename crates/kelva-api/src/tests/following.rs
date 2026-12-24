@@ -1,6 +1,7 @@
 //! The stream, as a client follows it.
 
 mod going_on;
+mod journal;
 mod store;
 mod timing;
 mod unreadable;

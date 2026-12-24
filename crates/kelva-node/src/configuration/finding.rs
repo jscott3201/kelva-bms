@@ -6,6 +6,8 @@ use std::fmt;
 use std::time::Duration;
 
 use kelva_base::id::{DeviceId, ParseIdError, PointId};
+use kelva_base::time_zone::{NoSuchZone, NotAZoneName};
+use kelva_faults::journal::EventTooLong;
 use kelva_points::command::TableRefused;
 use kelva_points::point::Kind;
 use kelva_points::table::InvalidPoint;
@@ -143,6 +145,10 @@ pub enum Problem {
     NotAnId(ParseIdError),
     /// The text does not have the form that the field takes, which the text here names.
     WrongForm(&'static str),
+    /// The text cannot name the time zone of a site.
+    NotAZoneName(NotAZoneName),
+    /// The zone data in use does not have the time zone, spelled so.
+    NoSuchZone(Box<NoSuchZone>),
     /// The text is empty or blank, longer than [`FieldText::MAX_LEN`], or has a character that cannot be
     /// seen or that moves the text around it.
     UnusableText,
@@ -167,6 +173,9 @@ pub enum Problem {
     NoSuchRule(String),
     /// The library has the rule, and this node does not run it.
     RuleNotOffered(RuleError),
+    /// The rule could say something that the node journal has no room for. Such a rule would lose an event in the middle of
+    /// a fault, so it does not run at all.
+    EventTooLong(EventTooLong),
     /// The program is not the one of the rule in this build, which has this key.
     OtherProgram(ProgramKey),
     /// The rule has no such input. It has these.
@@ -238,6 +247,13 @@ impl fmt::Display for Problem {
             ),
             Self::NotAnId(error) => error.fmt(f),
             Self::WrongForm(expected) => write!(f, "expected {expected}"),
+            Self::NotAZoneName(error) => error.fmt(f),
+            Self::NoSuchZone(error) => {
+                // A name can be longer than what a finding shows of the file. No colon comes before the one that follows it.
+                let name = error.name().as_str();
+                let [whole, cut] = [name.to_owned(), shown(name)].map(|it| format!(" {it}: "));
+                f.write_str(&error.to_string().replacen(&whole, &cut, 1))
+            }
             Self::UnusableText => write!(
                 f,
                 "expected a text with a letter or a digit in it, of at most {} bytes, and without \
@@ -266,6 +282,7 @@ impl fmt::Display for Problem {
             Self::NoSuchDevice(device) => write!(f, "the file has no device {device}"),
             Self::NoSuchRule(id) => write!(f, "the library in this build has no rule {id}"),
             Self::RuleNotOffered(error) => write!(f, "this node does not run the rule: {error}"),
+            Self::EventTooLong(error) => write!(f, "this node does not run the rule: {error}"),
             Self::OtherProgram(key) => write!(
                 f,
                 "this is not the program of the rule in this build, which is {key}"

@@ -11,6 +11,7 @@ use kelva_faults::recorder::{self, Recording};
 use kelva_points::command::{NodeCommands, Writer};
 use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
+use kelva_runtime::state_writer::Captures;
 use tokio::select;
 use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinHandle, spawn_blocking};
@@ -22,7 +23,7 @@ use super::claims::{ClaimsLeft, Ledger, release_all};
 use super::journal::{self, Cause};
 use super::lock::StoreLock;
 use super::supervisor::{End, Running, Service, Start, Supervisor};
-use super::{Ended, Part, StepEnd, Stopped, specs};
+use super::{Ended, Part, StepEnd, Stopped, snapshots, specs};
 
 const fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
@@ -48,6 +49,8 @@ pub(super) struct Parts {
     /// The orders for engines. They outlive the loader, so that another one goes on with those that are left. The
     /// supervisor has the loader itself.
     pub(super) engines: OrderBook,
+    /// The last states of the fault rules, for the state writer. They outlive it too, and the supervisor has it.
+    pub(super) captures: Option<Captures>,
     pub(super) api: Option<Api>,
     /// The part that ended without being asked, if one did.
     pub(super) ended: Option<Ended>,
@@ -141,6 +144,7 @@ impl Parts {
             recording: None,
             scan: None,
             engines: OrderBook::default(),
+            captures: None,
             api: None,
             ended: None,
         }
@@ -172,9 +176,20 @@ impl Parts {
             fence.close();
         }
         if let Some(scan) = self.scan {
-            let stop = move || scan.stop().map_err(|died| died.to_string());
+            let captures = self.captures.clone();
+            let stop = move || {
+                let stopped = match &captures {
+                    Some(captures) => scan.stop_and_capture(captures),
+                    None => scan.stop(),
+                };
+                stopped.map_err(|died| died.to_string())
+            };
             stopping.thread(Part::Scan, stop).await;
         }
+        if let Some(stop) = stopping.supervisor.take(Part::StateWriter) {
+            stopping.step(Part::StateWriter, stop).await;
+        }
+        self.captures.iter().for_each(snapshots::tell_of_the_lost);
         if let Some(Recorded { recording, .. }) = self.recording {
             let stop = move || recording.stop().map_err(|died| died.to_string());
             stopped.events = stopping.thread(Part::Recorder, stop).await;
@@ -356,7 +371,7 @@ impl Stopping {
 }
 
 /// Runs `work` where it may block.
-async fn in_a_thread<T: Send + 'static>(
+pub(super) async fn in_a_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     spawn_blocking(work).await.map_err(cause_of).flatten()
@@ -466,6 +481,7 @@ mod tests {
         }
         for (part, limit) in [
             (Part::Scan, 3),
+            (Part::StateWriter, 8),
             (Part::Recorder, 15),
             (Part::Loader, 1),
             (Part::Store, 5),
@@ -476,7 +492,7 @@ mod tests {
         assert_eq!(seconds_of(stopping.journal(hangs())).await, 12);
         drop(go_on);
         let given_up = |(_, end): &(Part, StepEnd)| *end == StepEnd::TookTooLong;
-        assert_eq!(stopping.steps.len(), 8);
+        assert_eq!(stopping.steps.len(), 9);
         assert!(stopping.steps.iter().all(given_up), "{:?}", stopping.steps);
     }
 

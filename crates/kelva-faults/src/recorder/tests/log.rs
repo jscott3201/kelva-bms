@@ -10,7 +10,7 @@ use super::*;
 
 /// What this thread logs until the guards are dropped. The worker of these tests runs on the thread of its test.
 #[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+pub(super) struct Log(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Log {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -26,7 +26,7 @@ impl Log {
     /// The second guard is a log that takes nothing. With only one log in the process, a line that another thread is
     /// the first to write, without a log of its own, counts as unwanted by every thread from then on. With two of
     /// them each thread is asked.
-    fn new() -> (Self, (DefaultGuard, Dispatch)) {
+    pub(super) fn new() -> (Self, (DefaultGuard, Dispatch)) {
         let log = Self::default();
         let writer = log.clone();
         let subscriber = tracing_subscriber::fmt()
@@ -39,7 +39,7 @@ impl Log {
         (log, (set_default(subscriber), second))
     }
 
-    fn lines(&self) -> Vec<String> {
+    pub(super) fn lines(&self) -> Vec<String> {
         let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
         text.lines().map(|line| line.trim().to_owned()).collect()
     }
@@ -91,11 +91,11 @@ fn an_event_that_waits_for_the_disk_has_its_line_when_it_is_stored_and_only_one(
     let mut recorder = recorder(&folder);
     fill_the_disk(&folder, &mut recorder);
     let mut waits = 0;
-    // The last page of the table still has room for some.
+    // The last pages of the tables still have room for some.
     while waits < 3 {
         let frame = each_an_event(&mut fan, 1).pop().unwrap();
-        let change = recorder.changes.take(frame).unwrap();
-        recorder.keep(change);
+        let change = recorder.held().changes.take(frame).unwrap();
+        recorder.held().keep(change);
         waits += usize::from(recorder.store_next() == Some(Err(StoreError::Full)));
     }
     let before: Vec<_> = stored(&folder).iter().map(line).collect();
@@ -103,11 +103,9 @@ fn an_event_that_waits_for_the_disk_has_its_line_when_it_is_stored_and_only_one(
 
     other(&folder).execute_batch("DROP TABLE filler").unwrap();
     // One came to the disk after all, and nobody was told.
-    let oldest = &mut recorder.waiting[0];
-    oldest.may_be_stored = true;
-    let there = recorder
-        .writer
-        .change(&store::insertion(&oldest.event).unwrap());
+    recorder.held().waiting[0].may_be_stored = true;
+    let there = change_of_the_oldest(&recorder);
+    let there = recorder.writer.change(&there);
     let number = before.len() as u64 + 1;
     assert_eq!(there, Ok(Done::Stored(Some(number))));
     while recorder.store_next() == Some(Ok(())) {}

@@ -3,6 +3,7 @@
 use crate::fixture::{
     accepted, assert_found, assert_found_at, edit, good, id, refused, set, set_in,
 };
+use crate::made_up_zones::none;
 use kelva_base::id::kind::{Device, Equipment, Point};
 
 /// Asserts that one finding, at its own line, is all that is wrong when `line` is in the table that comes
@@ -15,7 +16,8 @@ fn assert_refuses(table: &str, path: &str, line: &str, name: &str) {
 }
 
 /// Every line of the good file that the node can do without. All the others are needed.
-const DISPENSABLE: [&str; 3] = [
+const DISPENSABLE: [&str; 4] = [
+    "time_zone = ",
     "device_fault = ",
     "out_of_service = ",
     "commands_per_minute = ",
@@ -34,7 +36,7 @@ fn a_file_without_any_one_of_its_lines_is_refused() {
         let mut rest = lines.clone();
         rest.remove(at);
         let rest = rest.join("\n");
-        let result = kelva_node::configuration::check(rest.as_bytes());
+        let result = kelva_node::configuration::check(rest.as_bytes(), &none());
         if line.starts_with("device_fault = ") {
             // It leaves its reason behind.
             assert_eq!(result.unwrap_err().findings.len(), 1);
@@ -117,6 +119,7 @@ fn every_section_is_needed() {
 #[test]
 fn a_key_that_the_node_does_not_know_is_refused_wherever_it_is() {
     for (table, path) in [
+        ("[site]", "site"),
         ("[network]", "network"),
         ("[device]", "device"),
         ("[[points]] # mode", "points[4]"),
@@ -166,6 +169,38 @@ fn no_finding_repeats_the_value_of_a_key_that_the_node_does_not_know() {
         let refused = refused(&text);
         let shown = format!("{refused} {refused:?}").replace(['\n', '\r'], "");
         assert!(!shown.contains("horse"), "{shown}");
+    }
+}
+
+/// Whoever confirmed the level table is a person. Neither a finding nor the parser's own mistake may say who.
+#[test]
+fn no_finding_repeats_the_name_of_whoever_confirmed_the_table() {
+    let name = "Ada Lovelace";
+    let long = name.repeat(30);
+    let lines = [
+        "confirmed_by = \"Ada Lovelace\\u0000\"".to_owned(),
+        "confirmed_by = \"Ada Lovelace\\n\"".to_owned(),
+        format!("confirmed_by = \"{long}\""),
+        format!("confirmed_by = [\"{name}\"]"),
+        format!("confirmed_by = {{ name = \"{name}\" }}"),
+        format!("confirmed_by = \"{name}\"\nconfirmed_by = \"{name}\""),
+        format!("confirmed_by = \"{name}\"\nconfirmed_in = \"{name}\""),
+        format!("confirmed_by = \"{name}"),
+        format!("confirmed_by = {name}"),
+        format!("confirmed_by \"{name}\""),
+        format!("confirmed_by = \"\\q{name}\""),
+        format!("confirmed_by = \"{name}\" {name}"),
+    ];
+    let broken = lines.map(|line| set("[level_table]", "confirmed_by", &line));
+    let unconfirmed = set("[level_table]", "confirmed", "confirmed = false");
+    let unconfirmed = edit(&unconfirmed, "A. Person", name);
+    for text in broken.into_iter().chain([unconfirmed]) {
+        let refused = refused(&text);
+        let shown = format!("{refused} {refused:?} {refused:#?}");
+        assert!(
+            !shown.contains("Ada") && !shown.contains("Lovelace"),
+            "{shown}"
+        );
     }
 }
 

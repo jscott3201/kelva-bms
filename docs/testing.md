@@ -64,6 +64,8 @@ hide: timing, ordering or a shared resource is wrong.
   where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
   needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
   A node that a test runs as a process of its own gets its fault by the environment (`FROM_OUTSIDE` there).
+  A disk that holds up a service, or a commit of it that hangs, is put into the store with the same feature
+  (`kelva_base::store::faults`).
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
@@ -100,9 +102,9 @@ The gate checks that in four places:
 - **No read around the port.** Clippy's `disallowed_methods` finds a call by what it calls, so a read
   under another name, in a closure, in a macro or handed on as a function is found too. The list is in
   [`clippy.toml`](../clippy.toml). The lint is off in the workspace, because a test may read any clock.
-  The gate's lint part runs Clippy with it on, twice, and never over tests: over the libraries and binaries
-  in `crates/` with every feature on, and over each binary alone in the release profile, as it is shipped.
-  The second finds a read in code that only a release build has.
+  The gate's part `clocks`, which its lint part ends with, runs Clippy with it on, twice, and never over tests:
+  over the libraries and binaries in `crates/` with every feature on, and over each binary alone in the release
+  profile, as it is shipped. The second finds a read in code that only a release build has.
   - *Who makes the clock.* A binary makes the production clock once, where it starts, and hands it on.
     `Clock::system` is on the list too: a service that makes one for itself reads a time that no test can
     step. So is `ClockDecider::new`: one place in `kelva-node` says whether the clock is trusted, and everybody
@@ -127,11 +129,11 @@ The gate checks that in four places:
   - *The lint does not see* what a dependency reads for itself, such as the time in a line of the log or
     the `Date` header of an answer, a time that a file or a database gives, or an instant that a timer
     hands back (`Interval::tick`, `Sleep::deadline`).
-  - *It looks at one target*, the one it runs on. CI lints on x86-64 Linux, so nothing there looks at code
-    that only another target has, such as a read under `cfg(target_arch = "aarch64")`, although a node
-    for ARM64 ships it.
-  - *A reviewer looks* for such code, for an attribute that a macro puts together from pieces, and for a
-    function that wraps a read: its exception is on one place, and its callers may be anywhere.
+  - *It looks at one target*, the one it runs on. A pull request is linted on x86-64 Linux alone. The daily
+    ARM64 run ("CI" below) has the part `clocks` too, so a read that only an ARM64 build has, such as one under
+    `cfg(target_arch = "aarch64")`, turns that run red, after the merge.
+  - *A reviewer looks* for code that only an ARM64 build has, for an attribute that a macro puts together from
+    pieces, and for a function that wraps a read: its exception is on one place, and its callers may be anywhere.
 - **No steppable clock in the manifests.**
   [`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py) refuses `kelva-base`'s
   `simulated-clock` outside `[dev-dependencies]` for every crate but the bench's, and `fault-injection` and
@@ -220,10 +222,10 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has six of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
-  and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/supervision/faults.rs`
-  and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`, and `src/journal/schemas.rs`
-  is under `any(test, feature = "journal-schemas")`.
+  on for a build too. `kelva-base` has seven of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/store/faults.rs`,
+  `src/supervision/faults.rs` and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`, and
+  `src/journal/schemas.rs` is under `any(test, feature = "journal-schemas")`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
   reached.
@@ -317,7 +319,8 @@ written or next changed. Code that only takes a lock and gives it back needs non
   at the end. Each lock or yield that only the scenario adds makes a rare order rarer, so count with a plain atomic.
 - **Plant a fault before you trust it,** and count over 20 runs or more how often the test is red. With two needless
   yields and fewer orders, the queue's first test missed a fault in 18 of 30 runs.
-- **`[dev-dependencies]` only.** No program that ships has shuttle in it.
+- **`[dev-dependencies]` only.** No program that ships has shuttle in it. The gate refuses it and its parts anywhere
+  else, in the bench too ([`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py)).
 
 **A red test** prints the seed of the order that failed. This runs that order first, with nothing changed in the source:
 
@@ -369,6 +372,14 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
   library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
   it cannot read it. Both hold the BACnet stack's crates to one commit.
+- **A part that stops early.** Three functions of the gate remove what they wrote with an `EXIT` trap: the parts for
+  the web workspace and for the guide, and the check of the pins. When a script stops at a variable that nobody set,
+  the bash of macOS (3.2) gives such a trap the status 0, and the part would end green.
+  [`scripts/check-exit-traps.py`](../scripts/check-exit-traps.py) plants such a variable in front of the last line of
+  each of the three and expects a red result, with the bash that `PATH` names and with `/bin/bash`. It refuses any
+  other line with a trap in the shell scripts of `.agents/` and `scripts/`, but for those of two self-tests, which it
+  names and does not try. Hygiene runs it after its own cases. CI has bash 5 alone and cannot see the fault, so a
+  change to a trap needs a run on a Mac.
 - **Bench containment.**
   [`scripts/check-bench-containment.py`](../scripts/check-bench-containment.py) refuses a crate in
   `crates/` that builds with one in `bench/`, directly or through another crate. A dev-dependency is
@@ -396,6 +407,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   `KELVA_WRITE_JOURNAL_SCHEMAS=1 cargo nextest run -p <crate> each_kind_of_an_entry` writes them anew. For a new kind, add
   its body and its line in the list, and run that. Hygiene refuses a kind that is made outside of a list with
   [`scripts/check-journal-kinds.py`](../scripts/check-journal-kinds.py): nothing would hold its schema.
+- **Raw values.** A secret and a personal value, such as the name of a person, are in the two types of
+  `kelva_base::redacted`, which print a marker. [`scripts/check-raw-values.py`](../scripts/check-raw-values.py) has the
+  files that may make the call for the value itself, each with its reason. Hygiene refuses the call in any other file
+  of `crates/`, and a file on the list that has none. Tests may make it. The script's header says what it does not see.
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
   note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
   the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a
@@ -416,7 +431,7 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   written outside the bundler have no maps, so a person classifies the packages behind them.
   Hygiene runs the self-test.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
-  each crate alone, clock reads, rustdoc, cargo-deny, the release build) and test (nextest, doctests)
+  each crate alone, rustdoc, cargo-deny, clock reads and the release builds) and test (nextest, doctests)
   run on separate runners with separate caches: check and release builds do not share artefacts with test
   builds, so one cache would hold both and evict sooner. The lint cache keeps the dependencies'
   release builds and release checks beside their check builds, so a warm run compiles only the
@@ -457,8 +472,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   red. It builds from nothing and keeps no Rust cache: its instrumented build would push the lint and
   test caches out of the repository's 10 GB.
 - **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
-  on 64-bit ARM Linux once a day on `development`, because the node ships there and the gate's own
-  runners are x86_64. It is a workflow of its own and not part of the gate: no pull request starts it,
+  and then its part `clocks` ("Clock reads" above) on 64-bit ARM Linux once a day on `development`, because the
+  node ships there and the gate's own runners are x86_64. The second runs when a test failed too, and either
+  one turns the run red. It is a workflow of its own and not part of the gate: no pull request starts it,
   and `CI OK` does not wait for it. The lead reads the latest one before a merge, as for the daily run
   (`gh run list --workflow arm64-tests.yml --event schedule --limit 1`): once a red run has an issue
   that somebody has picked up, other pull requests go on. To test another commit, start it by hand on

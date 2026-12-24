@@ -25,6 +25,14 @@ fn unavailable(cause: &str) -> Json {
     json!({"is": "unavailable", "cause": cause, "table": null})
 }
 
+/// Another life of the node, with the numbers of [`Site::until_clear`] for other events.
+pub(super) fn an_hour_later() -> Site {
+    let mut site = Site::new();
+    site.clock.advance(Duration::from_secs(3600));
+    site.until_clear();
+    site
+}
+
 /// The next message with this name, whatever comes before it.
 pub(super) async fn next_of(tap: &mut Tap, event: &str) -> Said {
     loop {
@@ -229,7 +237,7 @@ async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_
     let readable = next_of(&mut tap, "event_log").await;
     assert_eq!(readable.data["event_log"], json!({"is": "all_stored"}));
     // It gets the events up to this one now, and can tell when it has them.
-    let newest = crate::place::newest(&site.reader()).unwrap();
+    let newest = site.reader().newest().unwrap();
     assert_eq!(readable.data["newest"], newest);
     // From here on the client has a place to come back to.
     let place = readable.id.unwrap();
@@ -277,8 +285,7 @@ async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time(
         let mut hanging = api.app.events.hang().await;
         sleep(Duration::from_secs(1)).await;
         if cause == StoreCause::Failed {
-            let gone = "DROP TABLE faults_event";
-            site.sqlite().execute(gone, []).unwrap();
+            site.change_by_hand("DROP TABLE base_journal");
             sleep(Duration::from_secs(5)).await;
             drop(hanging);
             // It stands in the line behind that question, so the next one has no answer yet.
@@ -362,8 +369,7 @@ async fn a_store_that_is_in_trouble_again_right_after_a_reset_is_told_at_the_nex
 
         let mut hanging = None;
         if cause == "failed" {
-            let gone = "DROP TABLE faults_event";
-            site.sqlite().execute(gone, []).unwrap();
+            site.change_by_hand("DROP TABLE base_journal");
         } else {
             hanging = Some(api.app.events.hang().await);
         }
@@ -382,22 +388,22 @@ async fn a_store_that_is_broken_is_no_reason_to_have_no_stream() {
     let mut api = Api::new(&site);
     let last_id = ids(&mut api).await.swap_remove(1);
     let rename = |from: &str, to: &str| {
-        let rename = format!("ALTER TABLE {from} RENAME TO {to}");
-        site.sqlite().execute(&rename, []).unwrap();
+        site.change_by_hand(&format!("ALTER TABLE {from} RENAME TO {to}"));
     };
-    rename("faults_event", "away");
+    rename("base_journal_subject", "away");
     sleep(Duration::from_secs(2)).await;
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
     let snapshot = follower.expect("snapshot").await;
     // The table is there by another name, and with the index of the node's.
-    let altered = json!({"is": "unavailable", "cause": "wrong_file", "table": "faults_event"});
+    let table = "base_journal_subject";
+    let altered = json!({"is": "unavailable", "cause": "wrong_file", "table": table});
     assert_eq!(snapshot["event_log"], altered);
     assert_eq!(snapshot["last_events"], Json::Null);
     site.take(COUNTER, Value::Number(1.0));
     follower.expect("changes").await;
     follower.expect("heartbeat").await;
 
-    rename("away", "faults_event");
+    rename("away", "base_journal_subject");
     let readable = follower.expect("event_log").await;
     assert_eq!(readable["event_log"], json!({"is": "all_stored"}));
     let event = follower.expect("fault_event").await;
@@ -543,8 +549,7 @@ async fn when_events_go_missing_under_a_stream_it_begins_again() {
     let mut api = Api::new(&site);
     let mut follower = Follower::open(&mut api, None).await;
     follower.expect("snapshot").await;
-    let delete = "DELETE FROM faults_event WHERE sequence > 1";
-    site.sqlite().execute(delete, []).unwrap();
+    site.go_back_to(1);
     assert_eq!(until_reset(&mut follower).await, 1);
     assert!(follower.last_id.unwrap().starts_with("1."));
 }
@@ -557,8 +562,7 @@ async fn other_events_with_the_same_numbers_are_noticed_without_a_new_one() {
     let mut follower = Follower::open(&mut api, None).await;
     follower.expect("snapshot").await;
     let before = follower.last_id.clone();
-    let replace = "UPDATE faults_event SET read_utc_us = read_utc_us + 1";
-    site.sqlite().execute(replace, []).unwrap();
+    site.replace("true", &an_hour_later());
     assert_eq!(until_reset(&mut follower).await, 3);
     assert_ne!(follower.last_id, before);
 }

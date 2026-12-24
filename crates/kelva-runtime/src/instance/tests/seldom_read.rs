@@ -9,7 +9,7 @@ use kelva_points::text::FieldText;
 
 use super::*;
 use crate::binding::InputBinding;
-use crate::tests::made_up_rule::{load, program_on, start as start_of_the_clock};
+use crate::tests::made_up_rule::{load, program_on, read, start as start_of_the_clock};
 
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -100,7 +100,7 @@ impl MixingBox {
     }
 
     fn frame(&mut self) -> Frame {
-        let now = || self.clock.clock().now();
+        let now = || read(&self.clock);
         self.instance.step(now, &self.latest).unwrap()
     }
 
@@ -175,7 +175,7 @@ fn after_a_long_time_without_a_reading_one_run_begins_with_the_first_and_goes_on
                 book.work_off();
             }
             if due >= first {
-                let frame = instance.step(|| table.now(), &table.latest).unwrap();
+                let frame = instance.step(|| table.reads(), &table.latest).unwrap();
                 let row = format!("{made}, {first}: {due}");
                 if due < begins {
                     assert!(frame.outputs.is_empty(), "{row}");

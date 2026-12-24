@@ -29,9 +29,11 @@ The file takes one BACnet/IP device and one fault rule. When the check accepts i
    target/debug/kelva-node --check node.toml
    ```
 
-The check reads the file and nothing else. It opens no network, sends nothing to a device and makes no
-store, so you can run it on a site that is working. It cannot see whether a device or a point is really
-there.
+The check opens no network, sends nothing to a device and makes no store, so you can run it on a site that
+is working. It cannot see whether a device or a point is really there.
+
+Run the check on the machine that the node runs on. Beside the file it reads the time zone files of the
+machine, and another machine can have other ones. A time zone that is accepted there may be refused here.
 
 | Exit code | Meaning | Printed on |
 | --- | --- | --- |
@@ -42,8 +44,8 @@ there.
 A refused file prints lines such as these:
 
 ```text
-line 6, network.port: expected a whole number from 1 to 65535
-line 9, device.instance: it is missing, and it has no default
+line 9, network.port: expected a whole number from 1 to 65535
+line 12, device.instance: it is missing, and it has no default
 ```
 
 The number is the line of the mistake. For something that is missing, it is the line of its table.
@@ -71,6 +73,9 @@ numbers with care.
 
 ```toml
 # One supply fan on one BACnet/IP device. Replace every id and every address.
+
+[site]
+time_zone = "America/Chicago"
 
 [network]
 id = "nw_01ma8k2s96c396yncwwgem1j27"
@@ -164,6 +169,30 @@ in the file.
 A file has at most 128 KiB, and a list at most 256 entries. Names and other texts for people have at most
 256 bytes, with at least one letter or digit.
 
+### `[site]`
+
+You can leave out this table. The site then has UTC.
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `time_zone` | The time zone of the site. | An IANA name, such as `America/Chicago`, spelled exactly so. Default: `Etc/UTC` |
+
+The node never takes the time zone that the machine is set to. An old name such as `US/Central` is accepted and
+stays as you wrote it. These name no place and are refused: `right/...`, `posix/...`, `posixrules`,
+`localtime` and `Factory`.
+
+The rules of the time zones come from the operating system or from the copy that is a part of the node. At
+each start the node takes the newer one. A copy of the operating system that does not say its release counts
+as older, so the node never uses it.
+
+The node takes its own copy for every zone when both are the same release, or when the operating system has no
+usable file for the zone of your site. A name that the copy in use does not have is refused, and the check says
+which copy that is.
+
+Governments change these rules at short notice. After you update the time zone data of the operating system,
+restart the node, because it chooses only at a start. The log then says which copy and which release it uses,
+and [why](/configure/run-and-stop-the-node/#why-the-node-uses-that-time-zone-data).
+
 ### `[network]`
 
 | Field | Meaning | Limits |
@@ -233,6 +262,10 @@ missed read would make a point stale.
 
 A file written for Kelva v0.1 has the key of an older program, and the check refuses it. Copy the key that
 the check prints into `program_key`, and check the file again.
+
+Each new answer of the rule becomes one entry of the
+[journal](/configure/run-and-stop-the-node/#what-the-store-keeps-of-each-start-and-stop). The check refuses a
+rule whose longest possible entry would not fit there. No rule of the library is that large.
 
 ### `[[rule.inputs]]`
 

@@ -16,7 +16,7 @@ use crate::node::tests::building::{Folder, Log, boot, on_each_line, untrusted};
 use crate::node::{journal, supervisor};
 
 /// Every part, so that the changes of a test can be told apart.
-const PARTS: [Part; 8] = [
+const PARTS: [Part; 9] = [
     Part::Store,
     Part::Driver,
     Part::Commands,
@@ -24,12 +24,13 @@ const PARTS: [Part; 8] = [
     Part::Recorder,
     Part::Scan,
     Part::Loader,
+    Part::StateWriter,
     Part::Api,
 ];
 
 fn journal(folder: &Folder) -> Journal {
     let store = Store::open(&folder.store()).unwrap();
-    let started = Journal::start(&store, Clock::system(), untrusted(), boot("first"));
+    let started = Journal::start(&store, Clock::system(), untrusted(), boot("first"), None);
     started.unwrap().1
 }
 

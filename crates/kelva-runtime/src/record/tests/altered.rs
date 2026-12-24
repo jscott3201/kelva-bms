@@ -2,8 +2,10 @@
 
 use rusqlite::types::Value as Sql;
 
+use super::super::binding::INPUTS;
 use super::program::{ENGINES, FILES, MAX_ENGINES, PROGRAMS};
 use super::*;
+use crate::row::blob;
 
 /// What is found of the rule that was taken in: each record by itself.
 fn found(node: &mut Node) -> [Result<bool, Unreadable>; 6] {
@@ -208,6 +210,20 @@ fn a_store_that_takes_nothing_new_is_another_error_than_a_record_that_nobody_can
     }
 }
 
+/// The same for a program: nothing of it is there without its entry.
+#[test]
+fn a_program_whose_entry_the_journal_does_not_take_is_not_stored() {
+    let of_another = MADE.with(|it| (it.bundle_id, it.cxf) = ("TST-0002", b"{}"));
+    for made in [MADE.with(|it| it.cxf = b"{}"), of_another] {
+        let node = Node::with_a_program();
+        node.folder.damages("base_journal");
+        let mut node = node.restarted();
+        let refused = node.takes_in(made, 2);
+        assert!(matches!(refused, Err(Refused::Journal(_))), "{refused:?}");
+        assert_eq!(node.rows(), [1, 1, 1, 2]);
+    }
+}
+
 #[test]
 fn a_source_that_is_gone_goes_in_again_under_the_same_name() {
     let mut node = Node::with_a_program();
@@ -300,4 +316,34 @@ fn the_tables_take_no_bundle_no_source_and_no_file_a_second_time() {
             "{table}"
         );
     }
+}
+
+/// The digest was worked out apart from this code. Another one for the same row makes every stored program and binding read
+/// as altered. This row has a value of every kind.
+#[test]
+fn the_digest_of_a_stored_record_is_made_of_the_same_bytes_for_good() {
+    let text = |of: &str| Sql::Text(of.to_owned());
+    let values = [
+        text("the binding"),
+        Sql::Integer(2),
+        text("x"),
+        text("a point"),
+        text("DEG_C"),
+        text("absolute"),
+        Sql::Null,
+        Sql::Real(-0.5),
+        Sql::Real(100.0),
+        text("pass"),
+        text("a reason"),
+        Sql::Null,
+        Sql::Null,
+        Sql::Blob(vec![7; 32]),
+        text("hold"),
+        text("a person"),
+        text("\u{c4}"),
+        Sql::Null,
+    ];
+    let digest = "613d21d62f22f9d7edc024e0de214dd4a2d988ba5688b41538e5a352a20420f4";
+    let digest: Digest = digest.parse().unwrap();
+    assert_eq!(INPUTS.sealed(values).last(), Some(blob(&digest)));
 }

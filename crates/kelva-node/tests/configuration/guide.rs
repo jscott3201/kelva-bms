@@ -7,6 +7,7 @@ use std::path::Path;
 use kelva_node::configuration::{MAX_BYTES, MAX_POINTS, check};
 
 use crate::fixture::{accepted, good, set};
+use crate::made_up_zones::none;
 
 const PAGE: &str = "../../guide/src/content/docs/configure/write-the-configuration-file.md";
 
@@ -35,6 +36,7 @@ fn the_sample_in_the_guide_is_accepted_and_lets_the_node_write_nothing() {
     let configuration = accepted(sample(&page));
     assert_eq!(configuration.level_table().confirmation(), None);
     assert_eq!(configuration.allow_list().len(), 1);
+    assert_eq!(configuration.time_zone().name().as_str(), "America/Chicago");
     // The two defaults of both inputs, so that a person who tries the sample sees them.
     assert_eq!(configuration.defaults().len(), 4);
 }
@@ -45,7 +47,7 @@ fn the_limits_on_the_page_are_those_of_the_check() {
     let taken = |table: &str| {
         let takes = |seconds: &u64| {
             let line = format!("stale_after_seconds = {seconds}");
-            check(set(table, "stale_after_seconds", &line).as_bytes()).is_ok()
+            check(set(table, "stale_after_seconds", &line).as_bytes(), &none()).is_ok()
         };
         let all: Vec<u64> = (1..=20).chain(890..=910).filter(takes).collect();
         (all[0], all[all.len() - 1])

@@ -10,18 +10,21 @@
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
 #                                   CI OK, guide source, bench containment, crate graph, shipped build, npm
-#                                   licence and coverage table rules, the exceptions from the check
-#                                   of clock reads, the one place with unsafe code, the place of the
-#                                   files that only tests use, the design index; needs no toolchain
-#                                   and no network
+#                                   licence and coverage table rules, that a part with a trap is red when
+#                                   it stops early, the exceptions from the check of clock reads, the one
+#                                   place with unsafe code, the files that may have the raw value of a
+#                                   secret or a personal value, the place of the files that only tests use,
+#                                   the design index; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
-#                                   no read of a clock around the node's clock port, rustdoc,
-#                                   cargo-deny (check builds), then the node and the `kelva` tool
-#                                   each alone in the release profile: no read of a clock around the
-#                                   port in it, built with warnings denied, and without the clocks
-#                                   that a test steps and the faults that it puts into a part
+#                                   rustdoc, cargo-deny (check builds), then the part `clocks`
+#   bash .agents/gate.sh clocks     no read of a clock around the node's clock port, and that the check
+#                                   for it refuses one; then the node and the `kelva` tool each alone
+#                                   in the release profile: no read of a clock around the port in it,
+#                                   built with warnings denied, and without the clocks that a test
+#                                   steps and the faults that it puts into a part. All of it is about
+#                                   the target it runs on, so the ARM64 run has it too.
 #   bash .agents/gate.sh test       nextest, doctests (full test builds)
 #   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
 #                                   workspace, and the user guide's check and build (a broken
@@ -46,6 +49,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$(pwd -P)
 mode=${1:-all}
+# Set on the last line of a part that has an EXIT trap. After an error of `set -u`, the bash of macOS (3.2)
+# gives such a trap the status 0, so the trap ends red when this is not set (scripts/check-exit-traps.py).
+finished=
 
 hygiene() {
   bash scripts/check-tracked-files.sh
@@ -60,12 +66,15 @@ hygiene() {
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
   bash scripts/guide-source.sh --self-test
+  python3 scripts/check-exit-traps.py --self-test
+  python3 scripts/check-exit-traps.py
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
   python3 scripts/rust_text.py
   python3 scripts/check-clock-exceptions.py
   python3 scripts/check-unsafe-code.py
+  python3 scripts/check-raw-values.py
   python3 scripts/check-shipped-build.py --self-test
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
@@ -91,14 +100,20 @@ rust_lint() {
     echo "gate: cargo check -p $crate"
     CARGO_BUILD_WARNINGS=deny cargo check --locked -p "$crate"
   done
+  RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
+  cargo deny --locked check
+  clocks
+}
+
+# Call it directly, never in a condition or $(...), where bash clears set -e: a pass that fails would not
+# stop it.
+clocks() {
   # What a site runs reads time through the clock port alone (kelva_base::clock). The lint that finds
   # the other reads is off in the workspace, because a test may read any clock. So this pass leaves
   # out the tests, and the bench. A read that has to stay says why at its place, and one that says so
   # without need fails too (docs/testing.md, "Clock reads").
   clock_lint --workspace --exclude 'kelva-bench-*' --lib --bins --all-features
   clock_lint_refuses
-  RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
-  cargo deny --locked check
   # The binaries a site runs, in the profile it runs them in: overflow checks on (Cargo.toml). A
   # warning only this profile shows fails here; cargo caps the lints of non-path dependencies.
   # One build each: together, cargo would unify features and build the tool with the store.
@@ -215,11 +230,12 @@ web() (
   npm run build
   npm test
   make_maps_folder
-  trap 'rm -rf "$maps"' EXIT
+  trap 'rm -rf "$maps"; [ "$finished" = yes ] || exit 1' EXIT
   # Errors only: the build above showed its warnings, and this one adds Vite's note that it will
   # not empty a folder outside the workspace, which names the temporary path.
   npm run --silent build -- --sourcemap --outDir "$maps" --logLevel error
   python3 ../scripts/check-npm-licences.py web "$maps"
+  finished=yes
 )
 
 guide() (
@@ -229,10 +245,11 @@ guide() (
   npm run check
   npm run build
   make_maps_folder
-  trap 'rm -rf "$maps"' EXIT
+  trap 'rm -rf "$maps"; [ "$finished" = yes ] || exit 1' EXIT
   # This second build is for GitHub Pages' address, so a link that is broken only there fails here too.
   GUIDE_BASE=/kelva-bms/ GUIDE_SOURCEMAPS=1 npm run --silent build -- --outDir "$maps" --silent
   python3 ../scripts/check-npm-licences.py guide "$maps"
+  finished=yes
 )
 
 # The address GitHub Pages gives the guide: the repository's name.
@@ -248,12 +265,13 @@ case "$mode:$#" in
   hygiene:1) hygiene ;;
   rust:1) rust_lint; rust_test ;;
   lint:1) rust_lint ;;
+  clocks:1) clocks ;;
   test:1) rust_test ;;
   web:1) node_notice; web; guide ;;
   pages:1) node_notice; pages ;;
   # No "Gate OK": it measured, and checked nothing.
   coverage:*) coverage "${@:2}"; exit ;;
-  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|test|web|pages|coverage [<crate>...]]' >&2; exit 2 ;;
+  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|clocks|test|web|pages|coverage [<crate>...]]' >&2; exit 2 ;;
 esac
 # The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).
 case "$mode" in

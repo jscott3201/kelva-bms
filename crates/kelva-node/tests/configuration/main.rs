@@ -12,6 +12,8 @@ mod command;
 mod fixture;
 mod guide;
 mod hostile;
+#[path = "../../src/node/tests/made_up_zones.rs"]
+mod made_up_zones;
 #[path = "../node_user/mod.rs"]
 mod node_user;
 mod properties;
@@ -20,3 +22,4 @@ mod refused_fields;
 mod refused_references;
 mod refused_whole;
 mod simulated;
+mod time_zone;

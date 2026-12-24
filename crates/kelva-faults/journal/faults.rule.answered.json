@@ -1,0 +1,351 @@
+{
+  "$defs": {
+    "FlagsSeen": {
+      "additionalProperties": false,
+      "description": "What a device says about its own value.",
+      "properties": {
+        "fault": {
+          "description": "Something is wrong with the point.",
+          "type": "boolean"
+        },
+        "in_alarm": {
+          "description": "The value is one for an alarm.",
+          "type": "boolean"
+        },
+        "out_of_service": {
+          "description": "The value does not follow what it measures.",
+          "type": "boolean"
+        },
+        "overridden": {
+          "description": "Somebody has set the value at the device.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "in_alarm",
+        "fault",
+        "overridden",
+        "out_of_service"
+      ],
+      "type": "object"
+    },
+    "InputSeen": {
+      "additionalProperties": false,
+      "description": "An input as a frame saw it.",
+      "properties": {
+        "flags": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlagsSeen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the device said of the value. Nothing when it did not say."
+        },
+        "name": {
+          "description": "Its name in the program.",
+          "type": "string"
+        },
+        "quality": {
+          "description": "How good the value was. Nothing when there is no such point.",
+          "enum": [
+            "ok",
+            "stale",
+            "bad",
+            "down",
+            "disabled",
+            "never_read",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "The value of its point, or nothing when it had none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "quality",
+        "flags"
+      ],
+      "type": "object"
+    },
+    "OutputGiven": {
+      "additionalProperties": false,
+      "description": "An output of the program.",
+      "properties": {
+        "name": {
+          "description": "Its name in the program.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Its value.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A fault rule said something else of a piece of equipment than in the frame before, or frames of it are lost before\nthis one, or it is the first frame since its recorder started. The entry is about the equipment.\n\nTimes that end in `_utc_us` are of the civil clock, in microseconds since 1970. They are labels, because that clock can\nbe set. The entry itself has the time at which the recorder found the event, which can be later than that of the frame.\n\nA value of a point is its kind and itself in one text: `number:21.5`, `boolean:true`, `state:3` or `text:Off`. What is\ninfinite is `number:inf` or `number:-inf`, and what is no number is `bits:` and its 64 bits in hexadecimal.",
+  "properties": {
+    "answer": {
+      "description": "What the rule said.",
+      "enum": [
+        "fault",
+        "clear",
+        "not_evaluated"
+      ],
+      "type": "string"
+    },
+    "content_id": {
+      "description": "What the engine of that version calls the program.",
+      "type": "string"
+    },
+    "continuous": {
+      "description": "Whether the program ran, and nothing was lost since the frame before it in the same run.",
+      "type": "boolean"
+    },
+    "due_ns": {
+      "description": "When the frame was due, from the first run that the session saw. Compare it inside one session only.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "engine_message": {
+      "description": "What the engine said, or the node where the engine has no words for it. It is text from outside.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "engine_time_ns": {
+      "description": "The time that the program was told, from the start of its run.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "engine_version": {
+      "description": "The version of the engine.",
+      "type": "string"
+    },
+    "events_lost": {
+      "description": "How many events before this one were given up, because the store failed for too long or because they were longer than an\nentry may be.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frame_number": {
+      "description": "The place of the frame in its run. The first is 0.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frames_lost": {
+      "description": "How many frames came due since the event before and were recorded nowhere. A fault may have come and gone in them. In\nthe first event of a session 0 says that nobody knows.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frames_refused": {
+      "description": "How many frames the engine refused since the event before, with this one.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "held_cause": {
+      "description": "Why that input cannot be used.",
+      "enum": [
+        "no_such_point",
+        "disabled",
+        "down",
+        "never_read",
+        "stale",
+        "bad",
+        "too_old",
+        "device_fault",
+        "out_of_service",
+        "wrong_kind",
+        "wrong_unit",
+        "not_finite",
+        "out_of_range",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "held_input": {
+      "description": "The input that the program waits for.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "inputs": {
+      "description": "Every input as the frame saw it.",
+      "items": {
+        "$ref": "#/$defs/InputSeen"
+      },
+      "type": "array"
+    },
+    "last_evaluated_utc_us": {
+      "description": "The last frame known to have had an answer, which is a fault or clear.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "not_evaluated_since_utc_us": {
+      "description": "The first frame after it that is known to have had none.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "not_running": {
+      "description": "Why the program did not run. It is there for `not_running` and for nothing else. After the first three words the rule\nis parked: it does not run again until the node starts.",
+      "enum": [
+        "loading",
+        "warming",
+        "unable_to_start",
+        "clock_out_of_range",
+        "panicked",
+        "engine_not_built",
+        "engine_build_stalled",
+        "program_unreadable",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "out_of_service_input": {
+      "description": "Whether the program ran on a value that the device says is out of service. Such an answer is not a measured one.",
+      "type": "boolean"
+    },
+    "outputs": {
+      "description": "Every output that the program gave. There is none when it did not run.",
+      "items": {
+        "$ref": "#/$defs/OutputGiven"
+      },
+      "type": "array"
+    },
+    "program_key": {
+      "description": "The SHA-256 of the source of the program that ran, in hexadecimal.",
+      "type": "string"
+    },
+    "read_utc_us": {
+      "description": "When the inputs of the frame were read.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "reason": {
+      "description": "Why the rule said nothing. It is there for `not_evaluated` and for nothing else.",
+      "enum": [
+        "not_running",
+        "input_held",
+        "engine_refused",
+        "restarted",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "rule": {
+      "description": "The id of the rule in the library, such as AHU-0039.",
+      "type": "string"
+    },
+    "run_cause": {
+      "description": "Why the program began that run in a fresh state.",
+      "enum": [
+        "load",
+        "inputs_back",
+        "frame_missed",
+        "frame_late",
+        "clock_step",
+        "input_gap",
+        "panicked",
+        "not_continuous"
+      ],
+      "type": "string"
+    },
+    "run_number": {
+      "description": "The run of the program that the frame belongs to. The first run since the rule was loaded is 1.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "run_offset_ms": {
+      "description": "Where in its period the rule runs, in milliseconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "run_origin_ns": {
+      "description": "When the first frame of the run was due, counted like `due_ns`.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "session": {
+      "description": "Which start of the recorder for this rule and equipment it was. The first is 1. A node can start a recorder more than\nonce, so it is not the start in the entry.",
+      "format": "uint64",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "rule",
+    "program_key",
+    "content_id",
+    "engine_version",
+    "session",
+    "answer",
+    "reason",
+    "not_running",
+    "held_input",
+    "held_cause",
+    "engine_message",
+    "run_number",
+    "run_cause",
+    "run_offset_ms",
+    "run_origin_ns",
+    "frame_number",
+    "engine_time_ns",
+    "due_ns",
+    "read_utc_us",
+    "continuous",
+    "out_of_service_input",
+    "inputs",
+    "outputs",
+    "last_evaluated_utc_us",
+    "not_evaluated_since_utc_us",
+    "frames_refused",
+    "frames_lost",
+    "events_lost"
+  ],
+  "title": "faults.rule.answered",
+  "type": "object"
+}

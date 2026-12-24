@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kelva_base::clock::trust::BootWait;
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
@@ -19,6 +20,7 @@ use kelva_drivers::contract::{
 };
 use tokio::sync::mpsc;
 use tokio::time::sleep;
+use tracing::{info, warn};
 
 use self::releasing::First;
 use super::claim::{Claim, Hold, Orphan, Outcome, Sent};
@@ -58,6 +60,16 @@ const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 /// count adds no change of the ledger to the tries, and none to an end that is marked already.
 const COUNT_EVERY: Duration = LONGEST_WAIT_WHILE_LOST.saturating_mul(2);
 
+/// How long this path waits for the clock after a restart of the machine when nobody says that the wait is over. The clock's
+/// own wait ends after two minutes, but only what looks at the clock can say so, and nothing watches that. Without a limit
+/// here a claim would stay in force for as long as it hangs. It is far above the two minutes, so that it does not decide
+/// while the clock is looked at. Whoever makes those longer, or a setting, has to look at this one.
+///
+/// There is one exception: when the process stood still until the limit was over, this path can step before the next look
+/// at the clock, and then releases a claim that had time left, even if the time service has set the clock meanwhile. That
+/// stays as it is, because it is rare and errs towards a release.
+const LONGEST_WAIT_FOR_THE_CLOCK: Duration = Duration::from_secs(10 * 60);
+
 /// The most writes that wait, and the most releases. Each have a line of their own, so that no write takes the
 /// place of a release.
 const MOST_WAITING: usize = 64;
@@ -88,6 +100,8 @@ pub struct CommandPath {
     clock: Clock,
     table: LevelTable,
     boot: Boot,
+    /// When this path stops [waiting for the clock](LONGEST_WAIT_FOR_THE_CLOCK), whatever is said of it.
+    waits_until: MonotonicTime,
     /// The points that may be written, and those that have a claim from before.
     spots: BTreeMap<PointId, Spot>,
     ledger: Ledger,
@@ -232,6 +246,8 @@ impl CommandPath {
         clock: Clock,
         heartbeat: Heartbeat,
     ) -> Result<(Self, NodeCommands), StartRefused> {
+        // The wait first, as in each step: when it is over, the reading is from after that.
+        let wait = settings.boot.clock.now().wait;
         // The one answer for every claim. The clock may be synchronised while the ledger opens.
         let now = settings.boot.clock.read(&clock);
         let mut spots = BTreeMap::new();
@@ -251,11 +267,19 @@ impl CommandPath {
         let in_flight = device.in_flight();
         for (claim, earlier) in open {
             let point = claim.point;
-            let held = Held::resumed(claim, earlier, &settings.boot.id, in_flight, now);
+            let held = Held::resumed(claim, earlier, &settings.boot.id, in_flight, now, wait);
             ledger.keep(vec![held.claim.clone()]);
             let spot = spots.entry(point);
             let spot = spot.or_insert_with(|| Spot::new(None, None, now.moment.monotonic()));
             spot.held = Some(held);
+        }
+        let held = spots.values().filter_map(|spot| spot.held.as_ref());
+        let claims = held.filter(|held| held.is_itself_undecided()).count();
+        if claims > 0 {
+            info!(
+                claims,
+                "claims from before the machine started wait until its clock is known"
+            );
         }
         let view = ledger.view();
         view.expect_orphans(spots.keys().copied());
@@ -272,6 +296,10 @@ impl CommandPath {
             clock,
             table: settings.table,
             boot: settings.boot,
+            waits_until: now
+                .moment
+                .monotonic()
+                .saturating_add(LONGEST_WAIT_FOR_THE_CLOCK),
             spots,
             ledger,
             orders,
@@ -331,6 +359,8 @@ impl CommandPath {
 
     /// Does what is due at this moment: every end is decided, and one slot is read or released.
     async fn step(&mut self) {
+        // First, so that the time of a claim is over in this very step if it is.
+        self.judge_what_waited().await;
         let now = self.clock.now();
         self.notice_losses(now).await;
         self.end_what_is_over(now).await;
@@ -465,6 +495,43 @@ impl CommandPath {
                 && held.lost()
             {
                 changed.push(held.claim.clone());
+            }
+        }
+        self.record(changed).await;
+    }
+
+    /// Decides how long each claim from before a restart of the machine still lasts, as soon as the node does not wait
+    /// for its clock any more. Until then such a claim has no end by time, and **nothing is written to its slot for the
+    /// sake of time**. The wait ends in any case: this path goes on without the clock when it has waited for
+    /// [too long](LONGEST_WAIT_FOR_THE_CLOCK).
+    ///
+    /// All of them are judged by one reading, which is taken after the answer about the wait, and stored in one change. The
+    /// same reading says whether this path has waited for too long. Such a clock is not trusted, unless that has come since
+    /// the answer. Each step asks for the answer, since nobody tells the path when it comes.
+    async fn judge_what_waited(&mut self) {
+        let mut held = self.spots.values().filter_map(|spot| spot.held.as_ref());
+        if !held.any(Held::is_undecided) {
+            return;
+        }
+        let is_waiting = self.boot.clock.now().wait == BootWait::Waiting;
+        let now = self.boot.clock.read(&self.clock);
+        if is_waiting {
+            if now.moment.monotonic() < self.waits_until {
+                return;
+            }
+            warn!(
+                waited_s = LONGEST_WAIT_FOR_THE_CLOCK.as_secs(),
+                "claims from before the machine started wait no longer, because the wait for the clock does not end"
+            );
+        }
+        let mut changed = Vec::new();
+        for spot in self.spots.values_mut() {
+            let was_to_end = spot.is_to_end();
+            if let Some(held) = &mut spot.held {
+                changed.extend(held.judge(now));
+            }
+            if spot.is_to_end() && !was_to_end {
+                spot.hurry(now.moment.monotonic());
             }
         }
         self.record(changed).await;

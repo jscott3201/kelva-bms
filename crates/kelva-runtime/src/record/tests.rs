@@ -2,6 +2,7 @@
 
 mod altered;
 mod at_once;
+mod binding;
 mod killed;
 mod library;
 
@@ -32,10 +33,10 @@ use crate::rule::ProgramIdentity;
 const START: i64 = 1_766_400_000_000_000;
 
 /// An empty folder that is gone when the test ends.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-runtime-{}-{number}", std::process::id());
@@ -46,24 +47,28 @@ impl Folder {
         Self(path)
     }
 
-    fn file(&self) -> PathBuf {
+    pub(crate) fn file(&self) -> PathBuf {
         self.0.join("node.db")
     }
 
     /// Somebody with another program for the same file, whom no rule of a table stops.
-    fn by_hand(&self, does: &str) {
+    pub(crate) fn by_hand(&self, does: &str) {
         let other = Connection::open(self.file()).unwrap();
         let unchecked = "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF;";
         other.execute_batch(&format!("{unchecked}{does}")).unwrap();
     }
 
     /// Makes the first page of this table or index one that nobody can read, as a disk does that fails.
-    fn damages(&self, name: &str) {
+    pub(crate) fn damages(&self, name: &str) {
+        self.damages_page("SELECT rootpage FROM sqlite_schema WHERE name = ?", name);
+    }
+
+    /// The same for the page that `which` finds.
+    fn damages_page(&self, which: &str, name: &str) {
         self.by_hand("PRAGMA wal_checkpoint(TRUNCATE)");
         let reader = Connection::open(self.file()).unwrap();
-        let sql =
-            "SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size WHERE name = ?";
-        let at: i64 = reader.query_row(sql, [name], |row| row.get(0)).unwrap();
+        let sql = format!("SELECT (({which}) - 1) * page_size FROM pragma_page_size");
+        let at: i64 = reader.query_row(&sql, [name], |row| row.get(0)).unwrap();
         let file = fs::File::options().write(true).open(self.file()).unwrap();
         file.write_all_at(&[0xFF; 64], at.unsigned_abs()).unwrap();
     }
@@ -187,10 +192,14 @@ impl Node {
     fn takes_in(&mut self, made: Made<'_>, fresh: u8) -> Result<ProgramId, Refused> {
         let (identity, by) = (made.identity(), self.by());
         let rule = made.rule(&identity)?;
-        let taken_in = self
-            .writer
-            .change(|change| take_in(change, &rule, id(fresh), &by));
-        taken_in.map_err(|error| match error {
+        self.changes(|change| take_in(change, &rule, id(fresh), &by))
+    }
+
+    fn changes<T>(
+        &mut self,
+        changes: impl FnOnce(&Transaction<'_>) -> Result<T, Refused>,
+    ) -> Result<T, Refused> {
+        self.writer.change(changes).map_err(|error| match error {
             ChangeError::NotStored(why) => why,
             ChangeError::NotKnown(why) => panic!("{why}"),
         })
@@ -210,10 +219,15 @@ impl Node {
         found.unwrap().map(|file| file.content)
     }
 
-    /// How many rows the four tables have, in their order.
+    /// How many rows the four tables of the programs have, in their order.
     fn rows(&self) -> [i64; 4] {
+        let [programs, revisions, engines, files, ..] = SHAPES;
+        self.rows_of([programs, revisions, engines, files])
+    }
+
+    fn rows_of<const N: usize>(&self, tables: [Shape; N]) -> [i64; N] {
         let reader = Connection::open(self.folder.file()).unwrap();
-        SHAPES.map(|shape| {
+        tables.map(|shape| {
             let count = format!("SELECT count(*) FROM {}", shape.name);
             reader.query_row(&count, [], |row| row.get(0)).unwrap()
         })
@@ -238,6 +252,11 @@ impl Node {
 /// The id number `number` of a program, as text.
 fn program_id(number: u8) -> String {
     id::<kelva_base::id::kind::Program>(number).to_string()
+}
+
+/// The id number `number` of a binding, as text.
+fn binding_id(number: u8) -> String {
+    id::<kelva_base::id::kind::Binding>(number).to_string()
 }
 
 /// The program that `made` is of, under this id.
@@ -442,6 +461,8 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
         (Record::Revision(key), key_text.clone()),
         (Record::ContentId(key), key_text.clone()),
         (Record::File(key), key_text.clone()),
+        (Record::Binding(id(1)), binding_id(1)),
+        (Record::NewestBinding, "the newest binding".into()),
     ] {
         let altered = Unreadable::Altered(record.clone()).to_string();
         assert!(altered.contains(&name) && altered.contains("not as it was stored"));
@@ -463,6 +484,10 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
         (other_program, ["TST-0001", &key_text]),
         (other_content_id, ["0.13.0", &key_text]),
         (taken, [&*program_id(1), "already"]),
+        (Refused::NoRevision(key), ["no program revision", &key_text]),
+        (Refused::NotTheNewest, ["another binding", "newest"]),
+        (Refused::NoAuthor, ["person", "file"]),
+        (Refused::NoNumberLeft, ["newest binding", "highest number"]),
         (NotAppended::NoNumberLeft.into(), ["journal", "entry"]),
     ] {
         let text = refused.to_string();

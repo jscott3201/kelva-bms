@@ -146,6 +146,24 @@ pub enum Scale {
     Difference,
 }
 
+impl Scale {
+    /// Its one spelling in a table of the store.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Absolute => "absolute",
+            Self::Difference => "difference",
+        }
+    }
+
+    /// The scale that is spelled `code`, or `None` when none is.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        let mut scales = [Self::Absolute, Self::Difference].into_iter();
+        scales.find(|scale| scale.code() == code)
+    }
+}
+
 /// A unit of measure. The list is closed: a unit that is not in it cannot be recorded.
 ///
 /// It holds only the units that a point of the node has today. The register of units and the
@@ -188,6 +206,20 @@ mod tests {
         }
         for other in ["", "deg_c", "DEG_C ", "degC", "°C", "DEG_F"] {
             assert_eq!(Unit::from_code(other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn each_scale_is_found_by_its_own_code_and_by_no_other() {
+        for (scale, code) in [
+            (Scale::Absolute, "absolute"),
+            (Scale::Difference, "difference"),
+        ] {
+            // It is in the ledger of every node, so it stays as it is.
+            assert_eq!((scale.code(), Scale::from_code(code)), (code, Some(scale)));
+        }
+        for other in ["", "Absolute", "difference "] {
+            assert_eq!(Scale::from_code(other), None, "{other:?}");
         }
     }
 }

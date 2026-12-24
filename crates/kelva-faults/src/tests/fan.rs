@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::{Clock, SimulatedClock};
-use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::clock::trust::SimulatedTrust;
+use kelva_base::clock::{BootId, Clock, SimulatedClock};
+use kelva_base::id::{EquipmentId, PointId, ServiceId};
+use kelva_base::journal::Stamps;
 use kelva_base::store::Store;
 use kelva_points::point::{Accepts, Point};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
@@ -102,11 +104,16 @@ impl Fan {
 
     /// The frame that is due now on what the table holds, and then the wait for the next.
     pub fn frame_as_is(&mut self) -> Frame {
-        let frame = self
-            .instance
-            .step(|| self.clock.clock().now(), &self.latest);
+        let frame = self.step();
         self.clock.advance(PERIOD);
         frame.unwrap()
+    }
+
+    /// The frame that is due now, if one is.
+    pub fn step(&mut self) -> Option<Frame> {
+        let trust = SimulatedTrust::untrusted().trust();
+        let reading = || trust.read(&self.clock.clock());
+        self.instance.step(reading, &self.latest)
     }
 
     pub fn frames(&mut self, count: usize, command: bool, status: bool) -> Vec<Frame> {
@@ -149,6 +156,17 @@ pub fn point(input: &str) -> PointId {
 
 pub fn equipment(number: u8) -> EquipmentId {
     EquipmentId::mint(UNIX_EPOCH, [number; 10]).unwrap()
+}
+
+/// The stamps of the third start of a node on `clock`, which nobody trusts.
+pub fn stamps(clock: Clock) -> Stamps {
+    let trust = SimulatedTrust::untrusted().trust();
+    Stamps::new(clock, trust, BootId::new("boot-1").unwrap(), Some(3)).unwrap()
+}
+
+/// The id that the site has for its recorder.
+pub fn recorder_id() -> ServiceId {
+    ServiceId::mint(UNIX_EPOCH, [7; 10]).unwrap()
 }
 
 pub fn held(input: &str, cause: HoldCause) -> Answer {

@@ -16,13 +16,16 @@
 //! 9. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
 //! 10. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //! 11. [`journal`]: what the node writes into its journal of all this.
-//! 12. [`record`]: the programs in the node store, whose revisions never change. Its tables are of the record kinds
+//! 12. [`record`]: the programs and the bindings in the node store, whose revisions never change. Its tables are of the record kinds
 //!     entity, content revision and append-only log.
+//! 13. [`snapshot`]: the state of a fault rule from its last frame, for the next start of the node. Its table is of the record
+//!     kind runtime.
+//! 14. [`state_writer`]: the thread that stores the snapshots at an orderly stop. No rule goes on from one yet.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
 //!
-//! Shadow and active sequences, snapshots and shedding are not here yet.
+//! Shadow and active sequences and shedding are not here yet.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), and for the answers
 //! the fault detection note, `docs/design/fault-detection.md` (AIO-16). Nothing here is a stable
@@ -42,9 +45,12 @@ pub mod losses;
 pub mod offset;
 pub mod period;
 pub mod record;
+mod row;
 pub mod rule;
 pub mod scan;
 pub mod sink;
+pub mod snapshot;
+pub mod state_writer;
 
 #[cfg(test)]
 mod tests;
