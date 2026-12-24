@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use oce_api::{Engine, OcError};
 
+use crate::continuity::WentBack;
+
 /// What a thread dies of in a test. Whoever learns of that drops it, and that panics as well.
 pub(crate) struct DiesAgain;
 
@@ -18,6 +20,9 @@ impl Drop for DiesAgain {
         panic!("a test wanted this panic, in what the first one carried");
     }
 }
+
+/// Later than any frame of a test, in seconds of its run.
+pub(crate) const LONG_AFTER: f64 = 1.0e9;
 
 /// Where an instance works with its program, or somebody tells of a loss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +39,10 @@ pub(crate) enum Place {
     Time,
     /// Where a tracker is made for a new engine.
     Tracker,
+    /// Where the trackers judge a frame, in the run that was there before it.
+    Judge,
+    /// The same in a run that begins in the frame.
+    JudgeTheFirst,
     /// In the engine, once the frame has begun.
     Frame,
     /// Where an engine is dropped.
@@ -57,6 +66,8 @@ struct Planned {
     panics: Vec<(Place, u32)>,
     /// What happens once, beside the program, when its place is met.
     acts: Vec<(Place, Act)>,
+    /// Where time goes back, once each.
+    steps: Vec<(Place, WentBack)>,
     /// How many engines are refused from now on.
     refusals: u32,
     /// Whoever makes the next engine waits here until the other end is gone.
@@ -117,6 +128,19 @@ impl Faults {
     /// Lets this happen, once, when the place is met the next time.
     pub(crate) fn act_at(&self, place: Place, act: impl FnOnce() + Send + 'static) {
         self.planned().acts.push((place, Box::new(act)));
+    }
+
+    /// Makes time go back in this way, once, where the trackers judge the next frame.
+    pub(crate) fn go_back_at(&self, place: Place, how: WentBack) {
+        self.planned().steps.push((place, how));
+    }
+
+    /// Whether a test wants time to go back here.
+    pub(crate) fn goes_back(&self, place: Place) -> Option<WentBack> {
+        self.meet(place);
+        let mut planned = self.planned();
+        let at = planned.steps.iter().position(|(it, _)| *it == place);
+        at.map(|at| planned.steps.remove(at).1)
     }
 
     /// Stops whoever comes to this place next, until what this gives is dropped.

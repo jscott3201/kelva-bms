@@ -5,7 +5,7 @@
 //! 1. [`rule`]: a rule as the library ships it, loaded and checked once.
 //! 2. [`binding`]: which point feeds which input of the rule, and what each input demands of it.
 //! 3. [`instance`]: the rule running. It decides which frame is due, checks the inputs at the gate
-//!    and runs the program. It takes the time from its caller and never waits.
+//!    and runs the program. It takes the time from its caller, and waits for no device and no disk.
 //! 4. [`offset`]: where in its period an instance runs, so that those of one period are spread over it.
 //! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own trackers say.
 //!    When it does not, the program starts fresh.

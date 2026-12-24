@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "Reading": {
+      "description": "Both clocks at one moment.",
+      "properties": {
+        "boot_ns": {
+          "description": "On the boot clock, in nanoseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "utc_us": {
+          "description": "The time of day then, in microseconds since 1970.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "boot_ns",
+        "utc_us"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The time of day moved apart from the boot clock by more than two seconds at once. The entry has the time after that.",
+  "properties": {
+    "amount_ms": {
+      "description": "By how much, in milliseconds.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "direction": {
+      "description": "Whether the newest step went forward or back.",
+      "enum": [
+        "forward",
+        "back"
+      ],
+      "type": "string"
+    },
+    "found_at": {
+      "$ref": "#/$defs/Reading",
+      "description": "Both clocks at the look that found it, after the step."
+    },
+    "held_back": {
+      "description": "How many steps since the entry of this kind before this one have waited for an entry, because there is one a minute\nat most, or because the store refused the entry that was to have them.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "not_stored_before": {
+      "description": "How many entries of this kind before this one, and after the last one that is stored, the journal misses.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reason": {
+      "description": "Why the clock was stepped, as far as the node can tell.",
+      "enum": [
+        "first_synchronisation",
+        "while_the_node_was_down",
+        "clock_set"
+      ],
+      "type": "string"
+    },
+    "sum_ms": {
+      "description": "The sum of all steps since that entry, this one included, in milliseconds. It is below zero when they set the clock\nback.",
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "direction",
+    "amount_ms",
+    "reason",
+    "found_at",
+    "held_back",
+    "sum_ms",
+    "not_stored_before"
+  ],
+  "title": "node.clock.stepped",
+  "type": "object"
+}

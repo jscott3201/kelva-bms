@@ -25,7 +25,7 @@ use kelva_bench_device::{DeviceOptions, InMemoryLink, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_faults::recorder::{Now, Unknown};
 use kelva_node::configuration::{Configuration, check};
-use kelva_node::node::{Exit, Health, Node, Outside, Stopped, bind};
+use kelva_node::node::{Exit, Health, Node, Outside, Stopped, Timekeeping, bind};
 use kelva_runtime::frame::Answer;
 use kelva_runtime::offset::Offset;
 use kelva_runtime::rule::FaultRule;
@@ -178,6 +178,12 @@ impl Building {
         };
         let outside = Outside {
             clock: self.clock.clock(),
+            // The machine that runs the test knows nothing of this clock.
+            timekeeping: Timekeeping {
+                kernel: Box::new(|| Err(std::io::ErrorKind::Unsupported.into())),
+                chips: self.folder.0.join("rtc"),
+                build_date: None,
+            },
             boot: BootId::new(boot).unwrap(),
             port,
             connect,

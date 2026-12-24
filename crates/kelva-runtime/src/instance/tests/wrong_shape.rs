@@ -190,3 +190,30 @@ fn a_refused_answer_before_a_restart_and_in_the_first_frame_after_it_leaves_no_t
 
     fresh_run_after_a_refusal(&mut after, &table, 2);
 }
+
+/// Each row: what the first frame after the report reads, and the outputs of its engine, which refuses zero. A tracker finds
+/// a step in the next one, and is not the first who tells of it.
+#[test]
+fn a_frame_that_is_refused_leaves_a_report_of_a_step_in_force() {
+    for (x, outputs) in [(0.0, OWN), (HIGH, MISFITS[0].0)] {
+        let table = Table::new();
+        let book = OrderBook::default();
+        let now = table.now();
+        let mut instance = Instance::start_due_told(&book, &table.losses, table.bound(), now);
+        book.work_off();
+        instance.answer_with(stand_in(outputs), HIGH);
+        table.lose_an_hour();
+        table.clock.advance(Duration::from_secs(1));
+        let refused = frame(&mut instance, &table, x).answer;
+        let is_refused = matches!(
+            refused,
+            Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
+        );
+        assert!(is_refused, "{refused:?}");
+        table.clock.advance(PERIOD);
+        let faults = &instance.rule.program.faults;
+        faults.go_back_at(Place::Judge, WentBack::Reading);
+        frame(&mut instance, &table, HIGH);
+        assert_eq!(table.losses.count(), 1);
+    }
+}

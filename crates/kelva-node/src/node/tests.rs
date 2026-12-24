@@ -7,7 +7,7 @@
 
 mod any_fault;
 pub mod building;
-mod counting;
+pub mod counting;
 pub mod failing;
 mod failing_start;
 mod given_up;

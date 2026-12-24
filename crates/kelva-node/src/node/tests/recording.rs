@@ -60,14 +60,14 @@ pub fn runs_before(building: &Building) -> Vec<Json> {
 }
 
 /// Each entry with every one of its fields, in the text that is hashed. The clock of the node goes on so fast here that its
-/// scan thread can lose a frame, and that has an entry as well.
+/// scan thread can lose a frame, and that has an entry as well. So has the first look at the clock.
 #[tokio::test(start_paused = true)]
 async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
     let (building, node) = Building::with_node().await;
     assert!(node.node.stop().await.is_in_order());
     let bodies = ask(
         &building,
-        "SELECT body FROM base_journal WHERE kind GLOB 'node.*' ORDER BY sequence",
+        "SELECT body FROM base_journal WHERE kind GLOB 'node.process.*' ORDER BY sequence",
     );
     let (node, engine) = (env!("CARGO_PKG_VERSION"), engine_version());
     let started = format!(
@@ -78,7 +78,7 @@ async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
 
     let others = "SELECT concat_ws(' ', kind, start, boot, actor_kind, actor_name, actor_known, subject_kind) \
                   FROM base_journal WHERE actor = subject AND actor = (SELECT id FROM base_service WHERE code = 'node') \
-                  AND outcome IS NULL AND kind GLOB 'node.*' ORDER BY sequence";
+                  AND outcome IS NULL AND kind GLOB 'node.process.*' ORDER BY sequence";
     let expected = [
         "node.process.started 1 first node_service Node own node_service",
         "node.process.stopped 1 first node_service Node own node_service",
@@ -167,7 +167,7 @@ async fn a_first_start_with_a_clock_before_1970_has_its_entry_and_its_service() 
     let node = building.start("first").await;
     assert!(node.node.stop().await.is_in_order());
     let by = "SELECT count(*) || ' ' || max(at_utc_us < 0) FROM base_journal \
-              WHERE actor = (SELECT id FROM base_service WHERE code = 'node') AND kind GLOB 'node.*'";
+              WHERE actor = (SELECT id FROM base_service WHERE code = 'node') AND kind GLOB 'node.process.*'";
     assert_eq!(ask(&building, by), ["2 1"]);
 }
 
@@ -231,7 +231,7 @@ async fn the_journal_keeps_the_id_of_its_first_start_and_gets_one_when_it_has_no
         assert_eq!(beginning.journal.to_string(), second[0]);
         let page = reader.page(beginning, NonZeroUsize::MAX).unwrap();
         let read = page.entries.iter();
-        let read = read.filter(|entry| entry.kind.starts_with("node."));
+        let read = read.filter(|entry| entry.kind.starts_with("node.process."));
         let read = read.map(|entry| (entry.start, &*entry.kind, entry.is_first_of_start));
         let expected = [
             (Some(1), "node.process.started", true),

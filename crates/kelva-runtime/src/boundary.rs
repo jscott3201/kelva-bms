@@ -23,8 +23,8 @@ use std::time::Duration;
 use kelva_base::clock::MonotonicTime;
 use kelva_base::supervision;
 
-/// Within how long of a first panic a second one parks the instance.
-const PANICS_COUNT_FOR: Duration = Duration::from_secs(60 * 60);
+/// Within how long of a first one a second one parks the instance.
+const COUNTS_FOR: Duration = Duration::from_secs(60 * 60);
 
 /// There was a panic, and it has been caught.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,24 +59,23 @@ pub(crate) fn keep<T, R>(what: T, work: impl FnOnce(&T) -> R) -> (T, R) {
     }
 }
 
-/// The panics of one instance, as far as they decide what becomes of it. They are in memory only, so a start of the node
-/// begins without any.
+/// How often one thing went wrong in one instance, as far as that decides what becomes of it: its panics, or the steps of
+/// the clock that only its trackers found. Each kind has one of these, and they do not add up. It is in memory only, so a
+/// start of the node begins without any.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Panics {
+pub(crate) struct TwiceInAnHour {
     /// The last one that was a first one.
     first: Option<MonotonicTime>,
 }
 
-impl Panics {
+impl TwiceInAnHour {
     /// Counts one more, at `at` on the boot clock, and gives whether it is a second one.
     ///
-    /// The hour begins with the first of the two. A panic exactly an hour after it, or later, is a first one again.
+    /// The hour begins with the first of the two. One exactly an hour after it, or later, is a first one again.
     pub(crate) fn is_second(&mut self, at: MonotonicTime) -> bool {
-        // The boot clock never goes back. If it did, the panic would count.
+        // The boot clock never goes back. If it did, this one would count.
         let since = |first| at.checked_duration_since(first).unwrap_or_default();
-        let is_second = self
-            .first
-            .is_some_and(|first| since(first) < PANICS_COUNT_FOR);
+        let is_second = self.first.is_some_and(|first| since(first) < COUNTS_FOR);
         if !is_second {
             self.first = Some(at);
         }
