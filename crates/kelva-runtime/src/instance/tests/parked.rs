@@ -1,5 +1,7 @@
 //! What parks an instance for good, but for panics, and what does not.
 
+use std::time::UNIX_EPOCH;
+
 use super::*;
 use crate::rule::Program;
 
@@ -26,6 +28,46 @@ pub fn stays_parked(instance: &mut Instance, table: &Table, why: &Parked, run: R
         assert!(instance.ticket.is_none() && instance.program.engine.is_none());
     }
     assert_eq!(faults.panics_left(), left);
+}
+
+/// It says so before anybody steps it, and its frames come when those of any other instance on its equipment do.
+#[test]
+fn an_instance_that_is_parked_from_its_start_orders_no_engine_and_none_of_its_frames_runs_anything()
+{
+    let log = Log::new();
+    let table = Table::new();
+    let book = OrderBook::default();
+    let equipment = EquipmentId::mint(UNIX_EPOCH, [1; 10]).unwrap();
+    let (now, losses) = (table.now(), &table.losses);
+    let mut instance = Instance::start_parked(table.bound(), equipment, now, &book, losses);
+    assert_eq!(book.take_the_orders(), 0);
+    assert_eq!(instance.state(), InstanceState::Parked);
+    let why = Parked::ProgramUnreadable;
+    let text = "what the store has of its program cannot be read";
+    assert_eq!(why.to_string(), text);
+
+    let started = Instance::start(table.bound(), equipment, now, &book, losses);
+    assert_eq!(instance.next_due(), started.next_due());
+    // It is not at the start itself, so the frames below are one for each period.
+    assert_ne!(instance.next_due(), now.monotonic());
+    let run = Run {
+        number: 1,
+        cause: RunStart::Load,
+        offset: Offset::of("MADE-UP", equipment, instance.period()),
+        origin: instance.next_due(),
+        began: now,
+    };
+    drop(started);
+    stays_parked(&mut instance, &table, &why, run);
+    // Nothing that is told to every instance has it try again.
+    table.lose_an_hour();
+    stays_parked(&mut instance, &table, &why, run);
+    book.work_off();
+    assert!(instance.rule.program.faults.makers().is_empty());
+    let line = format!(
+        "ERROR a fault rule is parked until the node starts again rule=\"MADE-UP\" run=1 why={text}"
+    );
+    assert_eq!(log.lines(), [line]);
 }
 
 /// The clock jumps by a century. The rule runs then, or one of its inputs does not pass, or it waits for its engine.

@@ -231,6 +231,7 @@
         "panicked",
         "engine_not_built",
         "engine_build_stalled",
+        "program_unreadable",
         null
       ],
       "type": [

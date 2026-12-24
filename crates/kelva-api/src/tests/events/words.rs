@@ -74,6 +74,10 @@ fn every_reason_for_no_judgement_has_its_own_code_and_none_says_clear() {
             json!({"code": "parked", "because": "engine_build_stalled", "engine_message": null}),
         ),
         (
+            parked(Parked::ProgramUnreadable),
+            json!({"code": "parked", "because": "program_unreadable", "engine_message": null}),
+        ),
+        (
             warming(false),
             json!({"code": "warming", "waiting_for": waiting}),
         ),
