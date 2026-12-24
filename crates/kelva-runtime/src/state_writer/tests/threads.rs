@@ -158,10 +158,12 @@ fn a_writer_that_died_says_so_and_the_next_one_stores_what_was_captured() {
 fn a_writer_is_at_the_store_while_it_waits_there_and_not_before_and_not_after() {
     let site = Site::with_earlier([]);
     site.by_hand(NO_MORE_GENERATIONS);
-    let writing = started(&site);
-    let holds = Connection::open(site.folder.file()).unwrap();
+    let writing = site.writer().start(Heartbeat::default()).unwrap();
+    // Once its thread has begun, it can be there at any time, for a moment.
     assert!(!writing.is_at_the_store());
+    let holds = Connection::open(site.folder.file()).unwrap();
     holds.execute_batch("BEGIN IMMEDIATE").unwrap();
+    writing.begin();
     wait_until(|| writing.is_at_the_store());
     holds.execute_batch("ROLLBACK").unwrap();
     wait_until(|| !writing.is_at_the_store());
