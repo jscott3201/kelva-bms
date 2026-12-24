@@ -127,6 +127,14 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
             "runtime_program_file",
             "ALTER TABLE runtime_program_file ADD COLUMN note TEXT",
         ),
+        (
+            "runtime_binding",
+            "ALTER TABLE runtime_binding ADD COLUMN note TEXT",
+        ),
+        (
+            "runtime_binding_input",
+            "ALTER TABLE runtime_binding_input ADD COLUMN note TEXT",
+        ),
     ] {
         let building = after(does).await;
         let why = refused(&building).await;

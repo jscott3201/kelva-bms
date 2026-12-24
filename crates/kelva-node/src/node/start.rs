@@ -53,8 +53,15 @@ const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 12] = {
-    let [programs, program_revisions, program_engines, program_files] = record::SHAPES;
+pub(super) const TABLES: [Shape; 14] = {
+    let [
+        programs,
+        program_revisions,
+        program_engines,
+        program_files,
+        bindings,
+        binding_inputs,
+    ] = record::SHAPES;
     [
         WRITER_SHAPE,
         start_counter::SHAPE,
@@ -68,6 +75,8 @@ pub(super) const TABLES: [Shape; 12] = {
         program_revisions,
         program_engines,
         program_files,
+        bindings,
+        binding_inputs,
     ]
 };
 
