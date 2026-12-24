@@ -1,6 +1,13 @@
 //! What is in a plan, and what is not published.
 
 use super::*;
+use crate::record::{GRANT, ROLE};
+
+/// Those of a node from before the points had a record.
+const OF_AN_OLDER_NODE: Rules = Rules {
+    declared: &[GRANT, ROLE],
+    ..Rules::OF_THE_NODE
+};
 
 #[test]
 fn a_change_that_was_taken_back_is_in_no_plan() {
@@ -34,7 +41,7 @@ fn a_change_that_was_taken_back_is_in_no_plan() {
     );
 }
 
-/// With the records of the node only: no revision has a person, a site or a point yet.
+/// With the records of the node only: no revision has a person or a site yet.
 #[test]
 fn an_id_and_a_word_that_nobody_can_check_are_listed() {
     let mut site = Site::empty();
@@ -46,7 +53,6 @@ fn an_id_and_a_word_that_nobody_can_check_are_listed() {
         ["grant", gt(1), all],
         ["grant", gt(2), grant(Some("operator"))],
         ["role", "operator", { "rights": ["read"] }],
-        ["allow_list_entry", pt(1), {}],
         // It takes something away and says nothing.
         ["role", "guest", { "rights": [] }],
         ["role", "guest", null],
@@ -64,11 +70,10 @@ fn an_id_and_a_word_that_nobody_can_check_are_listed() {
             .map(|field| format!("grant \"{}\", {field}", gt(number)));
         fields.collect::<Vec<_>>()
     };
-    let mut expected = vec![format!("allow_list_entry \"{}\"", pt(1))];
-    expected.extend(of(
+    let mut expected = of(
         1,
         &["given_by", "level_ceiling", "principal", "right", "scope"],
-    ));
+    );
     expected.extend(of(2, &["given_by", "principal", "scope"]));
     expected.push("role \"operator\", rights".to_owned());
     assert_eq!(places.collect::<Vec<_>>(), expected);
@@ -249,7 +254,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_is_not_published() {
     let draft = site.change(draft, &changes);
     let plan = site
         .writer
-        .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
+        .read(|moment| plan_of(&OF_AN_OLDER_NODE, moment, draft.id));
     let (plan, _) = plan.unwrap();
     assert_eq!(
         codes(&plan.findings),
@@ -258,7 +263,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_is_not_published() {
     assert_eq!(are_drafted(&plan.findings), [true]);
     let answer = site
         .writer
-        .read(|moment| to_publish_of(&Rules::OF_THE_NODE, moment, &plan.token));
+        .read(|moment| to_publish_of(&OF_AN_OLDER_NODE, moment, &plan.token));
     let (head, findings) = (None, plan.findings);
     assert_eq!(answer, Err(PlanRefused::NotValid { head, findings }));
 }
@@ -279,7 +284,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
     let draft = site.change(draft, &changes);
     let plan = site
         .writer
-        .read(|moment| plan_of(&Rules::OF_THE_NODE, moment, draft.id));
+        .read(|moment| plan_of(&OF_AN_OLDER_NODE, moment, draft.id));
     let (plan, _) = plan.unwrap();
     let rows: String = plan.rows.iter().map(ToString::to_string).collect();
     let expected = format!(
@@ -301,7 +306,7 @@ fn a_draft_with_a_record_that_this_node_does_not_know_shows_what_the_head_has_of
     site.head(Some(1), &points("Second pump"));
     let answer = site
         .writer
-        .read(|moment| to_publish_of(&Rules::OF_THE_NODE, moment, &plan.token));
+        .read(|moment| to_publish_of(&OF_AN_OLDER_NODE, moment, &plan.token));
     let (head, mut rows) = (Some(2), Listed::default());
     rows.extend([plan.rows[1].row.clone()]);
     assert_eq!(answer, Err(PlanRefused::SameRows { head, rows }));

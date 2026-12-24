@@ -14,9 +14,9 @@ use kelva_points::text::FieldText;
 use kelva_runtime::binding::{BindingCause, InputBinding};
 use kelva_runtime::rule::{FaultRule, Timer};
 
-use super::finding::{Findings, Place, Problem};
+use super::finding::{At, Findings, Problem};
 use super::references::Points;
-use super::schema::{File, InputRow, PointRow};
+use super::schema::{InputRow, PointRow, Things};
 use super::section::Found;
 
 /// How many times the node reads an input within the shortest delay of its rule, at least (fault detection
@@ -25,7 +25,7 @@ pub(super) const READS_PER_DELAY: u32 = 3;
 
 /// Checks how the parts of the file fit together.
 pub(super) fn check(
-    file: &File,
+    file: &Things,
     points: &Points<'_>,
     rule: Option<&FaultRule>,
     limits: &Limits,
@@ -58,7 +58,7 @@ pub(super) fn check(
     }
 }
 
-fn stale_afters(file: &File) -> impl Iterator<Item = &Found<Duration>> {
+fn stale_afters(file: &Things) -> impl Iterator<Item = &Found<Duration>> {
     let rows = file.points.iter().flatten();
     rows.filter_map(|row| row.stale_after.as_ref())
 }
@@ -66,12 +66,12 @@ fn stale_afters(file: &File) -> impl Iterator<Item = &Found<Duration>> {
 /// The node, the broadcast and the device have an address each, and all of them are on the loopback
 /// interface or none is. That interface needs no broadcast address, so only the port of the device has to
 /// differ from the node's there.
-fn addresses(file: &File, findings: &Findings) {
+fn addresses(file: &Things, findings: &Findings) {
     let network = file.network.as_ref();
     let interface = network.and_then(|network| network.interface.as_ref());
     let broadcast = network.and_then(|network| network.broadcast.as_ref());
     let device = file.device.as_ref().and_then(|it| it.address.as_ref());
-    let given: Vec<(Ipv4Addr, &Place)> = [
+    let given: Vec<(Ipv4Addr, &At)> = [
         interface.map(|found| (found.value, &found.place)),
         broadcast.map(|found| (found.value, &found.place)),
         device.map(|found| (*found.value.ip(), &found.place)),
@@ -85,7 +85,7 @@ fn addresses(file: &File, findings: &Findings) {
         // The one that differs from the others.
         let mut places = given.iter();
         if let Some((_, place)) = places.find(|(ip, _)| ip.is_loopback() == (loopback == 1)) {
-            findings.add(place, Problem::OnlySomeLoopback);
+            findings.add(*place, Problem::OnlySomeLoopback);
         }
     }
     for (at, (ip, place)) in given.iter().enumerate() {
@@ -93,7 +93,7 @@ fn addresses(file: &File, findings: &Findings) {
         if let Some((_, first)) = first
             && !ip.is_loopback()
         {
-            findings.add(place, Problem::SameAddress((*first).clone()));
+            findings.add(*place, Problem::SameAddress((*first).clone()));
         }
     }
     let port = network.and_then(|network| network.port.as_ref());
@@ -107,19 +107,22 @@ fn addresses(file: &File, findings: &Findings) {
 
 /// No two points are the same property of the same object. Each would show the value of the other, and a
 /// command to the one would move both.
-fn point_addresses(file: &File, findings: &Findings) {
-    let mut lines = BTreeMap::new();
+fn point_addresses(file: &Things, findings: &Findings) {
+    let mut places = BTreeMap::new();
     for row in file.points.iter().flatten() {
         let (Some(object), Some(instance)) = (&row.object, &row.instance) else {
             continue;
         };
         // There is one device, and one property of an object that can be a point.
-        match lines.entry((object.value.number, instance.value)) {
+        match places.entry((object.value.number, instance.value)) {
             Entry::Vacant(free) => {
-                free.insert(instance.place.line);
+                free.insert(&instance.place);
             }
             Entry::Occupied(first) => {
-                findings.add(&instance.place, Problem::DuplicateAddress(*first.get()));
+                findings.add(
+                    &instance.place,
+                    Problem::DuplicateAddress((*first.get()).clone()),
+                );
             }
         }
     }
@@ -173,7 +176,7 @@ struct Slot {
     point: Point,
     binding: InputBinding,
     /// Where the file names the point. `None` for a stand-in.
-    place: Option<Place>,
+    place: Option<At>,
 }
 
 /// Asks the runtime to bind the points to the rule, as the start of the node will, and takes its word for
@@ -186,7 +189,7 @@ struct Slot {
 /// Gives each input whose point fits, with the stale-after of that point.
 fn bindings<'f>(
     rows: &[InputRow],
-    section: &Place,
+    section: &At,
     points: &Points<'f>,
     rule: &FaultRule,
     findings: &Findings,

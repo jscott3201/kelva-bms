@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use kelva_model::canonical::LARGEST_NUMBER;
 use kelva_node::configuration::{MAX_BYTES, MAX_POINTS, check};
 
 use crate::fixture::{accepted, good, set};
@@ -60,6 +61,7 @@ fn the_limits_on_the_page_are_those_of_the_check() {
         format!("`stale_after_seconds` of {least_of_rule} or {most_of_rule}."),
         format!("A file has at most {} KiB", MAX_BYTES / 1024),
         format!("and a list at most {MAX_POINTS} entries"),
+        format!("go from -{LARGEST_NUMBER} to {LARGEST_NUMBER}."),
     ] {
         assert!(page.contains(&words), "the page does not say: {words}");
     }

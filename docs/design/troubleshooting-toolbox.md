@@ -367,7 +367,7 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | v0.7 Diagnose | The whole toolbox (owner, 2026-12-20, alignment review): BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` and `watch`; surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192); the `kelva` tool's site commands. The commissioning worklist and readiness board follow at v0.7.1 (AIO-249 to 251) | AIO-304 to 308, AIO-310, AIO-262, AIO-392 |
 | v0.11 Agents | The four MCP tools and the agent rights for diagnostics | AIO-160, AIO-157 |
 | v0.12 First release | `kelva console` at the box (AIO-391); Haystack tools; the diagnostic snapshot in the support bundle | AIO-193, AIO-275 |
-| v0.15 Integrate | The SC connection doctor | AIO-277 |
+| v0.16 Integrate | The SC connection doctor | AIO-277 |
 | After the first release | Modbus tools and a Modbus frame tap: the driver’s reads are in v0.11.1 (owner, 2026-12-21) with the exchange log and health every driver has, the tools are not; wire capture if owner question 1 is answered yes later | AIO-867 |
 
 ## What this asks of the protocol stacks
@@ -379,7 +379,7 @@ The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to m
 | Ask | Why the node needs it |
 | --- | --- |
 | A library function that writes tapped frames as pcap (B/IP as Ethernet or raw IPv4, MS/TP as link type 165), moved out of the terminal UI’s capture code | Capture export without the node copying CLI code |
-| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.15, and the path step of the point trace |
+| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.16, and the path step of the point trace |
 | A per-request outcome hook on the client, if none exists: device address, service, invoke id, sizes, round trip, outcome (answered, error class and code, reject, abort, timeout) and the charged account. Filed as RB-3136; its request records are merged on its dev (2026-12-21) and reach the node with the pin move of AIO-766 | The exchange log and the counters, without wrapping every call |
 | A share cap for a group of accounts within a network’s rate, beside the per-caller token buckets | The capped diagnose share |
 | A check command or schema for the tool’s profile file | The node writes profiles for laptops; the tool should be able to say one is valid |

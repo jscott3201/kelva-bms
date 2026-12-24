@@ -97,9 +97,20 @@ fn the_addresses_are_all_on_the_loopback_interface_or_none_is() {
 
 #[test]
 fn a_point_on_an_input_object_cannot_be_commanded() {
-    let entry = format!("  \"{}\",\n", id::<Point>(2));
-    let text = edit(&good(), "points = [\n", &format!("points = [\n{entry}"));
-    assert_found(&text, &[(&entry, "allow_list.points[0]", "TakesNoCommand")]);
+    for (point, table, object_type) in [
+        (2, "# status", "binary-input"),
+        (3, "# temperature", "analog-input"),
+        (5, "# mode", "multi-state-input"),
+    ] {
+        let text = set(
+            table,
+            "object_type",
+            &format!("object_type = {object_type:?}"),
+        );
+        let entry = format!("  \"{}\",\n", id::<Point>(point));
+        let text = edit(&text, "points = [\n", &format!("points = [\n{entry}"));
+        assert_found(&text, &[(&entry, "allow_list.points[0]", "TakesNoCommand")]);
+    }
 }
 
 /// The object can be written, and still the node has no command for it. The command path would refuse it when the

@@ -205,7 +205,7 @@ seeded site model.
 At v0.5.1 a naming rule enters a site as schema-checked text on the Model tab, or through the API
 operation behind it, into a draft; it is kept in the site configuration's `model` section with the
 templates in use ([configuration-identity.md](configuration-identity.md)). `kelva site apply` carries
-it from v0.7.1, and file packs carry rules to the next site from v0.15. A device profile enters the same way, on the
+it from v0.7.1, and file packs carry rules to the next site from v0.16. A device profile enters the same way, on the
 Drivers pages and into a `drivers` draft ([driver-binding.md](driver-binding.md), "Device profiles").
 
 ## Point tagging with AI off and AI on
@@ -251,7 +251,9 @@ the catalog ([api-agent-interface.md](api-agent-interface.md), "First tool set")
 4. **Template fit** (`kelva_fit_template`, level 1). For a device or a group of points, the library templates ranked by filled
    slots, with missing and extra points.
 5. **Write a draft** (`kelva_draft_model`, level 4). Proposed facts, or a draft naming rule or
-   profile, written into a draft under the agent's own identity, sized as a work package.
+   profile, written into a draft under the agent's own identity, sized as a work package. It may also
+   propose a site type, with a reason that names the nearest released classes and says why each does
+   not fit ([site-model.md](site-model.md), "Site types").
 
 Rule trial and template fit return point and device names read from the field, so those names come in
 the untrusted text envelope. The operations behind tools 1 to 4 arrive with the Model tab in v0.5.1

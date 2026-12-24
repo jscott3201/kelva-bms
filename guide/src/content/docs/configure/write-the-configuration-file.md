@@ -167,7 +167,11 @@ a key that is not in these tables, which also catches a slip in a name. Put no p
 in the file.
 
 A file has at most 128 KiB, and a list at most 256 entries. Names and other texts for people have at most
-256 bytes, with at least one letter or digit.
+256 bytes, with at least one letter or digit, and something in them that people can see.
+
+The numbers of a `range` go from -9007199254740991 to 9007199254740991. Some controllers report a limit beyond
+that, such as 3.4e38, for a point that has none. Write the lowest and the highest value that the point can really
+have.
 
 ### `[site]`
 

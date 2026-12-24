@@ -27,6 +27,12 @@ pub struct RowId {
     pub key: String,
 }
 
+/// The rows of a site configuration, or of some of its sections.
+///
+/// Nothing here says which section a row was in: that is the one which the declaration of its record names. So whoever
+/// makes this out of the sections of a head refuses a record that is outside its section first.
+pub type SiteRows = BTreeMap<RowId, Fields>;
+
 /// The rows of a section: by the name of their record, and then by what they are found by.
 pub(crate) type Records = BTreeMap<String, BTreeMap<String, Fields>>;
 

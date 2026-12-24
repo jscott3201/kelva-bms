@@ -17,6 +17,7 @@ kelva-base = { path = "../kelva-base", features = ["store", "time-zone"] }
 kelva-drivers = { path = "../kelva-drivers" }
 kelva-faults = { path = "../kelva-faults" }
 kelva-kernel-clock = { path = "../kelva-kernel-clock" }
+kelva-model = { path = "../kelva-model" }
 kelva-points = { path = "../kelva-points" }
 kelva-runtime = { path = "../kelva-runtime" }
 open-control-library.workspace = true

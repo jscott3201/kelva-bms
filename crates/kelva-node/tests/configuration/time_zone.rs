@@ -3,7 +3,9 @@
 use kelva_base::time_zone::{Reason, Source, SystemZones, ZoneName};
 use kelva_node::configuration::{Configuration, Problem, check};
 
-use crate::fixture::{Folder, accepted, assert_found, assert_found_at, edit, good, line_of, set};
+use crate::fixture::{
+    Folder, accepted, assert_found, assert_found_at, edit, good, line_of, place_of, set,
+};
 use crate::made_up_zones::{EARLIER, LATER, MadeUpZones, none};
 
 /// The good file for a site in this zone, which is written as TOML.
@@ -18,9 +20,9 @@ fn problem_of(zone: &str, zones: &SystemZones) -> Problem {
     let mut refused = check(text.as_bytes(), zones).err().unwrap();
     assert_eq!((refused.findings.len(), refused.more), (1, 0), "{refused}");
     let found = refused.findings.remove(0);
-    let place = (found.place.line, &*found.place.key);
+    let place = place_of(&found);
     assert_eq!(
-        place,
+        (place.line, &*place.key),
         (line_of(&text, "time_zone = "), "site.time_zone"),
         "{zone}"
     );
@@ -156,8 +158,13 @@ fn a_file_without_a_time_zone_gives_utc_and_lists_that_as_a_default() {
         let first = &configuration.defaults()[0];
         let listed = (first.place.line, &*first.place.key, &*first.value);
         assert_eq!(listed, (line, "site.time_zone", "\"Etc/UTC\""));
+        // The file does not say that the site is in UTC.
+        assert_eq!(configuration.site().time_zone(), None);
     }
-    let keys = accepted(&good())
+    let named = accepted(&good());
+    let zone = named.site().time_zone().unwrap();
+    assert_eq!(zone.as_str(), "America/Chicago");
+    let keys = named
         .defaults()
         .iter()
         .map(|it| it.place.key.clone())

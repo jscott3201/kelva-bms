@@ -6,7 +6,7 @@ stack state of each ask was added the same day. Design only: nothing here is bui
 and timing is a starting value for the bench to confirm. It changes nothing before v0.12 First
 release.
 
-A BACnet/SC network in the node either **joins** a hub the site already runs (AIO-277, v0.15
+A BACnet/SC network in the node either **joins** a hub the site already runs (AIO-277, v0.16
 Integrate) or, after v0.12 First release, **hosts** one. A hosted hub is an **integration hub**: a
 small hub on the field interface that admits only the peers an Administrator enrolled, each of which
 reaches the node and nothing else. Its main use is a BACnet/SC capable building management system
@@ -36,7 +36,7 @@ every network the BMS routes to.
 
 | Settled | Where |
 | --- | --- |
-| BACnet/SC in v0.15 Integrate (moved from v0.12, owner, 2026-12-22) as a node that joins the site's hub; no hub and no direct-connect listener before then | AIO-277 (owner, 2026-12-19) |
+| BACnet/SC in v0.16 Integrate (moved from v0.12, owner, 2026-12-22) as a node that joins the site's hub; no hub and no direct-connect listener before then | AIO-277 (owner, 2026-12-19) |
 | The node as a site SC hub is rejected for v1: it makes the node infrastructure, with failover, before the standby question is settled | [node-lifecycle-security.md](node-lifecycle-security.md), "Options rejected" |
 | The site authority's own BACnet/SC issuing CA, the node never signs for others, 90-day leaves, revocation lists, rollover of an issuing CA | [certificates-and-keys.md](certificates-and-keys.md) |
 | Standby pair after v0.12 First release; service-class parts restart in place; a restart loop ends in a restricted start | [supervision-recovery.md](supervision-recovery.md) |

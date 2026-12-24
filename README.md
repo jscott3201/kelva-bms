@@ -20,9 +20,12 @@ site. The controllers keep running their own loops.
 > [!IMPORTANT]
 > **Kelva is not ready for a building.** There is no release to install yet, and it has been tried against
 > simulated equipment only. Today it reads one BACnet/IP device and runs one fault rule. It takes commands
-> from programs on its own machine, without sign-in, and writes only to a device on that same machine, such
-> as the simulator. The rest of this page describes what is being built, with the version each part is
-> planned for. The first release is planned as v0.12. Nothing is stable before 1.0.
+> from programs on its own machine, without sign-in, and writes only to a device on that same machine,
+> such as the simulator. The rest of this page describes what is being built, with the version each part
+> is planned for. The first release is planned as v0.12. Before it, v0.5.2 is planned as a package that
+> only reads, to install beside a building's own system. A building that starts with it stays on it until
+> v0.12, which takes over everything it has recorded. None of the versions between them can. Nothing is
+> stable before 1.0.
 
 ## What it is for
 
@@ -61,7 +64,8 @@ takes the same path.
 ![Four steps: ask, check, record, write. A command that fails a check is refused with the rule that refused it. The command is recorded before anything is sent. The node reads the priority first, writes, and reads back. The result is applied, shadowed, refused or failed.](docs/images/how-a-write-reaches-equipment.svg)
 
 - **You choose what may be commanded.** A point is off limits until you put it on the site's allow list, and
-  a person tests it on site before a schedule, a sequence or an agent may command it.
+  a person tests it on site before a schedule, a sequence or an AI agent may command it. An agent also needs an
+  administrator to open that point to agents.
 - **It respects what others wrote.** A BACnet point takes commands at sixteen priorities, and the
   strongest one in use wins. Automation and agents never overwrite a value that another system holds at one
   of them. Only a person with a specific right can, and that is recorded. Kelva can write at a stronger
@@ -116,6 +120,7 @@ The guide takes it from there, step by step:
 | v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
 | v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
 | v0.5.1 Faults | Fault rules and fault cases, a one-command demo, and a preview for developers |
+| v0.5.2 Install | A package to install beside a building's own system, with a backup and a guide. The node only reads |
 | v0.6 Command | The full write path: overrides, the switch that stops automation, and the audit trail |
 | v0.7 Diagnose | Network probes, surveys and captures, engineering writes, and the `kelva` tool's site commands |
 | v0.7.1 Commission | The commissioning job, readiness and point checkout |
@@ -127,10 +132,11 @@ The guide takes it from there, step by step:
 | v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
 | v0.11.2 Harden | Certificates, passkeys, secrets sealed to the computer's security chip, and the audit export |
-| v0.12 First release | Project Haystack reads, backup and updates |
-| v0.13 Savings | Energy savings measured against a weather baseline |
-| v0.14 Tenants | Occupant requests, after-hours use and tenant records |
-| v0.15 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
+| v0.12 First release | Project Haystack reads, signed updates, backups that a later version can open, and the way over for a building on v0.5.2 |
+| v0.13 Link | The site link: reach a building from elsewhere with no inbound port open, through a relay that passes on encrypted traffic. Services that only read come first, then people and agents |
+| v0.14 Savings | Energy savings measured against a weather baseline |
+| v0.15 Tenants | Occupant requests, after-hours use and tenant records |
+| v0.16 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
 Each version is to be proven against [simulated equipment](docs/design/simulation-bench.md), not in a real
 building. Before v0.12 goes out, it has to pass two runs with a
