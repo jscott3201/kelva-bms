@@ -40,8 +40,9 @@
 //! `Instant::now` and the `elapsed` of either read the operating system's clock around this port,
 //! and break every run on simulated time. The gate refuses them in the crates of the node, and what
 //! else it knows to read a clock (`disallowed-methods` in `clippy.toml`). It does not see what a
-//! dependency reads for itself, nor code for another target than the one it runs on, which in CI is
-//! x86-64 Linux. `docs/testing.md`, "Clock reads", says what else is left to a reviewer.
+//! dependency reads for itself, nor code for another target than the one it runs on. A pull request is
+//! linted on x86-64 Linux alone, and the daily ARM64 run looks at what an ARM64 node ships.
+//! `docs/testing.md`, "Clock reads", says what else is left to a reviewer.
 //!
 //! A place that has to stay says why, with `#[expect(clippy::disallowed_methods, reason = "...")]`
 //! at the function or the statement. It is one that measures a wait, a limit of I/O or an order
