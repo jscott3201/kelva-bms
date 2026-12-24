@@ -129,7 +129,7 @@ The guide takes it from there, step by step:
 | v0.9 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person; on-call rotas, web push and the morning brief |
 | v0.10 Sequences | Control sequences in shadow, then active, with rollback |
 | v0.10.1 Engineer | The drawn sequence editor with replay, and the tools around it: compare two versions, test, and roll out unit by unit |
-| v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
+| v0.11 Agents | Agent accounts, limits and proposals, the switch that stops agents, and an assistant that puts what it finds in the operator's list and interrupts only for a reason |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
 | v0.11.2 Harden | Certificates, passkeys, secrets sealed to the computer's security chip, and the audit export |
 | v0.12 First release | Project Haystack reads, signed updates, backups that a later version can open, and the way over for a building on v0.5.2 |

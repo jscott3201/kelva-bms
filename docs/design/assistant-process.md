@@ -229,6 +229,9 @@ at runtime means the node refuses and the assistant parks.
 - **Never in the node's own health.** The assistant's state never enters `health.json`, the updater's
   health window, the return decision or restricted start. A node with a broken assistant is a healthy
   node.
+- **People who rely on it.** Where a watching agent is set, the Now page says when it last looked, and after
+  30 minutes without it, unless a person stopped it, the node tells those who let the assistant interrupt
+  them ([assistant-and-operator.md](assistant-and-operator.md)).
 - **A turn nobody answers.** If no assistant reads a turn within 60 s, the node marks it "assistant
   did not answer" and the panel shows the manual link. A turn ends after 5 minutes at most, and its
   Front desk token is refused from then on, which shortens the token's life from the hour of the agent

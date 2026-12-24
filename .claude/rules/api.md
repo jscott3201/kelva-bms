@@ -86,6 +86,7 @@ lead moves the rules in when the release opens.
 | v0.7.1 Commission | The file store and its upload routes | [`file-store.md`](../../docs/design/file-store.md) |
 | v0.11 Agents | `/mcp`, `rmcp`, agent credentials, tool lists, watching, renewing and suspension | [`agent-experience.md`](../../docs/design/agent-experience.md), [`agent-tools.md`](../../docs/design/agent-tools.md) |
 | v0.11 Agents | The agent road of every change, publishing by an agent, shadow runs of its own drafts, proposals and notes | [`agent-tools.md`](../../docs/design/agent-tools.md) |
+| v0.11 Agents | Remarks and look-agains, and what the assistant looked at | [`assistant-and-operator.md`](../../docs/design/assistant-and-operator.md) |
 | v0.11 Agents | Point tagging tools | [`device-onboarding.md`](../../docs/design/device-onboarding.md) |
 | v0.11 Agents | The assistant's socket, turn queue and tokens | [`assistant-process.md`](../../docs/design/assistant-process.md) |
 | v0.16 Tenants | Occupant requests, their stream topics and `spaces.summary`; the comfort call topic | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`occupant-services.md`](../../docs/design/occupant-services.md) |

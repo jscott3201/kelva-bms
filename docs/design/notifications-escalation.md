@@ -10,6 +10,8 @@ Accepted by the owner on 2026-12-19. Four of the six owner questions are answere
 
 **Amended on 2026-12-21 (owner, AIO-971).** From v0.9 Notify a change in who can control the building is told to the people who look after access (“Security notices”). The recipients, folding rule and timing there are design-lead calls.
 
+**Amended by [assistant-and-operator.md](assistant-and-operator.md) (AIO-1253, owner, 2026-12-24).** From v0.11 Agents the node may send a message for the assistant between a person's two set times, for one of four reasons and within a daily limit, and there is an end of day brief beside the morning brief.
+
 **Amended on 2026-12-24 (owner, AIO-157).** From v0.11 Agents an agent may turn on a notice for the person it works for, once that person has allowed it (“What a person sets”, “Agents”).
 
 Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
@@ -152,6 +154,8 @@ The node sends no SMS, voice call or chat message itself. A site that wants them
 | Full | Email, webhook, workspace | Priority, alarm name, place path, value and limit with units, since when, class, response steps, who else was told, link |
 | Short | Web push, and the webhook’s short\_text field | Priority, site short name, equipment name, condition in a few words, link. Fits 160 characters, so a paging service can send it as one text message; names are cut, never the priority or link |
 | Minimal | Any channel a site marks so | Priority, site short name, “1 new alarm”, link. No names leave the site |
+
+**Names in every form** come from the site model, never from a device’s own text. Markup, web addresses and control characters are taken out, and each is cut to 80 characters, or shorter where the form is short. An alarm keeps the name of its unit whoever set it, because whoever gets it must know which unit it is. So an agent that may publish a rename can put up to 80 characters of its own into the next alarm message about that unit; a site that grants that right should know it ([assistant-and-operator.md](assistant-and-operator.md), “The name in it”, has the stricter rule for the assistant’s messages).
 
 By default email and webhook carry the full form, and web push and the webhook’s short\_text field carry the short form; a site may switch any channel to minimal (owner question 4, decided 2026-12-19).
 
@@ -302,12 +306,22 @@ A row that arrives after v0.9 is built and tested by the issue it names. A note 
 The morning brief is the Now page of the operator workspace note (its “needs you” list and its “since you were last here” summary), sent to a person at a time they choose instead of waiting for them to open the Now page.
 
 - **AI off, always present.** The node builds it from the journal with no model: the Now page’s “needs you” list as it stands when the brief is built (alarms and cases, overrides ending or past review, node conditions), the “since you were last here” sections for what changed since the last brief, the shift note, and who is on call today. It is complete on its own.
-- **AI on, a labelled paragraph above it.** If the site has an assistant, it may add a short paragraph marked as written by the assistant, which cites the rows below it. If the assistant does not answer within 60 seconds, the brief goes without it and says so. The brief is never held for a model. The paragraph is plain text: the node strips URLs and markup from it, so the only link in the brief is the node’s own, and field text it quotes stays untrusted.
+- **AI on, a labelled paragraph above it.** If the site has an assistant, it may add a short paragraph marked as written by the assistant, which cites the rows below it. The node never asks for a paragraph at a person’s time. The watching agent writes one in its rounds before the site’s hours begin and end. A brief takes the newest one, with its time, if this reader may read every record that it cites. Otherwise it goes without. The brief is never held for a model. The paragraph is plain text: the node strips URLs and markup from it, so the only link in the brief is the node’s own, and field text it quotes stays untrusted.
 - **Bookmark.** Sending the brief does not move the person’s “since you were last here” bookmark; only “Mark as seen” in the workspace does, as the workspace note decided.
 - **Channel.** Email, in full form, by default. A short form by push says “3 new, 1 Critical” and links to the Now page.
-- **Data leaving the site.** The AI paragraph sends the brief’s rows to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
+- **Data leaving the site.** Writing the paragraph sends what the watching agent reads to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
 
 The brief is sent outside the workspace from v0.9 Notify, by email or push as each person chooses (owner question 5, decided 2026-12-19).
+
+### The end of day brief and messages for the assistant
+
+From v0.11 Agents (AIO-1255); the rules are in [assistant-and-operator.md](assistant-and-operator.md).
+
+- **End of day brief.** Built and sent as the morning brief is, with AI on or off: what still needs somebody, what ends or falls due before the next morning, and who is on call tonight.
+- **Messages for the assistant.** The node may send a person one message for a remark or a proposal of the watching agent, when the person has turned that on and the node has found one of the four reasons true. A supervised part of its own checks that, with its own cursor and a time limit: the planner of alarm notices reads no remark and waits for no such check. The node writes the text. It goes by push or email and never escalates, reminds or reaches a paging service or a webhook.
+- **Behind every alarm.** In the outbox such a message ranks below all alarm notices, and it is not counted toward a person’s rate digest. Personal quiet hours hold it always, on call or not, and so do the hours that the person set for the assistant alone, which hold no alarm. A flood holds it until the flood is over. While the outbox is at its cap, none is written.
+- **Its own sender.** No sender of alarm notices runs such a check, waits for one or has a row for the assistant before an alarm. The part that checks releases a row for one attempt, to a sender of its own for each destination.
+- **Not retried for 24 hours.** The checks are repeated before every attempt, and the row ends at the time that the message names or at the person’s next set time, whichever comes first.
 
 ### The monthly site summary
 
@@ -374,9 +388,9 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 
 ### Retries and fallback
 
-- Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note), and the monthly site summary after 7 days.
+- Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note), and the monthly site summary after 7 days. A message for the assistant ends sooner (“The end of day brief and messages for the assistant”).
 - After 5 failed attempts in a row a destination is marked failing, and a Node alarm shows in the workspace only.
-- **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the lowest priority is folded into a digest first, then Low and then Medium rows are dropped, except the monthly site summary, which is never folded or dropped and gets no row while the outbox is full (“The monthly site summary”); Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
+- **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the planner first drops the rows for the assistant, in its own write. Then the lowest priority is folded into a digest, then Low and then Medium rows are dropped, except the monthly site summary, which is never folded or dropped and gets no row while the outbox is full (“The monthly site summary”); Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
 - **Fallback by person.** Each person’s contact plan lists channels in order. If a message to that person on one channel fails or stays unsent for 2 minutes while its destination is failing, the next channel in their plan is tried. A Critical message to an on-call person always uses at least two channels where the person has two.
 - **Fallback by step.** A route step may name a fallback destination for when its own is failing, such as the paging service’s webhook when the mail relay is down.
 
@@ -389,7 +403,7 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 | Site internet down | Every outbound channel queues. An open workspace page still shows and announces alarms on site | A Node alarm “notifications not leaving the site” with the queue length |
 | Outbox store full or not writable | The planner stops at its cursor, so nothing is lost; the journal keeps every transition. The node raises a Critical Node alarm in the workspace | The list stays true; messages resume from the cursor when the store recovers |
 | Node down or hung | Nothing is sent. systemd restarts a hung node. The optional heartbeat stops, so an outside monitor the site chooses raises the alarm | Their monitor’s message, not Kelva’s |
-| Node clock not trusted | Quiet hours do not apply; escalation runs early rather than late | More messages, never fewer |
+| Node clock not trusted | Quiet hours do not apply; escalation runs early rather than late. A message for the assistant waits instead ([assistant-and-operator.md](assistant-and-operator.md)) | More messages about alarms, never fewer |
 
 The heartbeat (alarm note) is the open answer to a dead node, and carries the newest audit chain head (threat model F10). It goes to an address the site chooses, such as its own monitoring system or any uptime service that alarms on silence. A site with no outside monitor cannot learn of a dead node from the node, and the setup screen says so in those words.
 
@@ -408,13 +422,16 @@ Each person sets how they are reached, inside limits the site sets per role, so 
 | Personal quiet hours | None | Cannot hold back Critical while on call |
 | Digest time | 07:00 site time | None |
 | Morning brief | Off; on for the Operator role if the site says so | None |
+| End of day, and the end of day brief (v0.11) | 16:00 site time. The brief is off; on for the Operator role if the site says so | None |
+| Let the assistant interrupt me, and at most how often (v0.11) | Off; the site’s number | Only the person turns it on, and may set a lower number than the site’s. The rules are in [assistant-and-operator.md](assistant-and-operator.md), “When it may interrupt” |
+| Hours in which the assistant stays quiet (v0.11) | None; asked for when the person lets it interrupt, with 22:00 to 06:00 offered | They hold only the assistant’s messages, never an alarm. Personal quiet hours stay as they are |
 | Subscriptions | The role’s defaults | None |
 | Let my assistant add notices for me (v0.11) | Off | Only the person turns it on. The rules are in [agent-tools.md](agent-tools.md), “A notice for the person it works for” |
 | Monthly site summary by email | Off | The site switch. Only the person turns it on; it goes at their Digest time |
 | Mute an occurrence | None | Mutes that person for that occurrence only; the route still runs; not for Critical while on call |
 | Language, units, number and date format, 12 or 24-hour clock | The site’s settings | The first release ships English only |
 
-Preferences are operated fields in the identity note’s terms: edited live, journaled, with no draft and publish. An Administrator may set them for a person, and the journal records who did; the monthly site summary and the permission for an assistant to add notices they may only turn off.
+Preferences are operated fields in the identity note’s terms: edited live, journaled, with no draft and publish. An Administrator may set them for a person, and the journal records who did; the monthly site summary, the permission for an assistant to add notices and the one for it to interrupt they may only turn off.
 
 ### Language and units per recipient
 
@@ -457,7 +474,7 @@ Candidate libraries, to be checked against `deny.toml` when the build issues sta
 
 ### AI on and off
 
-With AI off, everything in this note works: routes, rotas, channels, digests and the morning brief are fixed logic over the journal. With AI on, the assistant may add the labelled paragraph to the morning brief, and nothing else in notification waits for a model.
+With AI off, everything in this note works: routes, rotas, channels, digests and the morning brief are fixed logic over the journal. With AI on, the assistant may add a labelled paragraph to a brief, and from v0.11 the node may send a message for it between briefs. Nothing in notification waits for a model.
 
 ### Agents
 
@@ -466,7 +483,7 @@ With AI off, everything in this note works: routes, rotas, channels, digests and
 | Read routes, rotas, who is on call, receipts and the notification timeline | Send a notification on their own (alarm note, decided) |
 | Propose a route, rota or subscription change for a person to accept, security notices apart | Change routes, rotas, cover, responsibility, destinations, profiles, the security contact or anyone’s preferences, but for the row below |
 | Turn on a subscription for the person it works for, where that person has allowed it; never security notices or the monthly site summary (owner, 2026-12-24, AIO-157) | Turn on a subscription for anyone else, or turn one off or change it for anybody |
-| Ask for a person’s attention through the proposals inbox, which notifies by that person’s subscription | Acknowledge, reply to a code, mute or pause an escalation |
+| Ask for a person’s attention through the proposals inbox, which notifies by that person’s subscription, and through a remark on the Now page. The node decides whether a message goes out for either ([assistant-and-operator.md](assistant-and-operator.md)) | Acknowledge, reply to a code, mute or pause an escalation |
 | Write the labelled paragraph of a morning brief, where the site turned that on | Read contact details |
 
 ## Cases the tests must cover
@@ -528,7 +545,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B8 | Rota empty for the next shift | Medium Node alarm days ahead; at run time the step is skipped and the next step runs at once |
 | B8 | Rota handoff across a daylight saving change | The handoff moves with the site’s clock |
 | B12 | Assistant paragraph containing a URL or markup | Stripped; the only link is the node’s own |
-| B12 | Assistant does not answer in 60 seconds | The brief goes without the paragraph and says so |
+| B12 | No paragraph is there, or the newest cites a record that this reader may not read | The brief goes without one |
 | B14 | Node off from the 31st to the 3rd | The summary goes once after the month closes and says it is late |
 | B14 | Node off for three months | Three months closed; one message, for the newest, naming the other two |
 | B14 | The node stops after the relay accepted and before it recorded that | At most one more message, with the same delivery id |
@@ -626,6 +643,7 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 | B11 | Reply codes and the escalation pause (question 2). Not cut until question 2 is answered | Site services | None |
 | B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.9 Notify |
 | B14 | Monthly site summary by email (AIO-948) | Site services | v0.9 Notify |
+| AIO-1255 | The end of day brief, the two set times, and messages for the assistant | Site services | v0.11 Agents |
 | AIO-971 | Security notices: the rows, the security contact, the folding rule | Site services | v0.9 Notify |
 
 The bench scenarios that were B13 now sit with the issue each tests, in the table above.

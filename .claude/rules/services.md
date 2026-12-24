@@ -102,6 +102,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 | v0.9 Notify | Work items and their company | [`alarm-handling.md`](../../docs/design/alarm-handling.md) |
 | v0.10 Sequences | History as replay frames: `kelva-history` implements the port that `kelva-runtime` defines | [`histories.md`](../../docs/design/histories.md) |
 | v0.2, v0.6 and v0.10 | The hooks for demand response; its state points read normal and level 0 until v0.15 | [`demand-response.md`](../../docs/design/demand-response.md) |
+| v0.11 Agents | Two set times, the end of day brief, and when the assistant may interrupt; never in an alarm's way | [`assistant-and-operator.md`](../../docs/design/assistant-and-operator.md) |
 | v0.11.1 | The energy ledger, peak demand and the high-use check | [`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md) |
 | v0.14 Savings | Baselines and savings studies | [`energy-baselines.md`](../../docs/design/energy-baselines.md) |
 | v0.15 Peak | Demand monitoring, the demand state, a load cut that staff start, the limiter, the baseline and the event report | [`demand-response.md`](../../docs/design/demand-response.md) |

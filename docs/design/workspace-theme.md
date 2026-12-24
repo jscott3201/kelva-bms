@@ -89,8 +89,8 @@ These were checked in review and stay true in the build.
 | Phone checkout | [phone-checkout.png](workspace-theme/prototypes/phone-checkout.png) | AIO-254 |
 
 Each screen carries a dashed "Early prototype" strip. Four show a site with AI on; with AI off the
-Proposals and Agents sections, the Stop agents switch and the assistant paragraph go, and nothing
-else changes.
+Agents section, the Stop agents switch and the assistant paragraph go, and nothing else changes. The
+Proposals section stays, for proposals between people.
 
 ## Not drawn yet
 
