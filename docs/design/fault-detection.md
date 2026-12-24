@@ -581,7 +581,7 @@ The runtime host’s accepted rules apply to fault rules unchanged, and the serv
 | Event | Host behaviour | What the service shows |
 | --- | --- | --- |
 | Input lost | Frame held | Not evaluated, reason input held; open cases stay open and are marked “not being evaluated” |
-| Node restart after an orderly stop, no reading missed | Continues from the snapshot of that stop. The eight counter rules start fresh | Not evaluated for the first frame, reason restarted; a daily rule keeps that day’s close under the four conditions in the runtime host note, and hides it otherwise |
+| Node restart after an orderly stop, no reading missed | Continues from the snapshot of that stop, except after a quick reboot whose next instant falls badly: then it starts fresh (runtime host note, “Gaps”). The eight counter rules start fresh | Not evaluated for the first frame, reason restarted; a daily rule keeps that day’s close under the four conditions in the runtime host note, and hides it otherwise |
 | Node restart with a reading missed, or after a crash or a power cut | Fresh start, with an event | Not evaluated, reason restarted, until the rule’s warm-up span has run; for the sampled-counter rules that is up to about two hours, as their cards state |
 | One reading missed while running | Fresh start. The two daily rules run the slot as masked and go on | As above; for a daily rule, nothing changes until more than one hour of readings is lost in a day, which hides that day’s close |
 | Device replaced | Its points are down, and bindings are suspended until a person confirms | Not evaluated, reason input held; re-tests pause |

@@ -1,8 +1,10 @@
 //! The input gate: what holds a frame, what passes with a mark, and what the record says of it.
 
+use kelva_base::digest::Digest;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
+use kelva_runtime::author::Author;
 use kelva_runtime::binding::{DeviceFault, InputBinding, OutOfService};
 use kelva_runtime::frame::{Answer, Frame, HoldCause, InputRecord, RunStart};
 use kelva_runtime::instance::InstanceState;
@@ -218,11 +220,17 @@ fn a_fault_that_the_device_reports_holds_the_frame() {
     );
 }
 
+/// Who approved the passes of these tests.
+fn file() -> Author {
+    Author::NodeFile(Digest::of(b"a node file"))
+}
+
 #[test]
 fn a_fault_that_the_device_reports_passes_when_the_binding_says_so_with_a_reason() {
     let mut fan = Fan::with_status_bound(|binding| InputBinding {
         device_fault: DeviceFault::Pass {
             reason: FieldText::new("this rule judges the sensor"),
+            approved_by: file(),
         },
         ..binding
     });
@@ -299,6 +307,7 @@ fn of_every_combination_of_flags_only_fault_and_out_of_service_decide_as_the_bin
             device_fault: if fault_passes {
                 DeviceFault::Pass {
                     reason: FieldText::new("this rule judges the sensor"),
+                    approved_by: file(),
                 }
             } else {
                 DeviceFault::Hold

@@ -19,6 +19,8 @@ oce-cadence.workspace = true
 # The fault rules the runtime loads. scripts/check-pins.sh reads the library's engine pin from here.
 open-control-library.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
+# The rows of the records.
+rusqlite.workspace = true
 # The front matter of a rule's card is YAML. Reading only: no writer and no comment capture.
 serde-saphyr = { version = "3.1.0", default-features = false, features = ["deserialize"] }
 # A rule's vector file is JSON.

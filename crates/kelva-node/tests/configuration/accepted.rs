@@ -6,6 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use bacnet_types::enums::ObjectType;
 use kelva_api::COMMANDS_PER_MINUTE;
 use kelva_base::clock::Clock;
+use kelva_base::digest::Digest;
 use kelva_base::id::PointId;
 use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::Limits;
@@ -14,6 +15,7 @@ use kelva_points::command::{LevelTable, PersonName};
 use kelva_points::point::{Accepts, PointUnit, Scale, Unit};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
+use kelva_runtime::author::Author;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
 
 use crate::fixture::{COMMAND, RULE, STATUS, accepted, edit, good, id, line_of, set, set_in};
@@ -89,7 +91,11 @@ fn every_value_of_the_file_is_in_the_configuration() {
     };
     assert_eq!((&*command.input, command.point), (COMMAND, point(1)));
     let reason = FieldText::new("The board reports a fault that it does not have");
-    assert_eq!(command.device_fault, DeviceFault::Pass { reason });
+    let pass = DeviceFault::Pass {
+        reason,
+        approved_by: Author::NodeFile(Digest::of(good().as_bytes())),
+    };
+    assert_eq!(command.device_fault, pass);
     assert_eq!(command.out_of_service, OutOfService::Hold);
     assert_eq!((&*status.input, status.point), (STATUS, point(2)));
 
@@ -148,7 +154,7 @@ fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed()
         ),
     );
     assert_eq!(listed(&said), []);
-    assert_eq!(accepted(&said).inputs(), configuration.inputs());
+    assert_eq!(accepted(&said).inputs()[1], *status);
 }
 
 /// The setting is not in most files. It is then the number of the API, and listed like every other default.

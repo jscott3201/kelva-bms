@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The node has a new revision of a program. The entry is about the program. The same source a second time has none, and\nneither has a card, a vector file or a content id that comes later for the same source.",
+  "properties": {
+    "bundle_id": {
+      "description": "The id of the bundle of the library that it came from.",
+      "type": "string"
+    },
+    "card": {
+      "description": "The digest of the card that came with it.",
+      "type": "string"
+    },
+    "content_id": {
+      "description": "What the engine calls it. That can have another meaning in another version of the engine.",
+      "type": "string"
+    },
+    "engine_version": {
+      "description": "The version of that engine.",
+      "type": "string"
+    },
+    "kind": {
+      "description": "What the program is.",
+      "type": "string"
+    },
+    "program_key": {
+      "description": "The SHA-256 of its CXF source, which names the revision for good.",
+      "type": "string"
+    },
+    "vectors": {
+      "description": "The digest of the vector file that came with it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "bundle_id",
+    "card",
+    "content_id",
+    "engine_version",
+    "kind",
+    "program_key",
+    "vectors"
+  ],
+  "title": "runtime.program.stored",
+  "type": "object"
+}

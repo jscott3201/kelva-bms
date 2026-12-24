@@ -986,6 +986,7 @@ dependencies = [
  "oce-cadence",
  "open-control-library",
  "proptest",
+ "rusqlite",
  "schemars",
  "serde",
  "serde-saphyr",
