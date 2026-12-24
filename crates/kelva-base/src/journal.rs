@@ -172,12 +172,12 @@ macro_rules! next_number {
 /// Nothing is appended then either: [`NotAppended::NoNumberLeft`].
 pub const NEXT_NUMBER: &str = next_number!();
 
-/// The number after the last entry, and the hash of that one. By the primary key, so it takes as long in a journal of any
-/// length.
+/// The number after the last entry, and the hash and the number of that one. By the primary key, so it takes as long in a
+/// journal of any length.
 const LAST: &str = concat!(
     "SELECT ",
     next_number!(),
-    ", hash FROM base_journal ORDER BY sequence DESC LIMIT 1"
+    ", hash, sequence FROM base_journal ORDER BY sequence DESC LIMIT 1"
 );
 
 const INSERT: &str = "\
@@ -254,7 +254,9 @@ fn last(change: &Transaction<'_>) -> Result<Option<(i64, [u8; 32])>, NotAppended
     let found = change.query_row(LAST, [], |row| {
         let hash = row.get_ref(1)?.as_blob().ok();
         let hash = hash.and_then(|hash| hash.try_into().ok());
-        // SQLite goes on with floating-point numbers after the highest one.
+        // Another table can have a key of any type, and SQLite works out a number after nearly all of them.
+        let hash = hash.filter(|_| row.get_ref(2).is_ok_and(|last| last.as_i64().is_ok()));
+        // It goes on with floating-point numbers after the highest one.
         Ok((row.get_ref(0)?.as_i64().ok(), hash))
     });
     let found = found.optional();
