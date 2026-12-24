@@ -118,7 +118,7 @@ async fn a_recorder_whose_commit_hangs_is_replaced_and_the_next_one_stores_what_
     assert_eq!(monitor.status().now, Now::Unknown(Unknown::Ended));
     building.until_slot(FAN, None).await;
 
-    // The next one hangs at the store, for much longer than its stall limit. That is no failure, and there is no other.
+    // The next one hangs at the store, for much longer than its stall limit. It is not given up, and there is no other.
     looker.until(RECORDER, ChildState::Starting).await;
     until_there_are(&openings, 1).await;
     let stalls_after = |limit| looker.change(RECORDER, |spec| spec.stall_limit = limit);
@@ -128,6 +128,8 @@ async fn a_recorder_whose_commit_hangs_is_replaced_and_the_next_one_stores_what_
     }
     stalls_after(Duration::MAX);
     assert_eq!(looker.service(RECORDER), (ChildState::Starting, 1));
+    assert_eq!(openings.load(Ordering::Relaxed), 1);
+    assert_eq!(monitor.status().now, Now::Unknown(Unknown::Ended));
     drop(opening);
     // It gets no generation, because the commit still has the store.
     looker.until(RECORDER, ChildState::Running).await;
@@ -344,7 +346,7 @@ async fn a_disk_that_holds_up_five_changes_of_the_recorder_restarts_nothing_and_
 /// found that.
 #[tokio::test(start_paused = true)]
 async fn a_node_stops_while_its_recorder_backs_off_or_is_parked_or_hangs_and_counts_what_waits() {
-    for at in 0..4 {
+    for at in 0..5 {
         let log = Log::new();
         let (building, running, looker) = a_node().await;
         running.turn_on_the_fan().await;
@@ -352,6 +354,7 @@ async fn a_node_stops_while_its_recorder_backs_off_or_is_parked_or_hangs_and_cou
         looker.change(RECORDER, |spec| spec.back_off.first = 60 * SECOND);
         building.take_store_away();
         until("an event waits", || monitor.status().events_waiting > 0).await;
+        let mut start_hangs = None;
         let hangs = match at {
             0 => {
                 looker.panics(RECORDER, ChildState::BackingOff).await;
@@ -369,6 +372,16 @@ async fn a_node_stops_while_its_recorder_backs_off_or_is_parked_or_hangs_and_cou
                     .hangs(RECORDER, &building, ChildState::BackingOff)
                     .await,
             ),
+            3 => {
+                looker.change(RECORDER, |spec| spec.back_off = specs::RECORDER.back_off);
+                let store = running.node.parts.store.as_ref().unwrap();
+                let (opening, openings) = hangs(store, At::TheOpening);
+                looker.panics(RECORDER, ChildState::BackingOff).await;
+                looker.until(RECORDER, ChildState::Starting).await;
+                until_there_are(&openings, 1).await;
+                start_hangs = Some(opening);
+                None
+            }
             _ => {
                 let panics = looker.put_in(RECORDER, Fault::Panic);
                 until("it panics", || panics.is_taken()).await;
@@ -383,6 +396,6 @@ async fn a_node_stops_while_its_recorder_backs_off_or_is_parked_or_hangs_and_cou
             log.with("the store does not have every fault event").len(),
             1
         );
-        drop(hangs);
+        drop((hangs, start_hangs));
     }
 }

@@ -321,6 +321,7 @@ part of the node itself.
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
 | `a part is parked and stays down` | The `loader` or the event recorder failed too often, or two of its threads hang, or its changes held the store for too long twice. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
 | `a part was not started` | The next start of the `loader` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
+| `the store holds up the start of a part, and no other start begins before it is free` | The event recorder is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Until then no fault event is stored. |
 | `a part ended without being asked` | A part of the node failed. `cause` says why, and `before` is the state that the part had. Without the API the node stops in order and ends with 1. Without any other part it [ends itself](#when-the-node-ends-itself). |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
 | `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. |
@@ -363,7 +364,8 @@ asked, the node reports it with an `ERROR` line.
 
 After its fourth failure in 10 minutes such a part is **parked**: it stays down until you start the node again. It is
 parked as well when two of its threads hang at the same time. The event recorder is also parked when it holds the store
-for too long twice in 10 minutes. A slow disk is no failure of it: it stays, and tries again.
+for too long twice in 10 minutes. A slow disk is no failure of it: it stays, and tries again. When the disk hangs while
+the event recorder is being started again, the node waits for the disk and starts no other one.
 
 If you have asked for a stop already, the stop goes on without the part that failed, and nothing is started again.
 

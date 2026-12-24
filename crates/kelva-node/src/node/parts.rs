@@ -403,6 +403,10 @@ impl Running for Loader {
 }
 
 /// What the recorder is started again with: the events that wait, and the store that is open.
+///
+/// A start that hangs at the store is waited for, however long that takes. It is not given up, its turn goes on, and no other
+/// start begins, because [two at the same time](kelva_faults::recorder::Turn::open) could leave the node without a recorder.
+/// Until the store is free the rule says that its recording has ended, and the frames wait in their queue.
 pub(super) struct FaultRecorder {
     pub(super) events: Backlog,
     pub(super) store: Store,
