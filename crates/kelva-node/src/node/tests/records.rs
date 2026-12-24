@@ -9,13 +9,15 @@ use kelva_base::digest::Digest;
 use kelva_base::id::{BindingId, PointId};
 use kelva_base::store::{ChangeError, StoreError};
 use kelva_bench_device::Point as Simulated;
+use kelva_faults::recorder::Now;
 use kelva_runtime::record::Refused;
 use rusqlite::Connection;
 use serde_json::{Value as Json, json};
+use tokio::sync::watch;
 use tokio::time::sleep;
 
 use super::building::{
-    Building, Log, ON, Running, SECOND, fan, mode, move_store, on_each_line, status,
+    Building, Log, ON, Running, SECOND, fan, mode, move_store, on_each_line, status, until,
 };
 use super::counting::ask;
 use super::order::STOP;
@@ -43,6 +45,14 @@ const NEWEST: &str = "SELECT id FROM runtime_binding ORDER BY number DESC LIMIT 
 /// Leaves nothing of the program, as in a store that never had it.
 const NO_PROGRAM: &str = "DELETE FROM runtime_program_file; DELETE FROM runtime_program_engine; \
                           DELETE FROM runtime_program_revision; DELETE FROM runtime_program;";
+
+/// Another first byte for what `column` holds, whichever it has.
+fn altered(column: &str) -> String {
+    format!(
+        "{column} = CAST(CASE substr({column}, 1, 1) WHEN x'00' THEN x'01' ELSE x'00' END \
+         || substr({column}, 2) AS BLOB)"
+    )
+}
 
 /// The answer of a rule that is parked because what the store has of its program cannot be read.
 fn unreadable() -> Json {
@@ -81,33 +91,34 @@ impl Building {
 }
 
 impl Running {
-    /// What the rule says in its first frame, or in the last one after that.
+    /// What the rule says in its first frame, or in the last one after that. The API is asked only when there is an answer:
+    /// a request over a socket may have the paused clock run on, and enough of them meet a limit of the API that way.
     async fn says(&self) -> Json {
-        for _ in 0..1200 {
+        for _ in 0..10 {
+            let says = || matches!(self.node.health().rule.now, Now::Says { .. });
+            until("the rule says something", says).await;
             let (status, events) = self.api.get("/api/v0/events").await;
             assert_eq!(status, 200, "{events}");
             let answer = &events["rules"][0]["now"]["answer"];
+            // The clock is faster here than the rule can be, so it can have fallen silent again.
             if !answer.is_null() {
                 return answer.clone();
             }
-            // The rule runs on a thread, which waits in real time.
-            thread::sleep(Duration::from_millis(1));
-            sleep(SECOND / 20).await;
         }
-        panic!("the rule has said nothing for a minute");
+        panic!("the rule falls silent each time that the API is asked");
     }
 
     /// The claim is as it was before the start, on the device and with command authority.
     async fn holds(&self, building: &Building, claim: &str) {
         let mut shown = Json::Null;
-        for _ in 0..1200 {
+        for _ in 0..60 {
             shown = self.api.get(&format!("/api/v0/claims/{claim}")).await.1;
             if shown["state"]["is"] == "applied" {
                 assert_eq!(building.slot(FAN).await, Some(ON));
                 return;
             }
             // It asks the device first what the slot holds.
-            sleep(SECOND / 20).await;
+            sleep(SECOND).await;
         }
         panic!("{shown}");
     }
@@ -249,6 +260,27 @@ async fn a_store_that_refuses_the_binding_refuses_the_start_and_leaves_no_record
     drop(not_started);
 
     building.damage("UPDATE runtime_binding SET number = 1");
+    building.run_once().await;
+    assert_eq!(building.counts(), "1 1 1");
+}
+
+/// A stop in the last moment before the change leaves the store as it is, so the start after it has everything to store.
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_is_asked_for_before_the_records_are_stored_stores_none() {
+    let building = Building::new().await;
+    let (ask, asked) = watch::channel(false);
+    let asks = ask.clone();
+    let guard = on_each_line(move |line| {
+        if line.contains("part=event recorder before=starting after=running") {
+            asks.send_replace(true);
+        }
+    });
+    let node = building.start_with("first", building.connect(), ask, asked);
+    let not_started = node.await.err().unwrap();
+    drop(guard);
+    assert!(matches!(not_started.why, StartFailed::Asked));
+    drop(not_started);
+    assert_eq!(building.counts(), "0 0 0");
     building.run_once().await;
     assert_eq!(building.counts(), "1 1 1");
 }
@@ -395,12 +427,9 @@ async fn another_point_or_reason_or_flag_setting_gives_one_new_binding_and_so_do
 
 #[tokio::test(start_paused = true)]
 async fn a_damaged_binding_is_named_and_replaced_once_and_its_rule_runs() {
+    let a_byte = format!("UPDATE runtime_binding SET {}", altered("digest"));
     let rows = [
-        (
-            "a byte of the binding",
-            "UPDATE runtime_binding SET digest = CAST(x'00' || substr(digest, 2) AS BLOB)",
-            "2",
-        ),
+        ("a byte of the binding", &a_byte[..], "2"),
         (
             "a byte of an input",
             "UPDATE runtime_binding_input SET input = 'G' || substr(input, 2) WHERE ordinal = 1",
@@ -450,12 +479,9 @@ async fn a_damaged_binding_is_named_and_replaced_once_and_its_rule_runs() {
 #[tokio::test(start_paused = true)]
 async fn a_damaged_program_parks_its_rule_until_the_copy_from_before_is_back_and_the_claims_go_on()
 {
+    let a_byte = format!("UPDATE runtime_program_revision SET {}", altered("cxf"));
     let rows = [
-        (
-            "a byte of the source",
-            "UPDATE runtime_program_revision SET cxf = CAST(x'00' || substr(cxf, 2) AS BLOB)",
-            "the program revision ",
-        ),
+        ("a byte of the source", &a_byte[..], "the program revision "),
         (
             "the program is gone",
             "DELETE FROM runtime_program",
@@ -511,8 +537,9 @@ async fn a_damaged_program_parks_its_rule_until_the_copy_from_before_is_back_and
 #[tokio::test(start_paused = true)]
 async fn what_belongs_to_the_program_parks_its_rule_when_it_is_damaged_and_a_lost_revision_does_not()
  {
-    let alter = |table: &str, column: &str, which: &str| {
-        format!("UPDATE {table} SET {column} = CAST(x'00' || substr({column}, 2) AS BLOB) {which}")
+    let alter = |kind: &str| {
+        let content = altered("content");
+        format!("UPDATE runtime_program_file SET {content} WHERE kind = '{kind}'")
     };
     let engine = "UPDATE runtime_program_engine SET content_id = 'X' || substr(content_id, 2)";
     let without_the_revision = format!(
@@ -520,14 +547,8 @@ async fn what_belongs_to_the_program_parks_its_rule_when_it_is_damaged_and_a_los
     );
     let rows = [
         (engine.to_owned(), true),
-        (
-            alter("runtime_program_file", "content", "WHERE kind = 'card'"),
-            true,
-        ),
-        (
-            alter("runtime_program_file", "content", "WHERE kind = 'vectors'"),
-            true,
-        ),
+        (alter("card"), true),
+        (alter("vectors"), true),
         (without_the_revision, true),
         ("DELETE FROM runtime_program_revision".to_owned(), false),
     ];
@@ -558,10 +579,11 @@ async fn what_belongs_to_the_program_parks_its_rule_when_it_is_damaged_and_a_los
 async fn with_a_damaged_binding_and_a_damaged_program_both_are_named_and_no_binding_is_saved() {
     let building = Building::new().await;
     building.run_once().await;
-    building.damage(
-        "UPDATE runtime_program_revision SET cxf = CAST(x'00' || substr(cxf, 2) AS BLOB); \
-         UPDATE runtime_binding SET digest = CAST(x'00' || substr(digest, 2) AS BLOB)",
-    );
+    building.damage(&format!(
+        "UPDATE runtime_program_revision SET {}; UPDATE runtime_binding SET {}",
+        altered("cxf"),
+        altered("digest")
+    ));
     for _ in 0..2 {
         let log = Log::new();
         assert_eq!(building.hear().await, unreadable());
