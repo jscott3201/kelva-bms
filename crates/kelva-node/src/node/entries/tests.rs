@@ -103,6 +103,8 @@ pub struct ByHand {
     keeper: Option<Keeper>,
     waiting: Receiver<Waiting>,
     give_back: Sender<Keeper>,
+    /// How many changes of parts the entries tell of that were stored by [`store_next`](Self::store_next).
+    pub changes_told: u64,
 }
 
 impl ByHand {
@@ -127,6 +129,7 @@ impl ByHand {
             keeper: Some(keeper),
             waiting,
             give_back,
+            changes_told: 0,
         };
         (entries, by_hand)
     }
@@ -135,13 +138,15 @@ impl ByHand {
     /// [`Part::Store`] for what becomes of the clock, when the entry was made, in microseconds, and whether it is stored. `None` when none waits.
     pub fn store_next(&mut self) -> Option<(Part, i64, bool)> {
         let next = self.waiting.try_recv().ok()?;
-        let part = match &next.telling {
-            Telling::Part(message) => message.untold().news.part,
-            Telling::Scan(..) => Part::Scan,
-            Telling::Steps(_) | Telling::Trust(_) => Part::Store,
+        let (part, changes) = match &next.telling {
+            Telling::Part(message) => (message.untold().news.part, message.untold().count),
+            Telling::Scan(..) => (Part::Scan, 0),
+            Telling::Steps(_) | Telling::Trust(_) => (Part::Store, 0),
         };
         let at = next.stamp.at_utc_us();
-        Some((part, at, self.keeper.as_mut()?.store(next)))
+        let is_stored = self.keeper.as_mut()?.store(next);
+        self.changes_told += if is_stored { changes } else { 0 };
+        Some((part, at, is_stored))
     }
 
     /// Ends as the thread does when it panics. What waits is gone with it.

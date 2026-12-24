@@ -70,7 +70,8 @@
 //! them marks, except the store. One that was silent for ten seconds counts as stalled until it marks again. The
 //! recorder, the loader, the state writer and the API have thirty seconds, because the node controls the equipment without
 //! them. The log says so, and the [journal](kelva_base::journal) has it, but for a part that hangs and goes on again and
-//! again: that one has one entry a minute. When the store does not take an entry, there is another one a minute later.
+//! again: that one has one entry a minute, or one an hour when it is replaced each time and never parked for it. When the
+//! store does not take an entry, there is another one a minute later.
 //!
 //! The recorder, the loader or the state writer is given up then, and another one takes its place. Nothing more happens to
 //! the API. Every other part is a core part, and the node cannot go on without it: the process [ends at once](CoreFault).

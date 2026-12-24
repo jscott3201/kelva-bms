@@ -1,7 +1,7 @@
 //! The rule as a table, and under any failures at any time.
 
 use kelva_base::clock::SimulatedClock;
-use kelva_base::supervision::RestartLimit;
+use kelva_base::supervision::WINDOW;
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -150,6 +150,54 @@ fn a_hang_at_the_store_makes_the_next_wait_longer_and_never_counts_for_the_limit
     }
     let two_hang = Restarts::default().after_a_failure(&specs::RECORDER, 2, true, at(30));
     assert_eq!(two_hang, Next::Park(Cause::TooManyHang));
+}
+
+/// Each failure is a second, and whether a person is told then. The restart after it comes in the same second.
+#[test]
+fn a_person_is_told_once_that_a_part_without_a_limit_fails_more_often_than_a_service_may() {
+    let told = |spec: &ChildSpec, is_the_disks: &dyn Fn(u64) -> bool, failures: &[u64]| {
+        let mut counted = Restarts::default();
+        let mut told = Vec::new();
+        for second in failures {
+            counted.after_a_failure(spec, 0, is_the_disks(*second), at(*second));
+            if counted.is_too_often(spec, at(*second)) {
+                told.push(*second);
+            }
+            counted.count(spec, at(*second));
+        }
+        told
+    };
+    let rows: [(&[u64], &[u64]); 6] = [
+        (&[1, 2, 3], &[]),
+        (&[1, 2, 3, 4, 5, 6, 7], &[4]),
+        // The first of the three is ten minutes ago, but for a second or not.
+        (&[1, 2, 3, 600], &[600]),
+        (&[1, 2, 3, 601], &[]),
+        // One of them is still in the ten minutes before the next failure, or none is.
+        (&[1, 2, 3, 4, 603, 604, 605, 606, 607], &[4]),
+        (&[1, 2, 3, 4, 604, 605, 606, 607, 608], &[4, 607]),
+    ];
+    for (failures, expected) in rows {
+        assert_eq!(
+            told(&NEVER_PARKED, &|_| false, failures),
+            expected,
+            "{failures:?}"
+        );
+        assert_eq!(
+            told(&NEVER_PARKED, &|_| true, failures),
+            [0; 0],
+            "{failures:?}"
+        );
+        // One with a limit is parked for it, and that has a line of its own.
+        assert_eq!(
+            told(&specs::LOADER, &|_| false, failures),
+            [0; 0],
+            "{failures:?}"
+        );
+    }
+    // The fourth is the disk's, and would park nobody. The fifth is not.
+    let fourth = |second| second == 4;
+    assert_eq!(told(&NEVER_PARKED, &fourth, &[1, 2, 3, 4, 5]), [5]);
 }
 
 /// How it goes on after a start: the next failure comes this many tenths of a second later, and a thread hangs for this

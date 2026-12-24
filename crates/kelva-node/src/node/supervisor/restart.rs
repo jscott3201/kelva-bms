@@ -14,13 +14,17 @@
 //! second one inside of the window parks it at once, whichever of its runs the two were in. A change that the disk held up
 //! counts for nothing here.
 //!
+//! A part without a limit is never parked. The restarts of such a part are held against the
+//! [limit of a service](RestartLimit::OF_A_SERVICE) all the same, so that a person [is told](Restarts::is_too_often) when
+//! there are too many.
+//!
 //! All of this is plain values, and the times are those of the looks.
 
 use std::collections::VecDeque;
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
-use kelva_base::supervision::{ChildSpec, RestartRule, WINDOW};
+use kelva_base::supervision::{ChildSpec, RestartLimit, RestartRule};
 
 use super::Cause;
 
@@ -38,7 +42,8 @@ pub(super) enum Next {
 /// The restarts of a part, as far as they count.
 #[derive(Debug, Default)]
 pub(super) struct Restarts {
-    /// When the last ones were that count for the limit, the oldest first. There are no more than may be in a window.
+    /// When the last ones were that count for the limit, the oldest first. There are no more than may be in a window. A part
+    /// without a limit has those that would count for the one of a service.
     times: VecDeque<MonotonicTime>,
     /// When the last one was, for the wait.
     last: Option<MonotonicTime>,
@@ -48,6 +53,13 @@ pub(super) struct Restarts {
     in_a_row: u32,
     /// When its own changes held the store for too long, the last two times. The older one is first.
     holds: [Option<MonotonicTime>; 2],
+    /// Whether somebody was told that a part without a limit fails too often.
+    is_told: bool,
+}
+
+/// The limit that the restarts of a part are held against, whether it is parked for that or not.
+fn limit_of(spec: &ChildSpec) -> RestartLimit {
+    spec.restart_limit.unwrap_or(RestartLimit::OF_A_SERVICE)
 }
 
 /// Whether a part may be started while so many of its threads hang.
@@ -84,11 +96,7 @@ impl Restarts {
             if !has_room(spec, hanging) {
                 return Next::Park(Cause::TooManyHang);
             }
-            let times = self.times.iter();
-            let in_the_window = times
-                .filter(|at| is_within(limit.window, **at, now))
-                .count();
-            if !is_the_disks && in_the_window >= many(limit.restarts) {
+            if !is_the_disks && self.in_the_window(limit, now) >= many(limit.restarts) {
                 return Next::Park(Cause::TooManyFailures);
             }
         }
@@ -96,6 +104,32 @@ impl Restarts {
         let doubled = 2_u32.saturating_pow(self.in_a_row(spec, now));
         let wait = back_off.first.saturating_mul(doubled);
         Next::StartAt(now.saturating_add(wait.min(back_off.longest)))
+    }
+
+    /// Whether the restart after the last failure counts toward no limit, so that nothing parks the part for it, however often
+    /// that happens.
+    pub(super) fn is_without_a_limit(&self, spec: &ChildSpec) -> bool {
+        self.is_the_disks || spec.restart_limit.is_none()
+    }
+
+    /// Whether a part without a limit that has failed at `now` has done so more often than another service may, and nobody was
+    /// told. It says so once, and then no more until a whole window has passed without a restart. This comes after the
+    /// [decision](Self::after_a_failure).
+    pub(super) fn is_too_often(&mut self, spec: &ChildSpec, now: MonotonicTime) -> bool {
+        let limit = limit_of(spec);
+        let so_far = self.in_the_window(limit, now);
+        let is_so = !self.is_the_disks && so_far >= many(limit.restarts);
+        let was_told = self.is_told && so_far > 0;
+        self.is_told = was_told || is_so;
+        spec.restart_limit.is_none() && is_so && !was_told
+    }
+
+    /// How many of those that count were in the window before `now`.
+    fn in_the_window(&self, limit: RestartLimit, now: MonotonicTime) -> usize {
+        let times = self.times.iter();
+        times
+            .filter(|at| is_within(limit.window, **at, now))
+            .count()
     }
 
     /// Counts a restart that begins at `now`.
@@ -106,7 +140,7 @@ impl Restarts {
             return;
         }
         self.times.push_back(now);
-        let room = spec.restart_limit.map_or(0, |limit| many(limit.restarts));
+        let room = many(limit_of(spec).restarts);
         while self.times.len() > room {
             self.times.pop_front();
         }
@@ -114,7 +148,7 @@ impl Restarts {
 
     /// How many there were in a row, when there was one in the window before `now`.
     fn in_a_row(&self, spec: &ChildSpec, now: MonotonicTime) -> u32 {
-        let window = spec.restart_limit.map_or(WINDOW, |limit| limit.window);
+        let window = limit_of(spec).window;
         if self.last.is_some_and(|last| is_within(window, last, now)) {
             self.in_a_row
         } else {

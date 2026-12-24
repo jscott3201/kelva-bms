@@ -47,15 +47,15 @@ const fn service_without_a_restart(stop_limit: u64) -> ChildSpec {
 /// the last connection empties the log into the file.
 pub(super) const STORE: ChildSpec = core(5);
 
-pub(super) const DRIVER: ChildSpec = core(5);
+pub(super) const DRIVER: ChildSpec = core(5).on_the_runtime();
 
 /// The releases have all of it but the two seconds that the path has to end, and the two of the last look at the ledger.
 /// They are given up before, unless claims go on ending. Each takes its turn, and half a second of it: five requests, at
 /// the ten in a second that the driver allows itself. What is left of it is for a disk that does not take the ends.
-pub(super) const COMMANDS: ChildSpec = core(184);
+pub(super) const COMMANDS: ChildSpec = core(184).on_the_runtime();
 
 /// It ends with the driver.
-pub(super) const COLLECTION: ChildSpec = core(2);
+pub(super) const COLLECTION: ChildSpec = core(2).on_the_runtime();
 
 /// It stores what waits, and has all of the limit for that but the [two seconds](super::aside::READ) in which the node
 /// counts what is left. That covers the try that runs and one last one. For each of them another connection can keep the
@@ -80,7 +80,7 @@ pub(super) const LOADER: ChildSpec = service(1);
 pub(super) const STATE_WRITER: ChildSpec = ChildSpec::service(state_writer::STOP_LIMIT);
 
 /// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
-pub(super) const API: ChildSpec = service_without_a_restart(12);
+pub(super) const API: ChildSpec = service_without_a_restart(12).on_the_runtime();
 
 /// The specification of `part`. The entry of the stop has none, because it is no part.
 const fn of(part: Part) -> Option<ChildSpec> {
@@ -138,7 +138,7 @@ fn whole_of(limit: impl Fn(Part) -> Duration) -> Duration {
 #[cfg(test)]
 mod tests {
     use kelva_base::store::{BUSY_TIMEOUT, SERVICE_LIMIT};
-    use kelva_base::supervision::{ROUND, RestartRule};
+    use kelva_base::supervision::{ROUND, RestartRule, RunsOn};
 
     use super::*;
     use crate::node::entries::LAST_TRY;
@@ -149,6 +149,15 @@ mod tests {
         for spec in STEPS.into_iter().filter_map(of) {
             assert!(BUSY_TIMEOUT + ROUND < spec.stall_limit, "{spec:?}");
         }
+    }
+
+    /// The supervisor passes over a service on the runtime while that does nothing, and a thread that hangs is none of those.
+    #[test]
+    fn each_part_that_is_a_task_says_that_it_runs_on_the_runtime() {
+        let runs_there = |part: &Part| of(*part).is_some_and(|it| it.runs_on == RunsOn::TheRuntime);
+        let tasks: Vec<_> = STEPS.into_iter().filter(runs_there).collect();
+        let expected = [Part::Api, Part::Commands, Part::Driver, Part::Collection];
+        assert_eq!(tasks, expected);
     }
 
     /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.
