@@ -97,46 +97,20 @@ async fn the_samples_of_a_later_start_have_a_higher_number_also_when_the_clock_w
 /// counted either.
 #[tokio::test(start_paused = true)]
 async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_written() {
-    for (table, does) in [
-        ("base_start", "ALTER TABLE base_start ADD COLUMN note TEXT"),
-        (
-            "faults_event",
-            "ALTER TABLE faults_event ADD COLUMN note TEXT",
-        ),
-        (
-            "points_claim",
-            "ALTER TABLE points_claim ADD COLUMN note TEXT",
-        ),
-        (
-            "base_journal",
-            "ALTER TABLE base_journal ADD COLUMN note TEXT",
-        ),
-        (
-            "runtime_program",
-            "ALTER TABLE runtime_program ADD COLUMN note TEXT",
-        ),
-        (
-            "runtime_program_revision",
-            "ALTER TABLE runtime_program_revision ADD COLUMN note TEXT",
-        ),
-        (
-            "runtime_program_engine",
-            "ALTER TABLE runtime_program_engine ADD COLUMN note TEXT",
-        ),
-        (
-            "runtime_program_file",
-            "ALTER TABLE runtime_program_file ADD COLUMN note TEXT",
-        ),
-        (
-            "runtime_binding",
-            "ALTER TABLE runtime_binding ADD COLUMN note TEXT",
-        ),
-        (
-            "runtime_binding_input",
-            "ALTER TABLE runtime_binding_input ADD COLUMN note TEXT",
-        ),
+    for table in [
+        "base_start",
+        "faults_event",
+        "points_claim",
+        "base_journal",
+        "runtime_program",
+        "runtime_program_revision",
+        "runtime_program_engine",
+        "runtime_program_file",
+        "runtime_binding",
+        "runtime_binding_input",
     ] {
-        let building = after(does).await;
+        let does = format!("ALTER TABLE {table} ADD COLUMN note TEXT");
+        let building = after(&does).await;
         let why = refused(&building).await;
         let is_named =
             matches!(why, StartFailed::Store(StoreError::OtherShape(name)) if name == table);

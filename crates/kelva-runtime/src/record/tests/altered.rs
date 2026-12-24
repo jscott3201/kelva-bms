@@ -40,58 +40,50 @@ fn whatever_is_altered_in_a_row_is_an_error_that_names_the_record() {
     let a_source = || [yes(), yes(), altered(&source), yes(), yes(), yes()];
     let an_engine = || [yes(), yes(), yes(), altered(&content_id), yes(), yes()];
     let a_card = || [yes(), yes(), yes(), yes(), altered(&a_file), yes()];
-    let (other, card, long) = (program_id(2), Digest::of(MADE.card), MAX_FILE + 1);
-    let no_bundle = || [altered(&by_id), no(), altered(&by_id), yes(), yes(), yes()];
-    let other_id = || [no(), altered(&of_bundle), gone(), yes(), yes(), yes()];
-    let no_program = || [no(), no(), gone(), yes(), yes(), yes()];
-    let other_file = || [yes(), yes(), yes(), yes(), altered(&a_file), no()];
-    for (table, set, expected) in [
-        ("", "name = 'TST-0002'", a_program()),
-        ("", "kind = 'sequence'", a_program()),
-        ("", "name = CAST(x'ff' AS TEXT)", a_program()),
-        ("", "row_digest = zeroblob(32)", a_program()),
-        ("", "row_digest = zeroblob(3)", a_program()),
-        ("", "bundle_id = NULL", no_bundle()),
-        ("", &format!("id = '{other}'"), other_id()),
-        ("", "id = id; DELETE FROM runtime_program", no_program()),
-        // One byte, with a source that is as long as the right one.
-        (
-            "_revision",
-            "cxf = CAST(replace(cxf, 'source', 'sourcf') AS BLOB)",
-            a_source(),
-        ),
-        ("_revision", "cxf = x''", a_source()),
-        ("_revision", &format!("cxf = zeroblob({long})"), a_source()),
-        ("_revision", &format!("program = '{other}'"), a_source()),
-        ("_revision", "taken_in_utc_us = 1", a_source()),
-        ("_revision", "row_digest = zeroblob(32)", a_source()),
-        ("_engine", "content_id = 'b'", an_engine()),
-        ("_engine", "row_digest = zeroblob(32)", an_engine()),
-        (
-            "_file",
-            "content = CAST(replace(content, '3', '4') AS BLOB) WHERE kind = 'card'",
-            a_card(),
-        ),
-        (
-            "_file",
-            "row_digest = zeroblob(32) WHERE kind = 'card'",
-            a_card(),
-        ),
-        (
-            "_file",
-            &format!("content = zeroblob({long}) WHERE kind = 'card'"),
-            a_card(),
-        ),
-        // The digest of the row holds only for the file that it was.
-        (
-            "_file",
-            &format!(
-                "digest = x'{card}' WHERE kind = 'vectors'; DELETE FROM runtime_program_file WHERE kind = 'card'; UPDATE runtime_program_file SET kind = 'card'"
-            ),
-            other_file(),
-        ),
-    ] {
-        let does = format!("UPDATE runtime_program{table} SET {set}");
+    let no_bundle = [altered(&by_id), no(), altered(&by_id), yes(), yes(), yes()];
+    let other_id = [no(), altered(&of_bundle), gone(), yes(), yes(), yes()];
+    let no_program = [no(), no(), gone(), yes(), yes(), yes()];
+    let other_file = [yes(), yes(), yes(), yes(), altered(&a_file), no()];
+    let (other, card) = (program_id(2), Digest::of(MADE.card));
+    let long = format!("zeroblob({})", MAX_FILE + 1);
+    let delete = "DELETE FROM runtime_program";
+    let cases = [
+        ("name = 'TST-0002'", a_program()),
+        ("kind = 'sequence'", a_program()),
+        ("name = CAST(x'ff' AS TEXT)", a_program()),
+        ("row_digest = zeroblob(32)", a_program()),
+        ("row_digest = zeroblob(3)", a_program()),
+        ("bundle_id = NULL", no_bundle),
+        (&format!("id = '{other}'"), other_id),
+        (&format!("id = id; {delete}"), no_program),
+    ];
+    let of_programs = cases.map(|(set, expected)| (format!(" SET {set}"), expected));
+    // One byte, with a source that is as long as the right one.
+    let of_sources = [
+        "cxf = CAST(replace(cxf, 'source', 'sourcf') AS BLOB)",
+        "cxf = x''",
+        &format!("cxf = {long}"),
+        &format!("program = '{other}'"),
+        "taken_in_utc_us = 1",
+        "row_digest = zeroblob(32)",
+    ];
+    let of_sources = of_sources.map(|set| (format!("_revision SET {set}"), a_source()));
+    let of_engines = ["content_id = 'b'", "row_digest = zeroblob(32)"];
+    let of_engines = of_engines.map(|set| (format!("_engine SET {set}"), an_engine()));
+    let of_cards = [
+        "content = CAST(replace(content, '3', '4') AS BLOB)",
+        "row_digest = zeroblob(32)",
+        &format!("content = {long}"),
+    ];
+    let of_cards = of_cards.map(|set| (format!("_file SET {set} WHERE kind = 'card'"), a_card()));
+    // The digest of the row holds only for the file that it was.
+    let moved = format!(
+        "_file SET digest = x'{card}' WHERE kind = 'vectors'; {delete}_file WHERE kind = 'card'; \
+         UPDATE runtime_program_file SET kind = 'card'"
+    );
+    let cases = of_programs.into_iter().chain(of_sources).chain(of_engines);
+    for (does, expected) in cases.chain(of_cards).chain([(moved, other_file)]) {
+        let does = format!("UPDATE runtime_program{does}");
         let mut node = Node::with_a_program();
         assert_eq!(found(&mut node), [(); 6].map(|()| Ok(true)));
         node.folder.by_hand(&does);
@@ -176,6 +168,44 @@ fn a_new_source_makes_no_second_program_for_a_bundle_whose_first_one_nobody_find
     // The same source is there, and its program with it.
     assert_eq!(lost.takes_in(MADE, 2), Ok(id(1)));
     refuses(lost, altered(of_bundle()), "the index has lost it");
+}
+
+#[test]
+fn a_page_that_nobody_can_read_is_a_record_that_nobody_can_read() {
+    let programs = ["", "_by_id", "_by_bundle", "_revision", "_revision_by_key"];
+    let beside = ["_engine", "_file", "_file_by_digest"];
+    for damaged in programs.into_iter().chain(beside) {
+        let node = Node::with_a_program();
+        node.folder.damages(&format!("runtime_program{damaged}"));
+        // Only a new source asks for the program of the bundle.
+        let is_new = damaged == "_by_bundle";
+        let taken_in = MADE.with(|it| it.cxf = if is_new { b"{}" } else { it.cxf });
+        let refused = node.restarted().takes_in(taken_in, 2);
+        let is_unreadable = matches!(&refused, Err(Refused::Unreadable(Unreadable::Store(_))));
+        assert!(is_unreadable, "{damaged}: {refused:?}");
+    }
+}
+
+/// Every record can be read then, so it is no reason to leave the rule out and go on.
+#[test]
+fn a_store_that_takes_nothing_new_is_another_error_than_a_record_that_nobody_can_read() {
+    let cxf = MADE.with(|it| it.cxf = b"{}");
+    for made in [
+        cxf.with(|it| it.bundle_id = "TST-0002"),
+        cxf,
+        MADE.with(|it| it.engine_version = "0.14.0"),
+        MADE.with(|it| it.card = b""),
+    ] {
+        let mut node = Node::with_a_program();
+        let (identity, by) = (made.identity(), node.by());
+        let rule = made.rule(&identity).unwrap();
+        let refused = node.writer.change(|change| {
+            change.pragma_update(None, "query_only", true).unwrap();
+            take_in(change, &rule, id(2), &by)
+        });
+        let why = Refused::Store(StoreError::ReadOnly);
+        assert_eq!(refused, Err(ChangeError::NotStored(why)));
+    }
 }
 
 #[test]
