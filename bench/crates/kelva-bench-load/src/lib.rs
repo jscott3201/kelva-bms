@@ -1,0 +1,21 @@
+//! How the points of hundreds of simulated devices change, for the runs that measure the node.
+//!
+//! - [`mix`] reads which points a device has, how often each kind changes and by how much, and how a reader is to
+//!   get it. The crate brings the first mix, `mix.json`: 50 points for each device, which together change 0.428 times a
+//!   second. Nobody measured it at a site, and the file says so.
+//! - [`plan`] works out when each point of a device changes, and to what, from a seed.
+//!
+//! # What can be relied on
+//!
+//! - **The same seed gives the same changes**, on every machine and in whatever order the devices are asked.
+//! - **The rates do not drift.** Each change has its time from the beginning of the run, and how late the one before
+//!   it was made moves nothing.
+//! - **Every change can be seen.** It moves a point to another value, and an analog one by more than its COV_Increment.
+//!
+//! Nothing here knows of a socket, a clock or a task. Whoever serves the devices makes each change when it is due.
+
+mod json;
+pub mod mix;
+pub mod plan;
+
+pub use json::Mistake;

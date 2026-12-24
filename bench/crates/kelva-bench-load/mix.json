@@ -1,0 +1,61 @@
+{
+  "$schema": "mix.schema.json",
+  "note": "The first mix, for each device of 50 points. It was not measured at a site. It adds up to the history load of the performance budget, 42 samples a second for 5,000 points. Together 0.428 changes a second. The times between two reads are the poll classes of docs/design/driver-binding.md: normal is 30 s and slow is 300 s, which is also how often a point is read that has a subscription.",
+  "classes": [
+    {
+      "name": "temperatures",
+      "points": 16,
+      "object": "analog-input",
+      "change_every_seconds": 60,
+      "low": 15,
+      "high": 30,
+      "change": 0.2,
+      "read_by": "polling",
+      "read_every_seconds": 30
+    },
+    {
+      "name": "positions",
+      "points": 10,
+      "object": "analog-input",
+      "change_every_seconds": 120,
+      "low": 0,
+      "high": 100,
+      "change": 2.5,
+      "read_by": "cov",
+      "read_every_seconds": 300
+    },
+    {
+      "name": "states",
+      "points": 6,
+      "object": "binary-input",
+      "change_every_seconds": 1800,
+      "low": 0,
+      "high": 1,
+      "change": 1,
+      "read_by": "cov",
+      "read_every_seconds": 300
+    },
+    {
+      "name": "modes",
+      "points": 14,
+      "object": "multi-state-input",
+      "change_every_seconds": 1800,
+      "low": 1,
+      "high": 4,
+      "change": 1,
+      "read_by": "polling",
+      "read_every_seconds": 30
+    },
+    {
+      "name": "meters",
+      "points": 4,
+      "object": "accumulator",
+      "change_every_seconds": 60,
+      "low": 100000,
+      "high": 900000,
+      "change": 3,
+      "read_by": "polling",
+      "read_every_seconds": 300
+    }
+  ]
+}
