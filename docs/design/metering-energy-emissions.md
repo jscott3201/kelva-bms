@@ -358,7 +358,7 @@ Stacks: nothing to file now. rusty-bacnet reads Accumulator objects; whether a c
 
 After the first release, unscheduled: Portfolio Manager push; refrigerant service records; a weather service source; allocation by area or share, with the statement per tenant and period; a marginal-emissions connector with the site’s key.
 
-Added on 2026-12-21 (owner): E11, the high-use check (AIO-934, Site services, v0.11.1). Baselines and savings, with the import of utility files and bills, are the first build after the first release, v0.13: [energy-baselines.md](energy-baselines.md) is the design note, and AIO-931 is the parent of AIO-1001 to AIO-1007.
+Added on 2026-12-21 (owner): E11, the high-use check (AIO-934, Site services, v0.11.1). Baselines and savings, with the import of utility files and bills, are built at v0.14 Savings, after v0.13 Link (moved up one by the owner on 2026-12-24): [energy-baselines.md](energy-baselines.md) is the design note, and AIO-931 is the parent of AIO-1001 to AIO-1007.
 
 ## Sources and what was not checked
 

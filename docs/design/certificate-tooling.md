@@ -61,7 +61,7 @@ Each purpose in the key register names one **certificate source**, and one renew
 
 **Port.** `tls-alpn-01` is checked on port 443 (RFC 8737). A node whose listener is on another port cannot use this source, and the add is refused with `certificate_acme_port`.
 
-**The account key.** A new key register purpose, `acme account`: ECDSA P-256, because ACME's request signatures have no post-quantum algorithm yet. It is stored like every key, under the data key. It signs ACME requests only, never a certificate. An Administrator rotates it by an ACME key change (RFC 8555, section 7.3.5); it is dropped when the server is removed.
+**The account key.** A new key register purpose, `acme account`: ECDSA P-256, because ACME's request signatures have no post-quantum algorithm yet. It is stored like every key, under the data key. It signs ACME requests only, never a certificate. An Administrator rotates it by an ACME key change (RFC 8555, section 7.3.5); it is dropped when the server is removed. With the site link the relay-name certificate has an authority of its own, and so an account key of its own, which is dropped when the pairing ends ([site-link.md](site-link.md)).
 
 **Orders.** One order in flight at a time. The listener answers `tls-alpn-01` from a separate certificate resolver that serves only the `acme-tls/1` protocol and only while an order is open; every other handshake gets the listener certificate. The new key and the order URL are kept in the store; after a restart the node polls the open order once, finishes it if it is valid and abandons it otherwise, and the next order makes a new key. The issued chain is checked like a signing batch reply (key, identifiers, purpose, anchor, life no longer than 398 days), recorded in the register and swapped in under the reachability confirm window. "Renew now" is limited to one request in 10 minutes and 5 a day, so remote use cannot spend the server's duplicate-certificate limit.
 
@@ -166,11 +166,12 @@ Rows for [threat-model.md](threat-model.md):
 | --- | --- | --- |
 | v0.4 Serve | Key register gains `source`, the `acme account` purpose and the `sc hub peer` purpose | AIO-578 |
 | v0.7 Diagnose | `kelva certs doctor` beside the `diag` group, without its ACME and BACnet/SC checks, which come at v0.15 with AIO-789 and AIO-277 | AIO-791 |
-| v0.15 Integrate | ACME client for the listener | AIO-789 |
+| v0.13 Link | The first ACME client, for the relay name only, with a DNS challenge that the relay answers ([site-link.md](site-link.md)) | AIO-381 |
+| v0.15 Integrate | ACME for the listener, on that client | AIO-789 |
 | v0.15 Integrate | Crypto profiles, drift and the what-stops-strict list | AIO-790; amends AIO-549, AIO-278 |
 | v0.15 Integrate | `kelva authority` console, rounds and the hand-renewed choice | Amends AIO-579 |
 | v0.15 Integrate | Certificates step, Certificates pane, trust kit, SC enrolment kit, beside the sources they offer | AIO-580; adds to the screens AIO-390 and AIO-391 ship at v0.12, where the console shows the listener's certificate and its days left |
-| After the first release | DNS challenge; device attestation; the automated enrolment annex client and `kelva authority serve` as its pass-through server | Not cut |
+| After the first release | DNS challenge for the listener's own names; device attestation; the automated enrolment annex client and `kelva authority serve` as its pass-through server | Not cut |
 
 ## Options rejected
 
