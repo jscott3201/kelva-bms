@@ -261,7 +261,8 @@ async fn the_next_process_judges_by_a_clock_that_nobody_has_set(trusted: &str, m
         } else {
             let left = left(&node, &claim).await;
             assert!((39 * 60..40 * 60).contains(&left), "{left}");
-            assert_eq!(building.writes(), 1);
+            building.pass(3 * MINUTE).await;
+            assert_eq!((building.slot(FAN).await, building.writes()), (Some(ON), 1));
         }
         let _ = node.node.stop().await;
     }
