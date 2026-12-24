@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use rusqlite::{OptionalExtension, Transaction};
 
+#[cfg(feature = "fault-injection")]
+use super::faults::At;
 use super::guard::{DoingOf, Guard, Trips};
 use super::prepared::{Done, Prepared};
 use super::queue::Lane;
@@ -182,8 +184,12 @@ impl ServiceWriter {
             held_up,
             ..
         } = self;
+        #[cfg(feature = "fault-injection")]
+        let faults = writer.store().faults();
         let done = writer.change_within(&wait, |transaction| {
-            guard.during(|| {
+            let done = guard.during(|| {
+                #[cfg(feature = "fault-injection")]
+                faults.strike(At::TheWork);
                 guard.look()?;
                 let newest = transaction.query_row(GENERATION, [*part], |row| row.get(0));
                 let newest = newest.optional();
@@ -191,8 +197,15 @@ impl ServiceWriter {
                     return Err(StoreError::Replaced.into());
                 }
                 change.run(transaction, shapes, &|| guard.look())
-            })
+            })?;
+            #[cfg(feature = "fault-injection")]
+            faults.strike(At::TheCommit);
+            Ok(done)
         });
+        #[cfg(feature = "fault-injection")]
+        if done.is_ok() {
+            faults.strike(At::TheAnswer);
+        }
         match &done {
             Ok(_) => held_up.has_succeeded(),
             // Only the guard gives this error, so it has ended this change and no earlier one.

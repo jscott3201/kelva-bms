@@ -64,6 +64,8 @@ hide: timing, ordering or a shared resource is wrong.
   where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
   needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
   A node that a test runs as a process of its own gets its fault by the environment (`FROM_OUTSIDE` there).
+  A disk that holds up a service, or a commit of it that hangs, is put into the store with the same feature
+  (`kelva_base::store::faults`).
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
