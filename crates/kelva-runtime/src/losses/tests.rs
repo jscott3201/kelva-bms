@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::hint::spin_loop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::channel;
@@ -201,17 +202,21 @@ fn of_the_losses_that_many_threads_tell_at_once_none_is_missed() {
     assert_eq!(hears(&mut instance), []);
 }
 
-/// The two come to each round within some nanoseconds of each other, and there are enough rounds that they overlap in some.
+/// The one that comes to a round first goes on when it has seen the other one, and that takes a moment. So the other one
+/// waits as well, for a little longer in each of a hundred rounds. In some of them the two come to the same place at once.
 #[test]
 fn of_two_instances_that_find_a_step_at_the_same_moment_only_one_tells_of_it() {
     let rounds: Vec<_> = (0..20_000)
         .map(|_| (simulated().1, AtomicUsize::new(0)))
         .collect();
     let finds = || {
-        let numbers = rounds.iter().map(|(losses, here)| {
-            here.fetch_add(1, Ordering::Relaxed);
-            while here.load(Ordering::Relaxed) < 2 {
-                thread::yield_now();
+        let numbers = (0..).zip(&rounds).map(|(round, (losses, here))| {
+            if here.fetch_add(1, Ordering::Relaxed) == 0 {
+                while here.load(Ordering::Relaxed) < 2 {
+                    thread::yield_now();
+                }
+            } else {
+                (0..round % 100).for_each(|_| spin_loop());
             }
             losses.found_by_an_instance()
         });

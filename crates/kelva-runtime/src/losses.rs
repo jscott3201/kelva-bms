@@ -51,7 +51,7 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::PointId;
 
-use crate::continuity::Break;
+use crate::continuity::{Break, Judged, WentBack};
 #[cfg(test)]
 use crate::tests::faults::{Faults, Place};
 
@@ -279,6 +279,12 @@ impl Listener {
         }
         // It comes last. After a panic before it the next frame hears all of it again.
         self.heard = told.newest;
+    }
+
+    /// The step that a tracker found, when no report explains it.
+    pub(crate) fn unexplained(&self, judged: &Judged) -> Option<WentBack> {
+        let is_explained = |step| step == WentBack::Reading && self.step_since_frame;
+        judged.went_back.filter(|step| !is_explained(*step))
     }
 
     /// The instance found a step that no report explains. No reading that arrived up to `at` counts any more.

@@ -4,9 +4,10 @@
 use std::sync::Barrier;
 use std::thread;
 
-use super::losses::{began, frame_as_is, held};
+use super::losses::{began, frame_as_is, held, on_two_inputs};
 use super::panics::LOADING;
 use super::*;
+use crate::tests::made_up_rule::other_point;
 
 const STALE: HoldCause = HoldCause::Stale;
 
@@ -97,19 +98,26 @@ fn the_first_step_that_a_tracker_finds_makes_every_rule_wait_once_and_a_later_on
     }
 }
 
-/// It is settled and would say that there is a fault, or a run begins in it.
+/// It is settled and would say that there is a fault, or a run begins in it: after a frame that was missed, or after a panic.
 #[test]
 fn a_frame_that_finds_a_step_says_nothing_on_its_reading_and_nor_does_the_next_one() {
-    for (place, run, how) in [
-        (Place::Judge, 1, WentBack::Reading),
-        (Place::Judge, 1, WentBack::Frame),
-        (Place::JudgeTheFirst, 2, WentBack::Reading),
+    for (place, run, panics, how) in [
+        (Place::Judge, 1, false, WentBack::Reading),
+        (Place::Judge, 1, false, WentBack::Frame),
+        (Place::JudgeTheFirst, 2, false, WentBack::Reading),
+        (Place::JudgeTheFirst, 2, true, WentBack::Reading),
     ] {
         let mut rules = Rules::<1>::running();
         for _ in 0..3 {
             rules.frames();
         }
-        rules.table.clock.advance(PERIOD * (run - 1));
+        if panics {
+            rules.all[0].rule.program.faults.panic_at(&[Place::Time]);
+            rules.frames();
+            rules.book.work_off();
+        } else {
+            rules.table.clock.advance(PERIOD * (run - 1));
+        }
         rules.plant(0, place, how);
         let [found] = rules.frames();
         let [waits] = rules.frames_on_the_same_reading();
@@ -124,24 +132,97 @@ fn a_frame_that_finds_a_step_says_nothing_on_its_reading_and_nor_does_the_next_o
     }
 }
 
-/// It waits for its first engine, or it panics after it has found the step.
+/// It waits for its first engine. Or it panics after it has found the step: where it makes its trackers, or where it drops
+/// the engine, also that of a late frame, which has begun a run of its own.
 #[test]
-fn a_rule_that_finds_a_step_while_it_has_no_engine_goes_on_loading_and_the_step_is_told() {
-    for (panics, cause) in [(false, RunStart::ClockStep), (true, RunStart::Panicked)] {
+fn a_rule_that_finds_a_step_and_is_left_without_an_engine_is_loading_and_the_step_is_told() {
+    let (on_time, late) = (Duration::ZERO, Duration::from_secs(2));
+    for (panics, late_by, run, cause) in [
+        (None, on_time, 2, RunStart::ClockStep),
+        (Some(Place::Tracker), on_time, 2, RunStart::Panicked),
+        (Some(Place::Drop), on_time, 2, RunStart::Panicked),
+        (Some(Place::Drop), late, 3, RunStart::Panicked),
+    ] {
         let (table, book) = (Table::new(), OrderBook::default());
         let mut instance = start_in(&book, &table);
         let faults = Arc::clone(&instance.rule.program.faults);
-        if panics {
+        if let Some(place) = panics {
             book.work_off();
-            faults.panic_at(&[Place::Tracker]);
+            table.clock.advance(late_by);
+            frame(&mut instance, &table, HIGH);
+            table.clock.advance(PERIOD - late_by);
+            faults.panic_at(&[place]);
         }
         faults.go_back_at(Place::Judge, WentBack::Reading);
         let found = frame(&mut instance, &table, HIGH).answer;
-        assert_eq!((found, table.losses.count()), (LOADING, 1));
+        assert_eq!((found, table.losses.count()), (LOADING, 1), "{panics:?}");
         book.work_off();
         table.clock.advance(PERIOD);
         let runs = began(&frame(&mut instance, &table, HIGH));
-        assert_eq!((runs, faults.panics_left()), ((2, 0, cause), 0));
+        assert_eq!((runs, faults.panics_left()), ((run, 0, cause), 0));
+    }
+}
+
+/// Another rule was the first to find one, so nobody tells this one of its own. Its thread is held up when it has found the
+/// frame, and a reading arrives before the inputs are copied. The frame is on time, or late.
+#[test]
+fn a_reading_from_before_the_copy_in_the_frame_that_found_a_step_is_not_used_after_it() {
+    for held_up in [1, 3].map(Duration::from_secs) {
+        let mut rules = Rules::<2>::running();
+        rules.plant(0, Place::Judge, WentBack::Reading);
+        for _ in 0..3 {
+            rules.frames();
+        }
+        rules.plant(1, Place::Judge, WentBack::Reading);
+        let table = &rules.table;
+        let mut looked = Some(table.now());
+        let now = || {
+            looked.take().map_or_else(
+                || table.now(),
+                |looked| {
+                    table.clock.advance(held_up);
+                    table.take(HIGH, None);
+                    looked
+                },
+            )
+        };
+        let found = rules.all[1].step(now, &table.latest).unwrap();
+        assert_eq!((found.answer, table.losses.count()), (held(STALE), 1));
+        table.clock.advance(PERIOD - held_up);
+        let waits = rules.frames_on_the_same_reading()[1].clone();
+        assert_eq!((waits.answer, waits.run.number), (held(STALE), 2));
+        let [_, fresh] = rules.frames();
+        assert_eq!(began(&fresh), (3, 0, RunStart::ClockStep));
+    }
+}
+
+/// Its other input has no value that the gate lets through, so no run could go on or begin in it.
+#[test]
+fn a_step_that_is_found_in_a_frame_without_all_of_its_inputs_counts_there() {
+    for how in BOTH {
+        let log = Log::new();
+        let (table, book) = (Table::new(), OrderBook::default());
+        let rule = on_two_inputs(&table);
+        let mut instance = Instance::start_due_told(&book, &table.losses, rule, table.now());
+        book.work_off();
+        for (other, told, run) in [
+            (HIGH, 0, (1, 0, RunStart::Load)),
+            (f64::NAN, 1, (1, 1, RunStart::Load)),
+            (HIGH, 1, (2, 0, RunStart::ClockStep)),
+        ] {
+            let is_held = other.is_nan();
+            if is_held {
+                instance.rule.program.faults.go_back_at(Place::Judge, how);
+            }
+            table.take_of(other_point(), other, None);
+            let frame = frame(&mut instance, &table, HIGH);
+            assert_eq!((began(&frame), frame.outputs.is_empty()), (run, is_held));
+            assert_eq!(
+                (log.lines().len(), table.losses.count()),
+                (told, told as u64)
+            );
+            table.clock.advance(PERIOD);
+        }
     }
 }
 
@@ -184,26 +265,32 @@ fn a_report_explains_a_step_until_a_frame_is_accepted_however_many_are_held_and_
     }
 }
 
-/// Each row: the seconds at which it finds a step, or else panics, and whether the last of them parks it. None before does.
+/// Each row: the seconds at which it finds a step, and where, or else panics, and whether the last of them parks it. None
+/// before does.
 #[test]
 fn a_second_step_within_an_hour_of_the_first_parks_the_rule_and_a_panic_does_not_count_for_it() {
-    let rows: [(&[(u64, bool)], bool); 6] = [
+    const STEP: Option<Place> = Some(Place::Judge);
+    const PANIC: Option<Place> = None;
+    type Row = (&'static [(u64, Option<Place>)], bool);
+    let rows: [Row; 7] = [
         // In the next frame its own report comes back to it, and explains nothing. Otherwise it would go on for ever.
-        (&[(100, true), (105, true)], true),
-        (&[(100, true), (3695, true)], true),
+        (&[(100, STEP), (105, STEP)], true),
+        // The second time it is in the first frame of the run that begins after the first.
+        (&[(100, STEP), (105, Some(Place::JudgeTheFirst))], true),
+        (&[(100, STEP), (3695, STEP)], true),
         // Exactly an hour later it is a first one again.
-        (&[(100, true), (3700, true)], false),
-        (&[(100, true), (3705, true), (7300, true)], true),
-        (&[(100, true), (110, false), (3695, true)], true),
-        (&[(100, false), (110, true)], false),
+        (&[(100, STEP), (3700, STEP)], false),
+        (&[(100, STEP), (3705, STEP), (7300, STEP)], true),
+        (&[(100, STEP), (110, PANIC), (3695, STEP)], true),
+        (&[(100, PANIC), (110, STEP)], false),
     ];
     for (row, parks) in rows {
         let mut rules = Rules::<1>::running();
-        for (number, (at, is_step)) in (1..).zip(row) {
+        for (number, (at, finds)) in (1..).zip(row) {
             let now = rules.table.now().monotonic().since_origin();
             rules.table.clock.advance(Duration::from_secs(*at) - now);
-            if *is_step {
-                rules.plant(0, Place::Judge, WentBack::Reading);
+            if let Some(place) = finds {
+                rules.plant(0, *place, WentBack::Reading);
             } else {
                 rules.all[0].rule.program.faults.panic_at(&[Place::Time]);
             }

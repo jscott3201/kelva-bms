@@ -171,11 +171,19 @@ fn the_hour_counts_from_the_first_of_two_panics_on_the_boot_clock() {
     }
 }
 
-/// If the engine were dropped while the first panic unwinds, this process would be gone.
+/// If the engine were dropped while the first panic unwinds, this process would be gone. After a frame without its input it
+/// is the engine of a run that has only just begun.
 #[test]
 fn an_engine_that_panics_again_when_it_is_dropped_after_a_panic_is_one_panic() {
-    for place in [Place::Gate, Place::Frame] {
+    for (place, x) in [
+        (Place::Gate, HIGH),
+        (Place::Judge, HIGH),
+        (Place::Frame, HIGH),
+        (Place::JudgeTheFirst, f64::NAN),
+        (Place::Frame, f64::NAN),
+    ] {
         let mut it = Panicking::running();
+        it.frame(x);
         let faults = Arc::clone(&it.instance.rule.program.faults);
         faults.panic_at(&[place, Place::Drop]);
         assert_eq!(it.frame(HIGH).answer, LOADING, "{place:?}");

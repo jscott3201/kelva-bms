@@ -1,9 +1,10 @@
 //! A bound rule, running.
 //!
 //! [`Instance::step`] is all there is to it: given a way to read the clock, it runs the frame that is
-//! due, if one is, and gives the record of it. It has no clock of its own, waits for nothing and starts
-//! no thread, so the same steps over the same values give the same records. Whoever calls it does the
-//! waiting: a [`ScanPool`](crate::scan::ScanPool) in the node, and a test with a simulated clock.
+//! due, if one is, and gives the record of it. It has no clock of its own and starts no thread, so the
+//! same steps over the same values give the same records. It waits for nothing but a lock that somebody
+//! has for a moment ([`scan`](crate::scan) names them). Whoever calls it waits for the frames: a
+//! [`ScanPool`](crate::scan::ScanPool) in the node, and a test with a simulated clock.
 //!
 //! # Time
 //!
@@ -272,7 +273,8 @@ impl Instance {
     /// is: the thread can be held up between the two, and the inputs then show a later time than the
     /// first reading does.
     ///
-    /// A panic in what works for this instance does not leave this. One in `now` does.
+    /// A panic in what works for this instance does not leave this. One in `now` does, and so does one while the others
+    /// are told of a step of the clock that the instance found.
     pub fn step(
         &mut self,
         mut now: impl FnMut() -> Moment,
@@ -306,15 +308,23 @@ impl Instance {
                     it.program.engine = it.program.next.take();
                 }
                 #[cfg(test)]
-                it.goes_back(Place::Judge);
+                {
+                    let Running {
+                        engine, continuity, ..
+                    } = &mut it.program;
+                    go_back(&it.rule, Place::Judge, continuity, engine.as_mut());
+                }
                 // A frame that is held is judged too. What was lost before it is why the next run begins.
-                let judged = it.program.judge(&placed, skipped, &it.readings);
+                let judged = it.program.judge(&placed, &it.readings);
+                // It comes before anything that can drop the engine. A panic there has new trackers made, and they would
+                // know nothing of the step.
+                let found = it.listener.unexplained(&judged);
+                let found = found.map(|step| it.restart(step, read_at));
+                let found = found.transpose()?;
+                it.program.end_after(&judged, skipped);
                 if passed.is_err() {
                     it.program.lose(RunStart::InputsBack);
                 }
-                let found = it.unexplained(&judged);
-                let found = found.map(|step| it.restart(step, read_at));
-                let found = found.transpose()?;
                 // While there is no engine it is not the inputs that the instance waits for.
                 if it.ticket.is_some() {
                     return Err(NotEvaluated::NotRunning(NotRunning::Loading));
@@ -416,12 +426,6 @@ impl Instance {
             self.ticket = Some(self.orders.order());
         }
         NotEvaluated::NotRunning(NotRunning::Loading)
-    }
-
-    /// The step that a tracker found, when no report explains it.
-    fn unexplained(&self, judged: &Judged) -> Option<WentBack> {
-        let is_explained = |step| step == WentBack::Reading && self.listener.step_since_frame;
-        judged.went_back.filter(|step| !is_explained(*step))
     }
 
     /// Ends the run in a frame that found a step, and had its inputs at `read_at`. The next one begins once every input was
@@ -607,18 +611,18 @@ impl Instance {
             None => {
                 let made;
                 (placed, made) = self.begin_run(instant, late_by, read_at)?;
+                // It has its place before the trackers judge. A panic in them would drop it while it unwinds.
+                let made = self.program.engine.insert(made);
+                let continuity = &mut self.program.continuity;
                 #[cfg(test)]
-                self.goes_back(Place::JudgeTheFirst);
+                go_back(&self.rule, Place::JudgeTheFirst, continuity, Some(made));
                 // Nothing came before this frame in its run, so it only has to be on time.
                 let last = made.engine.last_frame_time();
-                let continuity = &mut self.program.continuity;
                 judged = continuity.judge(&placed, last, &self.readings);
-                if let Some(step) = self.unexplained(&judged) {
-                    // It has run no frame.
-                    self.program.next = Some(made);
+                if let Some(step) = self.listener.unexplained(&judged) {
                     return Err(self.restart(step, read_at)?);
                 }
-                self.program.engine.insert(made)
+                made
             }
         };
 
@@ -697,12 +701,19 @@ impl Instance {
 }
 
 impl Running {
-    /// Judges the frame that lies there. It drops the engine when the frame may not go on from it, and so has to begin
-    /// another run. `skipped` is how many frames were missed since the last, and `readings` what the gate let through.
-    fn judge(&mut self, placed: &Placed, skipped: u64, readings: &[Option<Arrival>]) -> Judged {
-        // The host's own fresh start, because the tracker finds nothing lost after a late frame. It comes
-        // before the tracker is asked: a late frame can have run past this one's instant, and an engine takes
-        // no time before its last.
+    /// Judges the frame that lies there. `readings` is what the gate let through.
+    fn judge(&mut self, placed: &Placed, readings: &[Option<Arrival>]) -> Judged {
+        // No run goes on from a late frame. It can have run past this one's instant, and an engine takes no time before its
+        // last.
+        let goes_on = self.engine.as_ref().filter(|_| !self.is_late);
+        let last = goes_on.and_then(|made| made.engine.last_frame_time());
+        self.continuity.judge(placed, last, readings)
+    }
+
+    /// Drops the engine when the frame that was `judged` may not go on from it, and so has to begin another run. `skipped`
+    /// is how many frames were missed since the last.
+    fn end_after(&mut self, judged: &Judged, skipped: u64) {
+        // The host's own fresh start, because the tracker finds nothing lost after a late frame.
         if self.is_late && self.engine.is_some() {
             self.lose(if skipped == 0 {
                 RunStart::FrameLate
@@ -710,9 +721,6 @@ impl Running {
                 RunStart::FrameMissed
             });
         }
-        let last = self.engine.as_ref();
-        let last = last.and_then(|made| made.engine.last_frame_time());
-        let judged = self.continuity.judge(placed, last, readings);
         // Without an engine nothing goes on, so frames without one and a silence are no loss. A report still is.
         let lost = if self.engine.is_some() {
             judged.lost
@@ -722,7 +730,6 @@ impl Running {
         if let Some(lost) = lost {
             self.lose(lost);
         }
-        judged
     }
 
     /// Drops the engine, and the state in it. The next run begins because of `cause`, or because of what ended the run
@@ -799,20 +806,6 @@ impl Instance {
         Self::start_with(rule, offset, now, book, losses)
     }
 
-    /// Makes time go back here when a test wants that.
-    fn goes_back(&mut self, place: Place) {
-        match self.rule.program.faults.goes_back(place) {
-            Some(WentBack::Reading) => self.program.continuity.has_seen(LONG_AFTER),
-            Some(WentBack::Frame) => {
-                let made = self.program.engine.as_mut().unwrap();
-                let values = &self.values;
-                let ran = made.engine.execute_slots(&made.slots, LONG_AFTER, values);
-                assert!(ran.is_ok());
-            }
-            None => {}
-        }
-    }
-
     /// Gives the frames of the current run, from the next one on, to `engine` in place of the instance's
     /// own. It stands in for an engine that answers otherwise than the program promises. A run that starts
     /// fresh builds its engine from the program again.
@@ -833,6 +826,20 @@ impl Instance {
             let x = [oce_api::Value::Real(x)];
             own.engine.execute_slots(&own.slots, last, &x).unwrap();
         }
+    }
+}
+
+/// Makes time go back here when a test wants that.
+#[cfg(test)]
+fn go_back(rule: &BoundRule, place: Place, continuity: &mut Continuity, made: Option<&mut Made>) {
+    match rule.program.faults.goes_back(place) {
+        Some(WentBack::Reading) => continuity.has_seen(LONG_AFTER),
+        Some(WentBack::Frame) => {
+            let Made { engine, slots } = made.unwrap();
+            let values = vec![oce_api::Value::Real(1.0); slots.inputs().len()];
+            assert!(engine.execute_slots(slots, LONG_AFTER, &values).is_ok());
+        }
+        None => {}
     }
 }
 
