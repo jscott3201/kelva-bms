@@ -200,8 +200,9 @@ the silent part of its trial. It commands nothing and raises no alarm. Making a 
 stay with people. The rest of this section is the design lead's, and its numbers are first guesses.
 
 An **agent run** is a shadow run that an agent started, until it ends or a person takes it over, makes it live or
-promotes it. From that publish on it is an ordinary deployment, and nothing below but "Who sees it" holds
-for it. A run that a person starts from an agent's proposal is that person's, and never an agent run.
+promotes it. From that publish on it is an ordinary deployment. A run that a person starts from an agent's
+proposal is that person's, and never an agent run. Of the rules below, two go on holding for the first and
+hold for the second too: "A point that no person confirmed", and, toward agents, "Who sees it".
 
 - **The right.** Shadow own draft, held only under a grant and at level 4
   ([settings-and-rights.md](settings-and-rights.md)). An Administrator may grant it, though no person holds
@@ -233,8 +234,8 @@ for it. A run that a person starts from an agent's proposal is that person's, an
   carry the mark "point named by the agent". It is not made live or promoted until a person with Fault work, or
   Publish for a routine, has confirmed each such point. The confirmation is a record beside the binding
   revision, with name and date. It makes no new revision, so the days already run count. It is taken back
-  by a second record. A deployment that is live or active by then is flagged "needs rebinding", and people go on as with
-  any binding that no longer holds.
+  by a second record. Whoever takes it back needs the right to confirm it, and chooses hold or run for an
+  active routine in the same step. A deployment that is live or active by then is flagged "needs rebinding".
 - **No alarm and no case.** An agent run posts no condition and opens no finding. Parking, shedding and
   divergence stand in its report. Its trial cases notify nobody.
 - **Limits.** 2 agent runs at once for each agent, 4 for all agents on the node (a setting, 0 to 20; 0
@@ -561,7 +562,12 @@ Made in the same pull request:
   that sheet by an Operator; not brought back by a rollback; with a proposal to promote it still open. None of them ever writes to a device.
 - A point named by the agent: the run carries the mark, and going live or promotion is refused until a
   person has confirmed it. The confirmation leaves the binding revision, the deployment and its days as
-  they were. Taken back after a promotion, the deployment is flagged.
+  they were. The same after a person took the run over, and for a run that a person started from an agent's
+  proposal: promotion is refused until the point is confirmed. An agent that may not read that point sees
+  no value of either run, and an operator of the building still sees the active routine.
+- A confirmation taken back while the routine is active: refused without the right to confirm, and without
+  a choice of hold or run. With hold, the routine renews no claim, as with any
+  hold. The deployment is flagged.
 - A notice: with the permission off; for another person; by a standalone agent; a security notice; the
   monthly site summary; turning one off; the fourth in 7 days; again after an undo; while agents are
   stopped; one that asks to be told at once; a proposal to turn the permission on. None is added. After a
