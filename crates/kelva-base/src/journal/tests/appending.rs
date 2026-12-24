@@ -214,6 +214,11 @@ fn nothing_is_appended_to_a_last_entry_that_has_no_hash_or_no_number_after_it() 
             "UPDATE base_journal SET hash = zeroblob(33) WHERE sequence = 2".to_owned(),
             NotAppended::LastIsDamaged,
         ),
+        // It says first what somebody can look at.
+        (
+            format!("UPDATE base_journal SET sequence = {highest}, hash = x'' WHERE sequence = 2"),
+            NotAppended::LastIsDamaged,
+        ),
     ] {
         let folder = Folder::new();
         let (store, mut writer) = open(&folder);
@@ -240,12 +245,79 @@ fn nothing_is_appended_to_a_last_entry_that_has_no_hash_or_no_number_after_it() 
     }
 }
 
+/// What the public SQL says is the number that the append gives, in the same change.
+fn both_numbers(writer: &mut Writer) -> Result<(u64, u64), ChangeError<NotAppended>> {
+    let entry = entry("next");
+    writer.change(|change| {
+        let next = format!("SELECT {NEXT_NUMBER}");
+        let next = change.query_row(&next, [], |row| row.get::<_, i64>(0));
+        let next = next.map_err(StoreError::from)?.unsigned_abs();
+        Ok((next, append(change, &entry)?))
+    })
+}
+
+/// Another crate writes the number into a row of its own before the entry has it.
+#[test]
+fn the_next_number_that_a_statement_asks_for_is_the_one_that_the_append_gives() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    assert_eq!(both_numbers(&mut writer), Ok((1, 1)));
+    for number in 2..=5 {
+        assert_eq!(both_numbers(&mut writer), Ok((number, number)));
+    }
+    // Rows that somebody has taken away, before the last one, at the end and everywhere.
+    for (gone, next) in [
+        ("sequence IN (3, 4)", 6),
+        ("sequence IN (5, 6)", 3),
+        ("true", 1),
+    ] {
+        drop(tamper(
+            &folder,
+            &format!("DELETE FROM base_journal WHERE {gone}"),
+        ));
+        assert_eq!(both_numbers(&mut writer), Ok((next, next)), "{gone}");
+    }
+}
+
+/// The highest number is that of the last entry, so SQLite has none after it, and a row has none to name.
+#[test]
+fn after_the_highest_number_there_is_none_for_a_row_and_none_for_an_entry() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    store_both(&mut writer, "one").unwrap();
+    let highest = |number: i64| format!("UPDATE base_journal SET sequence = {number}");
+    drop(tamper(&folder, &highest(i64::MAX - 1)));
+    let last = i64::MAX.unsigned_abs();
+    assert_eq!(both_numbers(&mut writer), Ok((last, last)));
+    let kind = format!("SELECT typeof({NEXT_NUMBER})");
+    assert_eq!(ask(&folder, &kind), ["real"]);
+    let refused = Err(ChangeError::NotStored(NotAppended::NoNumberLeft));
+    assert_eq!(store_both(&mut writer, "two"), refused);
+    assert_eq!(notes(&folder), ["one"]);
+    let count = "SELECT concat(count(*)) FROM base_journal";
+    assert_eq!(ask(&folder, count), ["2"]);
+}
+
 /// Somebody alters a table while the node runs. It is named, and nothing is stored.
 #[test]
 fn a_table_that_was_altered_since_the_start_is_named() {
     let another_hash = "ALTER TABLE base_journal RENAME COLUMN hash TO old; \
                         ALTER TABLE base_journal ADD COLUMN hash TEXT";
+    // SQLite gives a number after a text and after a floating-point number too, and such a table would take it.
+    let another_key = |type_of_it: &str| {
+        let key = format!("sequence {type_of_it} PRIMARY KEY");
+        let table = SHAPE.table.replace("sequence INTEGER PRIMARY KEY", &key);
+        assert_ne!(table, SHAPE.table);
+        format!(
+            "PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; \
+             ALTER TABLE base_journal RENAME TO old; {table}; \
+             INSERT INTO base_journal SELECT * FROM old; DROP TABLE old"
+        )
+    };
+    let [text, real] = ["TEXT", "REAL"].map(another_key);
     for (table, does) in [
+        ("base_journal", &*text),
+        ("base_journal", &*real),
         (
             "base_journal",
             "ALTER TABLE base_journal RENAME COLUMN hash TO other",
@@ -311,8 +383,11 @@ fn an_entry_is_found_by_its_kind_or_its_subject_without_a_walk_through_the_journ
     };
     let by_kind = "SEARCH base_journal USING INDEX base_journal_by_kind (kind=?)";
     assert_eq!(plan(NEWEST), [by_kind]);
-    // A scan that ends at its first row, because the rows lie in this order and nothing is sorted.
-    assert_eq!(plan(LAST), ["SCAN base_journal"]);
+    // A scan that ends at its first row, because the rows lie in this order and nothing is sorted. The next number is a search
+    // for the end of the table.
+    let next = ["SCALAR SUBQUERY 1", "SEARCH base_journal"];
+    assert_eq!(plan(LAST), ["SCAN base_journal", next[0], next[1]]);
+    assert_eq!(plan(&format!("SELECT {NEXT_NUMBER}"))[1..], next);
     // Everything about a thing.
     for table in ["base_journal", "base_journal_subject"] {
         let about = format!("SELECT * FROM {table} WHERE subject = ? ORDER BY sequence DESC");

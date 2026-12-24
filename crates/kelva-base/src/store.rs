@@ -244,6 +244,29 @@ impl Store {
         has_tables(&connection, shapes).map(drop)
     }
 
+    /// Refuses a file that still has a table with one of these names, which no crate has any more. It changes nothing.
+    ///
+    /// Nobody else tells of such a table: [`check`](Self::check) passes over those that it is not asked for, and what is
+    /// in it would be missing without a word.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::OtherShape`] with the first of the names that the file has.
+    pub fn refuse_tables(&self, names: &[&'static str]) -> Result<(), StoreError> {
+        // A name in another case is the same name to SQLite.
+        const FIND: &str =
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE";
+        let connection = &self.0.connection;
+        let connection = connection.lock().unwrap_or_else(PoisonError::into_inner);
+        for name in names {
+            let found = connection.query_row(FIND, [name], |_| Ok(())).optional()?;
+            if found.is_some() {
+                return Err(StoreError::OtherShape(name));
+            }
+        }
+        Ok(())
+    }
+
     /// A connection of its own for a crate that writes to the tables of `shapes`. They are made when they
     /// are not there.
     ///
@@ -634,8 +657,8 @@ pub enum StoreError {
     /// [its number](APPLICATION_ID). Nothing was changed.
     OtherProgram,
     /// The table with this [name](Shape::name), which begins with that of its crate, or one of its indexes has
-    /// another shape in the file. Nothing was changed. The file is from another version of the node, or it is
-    /// not the node's.
+    /// another shape in the file. Or the file has a table with this name that [no part has](Store::refuse_tables). Nothing was
+    /// changed. The file is from another version of the node, or it is not the node's.
     OtherShape(&'static str),
     /// The table is not there yet: nobody has opened this file to write to it.
     NoTable,

@@ -25,8 +25,9 @@ const FROM_THE_END: &str = "SELECT sequence, iif(octet_length(boot) = octet_leng
 ///
 /// # Errors
 ///
-/// [`NoEntry::Store`], and [`NoEntry::Damaged`] when that entry is there and cannot be read. An older one is not looked
-/// for then: it says how things stood before.
+/// [`NoEntry::Damaged`] when that entry was read and does not hold. An older one is not looked for then: it says how things
+/// stood before. And [`NoEntry::Store`], also when the file does not give the row of that entry: the page on which it begins
+/// is damaged, the row is gone, or its `start` is no number.
 pub fn newest_entry(moment: &Transaction<'_>, kind: &str) -> Result<Option<StoredEntry>, NoEntry> {
     let Some(place) = newest(moment, kind)? else {
         return Ok(None);
@@ -47,7 +48,8 @@ pub fn newest_entry(moment: &Transaction<'_>, kind: &str) -> Result<Option<Store
 ///
 /// # Errors
 ///
-/// As for [`newest_entry`]: an entry whose run is no name of one counts as one of another run, and is damaged. And
+/// [`NoEntry::Damaged`] when that entry was read and does not hold. One whose run is no name of one counts as one of another
+/// run, and is damaged. [`NoEntry::Store`], also when the page on which an entry begins is damaged. And
 /// [`NoEntry::TooFarBack`] when the last thousand entries are all of this run, and there are more.
 pub fn newest_of_another_boot(
     moment: &Transaction<'_>,
@@ -88,8 +90,10 @@ fn whole(moment: &Transaction<'_>, sequence: i64) -> Result<StoredEntry, NoEntry
 pub enum NoEntry {
     /// The store itself.
     Store(StoreError),
-    /// The entry is there and is damaged.
+    /// The entry is damaged, or there is none with the number that was asked for.
     Damaged(Broken),
+    /// The entry with this number is of another kind than the one that was asked for.
+    OtherKind(u64),
     /// It was not found among the newest entries, and there are older ones.
     TooFarBack,
 }
@@ -105,6 +109,10 @@ impl fmt::Display for NoEntry {
         match self {
             Self::Store(error) => error.fmt(f),
             Self::Damaged(broken) => broken.fmt(f),
+            Self::OtherKind(number) => {
+                let than = "of another kind than the one that was asked for";
+                write!(f, "the entry {number} of the node journal is {than}")
+            }
             Self::TooFarBack => write!(f, "the last {LOOK_BACK} entries are all of this boot"),
         }
     }
