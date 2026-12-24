@@ -145,7 +145,7 @@ Everything else moves into the store: site settings into site configuration, so 
 
 The file's time zone is published only while the site has none, or while the one it has came from the file. Once a person has set the zone, the key is ignored, and the start says so in the log when the two differ, because a change of the zone is an authority change that needs a sign-in and a reason. A file without the key never clears the site's zone. Before v0.4 Serve nobody can sign in, so until then the file is the one way to set the zone and to correct it.
 
-Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the operations that draft and publish them arrive ([device-onboarding.md](device-onboarding.md), “Before the pages”). The network's row leaves it at v0.7 Diagnose, when a network can be added and changed in the workspace; its interface and local port never do. The allow list and the level table are never published from the file: a change of either is an authority change, so the node reads them from the file until v0.6 Command and journals the file's digest when they changed. A publish the pipeline refuses stops the start with the reason, and the head revision stays as it was (design lead, 2026-12-22).
+Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the operations that draft and publish them arrive ([device-onboarding.md](device-onboarding.md), “Before the pages”). The network's row leaves it at v0.7 Diagnose, when a network can be added and changed in the workspace; its interface and local port never do. The allow list and the level table are never published from the file: a change of either is an authority change, so the node reads them from the file until v0.6 Command and journals the file's digest when they changed (`node.file_authority.changed`, with the digest of each of the two before and now). A publish the pipeline refuses stops the start with the reason, and the head revision stays as it was (design lead, 2026-12-22).
 
 ### Sections of the site configuration
 
@@ -159,6 +159,26 @@ Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the
 | `commissioning` | Commissioning jobs with their scope and test plan, waivers, sign-offs and test scripts. A change also needs Commissioning records, which no agent holds | [engineering-commissioning.md](engineering-commissioning.md) |
 | `access` | People and their identity links, agents, applications, site-defined roles, grants, policies, sign-in settings | This note |
 | `settings` | Every setting from the settings register at site and narrower scopes, among them the site-wide ones: site name, time zone, units of display, locale, first day of the week, fiscal year start, currency ([units-locale-time.md](units-locale-time.md)); personal preferences, site ranges and locks. Site settings only: box settings are box state in the store, outside site revisions | [settings-and-rights.md](settings-and-rights.md) |
+
+**The rows that the node file fills** (design lead, 2026-12-24, AIO-1029). One row for each thing, so that a plan names the point that changed, and its class follows from the field.
+
+| Section, record | Found by | Fields, with the class of an edit |
+| --- | --- | --- |
+| `drivers`, `network` | its id | `broadcast`: read behaviour |
+| `drivers`, `device` | its id | `address`: read behaviour. `network`, `instance`: binding basis |
+| `drivers`, `point` | its id | `name`: label. `unit`, `scale`, `lowest`, `highest`, `stale_after_seconds`: read behaviour. `device`, `object_type`, `object_instance`, `property`, `kind`: binding basis |
+| `control`, `fault_rule` | the library id of the rule | `program_key`, `equipment`: control |
+| `control`, `rule_input` | the library id, `/` and the input | `rule`, `input`, `point`, `device_fault`, `device_fault_reason`, `out_of_service`: control |
+| `settings`, `setting` | its key in the settings register | `value`: authority, until the register gives each setting its own class (AIO-552) |
+
+- A new network, device or point is additive, and one that goes away is binding basis. A rule or an input is control both ways, a setting authority.
+- **A new address is no other device.** The driver holds every device to its instance, so what answers at a wrong address gives no reading and takes no write. Another instance, object or property is another thing under the same id, and what was bound to it has to be looked at again.
+- **A rule names its program by the key of the library's program,** not by the `pg_` id or the binding (AIO-282): the start works those out from the rows, and the same file gives the same rows on every box.
+- **The row of a pass has the reason and not who approved it.** The approver is whoever published the row. The digest of the file in it would make a revision of every changed comment.
+- A number without a unit has the word `none` in `unit`, as in the file. A field that does not fit the kind of the point is absent.
+- The site's time zone has the key `site.time_zone`. Its row has site scope; narrower scopes come with AIO-552.
+- A row has one spelling for each value. An address is written as the node prints it, and another spelling is a finding.
+- Every subsystem is built from the rows of the head, read back and checked as a whole, and never from the file’s copy of them. The file adds the node settings, and until v0.6 the allow list and the level table.
 
 ### Configured or operated
 

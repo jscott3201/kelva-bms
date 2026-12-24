@@ -84,8 +84,9 @@ lead moves the rules in when the release opens.
   clock, for at most 2 min, and write nothing to a slot with a claim from before the boot meanwhile. A
   person's new write or release, an end decided before the boot, the releases of an orderly stop and every
   claim of the same boot go ahead. Then the wall-clock end decides if the claim has one and the clock is
-  trusted; otherwise release, but a Schedule claim holds 60 minutes first. v0.1 does not wait. An
-  operator's end date becomes a boot deadline, or a duration when the clock is untrusted.
+  trusted; otherwise release, but a Schedule claim holds 60 minutes first. Command authority
+  stops waiting by itself after 10 min, so a hung clock watch keeps no claim. An operator's end date
+  becomes a boot deadline, or a duration when the clock is untrusted.
 - On a virtual machine without the clock profile, refuse claims and renewals at every level except a
   person's. Releases and expiries always go ahead.
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. A virtual
