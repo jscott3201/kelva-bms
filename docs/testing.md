@@ -71,6 +71,8 @@ hide: timing, ordering or a shared resource is wrong.
   fixed path.
 - **Property tests.** A property test writes no seed file: set `failure_persistence: None` in its
   `proptest_config`. A failure it finds becomes a named test case.
+- **Orders of threads.** A lock or a queue that is written by hand has a test that tries many orders of its
+  threads ("Thread orders" below).
 - **Network.** Loopback only. Field devices in tests are simulated; no test reaches the internet.
   `bench/crates/kelva-bench-device` is the simulated BACnet controller: in memory on the paused
   clock, or on loopback UDP in real time. Pausing the clock over UDP makes a test flaky.
@@ -290,6 +292,53 @@ plants by hand for each "must never" stays.
 **Each survivor gets an answer:** a test that catches it, or one sentence that says why it cannot matter, such as a
 wording that only the log shows. An exclusion, in a settings file of the tool or in the code, has its reason
 beside it.
+
+## Thread orders
+
+A test with real threads sees the few orders that the machine happens to give them.
+[shuttle](https://docs.rs/shuttle/0.9.12/shuttle/) runs one thread at a time instead, and picks the next one by
+chance wherever a thread takes or gives back a lock, waits or wakes another. So a test tries thousands of orders in
+less than a second, new ones in every run, and threads that wait for each other for ever turn it red at once (owner,
+2026-12-23).
+
+**When.** For a lock, a queue or a hand-over that is made by hand from `Mutex`, `Condvar` or atomics, when it is
+written or next changed. Code that only takes a lock and gives it back needs none.
+
+**How.** The queue of the node store is the example, in `crates/kelva-base/src/store/`:
+
+- **One small module names the locks.** `locks.rs` hands on those of the standard library, and `queue.rs` takes them
+  from there. Everything that the threads coordinate through comes from that module, atomics included: what stays with
+  `std` is no place to change threads, and the test does not see it.
+- **The test compiles `queue.rs` a second time,** with `#[path]` in `tests/thread_orders.rs`. Beside it stands a module
+  `locks` with those of shuttle, and small ones for whatever else the file takes from its neighbours. It is the same
+  text, so the test cannot fall behind it, and it needs no feature and no `cfg`. A lock of shuttle panics outside of a
+  run of shuttle, and no other test can reach these.
+- **A scenario has few threads and looks from outside:** how many write now, whose name the store has, and what is left
+  at the end. Each lock or yield that only the scenario adds makes a rare order rarer, so count with a plain atomic.
+- **Plant a fault before you trust it,** and count over 20 runs or more how often the test is red. With two needless
+  yields and fewer orders, the queue's first test missed a fault in 18 of 30 runs.
+- **`[dev-dependencies]` only.** No program that ships has shuttle in it.
+
+**A red test** prints the seed of the order that failed. This runs that order first, with nothing changed in the source:
+
+```bash
+SHUTTLE_RANDOM_SEED=<seed> cargo nextest run -p kelva-base --all-features <test>
+```
+
+A seed means the same order only for the same code. So look for the cause with it, and prove the repair without it.
+
+**What it cannot show.** Green means that no order that was tried is wrong, and never that none is. Beside that:
+
+- **A wait that says that it ran out.** `wait_timeout` never ends for its time here, and `timed_out()` is always false.
+  The stand-in for the wait is used up by wake-ups instead, so the queue's test also has a writer whose wait ends just as
+  its turn comes. Code that decides by `timed_out()` is seen by a test with real threads alone, and not in every run. So
+  the queue keeps that test too.
+- **A missing loop around a wait,** when only a wake-up without cause would show it. The operating system may wake a
+  thread that nobody told to go on, and shuttle never does. It finds such a loop missing only where a thread is told
+  and still has to wait.
+- **A fault of a weaker memory order.** It treats every atomic as `SeqCst`, whatever the code says.
+- **A neighbour that has changed.** Only `queue.rs` is the node's own text. When the real `Wait` or `Holding` comes to
+  mean something else under the same names, the stand-ins do not, and the test stays green. So change them together.
 
 ## CI
 

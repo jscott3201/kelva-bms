@@ -1,6 +1,7 @@
 ---
 paths:
   - "crates/kelva-base/**"
+  - "crates/kelva-kernel-clock/**"
   - "crates/kelva-node/**"
   - "crates/kelva-cli/**"
 ---

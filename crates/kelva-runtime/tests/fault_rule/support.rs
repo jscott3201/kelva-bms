@@ -59,8 +59,29 @@ impl Fan {
         Self::with(stale_after, |binding| binding)
     }
 
+    /// The rule on a machine that starts at `civil`. Its first frame is due less than a period later.
+    pub fn ready_at(civil: SystemTime) -> Self {
+        let clock = SimulatedClock::starting_at(civil);
+        Self::started(clock, [STALE_AFTER; 2], |binding| binding)
+    }
+
+    /// The program starts again on the same machine. It has read no input yet.
+    pub fn starts_again(&mut self) {
+        *self = Self::started(self.clock.clone(), [STALE_AFTER; 2], |binding| binding);
+    }
+
     fn with(stale_after: [Duration; 2], change: impl Fn(InputBinding) -> InputBinding) -> Self {
         let clock = SimulatedClock::starting_at(start());
+        let fan = Self::started(clock, stale_after, change);
+        until_the_first_frame(&fan.clock, &fan.instance);
+        fan
+    }
+
+    fn started(
+        clock: SimulatedClock,
+        stale_after: [Duration; 2],
+        change: impl Fn(InputBinding) -> InputBinding,
+    ) -> Self {
         let points = [COMMAND, STATUS].into_iter().zip(stale_after);
         let points = points.map(|(input, stale_after)| Point {
             id: point(input),
@@ -80,7 +101,6 @@ impl Fan {
         let losses = Losses::new(clock.clock());
         let instance = Instance::start(bound, equipment(), clock.clock().now(), &book, &losses);
         book.work_off();
-        until_the_first_frame(&clock, &instance);
         Self {
             clock,
             intake,

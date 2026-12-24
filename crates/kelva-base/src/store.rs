@@ -43,6 +43,7 @@ mod checkpoint;
 mod files;
 mod guard;
 mod holding;
+mod locks;
 mod prepared;
 mod queue;
 mod reader;
