@@ -121,7 +121,7 @@ lead moves the rules in when the release opens.
 | v0.6 Command | The remote flag on grants, and what a remote session may never do | [`remote-administration.md`](../../docs/design/remote-administration.md) |
 | v0.8.1 Operate | Access windows, standing remote access for outside parties, and the console's remote access switch, which no restore, return or rollback opens | [`remote-administration.md`](../../docs/design/remote-administration.md) |
 | v0.8.1 Operate | The sealed frame, the only place in the workspace that opens a PDF, and only where the browser keeps it apart (U13) | [`operator-workspace.md`](../../docs/design/operator-workspace.md) |
-| v0.11 Agents | The point roles no agent grant may cover | [`threat-model.md`](../../docs/design/threat-model.md) |
+| v0.11 Agents | The point roles no agent grant may cover, and every point closed to agents until an Administrator opens it | [`command-authority.md`](../../docs/design/command-authority.md) |
 | v0.12 First release | Access that was ended stays ended, and a tripped stop switch stays tripped, when a restore, return or rollback puts an older store in place; remote access is closed until that is done | [`node-updater.md`](../../docs/design/node-updater.md) |
 | v0.12 First release | The host firewall profile the package ships, made from v0.11.2's exposure statement in place of the interface roles | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`threat-model.md`](../../docs/design/threat-model.md) |
 | v0.11.2 to v0.16 | Certificates, revocation, the key rotations and the certificate tooling | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |

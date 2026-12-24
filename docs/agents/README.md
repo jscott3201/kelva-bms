@@ -72,12 +72,12 @@ crates.
 | v0.5.2 Install | `kelva-platform` | `kelva-platform` on another crate | `kelva-field`, for the closing scenario on the bench | platform 9 |
 | v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 9, web 7, field 3, API 1 |
 | v0.7 Diagnose | `kelva-field` | `kelva-web` | `kelva-platform`, then `kelva-command`, `kelva-control` | field 9, web 7, platform 4, command 1, control 1, API 1 |
-| v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | platform 10, model 9, web 8, services 4, field 4, command 3, API 2 |
+| v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | platform 10, model 11, web 9, services 4, field 4, command 3, API 2 |
 | v0.8 Schedules | `kelva-services` | `kelva-web` | `kelva-command`, then `kelva-field` | services 11, web 3, command 2, field 2, platform 1, API 1 |
 | v0.8.1 Operate | `kelva-web` | `kelva-services` | `kelva-platform`, then `kelva-model` | web 14, services 9, platform 4, model 3, API 2 |
 | v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 18, web 9, platform 4, API 3, model 1, command 1 |
 | v0.10 Sequences | `kelva-control` | `kelva-services` | `kelva-web`, then `kelva-model` | control 14, web 7, services 7, model 6, platform 5, command 4, API 1, field 1 |
-| v0.10.1 Engineer | `kelva-web` | `kelva-control` | `kelva-web` on another page, then `kelva-platform` | web 11, control 7, platform 1 |
+| v0.10.1 Engineer | `kelva-web` | `kelva-control` | `kelva-web` on another page, then `kelva-model`, `kelva-platform` | web 11, control 7, platform 1, model 1 |
 | v0.11 Agents | `kelva-api` | `kelva-command`, then `kelva-services` | `kelva-platform`, then `kelva-model` | API 13, platform 3, command 3, model 2, web 2, services 1 |
 | v0.11.1 Energy | `kelva-services` | `kelva-field` | `kelva-web`, then `kelva-api` | services 7, field 4, web 4, API 2, model 1 |
 | v0.11.2 Harden | `kelva-platform` | `kelva-platform` on another crate | `kelva-web` | platform 13, web 1 |
@@ -87,7 +87,8 @@ crates.
 | v0.15 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
 | v0.16 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |
 
-The counts are the issues of each release on 2026-12-22, and of v0.5.2 on 2026-12-24, without the
+The counts are the issues of each release on 2026-12-22, and of v0.5.2 on 2026-12-24, with
+the four issues added to v0.7.1 and v0.10.1 for site types, tags and templates that day, without the
 simulation bench's, whose closing test each release has.
 
 Platform issues that change `.github/`, `.agents/`, `scripts/` or the root manifests run one at a

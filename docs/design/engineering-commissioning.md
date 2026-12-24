@@ -40,7 +40,7 @@ These are settled and the note builds on them without reopening any.
 | --- | --- | --- |
 | Scan, record, review, enable; only enabled points are collected; device profiles | Yes | AIO-8 |
 | A replaced device suspends its bindings and automation writes until a person confirms it, and asks for a new test write | Yes | AIO-8 |
-| Classes, owners and relations are proposed then accepted; only people accept, in bulk by template; no site-defined classes | Yes | AIO-9 |
+| Classes, owners and relations are proposed then accepted; only people accept, in bulk by template; a site may name its own types, each under one released class (since 2026-12-24) | Yes | AIO-9 |
 | Model changes go through drafts and published revisions; a publish that undercuts a binding flags fault rules and shadows, and the publisher chooses hold or run for each active sequence | Yes | AIO-9 |
 | Binding by hand when the binder refuses, named and checked for kind, unit and range; bulk binding is binder-only; outputs are bound by hand in the first release | Yes | AIO-31, AIO-9 |
 | Shadow first; promotion by a named person with an accepted evidence level, a minimum shadow period and a divergence report; agents may not promote; tuning is a new revision; failure holds, a person rolls back | Yes | AIO-31 |
@@ -353,7 +353,7 @@ Bulk edit is a filter, a field and a change, written into a draft.
 3. Preview every row’s before and after.
 4. Write the changes into a draft; the plan and publish follow as usual.
 
-Fields that carry no meaning for binding (labels, descriptions, site tags, poll class, range, stale-after, history settings) change directly in the draft. Fields that carry meaning (class, owner, relation, population) are written as proposals with the source “person, bulk edit”. They are then accepted one by one or, where a template matched, in bulk by template, as the owner decided. Bulk edit cannot accept anything.
+Fields that carry no meaning for binding (labels, descriptions, declared site tags, poll class, range, stale-after, history settings) change directly in the draft. Fields that carry meaning (class, site type, owner, relation, population) are written as proposals with the source “person, bulk edit”. They are then accepted one by one or, where a template matched, in bulk by template, as the owner decided. Bulk edit cannot accept anything.
 
 Alarm rule fields are refused here with a typed error, in the filter edit and in a returned sheet. Alarm rules are edited live, not through a draft, and changing several in one act needs a plan that names the active Critical alarms it would end. That plan arrives at v0.10 (AIO-117; [alarms-events.md](alarms-events.md)).
 
@@ -361,12 +361,13 @@ Alarm rule fields are refused here with a typed error, in the filter edit and in
 
 ### Templates, naming rules and profiles
 
-The first templates are generated from the library’s point dictionaries and are read-only. An integrator writes more in the same schema-checked text: naming rules from v0.5.1 Faults, and templates of their own from v0.15 Integrate, with the packs that carry them (AIO-260). Until then a site applies the generated templates.
+The first templates are generated from the library’s point dictionaries and are read-only. An integrator writes more in the same schema-checked text: naming rules from v0.5.1 Faults, and templates of their own from v0.10.1 Engineer (owner, 2026-12-24, AIO-1187). Until then a site applies the generated templates. The packs that carry them come at v0.16 Integrate (AIO-260).
 
 - **Copy and change.** Copying a generated template records what it was derived from, so a later library change can be compared with it.
-- **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends. A failed check names the line.
+- **Start from a finished unit.** An accepted unit becomes a template: its class, its site type, its parts, the points with their classes, and the relations inside it. Names become patterns that the person edits. Addresses and ids are never taken along.
+- **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends, and a site type is one that the site has ([site-model.md](site-model.md), “Site types”). A failed check names the line.
 - **Applied as proposals.** Applying a template to devices or groups of points proposes classes, owners and relations; it accepts nothing. Re-applying a changed template proposes only the difference; equipment already made from it does not change by itself.
-- **Carried between sites.** From v0.15 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). A single device profile already travels as one file from v0.11.1 (owner, 2026-12-23, AIO-864), and a pack carries that same file. Profiles also have a public folder in the repository from v0.5.1 (owner, 2026-12-23, AIO-1107). Apart from that there is no registry or market at v0.15; one may come later. A pack can also carry fault rule choices, below.
+- **Carried between sites.** From v0.16 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). A pack also carries the site types, tag declarations and own words that its parts use; a type keeps its id, and it arrives as a proposal. The same id with another parent or meaning is shown as a change of the site’s type and never applied by the import. A parent that this node’s vocabulary lacks refuses that type. A key that the other site already uses for something else is shown and settled by a person. An opening of a point to agents never travels in a pack ([command-authority.md](command-authority.md), “Points that agents keep off”). A single device profile already travels as one file from v0.11.1 (owner, 2026-12-23, AIO-864), and a pack carries that same file. Profiles also have a public folder in the repository from v0.5.1 (owner, 2026-12-23, AIO-1107). Apart from that there is no registry or market at v0.16; one may come later. A pack can also carry fault rule choices, below.
 
 #### Fault rule choices in a pack
 
@@ -550,15 +551,15 @@ The release plan needs fault rules live in v0.5.1, so the model and binding scre
 | Milestone | Screens and tools | Node work behind them |
 | --- | --- | --- |
 | v0.5.1 Faults | Classification review by equipment and naming rules as checked text ([device-onboarding.md](device-onboarding.md)); drafts, plan and publish | Proposers for device profiles and naming rules; the publish plan in the API |
-| v0.7.1 Commission | Template apply with its exception list and bulk accept; coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site plan` and `apply` |
+| v0.7.1 Commission | Template apply with its exception list and bulk accept; site types and declared tags ([site-model.md](site-model.md)); coverage worklist, bulk binding and binding by hand for fault rule inputs; readiness board (Connect and Model columns); the “in commissioning” marker | Job, waiver and sign-off records; readiness computation; the in-commissioning mark on alarms and fault rules; `kelva site plan` and `apply` |
 | v0.6 Command | Allow list editor; slot survey and level table confirmation (AIO-253) | The slot survey (AIO-144) and the level table |
 | v0.7.1 Commission | Findings on the job, raised from where a person stands (AIO-1070, AIO-1084); point checkout on a phone; bulk edit and CSV round trip; board columns Prepare and Check out | Checkout record and feedback judgement (extends AIO-185); sensor checks with a tolerance per class (AIO-929); batch checkout pacing |
 | v0.7 Diagnose | Read-only graph canvas, live mode for fault rules and programs, the fault case “Why” tab ([graph-views.md](graph-views.md)) | Live connector values on demand and the case snapshot (AIO-878) |
 | v0.10 Sequences | Output binding by hand; shadow, divergence and the promotion checklist; functional test editor, runner and results | Functional test runner; promotion preconditions in the API |
-| v0.10.1 Engineer | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; the screens of [engineering-workflows.md](engineering-workflows.md): values sheet, written sequence, where a program runs with its roll out, palette and patterns, logic sheet, trend review | Canvas edit operations on the engine model and the layout record; the checks, comparison, roll out and test attempts |
+| v0.10.1 Engineer | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; an integrator’s own equipment templates, copied or made from a finished unit, then checked (AIO-1187); the screens of [engineering-workflows.md](engineering-workflows.md): values sheet, written sequence, where a program runs with its roll out, palette and patterns, logic sheet, trend review | Canvas edit operations on the engine model and the layout record; the checks, comparison, roll out and test attempts |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
 | v0.12 First release | Handover report and acceptance; the `kelva` tool complete | Package builder, with the handover report in the one HTML form; `kelva preflight` |
-| v0.15 Integrate | An integrator’s own templates, copied, changed and checked; file packs that carry them, naming rules and device profiles to another site, with fault rule choices (AIO-260, AIO-951) | Pack export and import, each kind with its own check |
+| v0.16 Integrate | File packs that carry an integrator’s own templates, site types, naming rules and device profiles to another site, with fault rule choices (AIO-260, AIO-951) | Pack export and import, each kind with its own check |
 
 ### Shared with the operator workspace (AIO-175)
 
@@ -647,6 +648,8 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | Promotion preconditions computed and enforced in the API | Runtime and sequences | v0.10 Sequences |
 | Workspace: drawn sequence editor (React Flow canvas, text view, edit operations, layout record), vectors and diff | Web workspace | v0.10.1 Engineer |
 | Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.10 Sequences |
+| A site’s own equipment templates (AIO-1187) | Site model | v0.10.1 Engineer |
+| Site types, declared site tags and own words (AIO-1185, AIO-1186), and their screens (AIO-1188) | Site model, Web workspace | v0.7.1 Commission |
 | Integrator templates, naming rules and profiles as file packs | Site model | v0.16 Integrate |
 | Handover package, printable report and owner acceptance | Node platform | v0.12 First release |
 | The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.7 Diagnose for site commands (AIO-262), `plan` and `apply` at v0.7.1 (AIO-468); complete by v0.12 |
