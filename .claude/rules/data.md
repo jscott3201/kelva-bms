@@ -46,7 +46,8 @@ corrected.
 - The store runs a passive checkpoint itself, on a connection and a thread of its own. It takes no turn, no
   change waits for it, and nothing interrupts it, but for the one turn from v0.3 (AIO-1095); a failed or
   very long one is reported, and no change is undone.
-- SQLite is never older than 3.51.3, and nothing but SQLite opens its files inside the process.
+- SQLite is never older than 3.51.3. Inside the process nothing but SQLite opens its database or its index; the store
+  alone reads the header of the write-ahead log (AIO-394).
 - From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. A publish writes new
   parts first, in chunks that are each a turn of their own, then one short transaction writes the revision and
   the new head. A section can be read whole, by part, and one record by id, always part by part
