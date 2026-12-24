@@ -313,13 +313,16 @@ services; the core keeps that rule. A child is declared once, when the node is w
   not count toward its limit and so nothing parks it either: on a disk whose every commit hangs it was measured at about
   1,400 entries a day. An end that does count, a trip by its own doing, a park and a stop by a person still have their
   entry at once and take the count with them (design lead, 2026-12-24, AIO-1114).
-  An end that counts has its entry at once also when another entry of the part still waits for the store. After one that
-  the store refuses, the next has the state and the cause of then, with the count: the cause of the refused one is in
-  the log only.
+  An end that nobody asked for and that counts has its entry at once also when another entry of the part still waits for
+  the store. A hang or a failed start that counts has it at once only within an hour after the part was silent at the
+  store; otherwise it waits for its minute, like any change. After an entry that the store refuses, the next has the
+  state and the cause of then, with the count: the cause of the refused one is in the log only.
 - **At most 8 entries of one part wait for the store,** a fixed number: a part with the default restart limit needs five.
   The entries of all parts, of the scan threads and of the clock share one queue of 64. A ninth of the same part is
-  refused as by a full queue: a line in the log, counted, and tried again a minute later. So a part that goes on
-  failing while the store says nothing keeps out no entry of the others (design lead, 2026-12-24, AIO-1114).
+  refused as by a full queue: a line in the log, counted, and tried again a minute later, once it is known what
+  became of those that wait. So one part that goes on failing while the store says nothing keeps out no entry of the
+  others. About eight services that do so together could still fill the queue, and then each is refused and tried again
+  in the same way (design lead, 2026-12-24, AIO-1114).
 - **An order of several calls.** Command authority marks for each call to a device and not for the whole order, so an
   order that hangs shows after one call's time limit and the stall limit (AIO-758).
 - **The exit for a core fault is the supervisor's own act** (design lead, 2026-12-22, AIO-758). Its thread belongs to
