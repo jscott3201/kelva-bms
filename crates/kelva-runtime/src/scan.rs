@@ -7,8 +7,8 @@
 //! # A thread never waits
 //!
 //! It waits for the next frame and for nothing else: no device, no disk, and nobody who adds an instance,
-//! takes one back or takes the records. What a thread uses has four kinds of locks, and whoever holds one
-//! waits for nothing:
+//! takes one back or takes the records. What a thread uses in its frames has four kinds of locks, and
+//! whoever holds one waits for nothing:
 //!
 //! - The latest-value table has one for each point. A reader holds it while it copies one pointer, and a
 //!   writer while it swaps one ([`kelva_points::table`], "How readers and writers share it").
@@ -19,6 +19,10 @@
 //!   [orders](crate::loader) for engines and the lines of the log leave through others.
 //! - What the thread has to tell of its overruns is in its [`ThreadMeter`] under one. The thread leaves it there when
 //!   nobody has the lock, and otherwise tries again with its next frame. Only when it stops does it wait for it.
+//!
+//! One frame in a start of the node can wait for a fifth: the first in which an instance finds a step of the clock that
+//! nobody reported. It tells the others, and takes the lock of those who tell of a loss. Whoever has that copies the list
+//! of the losses, and waits for nothing but the lock of the list.
 //!
 //! # A thread outlives a panic of an instance
 //!

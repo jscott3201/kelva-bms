@@ -112,7 +112,8 @@ pub(crate) enum NotEvaluatedReason {
     /// The rule does not run any more until the node starts again.
     Parked {
         because: ParkedAnswer,
-        /// What the engine said. It is there for `clock_out_of_range` and `engine_not_built`.
+        /// What the engine said, or the node where the engine has no words for it. It is there for `clock_out_of_range` and
+        /// `engine_not_built`.
         engine_message: Option<UntrustedText>,
     },
     /// An input has no usable value any more.
@@ -128,7 +129,8 @@ pub(crate) enum NotEvaluatedReason {
 #[schemars(rename = "ParkedReason")]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ParkedAnswer {
-    /// The clock of the node is wrong, or the first instant of the rule is.
+    /// The times that the node gives the rule are wrong: the engine has no place for one of them, or time went back for the
+    /// rule twice within an hour.
     ClockOutOfRange,
     /// The rule panicked twice within an hour. The log has the texts.
     Panicked,

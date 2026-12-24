@@ -4,6 +4,7 @@
 
 use std::time::UNIX_EPOCH;
 
+use kelva_base::digest::Digest;
 use kelva_points::point::Scale;
 
 use super::*;
@@ -116,6 +117,7 @@ fn a_device_fault_passes_only_with_a_reason() {
     for blank in ["", "  ", "\n", "\u{202e}", "-"] {
         let device_fault = DeviceFault::Pass {
             reason: FieldText::new(blank),
+            approved_by: Author::NodeFile(Digest::of(b"a node file")),
         };
         let cause = refusal([InputBinding {
             device_fault,

@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_api::{State, WatchedRule, serve};
-use kelva_base::clock::trust::{BootWait, ClockDecider, ClockState, ClockTrust, TrustReason};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
@@ -22,6 +21,7 @@ use kelva_points::point::Point;
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
 use kelva_runtime::losses::Losses;
+use kelva_runtime::record;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
 use tokio::sync::{oneshot, watch};
@@ -33,6 +33,7 @@ use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_of};
+use super::timekeeping::{Timekeeping, Watch};
 use super::{Ended, Outside, Part, StartFailed, claims, specs};
 use crate::configuration::Configuration;
 
@@ -52,16 +53,23 @@ const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 8] = [
-    WRITER_SHAPE,
-    start_counter::SHAPE,
-    journal::SHAPE,
-    journal::SUBJECT_SHAPE,
-    journal::SERVICE_SHAPE,
-    journal::IDENTITY_SHAPE,
-    EVENTS_SHAPE,
-    LEDGER_SHAPE,
-];
+pub(super) const TABLES: [Shape; 12] = {
+    let [programs, program_revisions, program_engines, program_files] = record::SHAPES;
+    [
+        WRITER_SHAPE,
+        start_counter::SHAPE,
+        journal::SHAPE,
+        journal::SUBJECT_SHAPE,
+        journal::SERVICE_SHAPE,
+        journal::IDENTITY_SHAPE,
+        EVENTS_SHAPE,
+        LEDGER_SHAPE,
+        programs,
+        program_revisions,
+        program_engines,
+        program_files,
+    ]
+};
 
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.
@@ -76,6 +84,7 @@ where
 {
     let Outside {
         clock,
+        timekeeping,
         boot,
         port,
         connect,
@@ -108,19 +117,14 @@ where
     // No other node can have the store now, and nothing of this one uses it yet.
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
-    // Nothing asks the system yet.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one place that decides for the node"
-    )]
-    let trust = ClockDecider::new(ClockState {
-        reason: TrustReason::CannotSay,
-        wait: BootWait::Untrusted,
-    });
-    let (trust, for_stamps) = (trust.trust(), trust.trust());
-    let count = move || count_this_start(&counted, by_clock, for_stamps, in_boot);
-    let (start, journal) = on_disk(Part::Store, count).await??;
+    let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot);
+    let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
+    let trust = watch.trust();
     supervisor.keep(journal);
+    let losses = Losses::new(clock.clone());
+    let told = losses.clone();
+    watch.on_time_lost(move |before, after| told.clock_stepped(before, after));
+    supervisor.watches_the_clock(watch);
     info!(start, "this start has its number");
     supervisor.runs(Part::Store);
 
@@ -233,7 +237,6 @@ where
         // In this order, because the thread counts a frame before it tells of it.
         supervisor.reads(thread, move || (meter.take_overran(), meter.overruns()));
     }
-    let losses = Losses::new(clock.clone());
     let instance = Instance::start(bound, equipment, clock.now(), &parts.engines, &losses);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
@@ -333,20 +336,24 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
     allowed.cloned().collect()
 }
 
-/// Gives this start [its number and its entry in the journal](Journal::start).
+/// Looks at the clock for the first time, and gives this start [its number and its entry in the
+/// journal](Journal::start), which says whether the clock is trusted.
 ///
 /// Every table is looked at before anything is written, so a store with a table of another shape is left as it was. Then
 /// those that are missing are made: a service starts without its table when the store is busy, and whoever reads that
 /// table does not.
 fn count_this_start(
     store: &Store,
+    timekeeping: Timekeeping,
     clock: Clock,
-    trust: ClockTrust,
     boot: BootId,
-) -> Result<(u64, Journal), StartFailed> {
+) -> Result<(u64, Journal, Watch), StartFailed> {
     store.check(&TABLES).map_err(StartFailed::Store)?;
-    drop(store.writer(&TABLES).map_err(StartFailed::Store)?);
-    Journal::start(store, clock, trust, boot)
+    let mut writer = store.writer(&TABLES).map_err(StartFailed::Store)?;
+    let watch = Watch::begin(timekeeping, clock.clone(), &boot, &mut writer);
+    drop(writer);
+    let (start, journal) = Journal::start(store, clock, watch.trust(), boot)?;
+    Ok((start, journal, watch))
 }
 
 /// Says what the ledger holds from before, and what of it needs a person.

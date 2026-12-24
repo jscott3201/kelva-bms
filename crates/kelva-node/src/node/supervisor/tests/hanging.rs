@@ -240,6 +240,7 @@ pub async fn start_with_the_loader_at(
     let (connect, (tell, told)) = (building.connect(), mpsc::channel());
     let outside = Outside {
         clock: building.clock.clock(),
+        timekeeping: building.system.timekeeping(),
         boot: boot("first"),
         port: bind("127.0.0.1:0".parse().unwrap()).unwrap(),
         connect: move |settings, clock, heartbeat| {

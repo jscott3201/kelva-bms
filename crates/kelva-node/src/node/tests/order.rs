@@ -145,6 +145,7 @@ async fn nobody_can_connect_to_the_api_before_everything_behind_it_is_up() {
     let (tell, told) = std::sync::mpsc::channel();
     let outside = crate::node::Outside {
         clock: building.clock.clock(),
+        timekeeping: building.system.timekeeping(),
         boot: super::building::boot("first"),
         port,
         connect: move |settings, clock, heartbeat| {

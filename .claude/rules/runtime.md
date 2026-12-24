@@ -12,7 +12,7 @@ Source: [`runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
 [`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31), the memory and
 snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
 the engine facts recorded on them. If a rule here disagrees with a note or a later decision, the
-note wins: tell the lead so this file is corrected.
+note wins: tell the lead.
 
 A rule here binds code that exists or that the next releases add. For a later release, read the note
 that the table at the end names before you build a part of it.
@@ -23,8 +23,8 @@ that the table at the end names before you build a part of it.
   `ENGINE_PIN` equals the library's engine pin, not the engine tip (AIO-75).
 - Each pin advance is its own issue and re-runs the requalification pass. Engine content ids
   change across engine versions: never treat a stored id as permanent.
-- Call the public facade (`oce-api`). Leverage crates sit outside the engine's 1.0 freeze; pin them
-  as one set with the engine.
+- Call the public facade (`oce-api`). Pin the leverage crates as one set
+  with the engine.
 
 ## Running programs
 
@@ -75,16 +75,17 @@ that the table at the end names before you build a part of it.
   an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock like command authority.
   A clock that now reads earlier than at the last accepted frame gives an unknown gap: start fresh.
   A confirmed loss adds to a boot clock gap, never to a UTC gap.
-- A fault rule continues after a restart only from an orderly stop and within a period and a
-  quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
-  which every input is current; so does the next frame on time after a late one, although it reads
-  continuous. The two daily rules run every slot instead, and the close of a day that did not run
+- A restored state leaves out an instant less than 3/4 period after its last accepted frame; the gap
+  runs to the next. A fault rule continues only from an orderly stop and within a period and a quarter.
+  While it runs, a frame that is not continuous starts it fresh, at the first frame in which every
+  input is current; so does the next frame on time after a late one, although it is continuous.
+  The two daily rules run every slot instead, and the close of a day that did not run
   from local midnight, or lost over an hour of readings, is hidden. A restore with no slot missed
   keeps the day under the four conditions in the note. The eight counter rules never continue.
   Admission refuses a rule without a restart class. A second panic within an hour parks
   (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
   boundary, its gate included. A fresh engine is made on the scan thread, from the seed, in a frame that
-  is not continuous, a late one too, and again in the next on time; the loader does the first one and the one
+  is not continuous, a late one too, and again in the next on time; the loader does the first and the one
   after a panic, and never takes an order again that hung it: that program's waiting and later orders park
   (AIO-663), and so does a running instance of it in the frame that needs a fresh engine, after a panic too
   (AIO-756).
@@ -92,7 +93,7 @@ that the table at the end names before you build a part of it.
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a
   plain sum: a sampler or a unit delay behind a delay waits for its own next instant. Round it up to
-  a whole frame after each block. Clear also needs every ready output of the rule to be true. The
+  a whole frame after each block. Clear also needs every ready output true. The
   rule's vectors check the span in tests; admission refuses nothing for a difference. It refuses a
   rule with a block on that path that has no such time (a hysteresis, a counter, a latch, a loop),
   unless the rule is on the note's named list. An edge (`Edge`, `FallingEdge`, both
@@ -109,10 +110,9 @@ that the table at the end names before you build a part of it.
   They restore to the engine's exact bytes. A fault rule's serves only the next start.
 - Memory budget: measure an instance's footprint per program revision and engine version; a pin
   advance re-measures before admission. A load refused for memory refuses the deployment, not a frame.
-- Run-time warnings are counted per instance and code; one that repeats raises one
-  condition while it lasts.
+- Run-time warnings count per instance and code; a repeated one raises one condition while it lasts.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
-  after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
+  after a hypervisor pause: each tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
 - Shedding (v0.5.1): a rule that overloads by itself, shadows, fault rules, never an active
   sequence; by processor time over five minutes.

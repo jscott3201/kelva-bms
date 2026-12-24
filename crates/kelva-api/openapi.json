@@ -1314,7 +1314,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "What the engine said. It is there for `clock_out_of_range` and `engine_not_built`."
+                "description": "What the engine said, or the node where the engine has no words for it. It is there for `clock_out_of_range` and\n`engine_not_built`."
               }
             },
             "required": [
@@ -1536,7 +1536,7 @@
         "oneOf": [
           {
             "const": "clock_out_of_range",
-            "description": "The clock of the node is wrong, or the first instant of the rule is.",
+            "description": "The times that the node gives the rule are wrong: the engine has no place for one of them, or time went back for the\nrule twice within an hour.",
             "type": "string"
           },
           {

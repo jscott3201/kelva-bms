@@ -7,9 +7,11 @@ mod first_instant;
 mod loading;
 mod losses;
 mod marked;
+mod overloaded;
 mod panics;
 mod parked;
 mod seldom_read;
+mod unreported;
 mod wrong_shape;
 
 use std::sync::Arc;
@@ -137,8 +139,7 @@ fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_t
 
         // Nothing was lost up to the following instant, says the tracker.
         let on_time = instance.rule.grid.place(following, Duration::ZERO).unwrap();
-        // It has a new reading of its own.
-        table.take(HIGH, None);
+        // It is on the reading that there is.
         let point = instance.rule.inputs[0].binding.point;
         let newest = table.latest.read(point).unwrap();
         let readings = [newest.arrival().copied()];

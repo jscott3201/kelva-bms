@@ -3,9 +3,10 @@
 //! Today it runs one fault rule of the library on one piece of equipment:
 //!
 //! 1. [`rule`]: a rule as the library ships it, loaded and checked once.
-//! 2. [`binding`]: which point feeds which input of the rule, and what each input demands of it.
+//! 2. [`binding`]: which point feeds which input of the rule, and what each input demands of it. [`author`] is who
+//!    decided something of that.
 //! 3. [`instance`]: the rule running. It decides which frame is due, checks the inputs at the gate
-//!    and runs the program. It takes the time from its caller and never waits.
+//!    and runs the program. It takes the time from its caller, and waits for no device and no disk.
 //! 4. [`offset`]: where in its period an instance runs, so that those of one period are spread over it.
 //! 5. [`continuity`]: whether a frame follows the one before it, which the engine's own trackers say.
 //!    When it does not, the program starts fresh.
@@ -15,6 +16,8 @@
 //! 9. [`loader`]: the thread that makes the first engine of an instance, and the one after a panic.
 //! 10. [`frame`] and [`sink`]: what a frame gives, and the bounded way out.
 //! 11. [`journal`]: what the node writes into its journal of all this.
+//! 12. [`record`]: the programs in the node store, whose revisions never change. Its tables are of the record kinds
+//!     entity, content revision and append-only log.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -25,6 +28,7 @@
 //! the fault detection note, `docs/design/fault-detection.md` (AIO-16). Nothing here is a stable
 //! surface before 1.0.
 
+pub mod author;
 pub mod binding;
 mod boundary;
 pub mod continuity;
@@ -37,6 +41,7 @@ pub mod loader;
 pub mod losses;
 pub mod offset;
 pub mod period;
+pub mod record;
 pub mod rule;
 pub mod scan;
 pub mod sink;
