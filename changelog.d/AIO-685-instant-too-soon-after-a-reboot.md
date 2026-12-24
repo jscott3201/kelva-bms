@@ -1,5 +1,5 @@
 ---
 section: Changed
 ---
-- The runtime host note has a rule that is restored after a quick reboot leave out a first frame that comes much too
-  soon, because its delays would count a whole period for it (AIO-685).
+- The runtime host note says when a fault rule goes on after a quick reboot: at the first planned time that is about a
+  period after its last frame, so that its delays never end much too early (AIO-685).

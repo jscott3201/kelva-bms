@@ -368,7 +368,7 @@ A part that was given up may still write until the process ends, so an entry of 
 
 None of this says whether an instance may continue from its snapshot: the snapshot’s own row decides that ([runtime-host.md](runtime-host.md)). The start log of the supervision note is kept apart, because it is written before the store opens ([supervision-recovery.md](supervision-recovery.md)).
 
-**Programs and bindings.** Two kinds by the service `runtime` (design lead, 2026-12-24, AIO-282): `runtime.program.stored`, one for each new program revision, and `runtime.binding.stored`, one for each new binding revision. The subject is the `pg_` or the `bn_` id. The body of the first has the program key, which tells the revisions of one program apart, and that of the second has the program key and the equipment. A start that stores nothing new writes neither, and a corrected card or a content id for another engine version is no new revision.
+**Programs and bindings.** Two kinds (design lead, 2026-12-24, AIO-282): `runtime.program.stored`, one for each new program revision, and `runtime.binding.stored`, one for each new binding revision. Who acts is whoever asked for it, and the service `node` when a start stores them from the node file. The subject is the `pg_` or the `bn_` id. The body of the first has the program key, which tells the revisions of one program apart, and that of the second has the program key and the equipment. A start that stores nothing new writes neither, and a corrected card or a content id for another engine version is no new revision.
 
 **Reading by cursor** (design lead, 2026-12-22, AIO-617). A cursor names the journal and a sequence number.
 
