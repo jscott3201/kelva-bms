@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use proptest::prelude::*;
 
-use super::super::of_kind::{AFTER, BESIDE, NEAREST};
+use super::super::of_kind::{AFTER, BESIDE, ENDS, NEAREST};
 use super::*;
 
 const ALL: NonZeroUsize = NonZeroUsize::MAX;
@@ -261,11 +261,12 @@ fn wrong_answers_are_errors(folder: &Folder, kind: &str, right: &[u64], what: &s
     let mut reader = read(folder);
     let moment = reader.transaction().unwrap();
     let is_told = |error: NoEntry| match error {
-        NoEntry::Store(StoreError::Sqlite(words)) if words.contains("out of order") => (),
+        NoEntry::Store(StoreError::Sqlite(words)) if words.contains("does not agree") => (),
         other => panic!("{what}: {other}"),
     };
     let mut errors = 0;
-    for place in 0..=right.last().unwrap() + 2 {
+    let newest = right.last().copied().unwrap_or(0);
+    for place in 0..=newest + 2 {
         let behind: Vec<u64> = right.iter().copied().filter(|it| *it > place).collect();
         for limit in [1, 3, usize::MAX] {
             let limit = NonZeroUsize::new(limit).unwrap();
@@ -275,7 +276,7 @@ fn wrong_answers_are_errors(folder: &Folder, kind: &str, right: &[u64], what: &s
                     assert!(behind.starts_with(&numbers), "{what}: {place} {numbers:?}");
                     let is_all = numbers.len() == behind.len();
                     assert_eq!(page.end == PageEnd::Newest, is_all, "{what}: {place}");
-                    assert_eq!(page.newest, *right.last().unwrap(), "{what}: {place}");
+                    assert_eq!(page.newest, newest, "{what}: {place}");
                     errors += usize::from(page.end == PageEnd::Damage);
                 }
                 Err(error) => {
@@ -340,6 +341,105 @@ fn no_wrong_record_of_the_index_hides_an_entry_from_anybody_who_is_not_told() {
     }
 }
 
+/// The files in which one record on this page of an index is a wrong one: its kind is no text any more, or one before or behind
+/// all others, its number is NULL, or its place on the page leads to another record. Only each `step`th record is spoiled, and
+/// a copy is one of each `step`th.
+///
+/// On a page above others there are no copies. A place there leads to a page as well, so that one would be gone as a whole.
+/// SQLite's own check finds that, and nobody here does.
+fn wrong_records(whole: &[u8], page: usize, step: usize) -> Vec<(String, Vec<u8>)> {
+    let two = |at: usize| usize::from(whole[at]) * 256 + usize::from(whole[at + 1]);
+    let page = page * PAGE;
+    // A page above others has the number of one before each record, and one more in its head.
+    let (head, before) = match whole[page] {
+        2 => (12, 4),
+        10 => (8, 0),
+        other => panic!("{other} is no page of an index"),
+    };
+    let places = (0..two(page + 3)).map(|it| page + head + 2 * it);
+    let places: Vec<usize> = places.step_by(step).collect();
+    let mut files = Vec::new();
+    let mut spoil = |what: String, at: usize, to: &[u8]| {
+        let mut file = whole.to_vec();
+        file[at..at + to.len()].copy_from_slice(to);
+        files.push((what, file));
+    };
+    for &place in &places {
+        // The length of the record and that of its head come before the types: a text of fourteen bytes, and a number.
+        let types = page + two(place) + before + 2;
+        assert_eq!(whole[types], 13 + 2 * 14);
+        spoil(format!("{place} has no text"), types, &[12 + 2 * 14]);
+        spoil(format!("{place} has no number"), types + 1, &[0]);
+        for first in ["a", "z"] {
+            spoil(
+                format!("{place} has a kind in {first}"),
+                types + 3,
+                first.as_bytes(),
+            );
+        }
+        let is_above = before > 0;
+        for &other in places.iter().filter(|it| **it != place && !is_above) {
+            let copy = &whole[other..other + 2];
+            spoil(format!("{place} leads to {other}"), place, copy);
+        }
+    }
+    files
+}
+
+/// Each record of a small index, whatever its kind is, to whoever reads any of the kinds.
+#[test]
+fn no_record_that_is_as_another_one_or_of_another_type_hides_an_entry() {
+    let places = [0, 2, 2, 1, 0, 1, 1, 0];
+    let folder = mixed(&places).as_after_a_kill();
+    let whole = fs::read(folder.file()).unwrap();
+    let rights = [0, 1, 2].map(|kind| {
+        let of_it = (1..).zip(places).filter(|(_, it)| *it == kind);
+        of_it.map(|(number, _)| number).collect::<Vec<u64>>()
+    });
+    for (what, file) in wrong_records(&whole, root_of(&folder, "base_journal_by_kind"), 1) {
+        fs::write(folder.file(), file).unwrap();
+        let errors = KINDS.iter().zip(&rights);
+        let errors =
+            errors.map(|(kind, right)| wrong_answers_are_errors(&folder, kind, right, &what));
+        assert!(errors.sum::<usize>() > 0, "{what}");
+    }
+}
+
+/// Whoever follows a kind from its beginning, and whoever looks back from each of `places`, has all or is told.
+fn has_all_or_is_told(folder: &Folder, kind: &str, right: &[u64], places: &[u64], what: &str) {
+    let mut reader = read(folder);
+    let moment = reader.transaction().unwrap();
+    let (mut found, mut after) = (Vec::new(), 0);
+    let is_told = loop {
+        // It goes round for ever if an answer leads back.
+        assert!(found.len() <= right.len(), "{what}");
+        match page_of_kind(&moment, kind, after, NonZeroUsize::new(100).unwrap()) {
+            Ok(page) => {
+                found.extend(page.entries.iter().map(|it| it.sequence));
+                after = found.last().copied().unwrap_or(after);
+                if page.end == PageEnd::Newest {
+                    break false;
+                }
+            }
+            Err(error) => {
+                assert!(matches!(error, NoEntry::Store(_)), "{what}: {error}");
+                break true;
+            }
+        }
+    };
+    assert!(right.starts_with(&found), "{what}: {found:?}");
+    assert!(is_told || found == right, "{what}: {found:?}");
+    for place in places {
+        match last_of_kind(&moment, kind, *place) {
+            Ok(last) => {
+                let expected = right.iter().rfind(|it| *it <= place);
+                assert_eq!(last.map(|it| it.sequence).as_ref(), expected, "{what}");
+            }
+            Err(error) => assert!(matches!(error, NoEntry::Store(_)), "{what}: {error}"),
+        }
+    }
+}
+
 /// The index has pages above its pages then, and a search begins at the records there.
 #[test]
 fn no_wrong_record_of_a_large_index_hides_an_entry_either() {
@@ -366,31 +466,51 @@ fn no_wrong_record_of_a_large_index_hides_an_entry_either() {
                 continue;
             }
             fs::write(folder.file(), file).unwrap();
-            let mut reader = read(&folder);
-            let moment = reader.transaction().unwrap();
-            let (mut found, mut after) = (Vec::new(), 0);
-            // It goes round for ever if an answer leads back.
-            let is_told = loop {
-                assert!(found.len() <= right.len(), "{number} {byte} {to}");
-                match page_of_kind(&moment, KINDS[1], after, NonZeroUsize::new(100).unwrap()) {
-                    Ok(page) => {
-                        found.extend(page.entries.iter().map(|it| it.sequence));
-                        after = found.last().copied().unwrap_or(after);
-                        if page.end == PageEnd::Newest {
-                            break false;
-                        }
-                    }
-                    Err(_) => break true,
-                }
-            };
-            assert!(right.starts_with(&found), "{number} {byte} {to}: {found:?}");
-            assert!(is_told || found == right, "{number} {byte} {to}: {found:?}");
-            match last_of_kind(&moment, KINDS[1], number) {
-                Ok(last) => assert_eq!(last.map(|it| it.sequence), Some(number)),
-                Err(error) => assert!(matches!(error, NoEntry::Store(_)), "{error}"),
-            }
+            let what = format!("{number} {byte} {to}");
+            has_all_or_is_told(&folder, KINDS[1], &right, &[number], &what);
         }
     }
+
+    let root = root_of(&folder, "base_journal_by_kind");
+    let above = &whole[root * PAGE..][..PAGE];
+    // The last of the pages below it, whose number is in its head.
+    let last = above[8..12]
+        .iter()
+        .fold(0, |page, it| page * 256 + usize::from(*it))
+        - 1;
+    let mut files = wrong_records(&whole, root, 1);
+    files.extend(wrong_records(&whole, last, 40));
+    for (what, file) in files {
+        fs::write(folder.file(), file).unwrap();
+        for (kind, first, step) in [(0, 2, 4), (1, 1, 2), (2, 4, 4)] {
+            let right: Vec<u64> = (first..=500).step_by(step).collect();
+            let places = [0, 1, 250, 499, u64::MAX];
+            has_all_or_is_told(&folder, KINDS[kind], &right, &places, &what);
+        }
+    }
+}
+
+/// Two wrong records beside each other: the first says too much, and nobody can read the one that would tell.
+#[test]
+fn a_number_is_not_taken_when_the_record_behind_it_cannot_be_read() {
+    let folder = mixed(&[0; 9]).as_after_a_kill();
+    let whole = fs::read(folder.file()).unwrap();
+    let place = |number: u8| {
+        let record = [KINDS[0].as_bytes(), &[number, number]].concat();
+        whole
+            .windows(record.len())
+            .position(|it| it == record)
+            .unwrap()
+    };
+    let mut file = whole.clone();
+    // The record of 5 says 8, and that of 6 has a type of its number that SQLite does not know.
+    file[place(5) + KINDS[0].len() + 1] = 8;
+    file[place(6) - 1] = 0;
+    fs::write(folder.file(), file).unwrap();
+    assert_eq!(
+        page(&folder, 0, ALL),
+        Ok((vec![1, 2, 3, 4], 9, PageEnd::Damage))
+    );
 }
 
 /// Whoever has a wrong number from somewhere else, and not from the index.
@@ -437,6 +557,8 @@ fn a_kind_is_found_by_its_index_and_nothing_is_sorted() {
         (AFTER, "kind=? AND sequence>?"),
         (NEAREST[0], "kind=? AND sequence<?"),
         (NEAREST[1], "kind=? AND sequence>?"),
+        (ENDS[0], "kind=?"),
+        (ENDS[1], "kind=?"),
         (BESIDE[0], "kind<?"),
         (BESIDE[1], "kind>?"),
     ] {
@@ -477,7 +599,8 @@ fn steps(folder: &Folder) -> [u64; 3] {
 
 #[test]
 fn ten_thousand_entries_of_other_kinds_after_the_newest_of_a_kind_cost_no_step_more() {
-    let few = [0, 0, 1, 0];
+    // Two of another kind are asked for at the end of this one.
+    let few = [0, 0, 1, 1, 0];
     let mut many = few.to_vec();
     many.extend([1; 10_000]);
     assert_eq!(steps(&mixed(&few)), steps(&mixed(&many)));

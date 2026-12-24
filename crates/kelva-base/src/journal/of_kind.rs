@@ -8,19 +8,24 @@
 //!
 //! An entry whose kind somebody has altered is none of its kind any more, and one that somebody has taken away is not
 //! there. Nothing here tells of either: the numbers of a kind have gaps anyway. [`check_chain`](super::check_chain)
-//! finds both. An index that has lost a record passes over that entry in the same way, and `PRAGMA integrity_check` of
-//! SQLite finds that.
+//! finds both. An index that has lost a record, or a whole page of them, passes over those entries in the same way. Only a
+//! check of the whole index finds that, which is `PRAGMA integrity_check` of SQLite.
 //!
 //! # An index with a wrong record
 //!
 //! SQLite takes the index as it is. A record that a disk has altered can give another number, or lead a search past entries
-//! that are there. So each place in the index is held against the records around it and against the journal. One wrong record
-//! is an [error of the store](NoEntry::Store) for whoever comes to it, and no entry is passed over for it. Whoever reads the
-//! kind in order cannot go on there: the store is damaged, and nobody knows what is missing.
+//! that are there. So each place in the index is held against the records around it and against the journal. Where one wrong
+//! record would hide an entry, the answer is an [error of the store](NoEntry::Store).
+//!
+//! The error is not only for whoever asks for that entry. Each page begins with a look at the end of its kind, so a wrong
+//! record there is the error of every page of the kind. It can also be that of every page of the kind beside it, whose own
+//! records are right. That is meant: nobody knows what else is missing in a store that is damaged, and an error hides
+//! nothing.
 
 use std::num::NonZeroUsize;
 
-use rusqlite::{Connection, OptionalExtension, Rows, Transaction};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, Params, Row, Rows, Transaction};
 
 use super::check::{Damage, Entries, NotRead, why};
 use super::newest::NoEntry;
@@ -32,18 +37,26 @@ use crate::store::StoreError;
 pub(super) const AFTER: &str =
     "SELECT sequence FROM base_journal WHERE kind = ? AND sequence > ? ORDER BY sequence";
 
-/// The two nearest numbers of a kind up to one, the nearest first, and the one after that.
+/// The two records of a kind that are nearest to a number, up to it and after it. The nearest is the first.
 pub(super) const NEAREST: [&str; 2] = [
-    "SELECT sequence FROM base_journal WHERE kind = ? AND sequence <= ? \
+    "SELECT kind, sequence FROM base_journal WHERE kind = ? AND sequence <= ? \
      ORDER BY sequence DESC LIMIT 2",
-    "SELECT sequence FROM base_journal WHERE kind = ? AND sequence > ? ORDER BY sequence LIMIT 1",
+    "SELECT kind, sequence FROM base_journal WHERE kind = ? AND sequence > ? \
+     ORDER BY sequence LIMIT 2",
 ];
 
-/// The last record of the same index before those of a kind, and the first one behind them.
+/// The two first records of a kind, and the two last. Without a number to search for, SQLite also finds one whose number the
+/// disk has made NULL.
+pub(super) const ENDS: [&str; 2] = [
+    "SELECT kind, sequence FROM base_journal WHERE kind = ? ORDER BY sequence LIMIT 2",
+    "SELECT kind, sequence FROM base_journal WHERE kind = ? ORDER BY sequence DESC LIMIT 2",
+];
+
+/// The two records of other kinds that are nearest to those of a kind, before them and behind them. The nearest is the first.
 pub(super) const BESIDE: [&str; 2] = [
     "SELECT kind, sequence FROM base_journal WHERE kind < ? \
-     ORDER BY kind DESC, sequence DESC LIMIT 1",
-    "SELECT kind, sequence FROM base_journal WHERE kind > ? ORDER BY kind, sequence LIMIT 1",
+     ORDER BY kind DESC, sequence DESC LIMIT 2",
+    "SELECT kind, sequence FROM base_journal WHERE kind > ? ORDER BY kind, sequence LIMIT 2",
 ];
 
 /// Some entries of one kind, oldest first. No entry of the kind is missing between them, unless the index has lost its record.
@@ -63,7 +76,7 @@ pub struct PageOfKind {
 /// # Errors
 ///
 /// [`NoEntry::Damaged`] when the next entry cannot be read. Ask for those after its number to go on without it. And
-/// [`NoEntry::Store`], also when the index is out of order: nobody can go on there. A page ends before either of them, and
+/// [`NoEntry::Store`], also when the index is wrong: nobody can go on there. A page ends before either of them, and
 /// the page after it is the error.
 ///
 /// An error of the disk ends the transaction of `moment`. Whoever asks again in it gets an error, and needs another one.
@@ -102,7 +115,7 @@ pub fn page_of_kind(
             if *entry.kind == *kind {
                 Ok((entry, bytes))
             } else {
-                Err(out_of_order().into())
+                Err(no_agreement().into())
             }
         });
         let (entry, bytes) = match entry {
@@ -130,7 +143,7 @@ pub fn page_of_kind(
 ///
 /// # Errors
 ///
-/// [`NoEntry::Store`], also when the index is out of order there, and [`NoEntry::Damaged`] when that entry cannot be read. Ask
+/// [`NoEntry::Store`], also when the index is wrong there, and [`NoEntry::Damaged`] when that entry cannot be read. Ask
 /// again from the number before it to go on without it, in another `moment` after an error of the disk.
 pub fn last_of_kind(
     moment: &Transaction<'_>,
@@ -187,7 +200,7 @@ fn highest(
 ) -> Result<Option<u64>, StoreError> {
     match around(moment, entries, kind, number(up_to))? {
         // Whoever went back from there would never come to the beginning.
-        Some(found) if found < 1 => Err(out_of_order()),
+        Some(found) if found < 1 => Err(no_agreement()),
         found => Ok(found.map(i64::unsigned_abs)),
     }
 }
@@ -195,46 +208,91 @@ fn highest(
 /// The highest number of `kind` up to `at`, once it is known that a search in the index ends between the two right records
 /// there.
 ///
-/// A search that meets one wrong record ends beside it, or where it should. So either the numbers around that place are not in
-/// their order, or one of the nearest two records says what the journal does not have. With no number on one side the place
-/// is outside the kind: then it has to be as at that end of it, and the record there is one of another kind.
+/// A search that meets one wrong record ends beside it, or where it should. So either the two records on one side of that
+/// place are not in their order, or the nearest one says what the journal does not have.
 fn around(
     moment: &Connection,
     entries: &mut Entries<'_>,
     kind: &str,
     at: i64,
 ) -> Result<Option<i64>, StoreError> {
-    let numbers = |question: &str, at: i64| {
-        let mut question = moment.prepare(question)?;
-        let numbers = question.query_map((kind, at), |row| row.get(0))?;
-        numbers.collect::<Result<Vec<i64>, _>>()
-    };
-    let numbers = |side: usize, at| numbers(NEAREST[side], at).map_err(|error| why(moment, error));
-    let (up_to, after) = (numbers(0, at)?, numbers(1, at)?);
-    let mut is_right = up_to.iter().all(|number| *number <= at)
+    let up_to = numbers(moment, NEAREST[0], kind, (kind, at))?;
+    let after = numbers(moment, NEAREST[1], kind, (kind, at))?;
+    let is_right = up_to.iter().all(|number| *number <= at)
         && after.iter().all(|number| *number > at)
-        && up_to.is_sorted_by(|near, far| near > far);
-    for (side, nearest, others, end) in
-        [(0, &up_to, &after, i64::MIN), (1, &after, &up_to, i64::MAX)]
-    {
-        if let Some(number) = nearest.first() {
-            is_right = is_right && can_be(moment, entries, kind.as_bytes(), *number)?;
-            continue;
-        }
-        is_right = is_right && numbers(1 - side, end)? == *others;
-        let beside = moment.query_row(BESIDE[side], [kind], |row| {
-            Ok((row.get_ref(0)?.as_bytes()?.to_vec(), row.get(1)?))
-        });
-        let beside = beside.optional().map_err(|error| why(moment, error))?;
-        if let Some((kind, number)) = beside {
-            is_right = is_right && can_be(moment, entries, &kind, number)?;
-        }
-    }
+        && up_to.is_sorted_by(|near, far| near > far)
+        && after.is_sorted_by(|near, far| near < far)
+        && is_right_on(0, moment, entries, kind, [&up_to, &after])?
+        && is_right_on(1, moment, entries, kind, [&after, &up_to])?;
     if is_right {
         Ok(up_to.first().copied())
     } else {
-        Err(out_of_order())
+        Err(no_agreement())
     }
+}
+
+/// Whether nothing is wrong on this side of a place: 0 is the one before it, and 1 the one behind it. `near` are the numbers
+/// of the kind there, and `others` those on the other side.
+///
+/// Without a number the place is at this end of the kind. Then a search for that end has to find the same others, and the
+/// nearest record beyond it is one of another kind.
+fn is_right_on(
+    side: usize,
+    moment: &Connection,
+    entries: &mut Entries<'_>,
+    kind: &str,
+    [near, others]: [&[i64]; 2],
+) -> Result<bool, StoreError> {
+    if let Some(nearest) = near.first() {
+        return can_be(moment, entries, kind.as_bytes(), *nearest);
+    }
+    if numbers(moment, ENDS[side], kind, [kind])? != others {
+        return Ok(false);
+    }
+    let beside = records(moment, BESIDE[side], [kind])?;
+    let is_sorted = match side {
+        0 => beside.is_sorted_by(|near, far| near > far),
+        _ => beside.is_sorted_by(|near, far| near < far),
+    };
+    match beside.first() {
+        None => Ok(true),
+        Some((kind, number)) => Ok(is_sorted && can_be(moment, entries, kind, *number)?),
+    }
+}
+
+/// The numbers of the records of `kind` that `question` finds.
+fn numbers(
+    moment: &Connection,
+    question: &str,
+    kind: &str,
+    values: impl Params,
+) -> Result<Vec<i64>, StoreError> {
+    let records = records(moment, question, values)?;
+    // SQLite looks for the end of a kind only on the far side. So it takes a record that is short of the kind for one of it.
+    let is_of_it = |(of, number): (Vec<u8>, i64)| (of == kind.as_bytes()).then_some(number);
+    let numbers = records.into_iter().map(is_of_it).collect::<Option<_>>();
+    numbers.ok_or_else(no_agreement)
+}
+
+/// The kinds and the numbers that `question` finds in the index. The node writes no kind that is not a text.
+fn records(
+    moment: &Connection,
+    question: &str,
+    values: impl Params,
+) -> Result<Vec<(Vec<u8>, i64)>, StoreError> {
+    let record = |row: &Row<'_>| {
+        Ok(match (row.get_ref(0)?, row.get_ref(1)?) {
+            (ValueRef::Text(kind), ValueRef::Integer(number)) => Some((kind.to_vec(), number)),
+            _ => None,
+        })
+    };
+    let read = || {
+        let mut question = moment.prepare(question)?;
+        let records = question.query_map(values, record)?;
+        records.collect::<Result<Option<_>, _>>()
+    };
+    let records = read().map_err(|error| why(moment, error))?;
+    records.ok_or_else(no_agreement)
 }
 
 /// Whether the journal can have an entry of this kind with this number: not when that entry is of another kind, and not when
@@ -276,16 +334,18 @@ fn in_order(
     next: Result<Option<u64>, StoreError>,
     behind: &Result<Option<u64>, StoreError>,
 ) -> Result<u64, NoEntry> {
-    let next = next?.ok_or_else(out_of_order)?;
+    let next = next?.ok_or_else(no_agreement)?;
     match behind {
-        Ok(Some(behind)) if *behind <= next => Err(out_of_order().into()),
+        Ok(Some(behind)) if *behind <= next => Err(no_agreement().into()),
         Ok(_) => Ok(next),
         Err(error) => Err(error.clone().into()),
     }
 }
 
-fn out_of_order() -> StoreError {
-    StoreError::Sqlite("the index by kind of the node journal is out of order".to_owned())
+/// It can be the index that is wrong, or the journal: with its last entry the journal has lost what the index still says.
+fn no_agreement() -> StoreError {
+    let words = "the index by kind of the node journal does not agree with its entries";
+    StoreError::Sqlite(words.to_owned())
 }
 
 /// The entry with this number, once its hash was found right, and how many bytes that covers.
