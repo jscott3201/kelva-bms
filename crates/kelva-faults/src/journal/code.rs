@@ -13,8 +13,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// A type whose cases have a word each.
 pub(crate) trait Code: Copy + 'static {
     /// Every case.
-    #[cfg(test)]
     const ALL: &'static [Self];
+
+    /// One with the longest word.
+    fn longest() -> Self;
 
     fn code(&self) -> &'static str;
 
@@ -25,8 +27,14 @@ pub(crate) trait Code: Copy + 'static {
 macro_rules! codes {
     ($type:ty { $($code:literal = ($($case:tt)+),)+ }) => {
         impl Code for $type {
-            #[cfg(test)]
             const ALL: &'static [Self] = &[$($($case)+),+];
+
+            fn longest() -> Self {
+                let [first, ..] = [$($($case)+),+];
+                Self::ALL.iter().fold(first, |longest, case| {
+                    if case.code().len() > longest.code().len() { *case } else { longest }
+                })
+            }
 
             fn code(&self) -> &'static str {
                 match *self {

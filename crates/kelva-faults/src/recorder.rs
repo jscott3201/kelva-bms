@@ -34,8 +34,10 @@
 //! Sometimes nobody can know whether an event was stored, because the file went away at that moment. It
 //! waits like the others, and each try stores it only when it is not there. So no event is in the file twice.
 //!
-//! An event that is longer than the journal takes would never be stored. It is given up at its turn, the ones behind it go on,
-//! and the next event counts it among those that are missing before it. The log has a line at ERROR with its rule.
+//! An event that is longer than the journal takes would never be stored. A rule that can have one
+//! [does not run](crate::journal::longest_event_fits). Should there be one all the
+//! same, it is given up at its turn, the ones behind it go on, and the next event counts it among those that are missing
+//! before it. The log has a line at ERROR with its rule.
 //!
 //! # Late or not
 //!
@@ -114,6 +116,8 @@ pub struct Recorder {
 
 impl Recorder {
     /// Opens `store` to record what `rule` says of `equipment`. The tables are made when they are not there.
+    ///
+    /// Ask [`longest_event_fits`](crate::journal::longest_event_fits) of the rule first. It is not asked here.
     ///
     /// `stamps` are those of this start of the node, and `id` is the one that the site has for its
     /// [event recorder](kelva_base::journal::NodeService::EventRecorder).

@@ -13,7 +13,8 @@
 //!   takes in a minute. [`Configuration::defaults`] lists each one that was applied.
 //! - **The crates that take the values have the last word.** The points go through the table of
 //!   `kelva-points`, the priorities through its [`LevelTable`], and the bindings through
-//!   [`FaultRule::bind`](kelva_runtime::rule::FaultRule::bind).
+//!   [`FaultRule::bind`](kelva_runtime::rule::FaultRule::bind). `kelva-faults` says
+//!   [whether the journal takes every event](kelva_faults::journal::longest_event_fits) that the rule can have.
 //!
 //! # Three passes
 //!

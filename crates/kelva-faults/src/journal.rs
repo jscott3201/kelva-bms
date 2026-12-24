@@ -1,6 +1,8 @@
-//! What this crate writes into the [journal](kelva_base::journal): the events of the rules.
+//! What this crate writes into the [journal](kelva_base::journal): the events of the rules, and how long the longest one of
+//! a rule can be.
 
-mod code;
+pub(crate) mod code;
+pub(crate) mod size;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,6 +18,7 @@ use kelva_runtime::rule::{ProgramIdentity, ProgramKey};
 use serde::{Deserialize, Serialize};
 
 use self::code::{Code, Halt, Reason, Said, Word};
+pub use self::size::{EventTooLong, longest_event_fits};
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, Subject};
 
 journal_kinds! {

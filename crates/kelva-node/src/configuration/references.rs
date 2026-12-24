@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kelva_base::id::PointId;
+use kelva_base::journal::LONGEST_BODY;
+use kelva_faults::journal::longest_event_fits;
 use kelva_runtime::rule::FaultRule;
 
 use super::finding::{Findings, Problem, shown};
@@ -60,7 +62,7 @@ pub(super) fn check<'f>(
             points.resolve(point, findings);
         }
     }
-    let built_in = rule.and_then(|rule| built_in(rule, findings));
+    let built_in = rule.and_then(|rule| built_in(rule, LONGEST_BODY, findings));
     if let (Some(rule), Some(built_in)) = (rule, &built_in) {
         inputs(rule, built_in, findings);
     }
@@ -94,8 +96,8 @@ fn points<'f>(file: &'f File, findings: &Findings) -> Points<'f> {
     Points { rows, is_complete }
 }
 
-/// The rule that the section names, out of the library that is built in.
-fn built_in(rule: &Rule, findings: &Findings) -> Option<Arc<FaultRule>> {
+/// The rule that the section names, out of the library that is built in. An event of it may have as many bytes as `room`.
+fn built_in(rule: &Rule, room: usize, findings: &Findings) -> Option<Arc<FaultRule>> {
     let id = rule.library_id.as_ref()?;
     let refuse = |problem| {
         findings.add(&id.place, problem);
@@ -108,6 +110,9 @@ fn built_in(rule: &Rule, findings: &Findings) -> Option<Arc<FaultRule>> {
         Ok(loaded) => loaded,
         Err(error) => return refuse(Problem::RuleNotOffered(error)),
     };
+    if let Err(error) = longest_event_fits(&loaded, room) {
+        return refuse(Problem::EventTooLong(error));
+    }
     let key = loaded.identity().key;
     if let Some(named) = &rule.program_key
         && named.value != key.to_string()
@@ -144,5 +149,53 @@ fn inputs(rule: &Rule, built_in: &FaultRule, findings: &Findings) {
         if is_complete && !bound.contains_key(name) {
             findings.add(&inputs.place, Problem::InputNotBound(name.to_owned()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+    use super::super::finding::Place;
+    use super::*;
+
+    /// No rule of the library is too large for the journal, so the room is made smaller here.
+    #[test]
+    fn a_rule_whose_event_could_be_too_long_is_refused_with_its_name_its_size_and_the_cap() {
+        let place = Place {
+            line: 7,
+            key: "rule.library_id".to_owned(),
+        };
+        let section = Rule {
+            library_id: Some(Found {
+                value: "AHU-0039".to_owned(),
+                place: place.clone(),
+            }),
+            program_key: None,
+            equipment: None,
+            inputs: None,
+        };
+        let sound = Findings::new();
+        assert!(built_in(&section, LONGEST_BODY, &sound).is_some());
+        assert!(sound.into_refused().is_none());
+
+        let findings = Findings::new();
+        assert!(built_in(&section, 1000, &findings).is_none());
+        let refused = findings.into_refused().unwrap();
+        let [finding] = &refused.findings[..] else {
+            panic!("{refused}");
+        };
+        let Problem::EventTooLong(error) = &finding.problem else {
+            panic!("{refused}");
+        };
+        assert_eq!((&*error.rule, error.most), ("AHU-0039", 1000));
+        assert!(error.longest > 1000);
+        assert_eq!(finding.place, place);
+        let words = format!(
+            "line 7, rule.library_id: this node does not run the rule: an event of the rule AHU-0039 can have {} bytes, and \
+             an entry of the node journal takes 1000 at most",
+            error.longest
+        );
+        assert_eq!(finding.to_string(), words);
     }
 }
