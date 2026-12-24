@@ -76,7 +76,7 @@ fn a_request_that_blocks_its_worker_is_told_with_its_operation_and_the_api_goes_
     let runtime = lines.runtime();
     let site = Site::new();
     let limits = Limits {
-        request_time: SECOND / 10,
+        request_time: SECOND / 2,
         late_time: SECOND / 10,
         ..Limits::default()
     };
@@ -84,6 +84,7 @@ fn a_request_that_blocks_its_worker_is_told_with_its_operation_and_the_api_goes_
     let _stream = runtime.block_on(node.follow());
     let held = BLOCKS.lock().unwrap();
     let address = node.address;
+    let began = Instant::now();
     let asked = runtime.spawn(async move {
         let mut connection = TcpStream::connect(address).await.unwrap();
         let request = format!("GET /api/v0/tests/block HTTP/1.1\r\nHost: {address}\r\n\r\n");
@@ -91,6 +92,8 @@ fn a_request_that_blocks_its_worker_is_told_with_its_operation_and_the_api_goes_
         let _ = connection.read_to_end(&mut Vec::new()).await;
     });
     lines.until(1, &runtime);
+    // Until its deadline it is nobody's business.
+    assert!(began.elapsed() >= limits.request_time + limits.late_time);
     let told =
         "ERROR a request keeps a worker of the runtime past its deadline operation=\"tests.block\"";
     assert_eq!(runtime.block_on(node.get("/api/v0/points")).status, 200);

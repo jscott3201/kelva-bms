@@ -2,6 +2,8 @@
 //!
 //! The node has a runtime with several workers, and the test itself is in none.
 
+use std::sync::mpsc::channel;
+
 use serde_json::json;
 
 use super::*;
@@ -72,6 +74,13 @@ impl Site {
         assert_eq!(status, 200, "{claim}");
     }
 
+    /// A request of an API that is over turns the fan off, when its thread comes free.
+    fn is_refused(&self, late: &Commands) {
+        let write = late.write(request("late", fan(), Value::Boolean(false)));
+        let answer = self.runtimes.outside.block_on(write);
+        assert!(is_over(&answer), "{answer:?}");
+    }
+
     fn fan_is_on(&self) -> bool {
         let slot = self.runtimes.building.slot(FAN);
         self.runtimes.outside.block_on(slot) == Some(ON)
@@ -108,9 +117,7 @@ fn three_apis_that_keep_a_worker_each_are_replaced_while_a_claim_is_renewed_and_
             site.look_after(Duration::ZERO);
             site.log.with(FREE).len() == count
         });
-        let write = late.write(request("late", fan(), Value::Boolean(false)));
-        let answer = site.runtimes.outside.block_on(write);
-        assert!(is_over(&answer), "{answer:?}");
+        site.is_refused(&late);
     }
     assert!(site.looker.is_rid_of_all(API));
     assert!(site.fan_is_on());
@@ -132,5 +139,34 @@ fn an_api_that_blocks_its_worker_for_forty_seconds_leaves_nothing_behind() {
     assert_eq!(site.log.with("worker"), [""; 0]);
     assert_eq!(site.looker.service(API), (ChildState::Running, 0));
     site.renews();
+    site.stops();
+}
+
+/// The stop of the node waits twelve seconds for its end, and drops that then. An abort does not reach the task, which would
+/// close the fence itself otherwise.
+#[test]
+fn an_api_that_blocks_its_worker_when_the_stop_gives_it_up_orders_nothing_from_then_on() {
+    let site = Site::new(2);
+    let mut service = site.looker.api(ApiService::clone);
+    service.fence = Arc::default();
+    let state = service.open().unwrap();
+    let (is_there, begins) = channel();
+    let (goes_on, blocks) = channel::<()>();
+    let run = service.run(state, Heartbeat::default(), move |_| {
+        is_there.send(()).unwrap();
+        blocks.recv().unwrap_err();
+    });
+    let run = Box::new(run.unwrap());
+    let late = service.another_handle();
+    run.begin();
+    begins.recv_timeout(20 * SECOND).unwrap();
+    let is_free = Arc::downgrade(&service.port.handles);
+    let others = is_free.strong_count() - 1;
+    drop(run.stop());
+    site.is_refused(&late);
+    drop(goes_on);
+    wait_until("its worker is free", || is_free.strong_count() == others);
+    site.is_refused(&late);
+    drop(service);
     site.stops();
 }

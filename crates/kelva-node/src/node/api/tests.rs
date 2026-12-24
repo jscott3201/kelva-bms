@@ -7,6 +7,7 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::net;
+use std::panic::panic_any;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -24,6 +25,7 @@ use tokio::time::{sleep, timeout};
 
 use super::*;
 use crate::node::StepEnd;
+use crate::node::supervisor::Running as _;
 use crate::node::supervisor::tests::{Looker, end_of_the_supervisor};
 use crate::node::tests::building::{Building, Log, ON, Running, SECOND, fan, left, until};
 use crate::node::tests::releasing::request;
@@ -374,6 +376,28 @@ async fn a_start_on_a_disk_that_hangs_waits_in_its_one_helper_and_no_other_one_b
     fs::remove_file(&pipe).unwrap();
     site.building.bring_store_back();
     site.comes_back().await;
+    site.stops().await;
+}
+
+/// The supervisor and the stop look at a task that has ended, and neither may be harmed by what is left of its panic.
+#[tokio::test(start_paused = true)]
+async fn what_a_panic_of_an_api_carried_is_gone_with_it_also_when_that_panics_again() {
+    struct Carried;
+    impl Drop for Carried {
+        fn drop(&mut self) {
+            panic!("again");
+        }
+    }
+
+    let site = Site::new().await;
+    let service = site.looker.api(ApiService::clone);
+    let state = service.open().unwrap();
+    let run = service.run(state, Heartbeat::default(), |_| panic_any(Carried));
+    let run = Box::new(run.unwrap());
+    run.begin();
+    until("it has ended", || run.has_ended()).await;
+    run.stop().await.unwrap_err();
+    drop(service);
     site.stops().await;
 }
 

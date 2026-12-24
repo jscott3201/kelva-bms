@@ -370,7 +370,8 @@ fn what_the_disk_holds_up_is_no_reason_to_say_that_a_part_fails_too_often() {
     assert_eq!(log.with("more often"), Vec::<String>::new());
 }
 
-/// It fails every four minutes, which never parks it, and each time it has an entry at once.
+/// It fails every four minutes, which never parks it, and each time it has an entry at once. The ninth finds no room. Then the
+/// store takes one and falls silent again, so the tenth has room.
 #[test]
 fn eight_entries_of_a_part_wait_while_the_store_says_nothing_and_the_others_and_the_clock_have_theirs()
  {
@@ -388,6 +389,9 @@ fn eight_entries_of_a_part_wait_while_the_store_says_nothing_and_the_others_and_
     told.is_open = false;
     for time in (240..=HOURS).step_by(240) {
         told.run(time, Does::Works);
+        if time == 2400 {
+            assert!(told.by_hand.store_next().unwrap().2);
+        }
         told.run(time, Does::Ends);
     }
     let missed =
@@ -419,12 +423,13 @@ fn eight_entries_of_a_part_wait_while_the_store_says_nothing_and_the_others_and_
     let (found, _) = told.ends();
     let expected = [
         "1920 api backing_off backing_off ended_unasked 2",
+        "2400 api backing_off backing_off ended_unasked 5",
         "14400 event_recorder starting parked too_many_failures 0",
-        // 52 ends have found no room, each with the start and the run before it. The last one had an entry of its own.
-        "14460 api backing_off backing_off ended_unasked 155",
+        // 50 more ends have found no room, each with the start and the run before it. The last one had an entry of its own.
+        "14460 api backing_off backing_off ended_unasked 149",
     ];
     assert_eq!(
         (found.len(), &found[7..]),
-        (10, &expected.map(str::to_owned)[..])
+        (11, &expected.map(str::to_owned)[..])
     );
 }

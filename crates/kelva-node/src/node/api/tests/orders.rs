@@ -61,7 +61,8 @@ async fn an_order_in_the_line_of_an_api_that_ended_is_refused_before_any_look_an
     site.stops().await;
 }
 
-/// It hangs, and a request of it is held on its way until the next API has a command in force.
+/// It hangs, and a request of it is held on its way until the next API has a command in force. Nobody lets go of its task, so
+/// that ends when it is aborted.
 #[tokio::test(start_paused = true)]
 async fn an_api_that_was_given_up_orders_nothing_from_then_on_and_its_claims_go_on() {
     let site = Site::new().await;
@@ -76,8 +77,15 @@ async fn an_api_that_was_given_up_orders_nothing_from_then_on_and_its_claims_go_
     let (status, claim) = { api.command_with_key("off", fan(), &turn(false)).await }.unwrap();
     assert_eq!(status, 200, "{claim}");
     is_refused(&late).await;
-    drop(hangs);
+    site.look_after(11 * SECOND);
+    assert!(!site.looker.is_rid_of_all(API));
+    until("it has ended", || {
+        site.look_after(SECOND);
+        site.looker.is_rid_of_all(API)
+    })
+    .await;
     is_refused(&late).await;
+    drop(hangs);
     assert_eq!(site.building.slot(FAN).await, Some(OFF));
     assert_eq!(site.building.slot(SETPOINT).await, None);
     assert_eq!(site.building.refused(), [REFUSED; 3]);
