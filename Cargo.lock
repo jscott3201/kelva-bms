@@ -931,6 +931,7 @@ dependencies = [
 name = "kelva-node"
 version = "0.1.0"
 dependencies = [
+ "bacnet-encoding",
  "bacnet-types",
  "getrandom 0.4.4",
  "kelva-api",
