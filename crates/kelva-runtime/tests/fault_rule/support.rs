@@ -12,12 +12,22 @@ use kelva_runtime::binding::InputBinding;
 use kelva_runtime::frame::{Answer, Frame, HeldInput, HoldCause, NotEvaluated, NotRunning};
 use kelva_runtime::instance::Instance;
 use kelva_runtime::loader::OrderBook;
+use kelva_runtime::losses::Losses;
 use kelva_runtime::rule::FaultRule;
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 
 /// Both points are stale after three missed polls.
 pub const STALE_AFTER: Duration = Duration::from_secs(15);
+
+pub const HOUR: Duration = Duration::from_secs(3600);
+
+/// The step of the times in the random traces. In seconds every multiple of it is an exact number, so that a silence of
+/// just the longest length is one in the model and in the engine.
+pub const TICK: Duration = Duration::from_micros(15_625);
+
+/// How many steps of [`TICK`] a frame may run after its instant and be on time.
+pub const ON_TIME: u32 = 80;
 
 pub const COMMAND: &str = "Start_Stop_Command__Supply_Fan";
 pub const STATUS: &str = "Fan_On_Off_Status__Supply_Fan";
@@ -29,6 +39,7 @@ pub struct Fan {
     pub clock: SimulatedClock,
     pub intake: Intake,
     pub latest: LatestValues,
+    pub losses: Losses,
     pub instance: Instance,
 }
 
@@ -40,12 +51,22 @@ impl Fan {
 
     /// The rule with the binding of the status changed.
     pub fn with_status_bound(change: impl Fn(InputBinding) -> InputBinding) -> Self {
+        Self::with([STALE_AFTER; 2], change)
+    }
+
+    /// The rule on points that go stale after this long: that of the command, and that of the status.
+    pub fn with_stale_after(stale_after: [Duration; 2]) -> Self {
+        Self::with(stale_after, |binding| binding)
+    }
+
+    fn with(stale_after: [Duration; 2], change: impl Fn(InputBinding) -> InputBinding) -> Self {
         let clock = SimulatedClock::starting_at(start());
-        let points = [COMMAND, STATUS].map(|input| Point {
+        let points = [COMMAND, STATUS].into_iter().zip(stale_after);
+        let points = points.map(|(input, stale_after)| Point {
             id: point(input),
             name: FieldText::new(input),
             accepts: Accepts::Boolean,
-            stale_after: STALE_AFTER,
+            stale_after,
             enabled: true,
         });
         let intake = Intake::new(points, clock.clock(), 1).unwrap();
@@ -56,13 +77,15 @@ impl Fan {
         ];
         let bound = rule().bind(bindings, &latest).unwrap();
         let book = OrderBook::default();
-        let instance = Instance::start(bound, equipment(), clock.clock().now(), &book);
+        let losses = Losses::new(clock.clock());
+        let instance = Instance::start(bound, equipment(), clock.clock().now(), &book, &losses);
         book.work_off();
         until_the_first_frame(&clock, &instance);
         Self {
             clock,
             intake,
             latest,
+            losses,
             instance,
         }
     }
@@ -79,6 +102,17 @@ impl Fan {
     /// A good sample of `input` from a device that says nothing about it.
     pub fn take(&self, input: &str, on: bool) {
         self.answer(input, Ok(Value::Boolean(on)), None);
+    }
+
+    /// The time of day is set right after a time that the boot clock did not count, as when a machine was paused.
+    pub fn lose(&self, time: Duration) {
+        let before = self.now();
+        self.clock.set_civil(before.civil() + time);
+        self.losses.clock_stepped(before, self.now());
+    }
+
+    pub fn lose_an_hour(&self) {
+        self.lose(HOUR);
     }
 
     pub fn set_enabled(&self, input: &str, enabled: bool) {
@@ -147,7 +181,7 @@ fn until_the_first_frame(clock: &SimulatedClock, instance: &Instance) {
     clock.set_civil(start());
 }
 
-fn answer_at(
+pub fn answer_at(
     arrived: Moment,
     intake: &Intake,
     input: &str,

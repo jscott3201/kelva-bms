@@ -24,10 +24,12 @@ run-name: Publish the guide from ${{ github.ref_name }}, started at ${{ github.s
 on:
   push:
     branches: [development]
-    # What the published pages are built from, and what decides whether they are. The build reads nothing
-    # else of this repository. When a page takes something from web/, that joins the list.
+    # What the published pages are built from, and what decides whether they are. The API reference
+    # is written from the OpenAPI document of kelva-api. The build reads nothing else of this repository.
+    # When a page takes something from web/, that joins the list.
     paths:
       - guide/**
+      - crates/kelva-api/openapi.json
       - .node-version
       - .agents/gate.sh
       - scripts/guide-source.sh

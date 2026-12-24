@@ -5,7 +5,13 @@ use super::*;
 /// An entry of the start with this number, or of none.
 fn of_start(start: Option<u64>) -> Entry {
     let (clock, _) = stamps();
-    let stamps = Stamps::new(clock.clock(), BootId::new("boot-1").unwrap(), start).unwrap();
+    let stamps = Stamps::new(
+        clock.clock(),
+        untrusted(),
+        BootId::new("boot-1").unwrap(),
+        start,
+    )
+    .unwrap();
     Entry::of(act(&stamps, json!({}))).unwrap()
 }
 

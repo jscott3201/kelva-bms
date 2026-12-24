@@ -91,6 +91,24 @@ comes at once: a message that waits in a buffer gets older without a sign.
 A rule says `fault`, `clear` or `not_evaluated`. The last one is not `clear`: nobody knows whether there
 is a fault, and `reason` says why.
 
+A rule measures how long something lasts, so it starts fresh whenever it may have missed something. It
+then says `not_evaluated` with the reason `restarted` until it has run for long enough. In an event,
+`run.began_because` says why the rule last started:
+
+| `began_because` | Meaning |
+| --- | --- |
+| `load` | It is the first run since the node started. |
+| `inputs_back` | An input had no usable value, and now every input has one. |
+| `input_gap` | The rule had no new reading of an input for longer than the input may be silent, or the node lost its subscription to it. |
+| `clock_step` | The clock of the node jumped forward, as after a virtual machine was paused. |
+| `frame_missed` | The rule did not run at a moment when it should have. |
+| `frame_late` | The rule ran too late to count. |
+| `panicked` | The rule failed inside the node, and the node built it again. |
+| `not_continuous` | Something else was missed. |
+
+After a lost subscription or a jump of the clock the rule first waits for a new reading. Until then it says
+`input_held` with the cause `stale`, also when the point itself is still `ok`.
+
 An event says what a rule said then. For what it says now, read `rules` in the same answer. There `now`
 can be `unknown`, for example after a restart or when the rule no longer runs.
 
@@ -222,4 +240,4 @@ that there is no room. A request that is no stream lasts 60 seconds at most.
 These limits are for all programs together. One program on the same machine can use them up and keep
 others out, until there is sign-in.
 
-The file `crates/kelva-api/openapi.json` in the repository describes every operation, message and code.
+The [API reference](/reference/) lists every operation, message and code.

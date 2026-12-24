@@ -9,6 +9,7 @@ mod entries;
 mod exporting;
 mod kinds;
 mod known;
+mod newest;
 mod reading;
 mod trying_again;
 
@@ -22,6 +23,7 @@ use serde_json::{Value as Json, json};
 use super::bytes::{COVERED, Value};
 use super::check::Entries;
 use super::*;
+use crate::clock::trust::{ClockTrust, SimulatedTrust};
 use crate::clock::{BootId, SimulatedClock};
 use crate::id::{AgentId, DeviceId, EquipmentId, Id, Kind, PersonId, PointId, ServiceId};
 use crate::store::tests::{Folder, other};
@@ -62,10 +64,16 @@ fn ask(folder: &Folder, question: &str) -> Vec<String> {
     answers.map(Result::unwrap).collect()
 }
 
+/// The answer for a clock that nobody trusts.
+fn untrusted() -> ClockTrust {
+    SimulatedTrust::untrusted().trust()
+}
+
 /// A clock that stands 100 seconds after 1970, and the stamps of the start number 7 by it.
 fn stamps() -> (SimulatedClock, Stamps) {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(100));
-    let stamps = Stamps::new(clock.clock(), BootId::new("boot-1").unwrap(), Some(7)).unwrap();
+    let boot = BootId::new("boot-1").unwrap();
+    let stamps = Stamps::new(clock.clock(), untrusted(), boot, Some(7)).unwrap();
     (clock, stamps)
 }
 
@@ -243,7 +251,13 @@ fn full() -> Entry {
 /// The entry of an act in which everything is missing that may be.
 fn bare() -> Entry {
     let (clock, _) = stamps();
-    let stamps = Stamps::new(clock.clock(), BootId::new("boot-1").unwrap(), None).unwrap();
+    let stamps = Stamps::new(
+        clock.clock(),
+        untrusted(),
+        BootId::new("boot-1").unwrap(),
+        None,
+    )
+    .unwrap();
     Entry::of(act(&stamps, json!({}))).unwrap()
 }
 

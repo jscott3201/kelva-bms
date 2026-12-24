@@ -1,5 +1,6 @@
 //! The clock a test or the bench steps.
 
+use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -28,16 +29,29 @@ use super::{Clock, Moment, MonotonicTime, Source};
 /// assert_eq!(after.civil(), UNIX_EPOCH + Duration::from_secs(5));
 /// ```
 #[derive(Clone, Debug)]
-pub struct SimulatedClock(Arc<Mutex<Moment>>);
+pub struct SimulatedClock(Arc<Mutex<Stands>>);
+
+struct Stands {
+    at: Moment,
+    /// What [happens](SimulatedClock::after_reading) after so many readings more.
+    then: Option<(usize, Box<dyn FnOnce() + Send>)>,
+}
+
+impl fmt::Debug for Stands {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.at.fmt(f)
+    }
+}
 
 impl SimulatedClock {
     /// A clock that stands at `civil`.
     #[must_use]
     pub fn starting_at(civil: SystemTime) -> Self {
-        Self(Arc::new(Mutex::new(Moment {
+        let at = Moment {
             monotonic: MonotonicTime(Duration::ZERO),
             civil,
-        })))
+        };
+        Self(Arc::new(Mutex::new(Stands { at, then: None })))
     }
 
     /// The clock to give to a service.
@@ -58,7 +72,7 @@ impl SimulatedClock {
                   bench that asks for it, and no time it could stand at instead would be true"
     )]
     pub fn advance(&self, step: Duration) {
-        let mut moment = self.lock();
+        let moment = &mut self.lock().at;
         let civil = moment
             .civil
             .checked_add(step)
@@ -72,14 +86,31 @@ impl SimulatedClock {
     /// Sets civil time alone, forward or back, as a person or a time sync does. Monotonic time
     /// stays where it is; nothing moves it back.
     pub fn set_civil(&self, civil: SystemTime) {
-        self.lock().civil = civil;
+        self.lock().at.civil = civil;
+    }
+
+    /// Has `then` happen once, right after the reading with this number from now on: 1 is the next one. Whoever reads has
+    /// the time from before it, and goes on only after it. So a test can put an event between two lines of a function.
+    pub fn after_reading(&self, number: usize, then: impl FnOnce() + Send + 'static) {
+        self.lock().then = Some((number, Box::new(then)));
     }
 
     pub(super) fn now(&self) -> Moment {
-        *self.lock()
+        let mut stands = self.lock();
+        let at = stands.at;
+        let is_due = |(left, _): &mut (usize, _)| {
+            *left = left.saturating_sub(1);
+            *left == 0
+        };
+        let then = stands.then.take_if(is_due);
+        drop(stands);
+        if let Some((_, then)) = then {
+            then();
+        }
+        at
     }
 
-    fn lock(&self) -> MutexGuard<'_, Moment> {
+    fn lock(&self) -> MutexGuard<'_, Stands> {
         // A step that panics has changed nothing, so the moment is whole.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }

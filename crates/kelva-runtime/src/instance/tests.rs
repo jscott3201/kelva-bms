@@ -5,9 +5,11 @@
 
 mod first_instant;
 mod loading;
+mod losses;
 mod marked;
 mod panics;
 mod parked;
+mod seldom_read;
 mod wrong_shape;
 
 use std::sync::Arc;
@@ -16,6 +18,7 @@ use kelva_points::sample::Value;
 use proptest::prelude::*;
 
 use super::*;
+use crate::continuity::Break;
 use crate::tests::log_lines::Log;
 use crate::tests::made_up_rule::Table;
 
@@ -24,8 +27,19 @@ const PERIOD: Duration = Duration::from_secs(5);
 /// `x` for which the made-up rule sees what it looks for.
 const HIGH: f64 = 2.0;
 
+/// The shortest time after which a sample is from after a loss.
+const A_MOMENT: Duration = Duration::from_millis(1);
+
 fn start(table: &Table) -> Instance {
-    Instance::start_due(table.bound(), table.now())
+    let book = OrderBook::default();
+    let instance = start_in(&book, table);
+    book.work_off();
+    instance
+}
+
+/// The same without an engine yet. Its order is in `book`.
+fn start_in(book: &OrderBook, table: &Table) -> Instance {
+    Instance::start_due_told(book, &table.losses, table.bound(), table.now())
 }
 
 /// A new value of `x`, and the frame that is due.
@@ -123,12 +137,18 @@ fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_t
 
         // Nothing was lost up to the following instant, says the tracker.
         let on_time = instance.rule.grid.place(following, Duration::ZERO).unwrap();
+        // It has a new reading of its own.
+        table.take(HIGH, None);
+        let point = instance.rule.inputs[0].binding.point;
+        let newest = table.latest.read(point).unwrap();
+        let readings = [newest.arrival().copied()];
         let Running {
             continuity, engine, ..
         } = &mut instance.program;
         let last = engine.as_ref().unwrap().engine.last_frame_time();
         assert_eq!(last, Some(told(&late)));
-        assert!(continuity.judge(&on_time, last).continuous, "{late_by:?}");
+        let judged = continuity.judge(&on_time, last, &readings);
+        assert!(judged.continuous, "{late_by:?}");
 
         table.clock.advance(PERIOD.saturating_sub(late_by));
         let next = frame(&mut instance, &table, HIGH);
@@ -424,7 +444,8 @@ fn a_loss_that_the_host_reports_starts_the_program_fresh() {
         table.clock.advance(PERIOD);
     }
     // Every frame was on time by the clock, and the clock had stood still.
-    instance.report(Break::ClockStep);
+    table.lose_an_hour();
+    table.clock.advance(A_MOMENT);
     let next = frame(&mut instance, &table, HIGH);
     assert_eq!((next.number, next.run.cause), (0, RunStart::ClockStep));
     assert_eq!(next.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
@@ -438,7 +459,7 @@ fn a_loss_without_a_word_of_its_own_starts_the_program_fresh_too() {
     let table = Table::new();
     let mut instance = start(&table);
     frame(&mut instance, &table, HIGH);
-    instance.report(Break::Other);
+    instance.program.continuity.report(Break::Other, None);
     table.clock.advance(PERIOD);
     let next = frame(&mut instance, &table, HIGH);
     assert_eq!((next.number, next.run.cause), (0, RunStart::NotContinuous));
@@ -454,8 +475,10 @@ fn a_loss_that_the_host_reports_after_a_late_frame_is_why_the_next_run_begins() 
         let mut instance = start(&table);
         let late = held_up(&mut instance, &table, HIGH, late_by).unwrap();
         assert_eq!(late.late_by(), late_by);
-        instance.report(Break::ClockStep);
-        table.clock.advance(PERIOD.saturating_sub(late_by));
+        table.lose_an_hour();
+        table
+            .clock
+            .advance(PERIOD.saturating_sub(late_by) + A_MOMENT);
         let next = frame(&mut instance, &table, HIGH);
         assert_eq!((next.number, next.run.cause), (0, RunStart::ClockStep));
     }
@@ -466,7 +489,7 @@ fn a_loss_that_the_host_reports_is_not_forgotten_when_the_next_frames_are_held()
     let table = Table::new();
     let mut instance = start(&table);
     frame(&mut instance, &table, HIGH);
-    instance.report(Break::ClockStep);
+    table.lose_an_hour();
     for _ in 0..3 {
         table.clock.advance(PERIOD);
         let held = frame(&mut instance, &table, f64::NAN);

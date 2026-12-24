@@ -94,6 +94,7 @@ pub(crate) struct ClaimAnswer {
     read_back: Option<SlotAnswer>,
     /// The priority of the slot on the device, from 1 to 16. 1 is the strongest. Null when the request was refused
     /// before that was settled.
+    #[schemars(range(min = 1, max = 16))]
     priority: Option<u8>,
     /// When it ends by itself. Null when the request was refused before that was settled.
     ends: Option<EndsAnswer>,
@@ -131,6 +132,7 @@ pub(crate) enum OutcomeAnswer {
     /// The value was read in its slot, and a stronger slot decided what the point did.
     Shadowed {
         /// The priority of the strongest slot in use. It was in control.
+        #[schemars(range(min = 1, max = 16))]
         by_priority: u8,
     },
     /// Nothing that writes was sent.
@@ -159,6 +161,7 @@ pub(crate) enum StateAnswer {
     /// The value was read in its slot, and a stronger slot decides what the point does.
     Shadowed {
         /// The priority of the strongest slot in use. It is in control.
+        #[schemars(range(min = 1, max = 16))]
         by_priority: u8,
     },
     /// Nobody knows what the slot holds. It is read as soon as the device answers, if that is on loopback. Until then

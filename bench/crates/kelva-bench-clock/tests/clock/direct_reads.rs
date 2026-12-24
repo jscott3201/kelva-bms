@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bacnet_transport::runtime_clock;
 use kelva_base::clock::Clock;
+use kelva_base::clock::trust::{ClockDecider, ClockState};
 use rustix::time::{ClockId, DynamicClockId, clock_gettime, clock_gettime_dynamic};
 use tokio::time as timers;
 
@@ -21,6 +22,12 @@ mod each_path {
     #[expect(clippy::disallowed_methods, reason = "the lint sees it")]
     fn of_a_production_clock_of_its_own() -> SystemTime {
         Clock::system().now().civil()
+    }
+
+    /// No read, but an answer of its own about one.
+    #[expect(clippy::disallowed_methods, reason = "the lint sees it")]
+    fn of_a_trust_of_its_own(state: ClockState) -> bool {
+        ClockDecider::new(state).trust().now().is_trusted()
     }
 
     #[expect(clippy::disallowed_methods, reason = "the lint sees it")]

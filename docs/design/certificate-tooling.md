@@ -190,7 +190,7 @@ Rows for [threat-model.md](threat-model.md):
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| 1 | Should the node renew its listener certificate by ACME from the first release? | Yes, against any ACME server, `tls-alpn-01`, renewal information; adding a server is local only | Decided 2026-12-20, as recommended. Narrowed by the build lead's review: only servers that reach the node on the site network, and an external account binding key required. At v0.15 since 2026-12-22, after the pilot |
+| 1 | Should the node renew its listener certificate by ACME from the first release? | Yes, against any ACME server, `tls-alpn-01`, renewal information; adding a server is local only | Decided 2026-12-20, as recommended. Narrowed by the build lead's review: only servers that reach the node on the site network, and an external account binding key required. At v0.15 since 2026-12-22, after the first release |
 | 2 | Should named crypto profiles carry post-quantum settings across a deployment? | Yes: `Standard` and `Post-quantum strict`, carried in enrolment, applied as a draft, drift on the posture view, not a floor | Decided 2026-12-20, as recommended |
 | 3 | Should setup offer a one-year life for sites renewed by hand? | Yes, as a named choice with a posture row; the default stays 90 days | Decided 2026-12-20, as recommended |
 | 4 | Should one `kelva authority` install manage many sites? | Yes: one directory and one root per site, one console, renewal rounds | Decided 2026-12-20, as recommended |

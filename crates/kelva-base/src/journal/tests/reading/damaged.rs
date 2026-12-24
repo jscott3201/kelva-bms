@@ -351,7 +351,7 @@ proptest! {
         let of_start = |start: &u64| {
             let clock = stamps().0.clock();
             let start = (*start > 0).then_some(*start);
-            let stamps = Stamps::new(clock, BootId::new("boot-1").unwrap(), start).unwrap();
+            let stamps = Stamps::new(clock, untrusted(), BootId::new("boot-1").unwrap(), start).unwrap();
             Entry::of(act(&stamps, json!({}))).unwrap()
         };
         let folder = stored(&starts.iter().map(of_start).collect::<Vec<_>>());

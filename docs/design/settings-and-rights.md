@@ -42,7 +42,7 @@ The owner's stance (2026-12-20): tighter controls are fine, but most parts of th
 | Node settings, interface roles, recover and decommission stay console only (owner, 2026-12-20, AIO-177) | The node settings file keeps that rule; box settings in the store are a separate home |
 | Remote administration: a change that widens remote reach is never made from a remote session; remote ranges and interface roles are never changed from one ([remote-administration.md](remote-administration.md), AIO-560) | A shipped rule below; that note's "Site settings" lists which settings widen remote reach |
 | A second factor on every remote sign-in, whatever the role's setting ([threat-model.md](threat-model.md), L4) | A fixed floor, not a setting |
-| Formats stay at revision 1 until 1.0 | The register and the `settings/` files of the site directory change in place until the pilot; then they freeze with the site directory under the layout number |
+| Formats stay at revision 1 until 1.0 | The register and the `settings/` files of the site directory change in place until the first candidate of v0.12; then they freeze with the site directory under the layout number |
 
 ## What a setting declares
 
