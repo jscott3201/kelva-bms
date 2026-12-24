@@ -60,6 +60,14 @@
 //! instance is warming until each input has passed once, and from then on it is running, or holding after a frame that
 //! was refused. A frame finds the engine that was handed over since the one before it.
 //!
+//! # A step that nobody reported
+//!
+//! The clock of the frames never goes back. When a tracker finds that a time did, and no [report](crate::losses) explains it
+//! that the instance has heard since its last accepted frame, something does not hold that all the rest stands on. The frame
+//! has no answer then, and the log has an error with the rule. A run begins once every input was read again, and says
+//! [why](RunStart::ClockStep). After a second one within an hour the instance is parked. The panics have an hour of their
+//! own. The first step that any instance finds in a start of the node is told to all of them.
+//!
 //! # A panic
 //!
 //! Everything that a frame does for this one instance is inside a boundary: its gate and trackers, making its engine,
@@ -83,6 +91,7 @@
 //! first frame comes late, that one runs and has no answer, and the next frame needs another engine. One that waits for
 //! its first engine is parked in its next frame.
 
+use std::mem;
 use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
@@ -93,10 +102,11 @@ use oce_cadence::CadenceError;
 use tracing::error;
 
 use crate::binding::BoundRule;
-use crate::boundary::{Panics, contain, drop_inside};
-use crate::continuity::{Continuity, Judged, Placed};
+use crate::boundary::{TwiceInAnHour, contain, drop_inside};
+use crate::continuity::{Continuity, Judged, Placed, WentBack};
 use crate::frame::{
-    Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Parked, Run, RunStart,
+    Answer, Frame, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked,
+    Run, RunStart,
 };
 use crate::loader::{Handed, OrderBook, Orders, Ticket};
 use crate::losses::{Listener, Losses};
@@ -104,7 +114,7 @@ use crate::offset::Offset;
 use crate::period::Period;
 use crate::rule::Made;
 #[cfg(test)]
-use crate::tests::faults::Place;
+use crate::tests::faults::{LONG_AFTER, Place};
 #[cfg(test)]
 use oce_api::{Engine, FrameSlots};
 
@@ -139,7 +149,11 @@ pub struct Instance {
     orders: Orders,
     /// The order that is open. Without an engine the instance is loading while there is one.
     ticket: Option<Ticket>,
-    panics: Panics,
+    panics: TwiceInAnHour,
+    /// The steps that its trackers found and no report explains.
+    steps: TwiceInAnHour,
+    /// Whether it has found one that it did not tell of yet.
+    tells: bool,
     /// Why the instance is parked, if it is.
     parked: Option<Parked>,
     shown: Shown,
@@ -217,7 +231,9 @@ impl Instance {
             was_ok: vec![false; inputs],
             values: Vec::with_capacity(inputs),
             readings: Vec::with_capacity(inputs),
-            panics: Panics::default(),
+            panics: TwiceInAnHour::default(),
+            steps: TwiceInAnHour::default(),
+            tells: false,
             parked: None,
             shown: Shown::new(InstanceState::Loading),
         }
@@ -289,19 +305,31 @@ impl Instance {
                     // The first run began with the instance, and goes on here.
                     it.program.engine = it.program.next.take();
                 }
+                #[cfg(test)]
+                it.goes_back(Place::Judge);
                 // A frame that is held is judged too. What was lost before it is why the next run begins.
                 let judged = it.program.judge(&placed, skipped, &it.readings);
                 if passed.is_err() {
                     it.program.lose(RunStart::InputsBack);
                 }
+                let found = it.unexplained(&judged);
+                let found = found.map(|step| it.restart(step, read_at));
+                let found = found.transpose()?;
                 // While there is no engine it is not the inputs that the instance waits for.
                 if it.ticket.is_some() {
                     return Err(NotEvaluated::NotRunning(NotRunning::Loading));
                 }
                 passed?;
+                if let Some(waits) = found {
+                    return Err(waits);
+                }
                 it.run(instant, late_by, placed, judged, read_at)
             })
         });
+        // What comes of it is no matter of this one instance.
+        if mem::take(&mut self.tells) {
+            self.listener.tell_of_the_step();
+        }
         self.values.clear();
 
         let Running { run, first, .. } = self.program;
@@ -388,6 +416,41 @@ impl Instance {
             self.ticket = Some(self.orders.order());
         }
         NotEvaluated::NotRunning(NotRunning::Loading)
+    }
+
+    /// The step that a tracker found, when no report explains it.
+    fn unexplained(&self, judged: &Judged) -> Option<WentBack> {
+        let is_explained = |step| step == WentBack::Reading && self.listener.step_since_frame;
+        judged.went_back.filter(|step| !is_explained(*step))
+    }
+
+    /// Ends the run in a frame that found a step, and had its inputs at `read_at`. The next one begins once every input was
+    /// read again. Gives what the frame says when nothing else keeps it from running.
+    ///
+    /// # Errors
+    ///
+    /// What the frame says when it is the second one within an hour, which parks the instance.
+    fn restart(&mut self, step: WentBack, read_at: Moment) -> Result<NotEvaluated, NotEvaluated> {
+        if self.steps.is_second(read_at.monotonic()) {
+            return Err(self.park(Parked::ClockOutOfRange(step.to_string())));
+        }
+        error!(
+            rule = self.rule.id,
+            run = self.program.run.number,
+            %step,
+            "a fault rule has found a step of the clock that nobody reported, and starts fresh"
+        );
+        self.tells = true;
+        self.listener.found_a_step(read_at.monotonic());
+        self.program.lose(RunStart::ClockStep);
+        // The old ones would give the same step again until a frame is accepted.
+        self.program.continuity = self.new_trackers();
+        // Every input is too old now. A rule without any only starts fresh.
+        let first = self.rule.inputs.first().map(|input| HeldInput {
+            input: input.name.clone(),
+            cause: HoldCause::Stale,
+        });
+        Ok(first.map_or(NotEvaluated::Restarted, NotEvaluated::InputHeld))
     }
 
     /// Parks the instance, and says so in the log. Gives what each frame says from now on.
@@ -544,12 +607,18 @@ impl Instance {
             None => {
                 let made;
                 (placed, made) = self.begin_run(instant, late_by, read_at)?;
-                let made = self.program.engine.insert(made);
+                #[cfg(test)]
+                self.goes_back(Place::JudgeTheFirst);
                 // Nothing came before this frame in its run, so it only has to be on time.
                 let last = made.engine.last_frame_time();
                 let continuity = &mut self.program.continuity;
                 judged = continuity.judge(&placed, last, &self.readings);
-                made
+                if let Some(step) = self.unexplained(&judged) {
+                    // It has run no frame.
+                    self.program.next = Some(made);
+                    return Err(self.restart(step, read_at)?);
+                }
+                self.program.engine.insert(made)
             }
         };
 
@@ -579,6 +648,7 @@ impl Instance {
         };
         let continuous = judged.continuous;
         self.program.continuity.accept();
+        self.listener.step_since_frame = false;
         self.program.is_late = !placed.is_on_time();
         Ok(Ran {
             outputs: read.outputs,
@@ -727,6 +797,20 @@ impl Instance {
     ) -> Self {
         let offset = Offset::due_at(now.monotonic(), rule.grid.period());
         Self::start_with(rule, offset, now, book, losses)
+    }
+
+    /// Makes time go back here when a test wants that.
+    fn goes_back(&mut self, place: Place) {
+        match self.rule.program.faults.goes_back(place) {
+            Some(WentBack::Reading) => self.program.continuity.has_seen(LONG_AFTER),
+            Some(WentBack::Frame) => {
+                let made = self.program.engine.as_mut().unwrap();
+                let values = &self.values;
+                let ran = made.engine.execute_slots(&made.slots, LONG_AFTER, values);
+                assert!(ran.is_ok());
+            }
+            None => {}
+        }
     }
 
     /// Gives the frames of the current run, from the next one on, to `engine` in place of the instance's

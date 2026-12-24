@@ -256,6 +256,21 @@ fn a_frame_that_the_tracker_refuses_to_judge_is_not_continuous() {
     let judged = tracked.judge(1, ON_TIME);
     assert!(!judged.continuous && tracked.continuity.frames.token.is_none());
     assert_eq!(judged.lost, Some(RunStart::NotContinuous));
+    assert_eq!(judged.went_back, Some(WentBack::Frame));
+    // It refuses this one too, and that says nothing of the clock.
+    tracked.last_frame_time = Some(f64::NAN);
+    let judged = tracked.judge(5, ON_TIME);
+    assert_eq!((judged.continuous, judged.went_back), (false, None));
+}
+
+#[test]
+fn a_reading_from_before_the_last_one_of_its_input_is_time_that_went_back() {
+    let mut tracked = Tracked::with_inputs();
+    tracked.ran_on_one_input(0..2);
+    for (arrived, went_back) in [(5000, None), (4999, Some(WentBack::Reading))] {
+        tracked.readings[0] = reading(arrived, i64::try_from(arrived).unwrap());
+        assert_eq!(tracked.judge(2, ON_TIME).went_back, went_back);
+    }
 }
 
 #[test]

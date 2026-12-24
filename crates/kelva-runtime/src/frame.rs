@@ -110,7 +110,8 @@ pub enum RunStart {
     /// between them. A late frame runs by itself, and no run goes on from it.
     FrameLate,
     /// The clock that the frames are due on lost time, as when the machine under the node was paused. It
-    /// was reported, and is given here also when an input was held since.
+    /// was reported, and is given here also when an input was held since. Or the instance found itself that time went back,
+    /// which nobody had reported. The log has an error for that.
     ClockStep,
     /// The rule had no new reading of an input for longer than the input may be silent, or its subscription lapsed. It is
     /// given here also when the rule had to wait for a new reading since. An input that the gate held because its value
@@ -206,8 +207,9 @@ pub enum NotRunning {
 /// [`EngineBuildStalled`](Self::EngineBuildStalled) that one is parked again when its program hangs the loader again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Parked {
-    /// The engine has no place for the time of a frame, so the clock is wrong or the first instant of the run is. The
-    /// text is the engine's.
+    /// The times of the instance are wrong. The engine has no place for the time of a frame, so the clock is wrong or the
+    /// first instant of the run is. Or time went back for the instance a second time within an hour, and nobody had
+    /// reported a step of the clock. The text is the engine's, or the node's where the engine has none.
     ClockOutOfRange(String),
     /// It panicked for a second time within an hour. The texts of the panics are in the log.
     Panicked,
@@ -311,9 +313,7 @@ impl fmt::Display for NotEvaluated {
 impl fmt::Display for Parked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ClockOutOfRange(error) => {
-                write!(f, "the engine has no place for its time: {error}")
-            }
+            Self::ClockOutOfRange(what) => write!(f, "its times are wrong: {what}"),
             Self::Panicked => write!(f, "it panicked twice within an hour"),
             Self::EngineNotBuilt(error) => write!(f, "its engine cannot be made: {error}"),
             Self::EngineBuildStalled => {

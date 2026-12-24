@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use super::*;
 use crate::boundary::contain;
 
-const LOADING: Answer = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
+pub const LOADING: Answer = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
 const PARKED: Answer = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Parked(
     Parked::Panicked,
 )));

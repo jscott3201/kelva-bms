@@ -37,18 +37,21 @@
 //! - Every frame that the engine accepted, and whose answer the node took, is told to every tracker, a late
 //!   one too. One that was refused is not, so its instant stays empty.
 //! - What the times do not show is reported as a [`Break`]. Whoever finds such a loss [tells of it](crate::losses).
+//! - The clock that all of these times come from never goes back. A tracker that is told a time from before an earlier one
+//!   says that [time went back](WentBack), and that is told apart from what was lost.
 //! - A tracker belongs to one engine. A fresh engine gets new ones, and none is copied or saved.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md`, "Late and missed frames".
 
+use std::fmt;
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
 use kelva_points::sample::Arrival;
 pub(crate) use oce_cadence::Break;
 use oce_cadence::{
-    Cadence, CadenceError, EngineMarks, FrameContinuity, MaxGap, Reason, Schedule, Slot, Token,
-    Verdict, seconds_from_nanos,
+    Cadence, CadenceError, ContinuityError, EngineMarks, FrameContinuity, MaxGap, Reason, Schedule,
+    Slot, Token, Verdict, seconds_from_nanos,
 };
 
 use crate::frame::RunStart;
@@ -214,6 +217,28 @@ pub(crate) struct Judged {
     pub(crate) lost: Option<RunStart>,
     /// The same for what was reported alone.
     pub(crate) reported: Option<RunStart>,
+    /// Whether time went back. The engine has one word for a step of the clock that was reported and one that it found, so
+    /// this is there for both, until a frame is accepted. Who hears the reports knows which it is.
+    pub(crate) went_back: Option<WentBack>,
+}
+
+/// How a tracker found that time went back. Its text is for the log and for a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WentBack {
+    /// A reading or a frame has a time from before the last reading.
+    Reading,
+    /// The frame has a time from before the last one that the engine ran. No report explains that.
+    Frame,
+}
+
+impl fmt::Display for WentBack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            // The engine has no words for it.
+            Self::Reading => f.write_str("a time is from before the last reading"),
+            Self::Frame => ContinuityError::Regression.fmt(f),
+        }
+    }
 }
 
 impl Continuity {
@@ -263,6 +288,7 @@ impl Continuity {
         let marks = EngineMarks::new(last_frame_time);
         let mut inputs_go_on = true;
         let mut one_was_silent = false;
+        let mut a_reading_was_later = false;
         // Each is asked, because each has to have a token of this frame.
         for (input, reading) in self.inputs.iter_mut().zip(readings) {
             if let (Some(input), Some(reading)) = (input, reading) {
@@ -275,13 +301,21 @@ impl Continuity {
                     verdict.reason == Reason::Missed
                         || verdict.breaks.contains(Break::LapsedSubscription)
                 });
+                a_reading_was_later |=
+                    verdict.is_some_and(|verdict| verdict.breaks.contains(Break::ClockStep));
             }
         }
-        let Some(verdict) = self.frames.judge(placed.seconds, marks) else {
+        let verdict = self.frames.judge(placed.seconds, marks);
+        let went_back = match verdict {
+            Err(ContinuityError::Regression) => Some(WentBack::Frame),
+            _ => a_reading_was_later.then_some(WentBack::Reading),
+        };
+        let Ok(verdict) = verdict else {
             return Judged {
                 continuous: false,
                 lost: Some(RunStart::NotContinuous),
                 reported: None,
+                went_back,
             };
         };
         let word = |cause, word| verdict.breaks.contains(cause).then_some(word);
@@ -304,6 +338,15 @@ impl Continuity {
             continuous,
             lost: first_of([reported, by_time]).or(without_a_word),
             reported,
+            went_back,
+        }
+    }
+
+    /// Tells each input's tracker of a reading at this time of the run.
+    #[cfg(test)]
+    pub(crate) fn has_seen(&mut self, seconds: f64) {
+        for input in self.inputs.iter_mut().flatten() {
+            input.tracker.continuity.sighted(seconds).unwrap();
         }
     }
 
@@ -330,10 +373,10 @@ impl Tracker {
         }
     }
 
-    /// `None` when it refuses to judge. Nobody knows then, so the frame is not continuous.
-    fn judge(&mut self, seconds: f64, marks: EngineMarks) -> Option<Verdict> {
-        let verdict = self.continuity.verdict(seconds, marks).ok();
-        self.token = verdict.map(|verdict| verdict.token);
+    /// An error when it refuses to judge. Nobody knows then, so the frame is not continuous.
+    fn judge(&mut self, seconds: f64, marks: EngineMarks) -> Result<Verdict, ContinuityError> {
+        let verdict = self.continuity.verdict(seconds, marks);
+        self.token = verdict.ok().map(|verdict| verdict.token);
         verdict
     }
 
@@ -360,7 +403,7 @@ impl InputTracker {
             // that. A time below zero is as good as any other, and the gap that a reading ends is in the verdict.
             let _ = self.tracker.continuity.sighted(counts_at);
         }
-        self.tracker.judge(seconds, marks)
+        self.tracker.judge(seconds, marks).ok()
     }
 }
 

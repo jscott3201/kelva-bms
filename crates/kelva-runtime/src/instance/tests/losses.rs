@@ -13,7 +13,7 @@ use crate::tests::made_up_rule::{
     CARD, TEMPERATURE, VECTORS, binding, load, other_point, point, program_on,
 };
 
-fn held(cause: HoldCause) -> Answer {
+pub fn held(cause: HoldCause) -> Answer {
     let input = HeldInput {
         input: "x".into(),
         cause,
@@ -22,12 +22,12 @@ fn held(cause: HoldCause) -> Answer {
 }
 
 /// The number of the run, the place of the frame in it, and why it began.
-fn began(frame: &Frame) -> (u64, u64, RunStart) {
+pub fn began(frame: &Frame) -> (u64, u64, RunStart) {
     (frame.run.number, frame.number, frame.run.cause)
 }
 
 /// A frame that is due now, on what the table has.
-fn frame_as_is(instance: &mut Instance, table: &Table) -> Frame {
+pub fn frame_as_is(instance: &mut Instance, table: &Table) -> Frame {
     instance.step(|| table.now(), &table.latest).unwrap()
 }
 
@@ -155,7 +155,7 @@ fn a_frame_that_copied_readings_from_both_sides_of_a_loss_gives_no_verdict_on_th
 }
 
 /// A rule that finds `x` too high beside another temperature.
-fn on_two_inputs(table: &Table) -> BoundRule {
+pub fn on_two_inputs(table: &Table) -> BoundRule {
     let blocks = [
         ("ratio", "Reals.Divide", &[][..]),
         ("high", "Reals.GreaterThreshold", &[("t", 0.1)]),

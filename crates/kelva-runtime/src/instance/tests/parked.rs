@@ -57,7 +57,7 @@ fn an_instance_whose_clock_leaves_the_cadence_is_parked_whatever_it_did_and_the_
         stays_parked(&mut instance, &table, &why, first.run);
         let line = format!(
             "ERROR a fault rule is parked until the node starts again rule=\"MADE-UP\" run=1 \
-             why=the engine has no place for its time: {text}"
+             why=its times are wrong: {text}"
         );
         assert_eq!(log.lines(), [line]);
     }

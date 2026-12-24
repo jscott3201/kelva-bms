@@ -155,6 +155,7 @@ fn an_instance_that_starts_after_a_loss_lost_nothing_and_knows_when_it_was() {
     assert_eq!(hears(&mut instance), []);
     let lost_at: Vec<_> = instance.lost_at().collect();
     assert_eq!(lost_at, [Some(MonotonicTime::from_origin(Duration::ZERO))]);
+    assert!(!instance.step_since_frame);
 }
 
 #[test]
@@ -269,4 +270,23 @@ fn whoever_can_tell_of_a_loss_keeps_no_instance_and_can_go_to_any_thread() {
     // There is nobody to tell.
     step(&clock, &losses);
     losses.lapsed([point(1)]);
+}
+
+/// A lapse is told after the instance has listened, and before it finds the step.
+#[test]
+fn what_is_told_around_the_step_that_an_instance_found_is_heard_and_lets_no_older_reading_through()
+{
+    let (clock, losses) = simulated();
+    let mut instance = listener(&losses, [1]);
+    losses.lapsed([point(1)]);
+    clock.advance(Duration::from_secs(1));
+    let found = clock.clock().now().monotonic();
+    instance.found_a_step(found);
+    assert_eq!(hears(&mut instance), [(Break::LapsedSubscription, Some(0))]);
+    assert_eq!(instance.lost_at().next(), Some(Some(found)));
+    instance.tell_of_the_step();
+    assert!(hears(&mut instance).is_empty() && !instance.step_since_frame);
+    step(&clock, &losses);
+    assert_eq!(hears(&mut instance), [(Break::ClockStep, None)]);
+    assert!(instance.step_since_frame);
 }
