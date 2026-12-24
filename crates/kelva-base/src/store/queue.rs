@@ -8,11 +8,11 @@
 //! panic. Nothing else ends it.
 
 use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::StoreError;
 use super::holding::Holding;
+use super::locks::{Condvar, Mutex, MutexGuard, PoisonError};
 use super::wait::Wait;
 
 /// How many changes of the command lane go ahead in a row of one that waits in the other lane.
