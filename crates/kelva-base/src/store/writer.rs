@@ -18,6 +18,7 @@ use super::queue::Lane;
 use super::said::Said;
 use super::wait::{Retry, Wait, now};
 use super::{Shape, Shared, Store, StoreError, another, make_tables};
+use crate::meter::Written;
 
 /// The connection of one crate to the [`Store`], with which it reads and changes its own tables.
 ///
@@ -45,6 +46,8 @@ pub struct Writer {
     limit: Duration,
     /// The guard of a service's changes. A core part has none, and SQLite asks nobody then.
     guard: Option<Arc<Guard>>,
+    /// The bytes of a service's changes. Those of a core part have no number of their own.
+    written: Option<Written>,
     /// Below the connection, so that it closes after it.
     store: Store,
 }
@@ -137,12 +140,14 @@ impl Drop for Open {
 }
 
 impl Open {
-    /// `connection` has its settings and its tables. From here on it stores nothing but changes, and each of them may
-    /// ask for a checkpoint. The `guard` is asked during every statement, and is on when it is told to be.
+    /// `connection` has its settings and its tables. From here on it stores nothing but changes, and each of them is
+    /// counted, in `written` too, and may ask for a checkpoint. The `guard` is asked during every statement, and is on when
+    /// it is told to be.
     fn new(
         mut connection: Connection,
         checkpointer: &Arc<Checkpointer>,
         guard: Option<&Arc<Guard>>,
+        written: Option<Written>,
     ) -> Result<Self, StoreError> {
         let ends = Ends::of(&mut connection)?;
         if let Some(guard) = guard {
@@ -151,7 +156,7 @@ impl Open {
         let checkpointer = Arc::clone(checkpointer);
         // It takes the place of the checkpoint that SQLite would run here. An error of it would be one of the commit.
         connection.wal_hook(Some(move |_: &mut _, pages| {
-            checkpointer.committed(pages);
+            checkpointer.committed(pages, written.as_ref());
             Ok(())
         }))?;
         Ok(Self { connection, ends })
@@ -233,8 +238,9 @@ impl Writer {
         shapes: &[Shape],
         lane: Lane,
         limit: Duration,
-        guard: Option<Arc<Guard>>,
+        service: Option<(Arc<Guard>, Written)>,
     ) -> Self {
+        let (guard, written) = service.unzip();
         Self {
             open: None,
             reopening: Retry::default(),
@@ -243,6 +249,7 @@ impl Writer {
             lane,
             limit,
             guard,
+            written,
             store: store.clone(),
         }
     }
@@ -299,6 +306,9 @@ impl Writer {
     /// SQLite can end the transaction while `change` runs, as it does when the disk is full. Nothing of the
     /// change is stored then, whatever `change` does after that and also when it gives `Ok`.
     ///
+    /// A savepoint that is taken back, a failed statement that `change` passes over and an index over a table with rows can
+    /// write bytes that [nobody counts](super::INTO_THE_LOG#what-it-misses).
+    ///
     /// # Errors
     ///
     /// [`ChangeError`], which says whether the change can turn up all the same. After too long a wait it is
@@ -332,6 +342,9 @@ impl Writer {
         };
         // Below the turn, so that a panic closes the connection before the next one has its turn.
         let mut open = open;
+        let bytes = &self.store.0.checkpointer.bytes;
+        let mut attempt = bytes.attempt(self.written.as_ref());
+        let (said, rows) = (Said::so_far(), open.connection.total_changes());
         let has_begun = |error: Option<&StoreError>| {
             has_waited();
             queue.holding().has_asked(error);
@@ -342,13 +355,17 @@ impl Writer {
             change(transaction)
         };
         let (changed, is_sound) = open.change(&self.store.0.files, wait, has_begun, change);
-        if self
-            .guard
-            .as_ref()
-            .is_some_and(|guard| guard.has_ended_it().is_some())
-        {
+        let guard = self.guard.as_ref();
+        let is_ended_by_the_guard = guard.is_some_and(|guard| guard.has_ended_it().is_some());
+        if is_ended_by_the_guard {
             queue.holding().is_ended_by_the_guard();
         }
+        // A connection that is not sound may have met an error of the disk that the closure keeps to itself.
+        let has_failed = is_ended_by_the_guard || !is_sound || said.was_full();
+        // A rollback does not take the count of the rows back.
+        let has_changed = open.connection.total_changes() != rows;
+        attempt.is_counted = changed.is_ok() || !(has_failed || has_changed);
+        drop(attempt);
         let open = is_sound.then_some(open).filter(Open::is_idle);
         drop(turn);
         self.open = open;
@@ -406,7 +423,8 @@ impl Writer {
             return Err(StoreError::NoTable);
         }
         self.has_tables = has_all;
-        Open::new(connection, checkpointer, self.guard.as_ref())
+        let written = self.written.clone();
+        Open::new(connection, checkpointer, self.guard.as_ref(), written)
     }
 }
 

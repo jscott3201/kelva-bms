@@ -194,7 +194,7 @@ fn nobody_writes_beside_another_whatever_becomes_of_the_turns() {
 }
 
 #[test]
-fn the_longest_wait_of_each_lane_is_told_once() {
+fn the_longest_wait_of_each_lane_stays_and_to_ask_changes_nothing() {
     let queue = Queue::default();
     let ms = Duration::from_millis;
     for (lane, waited) in [(C, 3), (O, 40), (C, 7), (O, 10), (C, 5)] {
@@ -204,8 +204,9 @@ fn the_longest_wait_of_each_lane_is_told_once() {
         command: ms(command),
         other: ms(other),
     };
-    assert_eq!(queue.take_longest(), longest(7, 40));
-    assert_eq!(queue.take_longest(), longest(0, 0));
+    assert_eq!(queue.longest(), longest(7, 40));
+    assert_eq!(queue.longest(), longest(7, 40));
     queue.has_waited(O, ms(1));
-    assert_eq!(queue.take_longest(), longest(0, 1));
+    queue.has_waited(C, ms(8));
+    assert_eq!(queue.longest(), longest(8, 40));
 }

@@ -12,7 +12,7 @@ use tokio::task::yield_now;
 use tokio::time::timeout;
 
 use super::building::{
-    Building, ON, Running, SECOND, fan, left, mode, on_each_line, setpoint, until,
+    Building, Log, ON, Running, SECOND, fan, left, mode, on_each_line, setpoint, until,
 };
 use super::held_locks::count;
 use super::order::STOP;
@@ -175,6 +175,7 @@ async fn what_waits_or_comes_free_of_an_api_that_was_given_up_writes_nothing_dur
 #[tokio::test(start_paused = true)]
 async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_still_does() {
     for way in WAYS {
+        let log = Log::new();
         let (building, mut node) = Building::with_node().await;
         node.turn_on_the_fan().await;
         let late = node.handle_of_the_api();
@@ -196,6 +197,9 @@ async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_
         assert_eq!(left(&stopped), []);
         assert_eq!(building.refused(), [REFUSED]);
         assert_eq!(building.slot(SETPOINT).await, None);
+        // What the node has used is in the log after such a stop too.
+        let lines = log.with("INFO ");
+        assert!(lines.last().unwrap().contains("bytes written part="));
     }
 }
 

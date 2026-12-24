@@ -23,6 +23,8 @@
 //!    local time is at an instant. It is there with the feature `time-zone`.
 //! 10. [`redacted`]: the two types for what may never be in the log, an error or a panic: a secret, and what is
 //!     personal, such as the name of a person.
+//! 11. `meter`: the one registry of what the node uses itself, such as the bytes that each writer puts on the disk, and
+//!     how each number was found. It is there with the feature `store`.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -37,6 +39,8 @@ pub mod digest;
 pub mod id;
 #[cfg(feature = "store")]
 pub mod journal;
+#[cfg(feature = "store")]
+pub mod meter;
 pub mod redacted;
 pub mod site_revision;
 #[cfg(feature = "store")]

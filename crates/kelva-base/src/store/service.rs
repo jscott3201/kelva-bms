@@ -14,6 +14,7 @@ use super::wait::{Retry, Wait, now};
 use super::writer::{ChangeError, Writer};
 use super::{BUSY_TIMEOUT, Shape, Store, StoreError};
 use crate::journal::NotAppended;
+use crate::meter::{Found, Written};
 
 /// The table of the service parts of the node that write to the store: runtime state with one row for each. The generation
 /// goes up with every writer that the service gets, and never down.
@@ -109,11 +110,11 @@ impl ServiceWriter {
         wait: &Wait,
     ) -> Result<Self, StoreError> {
         // Before it asks the disk for anything. One that hangs there and is given up is then behind whoever comes after it.
-        let place = store.next_place(part);
+        let (place, written) = store.next_place(part);
         let guard = Guard::of(limit);
         let shapes = [shapes, &[SHAPE]].concat();
-        let its_guard = Some(Arc::clone(&guard));
-        let mut writer = Writer::new(store, &shapes, Lane::Other, BUSY_TIMEOUT, its_guard);
+        let service = Some((Arc::clone(&guard), written));
+        let mut writer = Writer::new(store, &shapes, Lane::Other, BUSY_TIMEOUT, service);
         #[cfg(feature = "fault-injection")]
         store.faults().strike(At::TheOpening);
         let opened = writer.open(wait);
@@ -288,20 +289,47 @@ impl ServiceWriter {
     }
 }
 
+/// What a store knows of a service while it is open.
+#[derive(Debug)]
+pub(super) struct Service {
+    /// Which one its newest writer is, of those that were opened here. All of them are in this process.
+    newest: u64,
+    written: Written,
+}
+
+impl Default for Service {
+    fn default() -> Self {
+        Self {
+            newest: 0,
+            written: Written::of(Found::Counted),
+        }
+    }
+}
+
 impl Store {
-    /// The place of one more writer of `part`, after which the ones before it raise no generation any more.
-    fn next_place(&self, part: &'static str) -> u64 {
+    /// The place of one more writer of `part`, after which the ones before it raise no generation any more. All of them add to
+    /// the one number beside it.
+    fn next_place(&self, part: &'static str) -> (u64, Written) {
         let services = self.0.services.lock();
         let mut services = services.unwrap_or_else(PoisonError::into_inner);
-        let place = services.entry(part).or_default();
-        *place += 1;
-        *place
+        let service = services.entry(part).or_default();
+        service.newest += 1;
+        (service.newest, service.written.clone())
+    }
+
+    /// How much the writers of the service `part` have added to the write-ahead log. It is a part of what
+    /// [all](super::INTO_THE_LOG) have, and the service need not have a writer yet.
+    #[must_use]
+    pub fn written_by(&self, part: &'static str) -> Written {
+        let services = self.0.services.lock();
+        let mut services = services.unwrap_or_else(PoisonError::into_inner);
+        services.entry(part).or_default().written.clone()
     }
 
     fn newest_place(&self, part: &str) -> Option<u64> {
         let services = self.0.services.lock();
         let services = services.unwrap_or_else(PoisonError::into_inner);
-        services.get(part).copied()
+        services.get(part).map(|service| service.newest)
     }
 }
 

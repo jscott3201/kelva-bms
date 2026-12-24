@@ -117,7 +117,7 @@ impl Watched {
         assert_eq!(self.queue.who_waits(), (0, 0, false));
         assert_eq!(self.queue.holding().by, None);
         let [command, other] = longest.map(Duration::from_millis);
-        assert_eq!(self.queue.take_longest(), LongestWaits { command, other });
+        assert_eq!(self.queue.longest(), LongestWaits { command, other });
     }
 }
 

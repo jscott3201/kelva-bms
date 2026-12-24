@@ -49,13 +49,12 @@ fn how_long_a_small_change_waits_behind_three_bulk_jobs() {
             let mut small = store.writer_in(lane, BUSY_TIMEOUT, &[NOTES]).unwrap();
             for _ in 0..500 {
                 thread::sleep(Duration::from_millis(20));
-                let _ = store.take_longest_waits();
-                write(&mut small, "small").unwrap();
-                let longest = store.take_longest_waits();
-                waited.push(match lane {
-                    Lane::Command => longest.command,
-                    Lane::Other => longest.other,
+                let wait = Wait::of(PATIENCE);
+                let stored = small.change(|transaction| {
+                    waited.push(wait.passed());
+                    insert(transaction, "small")
                 });
+                stored.unwrap();
             }
             is_over.store(true, Ordering::Relaxed);
         });
@@ -67,6 +66,23 @@ fn how_long_a_small_change_waits_behind_three_bulk_jobs() {
         );
         println!("  {:?}", store.checkpoints());
     }
+}
+
+/// What each commit costs. Run it in turns on two commits of the repository to compare them.
+#[test]
+#[ignore = "it measures and checks nothing"]
+fn how_long_a_small_change_takes() {
+    let folder = Folder::new();
+    let (_store, mut writer) = open(&folder);
+    let mut took = Vec::new();
+    for _ in 0..20_000 {
+        let wait = Wait::of(PATIENCE);
+        writer.change(|change| insert(change, "small")).unwrap();
+        took.push(wait.passed());
+    }
+    let mean = took.iter().sum::<Duration>() / 20_000;
+    let [half, most] = [50, 99].map(|of| percentile(&mut took, of));
+    println!("mean {mean:?}, 50 % {half:?}, 99 % {most:?}");
 }
 
 /// Four writers for a while, each with a change of `rows` rows and then a pause.

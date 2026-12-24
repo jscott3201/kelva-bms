@@ -162,12 +162,10 @@
 //!
 //! This module is behind the cargo feature `simulated-clock`, as the clock is, and no release build has it.
 
-mod utc;
-
 use std::fmt::{self, Debug, Display};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::clock::{BootId, Clock, SimulatedClock};
+use crate::clock::{BootId, Clock, SimulatedClock, utc_text};
 
 /// What a case is run on.
 pub trait UnderTest: Sized {
@@ -269,7 +267,7 @@ pub fn run<T: UnderTest>(
             if machine.run > 1 {
                 lines.push(format!("  machine up: {machine_time:?}"));
             }
-            lines.push(format!("  civil time: {}", utc::text(now.civil())));
+            lines.push(format!("  civil time: {}", utc_text(now.civil())));
             lines.push(format!("  expected:   {}", in_words(&row.expects)));
             lines.push(format!("  actual:     {}", in_words(&actual)));
             return Err(Failure(lines.join("\n")));

@@ -8,6 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::meter::Source;
 use kelva_drivers::bacnet;
 use kelva_node::configuration::Configuration;
 use kelva_node::node::{
@@ -206,6 +207,7 @@ async fn run_to_the_end(
             return Some((was_asked, *not_started.stopped));
         }
     };
+    node.meter().add("log", Source::written(log.written()));
     info!("the node runs");
     let was_asked = is_asked(&node.until_it_is_to_stop().await);
     Some((was_asked, node.stop().await))

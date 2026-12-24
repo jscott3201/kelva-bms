@@ -474,7 +474,7 @@ impl Diary {
     fn write(&self, what: &str) {
         let now = self.clock.now();
         let time = now.monotonic().since_origin();
-        let (boot, civil) = (self.boot.as_str(), utc::text(now.civil()));
+        let (boot, civil) = (self.boot.as_str(), utc_text(now.civil()));
         let line = format!("{what} at {time:?} of {boot}, {civil}");
         self.lines.borrow_mut().push(line);
     }
@@ -577,7 +577,7 @@ fn a_case_can_begin_at_either_end_of_civil_time() {
     for starts_at in [UNIX_EPOCH + furthest, UNIX_EPOCH - furthest] {
         let lines = Lines::default();
         run::<Diary>(starts_at, lines.clone(), [at_once().expect_nothing()]).unwrap();
-        let civil = utc::text(starts_at);
+        let civil = utc_text(starts_at);
         let start = format!("start at 86400s of machine-run-1, {civil}");
         assert_eq!(lines.borrow()[0], start);
     }
@@ -670,15 +670,15 @@ fn a_civil_time_is_told_as_its_date_and_time_in_utc() {
     ];
     for (seconds, expected) in after_1970 {
         assert_eq!(
-            utc::text(UNIX_EPOCH + Duration::from_secs(seconds)),
+            utc_text(UNIX_EPOCH + Duration::from_secs(seconds)),
             expected
         );
     }
     // A clock that was never set can stand before 1970.
     let half = Duration::from_millis(500);
     assert_eq!(
-        utc::text(UNIX_EPOCH - half),
+        utc_text(UNIX_EPOCH - half),
         "1969-12-31T23:59:59.500000000Z"
     );
-    assert_eq!(utc::text(UNIX_EPOCH - 24 * HOUR), "1969-12-31T00:00:00Z");
+    assert_eq!(utc_text(UNIX_EPOCH - 24 * HOUR), "1969-12-31T00:00:00Z");
 }

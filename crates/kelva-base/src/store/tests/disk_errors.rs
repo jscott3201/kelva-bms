@@ -74,7 +74,10 @@ fn assert_stores_only_changes(writer: &mut Writer) {
 }
 
 /// Reads from a log that is cut while the transaction goes on.
-fn read_a_cut_log(folder: &Folder, transaction: &Transaction<'_>) -> Result<(), StoreError> {
+pub(super) fn read_a_cut_log(
+    folder: &Folder,
+    transaction: &Transaction<'_>,
+) -> Result<(), StoreError> {
     let _cut = Cut::of(folder);
     // Else the pages are still in memory.
     transaction.execute_batch("PRAGMA shrink_memory")?;
@@ -139,14 +142,17 @@ fn an_error_of_the_disk_in_a_reading_ends_the_connection_also_when_nobody_says_s
     }
 }
 
+/// Lets the store become no larger, and then needs more. The error is that of SQLite, of which the store has not heard yet.
+pub(super) fn insert_with_no_room(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    let pages: i64 = transaction.pragma_query_value(None, "page_count", |row| row.get(0))?;
+    transaction.pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))?;
+    transaction.execute_batch("INSERT INTO base_note (words) VALUES (hex(zeroblob(30000)))")
+}
+
 #[test]
 fn a_full_disk_keeps_its_connection() {
     let (folder, _store, _writer, mut second) = two_writers();
-    let full = second.change(|transaction| {
-        let pages: i64 = transaction.pragma_query_value(None, "page_count", |row| row.get(0))?;
-        transaction.pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))?;
-        insert(transaction, &"long ".repeat(10_000))
-    });
+    let full = second.change(|change| Ok(insert_with_no_room(change)?));
     assert_eq!(full, Err(ChangeError::NotStored(StoreError::Full)));
     assert!(is_marked(&mut second));
     write(&mut second, "two").unwrap();
@@ -325,10 +331,12 @@ fn a_change_whose_last_step_the_disk_fails_is_not_known_and_the_next_has_a_new_c
 
 fn the_log_may_not_grow() {
     let folder = Folder::new();
-    let (_store, mut writer) = open(&folder);
+    let (store, mut writer) = open(&folder);
     let mut stored = 0;
+    let says = || store.0.checkpointer.bytes.into_the_log.total().to_string();
     let failed = loop {
         mark(&mut writer);
+        assert!(says().ends_with(" counted"), "{}", says());
         match write(&mut writer, "small") {
             Ok(()) => stored += 1,
             Err(error) => break error,
@@ -341,6 +349,8 @@ fn the_log_may_not_grow() {
         "{failed:?}"
     );
     assert!(stored > 10, "{stored}");
+    // Some of its pages can be in the log all the same.
+    assert!(says().ends_with(" estimated"), "{}", says());
     assert!(!is_marked(&mut writer));
     // The same in the middle of a change, which writes what does not fit into the memory of the connection.
     mark(&mut writer);

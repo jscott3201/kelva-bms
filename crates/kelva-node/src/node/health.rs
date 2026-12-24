@@ -25,7 +25,7 @@ use tokio::time::sleep;
 use tracing::{error, info, warn};
 
 /// How long it is from one look to the next.
-const LOOK: Duration = Duration::from_secs(1);
+pub(super) const LOOK: Duration = Duration::from_secs(1);
 
 /// How the parts of a node are doing.
 #[derive(Clone, Debug)]

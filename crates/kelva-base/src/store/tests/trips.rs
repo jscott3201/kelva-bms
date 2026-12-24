@@ -29,9 +29,9 @@ fn compute_for(time: Duration) {
     }
 }
 
-/// How many changes of anybody have had the lock since this was last asked.
+/// How many changes of anybody have had the lock.
 fn asked(store: &Store) -> u64 {
-    store.take_lock_times().iter().map(|it| it.changes).sum()
+    store.lock_times().iter().map(|it| it.changes).sum()
 }
 
 /// Lets the disk hold up `count` changes of `service`, whatever pause it has, and says how long the one after each is.
@@ -98,9 +98,9 @@ fn a_statement_that_computes_past_the_guard_is_the_services_own_doing_and_needs_
         assert_eq!(ended, refused(StoreError::HeldTooLong(SHORT)));
         if trips(&service) == [1, 0] {
             assert_eq!(service.rests_for(), None);
-            drop(store.take_lock_times());
+            let before = asked(&store);
             let _ = service.change(&notes_with(&["one"]));
-            assert_eq!(asked(&store), 1);
+            assert_eq!(asked(&store), before + 1);
             return;
         }
         assert_eq!(trips(&service), [0, 1]);
@@ -175,7 +175,7 @@ fn after_a_change_that_the_disk_held_up_the_store_is_left_alone_for_a_second_and
     // The disk is quick again, and nobody has told the service.
     let change = notes_with(&["one"]);
     let too_long: Result<Done, Refused> = refused(StoreError::HeldTooLong(SHORT));
-    drop(store.take_lock_times());
+    let before = asked(&store);
     write(&mut core, "core").unwrap();
     let read = service.read(|moment| notes_of(moment));
     assert_eq!(read, Ok(vec!["core".to_owned()]));
@@ -187,7 +187,7 @@ fn after_a_change_that_the_disk_held_up_the_store_is_left_alone_for_a_second_and
     assert!(began.elapsed() >= SECOND + SHORT * 2);
     // It was asked for the change of the core and for each try, and never in between.
     let [own, of_the_disk] = trips(&service);
-    assert_eq!(asked(&store), 1 + own + of_the_disk);
+    assert_eq!(asked(&store), before + 1 + own + of_the_disk);
     assert_eq!(notes(&folder), ["core", "one"]);
 }
 
@@ -249,9 +249,9 @@ fn another_error_neither_ends_the_pause_nor_makes_it_longer() {
         };
         assert!(is_expected(&error), "{error:?}");
         // The pause was passed over for that one alone.
-        drop(store.take_lock_times());
+        let before = asked(&store);
         assert_eq!(service.change(change), too_long);
-        assert_eq!(asked(&store), 0);
+        assert_eq!(asked(&store), before);
         let _ = process.execute_batch("ROLLBACK");
     }
     assert_eq!(

@@ -40,7 +40,6 @@ fn opened() -> (Folder, Store, Writer, Writer) {
     let folder = Folder::new();
     let (store, base) = open(&folder);
     let model = store.writer(&[A_TABLE_OF_THE_MODEL, NOTES]).unwrap();
-    drop(store.take_lock_times());
     (folder, store, base, model)
 }
 
@@ -138,12 +137,39 @@ fn a_refusal_early_in_a_slow_change_does_not_make_the_slow_ones_told_again() {
 fn a_change_that_does_not_get_the_lock_has_not_held_it() {
     let (folder, store, mut base, _model) = opened();
     base.wait_at_most(Duration::from_millis(5));
+    let before = store.lock_times();
     let process = other(&folder, "BEGIN IMMEDIATE");
     assert!(write(&mut base, "one").is_err());
-    assert_eq!(store.take_lock_times(), []);
+    assert_eq!(store.lock_times(), before);
     drop(process);
     assert_eq!(write(&mut base, "one"), Ok(()));
-    assert_eq!(store.take_lock_times()[0].changes, 1);
+    assert_eq!(store.lock_times()[0].changes, before[0].changes + 1);
+}
+
+/// The figure of the design is 50 ms, and one that takes just as long keeps to it.
+#[test]
+fn the_changes_of_a_crate_that_hold_the_lock_for_more_than_50_ms_are_counted_beside_all_of_them() {
+    let us = Duration::from_micros;
+    let mut times = super::super::holding::Times::default();
+    for (lasted, over_the_bound, longest) in [
+        (3_000, 0, 3_000),
+        (50_000, 0, 50_000),
+        (50_001, 1, 50_001),
+        (3_000_000, 2, 3_000_000),
+        (1_999, 2, 3_000_000),
+    ] {
+        times.add(us(lasted));
+        let said = times.of("model");
+        assert_eq!(
+            (said.over_the_bound, said.longest),
+            (over_the_bound, us(longest))
+        );
+    }
+    let said = times.of("model");
+    assert_eq!(
+        (said.by, said.changes, said.mean),
+        ("model", 5, us(621_000))
+    );
 }
 
 /// The design has both figures, and the guide tells people the second.
@@ -160,7 +186,7 @@ fn a_service_may_hold_the_lock_for_two_seconds_and_a_longer_hold_of_anybody_is_t
 fn a_slow_commit_of_a_service_is_told_and_counts_in_the_time_of_its_crate() {
     let (_folder, store, _base, _model) = opened();
     let mut service = service(&store, PATIENCE);
-    drop(store.take_lock_times());
+    let before = store.lock_times();
     store
         .0
         .checkpointer
@@ -173,12 +199,15 @@ fn a_slow_commit_of_a_service_is_told_and_counts_in_the_time_of_its_crate() {
     store.0.checkpointer.seams.at_a_commit(|| ());
     assert!(service.change(&change).is_ok());
 
-    let times = store.take_lock_times();
-    assert_eq!(times.len(), 1);
-    assert_eq!((times[0].by, times[0].changes), ("base", 2));
-    assert!(times[0].longest >= SHORT);
-    assert!(times[0].mean >= SHORT / 2 && times[0].mean < times[0].longest);
-    assert_eq!(store.take_lock_times(), []);
+    let times = store.lock_times();
+    assert_eq!(
+        (times[0].by, times[0].changes),
+        ("base", before[0].changes + 2)
+    );
+    assert!(times[0].longest >= SHORT && times[0].mean < times[0].longest);
+    // That of the other crate has not changed, and to ask changes nothing.
+    assert_eq!(times[1..], before[1..]);
+    assert_eq!(store.lock_times(), times);
 }
 
 #[test]
@@ -191,7 +220,7 @@ fn a_change_that_the_guard_has_ended_is_not_told() {
     assert!(service.change(&endless).is_err());
     assert_eq!(told_of_crates(&store), []);
     // Its time counts all the same.
-    assert!(store.take_lock_times()[0].longest >= SHORT);
+    assert!(store.lock_times()[0].longest >= SHORT);
     // The next one is not taken for that one.
     assert!(patiently(&mut service, &notes_with(&["one"])).0.is_ok());
     assert_eq!(told_of_crates(&store), [(Some("base"), 1)]);
@@ -247,5 +276,5 @@ fn an_error_of_the_disk_is_not_taken_for_another_process() {
         holding.ends();
         assert_eq!(holding.holder(), None);
     }
-    assert_eq!(holding.take_times().len(), 1);
+    assert_eq!(holding.times().len(), 1);
 }

@@ -5,6 +5,7 @@ use std::sync::Barrier;
 
 use super::*;
 use crate::node::Stopped;
+use crate::node::aside::READ;
 use crate::node::start::LONGEST_STEP;
 
 /// One without a thread, so that the test makes each look.
@@ -192,7 +193,7 @@ fn a_stop_is_ended_ten_seconds_after_the_last_line_that_the_slowest_one_has() {
         // The one that sees the request.
         assert_eq!(watched.round_after(SECOND, true), None);
         let steps: Duration = specs::STEPS.into_iter().map(specs::stop_limit).sum();
-        let last_line = wait + steps + specs::LAST_WORK + specs::LAST_LINES;
+        let last_line = wait + steps + READ + specs::LAST_WORK + specs::LAST_LINES;
         for part in specs::STEPS {
             watched.children.stopping = Some(part);
         }

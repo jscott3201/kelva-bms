@@ -15,6 +15,7 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kelva_base::meter::{Found, Written};
 use tracing::error;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -35,6 +36,25 @@ enum Entry {
 pub struct Log {
     entries: SyncSender<Entry>,
     lost: Arc<AtomicU64>,
+    written: Written,
+}
+
+/// Counts what `out` takes. What a disk gets of it, and when, is up to whoever reads the log.
+struct Counting<W> {
+    out: W,
+    written: Written,
+}
+
+impl<W: Write> Write for Counting<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let taken = self.out.write(bytes)?;
+        self.written.add(taken as u64);
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
 }
 
 impl Log {
@@ -63,18 +83,26 @@ impl Log {
         Ok(log)
     }
 
-    fn to(mut out: impl Write + Send + 'static, lines: usize) -> io::Result<Self> {
+    fn to(out: impl Write + Send + 'static, lines: usize) -> io::Result<Self> {
         let (entries, receiver) = sync_channel(lines);
         let lost = Arc::new(AtomicU64::new(0));
         let log = Self {
             entries,
             lost: Arc::clone(&lost),
+            written: Written::of(Found::Counted),
         };
+        let written = log.written();
+        let mut out = Counting { out, written };
         let write = move || write(&receiver, &lost, &mut out);
         thread::Builder::new()
             .name("kelva-log".to_owned())
             .spawn(write)?;
         Ok(log)
+    }
+
+    /// How many bytes of lines have gone out. A line that is lost is none of them.
+    pub fn written(&self) -> Written {
+        self.written.clone()
     }
 
     /// Waits until every line so far is written, for `limit` at most.
@@ -151,6 +179,7 @@ mod tests {
     use std::process::Command;
     use std::sync::mpsc::RecvTimeoutError;
 
+    use kelva_base::meter::Reading;
     use kelva_base::redacted::{Personal, Secret};
     use tracing::info;
 
@@ -264,6 +293,51 @@ mod tests {
             }
         }
         assert!((2..=4).contains(&lines), "{lines}");
+    }
+
+    /// Takes ten bytes at a time, and none of a line that begins with `x`.
+    struct Picky(SyncSender<usize>);
+
+    impl Write for Picky {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if bytes[0] == b'x' {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            let taken = bytes.len().min(10);
+            self.0.send(taken).map_err(io::Error::other)?;
+            Ok(taken)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_log_counts_the_bytes_that_were_taken_and_none_of_a_line_that_was_lost_or_not_taken() {
+        let (takes, taken) = sync_channel(1_000);
+        let log = Log::to(Picky(takes), 100).unwrap();
+        for line in ["a line of 26 bytes in all\n", "x is not taken\n", "short\n"] {
+            (&log).write_all(line.as_bytes()).unwrap();
+        }
+        log.finish(Duration::from_secs(10));
+        assert_eq!(taken.try_iter().sum::<usize>(), 26 + 6);
+        assert_eq!(
+            log.written().total(),
+            Reading::Known(26 + 6, Found::Counted)
+        );
+
+        // Nobody reads: three or four lines find room, and the other ones are lost.
+        let (writes, written) = sync_channel(0);
+        let log = Log::to(Slow(writes), 3).unwrap();
+        (0..100).for_each(|_| (&log).write_all(b"a line\n").unwrap());
+        let counted = log.written();
+        // Without its last copy the thread of the log ends once it has written what waits.
+        drop(log);
+        let bytes = written.iter().map(|text| text.len() as u64).sum();
+        // The line about the lost ones counts too.
+        assert!((7 * 2 + 1..7 * 100).contains(&bytes), "{bytes}");
+        assert_eq!(counted.total(), Reading::Known(bytes, Found::Counted));
     }
 
     #[test]
