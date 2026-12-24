@@ -48,7 +48,8 @@ pub fn newest_entry(moment: &Transaction<'_>, kind: &str) -> Result<Option<Store
 ///
 /// # Errors
 ///
-/// As for [`newest_entry`]: an entry whose run is no name of one counts as one of another run, and is damaged. And
+/// [`NoEntry::Damaged`] when that entry was read and does not hold. One whose run is no name of one counts as one of another
+/// run, and is damaged. [`NoEntry::Store`], also when the page on which an entry begins is damaged. And
 /// [`NoEntry::TooFarBack`] when the last thousand entries are all of this run, and there are more.
 pub fn newest_of_another_boot(
     moment: &Transaction<'_>,
