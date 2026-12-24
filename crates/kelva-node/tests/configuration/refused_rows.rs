@@ -419,7 +419,11 @@ fn value() -> impl Strategy<Value = Value> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig {
+        failure_persistence: None,
+        max_shrink_time: 10_000,
+        ..ProptestConfig::default()
+    })]
 
     /// Rows are refused, or the site says all that they say. So nothing in a row is passed over in silence, and what no
     /// revision can hold is no site.
