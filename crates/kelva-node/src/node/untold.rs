@@ -6,7 +6,8 @@
 //! next one has the same again, so a count can be too high for that and never too low.
 //!
 //! Only the count and the newest change are kept, and not the entries that were refused. It is the same with the
-//! [overruns](Overran) of a scan thread, whose frames are added up.
+//! [overruns](Overran) of a scan thread, whose frames are added up, and with what is told of the
+//! [clock](super::timekeeping).
 //!
 //! The supervisor has one end of an entry that is on its way, [`Sent`], and the thread that stores the
 //! [entries](super::entries) has the other, [`Message`]. The supervisor never waits for the outcome: it looks whether
@@ -19,6 +20,10 @@ use super::supervisor::Change;
 
 /// What entries tell of, one after the other: the changes of one part, or the overruns of one scan thread.
 pub(super) trait News: Copy {
+    /// Whether an entry that the store refused is followed by another one a minute later, also when there is nothing new.
+    /// It is, where the newest entry says how something stands.
+    const COMES_AGAIN: bool = true;
+
     /// This together with what came before it, of which no entry tells.
     fn after(self, earlier: Self) -> Self;
 }
@@ -39,7 +44,8 @@ impl News for Overran {
     }
 }
 
-/// The news since the newest entry that is stored. There is one at least.
+/// The news since the newest entry that is stored. There is one at least, or
+/// [none](Untold::of_no_news) where an entry says again how things stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Untold<N> {
     /// All of them in one.
@@ -48,6 +54,8 @@ pub(super) struct Untold<N> {
     pub(super) count: u64,
     /// Whether the newest has never waited: it was not held back, and no entry of it was refused.
     pub(super) is_new: bool,
+    /// Whether one of them at least has had no entry yet, not even one that was refused.
+    pub(super) is_untried: bool,
     /// How many entries of them were refused.
     pub(super) refused: u64,
 }
@@ -61,13 +69,33 @@ impl Untold<Change> {
 }
 
 impl<N: News> Untold<N> {
+    /// How many of them have waited.
+    pub(super) fn waited(&self) -> u64 {
+        self.count - u64::from(self.is_new)
+    }
+
+    /// Whether there is to be an entry of them, once its time has come.
+    pub(super) fn wants_an_entry(&self) -> bool {
+        N::COMES_AGAIN || self.is_untried
+    }
+
     /// Something that happens now.
     pub(super) const fn of(news: N) -> Self {
         Self {
             news,
             count: 1,
             is_new: true,
+            is_untried: true,
             refused: 0,
+        }
+    }
+
+    /// How things stand, for an entry that is there although nothing has happened.
+    pub(super) const fn of_no_news(stands: N) -> Self {
+        Self {
+            count: 0,
+            is_new: false,
+            ..Self::of(stands)
         }
     }
 
@@ -80,6 +108,7 @@ impl<N: News> Untold<N> {
             news: self.news.after(earlier.news),
             count: earlier.count + self.count,
             is_new: self.is_new,
+            is_untried: earlier.is_untried || self.is_untried,
             refused: earlier.refused + self.refused,
         }
     }
@@ -152,6 +181,7 @@ pub(super) fn refused_of<N: News>(sent: &[Sent<N>]) -> Option<Untold<N>> {
         }
         let refused = Untold {
             is_new: false,
+            is_untried: false,
             refused: sent.untold.refused + 1,
             ..sent.untold
         };
