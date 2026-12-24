@@ -88,6 +88,13 @@ impl Building {
         self.clock.set_civil(UNIX_EPOCH + right + now - by);
     }
 
+    /// The machine has taken its time from a clock chip that shows the same.
+    fn chip_is_like_the_clock(&self) {
+        let shows = self.clock.clock().now().civil();
+        let shows = shows.duration_since(UNIX_EPOCH).unwrap().as_secs();
+        self.system.chip("rtc0", "1\n", &format!("{shows}\n"));
+    }
+
     /// The time of day at which the boot clock was at zero. It is the right one until the loss of power.
     fn right(&self) -> Duration {
         let now = self.clock.clock().now();
@@ -221,27 +228,28 @@ async fn a_first_synchronisation_that_the_journal_misses_does_not_end_the_wait_o
     let _ = node.node.stop().await;
 }
 
-/// The wait was over when the clock was synchronised. The clock counts as kept, but not when somebody has set it.
-#[tokio::test(start_paused = true)]
-async fn a_system_that_could_not_say_any_more_leaves_the_judgement_to_the_clock_unless_it_was_set()
-{
+/// The clock of a boot was trusted for the first of these reasons, and the wait was over. The journal misses that the reason
+/// was another one when the node was killed. So the next process still trusts the clock, but not when somebody has set it.
+async fn the_next_process_judges_by_a_clock_that_nobody_has_set(trusted: &str, missing: &str) {
     for is_set in [false, true] {
         let (building, claim) = after_a_loss_of_power(60).await;
         let right = building.right();
         building.is_behind(Duration::ZERO, right);
-        building.system.says(true);
+        if trusted == "synchronised" {
+            building.system.says(true);
+        } else {
+            building.chip_is_like_the_clock();
+        }
         let node = building.start("second").await;
         building.is_looked_at().await;
-        building.system.cannot_say();
+        if missing == "synchronised" {
+            building.system.says(true);
+        } else {
+            building.system.cannot_say();
+        }
         building.is_looked_at().await;
         node.crash().await;
-        assert_eq!(
-            (
-                told(&building, "synchronised"),
-                told(&building, "cannot_say")
-            ),
-            (1, 0)
-        );
+        assert_eq!((told(&building, trusted), told(&building, missing)), (1, 0));
         building.alter(NOT_DECIDED);
         building.system.says(false);
         if is_set {
@@ -257,6 +265,17 @@ async fn a_system_that_could_not_say_any_more_leaves_the_judgement_to_the_clock_
         }
         let _ = node.node.stop().await;
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chip_that_stays_the_reason_after_a_synchronisation_decides_unless_the_clock_was_set() {
+    the_next_process_judges_by_a_clock_that_nobody_has_set("battery_backed_clock", "synchronised")
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clock_of_which_nobody_can_say_anything_any_more_decides_as_kept_unless_it_was_set() {
+    the_next_process_judges_by_a_clock_that_nobody_has_set("synchronised", "cannot_say").await;
 }
 
 /// The node looks as for the first time in this boot, so it waits anew.
@@ -291,9 +310,7 @@ async fn a_clock_and_a_chip_that_are_set_wrong_give_a_claim_what_they_are_behind
     for behind in [10 * MINUTE, 20 * MINUTE] {
         building.alter("DELETE FROM base_journal WHERE boot = 'second'");
         building.is_behind(behind, right);
-        let shows = building.clock.clock().now().civil();
-        let shows = shows.duration_since(UNIX_EPOCH).unwrap().as_secs();
-        building.system.chip("rtc0", "1\n", &format!("{shows}\n"));
+        building.chip_is_like_the_clock();
         let node = building.start("second").await;
         let left = left(&node, &claim).await;
         assert!((expected - 10..=expected).contains(&left), "{left}");
