@@ -35,7 +35,7 @@ use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::store::{
     ChangeError, Done, Prepared, SERVICE_LIMIT, ServiceWriter, Step, Store, StoreError,
 };
-use kelva_base::supervision::{Died, Heartbeat, Thread};
+use kelva_base::supervision::{Died, Heartbeat, Place, Thread};
 use tracing::warn;
 
 use crate::snapshot;
@@ -97,13 +97,14 @@ impl StateWriter {
     ///
     /// When the operating system cannot start the thread.
     pub fn start(self, heartbeat: Heartbeat) -> io::Result<Writing> {
-        let clock = self.clock.clone();
+        let (clock, place) = (self.clock.clone(), self.store.whereabouts());
         let (tells, told) = channel();
         let work = move || self.work(&told, &heartbeat);
         Ok(Writing {
             running: Thread::spawn("kelva-state", work)?,
             tells: Some(tells),
             clock,
+            place,
         })
     }
 
@@ -178,6 +179,7 @@ pub struct Writing {
     /// When this is gone, the thread ends.
     tells: Option<Sender<Word>>,
     clock: Clock,
+    place: Place,
 }
 
 impl Writing {
@@ -191,6 +193,13 @@ impl Writing {
     #[must_use]
     pub fn has_ended(&self) -> bool {
         self.running.has_ended()
+    }
+
+    /// Whether the thread is in a call to the store now. When it is silent there, the disk holds it up. This waits for
+    /// nothing.
+    #[must_use]
+    pub fn is_at_the_store(&self) -> bool {
+        self.place.is_the_store()
     }
 
     /// Tells the thread to end as soon as it can, and to store nothing.

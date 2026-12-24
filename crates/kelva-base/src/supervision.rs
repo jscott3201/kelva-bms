@@ -92,6 +92,16 @@ pub enum RestartRule {
     Never,
 }
 
+/// What a part has to go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunsOn {
+    /// Threads of its own. When one of them is silent, it hangs.
+    Threads,
+    /// The workers of the runtime, which it shares with other parts. It can be silent because the runtime is, and one that
+    /// hangs has no thread of its own that hangs with it, but keeps a worker.
+    TheRuntime,
+}
+
 /// How often a part may be started again before it is parked: this many times in any span as long as the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestartLimit {
@@ -99,6 +109,15 @@ pub struct RestartLimit {
     pub restarts: u32,
     /// The length of the span.
     pub window: Duration,
+}
+
+impl RestartLimit {
+    /// What a service has that says nothing else. One [without a limit](ChildSpec::restart_limit) is told by it as well: a
+    /// person learns when it has failed more often than this.
+    pub const OF_A_SERVICE: Self = Self {
+        restarts: 3,
+        window: WINDOW,
+    };
 }
 
 /// The wait before a part is started again. It doubles each time, and begins with the first one again when a whole
@@ -116,15 +135,21 @@ pub struct BackOff {
 pub struct ChildSpec {
     /// What becomes of the node when it fails.
     pub class: Class,
+    /// What it has to go on. A service on the runtime is not judged while that does nothing for anybody. A core part is
+    /// judged all the time, whatever it runs on.
+    pub runs_on: RunsOn,
     /// When it is started again.
     pub restart_rule: RestartRule,
     /// How often it may be. `None` for a part that is never parked.
     pub restart_limit: Option<RestartLimit>,
     /// The wait before it is.
     pub back_off: BackOff,
-    /// At how many threads that hang at one time no further one is started. A thread or a task that was given up hangs for
-    /// as long as it has not ended, and no longer. A part with a [limit](Self::restart_limit) is parked then. One without
-    /// waits, and goes on when one of them ends.
+    /// At how many threads that hang at one time no further one is started. A thread that was given up hangs for as long as
+    /// it has not ended, and no longer. A part with a [limit](Self::restart_limit) is parked then. One without waits, and
+    /// goes on when one of them ends.
+    ///
+    /// Of a part on [the runtime](RunsOn::TheRuntime) only the threads count that were to start it. A task that hangs keeps a
+    /// worker, and it does so whether the part is started again or not. So it holds up no start.
     pub hanging_limit: usize,
     /// How long its heartbeat may be silent while it runs before it counts as stalled. It says nothing of a part
     /// without a heartbeat, or of one that is starting or stopping.
@@ -136,18 +161,16 @@ pub struct ChildSpec {
 }
 
 impl ChildSpec {
-    /// A core part, which has this long to stop.
+    /// A core part with threads of its own, which has this long to stop.
     ///
     /// Its stall limit is 10 s: more than a try at the store and an idle wait after it take together.
     #[must_use]
     pub const fn core(stop_limit: Duration) -> Self {
         Self {
             class: Class::Core,
+            runs_on: RunsOn::Threads,
             restart_rule: RestartRule::Never,
-            restart_limit: Some(RestartLimit {
-                restarts: 3,
-                window: WINDOW,
-            }),
+            restart_limit: Some(RestartLimit::OF_A_SERVICE),
             back_off: BackOff {
                 first: Duration::from_secs(1),
                 longest: Duration::from_secs(60),
@@ -159,7 +182,7 @@ impl ChildSpec {
         }
     }
 
-    /// A service, which has this long to stop. It may be silent for longer than a core part.
+    /// A service with threads of its own, which has this long to stop. It may be silent for longer than a core part.
     #[must_use]
     pub const fn service(stop_limit: Duration) -> Self {
         Self {
@@ -167,6 +190,15 @@ impl ChildSpec {
             restart_rule: RestartRule::Always,
             stall_limit: Duration::from_secs(30),
             ..Self::core(stop_limit)
+        }
+    }
+
+    /// The same for a part that is a task of [the runtime](RunsOn::TheRuntime).
+    #[must_use]
+    pub const fn on_the_runtime(self) -> Self {
+        Self {
+            runs_on: RunsOn::TheRuntime,
+            ..self
         }
     }
 }

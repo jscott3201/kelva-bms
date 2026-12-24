@@ -139,6 +139,7 @@ fn a_writer_that_died_says_so_and_the_next_one_stores_what_was_captured() {
         running: Thread::spawn("kelva-state", dies).unwrap(),
         tells: Some(tells),
         clock: site.clock.clock(),
+        place: Place::default(),
     };
     died.begin();
     wait_until(|| died.has_ended());
@@ -149,6 +150,24 @@ fn a_writer_that_died_says_so_and_the_next_one_stores_what_was_captured() {
 
     assert_eq!(started(&site).stop(), Ok(()));
     assert_eq!(site.captures.lost(), None);
+}
+
+/// The supervisor asks this of one that is silent. Before the stop it goes to the store only to ask for a generation, and here
+/// somebody holds the lock. Whoever hangs in the thread itself is not there.
+#[test]
+fn a_writer_is_at_the_store_while_it_waits_there_and_not_before_and_not_after() {
+    let site = Site::with_earlier([]);
+    site.by_hand(NO_MORE_GENERATIONS);
+    let writing = site.writer().start(Heartbeat::default()).unwrap();
+    // Once its thread has begun, it can be there at any time, for a moment.
+    assert!(!writing.is_at_the_store());
+    let holds = Connection::open(site.folder.file()).unwrap();
+    holds.execute_batch("BEGIN IMMEDIATE").unwrap();
+    writing.begin();
+    wait_until(|| writing.is_at_the_store());
+    holds.execute_batch("ROLLBACK").unwrap();
+    wait_until(|| !writing.is_at_the_store());
+    assert_eq!(writing.stop(), Ok(()));
 }
 
 /// The first try fails when the writer is opened, and the next one that the store lets through comes a second later.

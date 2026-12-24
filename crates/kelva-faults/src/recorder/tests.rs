@@ -47,9 +47,7 @@ const SHORT: Duration = Duration::from_millis(1);
 
 fn recorder(folder: &Folder) -> Recorder {
     let mut recorder = patient(folder);
-    recorder
-        .writer
-        .at_the_store(|store| store.wait_at_most(SHORT));
+    recorder.writer.wait_at_most(SHORT);
     recorder
 }
 
@@ -107,7 +105,7 @@ fn change_of(recorder: &Recorder, place: usize) -> Prepared {
 fn set_up(recorder: &mut Recorder, how: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
     let done = recorder
         .writer
-        .at_the_store(|store| store.read(|moment| how(moment).map_err(StoreError::from)));
+        .read(|moment| how(moment).map_err(StoreError::from));
     done.unwrap();
 }
 
@@ -176,7 +174,7 @@ fn recording_of(worker: Worker, tells: Sender<()>) -> Recording {
     Recording {
         tells,
         trips: worker.recorder.writer.trips(),
-        place: worker.recorder.writer.place(),
+        place: worker.recorder.writer.whereabouts(),
         backlog: worker.recorder.turn.backlog.clone(),
         thread: Thread::spawn("recorder", move || worker.run()).unwrap(),
     }
