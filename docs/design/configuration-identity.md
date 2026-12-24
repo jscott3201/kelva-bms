@@ -72,6 +72,7 @@ One table in the code lists every prefix. A new entity kind adds a row; a prefix
 | Prefix | Entity | Set by |
 | --- | --- | --- |
 | `st_` `bd_` `sp_` `eq_` `gr_` `pt_` | Site, building, space, equipment, equipment group, point | Site model (AIO-9) |
+| `ty_` `tg_` | Site type, declared site tag | Site model (AIO-1185, AIO-1186) |
 | `pf_` | A proposed fact in a site model draft. An accepted fact keeps it as provenance | Site model (AIO-9) |
 | `nd_` | A node: one installed box | This note |
 | `nw_` `dv_` | Driver network, field device | This note, for the driver binding tables (AIO-8) |
@@ -151,7 +152,7 @@ Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the
 
 | Section | Contents | Owning note |
 | --- | --- | --- |
-| `model` | Buildings, spaces, equipment, groups, point meanings, relations, device places, site tags, and the naming rules and equipment templates in use ([device-onboarding.md](device-onboarding.md)) | AIO-9 |
+| `model` | Buildings, spaces, equipment, groups, point meanings, relations, device places, site types, declared site tags, own words for a class, and the naming rules and equipment templates in use ([device-onboarding.md](device-onboarding.md)) | AIO-9 |
 | `drivers` | Networks, devices, points and their addresses, poll classes, device profiles, enable flags | AIO-8 |
 | `command` | The allow list, limits, behaviour on loss, the level table, qualification records | AIO-15 |
 | `control` | Program revisions admitted, binding revisions, deployments and their mode; from v0.10.1 the patterns of blocks ([engineering-workflows.md](engineering-workflows.md)) | AIO-31, AIO-7 |
@@ -309,12 +310,12 @@ The publish step works out the class of each change from the rows it touches, no
 
 | Class | Examples | Takes effect | Extra bar |
 | --- | --- | --- | --- |
-| Label | Name, description, site tag, floor plan position; a pattern of blocks; a commissioning job, its test plan, a waiver, a sign-off, a test script | At once. Draft and publish are one action | None; a row of the `commissioning` section needs Commissioning records |
+| Label | Name, description, site type or site tag that nothing selects by ([site-model.md](site-model.md), “What a label may move”), floor plan position; a pattern of blocks; a commissioning job, its test plan, a waiver, a sign-off, a test script | At once. Draft and publish are one action | None; a row of the `commissioning` section needs Commissioning records |
 | Additive | A new network, device or point; enabling a point. Any grant, role or allow list entry is Authority, never Additive. An accepted multiplier on a new point is Read behaviour | Live. The network task picks it up on its next cycle | None |
 | Read behaviour | Poll class, unit conversion, range, stale-after; the decoding of a register, its accepted multiplier included, also on a new point ([driver-binding.md](driver-binding.md), “Modbus”; design lead, 2026-12-23); a unit value, whether or not a program reads it ([engineering-workflows.md](engineering-workflows.md)) | At the network task’s next cycle. The point’s history marks a configuration epoch. A unit value: at a frame boundary | The plan names every binding that reads the point or the value. An assumed value for an active deployment needs Promote on the unit |
-| Binding basis | A point’s class or owner, a relation, a population | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |
+| Binding basis | A point’s class or owner, a relation, a population; the parent of a site type; a site type or tag that an alarm scope, a schedule target or a notification route selects by | Published at once; bindings are flagged “needs rebinding” | The publisher chooses hold or run for each active sequence (decided in AIO-9) |
 | Control | A new binding or program revision, a deployment’s mode | Through shadow and promotion (AIO-31). Never by editing a running instance | The promotion gate |
-| Authority | Grants, roles, policies, limits, the allow list, the level table, sign-in settings, company records and whose company is whose; adding and removing an identity provider, a provider’s mark, the remote address ranges, removing an ACME server, pairing and unpairing the site link | At once | Administrator right and a fresh sign-in |
+| Authority | Grants, roles, policies, a site type or tag that a grant’s scope reads, limits, the allow list, the level table, sign-in settings, company records and whose company is whose; adding and removing an identity provider, a provider’s mark, the remote address ranges, removing an ACME server, pairing and unpairing the site link | At once | Administrator right and a fresh sign-in |
 | Reachability | The settings of an identity provider that is there, a served certificate and its source, the listener’s TLS versions and key exchange, the node’s own BACnet instance | At once, then a confirm window | Administrator right and a fresh sign-in. Reverts on its own if not confirmed |
 
 Two rules hold across the classes. Inside a revision, each subsystem applies what narrows authority before anything else of it. And an act that does nothing but take authority away does not wait for a publish at all (“Acts that only take authority away”, below). A point that leaves the allow list has its claims released, paced like any release. When the node restarts between the publish and the release, the start does it ([command-authority.md](command-authority.md), “Leases across a restart”). The end of a grant moves no equipment by itself ([command-authority.md](command-authority.md), “By failure”). An occupant request’s claim belongs to the request service, not to the app’s grant, so it stays when that grant is removed; a point that leaves the allow list ends it there like any claim ([after-hours-requests.md](after-hours-requests.md)).

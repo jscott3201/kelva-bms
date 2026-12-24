@@ -6,6 +6,8 @@ Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** The device profile and naming rule proposers, and review by equipment with accept and reject, arrive in v0.5.1 Faults, so a person can classify before templates and bulk acceptance arrive in v0.7.1. With AI on, an agent's main output is naming rules and profiles drafted from examples a person labels, checked by a rule trial and a proposal check against the pinned vocabulary pack before it writes them. The proposal check is a bounded dry run ("Amendment: graph store and SHACL validation"). A device's physical place is a model relation, `device_place` (device, space, mounted-in label), so a retired space fails the publish check like a retired population member.
 
+**Amended on 2026-12-24 (owner, AIO-9).** Three answers, from a study of how people use and extend the vocabulary. A site may name its own equipment and point types, each under one released class (“Site types”); this replaces owner decision 4. A site tag is declared once before it is used (“Site tags”). A site can write its own equipment templates from v0.10.1 Engineer, before the file packs that carry them ([engineering-commissioning.md](engineering-commissioning.md), “Templates, naming rules and profiles”).
+
 ## Summary and recommendation
 
 The site model is the node’s record of what the building is: its spaces, its equipment, its points, and how they relate. Drivers know where a value comes from. The site model knows what the value means. Fault rules, sequences, the workspace and agents all find their points through it.
@@ -21,7 +23,7 @@ The recommendation, in eight parts:
 7. **Haystack tags are evidence coming in and a generated view going out.** The Brick class is the one stored meaning. Tags are derived from it.
 8. **Two query paths.** The workspace and the hot paths read the typed tables. Oxigraph answers SPARQL over the published graph for data specialists, agents and export.
 
-The five owner decisions listed at the end were all answered on 2026-12-19, each as recommended.
+The owner decisions listed at the end were all answered as recommended, five on 2026-12-19 and three on 2026-12-24.
 
 ## Decisions already taken and scope
 
@@ -57,6 +59,7 @@ The model has seven kinds of entity. Five are the usual ones. The sixth, the gro
 | `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
 | `equip_group` | Loop, system or named set: a chilled water loop, a hot water system, “north wing VAVs” | id, kind (loop, system, set), class, name | Brick `Loop` and `System` subclasses for loops and systems; none for a plain set |
 | `point_meaning` | Meaning of one point | point id, class, owner (equipment, space, group or site), quantity, role note, lifecycle state | Brick `Point` subclasses and the `oco:` ones |
+| `site_type` | The site’s own kind of equipment or point, from v0.7.1 (“Site types”) | id (`ty_`), kind, key, name, meaning, parent class, lifecycle state | Its parent, one released class |
 | `company` | Company that does work on the site, from v0.9 Notify | id (`co_`), lifecycle state. The name is an operated record kept apart, so that it can be erased | None; not in the generated graph, the Haystack view or the Turtle export |
 
 The company record, who may set a person’s company and how it differs from a tenant are in [alarm-handling.md](alarm-handling.md), “Companies” (AIO-984).
@@ -204,6 +207,8 @@ A template is the main tool. It names an equipment class, its parts, the points 
 
 Templates are schema-checked text files kept with the site’s configuration. The first set is generated from the library’s point dictionaries: 15 families, each naming an equipment class and its expected points. So a template lines up with what the library’s rules will later ask for.
 
+A site writes its own from v0.10.1 (owner, 2026-12-24, AIO-1187): a copy of a generated one, or one made from a finished unit. A template may name a site type; its proposals then carry the released class and the type.
+
 Bulk acceptance is by template. A person reviews one unit closely, then accepts every unit where the template matched with no exception. Units with a missing point, an extra point or a failed check stay on an exception list and are handled one at a time.
 
 ### What still needs a person
@@ -242,13 +247,57 @@ The set is derived on read. It is never edited. To change a tag, a person change
 
 Brick’s associated tags follow Haystack’s style but are not a guaranteed match for the current Project Haystack definitions. A correction table shipped in the vocabulary pack closes the known gaps. How large that table needs to be was not measured.
 
-The view itself is in the first release because the workspace’s filter language uses it. From v0.15 Integrate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20 and 2026-12-22, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves the published revision’s graph as Turtle through the API (“Two query paths”). Both views leave out site tags, which can name tenants and scope permissions; a `siteTag()` test is refused on the Haystack route.
+The view itself is in the first release because the workspace’s filter language uses it. From v0.15 Integrate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20 and 2026-12-22, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves the published revision’s graph as Turtle through the API (“Two query paths”). Both views leave out site tags, which can name tenants and scope permissions, and site types, which mean something to one site only; a `siteTag()` or `siteType()` test is refused on the Haystack route.
+
+### Site types
+
+Brick and the extension do not name every machine in a building: a glycol feeder, a snow melt loop, a pool unit. From v0.7.1 a site may name its own kinds of equipment and points, each as a narrower kind of one released class (owner decision, 2026-12-24, AIO-1185; it replaces the answer of 2026-12-19 that a site may not define its own classes). A released class is one that the pinned vocabulary pack holds.
+
+**The rule.** Everything that makes a decision reads the released class. Everything that talks to a person may use the site type. So a glycol feeder that is a kind of pump is read by the rules for pumps, and its page, its lists and its alarm rules can say “Glycol feeder”.
+
+| `site_type` | Meaning |
+| --- | --- |
+| id | `ty_` and a ULID. It names no site, so a type that a file carries to another site is still the same type |
+| kind | Equipment or point |
+| key | What a filter writes, such as `glycol-feeder`. Fixed once made |
+| name, meaning | A label, and one sentence on what the thing is |
+| parent | One released class of the same kind, never another site type, an alias or a retired class |
+| lifecycle state | In use or retired |
+
+- **Always beside its class.** An equipment or point meaning row may name one site type, and only one whose parent is among the row’s accepted classes. The class rows stay the stored meaning. The check runs at acceptance and again at publish. It is needed because nothing else would notice: in a trial on 2026-12-24, a unit that had only a site type was refused by the binder, but passed the graph’s shapes unchecked, since no shape applies to a class that nobody released.
+- **Who reads what.** The binder request, fault rules, sequences, derived points, recording defaults, normal bands, command limits and every list that protects something, such as the classes an agent may never command, read the released classes and are not told of the type. Lists, filters, reports, and page, alarm and equipment templates may choose by the type. Where a type has no template of its own, the released class’s is used.
+- **Making one** starts at a class search that found nothing. The page shows the nearest three released classes first, then asks which one the thing is a kind of, and says what follows: “Rules read this as Pump. 2 rules look for pumps.” If no rule should read it, the person picks a general class, such as `Equipment`. A name that equals a released class’s is refused, and one that is close to it is answered with that class.
+- **Who.** It takes the Accept right. From v0.11 an agent may propose a type, with a reason that names the nearest released classes and says why each does not fit; a proposal without one is refused. Only a person accepts it.
+- **Changing the parent** changes what rules read, so it is a binding basis change. The plan names every unit and binding it touches, and each unit’s new class is a proposed fact that a person accepts. The type and the classes change in one publish, so no unit is ever without a class.
+- **A unit whose class changes** to one that does not fit its type loses the type in the same draft, and the plan says so.
+- **Leaving a type.** One act takes it off its units, which keep their released class. When a later pack has the class at last, one act proposes that class for every unit of the type, a person accepts, and the type is retired. Ids, history and pages stay. When a pack renames or retires a parent, the type follows the same migration table as any class (“Moving to a new Brick or extension version”).
+- **Outside the node.** The served Haystack and Brick views show the released class only. A person who exports the model may ask for the site’s types too: each is written as `urn:kelva:type:` and its id, under its parent, marked as the site’s own, and every unit still carries its released class. An imported file’s unknown class becomes a proposed site type when the file itself places it under a released class of the same kind (AIO-289).
+- **Still closed to a site:** a new relation, a new unit, another parent for a released class, and a new function for derived points. Each would change what a rule computes.
+- **Bounds, proposed.** 200 types a site, 64 characters for a name, 500 for the meaning.
+
+A class that other sites need too still belongs in the ontology repository. The page writes a request for it that a person can copy: the proposed name, the parent, the meaning, the unit or quantity, and why the nearest classes do not fit. The text holds no name, address or id from the site, the person reads and may edit it, and the node sends nothing (AIO-1188).
 
 ### Site tags
 
-A site also needs labels the vocabulary will never hold: a cost centre, a maintenance contract, “critical”. (A tenant is a record with dates, not a tag: “Tenants” above.) These are site tags: a key, or a key and a value, attached to any entity. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
+A site also needs labels that say nothing about what a thing is: a cost centre, a maintenance contract, “critical”. (A tenant is a record with dates, not a tag: “Tenants” above.) These are site tags. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
 
-A site may not go further and define its own classes (owner decision, 2026-12-19). A missing class is proposed to the ontology repository.
+**A tag is declared once before it is used** (owner decision, 2026-12-24, AIO-1186, v0.7.1). Free text would soon hold “critical”, “Critical” and “crit”, and a list by one of them would leave units out without saying so. The first use asks for the declaration in the same step, so it costs a few seconds.
+
+- **The declaration**, `site_tag`: an id (`tg_`), a key that is fixed once made, a name, an optional meaning, what it applies to (space, equipment, group, point), and its value: none, one of a fixed list, or a short text.
+- **One spelling.** A key or name that differs from an existing one only in case, spaces or punctuation is refused, and the existing tag is named. A tag that is not declared, or a value outside its list, is refused wherever it comes from: the workspace, a bulk edit, a returned sheet or the site directory.
+- **Retiring a tag**, or removing a value in use, names each unit, saved view and scope that reads it. It is refused while an alarm rule, a schedule target, a notification route or a grant reads it.
+- **Bounds, proposed.** 200 tags a site, 50 fixed values a tag, 16 tags on one entity, 200 characters for a text value.
+
+### A site’s own word for a class
+
+A site may set one word of its own for a released class, such as “RTU” for a rooftop unit (AIO-1186, v0.7.1). Pages and lists show it, search finds both, and the released name stays beside it on the class’s page and in the picker. It is a label: no filter, rule, export or served view uses it.
+
+### What a label may move
+
+A site type, a tag and a word are labels, and a label change is saved in one action. But a filter may select by a type or a tag, so putting “critical” on a unit can move it into an alarm scope. The publish step computes this like any other impact:
+
+- If a type or tag change moves something into or out of an alarm rule’s scope, a schedule target or a notification route, the plan names it. It is then a binding basis change and no label change, so an agent cannot publish it on its own. What “Impact” says about an active Critical alarm that a publish would end holds here too.
+- If a grant’s scope reads the type or the tag, the change is of the authority class ([configuration-identity.md](configuration-identity.md), “Change classes”). No release has such a scope yet; the rule holds for the first one that does.
 
 ## Revisions and change history
 
@@ -270,7 +319,7 @@ Undo is a new draft that reverses a revision’s changes. There are no branches 
 
 ### What needs a draft
 
-Everything goes through a draft, so there is one history. Edits that change no meaning (a name, a description, a site tag, a floor plan position) can be saved with one action that drafts and publishes together. The publish step decides which kind an edit is by computing its impact, not by trusting the screen it came from.
+Everything goes through a draft, so there is one history. Edits that change no meaning (a name, a description, a site type, a site tag, a floor plan position) can be saved with one action that drafts and publishes together. The publish step decides which kind an edit is by computing its impact, not by trusting the screen it came from (“What a label may move” says when a type or a tag is more than a label).
 
 ### Impact
 
@@ -306,7 +355,7 @@ On every publish a generator walks the accepted rows and writes RDF triples for 
 | Each entity’s class, name and stable IRI | Live values and history |
 | Part, point, feeds, location, membership and metering edges, written in both directions | Proposed or rejected facts |
 | Each point’s unit as a QUDT unit and its quantity | Protocol addresses, unless export asks for them |
-| Site tags | Pairings, populations, derivations and tenants, which are host facts with no Brick term |
+| Site tags; a site type beside the released class, never in its place | Pairings, populations, derivations and tenants, which are host facts with no Brick term |
 | The revision number and digest, on the graph itself | Drafts |
 
 The node runs no reasoner. Inverse edges are written out by the generator. A question about subclasses (“every temperature sensor”) is answered by a SPARQL property path over the loaded vocabulary, or, on the hot path, by a stored class closure table.
@@ -359,7 +408,7 @@ One request covers one program revision on one piece of equipment.
 | `scenario`, `bundle`, `root`, `cxf_sha256` | The deployment being prepared and its program revision (AIO-31) |
 | `index_sha256` | The vocabulary pack |
 | `sources` | The library commit, paths and digests stored with the program revision: its CXF, card and point dictionary |
-| `triples`: type | `equipment.class`, `point_meaning.class`, `space.kind`, `equip_group.class` |
+| `triples`: type | `equipment.class`, `point_meaning.class`, `space.kind`, `equip_group.class`. Released classes only: a site type is never sent, and neither is a subclass statement, for which the binder refuses the whole request |
 | `triples`: hasPart | `equipment.parent`; `group_member` |
 | `triples`: hasPoint | `point_meaning.owner` |
 | `triples`: feeds | `feeds` |
@@ -439,7 +488,7 @@ Some BMS products ask an integrator to build a navigation file or a tag-based hi
 
 ### Search and filters
 
-Search covers names, descriptions, classes and site tags. Beyond search there is one filter language for lists, saved views, alarm scopes and permission scopes: Haystack filter syntax over the generated tag view, extended with a class test that includes subclasses. An example: `point and temp and sensor and equipRef->ahu and siteTag(critical)`. Integrators already know this syntax, and it stays readable in a configuration file.
+Search covers names, descriptions, classes with their site’s own words, site types and site tags. Beyond search there is one filter language for lists, saved views, alarm scopes and permission scopes: Haystack filter syntax over the generated tag view, extended with a class test that includes subclasses, `siteTag(key)` for a declared tag and `siteType(key)` for a site type. An example: `point and temp and sensor and equipRef->ahu and siteTag(critical)`. A class test finds a unit through its released class, whether or not it has a site type. A key that the site has not declared is refused with the nearest one named, never answered with an empty list (AIO-207). Integrators already know this syntax, and it stays readable in a configuration file.
 
 The exact grammar and the resource shapes belong to the API note (AIO-18). This note asks only that the API use one filter language everywhere.
 
@@ -513,10 +562,13 @@ Each question goes to the owner as one decision card, in this order.
 | 1 | Do model changes take effect through drafts and published revisions, or live as each edit is saved? | Drafts and published revisions. Edits that change no meaning save in one action | Decided 2026-12-19: drafts and published revisions |
 | 2 | Who may accept a proposed class or relation? | People only. Rules, templates and agents propose. People may accept in bulk by template | Decided 2026-12-19: people only |
 | 3 | When a published change undercuts the binding of a running deployment, what does that deployment do until it is rebound? | Fault rules and shadows keep running, flagged. For each active sequence the publisher must choose to hold it or let it run | Decided 2026-12-19: as recommended |
-| 4 | May a site define its own classes? | No. Site tags cover local needs; a new class is proposed to the ontology repository | Decided 2026-12-19: no, site tags only |
+| 4 | May a site define its own classes? | No. Site tags cover local needs; a new class is proposed to the ontology repository | Decided 2026-12-19: no, site tags only. Replaced on 2026-12-24 by question 6 |
 | 5 | What does the node take from open-building-model? | Its ideas and conventions now, no code dependency in the first release | Decided 2026-12-19: ideas and conventions, no code. The library and ontology are the key homes |
+| 6 | May a site name its own equipment and point types? | Yes, each as a narrower kind of one released class. Rules, sequences and the binder read only the released class | Decided 2026-12-24: as recommended |
+| 7 | When can a site write its own equipment templates? | v0.10.1 Engineer. The packs that carry them stay at v0.15 Integrate | Decided 2026-12-24: as recommended |
+| 8 | Must a site tag be declared before it is used? | Yes, once: a name, what it applies to and any fixed values | Decided 2026-12-24: as recommended |
 
-All five were answered on 2026-12-19, each as recommended. The owner then approved filing the public asks above.
+The first five were answered on 2026-12-19, each as recommended. The owner then approved filing the public asks above.
 
 ## Amendments after the cross-feature reviews
 
@@ -531,7 +583,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 ### Amendments after the engine team’s review
 
-- **Ontology terms** (owner, 2026-12-19, answering library #298): “We can extend the ontology as far as we need and look to lean into the BRICK verbiage to design what we need where the standard falls short. The ontology project is geared towards that being a central place to store that.” Where Brick has a class, the site model uses it (measured demand, peak demand, load shed, meters). Where it falls short, the ontology extension gains a named class in Brick’s wording, not a generic software signal with a role: schedule-derived inputs (ontology #36) and demand values (ontology #37) are the first cases. Kelva still defines no classes of its own (site tags only, as decided); it waits for an ontology release and a library pin advance, and binds those inputs by hand meanwhile.
+- **Ontology terms** (owner, 2026-12-19, answering library #298): “We can extend the ontology as far as we need and look to lean into the BRICK verbiage to design what we need where the standard falls short. The ontology project is geared towards that being a central place to store that.” Where Brick has a class, the site model uses it (measured demand, peak demand, load shed, meters). Where it falls short, the ontology extension gains a named class in Brick’s wording, not a generic software signal with a role: schedule-derived inputs (ontology #36) and demand values (ontology #37) are the first cases. Kelva still defines no classes of its own (since 2026-12-24 a site may name types under a released class, “Site types”); it waits for an ontology release and a library pin advance, and binds those inputs by hand meanwhile.
 - **Time to next occupied** stays positive while occupied (owner, on AIO-56).
 
 ### Amendments after the Open Control status of 19 December
@@ -574,6 +626,7 @@ Read in code and documents on 2026-12-19; nothing was compiled or run.
 Not checked:
 
 - Oxigraph’s load time, memory and query cost on the target hardware, and its current version and licence.
+- Site types beyond a trial with one pump and one sensor (engine `458e78dd`, Brick 1.5.0, 2026-12-24), and how often the nearest-class suggestion is right.
 - The size of a real binder request, and the time to fill the applicability table for a whole site.
 - How closely Brick’s associated tags match current Project Haystack definitions.
 - Which of Brick’s own location classes are retired in 1.5.0 in favour of the RealEstateCore ones.

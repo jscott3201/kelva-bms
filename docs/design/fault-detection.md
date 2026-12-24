@@ -91,6 +91,8 @@ The site model note already keeps an applicability table: the binder run for eac
 | Live | Opens cases | Pause, retune, retire |
 | Paused or retired | Not running, with a reason and a name | Resume |
 
+**The missing facts, added up** (design lead, 2026-12-24, AIO-699). The report opens with what is missing, most useful first: “Discharge air temperature on 14 units: the only thing missing for 3 rules on each”. It groups the “cannot bind” rows by equipment class, the input’s class and the reason, and gives for each the units, the rules for which it is the only thing missing, and the rules for which it is one of several. It says “the only thing missing to bind” and never that the rules will then run, since each still needs its gate and its trial.
+
 The report is the first thing an integrator sees after importing points, and it is the honest answer to “how much of this building is watched”. It counts equipment covered, rules live, and the share of the catalogue that cannot bind, by reason. With a complete binding plan for 41 of 137 rules at library `37b6f1f4`, most rows on a first site will read “cannot bind” until the library’s confirmation work lands or a person binds by hand.
 
 **How fresh an input must be.** A fault must not rest on one or two readings that were only held. So a polled input that feeds a delay is accepted only when both hold (design defaults):
