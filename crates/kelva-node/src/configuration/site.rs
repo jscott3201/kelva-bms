@@ -1,8 +1,10 @@
-//! The site as the node runs it, and the passes that hold it together.
+//! The site as the node runs it, out of whatever says it, and the passes that hold it together.
 
+use std::fmt;
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use kelva_base::id::EquipmentId;
+use kelva_base::id::{EquipmentId, PointId};
 use kelva_base::time_zone::ZoneName;
 use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
 use kelva_drivers::contract::{PointAddress, PointSource, StationAddress};
@@ -11,13 +13,15 @@ use kelva_runtime::rule::FaultRule;
 
 use super::finding::Findings;
 use super::schema::{PointRow, Things};
+use super::section::Found;
 use super::{ConfiguredPoint, references, whole_file};
 
 /// What a site configuration says, and the parts of the node are built from: the network and its device, the points, the
 /// rule with what feeds it, and the time zone.
 ///
-/// Every id in it is of its kind, every reference leads to something in it, and every input of the rule has one point that
-/// fits. [`check`](super::check) makes one of a file.
+/// Every id in it is of its kind, every reference leads to something in it, every input of the rule has one point that
+/// fits. [`check`](super::check) makes one of a file and [`from_rows`](super::from_rows) one of the rows of a revision,
+/// and both ask the same checks.
 #[derive(Debug)]
 pub struct Site {
     pub(super) port: IpPort,
@@ -30,8 +34,8 @@ pub struct Site {
 }
 
 impl Site {
-    /// The UDP port of the node on the BACnet/IP network. The broadcast address is the site's. The interface and the port
-    /// belong to one box.
+    /// The UDP port of the node on the BACnet/IP network. The broadcast address is the site's, and the interface and the
+    /// port are always those of the file: they belong to one box.
     #[must_use]
     pub const fn port(&self) -> IpPort {
         self.port
@@ -44,7 +48,7 @@ impl Site {
         &self.network
     }
 
-    /// The points, in the order of the file. Each is collected.
+    /// The points, each of which is collected: in the order of the file, or of their ids when they come from rows.
     #[must_use]
     pub fn points(&self) -> &[ConfiguredPoint] {
         &self.points
@@ -62,7 +66,8 @@ impl Site {
         self.equipment
     }
 
-    /// What feeds each input of the rule: each one once, in the order of the file.
+    /// What feeds each input of the rule: each one once, in the order of the file, or of their names when they come from
+    /// rows.
     #[must_use]
     pub fn inputs(&self) -> &[InputBinding] {
         &self.inputs
@@ -76,10 +81,43 @@ impl Site {
     }
 }
 
+/// What the file alone says and the checks of a site need beside its rows, each with its line: the address and the port
+/// of the node, and the points that may be commanded. Only [`check`](super::check) makes one.
+#[derive(Clone)]
+pub struct BesideTheRows {
+    pub(super) interface: Found<Ipv4Addr>,
+    pub(super) port: Found<u16>,
+    pub(super) allow_list: Vec<Found<PointId>>,
+}
+
+impl BesideTheRows {
+    /// That of a file. `None` when a part of it is not sound.
+    pub(super) fn of(things: &Things) -> Option<Self> {
+        let network = things.network.as_ref()?;
+        Some(Self {
+            interface: network.interface.clone()?,
+            port: network.port.clone()?,
+            allow_list: things.allow_list.clone()?,
+        })
+    }
+}
+
+/// Without the lines.
+impl fmt::Debug for BesideTheRows {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let allow_list: Vec<_> = self.allow_list.iter().map(|it| it.value).collect();
+        f.debug_struct("BesideTheRows")
+            .field("interface", &self.interface.value)
+            .field("port", &self.port.value)
+            .field("allow_list", &allow_list)
+            .finish()
+    }
+}
+
 /// Runs the second and the third pass over what the first one left sound, and puts it together: `None` when a part is not
 /// there. It counts only when there are no findings.
 ///
-/// This is the one place where a site is checked as a whole.
+/// This is the one place where a site is checked as a whole, whether a file says it or the rows of a revision.
 pub(super) fn checked(
     things: &Things,
     time_zone: Option<ZoneName>,

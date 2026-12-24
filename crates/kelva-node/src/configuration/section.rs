@@ -31,7 +31,8 @@ pub(super) struct Context<'c> {
     pub(super) defaults: RefCell<Vec<AppliedDefault>>,
 }
 
-/// A value that is sound by itself, and where it stands. It has no debug form, because it can be the name of a person.
+/// A value that is sound by itself, and where it stands, in the file or in a row. It has no debug form, because it can be
+/// the name of a person.
 #[derive(Clone)]
 pub(super) struct Found<T> {
     pub(super) value: T,
