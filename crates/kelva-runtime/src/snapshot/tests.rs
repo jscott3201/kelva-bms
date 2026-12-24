@@ -12,6 +12,7 @@ use kelva_base::store::StoreError;
 use proptest::prelude::*;
 
 use super::*;
+use crate::binding::BoundRule;
 use crate::row::blob;
 use crate::tests::made_up_rule::Table;
 
@@ -26,7 +27,7 @@ const STATE: usize = 13;
 /// The instance that most of the snapshots here are of.
 static NAME: LazyLock<InstanceName> = LazyLock::new(|| name(1));
 
-fn start(number: u64) -> ThisStart {
+pub(crate) fn start(number: u64) -> ThisStart {
     ThisStart {
         number,
         boot: BootId::new("boot-1").unwrap(),
@@ -39,25 +40,34 @@ fn next_start() -> ThisStart {
     start(WRITTEN_BY + 1)
 }
 
-fn equipment(number: u8) -> EquipmentId {
-    EquipmentId::mint(UNIX_EPOCH, [number; 10]).unwrap()
+pub(crate) fn equipment(number: u16) -> EquipmentId {
+    EquipmentId::mint(UNIX_EPOCH + Duration::from_millis(number.into()), [1; 10]).unwrap()
 }
 
 /// The made-up rule on this equipment.
-fn name(equipment_number: u8) -> InstanceName {
-    InstanceName::of(&Table::new().bound(), equipment(equipment_number))
+pub(crate) fn name(equipment_number: u16) -> InstanceName {
+    static BOUND: LazyLock<BoundRule> = LazyLock::new(|| Table::new().bound());
+    InstanceName::of(&BOUND, equipment(equipment_number))
 }
 
 fn mark() -> Mark {
-    let table = Table::new();
-    table.clock.advance(Duration::from_secs(61));
-    Mark::of(&start(WRITTEN_BY).boot, table.reads())
+    static MARK: LazyLock<Mark> = LazyLock::new(|| {
+        let table = Table::new();
+        table.clock.advance(Duration::from_secs(61));
+        Mark::of(&start(WRITTEN_BY).boot, table.reads())
+    });
+    MARK.clone()
 }
 
 /// A snapshot with this for the engine's bytes, after the frame 12 of a rule that runs each 5 s.
 fn snapshot(name: &InstanceName, state: &[u8]) -> Snapshot {
+    written_by(WRITTEN_BY, name, state)
+}
+
+/// The same from the start with this number.
+pub(crate) fn written_by(number: u64, name: &InstanceName, state: &[u8]) -> Snapshot {
     let frame = (12, Duration::from_secs(60));
-    Snapshot::of(name, &start(WRITTEN_BY), frame, &mark(), state.to_vec())
+    Snapshot::of(name, &start(number), frame, &mark(), state.to_vec())
 }
 
 /// Its row, with the right digest behind it, after `alters` did something to the values.

@@ -475,6 +475,8 @@ fn what_a_start_hands_over_when_a_stop_has_begun_never_becomes_the_part_and_noth
             }
             tried.is_asked = true;
             assert_eq!(tried.look_after(SECOND), ChildState::Starting);
+            // The run before it was the first.
+            assert_eq!(seen(&tried.shared).given_up, 2);
             drop(lets_go);
             wait_until("it is ended", || {
                 let runs = &seen(&tried.shared).runs;
@@ -485,9 +487,31 @@ fn what_a_start_hands_over_when_a_stop_has_begun_never_becomes_the_part_and_noth
             for _ in 0..100 {
                 assert_eq!(tried.look_after(SECOND), ChildState::Starting);
             }
-            assert_eq!(tried.begun(), 1);
+            assert_eq!((tried.begun(), seen(&tried.shared).given_up), (1, 2));
         }
     }
+}
+
+/// The step of the part comes before the next look. What the start still does would count otherwise, and it could take the
+/// store.
+#[tokio::test]
+async fn a_start_that_goes_on_when_its_part_is_stopped_is_given_up_and_never_becomes_the_part() {
+    let mut tried = Tried::new(SPEC);
+    let lets_go = tried.next(Way::AtTheStore);
+    tried.ends();
+    tried.backs_off(1);
+    assert_eq!(seen(&tried.shared).given_up, 1);
+    let child = tried.watched.children.child_mut(CHILD).unwrap();
+    let served = child.served.take().unwrap();
+    assert_eq!(served.stop().await, Ok(()));
+    assert_eq!(seen(&tried.shared).given_up, 2);
+    drop(lets_go);
+    wait_until("it is ended", || {
+        let runs = &seen(&tried.shared).runs;
+        runs.get(1)
+            .is_some_and(|run| run.is_gone.load(Ordering::Relaxed))
+    });
+    assert!(!tried.run(1).has_begun.load(Ordering::Relaxed));
 }
 
 /// The wait is over in the look that sees the request, and long after it.

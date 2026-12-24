@@ -32,6 +32,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         "collection",
         "command authority",
         "event recorder",
+        "state writer",
         "scan thread",
         "API",
     ];
@@ -41,6 +42,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     let stopped = [
         "API",
         "scan thread",
+        "state writer",
         "event recorder",
         "command authority",
         "driver",

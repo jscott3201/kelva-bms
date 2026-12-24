@@ -7,6 +7,7 @@ use std::time::Duration;
 use kelva_base::clock::Moment;
 use kelva_base::clock::trust::Reading;
 use kelva_base::store::MOST_BYTES;
+use tracing::error;
 
 use super::{Instance, Running};
 use crate::boundary::contain;
@@ -40,6 +41,24 @@ impl Instance {
             ..=MOST_BYTES => Ok(snapshot),
             bytes => Err(NotCaptured::TooLong(bytes)),
         }
+    }
+
+    /// The same for a scan thread, which has other instances to capture after this one. So a panic in `now` costs this capture
+    /// and no other. The log says why there is none, when that is out of the ordinary.
+    pub(crate) fn captured(
+        &self,
+        start: &ThisStart,
+        now: impl FnOnce() -> Moment,
+    ) -> Option<Snapshot> {
+        let captured = contain(|| self.capture(start, now));
+        let captured = captured.unwrap_or(Err(NotCaptured::Panicked));
+        if let Err(why) = &captured
+            && !why.is_ordinary()
+        {
+            let (rule, equipment) = (&self.rule.id, self.equipment);
+            error!(rule, %equipment, %why, "the state of a fault rule was not captured for the next start");
+        }
+        captured.ok()
     }
 
     fn last_state(&self) -> Result<LastState, NotCaptured> {
@@ -104,6 +123,16 @@ pub enum NotCaptured {
     EngineRefused(String),
     /// There was a panic. Its text is in the log.
     Panicked,
+}
+
+impl NotCaptured {
+    /// Whether nobody has to know of it: the next frame would not have gone on from the last one either.
+    pub(super) const fn is_ordinary(&self) -> bool {
+        match self {
+            Self::NotRunning | Self::NoFrame | Self::LastFrameLate | Self::LossToHear => true,
+            Self::TooLong(_) | Self::EngineRefused(_) | Self::Panicked => false,
+        }
+    }
 }
 
 impl fmt::Display for NotCaptured {

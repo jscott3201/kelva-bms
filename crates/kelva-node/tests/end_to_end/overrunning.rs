@@ -13,7 +13,7 @@ use crate::recording::{NEVER, NO_LONGER, ask, journal, kill};
 use crate::site::{LONG, Node, PAUSE, Site};
 
 /// The heartbeat of the scan thread, by the order in which the node makes them.
-const SCAN: u8 = 6;
+const SCAN: u8 = 7;
 
 const FELL_BEHIND: &str =
     "WARN a scan thread fell behind thread=\"kelva-scan-0\" run=\"ended\" frames=1 ";

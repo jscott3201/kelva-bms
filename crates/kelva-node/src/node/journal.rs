@@ -24,7 +24,14 @@
 //! `runtime.scan.overran` tells of the frames that a scan thread has lost. The kind is one [of the
 //! runtime](kelva_runtime::journal), and the entry is stored in the same way.
 //!
-//! None holds a text from outside. Why a part ended can quote a device, and that is in the log.
+//! `runtime.snapshots.refused` tells that another version of the engine wrote the last states of the fault rules, so that no
+//! rule can go on from them. That kind is one of the runtime too. The start that finds them stores it right after it was
+//! counted, and goes on when the store does not take it.
+//!
+//! None holds a text from outside, with one exception. Why a part ended can quote a device, and that is in the log. The
+//! exception is the `engine_version` of the refused snapshots, which was read from the store, where anybody can have
+//! written it. Only one that looks like a version gets into the entry: it has 64 characters at most, and they are letters,
+//! digits, dots, hyphens and plus signs.
 //!
 //! The design is the data schema note, `docs/design/data-and-service-patterns.md` (AIO-446), "The start and the stop
 //! of the node".
@@ -399,6 +406,7 @@ struct GivenUp {
     driver: bool,
     collection: bool,
     loader: bool,
+    state_writer: bool,
 }
 
 impl GivenUp {
@@ -412,6 +420,7 @@ impl GivenUp {
             driver: is(Part::Driver),
             collection: is(Part::Collection),
             loader: is(Part::Loader),
+            state_writer: is(Part::StateWriter),
         }
     }
 }
@@ -596,6 +605,7 @@ mod tests {
             "event_recorder",
             "scan_thread",
             "loader",
+            "state_writer",
             "api",
         ];
         assert_eq!(named, expected);
