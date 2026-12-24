@@ -54,9 +54,23 @@ pub(super) fn tell_of_the_refused(journal: &mut Journal, this: &ThisStart) {
     }
 }
 
-/// Says what the store does not have of what this start has captured. The next start cannot know of it.
+/// Says how many of the states that this start has captured are not in the store, or that nobody knows it. The next start
+/// finds whatever is there. It cannot tell a state that is missing from one that never was.
 pub(super) fn tell_of_the_lost(captures: &Captures) {
-    if let Some(Lost { rules, why: cause }) = captures.lost() {
+    let Some(lost) = captures.lost() else {
+        return;
+    };
+    let Lost {
+        rules,
+        may_be_stored,
+        why: cause,
+    } = lost;
+    if may_be_stored {
+        warn!(
+            rules,
+            cause, "nobody knows whether the store has the last state of every fault rule"
+        );
+    } else {
         warn!(
             rules,
             cause, "the store does not have the last state of every fault rule"

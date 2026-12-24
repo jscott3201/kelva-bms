@@ -1,11 +1,15 @@
 //! What a node stores of its rule when it stops, and what the next one does with that.
 
 use std::num::NonZeroUsize;
+use std::pin::pin;
+use std::sync::Mutex;
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::digest::Digest;
 use kelva_base::id::EquipmentId;
+use kelva_base::store::faults::At;
 use kelva_bench_device::Point as Simulated;
 use kelva_faults::recorder::Now;
 use kelva_points::table::Intake;
@@ -16,8 +20,12 @@ use kelva_runtime::losses::Losses;
 use kelva_runtime::sink::frame_queue;
 use rusqlite::Connection;
 use rusqlite::types::Value as Sql;
+use tokio::select;
+use tokio::task::yield_now;
+use tokio::time::advance;
 
 use super::*;
+use crate::node::StepEnd;
 use crate::node::tests::building::{
     Building, Folder, Log, ON, Running as Node, SECOND, boot, left, until, untrusted,
 };
@@ -241,6 +249,51 @@ async fn a_state_that_the_store_does_not_take_is_a_line_in_the_log_and_the_claim
     assert!(lines[0].starts_with(LOST), "{lines:?}");
     assert_eq!(left(&stopped), []);
     assert_eq!(building.slot(FAN).await, None);
+}
+
+/// It has stored the state, and hangs before it says so. The node goes on with the stop when its time is over.
+#[tokio::test(start_paused = true)]
+async fn a_state_writer_that_hangs_in_the_stop_is_given_up_and_the_log_says_that_nobody_knows() {
+    let (building, mut node) = Building::with_node().await;
+    until_the_rule_judges(&building, &mut node).await;
+    let (lets_go, held) = channel::<()>();
+    let (comes, came) = channel();
+    let held = Mutex::new(held);
+    let store = node.node.parts.store.as_ref().unwrap();
+    store.put_in(At::TheAnswer, move || {
+        // Others store something during the stop too.
+        if thread::current().name() == Some("kelva-state") {
+            let _ = comes.send(());
+            let _ = held.lock().unwrap().recv();
+        }
+    });
+    let log = Log::new();
+    let mut stop = pin!(node.node.stop());
+    while came.try_recv().is_err() {
+        select! {
+            biased;
+            _ = &mut stop => panic!("it did not wait for the state writer"),
+            () = yield_now() => {}
+        }
+    }
+    // A thread that hangs keeps Tokio's clock from going on by itself.
+    advance(specs::stop_limit(Part::StateWriter)).await;
+    while log.with("last state").is_empty() {
+        select! {
+            biased;
+            _ = &mut stop => panic!("it says nothing"),
+            () = yield_now() => {}
+        }
+    }
+    drop(lets_go);
+    let stopped = stop.await;
+    let said = "WARN nobody knows whether the store has the last state of every fault rule rules=1 \
+                cause=\"the state writer did not say what came of them\"";
+    assert_eq!(log.with("last state"), [said]);
+    let given_up = (Part::StateWriter, StepEnd::TookTooLong);
+    let not_in_order = { stopped.steps.iter() }.filter(|(_, end)| *end != StepEnd::InOrder);
+    assert_eq!(not_in_order.collect::<Vec<_>>(), [&given_up]);
+    assert_eq!(rows(&building), ["1 AHU-0039"]);
 }
 
 /// A start that was given up hung before it had the store. The one after it works when it goes on, and ends when it is

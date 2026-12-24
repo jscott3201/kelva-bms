@@ -1,9 +1,11 @@
 //! What the scan threads have captured, on its way to the state writer.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kelva_base::store::{MOST_BYTES, MOST_STEPS};
+use kelva_base::journal::NotAppended;
+use kelva_base::store::{ChangeError, MOST_BYTES, MOST_STEPS};
 
 use crate::snapshot::{Snapshot, ThisStart};
 
@@ -28,15 +30,44 @@ struct List {
     /// How many there ever were, and how many of them are in the store.
     captured: usize,
     stored: usize,
+    /// Whether a writer has some of them, and has not said yet what became of those.
+    are_out: bool,
     /// Why the writer has given up.
-    failed: Option<String>,
+    failed: Option<Failure>,
+}
+
+/// Why a change of a stop is not known to be in the store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Failure {
+    /// It was not tried, because the stop had no time left for it.
+    NoTime,
+    /// What came of it.
+    Of(ChangeError<NotAppended>),
+}
+
+impl From<ChangeError<NotAppended>> for Failure {
+    fn from(why: ChangeError<NotAppended>) -> Self {
+        Self::Of(why)
+    }
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoTime => f.write_str("there was no time left for it"),
+            Self::Of(why) => why.fmt(f),
+        }
+    }
 }
 
 /// Snapshots that are not known to be in the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lost {
-    /// How many fault rules have none for the next start.
+    /// How many fault rules that is.
     pub rules: usize,
+    /// Whether the store may have some of them all the same, or may still get them, because nobody knows how a change ended.
+    /// When this is false, none of these rules has a snapshot for the next start.
+    pub may_be_stored: bool,
     /// Why, in words for a person.
     pub why: String,
 }
@@ -71,29 +102,44 @@ impl Captures {
         };
         let count = list.waiting.iter().take(MOST_STEPS).take_while(fits);
         let count = count.count();
+        list.are_out = count > 0;
         list.waiting.drain(..count).collect()
     }
 
-    /// So many more of those that were taken out are in the store.
+    /// Those that were taken out last are in the store, and this is how many there were.
     pub(super) fn stored(&self, count: usize) {
-        self.list().stored += count;
+        let mut list = self.list();
+        list.stored += count;
+        list.are_out = false;
     }
 
-    /// The writer stores no more, for this reason.
-    pub(super) fn failed(&self, why: String) {
+    /// Those that were taken out last are not known to be in the store, and the writer stores no more.
+    pub(super) fn failed(&self, why: Failure) {
         self.list().failed = Some(why);
     }
 
     /// What is not known to be in the store. `None` when nothing is missing. Ask after the writer has stopped, or was given
-    /// up.
+    /// up. One that was given up may still store what it has, and this says something else then.
     #[must_use]
     pub fn lost(&self) -> Option<Lost> {
         let list = self.list();
         let rules = list.captured - list.stored;
-        let why = list.failed.clone();
-        (rules > 0).then(|| Lost {
+        let (may_be_stored, why) = match &list.failed {
+            Some(why) => {
+                let is_not_known = matches!(why, Failure::Of(ChangeError::NotKnown(_)));
+                (is_not_known, why.to_string())
+            }
+            // It hangs, or it died of a panic.
+            None if list.are_out => (
+                true,
+                "the state writer did not say what came of them".to_owned(),
+            ),
+            None => (false, "no state writer came to it".to_owned()),
+        };
+        (rules > 0).then_some(Lost {
             rules,
-            why: why.unwrap_or_else(|| "no state writer came to it".to_owned()),
+            may_be_stored,
+            why,
         })
     }
 

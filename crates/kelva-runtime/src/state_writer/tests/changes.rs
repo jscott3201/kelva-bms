@@ -1,11 +1,11 @@
 //! The changes of a stop, one after the other, on the thread of the test.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::*;
-
-/// More than a third of a change, and less than half of one.
-const LARGE: usize = MOST_BYTES * 2 / 5;
+use crate::tests::log_lines::Log;
 
 const SMALL: usize = 400;
 
@@ -42,6 +42,24 @@ fn a_change_has_as_many_whole_snapshots_as_fit_into_it() {
     }
 }
 
+/// A writer that is given up between two changes has nothing in its hand.
+#[test]
+fn only_what_a_writer_has_taken_and_not_answered_for_may_be_stored() {
+    let captures = Captures::of(start(THIS));
+    let lost = || { captures.lost() }.map(|lost| (lost.rules, lost.may_be_stored));
+    assert_eq!(lost(), None);
+    (1..=3).for_each(|number| captures.put(of_bytes(number, LARGE)));
+    assert_eq!(lost(), Some((3, false)));
+    assert_eq!(captures.take().len(), 2);
+    assert_eq!(lost(), Some((3, true)));
+    captures.stored(2);
+    assert_eq!(lost(), Some((1, false)));
+    assert_eq!(captures.take().len(), 1);
+    assert_eq!(lost(), Some((1, true)));
+    captures.stored(1);
+    assert_eq!(lost(), None);
+}
+
 #[test]
 fn more_snapshots_than_fit_into_one_change_are_all_stored_for_the_next_start() {
     let site = Site::with_earlier([1, 2]);
@@ -57,13 +75,22 @@ fn more_snapshots_than_fit_into_one_change_are_all_stored_for_the_next_start() {
 fn after_a_change_that_failed_nothing_more_is_tried_and_what_was_stored_before_it_is_good() {
     let site = Site::with_earlier([9]);
     (1..=5).for_each(|number| site.captures(number, LARGE));
-    let writer = site.writer();
+    let store = site.store();
+    let writer = site.writer_on(&store);
     site.by_hand(&refuses(4));
+    let changes = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&changes);
+    store.put_in(At::TheWork, move || {
+        count.fetch_add(1, Ordering::Relaxed);
+    });
+    let log = Log::new();
     writer.finish(site.now());
+    assert_eq!(changes.load(Ordering::Relaxed), 2);
+    assert_eq!(log.lines(), [""; 0]);
     site.by_hand("DROP TRIGGER refuses");
     assert_eq!(site.found_of(1..=5), [1, 2]);
     let lost = site.captures.lost().unwrap();
-    assert_eq!(lost.rules, 3);
+    assert_eq!((lost.rules, lost.may_be_stored), (3, false));
     assert!(lost.why.starts_with("not stored: "), "{lost:?}");
     assert_eq!(rows_of(&site.folder, EARLIER), 1);
 }
@@ -89,16 +116,58 @@ fn a_stop_with_nothing_to_capture_deletes_what_every_other_start_has_left_in_pie
     assert_eq!(site.captures.lost(), None);
 }
 
-/// If the delete came first, its failure would cost the snapshots.
+/// The file of the store is gone when the disk is to take the change, so the store cannot say whether it is in there.
 #[test]
-fn a_delete_that_fails_costs_no_snapshot_because_it_comes_last() {
+fn a_change_of_which_the_store_does_not_know_whether_it_is_stored_is_told_as_that() {
+    let site = Site::with_earlier([]);
+    site.captures(1, SMALL);
+    let store = site.store();
+    let writer = site.writer_on(&store);
+    let file = site.folder.file();
+    store.put_in(At::TheCommit, move || fs::remove_file(&file).unwrap());
+    writer.finish(site.now());
+    let lost = site.captures.lost().unwrap();
+    assert_eq!((lost.rules, lost.may_be_stored), (1, true));
+    assert!(
+        lost.why.starts_with("nobody knows whether it is stored: "),
+        "{lost:?}"
+    );
+}
+
+/// The scan thread of the second one was given up, and comes back while the old rows are deleted.
+#[test]
+fn what_is_captured_while_the_old_rows_are_deleted_is_stored_too() {
+    let site = Site::with_earlier(0..130);
+    site.captures(1, SMALL);
+    let store = site.store();
+    let writer = site.writer_on(&store);
+    let (changes, late) = (AtomicUsize::new(0), site.captures.clone());
+    store.put_in(At::TheWork, move || {
+        // The first change stores the first one, and the second one deletes.
+        if changes.fetch_add(1, Ordering::Relaxed) == 1 {
+            late.put(of_bytes(2, SMALL));
+        }
+    });
+    writer.finish(site.now());
+    assert_eq!(site.captures.lost(), None);
+    assert_eq!(site.found_of([1, 2, 3]), [1, 2]);
+    assert_eq!(rows_of(&site.folder, EARLIER), 0);
+}
+
+/// If the delete came first, its failure would cost the snapshots. Nothing is lost by it, so only the log says it.
+#[test]
+fn a_delete_that_fails_costs_no_snapshot_because_it_comes_last_and_the_log_says_why() {
     let site = Site::with_earlier([2]);
     site.captures(1, SMALL);
     let writer = site.writer();
     site.by_hand(
         "CREATE TRIGGER refuses BEFORE DELETE ON runtime_snapshot BEGIN SELECT RAISE(ABORT, 'no'); END",
     );
+    let log = Log::new();
     writer.finish(site.now());
+    let [line] = <[_; 1]>::try_from(log.lines()).unwrap();
+    let says = "WARN the states of the fault rules from earlier starts were not all deleted cause=not stored: ";
+    assert!(line.starts_with(says), "{line}");
     site.by_hand("DROP TRIGGER refuses");
     assert_eq!(site.captures.lost(), None);
     assert_eq!(site.found_of([1, 2]), [1]);

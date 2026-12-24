@@ -49,6 +49,31 @@ fn an_instance_is_captured_once_after_the_frame_that_runs_when_the_stop_is_asked
     assert_eq!(last, (1, PERIOD));
 }
 
+/// A frame of the same instance is due when the stop is asked for.
+#[test]
+fn no_frame_comes_after_the_capture_although_one_is_due() {
+    let table = table();
+    let began = table.now().monotonic();
+    let mut pool = threads(1, &table);
+    let (_, held) = add_held(&mut pool, &table, 1, false);
+    held.let_go.send(()).unwrap();
+    pass(&pool, &table, &[]);
+    held.began.recv_timeout(PATIENCE).unwrap();
+    table.clock.advance(PERIOD);
+    table.take(HIGH, None);
+    let told = Arc::clone(&pool.threads[0].requests.stops);
+    let captures = captures();
+    let stops = stop_and_capture(pool, &captures);
+    wait_until(|| told.load(Ordering::Acquire));
+    drop(held.let_go);
+    assert_eq!(stops.join().unwrap(), Ok(()));
+    assert_eq!(last_frame(&captures, &table.bound(), began), (1, PERIOD));
+    assert!(
+        held.began.try_recv().is_err(),
+        "a frame came after the capture"
+    );
+}
+
 #[test]
 fn a_thread_that_died_costs_only_its_own_instances_their_state() {
     let table = table();

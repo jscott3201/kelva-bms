@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::{fs, iter};
 
 use kelva_base::clock::SimulatedClock;
+use kelva_base::store::faults::At;
 use kelva_base::store::{BUSY_TIMEOUT, MOST_BYTES, MOST_STEPS};
 use kelva_base::supervision::Pulse;
 use rusqlite::Connection;
@@ -57,7 +58,12 @@ impl Site {
     }
 
     fn writer(&self) -> StateWriter {
-        StateWriter::open(&self.store(), &self.captures, &self.clock.clock()).unwrap()
+        self.writer_on(&self.store())
+    }
+
+    /// One that a test can put faults into, by this `store`.
+    fn writer_on(&self, store: &Store) -> StateWriter {
+        StateWriter::open(store, &self.captures, &self.clock.clock()).unwrap()
     }
 
     /// Puts a snapshot of this instance in, which takes about so many bytes.
@@ -88,6 +94,9 @@ impl Site {
         instances.filter(|it| self.found(*it).is_ok()).collect()
     }
 }
+
+/// More than a third of a change, and less than half of one.
+const LARGE: usize = MOST_BYTES * 2 / 5;
 
 /// What the start with this number finds of the instance.
 fn found(folder: &Folder, instance: u16, number: u64) -> Result<Checked, Refusal> {

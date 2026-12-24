@@ -16,9 +16,9 @@
 //! end after the limit: it may wait for a busy store as long as there is time for that, hold the lock for as long as
 //! [any service](SERVICE_LIMIT), and has a second to spare in which the disk takes it.
 //!
-//! What is not stored then is lost, and [`Captures::lost`] says how much that is. Its rules start fresh. A part of the set is
-//! safe, because each row is whole and names the start that wrote it. Rows that stay behind harm nobody, and the next stop
-//! deletes them.
+//! What is not stored then is lost, and [`Captures::lost`] says how much that is, and whether nobody knows it. Its rules
+//! start fresh. A part of the set is safe, because each row is whole and names the start that wrote it. Rows that stay behind
+//! harm nobody, and the next stop deletes them. The log says it when the store did not take that.
 //!
 //! # A writer that ends or is given up
 //!
@@ -32,11 +32,15 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
-use kelva_base::store::{Done, Prepared, SERVICE_LIMIT, ServiceWriter, Step, Store, StoreError};
+use kelva_base::store::{
+    ChangeError, Done, Prepared, SERVICE_LIMIT, ServiceWriter, Step, Store, StoreError,
+};
 use kelva_base::supervision::{Died, Heartbeat, Thread};
+use tracing::warn;
 
 use crate::snapshot;
 
+use captures::Failure;
 pub use captures::{Captures, Lost};
 
 /// The name of this service in the [store](Store::service_writer), and its one spelling in the journal.
@@ -122,18 +126,12 @@ impl StateWriter {
         }
     }
 
-    /// Does everything that the [stop](self#the-stop) needs, of which somebody `asked` for the stop then.
+    /// Does everything that the [stop](self#the-stop) needs, of which somebody `asked` for the stop then. It stores the
+    /// snapshots, and then deletes what earlier starts have left. It looks for snapshots before each change: a scan thread
+    /// that was given up may still capture.
     fn finish(mut self, asked: MonotonicTime) {
         // The store may be free again, and there is no later try.
         self.store.pass_over_the_pause();
-        if let Err(why) = self.store_all(asked) {
-            self.captures.failed(why);
-        }
-    }
-
-    /// Stores the snapshots, and then deletes what earlier starts have left. It looks for snapshots before each change: a
-    /// scan thread that was given up may still capture.
-    fn store_all(&mut self, asked: MonotonicTime) -> Result<(), String> {
         loop {
             let snapshots = self.captures.take();
             let count = snapshots.len();
@@ -143,26 +141,30 @@ impl StateWriter {
                 let steps = { snapshots.into_iter() }.map(|it| Step::Run(it.into_statement()));
                 Prepared::of(None, steps.collect())
             };
-            let change = change.map_err(|error| error.to_string())?;
-            let done = self.change(&change, asked)?;
-            self.captures.stored(count);
-            // Only a delete can find that there is nothing to do.
-            if done == Done::AlreadyThere {
-                return Ok(());
+            let change = change.map_err(|error| ChangeError::NotStored(error.into()).into());
+            match change.and_then(|change| self.change(&change, asked)) {
+                // Only a delete can find that there is nothing to do.
+                Ok(Done::AlreadyThere) => return,
+                Ok(Done::Stored(_)) => self.captures.stored(count),
+                Err(cause) if count == 0 => {
+                    warn!(%cause, "the states of the fault rules from earlier starts were not all deleted");
+                    return;
+                }
+                Err(why) => return self.captures.failed(why),
             }
         }
     }
 
     /// Tries one change, when there is time for it.
-    fn change(&mut self, change: &Prepared, asked: MonotonicTime) -> Result<Done, String> {
+    fn change(&mut self, change: &Prepared, asked: MonotonicTime) -> Result<Done, Failure> {
         let passed = self.clock.now().monotonic();
         let passed = passed.checked_duration_since(asked).unwrap_or_default();
         let left = LATEST.saturating_sub(passed);
         if left.is_zero() {
-            return Err("there was no time left for it".to_owned());
+            return Err(Failure::NoTime);
         }
         self.store.wait_at_most(left);
-        self.store.change(change).map_err(|error| error.to_string())
+        Ok(self.store.change(change)?)
     }
 }
 

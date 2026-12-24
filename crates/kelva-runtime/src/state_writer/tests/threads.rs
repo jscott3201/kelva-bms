@@ -1,5 +1,6 @@
 //! The thread of the state writer.
 
+use std::sync::Mutex;
 use std::thread;
 use std::time::Instant;
 
@@ -15,9 +16,60 @@ fn wait_until(it_is_so: impl Fn() -> bool) {
 }
 
 fn started(site: &Site) -> Writing {
-    let writing = site.writer().start(Heartbeat::default()).unwrap();
+    begun(site.writer())
+}
+
+fn begun(writer: StateWriter) -> Writing {
+    let writing = writer.start(Heartbeat::default()).unwrap();
     writing.begin();
     writing
+}
+
+/// What is lost while nobody knows how a writer ended that has some of it.
+fn nobody_knows(rules: usize) -> Option<Lost> {
+    let why = "the state writer did not say what came of them".to_owned();
+    Some(Lost {
+        rules,
+        may_be_stored: true,
+        why,
+    })
+}
+
+/// Two of the three fit into the change in which it hangs. The node gives it up and asks then, and the disk goes on later.
+#[test]
+fn what_a_writer_has_that_hangs_may_be_stored_and_is_stored_when_the_disk_goes_on() {
+    for at in [At::TheWork, At::TheCommit, At::TheAnswer] {
+        let site = Site::with_earlier([]);
+        (1..=3).for_each(|number| site.captures(number, LARGE));
+        let store = site.store();
+        let writing = begun(site.writer_on(&store));
+        let (lets_go, held) = channel::<()>();
+        let (comes, came) = channel();
+        let held = Mutex::new(held);
+        store.put_in(at, move || {
+            let _ = comes.send(());
+            let _ = held.lock().unwrap().recv();
+        });
+        let stops = thread::spawn(move || writing.stop());
+        came.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(site.captures.lost(), nobody_knows(3), "{at:?}");
+        drop(lets_go);
+        assert_eq!(stops.join().unwrap(), Ok(()));
+        assert_eq!(site.captures.lost(), None, "{at:?}");
+        assert_eq!(site.found_of(1..=3), [1, 2, 3]);
+    }
+}
+
+#[test]
+fn what_a_writer_had_that_died_during_the_stop_may_be_stored() {
+    let site = Site::with_earlier([]);
+    (1..=3).for_each(|number| site.captures(number, LARGE));
+    let store = site.store();
+    let writing = begun(site.writer_on(&store));
+    store.put_in(At::TheAnswer, || panic!("a test wanted this panic"));
+    assert_eq!(writing.stop(), Err(StateWriterDied));
+    assert_eq!(site.captures.lost(), nobody_knows(3));
+    assert_eq!(site.found_of(1..=3), [1, 2]);
 }
 
 #[test]
@@ -34,7 +86,12 @@ fn what_was_captured_is_stored_when_the_thread_is_told_to_stop_and_not_before() 
     }
     assert!(site.found_of([1]).is_empty());
     let lost = site.captures.lost().unwrap();
-    assert_eq!((lost.rules, &*lost.why), (1, "no state writer came to it"));
+    let nobody_came = Lost {
+        rules: 1,
+        may_be_stored: false,
+        why: "no state writer came to it".to_owned(),
+    };
+    assert_eq!(lost, nobody_came);
     assert!(!writing.has_ended());
     assert_eq!(writing.stop(), Ok(()));
     assert_eq!(site.captures.lost(), None);

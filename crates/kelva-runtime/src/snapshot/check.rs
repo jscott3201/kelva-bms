@@ -164,10 +164,13 @@ pub fn refused_by_version(
     moment: &Transaction<'_>,
     this: &ThisStart,
 ) -> Result<Option<SnapshotsRefused>, StoreError> {
-    let which = "WHERE start = ? AND engine_version <> ?";
+    // Its length comes first, and is read without the text. So no text that somebody has put there is read to compare it.
+    let which = format!(
+        "WHERE start = ? AND octet_length(engine_version) <= {LONGEST_VERSION} AND engine_version <> ?"
+    );
     let mut refused = None;
     let written = (the_one_before(this), engine_version());
-    SNAPSHOTS.each(moment, which, written, |row| {
+    SNAPSHOTS.each(moment, &which, written, |row| {
         let written = SNAPSHOTS.opened(row);
         let written = written.and_then(|(values, _)| Written::of(values));
         if let Some(Written { engine_version, .. }) = written {
