@@ -58,7 +58,8 @@ jobs:
         run: bash .agents/gate.sh test
       # The Gate workflow never compiles code that only an ARM64 build has, so a read of a clock around the
       # node's clock port in it is found here alone. This runs after a red test too, so that one finding
-      # does not hide the other. It does not run when an earlier step failed: the checkout may then be
-      # another commit than the one that this run is listed under.
-      - if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+      # does not hide the other. It does not run when a step before the tests failed: the checkout may then
+      # be another commit than the one that this run is listed under. The condition asks for what must not
+      # be, so that it holds, and the step runs, if the tests ever lose their id.
+      - if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: bash .agents/gate.sh clocks
