@@ -14,9 +14,8 @@ snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budg
 the engine facts recorded on them. If a rule here disagrees with a note or a later decision, the
 note wins: tell the lead so this file is corrected.
 
-A rule here binds code that exists, or code that the next releases add. The detail of a later release
-waits in its note, in the table at the end: read that note before you build a part of it. The design
-lead moves the rules in when the release opens.
+A rule here binds code that exists or that the next releases add. For a later release, read the note
+that the table at the end names before you build a part of it.
 
 ## The engine and its pin
 
@@ -43,14 +42,15 @@ lead moves the rules in when the release opens.
   again (owner, 2026-12-20). The run of a fault rule that counts begins at that next frame on a
   fresh engine, never in the late one. Wall time is recorded beside engine time, never turned into
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
-- Journal every reported break once, with cause and time. A run's first event says restored or
-  fresh, with its code. Replay needs it.
+- Journal every break once, with cause and time, and every fresh start and restore: replay needs them.
+  A fault rule's first event after a start says which, with its code.
 - An input whose stale-after is longer than the period has a gap tracker. After a report of lost time
   or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
 - A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
   when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
   first sighting. Only one that arrived after the last report of lost time, or a lapse of its point,
-  counts. Report a step that only a tracker found to the whole node, once a start.
+  counts. Report a step that only a tracker found to the node, once a start;
+  park at a second in the hour.
 - Report every accepted frame as accepted, a late one included, and make the next frame not continuous
   with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets no `accept`.
   Never copy a tracker.
@@ -103,7 +103,7 @@ lead moves the rules in when the release opens.
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);
   the node works out from the site model which sequences these are.
-- Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold
+- Snapshots: every instance whose run would go on, at an orderly stop, to flash; sequences also to memory when a hold
   has lasted as long as the lease and, for one that becomes active, at promotion and rollback;
   active ones also to memory on a timer and to flash inside their share of the daily write budget.
   They restore to the engine's exact bytes. A fault rule's serves only the next start.
