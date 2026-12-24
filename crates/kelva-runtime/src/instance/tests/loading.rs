@@ -111,9 +111,9 @@ fn an_engine_that_comes_late_does_not_put_off_the_end_of_the_warming_limit() {
 fn a_loss_that_is_reported_while_the_engine_is_made_is_why_the_run_begins() {
     let table = Table::new();
     let book = OrderBook::default();
-    let mut instance = Instance::start_due_in(&book, table.bound(), table.now());
+    let mut instance = start_in(&book, &table);
     frame(&mut instance, &table, HIGH);
-    instance.report(Break::ClockStep);
+    table.lose_an_hour();
     table.clock.advance(PERIOD);
     frame(&mut instance, &table, f64::NAN);
     book.work_off();

@@ -15,8 +15,9 @@ use kelva_base::id::PointId;
 use kelva_points::point::{Accepts, Kind, Point, PointUnit};
 use kelva_points::table::LatestValues;
 use kelva_points::text::FieldText;
+use oce_cadence::MaxGap;
 
-use crate::continuity::Grid;
+use crate::continuity::{Grid, longest_silence};
 use crate::rule::{FaultRule, Port, Program};
 
 /// One input of a rule and the point that feeds it.
@@ -107,6 +108,8 @@ pub(crate) struct BoundInput {
     pub(crate) name: Arc<str>,
     pub(crate) kind: Kind,
     pub(crate) binding: InputBinding,
+    /// How long the input may be silent, when that is longer than a period of the rule.
+    pub(crate) longest_silence: Option<MaxGap>,
 }
 
 impl FaultRule {
@@ -150,6 +153,10 @@ impl FaultRule {
                 .read(binding.point)
                 .map_err(|_| refuse(BindingCause::NoSuchPoint(binding.point)))?;
             check(port, &binding, reading.point()).map_err(refuse)?;
+            // The binding's own is never the longer one.
+            let age_limit = binding.max_age.unwrap_or(reading.point().stale_after);
+            let longest_silence = longest_silence(age_limit, self.grid().period())
+                .map_err(|_| refuse(BindingCause::AgeLimit))?;
             let mut before = inputs.iter();
             if let Some(other) = before.find(|other| other.binding.point == binding.point) {
                 return Err(refuse(BindingCause::SamePoint {
@@ -161,6 +168,7 @@ impl FaultRule {
                 name: Arc::clone(&port.name),
                 kind: port.kind,
                 binding,
+                longest_silence,
             });
         }
         Ok(BoundRule {

@@ -74,12 +74,12 @@ fn an_input_with_a_shorter_age_limit_holds_before_its_point_is_stale() {
     table.take(20.0, None);
     table.clock.advance(limit - Duration::from_nanos(1));
     let reading = table.latest.read(input.binding.point);
-    assert_eq!(number(input.check(&reading)), Ok(20.0));
+    assert_eq!(number(input.check(&reading, None)), Ok(20.0));
 
     table.clock.advance(Duration::from_nanos(1));
     let reading = table.latest.read(input.binding.point);
     assert_eq!(reading.as_ref().unwrap().quality(), Quality::Ok);
-    assert_eq!(number(input.check(&reading)), Err(HoldCause::TooOld));
+    assert_eq!(number(input.check(&reading, None)), Err(HoldCause::TooOld));
 }
 
 #[test]
@@ -88,7 +88,10 @@ fn a_point_that_the_table_does_not_have_does_not_pass() {
     let mut input = input(&table, binding());
     input.binding.point = PointId::mint(UNIX_EPOCH, [2; 10]).unwrap();
     let reading = table.latest.read(input.binding.point);
-    assert_eq!(number(input.check(&reading)), Err(HoldCause::NoSuchPoint));
+    assert_eq!(
+        number(input.check(&reading, None)),
+        Err(HoldCause::NoSuchPoint)
+    );
     let record = input.record(&reading);
     assert_eq!(
         (record.value, record.quality, record.flags),
