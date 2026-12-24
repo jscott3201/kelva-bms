@@ -29,24 +29,27 @@ mod locks {
     pub(super) use shuttle::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 }
 
-/// Stands in for the limit of a wait, without a clock: the library never ends a wait for its time.
+/// Stands in for the limit of a wait, without a clock. The library never ends a wait for its time, so this one is used up
+/// by wake-ups.
 mod wait {
+    use std::cell::Cell;
     use std::time::Duration;
 
-    #[derive(Clone, Copy, Debug)]
-    pub(super) enum Wait {
-        /// Whoever has it waits for as long as it takes.
-        Endless,
-        /// Whoever has it gives up unless it has its turn at once.
-        UsedUp,
-    }
+    #[derive(Debug)]
+    pub(super) struct Wait(Cell<usize>);
 
     impl Wait {
-        pub(super) const fn left(self) -> Duration {
-            match self {
-                Self::Endless => Duration::MAX,
-                Self::UsedUp => Duration::ZERO,
-            }
+        /// One that is used up after this many wake-ups. With none its writer does not wait at all.
+        pub(super) const fn of(wake_ups: usize) -> Self {
+            Self(Cell::new(wake_ups))
+        }
+
+        pub(super) fn left(&self) -> Duration {
+            let Some(rest) = self.0.get().checked_sub(1) else {
+                return Duration::ZERO;
+            };
+            self.0.set(rest);
+            Duration::MAX
         }
     }
 }
@@ -75,6 +78,9 @@ mod holding {
 /// 2026 showed in one order of 300.
 const ORDERS: usize = 5_000;
 
+/// More wake-ups than there are.
+const ENDLESS: usize = usize::MAX;
+
 /// A queue, and what its writers see of each other.
 #[derive(Default)]
 struct Watched {
@@ -85,15 +91,15 @@ struct Watched {
 }
 
 impl Watched {
-    /// One change of `by`, which has waited for this many milliseconds, as it says.
+    /// One change of `by`, which gives up after this many wake-ups, and has waited for this many milliseconds, as it says.
     fn change(
         &self,
         lane: Lane,
         by: &'static str,
-        wait: Wait,
+        wake_ups: usize,
         waited: u64,
     ) -> Result<(), StoreError> {
-        let turn = self.queue.turn(lane, by, &wait);
+        let turn = self.queue.turn(lane, by, &Wait::of(wake_ups));
         // The store notes this for one that was refused too, which has no turn then.
         self.queue.has_waited(lane, Duration::from_millis(waited));
         let turn = turn?;
@@ -127,7 +133,7 @@ fn in_many_orders_one_writes_at_a_time_under_its_own_name_and_everybody_has_a_tu
                 ("faults", Lane::Other, 4),
             ] {
                 let store = &store;
-                scope.spawn(move || store.change(lane, by, Wait::Endless, waited).unwrap());
+                scope.spawn(move || store.change(lane, by, ENDLESS, waited).unwrap());
             }
         });
         store.is_done([3, 5]);
@@ -135,9 +141,9 @@ fn in_many_orders_one_writes_at_a_time_under_its_own_name_and_everybody_has_a_tu
     shuttle::check_random(scenario, ORDERS);
 }
 
-#[test]
-fn in_many_orders_one_that_gives_up_leaves_the_line_and_the_others_have_their_turns() {
-    // How often it had its turn at once, and how often it gave up.
+/// One writer gives up after this many wake-ups. It leaves the line then, and the two others have their turns.
+fn one_gives_up_after(wake_ups: usize) {
+    // How often it had its turn, and how often it gave up.
     let hasty = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
     let counts = Arc::clone(&hasty);
     let scenario = move || {
@@ -145,10 +151,10 @@ fn in_many_orders_one_that_gives_up_leaves_the_line_and_the_others_have_their_tu
         thread::scope(|scope| {
             for (by, lane) in [("points", Lane::Command), ("model", Lane::Other)] {
                 let store = &store;
-                scope.spawn(move || store.change(lane, by, Wait::Endless, 1).unwrap());
+                scope.spawn(move || store.change(lane, by, ENDLESS, 1).unwrap());
             }
             scope.spawn(|| {
-                let has_given_up = match store.change(Lane::Other, "faults", Wait::UsedUp, 2) {
+                let has_given_up = match store.change(Lane::Other, "faults", wake_ups, 2) {
                     Ok(()) => 0,
                     Err(StoreError::Busy) => 1,
                     Err(other) => panic!("{other}"),
@@ -162,4 +168,15 @@ fn in_many_orders_one_that_gives_up_leaves_the_line_and_the_others_have_their_tu
     // Without both among the orders this has tried only half of it.
     let hasty = hasty.each_ref().map(|count| count.load(Ordering::Relaxed));
     assert!(!hasty.contains(&0), "{hasty:?}");
+}
+
+#[test]
+fn in_many_orders_one_that_cannot_wait_leaves_the_line_and_the_others_have_their_turns() {
+    one_gives_up_after(0);
+}
+
+/// Its turn can come together with the end of its wait. It has to take it then, or nobody has it.
+#[test]
+fn in_many_orders_one_whose_wait_ends_when_it_is_woken_takes_its_turn_or_leaves_the_line() {
+    one_gives_up_after(1);
 }
