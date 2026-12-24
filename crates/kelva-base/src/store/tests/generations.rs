@@ -292,6 +292,27 @@ fn a_writer_that_is_given_up_while_it_waits_for_the_lock_raises_no_generation() 
     assert_eq!(notes(&folder), [""; 0]);
 }
 
+/// The disk holds up its first connection, and it is given up before it has begun to ask for a generation.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn a_writer_that_is_late_to_open_does_not_take_the_place_of_one_that_came_after_it() {
+    use crate::store::faults::At;
+
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let second = Arc::new(Mutex::new(None));
+    let (is_there, same) = (Arc::clone(&second), store.clone());
+    store.put_in(At::TheOpening, move || {
+        same.put_in(At::TheOpening, || ());
+        *is_there.lock().unwrap() = Some(service(&same, PATIENCE));
+    });
+    let first = hasty(&store).unwrap();
+    let mut second = second.lock().unwrap().take().unwrap();
+    assert_eq!(first.has_no_generation(), Some(&StoreError::Replaced));
+    let changed = second.change(&notes_with(&["second"]));
+    assert_eq!(changed, Ok(Done::Stored(Some(1))));
+}
+
 /// It has its generation, and its connection has ended.
 #[test]
 fn a_service_that_ends_opens_a_connection_at_once_although_the_last_try_has_just_failed() {

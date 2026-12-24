@@ -11,7 +11,7 @@ use kelva_runtime::frame::{Answer, Frame, HoldCause};
 use kelva_runtime::sink::FrameSink;
 
 use crate::fan::{Fan, Folder, PERIOD, STATUS, equipment, warming};
-use crate::support::{PATIENCE, open, record, record_for, start, stored};
+use crate::support::{PATIENCE, record, record_for, start, stored};
 
 /// Frames with one missed before each of them, so that each is an event.
 fn each_an_event(fan: &mut Fan, count: usize) -> Vec<Frame> {
@@ -163,7 +163,7 @@ fn a_reader_makes_no_file_and_no_table() {
 #[test]
 fn a_file_without_events_gives_none() {
     let folder = Folder::new();
-    drop(open(&folder.store(), equipment(1), Fan::new().clock()));
+    drop(start(&folder.file(), equipment(1), Fan::new().clock()));
     let reader = EventReader::open(&folder.file()).unwrap();
     let page = reader.after(0, at_most(10)).unwrap();
     assert_eq!((page.events, page.newest), (vec![], 0));
@@ -174,7 +174,7 @@ fn a_file_without_events_gives_none() {
 fn a_reader_that_was_open_before_sees_what_comes_after() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    drop(open(&folder.store(), equipment(1), fan.clock()));
+    drop(start(&folder.file(), equipment(1), fan.clock()));
     let reader = EventReader::open(&folder.file()).unwrap();
     assert_eq!(reader.latest().unwrap(), []);
     record(&folder.file(), &[fan.frame_as_is()], fan.clock());

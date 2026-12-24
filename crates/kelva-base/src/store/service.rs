@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use rusqlite::{OptionalExtension, Transaction};
 
+#[cfg(feature = "fault-injection")]
+use super::faults::At;
 use super::guard::{DoingOf, Guard, Trips};
 use super::prepared::{Done, Prepared};
 use super::queue::Lane;
@@ -106,17 +108,21 @@ impl ServiceWriter {
         limit: Duration,
         wait: &Wait,
     ) -> Result<Self, StoreError> {
+        // Before it asks the disk for anything. One that hangs there and is given up is then behind whoever comes after it.
+        let place = store.next_place(part);
         let guard = Guard::of(limit);
         let shapes = [shapes, &[SHAPE]].concat();
         let its_guard = Some(Arc::clone(&guard));
         let mut writer = Writer::new(store, &shapes, Lane::Other, BUSY_TIMEOUT, its_guard);
+        #[cfg(feature = "fault-injection")]
+        store.faults().strike(At::TheOpening);
         let opened = writer.open(wait);
         let mut writer = Self {
             writer,
             guard,
             part,
             shapes,
-            place: store.next_place(part),
+            place,
             generation: None,
             raising: Retry::default(),
             held_up: Retry::default(),
@@ -182,8 +188,12 @@ impl ServiceWriter {
             held_up,
             ..
         } = self;
+        #[cfg(feature = "fault-injection")]
+        let faults = writer.store().faults();
         let done = writer.change_within(&wait, |transaction| {
-            guard.during(|| {
+            let done = guard.during(|| {
+                #[cfg(feature = "fault-injection")]
+                faults.strike(At::TheWork);
                 guard.look()?;
                 let newest = transaction.query_row(GENERATION, [*part], |row| row.get(0));
                 let newest = newest.optional();
@@ -191,8 +201,15 @@ impl ServiceWriter {
                     return Err(StoreError::Replaced.into());
                 }
                 change.run(transaction, shapes, &|| guard.look())
-            })
+            })?;
+            #[cfg(feature = "fault-injection")]
+            faults.strike(At::TheCommit);
+            Ok(done)
         });
+        #[cfg(feature = "fault-injection")]
+        if done.is_ok() {
+            faults.strike(At::TheAnswer);
+        }
         match &done {
             Ok(_) => held_up.has_succeeded(),
             // Only the guard gives this error, so it has ended this change and no earlier one.

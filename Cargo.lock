@@ -895,6 +895,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "shuttle",
  "tracing",
  "tracing-subscriber",
 ]

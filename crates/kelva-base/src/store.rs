@@ -40,6 +40,8 @@
 //! The feature `store` brings this module, so that a program that opens no store builds no SQLite.
 
 mod checkpoint;
+#[cfg(feature = "fault-injection")]
+pub mod faults;
 mod files;
 mod guard;
 mod holding;
@@ -197,6 +199,8 @@ struct Shared {
     checkpointer: Arc<Checkpointer>,
     /// The thread of the checkpoint, until the store ends.
     thread: Option<JoinHandle<()>>,
+    #[cfg(feature = "fault-injection")]
+    faults: Arc<faults::Faults>,
 }
 
 impl Store {
@@ -424,6 +428,8 @@ impl Shared {
             services: Mutex::default(),
             checkpointer,
             thread: Some(thread.spawn(move || runs.run(&its_files))?),
+            #[cfg(feature = "fault-injection")]
+            faults: Arc::default(),
         })
     }
 }

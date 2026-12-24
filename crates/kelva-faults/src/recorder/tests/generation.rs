@@ -21,7 +21,7 @@ fn an_event_whose_change_holds_the_store_for_too_long_waits_and_is_stored_at_a_l
     other(&folder).execute_batch(NEVER_ENDS).unwrap();
     deliver(&mut queue, fan.frames(1, false, false));
     assert!(worker.goes_on());
-    let status = worker.live.monitor().status();
+    let status = worker.monitor().status();
     let ended = StoreError::HeldTooLong(SERVICE_LIMIT);
     assert_eq!(status.last_error.unwrap().error, ended);
     // On a busy machine its thread may get less than half of the time, so nothing here says whose doing it was.
@@ -36,9 +36,7 @@ fn an_event_whose_change_holds_the_store_for_too_long_waits_and_is_stored_at_a_l
 fn an_earlier_session(folder: &Folder, frames: &[Frame]) {
     let mut recorder = recorder(folder);
     for frame in frames {
-        if let Some(change) = recorder.changes.take(frame.clone()) {
-            recorder.keep(change);
-        }
+        recorder.held().take(frame.clone());
         while recorder.store_next().is_some() {}
     }
 }
@@ -89,8 +87,8 @@ fn the_events_of_the_time_without_a_session_are_stored_as_if_it_had_been_known()
 
         let (lock, recorder_that_waits) = meets_a_held_store(&waits);
         let (mut queue, mut worker, _stop) = worker(recorder_that_waits, ROOM, fan.clock());
-        assert_eq!(worker.recorder.has_no_generation(), Some(StoreError::Busy));
-        let monitor = worker.live.monitor();
+        assert_eq!(worker.recorder.cannot_store(), Some(StoreError::Busy));
+        let monitor = worker.monitor();
         deliver(&mut queue, first.clone());
         assert!(worker.goes_on());
         let status = monitor.status();
@@ -106,7 +104,7 @@ fn the_events_of_the_time_without_a_session_are_stored_as_if_it_had_been_known()
         worker.recorder.writer.pass_over_the_pause();
         catch_up(&mut worker);
         assert_eq!(monitor.status().session, Some(2));
-        assert_eq!(worker.recorder.has_no_generation(), None);
+        assert_eq!(worker.recorder.cannot_store(), None);
         deliver(&mut queue, rest.to_vec());
         catch_up(&mut worker);
 
@@ -164,10 +162,10 @@ fn the_end_of_the_frames_leaves_the_last_try_for_the_stop() {
     lock.execute_batch("ROLLBACK").unwrap();
     assert!(worker.goes_on());
     // It still leaves the store alone.
-    assert_eq!(worker.recorder.has_no_generation(), Some(StoreError::Busy));
-    assert_eq!(worker.recorder.waiting.len(), 20);
+    assert_eq!(worker.recorder.cannot_store(), Some(StoreError::Busy));
+    assert_eq!(worker.recorder.held().waiting.len(), 20);
     drop(stop);
-    assert_eq!(worker.run().unstored, 0);
+    assert_eq!(ends(worker).unstored, 0);
     assert_eq!(stored(&folder).len(), 20);
 }
 
@@ -182,8 +180,8 @@ fn a_stop_with_no_event_to_store_does_not_ask_the_store() {
     lock.execute_batch("ROLLBACK").unwrap();
     drop((queue, stop));
     assert!(!worker.goes_on());
-    assert_eq!(worker.recorder.has_no_generation(), Some(StoreError::Busy));
-    assert_eq!(worker.run(), Stopped::default());
+    assert_eq!(worker.recorder.cannot_store(), Some(StoreError::Busy));
+    assert_eq!(ends(worker), Stopped::default());
 }
 
 /// It would wait for the store once more to get a session. A recorder that has one does try again, and the node ends the
@@ -201,46 +199,52 @@ fn a_store_that_refuses_the_last_try_is_not_asked_again_for_what_is_left_in_the_
     assert!(worker.goes_on());
     lock.execute_batch("ROLLBACK").unwrap();
     assert!(!worker.goes_on());
-    assert_eq!(worker.run().unstored, count as u64);
+    assert_eq!(ends(worker).unstored, count as u64);
 }
 
 #[test]
-fn a_recorder_without_a_session_ends_with_its_frames_when_nothing_waits() {
+fn a_recorder_without_a_session_ends_when_it_is_told_to_and_nothing_waits() {
     let folder = Folder::new();
-    let mut waits = recorder(&folder);
+    let waits = recorder(&folder);
     // As if it had not read the events before yet, which nobody can read now.
     let stamps = stamps(Fan::new().clock());
-    waits.changes = Changes::new(waits.changes.subject().clone(), PERIOD, stamps);
+    let subject = subject(&waits);
+    waits.held().changes = Changes::new(subject, PERIOD, stamps);
     let alters = "ALTER TABLE faults_newest_event RENAME COLUMN session TO meeting";
     other(&folder).execute_batch(alters).unwrap();
-    let (queue, worker, _stop) = worker(waits, ROOM, Fan::new().clock());
-    drop(queue);
-    assert_eq!(worker.run(), Stopped::default());
+    let (queue, worker, stop) = worker(waits, ROOM, Fan::new().clock());
+    drop((queue, stop));
+    assert_eq!(ends(worker), Stopped::default());
 }
 
+/// The first one has its generation already, or it has none yet. Nothing that it could do would ever be stored.
 #[test]
-fn a_recorder_that_was_replaced_stores_nothing_and_says_so() {
-    let folder = Folder::new();
-    let mut fan = Fan::new();
-    let first = recorder(&folder);
-    let mut second = recorder(&folder);
-    let (mut queue, mut worker, stop) = worker(first, ROOM, fan.clock());
-    deliver(&mut queue, fan.frames(1, false, false));
-    for _ in 0..2 {
-        let began = Instant::now();
-        assert!(worker.goes_on());
-        // It does not ask again and again.
-        assert!(began.elapsed() >= worker.longest_wait);
-        let status = worker.live.monitor().status();
+fn a_recorder_whose_place_another_writer_has_taken_ends_and_leaves_its_event_waiting() {
+    for has_a_generation in [true, false] {
+        let folder = Folder::new();
+        let mut fan = Fan::new();
+        drop(recorder(&folder));
+        let mut first = match has_a_generation {
+            true => recorder(&folder),
+            false => is_refused_at_open(&folder),
+        };
+        let mut second = recorder(&folder);
+        first.writer.pass_over_the_pause();
+        let (mut queue, mut worker, _stop) = worker(first, ROOM, fan.clock());
+        deliver(&mut queue, fan.frames(1, false, false));
+        assert!(!worker.goes_on());
+        let status = worker.monitor().status();
         assert_eq!(status.events_waiting, 1);
-        assert_eq!(status.last_error.unwrap().error, StoreError::Replaced);
-    }
-    assert_eq!(stored(&folder), []);
-    drop((queue, stop));
-    assert_eq!(worker.run().unstored, 1);
+        let why = match status.last_error.unwrap().error {
+            StoreError::NoGeneration(why) => *why,
+            other => other,
+        };
+        assert_eq!(why, StoreError::Replaced);
+        assert_eq!(stored(&folder), []);
+        assert_eq!(ends(worker).unstored, 1);
 
-    let change = second.changes.take(fan.frame(false, false)).unwrap();
-    second.keep(change);
-    assert_eq!(second.store_next(), Some(Ok(())));
-    assert_eq!(stored(&folder).len(), 1);
+        second.held().take(fan.frame(false, false));
+        assert_eq!(second.store_next(), Some(Ok(())));
+        assert_eq!(stored(&folder).len(), 1);
+    }
 }
