@@ -165,9 +165,9 @@ Each line about the clock has a `reason`. The first three are trusted, and all o
 | `too_long_ago` | It was synchronised more than 7 days ago. | See why the time service does not reach its server. |
 
 The node looks at the clock chip once after each start of the machine. To set the clock by hand, use
-`timedatectl set-time`, which sets the chip too. Then restart the machine: the node trusts the chip only after that. To
-start only the node again changes nothing. `date -s` does not set the chip, so what you set is lost with the next start of
-the machine.
+`timedatectl set-time`, which sets the chip too. It refuses while a time service is switched on, so switch that off with
+`timedatectl set-ntp false` first. Then restart the machine: the node trusts the chip only after that. To start only the
+node again changes nothing. `date -s` does not set the chip, so what you set is lost with the next start of the machine.
 
 ## After a loss of power
 
@@ -213,8 +213,8 @@ changes an entry. No page or API shows the journal yet.
   of the machine has an entry too. So has the last look of a stop, when the clock is synchronised or the journal misses a
   change. The next start goes on from there.
 
-The clock has at most one entry a minute of each of the two, but for that one at the stop. The next one has how many changes were held back, and for a
-clock that was set the sum of them. It also says how many entries the disk did not take.
+The clock has at most one entry a minute of each of the two, but for that one at the stop. The next one has how many
+changes were held back, and for a clock that was set the sum of them. It also says how many entries the disk did not take.
 
 A part that keeps changing has at most one entry a minute. It has the state that holds then, and how many changes were
 held back. An end without being asked and a park have their entry at once. If the disk does not take an entry, the node writes
@@ -276,8 +276,7 @@ part of the node itself.
 | `the journal has the overruns of a scan thread again` | The disk took a record of this thread after it had refused `refused` of them. `frames` counts all that the record has. |
 | `the journal misses an entry of the clock` | The disk did not take a [record](#what-the-store-keeps-of-each-start-and-stop) of the clock, and `error` says why. `of` says which: `the steps of the clock` or `the trust in the clock`. The next record has it too. For the trust the node tries again each minute, and for a step not before the next one. |
 | `the journal has an entry of the clock again` | The disk took such a record after it had refused `refused` of them. |
-| `the journal cannot say how the clock stood before` | The node could not read what the journal has of the clock, and `error` says why. It then trusts the clock only once it is synchronised. |
-| `this build cannot read what the journal has of the clock` | Another version of the node wrote the record with the number `entry`. The node looks at the clock as after a start of the machine. |
+| `the journal cannot say how the clock stood before` | The node could not read what the journal has of the clock, and `error` says why. An entry that another version of the node wrote is one reason. It then trusts the clock only once it is synchronised. |
 | `the journal misses the last entries of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
 | `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |
 | `the last overruns of a scan thread have no entry in the journal` | The node stopped before the journal had a record of the last `frames` that a scan thread lost: within a minute of the last record, because the disk did not take it, or because the thread did not stop in time. `runs` counts the times that it fell behind, without one that it never told of. If the node could not find out whether the disk had the last record, `frames` has those of that record too. |
