@@ -68,6 +68,28 @@ async fn one_that_comes_back_misses_no_event_and_gets_none_twice() {
     assert_eq!(missed(&mut follower).await, [] as [u64; 0]);
 }
 
+/// The API ends in the middle of the stream, and things go on before the next one is there.
+#[tokio::test(start_paused = true)]
+async fn one_that_comes_back_to_the_next_api_misses_no_event_and_gets_none_twice() {
+    let mut site = Site::new();
+    site.until_clear();
+    let mut api = Api::new(&site);
+    let mut follower = Follower::open(&mut api, None).await;
+    follower.expect("snapshot").await;
+    let last_id = follower.last_id.clone().unwrap();
+    drop(api);
+    while follower.next().await.is_some() {}
+    site.until_fault();
+
+    let mut api = Api::new(&site);
+    let ids = ids(&mut api).await;
+    let got_before = 1 + ids.iter().position(|id| *id == last_id).unwrap();
+    let expected: Vec<u64> = (got_before as u64 + 1..=ids.len() as u64).collect();
+    assert!(!expected.is_empty());
+    let mut follower = Follower::open(&mut api, Some(&last_id)).await;
+    assert_eq!(missed(&mut follower).await, expected);
+}
+
 async fn until_gone(api: &Api, follower: Follower) {
     drop(follower);
     until_open(api, 0).await;
