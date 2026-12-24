@@ -228,7 +228,7 @@ async fn the_next_recorder_is_started_and_given_up_while_somebody_holds_the_even
 }
 
 /// Each commit goes on once its recorder was given up, and the disk is quick until the next one hangs. All of it is within ten
-/// minutes.
+/// minutes. From the fourth time on the journal has nothing more of it in that hour.
 #[tokio::test(start_paused = true)]
 async fn a_disk_that_hangs_again_and_again_has_the_recorder_replaced_and_never_parks_it() {
     let (building, running, looker) = a_node().await;
@@ -237,6 +237,7 @@ async fn a_disk_that_hangs_again_and_again_has_the_recorder_replaced_and_never_p
     let now = || building.clock.clock().now().monotonic();
     let since = |then| now().checked_duration_since(then).unwrap();
     let began = now();
+    let mut times = Vec::new();
     for hang in 1..=5 {
         let (commit, commits) = hangs(&store, At::TheCommit);
         until_there_are(&commits, 1).await;
@@ -245,6 +246,7 @@ async fn a_disk_that_hangs_again_and_again_has_the_recorder_replaced_and_never_p
         store.put_in(At::TheCommit, || ());
         drop(commit);
         let given_up = now();
+        times.push(given_up);
         looker.until(RECORDER, ChildState::Running).await;
         assert!(since(given_up) >= SECOND * (1 << (hang - 1)), "{hang}");
         until("it stores what waits", || {
@@ -261,6 +263,17 @@ async fn a_disk_that_hangs_again_and_again_has_the_recorder_replaced_and_never_p
     assert_eq!(lost, Lost::default());
     are_all_there(&building, 6);
     assert_eq!(failures(&building), Vec::<Json>::new());
+    let entries = "SELECT CAST(boot_ns AS TEXT) FROM base_journal \
+                   WHERE kind = 'node.part.changed' AND body ->> 'part' = 'event_recorder'";
+    let entries = ask(&building, entries);
+    let fourth = times[3].since_origin().as_nanos();
+    assert!(!entries.is_empty());
+    assert!(
+        entries
+            .iter()
+            .all(|at| at.parse::<u128>().unwrap() <= fourth),
+        "{entries:?} {fourth}"
+    );
 }
 
 /// Each has ended before the next one hangs. All of it is within ten minutes.

@@ -15,6 +15,7 @@ use super::writer::{ChangeError, Writer};
 use super::{BUSY_TIMEOUT, Shape, Store, StoreError};
 use crate::journal::NotAppended;
 use crate::meter::{Found, Written};
+use crate::supervision::Place;
 
 /// The table of the service parts of the node that write to the store: runtime state with one row for each. The generation
 /// goes up with every writer that the service gets, and never down.
@@ -85,6 +86,11 @@ const GENERATION: &str = "SELECT generation FROM base_writer WHERE part = ?";
 /// them that comes a second later tries again, and each pause after that is twice the one before, up to a minute.
 ///
 /// It is raised once for each writer. A connection that is opened again after an error keeps it.
+///
+/// # Whether it waits for the store
+///
+/// A thread that hangs in a call here is held up by the disk, and one that hangs anywhere else by itself. So each call that
+/// can wait for the disk says that it is [there](Self::whereabouts), and no service can leave that out.
 #[derive(Debug)]
 pub struct ServiceWriter {
     writer: Writer,
@@ -98,6 +104,7 @@ pub struct ServiceWriter {
     raising: Retry,
     /// Since the disk has held up a change past the guard, until one is stored.
     held_up: Retry,
+    whereabouts: Place,
 }
 
 impl ServiceWriter {
@@ -127,6 +134,7 @@ impl ServiceWriter {
             generation: None,
             raising: Retry::default(),
             held_up: Retry::default(),
+            whereabouts: Place::default(),
         };
         let tried = match opened {
             Ok(()) => writer.raised(wait),
@@ -177,6 +185,11 @@ impl ServiceWriter {
     /// [`StoreError::Replaced`] are always [`ChangeError::NotStored`]. The first of them is also the answer while the writer
     /// leaves the store alone after a change that [the disk held up](Self#whose-doing-it-was).
     pub fn change(&mut self, change: &Prepared) -> Result<Done, ChangeError<NotAppended>> {
+        let whereabouts = self.whereabouts.clone();
+        whereabouts.at_the_store(|| self.try_once(change))
+    }
+
+    fn try_once(&mut self, change: &Prepared) -> Result<Done, ChangeError<NotAppended>> {
         let not_begun = |error: StoreError| ChangeError::NotStored(error.into());
         let wait = self.writer.wait();
         let own = self.raised(&wait).map_err(not_begun)?;
@@ -234,20 +247,34 @@ impl ServiceWriter {
         &mut self,
         read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.raised(&self.writer.wait())?;
-        self.writer.read(|moment| {
-            let only_reads = |is_so: bool| moment.pragma_update(None, "query_only", is_so);
-            only_reads(true).map_err(StoreError::from)?;
-            let found = read(moment);
-            only_reads(false).map_err(StoreError::from)?;
-            found
+        let whereabouts = self.whereabouts.clone();
+        whereabouts.at_the_store(|| {
+            self.raised(&self.writer.wait())?;
+            self.writer.read(|moment| {
+                let only_reads = |is_so: bool| moment.pragma_update(None, "query_only", is_so);
+                only_reads(true).map_err(StoreError::from)?;
+                let found = read(moment);
+                only_reads(false).map_err(StoreError::from)?;
+                found
+            })
         })
     }
 
     /// Whether the files of the store are still at their paths, as [`Writer::has_its_files`] says it.
     #[must_use]
     pub fn has_its_files(&self) -> bool {
-        self.writer.has_its_files()
+        self.whereabouts.at_the_store(|| {
+            #[cfg(feature = "fault-injection")]
+            self.writer.store().faults().strike(At::TheFiles);
+            self.writer.has_its_files()
+        })
+    }
+
+    /// Whether the thread that uses this writer is in one of the calls above that can wait for the disk: a change, a reading,
+    /// or the look for the files. Whoever watches the service keeps this.
+    #[must_use]
+    pub fn whereabouts(&self) -> Place {
+        self.whereabouts.clone()
     }
 
     /// How many changes the [guard](Self#the-guard) has ended, by [whose doing](Self#whose-doing-it-was) it was. Whoever

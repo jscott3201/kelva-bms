@@ -24,7 +24,10 @@ impl Looker {
     pub fn service(&self, part: Part) -> (ChildState, usize) {
         let children = lock(&self.children);
         let child = children.child(part);
-        (child.state, child.served.as_ref().unwrap().hanging())
+        (
+            child.state,
+            child.served.as_ref().unwrap().hanging(&child.spec),
+        )
     }
 
     /// Changes how `part` is supervised.
@@ -295,6 +298,68 @@ async fn a_state_writer_that_fails_is_replaced_and_the_next_one_stores_at_the_st
         assert_eq!(lost.len(), usize::from(stored.is_empty()), "{lost:?}");
         assert_eq!(building.slot(FAN).await, None);
     }
+}
+
+/// It has no generation, so it goes to the store now and then to ask for one, and somebody has the lock. Each comes back when it
+/// was given up, and the next one hangs there as well: five times in less than ten minutes. Without that a single one parks it.
+#[tokio::test(start_paused = true)]
+async fn a_state_writer_that_hangs_at_the_store_again_and_again_is_not_parked_and_one_that_hangs_elsewhere_is()
+ {
+    const PART: Part = Part::StateWriter;
+    let (building, running, looker) = a_node().await;
+    let now = || building.clock.clock().now().monotonic();
+    let runs_again = || {
+        let mut looks = 0;
+        while looker.service(PART).0 != ChildState::Running {
+            assert!(looks < 100_000, "it is never started");
+            looks += 1;
+            assert!(looker.look_after(SECOND / 10, &building.clock, &building.exits));
+        }
+    };
+    let other = rusqlite::Connection::open(building.store()).unwrap();
+    let no_more =
+        "UPDATE base_writer SET generation = 9223372036854775807 WHERE part = 'state_writer'";
+    assert_eq!(other.execute(no_more, []), Ok(1));
+    looker.panics(PART, ChildState::BackingOff).await;
+    runs_again();
+    // Nothing here waits for the runtime, so the clock of the node stands still but for the looks.
+    let began = now();
+    for hang in 1..=5 {
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let is_there = || {
+            lock(&looker.children)
+                .child(PART)
+                .served
+                .as_ref()
+                .unwrap()
+                .is_at_the_store()
+        };
+        wait_until("it waits for the lock", || {
+            let was_there = is_there();
+            // One try could be on its way out.
+            thread::sleep(SECOND / 100);
+            was_there && is_there()
+        });
+        looker.gives_up(PART, &building);
+        assert_eq!(looker.service(PART), (ChildState::BackingOff, 1), "{hang}");
+        other.execute_batch("ROLLBACK").unwrap();
+        wait_until("it has ended", || {
+            looker.look_now();
+            looker.service(PART).1 == 0
+        });
+        runs_again();
+    }
+    assert!(now().checked_duration_since(began).unwrap() < 600 * SECOND);
+    looker.change(PART, |spec| {
+        spec.restart_limit.as_mut().unwrap().restarts = 0
+    });
+    drop(looker.hangs(PART, &building, ChildState::Parked).await);
+    is_in_order(&running.node.stop().await);
+    let parked = changes(&building)
+        .into_iter()
+        .filter(|it| it["after"] == "parked");
+    let causes: Vec<_> = parked.map(|it| it["cause"].clone()).collect();
+    assert_eq!(causes, ["too_many_failures"]);
 }
 
 /// Its helper hung before it did anything, was given up, and goes on when the next loader works. Were the turn taken in the
