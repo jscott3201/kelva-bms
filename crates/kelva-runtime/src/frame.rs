@@ -169,7 +169,8 @@ pub enum NotEvaluated {
     /// The instance is not running yet.
     NotRunning(NotRunning),
     /// An input did not pass the gate. The instance is holding, and tries again at the next frame. What
-    /// the program remembered is gone: it starts fresh once the inputs are back.
+    /// the program remembered is gone: it starts fresh once the inputs are back. A frame that found a step of the clock
+    /// which nobody reported says this too, although every input passed: each has to be read again, and this is the first.
     InputHeld(HeldInput),
     /// The program ran, and since it started fresh it has not run for as long as its delays can take
     /// [together](crate::rule::FaultRule::settling). It may hold back a fault that is there. A frame that
