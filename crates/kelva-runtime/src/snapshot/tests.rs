@@ -6,11 +6,13 @@ mod stored;
 use std::sync::LazyLock;
 use std::time::{Duration, UNIX_EPOCH};
 
+use kelva_base::digest::Digest;
 use kelva_base::id::EquipmentId;
 use kelva_base::store::StoreError;
 use proptest::prelude::*;
 
 use super::*;
+use crate::row::blob;
 use crate::tests::made_up_rule::Table;
 
 /// The start that captures.
@@ -156,6 +158,8 @@ fn any_value() -> impl Strategy<Value = Sql> {
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
     /// Somebody who writes a row by hand can work its digest out too. Such a row can pass, but it does nothing worse.
     #[test]
     fn whatever_is_in_a_row_with_the_right_digest_it_passes_or_is_refused_and_nothing_panics(
@@ -188,6 +192,62 @@ fn a_value_that_no_node_writes_there_is_damage_whatever_the_digest_says() {
         let refusal = judge(row(|values| values[column] = value.clone()));
         assert_eq!(refusal.err(), Some(Refusal::Altered), "{column}: {value:?}");
     }
+}
+
+/// A refusal takes the version of the row into the log and into an entry of the journal.
+#[test]
+fn a_version_that_no_engine_can_have_is_damage_from_whatever_start_it_is() {
+    let refusal = |version: &str, start| {
+        let version = Sql::Text(version.to_owned());
+        let row = row(|values| (values[START], values[ENGINE_VERSION]) = (start, version));
+        judge(row).err()
+    };
+    let (seven, three) = (Sql::Integer(7), Sql::Integer(3));
+    for version in ["0", "0.12.0", "1.0.0-rc.1+Build-7", &"9".repeat(64)] {
+        let other = Refusal::OtherEngineVersion(version.to_owned());
+        assert_eq!(refusal(version, seven.clone()), Some(other));
+    }
+    for version in [
+        "",
+        &"9".repeat(65),
+        &"9".repeat(1_000_000),
+        "0.12.0 ",
+        "0.12.0\n",
+        "\u{1b}[31m0.12.0",
+        "0.12.\u{660}",
+        "0_12",
+    ] {
+        for start in [&seven, &three] {
+            let is_damaged = refusal(version, start.clone()) == Some(Refusal::Altered);
+            assert!(is_damaged, "{:.20?}", version);
+        }
+    }
+    assert_eq!(refusal(&engine_version(), seven), None);
+}
+
+/// The digest was worked out apart from this code. Another one for the same row makes every snapshot read as damaged.
+#[test]
+fn the_digest_of_a_stored_snapshot_is_made_of_the_same_bytes_for_good() {
+    let (text, number) = (|of: &str| Sql::Text(of.to_owned()), Sql::Integer);
+    let values = [
+        text("TST-0001"),
+        text("an equipment"),
+        Sql::Blob(vec![1; 32]),
+        Sql::Blob(vec![2; 32]),
+        number(7),
+        text("0.13.0"),
+        text("0.1.0"),
+        number(12),
+        number(60_000_000_000),
+        text("boot-1"),
+        number(61_000_000_000),
+        number(-1),
+        number(1),
+        Sql::Blob(b"a state".to_vec()),
+    ];
+    let digest = "5dfe1582d4c92596b6633d9f07e0ce05300bd51aba0a71668647fff2dc53ee60";
+    let digest: Digest = digest.parse().unwrap();
+    assert_eq!(SNAPSHOTS.sealed(values).last(), Some(blob(&digest)));
 }
 
 /// The codes stay for good, and the words are for the log.

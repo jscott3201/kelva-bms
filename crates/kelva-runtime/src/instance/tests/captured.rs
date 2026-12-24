@@ -1,5 +1,7 @@
 //! What an instance leaves at an orderly stop: the state that it would go on from, or the reason why there is none.
 
+mod model;
+
 use std::num::NonZeroUsize;
 
 use kelva_base::clock::BootId;

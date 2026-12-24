@@ -3,17 +3,21 @@
 //! A rule that starts fresh waits for its delays to run again. When the node was stopped in order and is back before a
 //! reading was missed, there is no need for that: the engine can go on from the state that it had. So each instance is
 //! [captured](crate::instance::Instance::capture) once, after its last frame, and that is a [`Snapshot`]. The next start
-//! [looks it up](look_up), and gets a [`Checked`] or a [`Refusal`]. Only a checked one goes into an engine, and only once.
+//! [looks it up](look_up), and gets a [`Checked`] or a [`Refusal`]. Only a checked one goes into an engine.
 //!
 //! Whether the rule may go on is not decided here. That hangs on the [gap](crate::gap), which is the last check, and on the
 //! kind of the rule. Nothing in the node uses any of this yet.
 //!
 //! # Good for the next start only
 //!
-//! A snapshot has the number of the start that wrote it, and a start takes only those of the one right before it. So the
-//! same state is never used twice: after a crash soon after a restore the snapshot is two starts old, and nothing had to be
-//! written before the restored engine ran. A copy of the store that somebody puts back brings its counter and its rows with
-//! it. Those pass here once more, and only the gap refuses them.
+//! A snapshot has the number of the start that wrote it, and a start takes only those of the one right before it. So no
+//! later start uses the same state again: after a crash soon after a restore the snapshot is two starts old, and nothing had
+//! to be written before the restored engine ran. A copy of the store that somebody puts back brings its counter and its rows
+//! with it. Those pass here once more, and only the gap refuses them.
+//!
+//! Within one start nothing here counts. [`look_up`] gives the same snapshot as often as it is asked. Whoever restores has to
+//! see to it that only the first engine of an instance in a start is a restored one: after a hold or a panic the rule starts
+//! fresh (AIO-685).
 //!
 //! # The order of the checks
 //!
@@ -21,7 +25,8 @@
 //! version of the engine, and the [name](InstanceName) of the instance. The engine's bytes are decoded after all of them,
 //! in the [restore](crate::rule). The length is asked of the store, so a row that no node can have written is never read.
 //!
-//! The digest has no key. It is there against damage and mix-ups, not against somebody who may write to the store.
+//! The digest has no key. It is there against damage and mix-ups, not against somebody who may write to the store. What such
+//! a row says can get into the log and the journal, so a version of the engine that could be none is damage too.
 //!
 //! # The table
 //!

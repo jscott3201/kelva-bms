@@ -26,9 +26,13 @@ FROM runtime_snapshot";
 /// How many numbers a row has beside them.
 const NUMBERS: usize = 6;
 
+/// The most bytes of a version of the engine.
+const LONGEST_VERSION: usize = 64;
+
 /// A snapshot that has passed every check but that of the gap, which its [mark](Self::mark) measures.
 ///
-/// Only [`look_up`] makes one, and there is no second one of the same: whatever goes on from it takes it.
+/// Only [`look_up`] makes one, and whatever goes on from it takes it. But a start that looks again gets another one of the
+/// same snapshot. That only the first engine of an instance in a start goes on from one is up to whoever restores it.
 #[derive(Debug)]
 pub struct Checked {
     mark: Mark,
@@ -207,7 +211,9 @@ impl Written {
         Some(Self {
             name: [rule, equipment, program_key, bound],
             start: integer(&start)?,
-            engine_version: text_in(&engine_version)?.to_owned(),
+            engine_version: { text_in(&engine_version) }
+                .filter(|it| is_version(it))?
+                .to_owned(),
             snapshot: Checked {
                 mark: mark.try_into().ok()?,
                 frame_number: not_negative(&frame_number)?,
@@ -216,4 +222,11 @@ impl Written {
             },
         })
     }
+}
+
+/// Whether an engine can have this version. It may have a suffix, and nothing that a log or an entry of the journal could
+/// not take.
+fn is_version(text: &str) -> bool {
+    let is_fine = |byte: u8| byte.is_ascii_alphanumeric() || b".-+".contains(&byte);
+    (1..=LONGEST_VERSION).contains(&text.len()) && text.bytes().all(is_fine)
 }

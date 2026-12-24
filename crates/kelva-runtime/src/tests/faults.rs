@@ -161,6 +161,11 @@ impl Faults {
         }
     }
 
+    /// Nothing that is planned and has not come yet comes any more.
+    pub(crate) fn forget(&self) {
+        *self.planned() = Planned::default();
+    }
+
     /// How many of the panics have not come yet.
     pub(crate) fn panics_left(&self) -> usize {
         self.planned().panics.len()

@@ -165,6 +165,28 @@ fn whatever_is_altered_in_a_stored_row_is_refused_with_a_code() {
     }
 }
 
+/// The table does not let that happen, so somebody has taken its rule away for as long as it took.
+#[test]
+fn a_column_without_a_value_is_refused_with_a_code() {
+    let rule = |sql: &str| {
+        let set = format!("UPDATE sqlite_schema SET sql = '{sql}' WHERE name = 'runtime_snapshot'");
+        format!("PRAGMA writable_schema = ON; {set}")
+    };
+    for column in SNAPSHOTS.columns {
+        let folder = Folder::new();
+        store(&folder, [snapshot(&NAME, b"a state")]);
+        // Each needs a connection that has read the text of the one before.
+        folder.by_hand(&rule(&SHAPE.table.replace(" NOT NULL", "")));
+        folder.by_hand(&format!("UPDATE runtime_snapshot SET {column} = NULL"));
+        folder.by_hand(&rule(SHAPE.table));
+        let code = match *column {
+            "rule" | "equipment" => "no_snapshot",
+            _ => "damaged",
+        };
+        assert_eq!(look(&folder, 1).unwrap_err().code(), code, "{column}");
+    }
+}
+
 #[test]
 fn a_table_that_nobody_can_read_is_an_unreadable_snapshot_and_no_panic() {
     for part in [SHAPE.name, SHAPE.indexes[0].0] {

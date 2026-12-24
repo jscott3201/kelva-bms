@@ -3,7 +3,6 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use kelva_base::digest::Digest;
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
