@@ -247,7 +247,7 @@ The set is derived on read. It is never edited. To change a tag, a person change
 
 Brick’s associated tags follow Haystack’s style but are not a guaranteed match for the current Project Haystack definitions. A correction table shipped in the vocabulary pack closes the known gaps. How large that table needs to be was not measured.
 
-The view itself is in the first release because the workspace’s filter language uses it. From v0.15 Integrate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20 and 2026-12-22, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves the published revision’s graph as Turtle through the API (“Two query paths”). Both views leave out site tags, which can name tenants and scope permissions, and site types, which mean something to one site only; a `siteTag()` or `siteType()` test is refused on the Haystack route.
+The view itself is in the first release because the workspace’s filter language uses it. From v0.16 Integrate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20 and 2026-12-22, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves the published revision’s graph as Turtle through the API (“Two query paths”). Both views leave out site tags, which can name tenants and scope permissions, and site types, which mean something to one site only; a `siteTag()` or `siteType()` test is refused on the Haystack route.
 
 ### Site types
 
@@ -568,7 +568,7 @@ Each question goes to the owner as one decision card, in this order.
 | 4 | May a site define its own classes? | No. Site tags cover local needs; a new class is proposed to the ontology repository | Decided 2026-12-19: no, site tags only. Replaced on 2026-12-24 by question 6 |
 | 5 | What does the node take from open-building-model? | Its ideas and conventions now, no code dependency in the first release | Decided 2026-12-19: ideas and conventions, no code. The library and ontology are the key homes |
 | 6 | May a site name its own equipment and point types? | Yes, each as a narrower kind of one released class. Rules, sequences and the binder read only the released class | Decided 2026-12-24: as recommended |
-| 7 | When can a site write its own equipment templates? | v0.10.1 Engineer. The packs that carry them stay at v0.15 Integrate | Decided 2026-12-24: as recommended |
+| 7 | When can a site write its own equipment templates? | v0.10.1 Engineer. The packs that carry them stay at v0.16 Integrate | Decided 2026-12-24: as recommended |
 | 8 | Must a site tag be declared before it is used? | Yes, once: a name, what it applies to and any fixed values | Decided 2026-12-24: as recommended |
 
 The first five were answered on 2026-12-19, each as recommended. The owner then approved filing the public asks above.
