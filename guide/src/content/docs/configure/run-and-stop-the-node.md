@@ -157,11 +157,11 @@ Each line about the clock has a `reason`. The first three are trusted, and all o
 | `not_synchronised` | The clock is not synchronised. Before, the system could not say so, or the clock could be off by more than 5 seconds. | Look at the time service. |
 | `no_battery_backed_clock` | It was not synchronised since the machine started, and the machine has not taken the time from a clock chip. | Look at the time service. |
 | `chip_unreadable` | The same, and the clock chip cannot be read. | Look at the time service, then at the chip. |
-| `chip_differs` | The same, and the chip is more than 30 minutes from the clock of the system. It has most likely lost its power. | Put a new battery in. |
+| `chip_differs` | The same, and the chip is more than 30 minutes from the clock of the system. It has most likely lost its power. | Put a new battery in, then set the clock. |
 | `no_build_date` | The same, and this build of the node does not know its own date. It trusts no clock chip then. | Look at the time service. |
 | `before_the_build_date` | The same, and the chip or the clock is earlier than the date of this build. | Set the clock. |
 | `before_the_journal` | The same, and the chip or the clock is more than 30 minutes earlier than the last entry in the [journal](#what-the-store-keeps-of-each-start-and-stop) from before the machine started. | Set the clock. |
-| `journal_unreadable` | The same, and an entry of the journal that the node needs to judge the chip cannot be read. | Look for errors of the disk, and at the time service. |
+| `journal_unreadable` | The same, and an entry of the journal that the node needs to judge the chip cannot be read. | Look for errors of the disk, and at the time service. Without a time server, set the clock a minute off and then right again while the node runs, and restart the machine. |
 | `stepped` | Somebody has set the clock by more than 2 seconds, and it was not synchronised after that. | Look at the time service. |
 | `too_long_ago` | It was synchronised more than 7 days ago. | See why the time service does not reach its server. |
 
