@@ -28,20 +28,26 @@ pub fn ask(site: &Site, question: &str) -> Vec<String> {
 
 /// Each entry: the start in which it was, what it is, and how the run before ended or why this one does. The fault events are
 /// not among them, because they come at any time, and those of the clock are not, because they hang on the machine that runs
-/// the test.
+/// the test. What a rule runs with has entries of its own, [`RECORDS`].
 pub fn journal(site: &Site) -> Vec<String> {
     let entries = "SELECT concat_ws(' ', start, kind, body ->> 'run_before', body ->> 'cause') \
                    FROM base_journal \
-                   WHERE kind <> 'faults.rule.answered' AND kind NOT GLOB 'node.clock.*' ORDER BY sequence";
+                   WHERE kind <> 'faults.rule.answered' AND kind NOT GLOB 'node.clock.*' \
+                   AND kind NOT GLOB 'runtime.*.stored' ORDER BY sequence";
     ask(site, entries)
 }
+
+/// The entries of what a rule runs with, and the start in which each was.
+const RECORDS: &str = "SELECT concat_ws(' ', start, kind) FROM base_journal \
+                       WHERE kind GLOB 'runtime.*.stored' ORDER BY sequence";
 
 /// The recorder waits for the store meanwhile, and may do so for longer than a part without which the node cannot go on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_that_is_held_for_fifteen_seconds_is_told_and_no_part_counts_as_hanging() {
     let site = Site::new().await;
     let mut node = site.launch();
-    node.until_line("part=store before=starting after=running");
+    // Before the first frame of the rule, whose event waits then.
+    node.until_line("the node runs");
     let other = Connection::open(site.store()).unwrap();
     other.busy_timeout(LONG).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -94,6 +100,8 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
         r#"3 node.process.started {"ended":"without_notice"}"#,
     ];
     assert_eq!(journal(&site), expected);
+    let of_the_first = ["1 runtime.program.stored", "1 runtime.binding.stored"];
+    assert_eq!(ask(&site, RECORDS), of_the_first);
     // The three of them were by one and the same service.
     let by = "SELECT DISTINCT actor FROM base_journal WHERE kind GLOB 'node.*'";
     assert_eq!(

@@ -205,7 +205,8 @@ pub enum NotRunning {
 /// Why an instance is parked.
 ///
 /// None of these ends by itself: the instance runs again when the node starts again, and then as a new one. After
-/// [`EngineBuildStalled`](Self::EngineBuildStalled) that one is parked again when its program hangs the loader again.
+/// [`EngineBuildStalled`](Self::EngineBuildStalled) that one is parked again when its program hangs the loader again, and
+/// after [`ProgramUnreadable`](Self::ProgramUnreadable) for as long as the store is as it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Parked {
     /// The times of the instance are wrong. The engine has no place for the time of a frame, so the clock is wrong or the
@@ -221,6 +222,9 @@ pub enum Parked {
     /// No engine of it is made any more, by a loader or on a scan thread. An instance that has its engine goes on until it
     /// needs another.
     EngineBuildStalled,
+    /// The store has the program, and what it has cannot be read: the program, its revision, or what belongs to that. So
+    /// nobody could say later what ran. The instance is parked from its start, and the log of the node names the record.
+    ProgramUnreadable,
 }
 
 /// The input that held a frame.
@@ -322,6 +326,9 @@ impl fmt::Display for Parked {
                     f,
                     "the loader did not get done with an engine of its program"
                 )
+            }
+            Self::ProgramUnreadable => {
+                write!(f, "what the store has of its program cannot be read")
             }
         }
     }

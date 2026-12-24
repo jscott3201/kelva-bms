@@ -37,8 +37,8 @@ use kelva_base::clock::trust::ClockTrust;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{Id, Kind, ServiceId};
 use kelva_base::journal::{
-    Act, Body, Entry, IDENTITY_SHAPE, NodeService, NotAStart, NotAnEntry, NotAppended, Place,
-    SERVICE_SHAPE, SHAPE, SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append, append_late,
+    Act, Actor, Body, Entry, IDENTITY_SHAPE, NodeService, NotAStart, NotAnEntry, NotAppended,
+    Place, SERVICE_SHAPE, SHAPE, SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append, append_late,
     journal_id, journal_kinds, newest,
 };
 use kelva_base::store::start::{self, NotRaised};
@@ -130,6 +130,11 @@ impl Journal {
         self.stamps.clone()
     }
 
+    /// The node itself, for an entry of what it has stored.
+    pub(super) fn node(&self) -> Actor {
+        node(self.by)
+    }
+
     /// The one who writes the entries of the fault events.
     pub(super) fn recorder(&self) -> ServiceId {
         self.recorder
@@ -161,12 +166,18 @@ impl Journal {
 }
 
 /// An id for what this site may have none for yet.
-fn fresh_id<K: Kind>(clock: &Clock) -> Option<Id<K>> {
+pub(super) fn fresh_id<K: Kind>(clock: &Clock) -> Option<Id<K>> {
     let mut random = [0; 10];
     getrandom::fill(&mut random).ok()?;
     // A clock that was never set may be before the first time that an id can hold.
     let id = Id::mint(clock.now().civil(), random);
     id.or_else(|_| Id::mint(UNIX_EPOCH, random)).ok()
+}
+
+/// The node itself, whose service has this id.
+fn node(id: ServiceId) -> Actor {
+    let service = NodeService::Node;
+    Who::Service { service, id }.into()
 }
 
 /// The entry of what the node itself did.
@@ -175,11 +186,7 @@ fn entry(stamp: Stamp, by: ServiceId, body: impl Body) -> Result<Entry, NotAnEnt
         stamp,
         source: None,
         operation: None,
-        actor: Who::Service {
-            service: NodeService::Node,
-            id: by,
-        }
-        .into(),
+        actor: node(by),
         subject: Subject::of(by),
         others: Vec::new(),
         outcome: None,
@@ -365,7 +372,7 @@ impl From<&StartFailed> for Cause {
             StartFailed::Driver(_) => Part::Driver,
             StartFailed::Commands(_) => Part::Commands,
             StartFailed::Point(_) | StartFailed::Watch(_) => Part::Collection,
-            StartFailed::Rule(_) => Part::Scan,
+            StartFailed::Rule(_) | StartFailed::NotRecorded(_) => Part::Scan,
             StartFailed::Listen(_) => Part::Api,
             StartFailed::Events(part, _)
             | StartFailed::Claims(part, _)
@@ -503,7 +510,7 @@ mod tests {
     use kelva_runtime::binding::{BindingCause, BindingError};
     use serde_json::json;
 
-    use super::super::{NotLocked, supervisor};
+    use super::super::{NotLocked, NotRecorded, supervisor};
     use super::*;
 
     // The words of the fields that have a few only, for the schemas.
@@ -675,6 +682,7 @@ mod tests {
             ),
             (StartFailed::Watch(WatchRefused::Stopped), Part::Collection),
             (StartFailed::Rule(not_bound), Part::Scan),
+            (StartFailed::NotRecorded(NotRecorded::NoId), Part::Scan),
             (
                 StartFailed::Thread(Part::Scan, ErrorKind::OutOfMemory.into()),
                 Part::Scan,

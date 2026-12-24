@@ -83,6 +83,7 @@ fn the_stored_words_are_these() {
         (Halt::Panicked, "panicked"),
         (Halt::EngineNotBuilt, "engine_not_built"),
         (Halt::EngineBuildStalled, "engine_build_stalled"),
+        (Halt::ProgramUnreadable, "program_unreadable"),
     ]);
     words(&[
         (Quality::Ok, "ok"),

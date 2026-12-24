@@ -75,6 +75,7 @@ pub const MAX_POINTS: usize = 256;
 /// while the node runs.
 #[derive(Debug)]
 pub struct Configuration {
+    file: Digest,
     port: IpPort,
     network: NetworkSettings,
     points: Vec<ConfiguredPoint>,
@@ -107,6 +108,12 @@ pub struct AppliedDefault {
 }
 
 impl Configuration {
+    /// The digest of the bytes of the file that say this, for a record of who decided something in it.
+    #[must_use]
+    pub const fn file(&self) -> Digest {
+        self.file
+    }
+
     /// The UDP port of the node on the BACnet/IP network.
     #[must_use]
     pub const fn port(&self) -> IpPort {
@@ -230,11 +237,13 @@ fn run(file: &[u8], findings: &Findings) -> Option<Configuration> {
     whole_file::check(&file, &points, rule.as_deref(), &limits, findings);
     drop(points);
 
-    accepted(file, rule?, limits, context.defaults.into_inner())
+    let defaults = context.defaults.into_inner();
+    accepted(digest, file, rule?, limits, defaults)
 }
 
 /// Puts the sound parts together. `None` when one is not there.
 fn accepted(
+    digest: Digest,
     file: schema::File,
     rule: Arc<FaultRule>,
     limits: Limits,
@@ -247,6 +256,7 @@ fn accepted(
     // The key was compared with that of the rule.
     section.program_key?;
     Some(Configuration {
+        file: digest,
         port: IpPort {
             interface: network.interface?.value,
             port: network.port?.value,
