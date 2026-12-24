@@ -263,8 +263,11 @@ impl ServiceWriter {
     /// Whether the files of the store are still at their paths, as [`Writer::has_its_files`] says it.
     #[must_use]
     pub fn has_its_files(&self) -> bool {
-        let asks = || self.writer.has_its_files();
-        self.whereabouts.at_the_store(asks)
+        self.whereabouts.at_the_store(|| {
+            #[cfg(feature = "fault-injection")]
+            self.writer.store().faults().strike(At::TheFiles);
+            self.writer.has_its_files()
+        })
     }
 
     /// Whether the thread that uses this writer is in one of the calls above that can wait for the disk: a change, a reading,

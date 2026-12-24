@@ -67,14 +67,17 @@ fn a_service_is_at_the_store_during_each_call_that_can_wait_for_the_disk_and_not
     let mut service = service(&store, PATIENCE);
     let place = service.whereabouts();
     let was_there = Arc::new(AtomicBool::new(false));
-    let (seen, looks) = (Arc::clone(&was_there), place.clone());
-    store.put_in(At::TheCommit, move || {
-        seen.store(looks.is_the_store(), Ordering::Relaxed);
-    });
+    for at in [At::TheCommit, At::TheFiles] {
+        let (seen, looks) = (Arc::clone(&was_there), place.clone());
+        store.put_in(at, move || {
+            seen.store(looks.is_the_store(), Ordering::Relaxed);
+        });
+    }
     assert!(!place.is_the_store());
     assert!(service.change(&notes_with(&["one"])).is_ok());
-    assert!(was_there.load(Ordering::Relaxed) && !place.is_the_store());
+    assert!(was_there.swap(false, Ordering::Relaxed) && !place.is_the_store());
     let reads = service.read(|_| Ok::<_, StoreError>(place.is_the_store()));
     assert_eq!((reads, place.is_the_store()), (Ok(true), false));
-    assert!(service.has_its_files() && !place.is_the_store());
+    assert!(service.has_its_files());
+    assert!(was_there.load(Ordering::Relaxed) && !place.is_the_store());
 }
