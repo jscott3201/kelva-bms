@@ -46,6 +46,15 @@
 //! so does the time of a stop. A machine that slept, or that was busy with something else, had the parts sleep as well.
 //! The log says that a look came late.
 //!
+//! # A runtime that does nothing
+//!
+//! A service that is a task can be silent because the runtime is: every worker of it may be blocked by somebody else. When
+//! the runtime has not run the [wake-up](wake) of the look before, a look passes over each service [that runs
+//! there](RunsOn::TheRuntime). No silence grows, nothing of the service is given up, aborted or started, and nothing counts
+//! for anything. What the service did meanwhile is found in the next look for which the runtime has done something. A
+//! service with threads of its own is judged all the time, and so is every core part: with all of its workers blocked the
+//! node cannot go on.
+//!
 //! # What is told of a change
 //!
 //! Every change of a state has one line in the log, with its cause. Those that belong to no ordinary start or stop of
@@ -252,7 +261,11 @@ impl Supervisor {
                 }
                 wake.send();
                 let now = by_clock.now().monotonic();
-                let fault = lock(&watched).round(now, || is_asked(&asked));
+                let fault = {
+                    let mut children = lock(&watched);
+                    children.runtime_answers = answers;
+                    children.round(now, || is_asked(&asked))
+                };
                 if let Some(fault) = fault {
                     fault.tell(answers);
                     match ends.take(fault) {}
@@ -537,6 +550,9 @@ struct Children {
     clock: Option<Watch>,
     /// When the last look was.
     looked: Option<MonotonicTime>,
+    /// Whether the runtime ran the [wake-up](wake) of the last look that had the time of a whole one after it. `None` before
+    /// the first of them.
+    runtime_answers: Option<bool>,
     entries: Option<Entries>,
     /// Whether a step of the start can be under way.
     is_starting: bool,
@@ -624,12 +640,17 @@ impl Children {
         if let Some(stop) = &mut self.stop {
             stop.goes_on(passed, self.is_starting);
         }
+        let is_silent = self.runtime_is_silent();
         for child in &mut self.list {
-            if !child.is_started_again() && child.has_ended_unasked() {
-                // Whoever stops the node tells of it.
-                self.lost.send_replace(Some(child.part));
-            }
-            let changes = child.look(passed, now);
+            let changes = if is_silent && child.waits_for_the_runtime() {
+                [None; 2]
+            } else {
+                if !child.is_started_again() && child.has_ended_unasked() {
+                    // Whoever stops the node tells of it.
+                    self.lost.send_replace(Some(child.part));
+                }
+                child.look(passed, now)
+            };
             if child.state == ChildState::Stopping && !child.has_ended {
                 // What is untold when the node stops the part is for the log.
                 continue;
@@ -645,12 +666,21 @@ impl Children {
         passed
     }
 
+    /// Whether the runtime does nothing for anybody, as far as the last wake-up tells.
+    fn runtime_is_silent(&self) -> bool {
+        self.runtime_answers == Some(false)
+    }
+
     /// Looks at the starts that go on, `passed` after the last time, and begins those that are due. Once the node stops
     /// nothing is started, and what a start still hands over is dropped.
     fn look_at_the_starts(&mut self, passed: Duration, now: MonotonicTime) {
+        let is_silent = self.runtime_is_silent();
         for child in &mut self.list {
             if self.stop.is_some() {
                 child.served.iter_mut().for_each(Served::start_no_more);
+                continue;
+            }
+            if is_silent && child.waits_for_the_runtime() {
                 continue;
             }
             let change = child.look_at_the_start(passed, now);

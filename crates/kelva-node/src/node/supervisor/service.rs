@@ -16,6 +16,9 @@
 //! It is given up wherever it is. When it is [at the store](Running::is_at_the_store) then, the restart after it does not
 //! count for the [limit](super::restart).
 //!
+//! A task that hangs keeps a worker of [the runtime](RunsOn::TheRuntime) and no thread of the part. So it is none of the
+//! threads that hang, and the next run goes on beside it.
+//!
 //! # What comes too late
 //!
 //! A run that a start hands over after it was given up, or when a stop has begun, is dropped at once and never becomes the
@@ -28,7 +31,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
-use kelva_base::supervision::{ChildSpec, Heartbeat, Place, Thread};
+use kelva_base::supervision::{ChildSpec, Heartbeat, Place, RunsOn, Thread};
 use tracing::warn;
 
 use super::restart::{Next, Restarts, has_room};
@@ -200,9 +203,13 @@ impl Served {
         }
     }
 
-    /// How many threads or tasks of it were given up and have not ended.
-    pub(super) fn hanging(&self) -> usize {
-        self.given_up.len()
+    /// How many of its threads were given up and have not ended. A task is [none of them](ChildSpec::hanging_limit).
+    pub(super) fn hanging(&self, spec: &ChildSpec) -> usize {
+        let is_a_thread = |it: &&GivenUp| match it.what {
+            Left::Run(_) => spec.runs_on == RunsOn::Threads,
+            Left::Helper(_) => true,
+        };
+        self.given_up.iter().filter(is_a_thread).count()
     }
 
     /// Whether the run has ended without being asked.
@@ -231,7 +238,8 @@ impl Served {
         // One that held the store goes on, and is about to end.
         let run = self.run.as_ref();
         let hangs = run.filter(|run| own_trips == 0 && !run.has_ended());
-        let hanging = self.hanging() + usize::from(hangs.is_some() || self.starting.is_some());
+        let is_a_thread = hangs.is_some() && spec.runs_on == RunsOn::Threads;
+        let hanging = self.hanging(spec) + usize::from(is_a_thread || self.starting.is_some());
         let is_the_disks = hangs.is_some_and(|run| run.is_at_the_store());
         let next = self
             .restarts
@@ -257,7 +265,7 @@ impl Served {
 
     /// Whether the wait for the next start is over, and few enough threads hang.
     pub(super) fn is_due(&self, spec: &ChildSpec, now: MonotonicTime) -> bool {
-        self.due.is_some_and(|due| now >= due) && has_room(spec, self.hanging())
+        self.due.is_some_and(|due| now >= due) && has_room(spec, self.hanging(spec))
     }
 
     /// Begins the next start.
@@ -328,5 +336,10 @@ impl Served {
     pub(super) fn has_handed_over(&self) -> bool {
         let starting = self.starting.as_ref();
         starting.is_some_and(|starting| starting.helper.has_ended())
+    }
+
+    /// Whether the run says that it is at the store.
+    pub(super) fn is_at_the_store(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| run.is_at_the_store())
     }
 }

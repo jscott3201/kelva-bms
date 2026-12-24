@@ -83,27 +83,30 @@ impl Kept {
         while self.by_hand.store_next().is_some() {}
         self.close();
         assert_eq!(self.log.with("misses"), Vec::<String>::new());
-        let bodies = entries(&self.folder).into_iter().map(|(.., body)| body);
-        let store = rusqlite::Connection::open(self.folder.store()).unwrap();
-        let times = "SELECT boot_ns / 1000000000 FROM base_journal WHERE kind = 'node.part.changed' ORDER BY sequence";
-        let mut times = store.prepare(times).unwrap();
-        let times = times.query_map([], |row| row.get::<_, u32>(0)).unwrap();
         let now = self.watched.clock.clock().now().monotonic().since_origin();
-        let began = u32::try_from(now.as_secs()).unwrap() - self.second;
-        let told = times.zip(bodies).map(|(time, body)| {
-            let words = ["part", "before", "after", "cause"]
-                .map(|field| body[field].as_str().unwrap().to_owned());
-            format!(
-                "{} {} {}",
-                time.unwrap() - began,
-                words.join(" "),
-                body["held_back"]
-            )
-        });
-        let told: Vec<_> = told.collect();
-        assert_eq!(told, expected);
+        assert_eq!(told(&self.folder, now - self.second * SECOND), expected);
         self.log
     }
+}
+
+/// Each entry of a part, as the second since `began`, the change, and how many changes were held back.
+pub fn told(folder: &Folder, began: Duration) -> Vec<String> {
+    let bodies = entries(folder).into_iter().map(|(.., body)| body);
+    let store = rusqlite::Connection::open(folder.store()).unwrap();
+    let times = "SELECT boot_ns / 1000000000 FROM base_journal WHERE kind = 'node.part.changed' ORDER BY sequence";
+    let mut times = store.prepare(times).unwrap();
+    let times = times.query_map([], |row| row.get::<_, u32>(0)).unwrap();
+    let told = times.zip(bodies).map(|(time, body)| {
+        let words = ["part", "before", "after", "cause"]
+            .map(|field| body[field].as_str().unwrap().to_owned());
+        format!(
+            "{} {} {}",
+            u64::from(time.unwrap()) - began.as_secs(),
+            words.join(" "),
+            body["held_back"]
+        )
+    });
+    told.collect()
 }
 
 /// It falls silent and marks once each 12 seconds, so it is stalled in second 10, runs again in second 12, and so on.
@@ -168,6 +171,22 @@ fn the_minute_is_over_when_the_machine_slept_through_it() {
     let expected = [
         "10 driver running stalled silent 0",
         "3612 driver stalled running moved_again 1",
+    ];
+    let _ = kept.has(&expected);
+}
+
+/// The API falls silent with the runtime, and nobody says that it does. The driver is a core part. What was held back of the
+/// API has its entry all the same.
+#[test]
+fn while_the_runtime_does_nothing_the_api_is_not_judged_and_what_was_held_back_is_told() {
+    let mut kept = Kept::new();
+    kept.run(12, |_| true, 2..12);
+    kept.watched.children.runtime_answers = Some(false);
+    kept.run(100, |_| false, 13..101);
+    let expected = [
+        "11 api running stalled silent 0",
+        "22 driver running stalled silent 0",
+        "71 api stalled running moved_again 1",
     ];
     let _ = kept.has(&expected);
 }

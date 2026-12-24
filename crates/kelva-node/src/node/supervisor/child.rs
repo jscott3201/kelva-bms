@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
-use kelva_base::supervision::{ChildSpec, ChildState, Heartbeat, Pulse, RestartRule};
+use kelva_base::supervision::{
+    ChildSpec, ChildState, Class, Heartbeat, Pulse, RestartRule, RunsOn,
+};
 use tracing::error;
 
 use super::super::Part;
@@ -48,6 +50,12 @@ impl Child {
     /// Whether the supervisor has it, and its specification says that it is started again.
     pub(super) fn is_started_again(&self) -> bool {
         self.served.is_some() && self.spec.restart_rule != RestartRule::Never
+    }
+
+    /// Whether nobody can say anything of it while the runtime does nothing. A core part is judged then as well: the node
+    /// cannot go on without it, whatever holds it up.
+    pub(super) fn waits_for_the_runtime(&self) -> bool {
+        self.spec.runs_on == RunsOn::TheRuntime && self.spec.class != Class::Core
     }
 
     /// Whether what the supervisor has of it has ended.
