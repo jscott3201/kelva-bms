@@ -2,7 +2,8 @@
 
 Design note for AIO-212, accepted by the owner on 2026-12-19, and amended on 2026-12-20 with the
 gate plant's physics and the v0.5.1 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
-Haystack lane ([haxall-bench.md](haxall-bench.md)). The full recommendation, with the
+Haystack lane ([haxall-bench.md](haxall-bench.md)), and on 2026-12-24 with the fidelity plant's
+FMU (AIO-222). The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
@@ -35,10 +36,9 @@ definitions are reused.
   a fault, but its signals must be physically consistent, because the library's fault rules
   compare them through balances. See "The gate plant's physics".
 - **Fidelity plant.** BOPTEST's `multizone_office_simple_air` Modelica source (5-zone VAV with
-  reheat, Guideline 36 hardwired points, its own baseline control), compiled to an FMI 2.0
-  co-simulation FMU by the OpenModelica image the engine already pins, and stepped by a Rust
-  host on the `fmi` crate. If OpenModelica cannot translate it inside the AIO-222 timebox, the
-  fallback is BOPTEST's prebuilt FMU, which runs on x86-64 Linux only.
+  reheat, Guideline 36 hardwired points, its own baseline control) as an FMI 2.0 co-simulation
+  FMU, stepped by a Rust host on the `fmi` crate. Plan on the FMU that BOPTEST ships (design lead,
+  2026-12-24); see "The fidelity plant's FMU".
 - **Closed-loop receipts.** The fidelity host can run one program revision with its outputs written
   to the plant, beside a run of the plant's own baseline control over the same windows, and write
   the receipt that the promotion check reads (sequence deployment note). A receipt holds for one
@@ -48,16 +48,69 @@ definitions are reused.
   does not model cannot get a receipt; the site's waiver, with that reason, is the way then. The receipt's KPIs follow BOPTEST's definitions of energy and thermal and CO2
   discomfort, plus zone airflow shortfall and how often each override and branch acted.
 
+## The fidelity plant's FMU
+
+The first plan was to compile the model with the OpenModelica image that the engine pins. On
+2026-12-24 the Open Control Engine project reported its trial with version 1.25.1: the model
+compiles only with one large file built without optimisation, and the FMU loads but does not
+initialize at any of four start days. So the plan is the ready built `wrapped.fmu`. AIO-222 measures
+it, and tries OpenModelica once more with the image that the engine pins by then, because only that
+way gives an FMU for Arm.
+
+- **x86-64 Linux only.** Its one binary is for that platform and needs `libgfortran.so.4`, an
+  old runtime library. The host therefore runs in an x86-64 container image that brings the library;
+  BOPTEST's own worker takes it from Ubuntu 20.04. The recipe of the image is in `bench/fidelity/`,
+  on a base image pinned by digest (AIO-221). The one command that writes a receipt builds it on the
+  integrator's own machine at its first run and then fetches the FMU, so Kelva publishes neither.
+  Nothing of the gate, the gate plant or the runs of v0.12 needs the FMU, so those stay on both
+  architectures. On an Arm machine a receipt needs an x86-64 machine or emulation, which nobody has
+  tried.
+- **Fetched, never committed.** The bench names the repository, the path, the commit and the SHA-256
+  of the file, and refuses another file. On 2026-12-24 these were `ibpsa/project1-boptest`,
+  `testcases/multizone_office_simple_air/models/wrapped.fmu`, commit
+  `e25894864610548f3f1b3be517f73efb83752b22` and
+  `27da2cf751bdfa5d3f55ffc29151bebeba04a2f3c151b3ac8a91f084e966afe0`. A receipt's plant source hash
+  is this SHA-256.
+- **One instance in a process, and no saved state.** The FMU declares both, so a baseline and a
+  candidate run in two processes, each with its own warm-up.
+- **A sensor fault does not reach the model's own control.** The FMU takes 29 overrides, all of
+  setpoints and of actuator, fan and pump signals, and none of a sensor. So a bias added to a reading
+  is seen by the node and not by the loops inside the model, and the plant does not move as a building
+  would. Every run with a sensor fault therefore switches the model's loops off through the overrides
+  and drives the model with the bench's own loops (AIO-1248), which act on the faulted readings; its
+  fault-free twin runs the same way. A case that asks for a fault this plant cannot apply is refused
+  before the run.
+- **Which control is the baseline.** In a run on the bench's own loops these take the place of the
+  model's control: a slot that is relinquished falls back to them, and the fault-free twin is the
+  baseline. A receipt injects no fault and keeps the model's own control as its baseline.
+- **A stuck actuator** is an override. The model then shows the overridden signal where the command
+  was, so the adapter serves the command from the signal in front of the override block, which the FMU
+  lists as a local variable. That signal is the model's own control. While a higher slot holds the
+  point, or the bench's own loops run, the command that the adapter serves is theirs.
+- **Points that the adapter derives.** The FMU has no fan status, and the supply air temperature reset
+  reads one. The adapter derives the supply fan status from the fan's modelled flow, by a threshold in
+  the bench binding, and the receipt says so. A fault of the fan's proof does not run on this plant,
+  because a derived status always agrees with the flow. The resets also count requests, and a partial
+  count is no evidence for promotion. The FMU lists the cooling loop output and the airflow setpoint of
+  all five zones as local variables, the setpoint as a share of the nominal flow; the adapter serves
+  both, from the bench's own loops where those run. AIO-222 checks that they can be read in a run.
+- **Not in the model's points:** overrides of the chilled and hot water supply temperatures. Those
+  gate scenarios do not run on it, and a program that writes one of the two gets no receipt.
+
 ## The adapter and the devices
 
 - Each controller is its own BACnet device on rusty-bacnet: the air handler controller, each VAV
   controller and the plant controller, with their own instance numbers, object lists and units.
 - The model's own control plays the field controllers' logic. A value in a priority slot above
   the controller's own becomes a model override; when every such slot is relinquished, the
-  model's control takes over again. A baseline run is a run with no writes.
+  model's control takes over again, or the bench's own loops in a run that uses them. A baseline run
+  is a run with no writes.
 - Sensor faults (bias, drift, frozen value, noise, dropout) and actuator faults (stuck or floored
-  positions) are injected in the adapter, so the same fault scripts run on both plants. Faults
-  inside the equipment, such as a fouled coil, need the fidelity model and come after v0.10.
+  positions) are injected in the adapter, so one format of fault script serves both plants. The
+  fidelity plant runs those that its FMU can take (the section above). Faults inside the equipment,
+  such as a fouled coil, have no plant yet: the gate plant does not model them, the ready built FMU
+  has no input for them, and nothing proves them. Its parameters are fixed for a run, so at most a
+  fault that lasts the whole run could be set before the start; AIO-222 checks whether one can.
 - Serving the gate plant as devices, and the fault script that switches faults on and off at
   simulated times, is AIO-495. A fault script names faults and times only, never a rule or an
   expected result.
@@ -167,11 +220,11 @@ from the start, which the fixed rule must report after its warm-up span.
 | --- | --- | --- |
 | Devices, adapter, gate plant, stand-ins, scenario runner | `bench/crates/*`, members of the main workspace, and a dev-dependency of a node crate at most | A `bench` part of `.agents/gate.sh`, every pull request. Until it exists, the Rust parts cover these crates |
 | Fidelity plant host | `bench/fidelity/`, its own cargo workspace | A `bench-fidelity` part, nightly and by hand |
-| Model sources | `bench/models/`, `.mo` text with its licence notice | FMUs are build outputs keyed by source hash, never committed |
+| Model | `bench/models/`: the address, commit and SHA-256 of the FMU, and BOPTEST's licence notice | FMUs are fetched or built, never committed |
 | Haystack oracle | `bench/haystack/`: `HAXALL_PIN` (release version and ZIP SHA-256); the image is built in CI from that ZIP on a JRE pinned by digest | A `bench-haystack` part, nightly on x86-64 and Arm and by hand |
 
 Nothing in the bench enters the node's build or its shipped binary, and nothing parses Modelica
-inside Kelva: OpenModelica compiles the model in its own container.
+inside Kelva.
 
 ## Not measured yet
 
@@ -179,6 +232,9 @@ inside Kelva: OpenModelica compiles the model in its own container.
   node's own frame handling sets the bench time.
 - The speed of the fidelity plant. The target for the fidelity plant is at least 100 times real time, a
   7-day trial in under 2 hours. AIO-222 measures it.
-- Whether OpenModelica translates the test case, and whether its FMU repeats run to run.
-- The licence terms of the runtime that OpenModelica puts in an exported FMU. The bench does not
-  publish FMUs.
+- Whether the ready built FMU repeats run to run. On 2026-12-24 its description and its binary were
+  read, and it was not run.
+- Whether a later OpenModelica gives an FMU that initializes. The trial of 1.25.1 is the engine
+  project's report and was not repeated here.
+- The licence terms of the runtime inside an FMU, JModelica's or OpenModelica's: the file holds no
+  licence text. The bench does not publish FMUs.
