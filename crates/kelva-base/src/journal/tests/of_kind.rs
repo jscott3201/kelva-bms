@@ -172,6 +172,54 @@ fn an_entry_on_a_damaged_page_of_the_file_is_named_and_the_others_are_given() {
     }
 }
 
+/// Whoever asks for the newest entry judges by it whether the clock is right, and takes less for certain than whoever goes on
+/// to the next entry: a number that only the index says is none that the entry has.
+#[test]
+fn a_row_that_the_file_does_not_give_is_an_error_of_the_store_to_the_newest_and_a_damaged_entry_here()
+ {
+    // The index has the entry, and nothing takes it out of there with the row.
+    let takes_away = "PRAGMA writable_schema = ON;
+         CREATE TEMP TABLE kept AS
+             SELECT * FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'base_journal';
+         DELETE FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'base_journal';
+         PRAGMA writable_schema = RESET;
+         DELETE FROM base_journal WHERE sequence = 51;
+         PRAGMA writable_schema = ON;
+         INSERT INTO sqlite_schema SELECT * FROM kept;
+         PRAGMA writable_schema = RESET;";
+    // Without STRICT the table takes any type.
+    let is_no_number = "PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = replace(sql, ') STRICT', ')') WHERE name = 'base_journal';
+         PRAGMA writable_schema = RESET;
+         UPDATE base_journal SET start = 'x' WHERE sequence = 51;
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = sql || ' STRICT' WHERE name = 'base_journal';";
+    let places: Vec<_> = (0..100).map(|number| usize::from(number > 50)).collect();
+    let is = |spoils: &dyn Fn(&Folder), how| {
+        let folder = mixed(&places).as_after_a_kill();
+        let mut reader = read(&folder);
+        let whole = newest_entry(&reader.transaction().unwrap(), KINDS[0]);
+        assert_eq!(whole.unwrap().unwrap().sequence, 51);
+        drop(reader);
+        spoils(&folder);
+        let mut reader = read(&folder);
+        let moment = reader.transaction().unwrap();
+        let newest = newest_entry(&moment, KINDS[0]);
+        let is_of_the_store = matches!(&newest, Err(NoEntry::Store(StoreError::Sqlite(_))));
+        assert!(is_of_the_store, "{newest:?}");
+        assert_eq!(last_of_kind(&moment, KINDS[0], u64::MAX), damaged(51, how));
+    };
+    let page = |folder: &Folder| {
+        damage_page_of(folder, 51);
+    };
+    is(&page, Damage::Unreadable);
+    is(&|folder| drop(tamper(folder, takes_away)), Damage::Missing);
+    is(
+        &|folder| drop(tamper(folder, is_no_number)),
+        Damage::Unreadable,
+    );
+}
+
 /// The number in one record of the index is another one than that which the index is sorted by.
 #[test]
 fn an_index_that_leads_back_is_an_error_and_nobody_goes_round_in_it() {
