@@ -204,6 +204,71 @@ fn the_next_session_has_a_number_above_every_event_that_waits() {
     assert!(late.eq([true, true, false]));
 }
 
+/// It says the same as the last event of the recorder before, and its run is the same one.
+#[test]
+fn the_first_frame_of_the_next_recorder_is_an_event_and_its_session_counts_from_the_run_that_goes_on()
+ {
+    let mut site = Site::new(ROOM);
+    let (mut first, _tells) = site.next();
+    let mut frames = site.fan.until_clear();
+    // Another run begins, so that the one that goes on is not the first of the session.
+    site.fan.clock.advance(PERIOD);
+    frames.extend(site.fan.until_clear());
+    deliver(&mut site.queue, frames);
+    catch_up(&mut first);
+    let before = stored(&site.folder);
+    let last = &before.last().unwrap().event;
+    assert_eq!((last.session, &last.answer), (1, &Answer::Clear));
+    assert!(last.run.origin > Duration::ZERO);
+
+    let (mut next, _tells) = site.next();
+    let frames = site.fan.frames(2, false, false);
+    deliver(&mut site.queue, frames);
+    catch_up(&mut next);
+    let events = stored(&site.folder);
+    let new: Vec<_> = events[before.len()..].iter().map(|it| &it.event).collect();
+    assert_eq!(new.len(), 1);
+    assert_eq!((new[0].session, &new[0].answer), (2, &Answer::Clear));
+    assert_eq!(new[0].run.number, last.run.number);
+    assert_eq!(new[0].run.origin, Duration::ZERO);
+}
+
+/// It was on its way to the store with a copy. What it hears there is about its own writer, and the next recorder has tried
+/// the same event by then.
+#[test]
+fn a_recorder_that_comes_back_from_the_store_after_its_turn_says_nothing_of_how_it_went() {
+    let mut site = Site::new(ROOM);
+    let (mut late, _tells) = site.next();
+    site.finds(1);
+    let tries = |worker: &Worker| {
+        while worker.take_next() == Some(Look::Took) {}
+        match worker.recorder.turn.act(|held| held.next()).flatten() {
+            Some(Next::Event(change)) => change,
+            other => panic!("{other:?}"),
+        }
+    };
+    let change = tries(&late);
+    site.backlog.end_turn();
+    let (next, _tells) = site.next();
+    tries(&next);
+    let stands = || {
+        let held = site.held();
+        let waiting = held.waiting.iter().map(|it| (it.may_be_stored, it.is_late));
+        (
+            held.has_failed,
+            held.changes.session(),
+            waiting.collect::<Vec<_>>(),
+        )
+    };
+    let before = (site.backlog.monitor().status(), stands());
+    assert_eq!(before.1, (false, Some(2), vec![(true, true)]));
+    let insertion = late.recorder.insertion(&change).unwrap();
+    let done = late.recorder.store(&change, &insertion);
+    assert!(done.is_err());
+    late.recorder.has_tried(Some(&done));
+    assert_eq!((site.backlog.monitor().status(), stands()), before);
+}
+
 /// The store takes no generation, and the recorder is replaced twice in that time.
 #[test]
 fn an_event_that_was_found_without_a_session_gets_the_next_one_also_after_another_recorder() {
