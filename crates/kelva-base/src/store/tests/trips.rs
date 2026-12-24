@@ -40,6 +40,8 @@ fn held_up(service: &mut ServiceWriter, limit: Duration, count: u64) -> Vec<Opti
     let [own, before] = trips(service);
     let pauses = (1..=count).map(|number| {
         service.pass_over_the_pause();
+        // A reading in between does not use that up.
+        assert!(service.read(|moment| notes_of(moment)).is_ok());
         let ended = service.change(&notes_with(&["held up"]));
         assert_eq!(ended, refused(StoreError::HeldTooLong(limit)));
         assert_eq!(trips(service), [own, before + number]);
@@ -128,6 +130,22 @@ fn a_statement_that_waits_past_the_guard_is_the_disks_doing_however_much_is_comp
     assert_eq!(ended, refused(StoreError::HeldTooLong(SHORT)));
     assert_eq!(trips(&service), [0, 1]);
     assert_eq!(notes(&folder), [""; 0]);
+}
+
+/// It had computed for its whole limit, and then the disk took four times as long.
+#[test]
+fn what_a_change_computed_is_held_against_all_of_its_time_and_not_against_its_limit() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let service = service(&store, SHORT);
+    let guard = service.guard();
+    let ended = guard.during(|| {
+        compute_for(SHORT);
+        thread::sleep(SHORT * 4);
+        guard.look()
+    });
+    assert_eq!(ended, Err(StoreError::HeldTooLong(SHORT)));
+    assert_eq!(trips(&service), [0, 1]);
 }
 
 /// What follows on the end of a change can take long, and the guard may be asked again meanwhile.

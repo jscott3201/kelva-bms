@@ -68,7 +68,8 @@ const GENERATION: &str = "SELECT generation FROM base_writer WHERE part = ?";
 /// try. When the disk holds that one up as well, the pause is twice as long, up to a minute. A change that is stored, or
 /// that was there already, ends this, and no other error changes it. A reading waits for none of it.
 ///
-/// The store has no log. The error stays the same all the while, so whoever logs whether the service can store says it once.
+/// The store has no log. Whoever logs this compares whether the service can store, and not the error: a try after a pause
+/// can fail for another reason, and the one after that can be held up again.
 ///
 /// # Its generation
 ///
@@ -146,13 +147,14 @@ impl ServiceWriter {
         self.writer.wait_at_most(limit);
     }
 
-    /// Makes the next change or reading ask the store in any case, for a service that ends and has no later try. Without
-    /// this it is refused with the last error while a pause runs, although the store may be free again: the pause after a
-    /// try at the [generation](Self#its-generation), at a connection in the place of one that has ended, or at a change
-    /// that [the disk held up](Self#whose-doing-it-was).
+    /// Makes the next change ask the store in any case, for a service that ends and has no later try. Without this it is
+    /// refused with the last error while a pause runs, although the store may be free again. The pause after a try at the
+    /// [generation](Self#its-generation), or at a connection in the place of one that has ended, holds up a reading too, so
+    /// this lets the next change or reading through, whichever comes first. The one after a change that
+    /// [the disk held up](Self#whose-doing-it-was) is for changes alone: a reading neither waits for it nor uses this up.
     ///
-    /// It holds for one try. A service that calls this again and again takes the pauses away, which keep it from asking a
-    /// store that has just refused.
+    /// Each pause is passed over for one try. A service that calls this again and again takes the pauses away, which keep it
+    /// from asking a store that has just refused.
     pub fn pass_over_the_pause(&mut self) {
         self.raising.pass_over_the_pause();
         self.held_up.pass_over_the_pause();
