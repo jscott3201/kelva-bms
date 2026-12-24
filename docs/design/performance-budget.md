@@ -53,6 +53,8 @@ The design load is what a class must carry for 30 days with every budget below m
 | Workspace sessions at once | 10 | 25 | 50 |
 | Agent sessions at once | 2 | 5 | 10 |
 
+The samples a second are what the recorder writes. Devices have to change more often than that, because a reader that polls misses a change between two reads, a meter is recorded every 15 minutes, and a point that stands still is written once a heartbeat ([histories.md](histories.md)). So a run at a design load reads the figure from the recorder's own count and chooses its file of change rates to reach it (design lead, 2026-12-24, AIO-395, AIO-400).
+
 The engine is not what limits these counts. The limits are memory, flash writes, startup time and, outside the node, the field networks: a BACnet MS/TP trunk behind a router answers a few requests a second, so 100 devices on MS/TP take minutes to read in full whatever box the node runs on.
 
 ## Budgets per class
@@ -238,7 +240,7 @@ The 200 MB for the site model and its Oxigraph graph is a guess. If AIO-205 meas
 
 ## What the bench must prove at each milestone
 
-Each milestone tag needs a recorded bench run that meets the rows due by then, on the class named. The rows due are kept per class in a budget file in the repository, `bench/budgets/<class>.json` (AIO-396), which the soak run reads. The field stays simulated, as decided; the boards are compute hardware the node runs on, not field gear. Three bench tools come first, each with its issue: a **resource meter** inside the node, for memory per part, bytes written per writer, frame lateness and flash life (AIO-394); a **scale bench** that serves simulated BACnet devices with realistic change rates, up to 2,000 devices for the server class (AIO-395); and a **budget file** per class in the repository that a soak run is checked against (AIO-396). Until the resource meter lands, a run measures the process from outside: resident memory and the kernel’s count of bytes written (“Terms”).
+Each milestone tag needs a recorded bench run that meets the rows due by then, on the class named. The rows due are kept per class in a budget file in the repository, `bench/budgets/<class>.json` (AIO-396), which the soak run reads. The field stays simulated, as decided; the boards are compute hardware the node runs on, not field gear. Three bench tools come first, each with its issue: a **resource meter** inside the node, for memory per part, bytes written per writer, frame lateness and flash life (AIO-394); a **scale bench** that serves simulated BACnet devices with realistic change rates, up to 2,000 devices for the server class (AIO-395); and a **budget file** per class in the repository that a soak run is checked against (AIO-396). A run of a build without the resource meter measures the process from outside: resident memory and the kernel’s count of bytes written (“Terms”). The meter's bytes of the node store's log are exact as long as no change was larger than SQLite's page cache holds, and it says `estimated` once one was, because such a change writes some pages more than once.
 
 | Milestone | What the bench proves | Where | Passes when |
 | --- | --- | --- | --- |

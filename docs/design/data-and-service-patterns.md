@@ -114,7 +114,7 @@ Check before minting: `ao`, `cj`, `jb`, `ck`, `sk`, `tr`, `ds`, `ro`, `ss`, `fp`
 
 ## Node store conventions
 
-The settled base (the design lead’s answers to the build lead, 2026-12-19, D1): one SQLite file, a connection per crate, each crate writes only its own tables, the same open settings everywhere, table names prefixed by crate, no foreign key across crates, and before the first candidate of v0.12 a changed table means a recreated store. The first table is already written this way: `faults_event` on the build lead’s AIO-70 branch opens with every setting below and refuses a table of another shape. This section takes that code as the pattern and proposes only what it does not yet cover. Its own comment says the opener moves to one place for all crates with the journal (AIO-79); that place is `kelva-base`.
+The settled base (the design lead’s answers to the build lead, 2026-12-19, D1): one SQLite file, a connection per crate, each crate writes only its own tables, the same open settings everywhere, table names prefixed by crate, no foreign key across crates, and before the first candidate of v0.12 a changed table means a recreated store. The one opener for all crates is in `kelva-base` (AIO-79). It opens the store with every setting below and refuses a table of another shape. A fault event is an entry of the journal, `faults.rule.answered`, and has no table of its own. `faults_newest_event` has one small row for each rule and equipment, which names the newest event, so that a second try stores nothing twice (AIO-621).
 
 ### Opening the file
 
@@ -130,7 +130,7 @@ The settled base (the design lead’s answers to the build lead, 2026-12-19, D1)
 | `trusted_schema`, defensive mode | `OFF`, on | A restored bundle is a database file from outside. Its schema may call only the functions that SQLite marks harmless, and no statement may write the schema table or a page of the file directly |
 | Triggers and views | None of ours; switched off in SQLite from AIO-1054 (v0.12, before a bundle can be restored) | A trigger on a table of ours is another shape, and the start is refused. Any other is never run, because no statement of ours touches its table |
 | SQLite itself | The one copy bundled with `rusqlite`, at the version in `Cargo.lock`, never older than 3.51.3 | Every box and the bench run the same SQLite. Versions 3.7.0 to 3.51.2 can corrupt a WAL file when two connections write or checkpoint at one instant, and one connection a crate is that case. A test in `kelva-base` refuses an older library |
-| The database file, its `-wal` and its `-shm` | Opened only through SQLite inside the node's process. A copy of a store that is open, for a bundle or the updater's preflight, is made only by SQLite's backup call | Closing any other handle on a file drops the locks SQLite holds on it, and a plain copy can miss what is still in the log |
+| The database file, its `-wal` and its `-shm` | Opened only through SQLite inside the node's process, with one exception: to count what is written, the store reads the header of the `-wal` after a commit, because SQLite does not say when the log begins anew (AIO-394). SQLite holds its locks on the other two files and never on that one. A copy of a store that is open, for a bundle or the updater's preflight, is made only by SQLite's backup call | Closing any other handle on a file drops the locks SQLite holds on it, and a plain copy can miss what is still in the log |
 
 ### Why SQLite, and what would change that
 
@@ -191,7 +191,7 @@ The owner looks at it again after Turso's 1.0. The design lead adds: after about
 | Reference | Named for its role, `TEXT` holding the id; a foreign key only inside one crate | `equipment`, `point`, `writer` |
 | Civil instant | Suffix `_utc_us`; `INTEGER` microseconds since 1970 UTC from the clock port | `read_utc_us` |
 | Monotonic time | Suffix `_ns`; `INTEGER` nanoseconds of the boot clock, always beside the boot id it belongs to | `ends_boot_ns` with `ends_in_boot` |
-| Engine time | Suffix `_ns`; `INTEGER` nanoseconds of the instance’s own time, beside the instance’s run it belongs to | `engine_time_ns` with `run_number` and `run_origin_ns` |
+| Engine time | Suffix `_ns`; `INTEGER` nanoseconds of the instance’s own time, beside the instance’s run it belongs to; in a snapshot, beside the number of the node start that wrote it | `engine_time_ns` with `run_number` and `run_origin_ns` |
 | Session offset | Suffix `_ns`; `INTEGER` nanoseconds of the monotonic clock from a session’s origin, comparable only within that session | `due_ns` with `session` in a fault event |
 | Duration | Suffix for its unit, `_ms` or `_ns` | `stale_after_ms` |
 | Value of a point | `TEXT`, tagged, one schema shared with the API (`number:21.5`, `boolean:true`, `state:3`, `bits:<hex>`), so a number is exact and a value that is not a finite number can still be stored; always in the point’s own unit, with the unit as its register code and scale | `value`, `unit`, `scale` |
@@ -202,7 +202,7 @@ The owner looks at it again after Turso's 1.0. The design lead adds: after about
 | Document | `TEXT`, JSON, only for a value with its own schema that is stored and read back whole, or a part of a site revision's section; never searched with JSON functions on a hot path | frame `inputs`, binder request |
 | Text from the field or a person | `TEXT`, cleaned and capped as `FieldText` does | `name` |
 
-Codes are the snake_case word of the shared enumeration (`out_of_range`, `not_finite`, `wrong_unit`), the same in the store, the code and the API; the API’s problem `type` is the code as an address. Several are stored, such as `points_claim.outcome_code` and `faults_event.reason`.
+Codes are the snake_case word of the shared enumeration (`out_of_range`, `not_finite`, `wrong_unit`), the same in the store, the code and the API; the API’s problem `type` is the code as an address. Several are stored, such as `points_claim.outcome_code` and the reason in the body of `faults.rule.answered`.
 
 The one exception is the body of a history batch, where quality, flags, origin and time source are packed small integers, because it holds millions of samples a day (AIO-55, AIO-1041).
 
@@ -399,7 +399,7 @@ None of this says whether an instance may continue from its snapshot: the snapsh
 
 **An entry that is lost.** A journaled fact that is no change of a record, such as a part’s state or a step of the clock, is not tried again when the store cannot take it. The log says so, and the next entry of that kind that is stored says how many before it were not. For the state of a part a new entry with the state of that moment is tried a minute later ([supervision-recovery.md](supervision-recovery.md), “What is written about a child”; AIO-745).
 
-**The clock and the zone data.** Three more kinds by the service `node`: `node.clock.stepped`, `node.clock.trust_changed` and `node.zone_data.changed` ([units-locale-time.md](units-locale-time.md), “Clock trust and steps” and “Zone rules”).
+**The clock and the zone data.** Three more kinds by the service `node`: `node.clock.stepped`, `node.clock.trust_changed` and `node.zone_data.changed` ([units-locale-time.md](units-locale-time.md), “Clock trust and steps” and “Zone rules”). One more by the same service, `node.file_authority.changed`, tells what the node file changed outside a site revision ([configuration-identity.md](configuration-identity.md), “The node settings file is kept small”; AIO-1029).
 
 **Kinds as a surface.** Each kind’s body type generates its JSON Schema, and the gate checks the list in, as it does for the API catalog. A new or changed kind is then a visible diff with a changelog fragment, and the stream, webhooks and exports read the same shapes.
 
@@ -420,7 +420,7 @@ These patterns recur across the notes and the merged code. A new service follows
 | 9 | One path to equipment | Every write, device action and schedule write becomes a claim in command authority. A service asks; it never calls a driver’s write half | AIO-15 |
 | 10 | Durable before acting, and the asymmetry | What raises authority is committed with its journal entry before it takes effect. What lowers it proceeds from memory if storage fails | AIO-15, AIO-17 |
 | 11 | Bounded everything | Every queue, buffer, page and document has a cap. A full queue drops and counts, or disconnects a reader, and the gap is written down. Input is bounded before it is parsed, and refused with a typed error, never a panic | Frame queue; history gap marks; hostile input rule |
-| 12 | Typed outcomes, never one error | A crate returns typed errors with stable snake\_case codes that the API maps to problem types. Refused, failed and unknown stay apart from the store up to the API | Command authority, API note, `faults_event` reasons |
+| 12 | Typed outcomes, never one error | A crate returns typed errors with stable snake\_case codes that the API maps to problem types. Refused, failed and unknown stay apart from the store up to the API | Command authority, API note, the reasons of a fault event |
 | 13 | Start knows nothing | After any start a service loads its stored state, treats every live condition as unknown until fresh evidence, journals that it started, and never raises authority on its own | Alarms restart rules; runtime start-up; claim grace |
 | 14 | Time from the port only | The clock port decides ages, deadlines and leases; civil time is for labels; order is by sequence. Runtime timers (an API heartbeat, a connection timeout) only wait and decide nothing | Clock port; units, locale and time note |
 | 15 | Supervised child | A service is a child of the node's supervisor: it declares its specification, marks a heartbeat, restarts as a fresh start (pattern 13) and is parked past its limit while the core runs on (the API and the log writer never are). It holds no claim without an end, so its death lets go | [`supervision-recovery.md`](supervision-recovery.md), AIO-537 |
