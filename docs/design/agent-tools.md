@@ -3,7 +3,8 @@
 Status: written by the design lead on 2026-12-21, on the owner's go-ahead for one design pass. Design
 only: nothing here is built. Three things in it are the owner's own answers of that day: Stop agents
 withdraws agents' open proposals, the read-only token marked as an agent's before v0.11, and an agent
-with the right may add a device and enable a point (AIO-894). The rest is
+with the right may add a device and enable a point (AIO-894). Two more are the owner's of 2026-12-24: shadow
+runs of an agent's own drafts, and a notice for the person it works for (AIO-157). The rest is
 the design lead's, and every number is a first guess. It completes the first tool set of the
 [API and agent interface note](api-agent-interface.md) (AIO-18) and the tool rules of the
 [agent experience note](agent-experience.md) (AIO-569), whose five owner answers stand.
@@ -123,7 +124,7 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 
 | Agent road | Kinds |
 | --- | --- |
-| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; none of these when it would move a point that is closed to agents ([command-authority.md](command-authority.md), "Points that agents keep off"); acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing") |
+| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; none of these when it would move a point that is closed to agents ([command-authority.md](command-authority.md), "Points that agents keep off"); acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing"), and start, end or replace a shadow run of its own draft ("Shadow runs of its own drafts") |
 | Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; an acknowledgement of one to 50 alarms, none of them Critical, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a meter's high-use limit; after v0.12, a savings study or an adjustment to one; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
 | Direct | The list in "Writes that need no plan" |
 | None | The table "Not for agents" |
@@ -161,7 +162,8 @@ claims then in force. An action that would now reach another writer's claim is r
 ### Publishing
 
 An agent publishes only when all of these hold. The owner's answer of 2026-12-19 allows label and
-additive changes; the level and the own-draft rule are the design lead's.
+additive changes; the level and the own-draft rule are the design lead's. The one other thing it publishes is
+a shadow run, under rules of its own ("Shadow runs of its own drafts").
 
 - It is at level 4, holds Publish over everything the draft touches, and the site's agent publishing
   setting is on.
@@ -190,6 +192,69 @@ to it. What bounds that:
 A company record, and which company a person or an agent belongs to, decide what a reader sees. They are
 of the authority class, so an agent never publishes them (AIO-984).
 
+### Shadow runs of its own drafts
+
+Decided by the owner on 2026-12-24 (AIO-157): an agent may start a shadow run of a rule or routine that it
+wrote, when a person has granted it, within a limit on runs at once. For a fault rule the shadow run is
+the silent part of its trial. It commands nothing and raises no alarm. Making a rule live and promoting a routine
+stay with people. The rest of this section is the design lead's, and its numbers are first guesses.
+
+- **The right.** Shadow own draft, held only under a grant and at level 4
+  ([settings-and-rights.md](settings-and-rights.md)). A sponsored agent also needs a sponsor who could
+  start the run: Fault work for a rule, Publish for a routine.
+- **The road.** It is a kind of change on the commit road, so `kelva_plan` comes first. The plan shows the
+  binding, the first reads on the network and what the run adds to memory and load.
+- **What it may start.** One program revision on one piece of equipment, or on one point for a rule that
+  runs per point. The agent wrote every row of the draft. It holds the program, its binding, its tuned
+  values and the deployment in shadow, and nothing else: no fact, gate, waiver, limit or setting. The
+  node publishes it as a site revision that names the agent. A library rule, or a set of rules, is not
+  its own draft, so it proposes those as before.
+- **What must hold first.** The program is admitted, its own vectors pass, the host's admission limits
+  have room, and a fault rule has the gate, installation facts or waiver that a person recorded. Where one is
+  missing, the plan says which, and the agent asks for it in a note.
+- **A binding that no person confirmed.** Where the binder refuses an input, or for a routine's output,
+  the agent may name the point itself. The checks of kind, unit and range apply. The run and its report
+  carry the mark "point named by the agent", and count toward going live or promotion only once a person has
+  confirmed that same binding.
+- **Limits.** 2 runs at once for each agent, 4 for all agents on the node (a setting, 0 to 20; 0 turns
+  it off), and 5 starts a day for each agent. A run stops counting when a person takes it over. Beyond a limit
+  the plan and the commit are refused with `shadow_limit`.
+- **Its end.** Every run has an end date, 14 days by default and 30 at most, published with its start. At
+  that date the deployment is retired and its report is kept; with no trusted clock the run goes on and says so
+  until the clock is trusted. A person may extend it, end it or take it
+  over. The agent may end its own. A new revision of the same draft on the same equipment ends the run
+  before it, and its time starts again.
+- **After a stop.** Stop agents, a suspension, a disabled agent or AI off for the site refuses new runs.
+  Runs that are going stay until their end date, since they command nothing and a stop would throw away
+  days of evidence. The Stop agents sheet shows their count, with a link to the list where a person with the right ends them.
+- **Where it shows.** Every list, report and journal entry says which agent started the run and for whom.
+  Its trial cases notify nobody. At the end the agent may propose to make the rule live or to promote
+  the routine, with the report as evidence.
+
+### A notice for the person it works for
+
+Decided by the owner on 2026-12-24 (AIO-157): an agent may turn on a notification for the person it works
+for, without asking each time, when that person has allowed it. It never mutes one and never signs up
+others. The rest of this section is the design lead's.
+
+- **Who.** Only the sponsor of a sponsored agent, Front desk included. A standalone agent works for no one
+  person, so it goes on proposing.
+- **The permission** is a personal preference, off by default: "Let my assistant add notices for me". Only
+  the person sets it, for themselves. An Administrator may turn it off for them, never on.
+- **The road stays propose.** The agent sends `kelva_propose` for the subscription, with its reason and
+  how often the notice would have come in the last 30 days, a figure that the node works out. The node
+  checks it like any proposal and then accepts it at once, on the person's standing permission. So level
+  2 is enough, there is no new tool, and the record names the agent, the person and the permission.
+- **What it may add.** A subscription that the person could add for themselves, from off to on, at their
+  usual channel and digest time. Not a security notice and not the monthly site summary. Turning one
+  off, moving one to another channel or from the digest to at once stays an ordinary proposal.
+- **It is seen and undone.** The person's next visit and next digest say what was added and why, with an
+  undo. The list marks it as added by the agent. After an undo the agent may propose that notice again but
+  never add it, until the person turns it on themselves.
+- **Limit.** 3 additions in any 7 days for each person. The next one waits as an ordinary proposal.
+- **After a stop.** What was added stays, since it is the person's own list. Nothing is added while agents
+  are stopped.
+
 ### Not for agents
 
 No tool exists for these, and the decision function refuses them on any door, to an agent and to a
@@ -201,10 +266,10 @@ token marked as an agent's.
 | Submit, cancel or end an occupant request of any type | None, and no proposal ([api-agent-interface.md](api-agent-interface.md), "Operations and callers") |
 | Log, resolve or open again a comfort call, or read its caller text or occupant reference | A note on the call ([occupant-services.md](occupant-services.md), "Rights") |
 | Change the allow list or a limit in it, open a point to agents, or change the level table | None, and no draft, except a handover of equipment from the BMS, which it may propose. It may say in a note or a reply which limits the site model and the library card suggest |
-| Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
+| Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it. A subscription for the person it works for may be accepted at once ("A notice for the person it works for") |
 | Set or change the security contact; turn security notices off for anyone | None, and no proposal ([notifications-escalation.md](notifications-escalation.md), “Security notices”) |
 | Accept a fact | Draft the facts; they wait in the classification review |
-| Start a fault rule, or a set of them, in trial | Propose the choice, with reasons; the approver starts a fresh preview |
+| Start a library rule, a rule somebody else wrote, or a set of rules in trial | Propose the choice, with reasons; the approver starts a fresh preview. Its own draft: "Shadow runs of its own drafts" |
 | Issue a findings report | Run the preview, for a person to read and issue |
 | Import a file pack’s fault rule choices | Read the import’s preview and propose the set |
 | Promote; make a rule live; publish anything "Publishing" does not allow | Propose |
@@ -415,7 +480,7 @@ Made in the same pull request:
 | v0.5 Watch | The job record (AIO-985), with the history export (AIO-122) as its first user |
 | v0.6 Command | The agent road field in the catalog and on named actions, with plan and commit; Stop agents refuses the marked token |
 | v0.7 Diagnose | Surveys and captures as jobs |
-| v0.11 Agents | The tools and the wider `kelva_watch` (AIO-160); proposal kinds and limits (AIO-158); alarm notes and proposals (AIO-103); schedule proposals (AIO-108); leases and `commands.renew` on the write path (AIO-187); suspension (AIO-157) |
+| v0.11 Agents | The tools and the wider `kelva_watch` (AIO-160); proposal kinds and limits (AIO-158); alarm notes and proposals (AIO-103); schedule proposals (AIO-108); leases and `commands.renew` on the write path (AIO-187); suspension, shadow runs of its own drafts and the standing permission for notices (AIO-157) |
 | v0.11.1 Energy | `kelva_energy`, with the energy operations (AIO-972) |
 
 ## Cases the tests must cover
@@ -439,6 +504,18 @@ Made in the same pull request:
   refuses a command until a person puts it on the allow list.
 - An allow-list limit, a level table row and a schedule edit sent to `kelva_draft_model`: refused by the
   schema. A proposed schedule edit leaves the site revision where it was.
+- A shadow run: without the right; at level 3; with one row in the draft that a person wrote; of a library
+  rule; with a gate that nobody recorded; with a vector that fails; with a sponsor whose right ended after
+  the plan. Each is refused and nothing is published.
+- The third run of one agent, the fifth on the node, the sixth start in a day, and the setting at 0.
+- A shadow run at its end date, also across a restart and with no trusted clock (it goes on and says
+  so); replaced by a new revision; taken over by a person; going on through Stop agents; and none of them
+  ever writes to a device or raises an alarm.
+- A point named by the agent: the run carries the mark, and going live or promotion is refused until a
+  person has confirmed that binding.
+- A notice: with the permission off; for another person; by a standalone agent; a security notice; the
+  monthly site summary; turning one off; the fourth in 7 days; again after an undo; while agents are
+  stopped. None is added.
 - A renewal of another writer's claim, an ended claim, a claim whose limit moved, and one during Stop
   agents. One on a virtual machine without the clock profile, and one whose point left the allow list.
   None writes to the device.
@@ -473,5 +550,5 @@ Made in the same pull request:
 ## What was not checked
 
 No agent has used these tools. Every number here is a guess for the first agent trials and the bench to
-correct: the proposal counts and lifetimes, the note limits, two jobs for each agent, the page sizes, the
+correct: the proposal counts and lifetimes, the note limits, the limits on shadow runs and added notices, two jobs for each agent, the page sizes, the
 64 kB list size and the 5 second progress interval. Nothing was built.

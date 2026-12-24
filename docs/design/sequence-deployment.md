@@ -91,6 +91,8 @@ A **deployment** joins one program revision, one binding revision and a cadence.
 
 For a fault rule, shadow means its verdicts are recorded and raise no alarm.
 
+An agent may start a shadow run of a routine that it wrote, under a grant and with an end date (owner, 2026-12-24, AIO-157; [agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). A point that it named itself is marked, and the run counts toward a promotion only once a person has confirmed that binding.
+
 ### 6. Promote to active
 
 Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The node works out from the site model which sequences these are (decided by the owner, 2026-12-19): one with an output bound to a point on equipment whose class is in a list that the vocabulary pack keeps as data, which covers chillers, heat pumps, direct expansion units, compressors, boilers, furnaces and burners. A person may add the marker and can never remove one that the node worked out. Where an output’s equipment has no class yet, the person who promotes must answer yes or no, recorded with their name. The confirmation is stored for the piece of equipment in the site model, with name and date, so it outlives program revisions, and the promotion check refuses a marked deployment without it. A sequence that moves a setpoint other equipment follows also needs a closed-loop bench receipt, unless the site has waived it (decided by the owner, 2026-12-20; see "Closed-loop bench evidence" below). The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
@@ -300,12 +302,13 @@ What it cannot assume: content. No demand routine exists in the library, and the
 
 ## With AI off and with AI on
 
-Every step above works from the workspace and the API with no model involved. AI adds help at four points and authority at none in this draft.
+Every step above works from the workspace and the API with no model involved. AI adds help at five points. It has authority at one, starting a shadow run of its own draft, which commands nothing.
 
 | Step | AI off | AI on |
 | --- | --- | --- |
 | Author | A person writes the text form, or fills in the event action form | An agent drafts the text form from a description. The same validator and admission apply |
 | Bind | A person resolves the inputs the binder refused | An agent proposes a point for each refused input with its reasons. A person confirms. An agent’s proposal is never binder evidence |
+| Start shadow | A person publishes the deployment in shadow | Under a grant, an agent starts a shadow run of its own draft |
 | Review shadow | A person reads the divergence report | An agent summarises where shadow and actual differ and what likely explains it |
 | Promote | A named person promotes | An agent may prepare the promotion and its evidence. It may not promote |
 
@@ -388,7 +391,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 Made on 2026-12-19 from the engine lead’s review and three owner decisions taken that day.
 
-- **Users build their own routines** (owner, on AIO-176): “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” A site-authored program built from engine blocks goes through this lifecycle like a library routine: evidence level, shadow run with divergence report, promotion by a named person. Agents may draft one and only propose it. Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
+- **Users build their own routines** (owner, on AIO-176): “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” A site-authored program built from engine blocks goes through this lifecycle like a library routine: evidence level, shadow run with divergence report, promotion by a named person. Agents may draft one, run it in shadow under a grant (owner, 2026-12-24), and only propose its promotion. Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
 - **Routines beyond Guideline 36** (owner, on AIO-58): the library admits them, each marked by its source on the card (a named public source such as Buildings OptimalStart, or authored in the library). They arrive once the library widens its routine contract (units, hysteresis, groups, non-G36 ids).
 - **Pinning.** The engine pin is the library’s `ENGINE_PIN`, at that exact commit for `oce-api` and every leverage crate, never a tag or branch (AIO-75). Confirming a mapping family changes bundle digests but not content ids. Neither is the key: program revisions key on the program key, the SHA-256 of the CXF source.
 - **Time to next occupied** stays positive while occupied (owner, on AIO-56), which an optimal start routine needs.

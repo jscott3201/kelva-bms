@@ -463,7 +463,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | 1 | Observe | Read operations inside its scope. Start a replay with the Run replay right, and take back its own proposal or job. |
 | 2 | Propose | Also plan, create proposals, and add marked notes and draft work items. |
 | 3 | Act within bounds | Also commit the changes on the commit road inside its grant’s limits, a command at the Agent level always with a lease; renew and release its own claims; run a probe with the Diagnose right. |
-| 4 | Author | Also write model drafts, submit sequences or rules for verification, and, with the Publish right, publish a draft of its own label and additive changes. Never accept or promote. |
+| 4 | Author | Also write model drafts, submit sequences or rules for verification, and, with the Publish right, publish a draft of its own label and additive changes; with the Shadow own draft right, start a shadow run of a rule or routine it wrote. Never accept or promote. |
 
 ## The agent interface
 
@@ -527,7 +527,7 @@ More tools, for diagnostics, schedules, energy, reports, drafts, settings, logs,
 
 The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 5) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 
-Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, accepting model facts, publishing anything but a draft of its own label and additive changes, an occupant request of any type, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. The full list is in [agent-tools.md](agent-tools.md), “Not for agents”. Replay against history is the tool `kelva_replay`, on the design in [histories.md](histories.md) (AIO-62).
+Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, accepting model facts, publishing anything but a draft of its own label and additive changes or a shadow run of its own draft, an occupant request of any type, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. The full list is in [agent-tools.md](agent-tools.md), “Not for agents”. Replay against history is the tool `kelva_replay`, on the design in [histories.md](histories.md) (AIO-62).
 
 ### The existing MCP servers
 

@@ -84,7 +84,7 @@ lead moves the rules in when the release opens.
 | v0.4 Serve | The read-only application token marked "for an agent" | [`agent-experience.md`](../../docs/design/agent-experience.md) |
 | v0.7.1 Commission | The file store and its upload routes | [`file-store.md`](../../docs/design/file-store.md) |
 | v0.11 Agents | `/mcp`, `rmcp`, agent credentials, tool lists, watching, renewing and suspension | [`agent-experience.md`](../../docs/design/agent-experience.md), [`agent-tools.md`](../../docs/design/agent-tools.md) |
-| v0.11 Agents | The agent road of every change, publishing by an agent, proposals and notes | [`agent-tools.md`](../../docs/design/agent-tools.md) |
+| v0.11 Agents | The agent road of every change, publishing by an agent, shadow runs of its own drafts, proposals and notes | [`agent-tools.md`](../../docs/design/agent-tools.md) |
 | v0.11 Agents | Point tagging tools | [`device-onboarding.md`](../../docs/design/device-onboarding.md) |
 | v0.11 Agents | The assistant's socket, turn queue and tokens | [`assistant-process.md`](../../docs/design/assistant-process.md) |
 | v0.15 Tenants | Occupant requests, their stream topics and `spaces.summary`; comfort calls at v0.8.1 | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`occupant-services.md`](../../docs/design/occupant-services.md) |

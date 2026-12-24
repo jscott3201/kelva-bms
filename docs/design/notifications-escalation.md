@@ -10,6 +10,8 @@ Accepted by the owner on 2026-12-19. Four of the six owner questions are answere
 
 **Amended on 2026-12-21 (owner, AIO-971).** From v0.9 Notify a change in who can control the building is told to the people who look after access (“Security notices”). The recipients, folding rule and timing there are design-lead calls.
 
+**Amended on 2026-12-24 (owner, AIO-157).** From v0.11 Agents an agent may turn on a notice for the person it works for, once that person has allowed it (“What a person sets”, “Agents”).
+
 Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
 
 ## Summary
@@ -22,7 +24,7 @@ Kelva tells the right person about an alarm on the node alone, with no cloud ser
 - **Acknowledging needs a session.** A link opens the alarm page; the person signs in by the site’s rules (a second factor for every remote sign-in). Reply codes, which would pause escalation where nobody can reach the node from outside, are not built while owner question 2 is open.
 - **Fails toward telling people.** Quiet hours, personal preferences and empty rotas can move a message to a digest or the next step, never drop it. Every route ends in a role of last resort, and an alarm that reached nobody raises a Node alarm. A dead node is caught by the heartbeat.
 - **Each person reads their own language, units and time format,** from site defaults and personal overrides. The first release ships English, through catalogues.
-- **Everything is journaled:** who was told, by which channel, with what result, who opened it and who acknowledged. Agents read and propose; they never send, mute or acknowledge.
+- **Everything is journaled:** who was told, by which channel, with what result, who opened it and who acknowledged. Agents read and propose; they never send, mute or acknowledge. One may add a notice to the list of the person it works for, where that person has allowed it.
 
 ## Scope and what is already settled
 
@@ -37,7 +39,7 @@ This note covers notification in feature set FS-12 and the morning brief of stor
 | One outbox for every push delivery, bounded, signed, failures visible, health as points | AIO-316 | The notification channels are destinations of that outbox |
 | Quiet hours by a schedule or calendar; a bad schedule value means quiet hours do not apply; Critical ignores quiet hours | Alarm note, schedules note | Kept, and extended to personal quiet hours |
 | No acknowledgement by email reply; no user template language | Alarm note | Kept. Reply codes are not built while owner question 2 is open; if one ever is, it pauses and never acknowledges |
-| Agents may not acknowledge, shelve, change routes or send a notification on their own | Alarm note, decided | Kept, and extended to rotas and preferences |
+| Agents may not acknowledge, shelve, change routes or send a notification on their own | Alarm note, decided | Kept, and extended to rotas and preferences, but for a notice that an agent adds for the person it works for (owner, 2026-12-24) |
 | A second factor is required for Administrator, Engineer and every remote sign-in | Threat model note, owner decision 2026-12-19 | Acknowledging from a phone off site therefore needs a second factor |
 | One egress guard: resolve and pin the address per connect, refuse private ranges unless allowed, no redirects, strip line breaks from mail headers | Threat model note F6, owner decision 2026-12-19 | Every channel goes through it |
 | “Since you were last here” is the AI-off twin of the morning brief | Operator workspace note | This note adds its delivery outside the workspace |
@@ -407,11 +409,12 @@ Each person sets how they are reached, inside limits the site sets per role, so 
 | Digest time | 07:00 site time | None |
 | Morning brief | Off; on for the Operator role if the site says so | None |
 | Subscriptions | The role’s defaults | None |
+| Let my assistant add notices for me (v0.11) | Off | Only the person turns it on. The rules are in [agent-tools.md](agent-tools.md), “A notice for the person it works for” |
 | Monthly site summary by email | Off | The site switch. Only the person turns it on; it goes at their Digest time |
 | Mute an occurrence | None | Mutes that person for that occurrence only; the route still runs; not for Critical while on call |
 | Language, units, number and date format, 12 or 24-hour clock | The site’s settings | The first release ships English only |
 
-Preferences are operated fields in the identity note’s terms: edited live, journaled, with no draft and publish. An Administrator may set them for a person, and the journal records who did; the monthly site summary they may only turn off.
+Preferences are operated fields in the identity note’s terms: edited live, journaled, with no draft and publish. An Administrator may set them for a person, and the journal records who did; the monthly site summary and the permission for an assistant to add notices they may only turn off.
 
 ### Language and units per recipient
 
@@ -461,7 +464,8 @@ With AI off, everything in this note works: routes, rotas, channels, digests and
 | Agents may | Agents may not |
 | --- | --- |
 | Read routes, rotas, who is on call, receipts and the notification timeline | Send a notification on their own (alarm note, decided) |
-| Propose a route, rota or subscription change for a person to accept, security notices apart | Change routes, rotas, cover, responsibility, destinations, profiles, the security contact or anyone’s preferences |
+| Propose a route, rota or subscription change for a person to accept, security notices apart | Change routes, rotas, cover, responsibility, destinations, profiles, the security contact or anyone’s preferences, but for the row below |
+| Turn on a subscription for the person it works for, where that person has allowed it; never security notices or the monthly site summary (owner, 2026-12-24, AIO-157) | Turn on a subscription for anyone else, or turn one off or change it for anybody |
 | Ask for a person’s attention through the proposals inbox, which notifies by that person’s subscription | Acknowledge, reply to a code, mute or pause an escalation |
 | Write the labelled paragraph of a morning brief, where the site turned that on | Read contact details |
 
@@ -572,6 +576,8 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | AIO-971 | No recipient has a verified address | Journaled as skipped; the tab says that security notices reach nobody |
 | AIO-971 | An account whose name holds markup and a web address is locked | The name comes out as plain text with neither |
 | All | Agent calls any send, mute, pause or preference operation | Refused; not offered as a tool |
+| AIO-157 | An agent proposes a notice for the person it works for, who has allowed it | On at once, journaled with the agent and the person, shown with an undo |
+| AIO-157 | The same with the permission off, for somebody else, for a security notice, or after an undo | Not added. It waits as a proposal, or is refused where agents may not propose it |
 
 ## Owner questions
 
