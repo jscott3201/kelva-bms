@@ -2,7 +2,8 @@
 
 Status: both owner questions are answered (2026-12-21), at the end. Design only: nothing here is built
 or measured, and every number is a starting value. Issues AIO-960,
-AIO-961, AIO-962 and AIO-963, milestone v0.15 Tenants (moved from v0.8, owner, 2026-12-22). What is not marked as the owner's is the design
+AIO-961, AIO-962 and AIO-963, milestone v0.15 Tenants (moved from v0.8, owner, 2026-12-22). Comfort calls come
+earlier, in two steps ("What comes when"; owner, 2026-12-24). What is not marked as the owner's is the design
 lead's call.
 
 ## Summary
@@ -24,6 +25,7 @@ missing, and this note adds them:
 | These four pieces join v0.8 so requests work end to end; on 2026-12-22 all request work moved to v0.15 Tenants, after the first release | Owner, 2026-12-21 and 2026-12-22, AIO-159 |
 | Occupants have no accounts on the node; a tenant app is a service with a grant | Owner, 2026-12-19, AIO-18 |
 | A comfort call is a record with a kind from a site-set list, a source, optional caller text, a note and a follow-up, and each adjustment creates one | Owner, 2026-12-19, decision log, "Comfort call records" (AIO-325, AIO-994) |
+| A small comfort call log is part of v0.5.2 Install, so the operator of the first installed node can log a complaint | Owner, 2026-12-24, AIO-100 (built by AIO-1251 and AIO-1252) |
 | An after-hours request creates none: nobody complains, and it has a use record of its own | Design lead, 2026-12-21, AIO-994 |
 | The occupant reference never enters the audit trail | Owner, 2026-12-21, AIO-270 |
 | An occupant who reports a problem picks from a list and adds no words of their own | Owner, 2026-12-21, AIO-961 |
@@ -139,7 +141,22 @@ point.
 | Note, follow-up time, linked work | Staff's own; none of it goes to the app |
 | State | Open or resolved, with one outcome: `fixed`, `within_limits`, `needs_repair`, `no_fault_found`, or `adjusted`, which only the node sets. The app may show the outcome in its own words |
 
-The snapshot of a value that is stale, missing or out of use says so and holds no number.
+The snapshot of a value that is stale, missing or out of use says so and holds no number. On a node that
+commands nothing, "what was in control" says that the node does not command the equipment,
+and nothing else.
+
+### What comes when
+
+| Release | What |
+| --- | --- |
+| v0.5.2 Install (AIO-1251, AIO-1252) | The record with the shipped kinds and the sources phone, walk-in and email; the snapshot; note, follow-up, resolve with an outcome, open again; the right Comfort calls; caller text and its retention; the tab with the open calls, the short form, a call's page, and follow-ups on Now |
+| v0.8.1 Operate (AIO-325, AIO-331) | The site's own and hidden kinds, groups with their counts and one act on a group, the resolved ones by filter, linked work, the monthly report |
+| v0.11 Agents | The note an agent may add |
+| v0.15 Tenants | Calls from requests and reports, `adjusted`, the occupant reference and the events for apps |
+
+Each step adds the fields it needs. A site that goes from v0.5.2 to v0.12 keeps its calls, because the one
+conversion between the two carries them over (AIO-1167). A store that comes back from a backup may
+hold caller text past its retention: the node blanks it before anybody can read it.
 
 ### Who creates one
 
@@ -208,8 +225,8 @@ cannot push another room off the page.
 
 ### Where it sits
 
-Operations gains the tab **Occupants**, after Schedules, from v0.8.1 with comfort calls (AIO-331), and gains requests at v0.15 (AIO-962). It has
-two lists, Requests and Comfort calls, both scoped to the place in the rail like every Operations list.
+Operations gains the tab **Occupants**, after Schedules, from v0.5.2 with comfort calls (AIO-1252, then AIO-331), and
+gains requests at v0.15 (AIO-962). With both it has two lists, Requests and Comfort calls, both scoped to the place in the rail like every Operations list.
 Everybody with Read sees it, without the fields named under "Rights". An act shows only to a person who
 may do it. The tab works the same with AI off.
 
@@ -241,7 +258,8 @@ may do it. The tab works the same with AI off.
 
 ### Comfort calls
 
-Follow-ups that are due come first, then the open groups by their latest call. Resolved ones, of the
+Follow-ups that are due come first, then the open groups by their latest call. Until v0.8.1 the open calls
+are not grouped, and the newest come first. Resolved ones, of the
 last 30 days, come by filter; older ones are in the monthly report. A person can log a call, add a
 note, set a follow-up, link work, resolve one or a group with an outcome, and open one again. One act
 resolves a group, and each app hears about its own.
@@ -252,7 +270,7 @@ From the space page and from this tab, on a phone too. The person picks a type t
 end or a date, how the occupant asked (phone, walk-in, email) and, where the site keeps tenants, the
 tenant (naming one that does not hold the space needs Tenant work). The plan shows the times, what
 else has the point and any refusal in words. One submit makes the request and, for an adjustment,
-its comfort call with that source. A report made this way is the comfort call form of AIO-331, so
+its comfort call with that source. A report made this way is the comfort call form of AIO-1252, so
 there is one form and not two.
 
 ### On Now

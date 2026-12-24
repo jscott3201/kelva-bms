@@ -3,7 +3,7 @@
 Design note for AIO-212, accepted by the owner on 2026-12-19, and amended on 2026-12-20 with the
 gate plant's physics and the v0.5.1 fault set (AIO-213, AIO-214), and on 2026-12-20 with the
 Haystack lane ([haxall-bench.md](haxall-bench.md)), and on 2026-12-24 with the fidelity plant's
-FMU (AIO-222). The full recommendation, with the
+FMU (AIO-222) and the operator's day (AIO-1162). The full recommendation, with the
 candidates compared and the sources checked, is the bench tooling document, kept with the design
 project. Built so far: the clock port (`clock` in `kelva-base`) and the first simulated BACnet device
 (`bench/crates/kelva-bench-device`). The plants, the adapter and the runs are not.
@@ -21,6 +21,7 @@ bench. The run that v0.12 needs is in [performance-budget.md](performance-budget
 | The node reads monotonic and civil time through one clock port. A simulated clock exists only in test and bench builds. The gate refuses it in a release build, and a clock read around the port in the code. | AIO-244, AIO-361 |
 | The bench lives in this repository under `bench/`. | AIO-74, AIO-213 |
 | v0.5.1 claims a pipeline proof on physical signals: the first set of eight fault rules opens cases on the gate plant and stays quiet on fault-free days and near misses. Detection sensitivity waits for the fidelity plant (owner, 2026-12-20). | AIO-213, AIO-495, AIO-214 |
+| One scripted operator's day grows with the releases. The closing tests of v0.5.2, v0.6, v0.8.1, v0.9, v0.11 and v0.12 play it, from v0.11 with the assistant off and on (owner, 2026-12-24). | AIO-1162, AIO-526, AIO-528, AIO-529, AIO-764, AIO-765 |
 | The fidelity plant also produces closed-loop evidence: a sequence that moves a setpoint other equipment follows needs a bench receipt before promotion, by default, and a site may waive it (owner, 2026-12-20). The sequence deployment note, "Closed-loop bench evidence", defines the receipt. | AIO-221, AIO-500, AIO-501 |
 
 The BOPTEST web service, its BACnet proxy and Spawn of EnergyPlus are not used for v0.2 to v0.11.2.
@@ -213,6 +214,32 @@ from the start, which the fixed rule must report after its warm-up span.
   30 days of v0.12.
 - rusty-bacnet's `LoopbackTransport` links two endpoints; the multi-device segment is a small hub
   on its public `TransportPort` trait, written in the bench.
+
+## The operator's day
+
+One scripted person works one day on the simulated building, through the workspace alone (owner, 2026-12-24;
+what follows is the design lead's). A release that leaves a moment of the day without a screen, or gives it one more
+place to look, shows it here before a building's own operator finds it.
+
+| Release, closing test | What the day gains |
+| --- | --- |
+| v0.5.2 Install (AIO-1162) | The start of the day on Now; one list with an alarm and a fault case; the case opened and its cause found; a complaint logged at phone width, its follow-up coming due; the end of the day |
+| v0.6 Command (AIO-526) | The complaint answered with a temporary setpoint change that ends by itself; an override that the end of the day shows as still running |
+| v0.8.1 Operate (AIO-528) | The full day decided on 2026-12-21: ten alarms, three complaints, a failed sensor and a filter change |
+| v0.9 Notify (AIO-529) | A bad alarm hour with a device lost; a night in which only what may wake somebody does; a contractor's visit; the handover. Messages are counted |
+| v0.11 Agents (AIO-764) | The same day twice, with the assistant off and with a scripted one on |
+| v0.12 First release (AIO-765) | The whole day on the installed package |
+
+- **Through the workspace alone.** A step that needs the API or the command line fails the test. What is
+  planted (a fault, a lost device, a caller) comes from the scenario, and the person learns of it only from a page or a message.
+- **Desk and phone width,** where the workspace offers the act on a phone.
+- **What it writes down,** for each moment: steps (a press, a typed field), pages opened, messages received, and what was
+  planted and not found. The figures of each release stand beside those before, in one file in the repository.
+- **What fails it:** a moment without a screen, or a planted problem that was not found. With the assistant on, a
+  problem missed that was found with it off, or an alarm that comes later, fails too. More steps than the
+  release before is a finding to explain in the pull request, not a red test.
+- **No minutes.** A script does not read or hesitate, so it says nothing about how long a person takes. That needs
+  people, and no release claims it.
 
 ## Layout and gate
 

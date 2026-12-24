@@ -35,6 +35,10 @@ wins: tell the lead so this file is corrected.
   the bench's own loops, and a relinquished slot falls back to those. A fault that the plant cannot
   apply is refused, never skipped. A receipt injects no fault and keeps the model's own control as its
   baseline; a point that the adapter derives, such as the supply fan status, is named in it.
+- The operator's day is one scripted person on the simulated building, through the workspace alone. Each
+  closing test from v0.5.2 on extends the same script. A moment without a screen, or a planted problem
+  that was not found, fails; more steps than the release before is explained, not hidden. It never
+  claims minutes (AIO-1162).
 - A closed-loop receipt compares a program revision with the plant's baseline control over the
   same windows, never across different windows, and records the content id, engine version, plant
   source hash and bench binding. Comfort, ventilation and logic that never acted are reported

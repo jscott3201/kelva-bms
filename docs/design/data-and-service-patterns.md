@@ -96,7 +96,7 @@ The id rules of AIO-17 stand: a prefix and a ULID, never derived, never reused, 
 | Tenant | Site model (AIO-925) | After-hours records, API, export | Mint `te_` |
 | After-hours use record | Schedules and calendars (AIO-926) | API, export, journal | Mint `ah_` |
 | Occupant request | [after-hours-requests.md](after-hours-requests.md) (AIO-159) | API, event stream, journal, after-hours use records | Mint `oq_` |
-| Comfort call | [occupant-services.md](occupant-services.md) (AIO-325) | API, event stream, journal, work items | Mint `cc_` |
+| Comfort call | [occupant-services.md](occupant-services.md) (AIO-1251) | API, event stream, journal, work items | Mint `cc_` |
 | Savings study | [energy-baselines.md](energy-baselines.md) (AIO-1002) | API, report, journal | Mint `es_`; its baseline revisions are `es_…/b/n`, its month results `es_…/m/<month>/n` and its adjustments `es_…/a/n` |
 | Import of a utility file or bills | [energy-baselines.md](energy-baselines.md) (AIO-1003) | Study, API, journal | Mint `im_` |
 | Fault episode | AIO-16 | Only through its case | `fc_…/n` |
