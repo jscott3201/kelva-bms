@@ -68,7 +68,7 @@ fn a_panic_that_carries_what_panics_when_it_is_dropped_does_not_leave_the_bounda
 /// The instance is parked at the second one, so nothing asks again. A rule that ends its parking may one day.
 #[test]
 fn a_second_panic_does_not_begin_another_hour() {
-    let mut panics = Panics::default();
+    let mut panics = TwiceInAnHour::default();
     let at = |seconds| MonotonicTime::from_origin(Duration::from_secs(seconds));
     assert!(!panics.is_second(at(0)));
     assert!(panics.is_second(at(3000)));
