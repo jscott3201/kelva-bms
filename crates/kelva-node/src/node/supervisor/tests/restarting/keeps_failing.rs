@@ -239,6 +239,76 @@ fn what_counts_toward_the_limit_has_its_entry_at_once_also_while_the_disk_hangs_
     assert_eq!(causes.collect::<Vec<_>>(), expected, "{found:?}");
 }
 
+/// Three silences do not make the pace slow. The fourth does, in the minute in which the failure would have waited.
+#[test]
+fn a_start_that_fails_between_the_third_and_the_fourth_silence_at_the_store_has_its_entry_at_once()
+{
+    let mut told = Told::new(SPEC);
+    told.run(93, Does::HangsAtTheStore);
+    seen(&told.tried.shared).starts.push(Way::Fails);
+    told.run(HOUR, Does::HangsAtTheStore);
+    let (found, _) = told.ends();
+    let expected = [
+        "30 api running stalled silent 0",
+        // It was given up, started and ran, twice, and was silent between that.
+        "90 api stalled running started 7",
+        "97 api running backing_off start_failed 3",
+    ];
+    assert_eq!(found, expected);
+}
+
+/// It comes before any silence, and so it waits for its minute. The disk hangs before that is over, with an entry on its way.
+#[test]
+fn a_failure_that_counts_and_waits_for_its_minute_is_told_with_the_first_silence_at_the_store() {
+    let mut told = Told::new(SPEC);
+    told.is_open = false;
+    seen(&told.tried.shared).starts.push(Way::Fails);
+    told.run(0, Does::Ends);
+    told.run(300, Does::HangsAtTheStore);
+    told.is_open = true;
+    told.run(HOUR, Does::HangsAtTheStore);
+    let (found, _) = told.ends();
+    let expected = [
+        "0 api running backing_off ended_unasked 0",
+        // The start that failed is one of these.
+        "33 api backing_off backing_off given_up 5",
+    ];
+    assert_eq!(found, expected);
+}
+
+/// It hangs elsewhere or cannot start, and the disk hangs all the time before that and after it.
+#[test]
+fn a_failure_that_counts_has_its_entry_at_once_after_any_number_of_silences_at_the_store() {
+    for silences in 1..=6 {
+        for (cause, does) in [
+            ("given_up", Does::HangsElsewhere),
+            ("start_failed", Does::HangsAtTheStore),
+        ] {
+            let mut told = Told::new(SPEC);
+            for _ in 0..silences {
+                told.until(ChildState::Running, Does::HangsAtTheStore);
+                told.until(ChildState::BackingOff, Does::HangsAtTheStore);
+            }
+            if cause == "start_failed" {
+                seen(&told.tried.shared).starts.push(Way::Fails);
+            }
+            let failures = |told: &Told| told.log.with(cause).len();
+            let before = failures(&told);
+            while failures(&told) == before {
+                assert!(told.second < 1000, "{silences} {cause}");
+                told.run(told.second + 1, does);
+            }
+            let failed = told.second;
+            told.run(failed + 200, Does::HangsAtTheStore);
+            let (found, _) = told.ends();
+            let its_own = format!(" backing_off {cause} ");
+            let is_there =
+                |it: &String| it.starts_with(&format!("{failed} ")) && it.contains(&its_own);
+            assert!(found.iter().any(is_there), "{silences} {failed} {found:?}");
+        }
+    }
+}
+
 /// Its ends would each wait there otherwise. What comes after the first one is counted with the next.
 #[test]
 fn one_entry_waits_of_a_part_without_a_limit_that_fails_while_the_store_takes_nothing_for_an_hour()

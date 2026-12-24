@@ -19,6 +19,10 @@
 //! hour, with the state that holds then and the count, until an hour has passed without such a failure. An entry that the
 //! store refuses has the next one a minute later all the same: that one takes its place.
 //!
+//! A failure that does count toward the limit never waits for that hour. It may wait for its minute, as in any part, and the
+//! fourth of the others can come before that is over. So from the first of the others on, nothing that counts [is held
+//! back](Pace::hurries), whether it comes then or waits already. The limit parks the part before that makes many entries.
+//!
 //! # What else has this pace
 //!
 //! The overruns of a scan thread have the same minute, and none of them has its entry at once. So do the changes of the trust
@@ -51,6 +55,8 @@ pub(in crate::node) struct Pace<N> {
     failed: [Option<MonotonicTime>; 3],
     /// Whether the last one of these was a fourth in an hour, or came within an hour of one that was.
     is_often: bool,
+    /// Whether a failure that counts toward the limit of the part is among what no entry has.
+    has_one_that_counts: bool,
 }
 
 impl<N> Default for Pace<N> {
@@ -61,6 +67,7 @@ impl<N> Default for Pace<N> {
             sent: Vec::new(),
             failed: [None; 3],
             is_often: false,
+            has_one_that_counts: false,
         }
     }
 }
@@ -95,8 +102,8 @@ impl<N: News> Pace<N> {
     /// Takes news that have their entry now, whenever the last one was and whatever becomes of it. What was held back
     /// goes with it. The minute begins with it as well.
     ///
-    /// It is for a part that ended without being asked or is parked. One that a person stops is never held back either, and
-    /// there is none yet.
+    /// It is for a part that ended without being asked or is parked, and for a failure that [hurries](Self::hurries). One that
+    /// a person stops is never held back either, and there is none yet.
     pub(in crate::node) fn at_once(&mut self, news: N, now: MonotonicTime) -> Message<N> {
         self.hear();
         self.tell(Untold::at_once(news).after(self.untold), now)
@@ -121,6 +128,15 @@ impl<N: News> Pace<N> {
     pub(in crate::node) fn keeps_failing(&self, now: MonotonicTime) -> bool {
         let last = self.failed[2];
         self.is_often && last.is_some_and(|at| is_within_the_hour(at, now))
+    }
+
+    /// Whether a failure `now` has its entry at once because one is untold that counts toward the limit of the part: this one,
+    /// when it `counts`, or one before it. It is so for an hour after each failure [without a limit to
+    /// that](Self::fails_again), since each of those can be the one that makes the next entry wait for an hour.
+    pub(in crate::node) fn hurries(&mut self, counts: bool, now: MonotonicTime) -> bool {
+        self.has_one_that_counts |= counts;
+        let can_be_slow = self.failed[2].is_some_and(|at| is_within_the_hour(at, now));
+        self.has_one_that_counts && can_be_slow
     }
 
     /// Whether an entry is on its way to the store.
@@ -149,6 +165,7 @@ impl<N: News> Pace<N> {
         let (message, sent) = Message::of(untold, self.sent.clone());
         self.sent.push(sent);
         self.untold = None;
+        self.has_one_that_counts = false;
         self.last = Some(now);
         message
     }

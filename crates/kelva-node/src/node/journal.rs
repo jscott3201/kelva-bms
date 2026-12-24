@@ -303,9 +303,13 @@ pub(super) struct PartChanged {
     cause: &'static str,
     /// How many changes of this part since its entry before this one have waited for an entry: because the part keeps
     /// changing or failing, or because the store refused the entry that was to have them. The one that this entry tells of
-    /// counts too when it has. One that is not held back never counts itself: that is a park, and an end without being
-    /// asked or because the part held the store. An end is held back only of a part that is never parked, when it keeps
-    /// failing.
+    /// counts too when it has.
+    ///
+    /// One that has its entry at once never counts itself, also when the store refused that entry. A park has it at once,
+    /// and so has an end without being asked or because the part held the store. Only a part that is never parked can have
+    /// that later: when it keeps failing, or when an entry of it is still on its way. For an hour after the disk has held a
+    /// part up, every failure that counts toward the limit of the part has its entry at once too, and so has the first time
+    /// that the disk holds it up while such a failure waits.
     ///
     /// Nobody may know whether an entry was stored, and then it counts as refused. If it was stored after all, the next
     /// one of the part has the same state before and counts its changes again.

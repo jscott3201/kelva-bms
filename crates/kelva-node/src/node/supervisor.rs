@@ -60,8 +60,9 @@
 //! Every change of a state has one line in the log, with its cause. Those that belong to no ordinary start or stop of
 //! the node have an [entry in the journal](super::entries) too, but for a part that keeps changing, which has [one a
 //! minute](pace), and one that keeps failing and is never parked for it, which has one an hour. A part that ends without
-//! being asked, or is parked, has its entry at once. When the store does not take an entry, there is another one a minute
-//! later, with the state of then.
+//! being asked, or is parked, has its entry at once, and beside the pace of an hour so has every failure that counts toward
+//! the limit of the part. When the store does not take an entry, there is another one a minute later, with the state of
+//! then.
 //!
 //! When the node cannot go on without a part that ended, the line says so in words and has the text of the cause, which
 //! only the log has. The line of one that is started again has the code of the cause. If it panicked, the panic hook has

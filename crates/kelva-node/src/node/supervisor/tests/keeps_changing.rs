@@ -255,7 +255,14 @@ fn an_entry_that_is_refused_begins_the_minute_all_the_same() {
     }
 }
 
-/// This is of the type alone, and so is the next one. The seconds are those of the failures, and the last one is that of the
+const A_FAILURE: Change = Change {
+    part: Part::Api,
+    before: ChildState::Running,
+    after: ChildState::BackingOff,
+    cause: Cause::EndedUnasked,
+};
+
+/// This is of the type alone, and so are the next two. The seconds are those of the failures, and the last one is that of the
 /// question.
 #[test]
 fn a_part_keeps_failing_from_its_fourth_failure_in_an_hour_until_it_had_none_for_an_hour() {
@@ -284,16 +291,39 @@ fn a_part_keeps_failing_from_its_fourth_failure_in_an_hour_until_it_had_none_for
     }
 }
 
+/// The seconds are those of the failures that nothing parks the part for, and of one that counts toward its limit.
+#[test]
+fn a_failure_that_counts_waits_for_nothing_in_the_hour_after_one_that_does_not() {
+    let at = |second| MonotonicTime::from_origin(second * SECOND);
+    let rows: [(&[u32], u32, bool); 6] = [
+        (&[], 5, false),
+        (&[1], 1, true),
+        (&[1], 3600, true),
+        (&[1], 3601, false),
+        (&[1, 3000], 6599, true),
+        (&[1, 3000], 6600, false),
+    ];
+    for (failures, counts, expected) in rows {
+        let mut pace = Pace::<Change>::default();
+        failures
+            .iter()
+            .for_each(|second| pace.fails_again(at(*second)));
+        assert!(!pace.hurries(false, at(counts)), "{failures:?} {counts}");
+        let hurries = pace.hurries(true, at(counts));
+        assert_eq!(hurries, expected, "{failures:?} {counts}");
+        // One that has to wait does so until the first of the others, and none waits after the entry of that.
+        pace.fails_again(at(counts + 1));
+        assert!(pace.hurries(false, at(counts + 1)));
+        pace.at_once(A_FAILURE, at(counts + 1)).confirm();
+        assert!(!pace.hurries(false, at(counts + 2)));
+    }
+}
+
 /// The one that it takes the place of was never stored, so there is still one an hour.
 #[test]
 fn a_part_that_keeps_failing_has_the_next_entry_a_minute_after_one_that_was_refused() {
     let at = |second| MonotonicTime::from_origin(second * SECOND);
-    let change = Change {
-        part: Part::Api,
-        before: ChildState::Running,
-        after: ChildState::BackingOff,
-        cause: Cause::EndedUnasked,
-    };
+    let change = A_FAILURE;
     let mut pace = Pace::default();
     (0..4).for_each(|second| pace.fails_again(at(second)));
     pace.look(Some(change), at(3)).unwrap().confirm();

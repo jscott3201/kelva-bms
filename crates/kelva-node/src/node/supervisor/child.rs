@@ -143,21 +143,20 @@ impl Child {
 
     /// Whether this change has its entry now, however short ago the last one was.
     ///
-    /// A failure that nothing parks the part for keeps the [pace](super::pace) of a part that fails again and again. Beside
-    /// that pace, one that counts toward a limit is told at once, whatever it is. A part without a limit never has a second
+    /// A failure that nothing parks the part for keeps the [pace](super::pace) of a part that fails again and again. One that
+    /// counts toward a limit [never waits](Pace::hurries) for as long as that. A part without a limit never has a second
     /// entry that waits for the store.
     fn is_at_once(&mut self, change: &Change, now: MonotonicTime) -> bool {
         let is_at_once = change.is_at_once();
         if change.after != ChildState::BackingOff {
             return is_at_once;
         }
-        let keeps_failing = self.pace.keeps_failing(now);
         if self.spec.restart_limit.is_none() {
-            return is_at_once && !keeps_failing && !self.pace.has_one_on_its_way();
+            return is_at_once && !self.pace.keeps_failing(now) && !self.pace.has_one_on_its_way();
         }
         let served = self.served.as_ref();
         let counts = served.is_some_and(|served| !served.is_without_a_limit(&self.spec));
-        is_at_once || (keeps_failing && counts)
+        self.pace.hurries(counts, now) || is_at_once
     }
 
     /// Looks at its heartbeats, and gives the change that this makes. A silence has grown by `passed`.
