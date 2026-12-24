@@ -180,7 +180,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
         ("level", claim.level.code().to_owned().into()),
         ("value", claim.value.to_stored().into()),
         ("unit", text(claim.unit.map(|unit| unit.unit.code()))),
-        ("scale", text(claim.unit.map(|unit| scale_code(unit.scale)))),
+        ("scale", text(claim.unit.map(|unit| unit.scale.code()))),
         ("reason", claim.reason.as_str().to_owned().into()),
         ("asked_length_ns", asked_length.into()),
         ("asked_end_utc_us", asked_end.into()),
@@ -371,10 +371,7 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
 
 fn unit(row: &Row<'_>) -> Result<Option<PointUnit>, &'static str> {
     let unit = optional_coded(row, "unit", Unit::from_code)?;
-    let scale = optional_coded(row, "scale", |code| {
-        let mut scales = [Scale::Absolute, Scale::Difference].into_iter();
-        scales.find(|scale| scale_code(*scale) == code)
-    })?;
+    let scale = optional_coded(row, "scale", Scale::from_code)?;
     match (unit, scale) {
         (Some(unit), Some(scale)) => Ok(Some(PointUnit { unit, scale })),
         (None, None) => Ok(None),
@@ -583,13 +580,6 @@ fn person(name: String, column: &'static str) -> Result<Writer, &'static str> {
 
 fn text(text: Option<&str>) -> Sql {
     text.map(str::to_owned).into()
-}
-
-const fn scale_code(scale: Scale) -> &'static str {
-    match scale {
-        Scale::Absolute => "absolute",
-        Scale::Difference => "difference",
-    }
 }
 
 fn slot_text(slot: &Slot) -> String {

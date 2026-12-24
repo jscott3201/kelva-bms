@@ -208,6 +208,20 @@ fn a_store_that_takes_nothing_new_is_another_error_than_a_record_that_nobody_can
     }
 }
 
+/// The same for a program: nothing of it is there without its entry.
+#[test]
+fn a_program_whose_entry_the_journal_does_not_take_is_not_stored() {
+    let of_another = MADE.with(|it| (it.bundle_id, it.cxf) = ("TST-0002", b"{}"));
+    for made in [MADE.with(|it| it.cxf = b"{}"), of_another] {
+        let node = Node::with_a_program();
+        node.folder.damages("base_journal");
+        let mut node = node.restarted();
+        let refused = node.takes_in(made, 2);
+        assert!(matches!(refused, Err(Refused::Journal(_))), "{refused:?}");
+        assert_eq!(node.rows(), [1, 1, 1, 2]);
+    }
+}
+
 #[test]
 fn a_source_that_is_gone_goes_in_again_under_the_same_name() {
     let mut node = Node::with_a_program();
