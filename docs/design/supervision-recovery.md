@@ -242,10 +242,14 @@ services; the core keeps that rule. A child is declared once, when the node is w
   service's doing. It is looked at before each statement and once more before the commit. Then the guard is taken off. A
   commit that has begun runs to its end, keeps its answer and is never a trip of the guard, because nobody can end it and
   a slow disk is no defect of the service. Only the stall limit of the service still judges it, like any call that does
-  not come back. The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
+  not come back. A run that is silent for that limit while it is at the store is given up and replaced, but the restart counts
+  only for the back-off and not for the restart limit, so a disk that hangs again and again parks nothing. Silence
+  anywhere else counts as before, and so do two threads that hang at one time (design lead, 2026-12-24, AIO-1115). The data patterns note's 50 ms per transaction stays the target; 2 s is a guard.
 - **Whose doing a trip was** (design lead, 2026-12-23, AIO-1115). It is the service's own when its thread was computing for at
   least half of the time, by the thread's own clock, and then a fault of the service. When the computing time
-  cannot be read, the trip is the disk's. Every other one is the disk's, or that of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
+  cannot be read, the trip is the disk's. On a virtual machine whose kernel does not take off the time that a busy host
+  kept, such time counts as computing, so a trip can look like the service's own. That is not measured; the simulated
+  runs before v0.12 look at it. Every other one is the disk's, or that of a busy box: a statement that reads a page can wait for the disk as a commit does. That change is refused like one
   that was refused as busy and tried again, no sooner than 1 s later, doubling to 60 s until one is stored, because each
   try holds the store for 2 s. It restarts nothing and parks nothing, and the store's health condition tells a person
   when a change of a service has waited for 10 minutes (AIO-266). A service that reads far too much from the disk by its
@@ -290,8 +294,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **A part that keeps changing** has at most one entry a minute, so that a part which falls silent and recovers for
   days does not fill a journal that is never pruned. A change inside that minute is held back. When the minute is
   over, one entry is written with the state that holds then and how many were held back; where that state is the one
-  the newest entry has, it is written all the same, for the count. Three changes are never held back and take the
-  count with them: ended unasked (but for the parts of the next point), parked, and stopped by a person. What has no entry yet when the node stops gets one
+  the newest entry has, it is written all the same, for the count. Four changes are never held back and take the
+  count with them: ended unasked (but for the parts of the next point), a trip of the store guard by the part's own
+  doing, parked, and stopped by a person. What has no entry yet when the node stops gets one
   line in the log for each part, with the count, so that the stop does not wait for the store (design lead, 2026-12-22).
 - **A part without a restart limit that keeps failing** could still make an entry a minute for ever, because nothing parks
   it. Its first three ends in an hour have their entries at once, like those of any part. From the fourth on it has one
@@ -357,6 +362,9 @@ about 30 s until it is replaced and for longer after the third, the console sock
    three ping intervals more, 10 s at least (`EXTEND_TIMEOUT_USEC`), whether or not releases make progress, so a unit with
    a short stop limit does not cut them off either (AIO-667).
 4. **A service stall never stops the ping.** It restarts or parks the service, or replaces the service runtime.
+5. **A hang of the supervisor's own thread stops the ping, on purpose.** It sends the pings itself, and a look at the clock
+   that hangs holds it, and an orderly stop with it. Then no ping goes out and no request for more time, so the service
+   manager ends the node, during a stop as well (design lead, 2026-12-24, AIO-667).
 
 The node heartbeat object on BACnet (question 5) advances under exactly the condition that feeds the ping, from the
 same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating. The one

@@ -81,11 +81,11 @@ lead moves the rules in when the release opens.
   what is left; a possible one takes nothing. The claim also stores the boot id and, if the clock was
   trusted when it was made, a wall-clock end, which only decides after a reboot.
 - At start-up in the same boot, the boot deadline decides. After a new boot, wait for the first trusted
-  clock, for at most 2 min, and write nothing to a slot with a claim from before the boot meanwhile. A
+  clock, for at most 2 min by default, and write nothing to a slot with a claim from before the boot meanwhile. A
   person's new write or release, an end decided before the boot, the releases of an orderly stop and every
   claim of the same boot go ahead. Then the wall-clock end decides if the claim has one and the clock is
   trusted; otherwise release, but a Schedule claim holds 60 minutes first. Command authority
-  stops waiting by itself after 10 min, so a hung clock watch keeps no claim. An operator's end date
+  stops waiting by itself after 10 min on the boot clock, so a hung clock watch keeps no claim. An operator's end date
   becomes a boot deadline, or a duration when the clock is untrusted.
 - On a virtual machine without the clock profile, refuse claims and renewals at every level except a
   person's. Releases and expiries always go ahead.

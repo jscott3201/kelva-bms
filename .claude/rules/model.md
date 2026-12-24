@@ -23,7 +23,8 @@ wins: tell the lead so this file is corrected.
   previous revision serving. Oxigraph's version is the one the Shifty release names.
 - The node file fills one row for each network, device, point, rule, rule input and setting, with the classes of the table
   in `configuration-identity.md`, "Sections of the site configuration". Every subsystem is built from the rows of the
-  head, never from the file's copy of them (AIO-1029).
+  head, never from the file's copy of them. Only the node settings, the allow list, the level table and the commands
+  per minute come from the file (AIO-1029).
 - Every class, owner and relation row is proposed or accepted, with its source and basis in words
   and no confidence score. Only people accept (in bulk by template). Only accepted facts reach the
   binder, the graph or automation. Device profile and naming rule proposers and review by equipment
