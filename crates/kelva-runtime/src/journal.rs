@@ -1,5 +1,7 @@
-//! What the node writes into its [journal](kelva_base::journal) of the runtime. The kinds and what they say are here,
-//! and `kelva-node` writes the entries, because no scan thread waits for the store.
+//! What the [journal](kelva_base::journal) says of the runtime. The kinds and what they say are here.
+//!
+//! `kelva-node` writes the entries of the scan threads, because none of those waits for the store. The entry of a
+//! [record](crate::record) is stored in the same change as the record.
 
 use std::time::Duration;
 
@@ -10,6 +12,7 @@ use serde::Serialize;
 use crate::scan::{Overran, Stage};
 
 journal_kinds! {
+    ProgramStored<'_> = "runtime.program.stored";
     ScanOverran = "runtime.scan.overran";
 }
 
@@ -54,4 +57,25 @@ impl ScanOverran {
             first_loss_ms_ago: ms(since.unwrap_or_default()),
         }
     }
+}
+
+/// The node has a new revision of a program. The entry is about the program. The same source a second time has none, and
+/// neither has a card, a vector file or a content id that comes later for the same source.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct ProgramStored<'a> {
+    /// The id of the bundle of the library that it came from.
+    pub(crate) bundle_id: &'a str,
+    /// The digest of the card that came with it.
+    pub(crate) card: String,
+    /// What the engine calls it. That can have another meaning in another version of the engine.
+    pub(crate) content_id: &'a str,
+    /// The version of that engine.
+    pub(crate) engine_version: &'a str,
+    /// What the program is.
+    pub(crate) kind: &'static str,
+    /// The SHA-256 of its CXF source, which names the revision for good.
+    pub(crate) program_key: String,
+    /// The digest of the vector file that came with it.
+    pub(crate) vectors: String,
 }

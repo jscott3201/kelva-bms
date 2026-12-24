@@ -17,6 +17,7 @@ use kelva_points::table::LatestValues;
 use kelva_points::text::FieldText;
 use oce_cadence::MaxGap;
 
+use crate::author::Author;
 use crate::continuity::{Grid, longest_silence};
 use crate::rule::{FaultRule, Port, Program};
 
@@ -74,6 +75,8 @@ pub enum DeviceFault {
     Pass {
         /// Why, in the words of whoever decided it. Without a letter or a digit it is refused.
         reason: FieldText,
+        /// Who approved it.
+        approved_by: Author,
     },
 }
 
@@ -219,7 +222,7 @@ fn check(port: &Port, binding: &InputBinding, point: &Point) -> Result<(), Bindi
             return Err(BindingCause::Range);
         }
     }
-    if let DeviceFault::Pass { reason } = &binding.device_fault
+    if let DeviceFault::Pass { reason, .. } = &binding.device_fault
         && !reason.as_str().contains(char::is_alphanumeric)
     {
         return Err(BindingCause::NoReason);
