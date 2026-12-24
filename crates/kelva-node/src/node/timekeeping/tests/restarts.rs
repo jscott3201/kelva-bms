@@ -274,7 +274,7 @@ impl Site {
     /// Writes an entry in this run of the boot clock.
     fn write(&self, name: &str, body: impl Body) {
         let store = Store::open(&self.folder.store()).unwrap();
-        let journal = Journal::start(&store, self.clock.clock(), untrusted(), boot(name));
+        let journal = Journal::start(&store, self.clock.clock(), untrusted(), boot(name), None);
         let mut journal = journal.unwrap().1;
         journal.write(journal.stamps().now(), false, body).unwrap();
     }

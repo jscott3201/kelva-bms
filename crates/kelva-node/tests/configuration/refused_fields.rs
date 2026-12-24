@@ -3,6 +3,7 @@
 use crate::fixture::{
     accepted, assert_found, assert_found_at, edit, good, id, refused, set, set_in,
 };
+use crate::made_up_zones::none;
 use kelva_base::id::kind::{Device, Equipment, Point};
 
 /// Asserts that one finding, at its own line, is all that is wrong when `line` is in the table that comes
@@ -15,7 +16,8 @@ fn assert_refuses(table: &str, path: &str, line: &str, name: &str) {
 }
 
 /// Every line of the good file that the node can do without. All the others are needed.
-const DISPENSABLE: [&str; 3] = [
+const DISPENSABLE: [&str; 4] = [
+    "time_zone = ",
     "device_fault = ",
     "out_of_service = ",
     "commands_per_minute = ",
@@ -34,7 +36,7 @@ fn a_file_without_any_one_of_its_lines_is_refused() {
         let mut rest = lines.clone();
         rest.remove(at);
         let rest = rest.join("\n");
-        let result = kelva_node::configuration::check(rest.as_bytes());
+        let result = kelva_node::configuration::check(rest.as_bytes(), &none());
         if line.starts_with("device_fault = ") {
             // It leaves its reason behind.
             assert_eq!(result.unwrap_err().findings.len(), 1);
@@ -117,6 +119,7 @@ fn every_section_is_needed() {
 #[test]
 fn a_key_that_the_node_does_not_know_is_refused_wherever_it_is() {
     for (table, path) in [
+        ("[site]", "site"),
         ("[network]", "network"),
         ("[device]", "device"),
         ("[[points]] # mode", "points[4]"),

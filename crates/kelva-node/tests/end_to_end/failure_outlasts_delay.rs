@@ -12,6 +12,8 @@ use kelva_bench_device::scenario::{FAN_COMMANDED_AT, FAN_PROVES_AT};
 use kelva_node::configuration::check;
 use kelva_runtime::rule::FaultRule;
 
+use crate::made_up_zones::none;
+
 /// The node's configuration for the simulated device, which names the rule that the node runs there.
 const FILE: &str = "../../bench/crates/kelva-bench-device/node.toml";
 
@@ -21,7 +23,7 @@ fn rule() -> Arc<FaultRule> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
     let file =
         std::fs::read(&path).unwrap_or_else(|error| panic!("{FILE} cannot be read: {error}"));
-    let configuration = check(&file).unwrap_or_else(|refused| panic!("{refused}"));
+    let configuration = check(&file, &none()).unwrap_or_else(|refused| panic!("{refused}"));
     Arc::clone(configuration.rule())
 }
 

@@ -216,7 +216,7 @@ async fn a_start_that_cannot_say_what_it_found_goes_on_and_the_log_has_it() {
         let building = after_a_stop().await;
         of_another_version(&building);
         let (store, clock) = (Store::open(&building.store()), building.clock.clock());
-        let started = Journal::start(&store.unwrap(), clock, untrusted(), boot("first"));
+        let started = Journal::start(&store.unwrap(), clock, untrusted(), boot("first"), None);
         let (number, mut journal) = started.unwrap();
         by_hand(&building, does);
         let log = Log::new();

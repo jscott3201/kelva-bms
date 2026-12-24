@@ -30,7 +30,7 @@ const PARTS: [Part; 9] = [
 
 fn journal(folder: &Folder) -> Journal {
     let store = Store::open(&folder.store()).unwrap();
-    let started = Journal::start(&store, Clock::system(), untrusted(), boot("first"));
+    let started = Journal::start(&store, Clock::system(), untrusted(), boot("first"), None);
     started.unwrap().1
 }
 

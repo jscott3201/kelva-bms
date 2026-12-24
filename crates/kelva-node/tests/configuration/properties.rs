@@ -12,6 +12,7 @@ use proptest::prelude::*;
 use proptest::sample::Index;
 
 use crate::fixture::{good, name_of};
+use crate::made_up_zones::none;
 
 /// Every reference in what the check took leads to something, as a second look at it finds.
 fn assert_sound(configuration: &Configuration) {
@@ -37,6 +38,8 @@ fn assert_sound(configuration: &Configuration) {
         assert!(!is_text, "a text is on the allow list");
         assert!(allowed.insert(point), "a point is twice on the allow list");
     }
+    let zone = configuration.time_zone();
+    assert!(zone.data().zone(zone.name()).is_ok(), "{zone:?}");
     assert!(configuration.api().ip().is_loopback());
     assert!(configuration.store().is_absolute());
     let slots = Level::ALL.map(|level| configuration.level_table().slot(level));
@@ -68,7 +71,7 @@ fn assert_sound(configuration: &Configuration) {
 
 /// The check ends with one of its two answers, and each of them is whole.
 fn assert_answered(file: &[u8]) {
-    match check(file) {
+    match check(file, &none()) {
         Ok(configuration) => assert_sound(&configuration),
         Err(refused) => {
             assert!(!refused.findings.is_empty());
@@ -233,5 +236,5 @@ proptest! {
 /// What holds for every file also has to hold for one that the check takes.
 #[test]
 fn the_good_file_is_sound() {
-    assert_sound(&check(good().as_bytes()).unwrap());
+    assert_sound(&check(good().as_bytes(), &none()).unwrap());
 }

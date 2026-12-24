@@ -37,6 +37,8 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
+use crate::made_up_zones::none;
+
 /// The step of both clocks.
 const STEP: Duration = Duration::from_millis(50);
 
@@ -424,7 +426,7 @@ path = {store:?}
 address = "{api}"
 "#
     );
-    check(file.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+    check(file.as_bytes(), &none()).unwrap_or_else(|refused| panic!("{refused}"))
 }
 
 fn lock(pace: &Mutex<Pace>) -> MutexGuard<'_, Pace> {

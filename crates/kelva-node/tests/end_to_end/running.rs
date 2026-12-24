@@ -100,7 +100,7 @@ async fn the_log_says_what_the_node_goes_by() {
     }
     assert_eq!(
         node.lines_with("a default applies").len(),
-        5,
+        6,
         "{:#?}",
         node.log
     );
