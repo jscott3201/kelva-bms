@@ -12,6 +12,7 @@ use std::ops::RangeInclusive;
 use std::str::FromStr;
 
 use kelva_base::id::{Id, Kind};
+use kelva_base::time_zone::{SystemZones, TimeZone, ZoneName, choose};
 use kelva_points::text::FieldText;
 use toml::de::{DeTable, DeValue};
 
@@ -278,6 +279,13 @@ impl<'a> Field<'a> {
     /// The id of something of one kind.
     pub(super) fn id<K: Kind>(&self) -> Option<Found<Id<K>>> {
         self.checked(self.text()?.value.parse().map_err(Problem::NotAnId))
+    }
+
+    /// The time zone with this name, from the zone data that is right for it. `zones` is that of the operating system.
+    pub(super) fn time_zone(&self, zones: &SystemZones) -> Option<Found<TimeZone>> {
+        let name = ZoneName::new(self.text()?.value).map_err(Problem::NotAZoneName);
+        let chosen = |name| choose(&name, zones).map_err(|none| Problem::NoSuchZone(none.into()));
+        self.checked(name.and_then(chosen))
     }
 
     /// A text of another form, which `expected` describes. `is_usable` can refuse a value of that form.

@@ -1,0 +1,86 @@
+{
+  "$defs": {
+    "InUse": {
+      "description": "The zone data that was in use.",
+      "properties": {
+        "release": {
+          "description": "Its IANA release.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Which copy it was.",
+          "enum": [
+            "system",
+            "bundled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "release"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The node uses other zone data than at the start before, or this is the first entry of it. Local times can be other ones\nfrom here on, and with them those of a schedule.",
+  "properties": {
+    "before": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InUse"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the entry of this kind before this one has. It is null when there is none, and when it cannot be read."
+    },
+    "previous_unreadable": {
+      "description": "Whether there is an entry of this kind before this one, and it cannot be read.",
+      "type": "boolean"
+    },
+    "reason": {
+      "description": "Why it is this copy. A file that is missing, too large or does not parse is that of the site's zone.",
+      "enum": [
+        "system_is_newer",
+        "same_release",
+        "system_is_older",
+        "no_release_declared",
+        "no_system_files",
+        "file_missing",
+        "file_too_large",
+        "file_does_not_parse",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "release": {
+      "description": "The IANA release of that copy.",
+      "type": "string"
+    },
+    "source": {
+      "description": "Which copy of the zone data the node uses, for every zone: that of the operating system, or the one that is bundled\nwith the node.",
+      "enum": [
+        "system",
+        "bundled"
+      ],
+      "type": "string"
+    },
+    "zone": {
+      "description": "The time zone of the site, by its name in the IANA database. Another one alone makes no entry.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "zone",
+    "source",
+    "release",
+    "reason",
+    "before",
+    "previous_unreadable"
+  ],
+  "title": "node.zone_data.changed",
+  "type": "object"
+}

@@ -249,6 +249,10 @@ No page or API shows the other entries yet.
 - **What a fault rule runs with** has an entry when the store gets it: one for its program, and one for its binding,
   which says what point feeds each input. A start with the same rule and the same points adds none. The entry of a binding
   also says whether the one before could not be read.
+- **The time zone data has changed**: the entry has the copy and the release that the node uses now, why it is that copy,
+  and the copy and the release before. It also has the time zone of the site. The first start with a store has such an
+  entry too, with nothing before. A start with the same copy and release adds none, also when the site has another zone.
+  If the entry before cannot be read, `previous_unreadable` is `true` and the entry has nothing before.
 - **A scan thread that lost frames** has an entry when it has caught up, or when it has been behind for a minute and
   again when it has caught up then. A scan thread runs the fault rules, and it loses a frame when it is too busy. The entry
   has the lost frames, the longest delay, and how long before the entry the first loss was seen. Each thread has at most one
@@ -291,6 +295,9 @@ part of the node itself.
 | Line | What it tells |
 | --- | --- |
 | `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
+| `the site has its time zone` | `zone` is the [time zone](/configure/write-the-configuration-file/#site) of the site. `source` says where its rules come from: `system` is the operating system, and `bundled` is the copy that is a part of the node. `release` is the version of the rules, and `reason` says why it is that copy. |
+| `the site has its time zone, and the zone data of the operating system cannot be used for it` | The node uses its own copy of the rules, and `reason` says why. With `file_missing`, the operating system has newer rules but no file for this zone. Some systems have the old names in a package of their own: on Debian and Ubuntu, install `tzdata-legacy`, or use the new name of the zone. With `file_too_large`, `file_does_not_parse` or `unreadable`, install the time zone data of the operating system again. Restart the node after that. |
+| `the journal cannot say which zone data the node used before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of the zone data is damaged, or another version of the node wrote it, and `error` says which. The node has written a new one and goes on. If the record is damaged, look for errors of the disk. |
 | `the API listens` | `api` is the address of the API. The API answers from this line on. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |

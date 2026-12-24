@@ -12,6 +12,7 @@ use std::time::Duration;
 use kelva_api::COMMANDS_PER_MINUTE;
 use kelva_base::digest::Digest;
 use kelva_base::id::{DeviceId, EquipmentId, NetworkId, PointId};
+use kelva_base::time_zone::{SystemZones, TimeZone, choose_utc};
 use kelva_points::command::LevelTable;
 use kelva_points::point::{Accepts, Kind, PointUnit, Scale, Unit};
 use kelva_points::text::FieldText;
@@ -36,6 +37,7 @@ const MOST_COMMANDS_PER_MINUTE: i64 = 600;
 /// All sections of the file. `None` is one that is missing or is no table.
 #[derive(Debug)]
 pub(super) struct File {
+    pub(super) time_zone: Option<TimeZone>,
     pub(super) network: Option<Network>,
     pub(super) device: Option<Device>,
     pub(super) points: Option<Vec<PointRow>>,
@@ -128,8 +130,12 @@ pub(super) const OBJECT_TYPES: &[(&str, ObjectType)] = &[
     ("characterstring-value", object(40, Kind::Text, true)),
 ];
 
-/// Reads the whole file, whose bytes have this digest.
-pub(super) fn read(file: &Section<'_>, digest: Digest) -> File {
+/// Reads the whole file, whose bytes have this digest. `zones` is the zone data of the operating system.
+pub(super) fn read(file: &Section<'_>, digest: Digest, zones: &SystemZones) -> File {
+    let time_zone = match file.optional("site") {
+        Some(field) => field.table(|section| time_zone(section, zones)).flatten(),
+        None => Some(utc(file, "site.time_zone", zones)),
+    };
     let network = file.required("network");
     let device = file.required("device");
     let points = file.required("points");
@@ -139,6 +145,7 @@ pub(super) fn read(file: &Section<'_>, digest: Digest) -> File {
     let store = file.required("store");
     let api = file.required("api");
     File {
+        time_zone,
         network: network.and_then(|field| field.table(self::network)),
         device: device.and_then(|field| field.table(self::device)),
         points: points.and_then(|field| self::points(&field)),
@@ -148,6 +155,22 @@ pub(super) fn read(file: &Section<'_>, digest: Digest) -> File {
         store: store.and_then(|field| field.table(self::store)?),
         api: api.and_then(|field| field.table(self::api)?),
     }
+}
+
+fn time_zone(section: &Section<'_>, zones: &SystemZones) -> Option<TimeZone> {
+    const KEY: &str = "time_zone";
+    match section.optional(KEY) {
+        Some(field) => Some(field.time_zone(zones)?.value),
+        None => Some(utc(section, KEY, zones)),
+    }
+}
+
+/// The time zone of a site that names none, by `key` in this table. That of the operating system is not asked: whoever
+/// set up the machine may have had another place in mind, or none.
+fn utc(section: &Section<'_>, key: &'static str, zones: &SystemZones) -> TimeZone {
+    let utc = choose_utc(zones);
+    section.apply_default(key, format!("{:?}", utc.name().as_str()));
+    utc
 }
 
 fn network(section: &Section<'_>) -> Network {

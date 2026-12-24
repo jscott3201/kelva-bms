@@ -625,6 +625,7 @@ fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a
         tried.watched.clock.clock(),
         untrusted(),
         boot("first"),
+        None,
     );
     let mut entries = Entries::start(tried.watched.clock.clock()).unwrap();
     entries.keep(journal.unwrap().1);

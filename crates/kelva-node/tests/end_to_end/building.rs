@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
+use kelva_base::time_zone::SystemZones;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_faults::recorder::{Now, Unknown};
@@ -424,7 +425,8 @@ path = {store:?}
 address = "{api}"
 "#
     );
-    check(file.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+    check(file.as_bytes(), &SystemZones::at("/no/such/folder"))
+        .unwrap_or_else(|refused| panic!("{refused}"))
 }
 
 fn lock(pace: &Mutex<Pace>) -> MutexGuard<'_, Pace> {
