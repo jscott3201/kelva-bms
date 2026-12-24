@@ -222,7 +222,10 @@ day the owner added v0.10.1 Engineer between v0.10 and v0.11, and the notes were
 simulated runs that [the performance budget](performance-budget.md) names, and the notes were converted
 the same day. So a line with an earlier date may now say "the first candidate of v0.12" where it said
 "the pilot" or "the first real site" for the start of the freeze (moved by the design lead), and "after
-the first release" where it said "after the pilot". Read a dated line this way:
+the first release" where it said "after the pilot". On 2026-12-24 the owner added v0.5.2 Install between
+v0.5.1 and v0.6: the node as a package that a person installs beside a building's own system, and that only
+reads. It takes a first part of the package, the host firewall, the backup and the guide from v0.12, and the
+rest of each stays there. The freeze of the store layout does not move. Read a dated line this way:
 
 | A dated line says | The work is now in |
 | --- | --- |
@@ -232,6 +235,7 @@ the first release" where it said "after the pilot". Read a dated line this way:
 | v0.10 Sequences, for the drawn editor, replay on the canvas, “Open as blocks” and “How it is meant to run” | v0.10.1 Engineer |
 | v0.10 to v0.12, for meters, energy and emissions | v0.11.1 Energy |
 | v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
+| v0.12 First release, for the package, the host firewall, the bundle and the install guide | v0.5.2 Install as far as a node that only reads needs them on one version, the rest v0.12 |
 | v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.15 Integrate |
 
 Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
