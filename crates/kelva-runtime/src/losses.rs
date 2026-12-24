@@ -55,9 +55,9 @@ use crate::continuity::{Break, Judged, WentBack};
 #[cfg(test)]
 use crate::tests::faults::{Faults, Place};
 
-/// How much further than the boot clock the time of day may go before time counts as lost. It becomes a setting of the
-/// site with AIO-405.
-const LARGEST_STEP: Duration = Duration::from_secs(2);
+/// How much further than the boot clock the time of day may go before time counts as lost, and how much less far before the
+/// clock counts as [set back](crate::gap::Mark::saved_at). It becomes a setting of the site with AIO-405.
+pub(crate) const LARGEST_STEP: Duration = Duration::from_secs(2);
 
 /// Where a loss is told, for every instance that was [started](crate::instance::Instance::start) with it.
 ///
@@ -279,6 +279,15 @@ impl Listener {
         }
         // It comes last. After a panic before it the next frame hears all of it again.
         self.heard = told.newest;
+    }
+
+    /// Whether a loss that concerns the instance was told since the last time that it [listened](Self::listen). It takes
+    /// nothing. A step that the instance told of itself is one too: its engine was gone by then.
+    pub(crate) fn has_more_to_hear(&self) -> bool {
+        let told = Arc::clone(&lock(&self.losses.0.told));
+        let points = self.inputs.iter().map(|input| &input.point);
+        let lapses = points.filter_map(|point| told.lapses.get(point));
+        { told.step.iter().chain(lapses) }.any(|loss| loss.number > self.heard)
     }
 
     /// The step that a tracker found, when no report explains it.

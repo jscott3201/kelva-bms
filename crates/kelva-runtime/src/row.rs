@@ -1,4 +1,4 @@
-//! What the tables of the records have in common: a row is written once, with a digest of what it says, and whoever reads
+//! What the tables of the runtime have in common: a row is written whole, with a digest of what it says, and whoever reads
 //! it holds it against that.
 
 use kelva_base::digest::Digest;
@@ -89,23 +89,7 @@ impl Table {
     /// The digest of these values of a row of this table, and of whatever belongs to it. Two with the same one are the same,
     /// to the last bit of a number.
     pub(super) fn digest<'a>(&self, values: impl IntoIterator<Item = &'a Sql>) -> Digest {
-        let mut hash = Sha256::new();
-        let mut add = |kind: u8, bytes: &[u8]| {
-            hash.update([kind]);
-            hash.update((bytes.len() as u64).to_le_bytes());
-            hash.update(bytes);
-        };
-        add(0, self.shape.name.as_bytes());
-        for value in values {
-            match value {
-                Sql::Null => add(1, &[]),
-                Sql::Integer(number) => add(2, &number.to_le_bytes()),
-                Sql::Real(number) => add(3, &number.to_bits().to_le_bytes()),
-                Sql::Text(text) => add(4, text.as_bytes()),
-                Sql::Blob(bytes) => add(5, bytes),
-            }
-        }
-        Digest::from_bytes(hash.finalize().into())
+        digest_over(self.shape.name, values)
     }
 
     /// The values of a row with their digest after them, as [`opened`](Self::opened) takes them.
@@ -123,6 +107,28 @@ impl Table {
         let values = <[Sql; N]>::try_from(row).ok()?;
         is_whole.then_some((values, content))
     }
+}
+
+/// The digest of these values, which are a `what`. Each goes in with its kind and its length, so no two lists of values are
+/// the same bytes, and nor are the same values of another `what`.
+pub(super) fn digest_over<'a>(what: &str, values: impl IntoIterator<Item = &'a Sql>) -> Digest {
+    let mut hash = Sha256::new();
+    let mut add = |kind: u8, bytes: &[u8]| {
+        hash.update([kind]);
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(bytes);
+    };
+    add(0, what.as_bytes());
+    for value in values {
+        match value {
+            Sql::Null => add(1, &[]),
+            Sql::Integer(number) => add(2, &number.to_le_bytes()),
+            Sql::Real(number) => add(3, &number.to_bits().to_le_bytes()),
+            Sql::Text(text) => add(4, text.as_bytes()),
+            Sql::Blob(bytes) => add(5, bytes),
+        }
+    }
+    Digest::from_bytes(hash.finalize().into())
 }
 
 pub(super) fn blob(digest: &Digest) -> Sql {

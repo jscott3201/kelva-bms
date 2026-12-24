@@ -77,7 +77,7 @@ impl Node {
             } else {
                 in_the_program
             });
-            reading.moment
+            reading
         };
         let frame = self.fan.instance.step(now, &self.fan.latest).unwrap();
         let [earliest, latest] = readings[..] else {

@@ -33,10 +33,10 @@ use crate::rule::ProgramIdentity;
 const START: i64 = 1_766_400_000_000_000;
 
 /// An empty folder that is gone when the test ends.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-runtime-{}-{number}", std::process::id());
@@ -47,19 +47,19 @@ impl Folder {
         Self(path)
     }
 
-    fn file(&self) -> PathBuf {
+    pub(crate) fn file(&self) -> PathBuf {
         self.0.join("node.db")
     }
 
     /// Somebody with another program for the same file, whom no rule of a table stops.
-    fn by_hand(&self, does: &str) {
+    pub(crate) fn by_hand(&self, does: &str) {
         let other = Connection::open(self.file()).unwrap();
         let unchecked = "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF;";
         other.execute_batch(&format!("{unchecked}{does}")).unwrap();
     }
 
     /// Makes the first page of this table or index one that nobody can read, as a disk does that fails.
-    fn damages(&self, name: &str) {
+    pub(crate) fn damages(&self, name: &str) {
         self.damages_page("SELECT rootpage FROM sqlite_schema WHERE name = ?", name);
     }
 

@@ -104,11 +104,16 @@ impl Fan {
 
     /// The frame that is due now on what the table holds, and then the wait for the next.
     pub fn frame_as_is(&mut self) -> Frame {
-        let frame = self
-            .instance
-            .step(|| self.clock.clock().now(), &self.latest);
+        let frame = self.step();
         self.clock.advance(PERIOD);
         frame.unwrap()
+    }
+
+    /// The frame that is due now, if one is.
+    pub fn step(&mut self) -> Option<Frame> {
+        let trust = SimulatedTrust::untrusted().trust();
+        let reading = || trust.read(&self.clock.clock());
+        self.instance.step(reading, &self.latest)
     }
 
     pub fn frames(&mut self, count: usize, command: bool, status: bool) -> Vec<Frame> {

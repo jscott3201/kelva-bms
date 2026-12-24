@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
+use kelva_base::clock::trust::ClockTrust;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
@@ -72,6 +73,7 @@ impl Entry {
 pub(super) struct Worker {
     latest: LatestValues,
     clock: Clock,
+    trust: ClockTrust,
     meter: ThreadMeter,
     overruns: Overruns,
     /// By their turn, and the next one is the last. Nothing is allocated when a frame has run.
@@ -94,6 +96,7 @@ impl Worker {
         thread: String,
         latest: LatestValues,
         clock: Clock,
+        trust: ClockTrust,
         meter: ThreadMeter,
         stops: Arc<AtomicBool>,
         heartbeat: Heartbeat,
@@ -103,6 +106,7 @@ impl Worker {
             overruns: Overruns::on(thread, meter.clone()),
             latest,
             clock,
+            trust,
             meter,
             entries: Vec::new(),
             stops,
@@ -203,7 +207,8 @@ impl Worker {
             return;
         };
         let was_due = entry.instance.next_due();
-        if let Some(frame) = entry.instance.step(|| self.clock.now(), &self.latest) {
+        let reading = || self.trust.read(&self.clock);
+        if let Some(frame) = entry.instance.step(reading, &self.latest) {
             self.meter
                 .count_start(frame.late_by(), entry.instance.period());
             // Before this time nothing was the thread's doing: it slept, or it did not have the instance yet.

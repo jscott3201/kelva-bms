@@ -28,7 +28,7 @@ pub fn began(frame: &Frame) -> (u64, u64, RunStart) {
 
 /// A frame that is due now, on what the table has.
 pub fn frame_as_is(instance: &mut Instance, table: &Table) -> Frame {
-    instance.step(|| table.now(), &table.latest).unwrap()
+    instance.step(|| table.reads(), &table.latest).unwrap()
 }
 
 /// Each row: how many frames there were before, whether they had their input, and whether the engine was there.

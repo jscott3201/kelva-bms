@@ -91,7 +91,7 @@ fn start(table: &Table) -> Instance {
 /// A new value of `x`, and the frame that is due.
 fn frame(instance: &mut Instance, table: &Table, x: f64) -> Frame {
     table.take(x, None);
-    instance.step(|| table.now(), &table.latest).unwrap()
+    instance.step(|| table.reads(), &table.latest).unwrap()
 }
 
 fn refusal(text: &str) -> Answer {

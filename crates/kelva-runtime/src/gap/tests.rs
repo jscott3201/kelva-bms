@@ -612,3 +612,48 @@ fn a_mark_in_the_store_is_worth_something_after_each_kind_of_restart_only_by_its
     ];
     cases::run::<Program>(morning(), None, rows)
 }
+
+/// The time of day against the boot clock between the last frame and the capture. A step back of exactly 2 s is the
+/// longest that a trusted clock may make.
+#[test]
+fn a_time_of_day_that_went_back_by_more_than_2_s_since_the_frame_is_not_trusted_any_more() {
+    let (none, nano) = (Duration::ZERO, Duration::from_nanos(1));
+    let boot = BootId::new("boot-1").unwrap();
+    let after = |trust: &SimulatedTrust, passed, back, forward| {
+        let clock = SimulatedClock::starting_at(morning());
+        let frame = trust.trust().read(&clock.clock());
+        clock.advance(passed);
+        clock.set_civil(clock.clock().now().civil() - back + forward);
+        let mark = Mark::saved_at(&boot, frame, clock.clock().now());
+        let mut of_the_frame = Mark::of(&boot, frame);
+        of_the_frame.clock_trusted = mark.clock_trusted;
+        assert_eq!(mark, of_the_frame);
+        mark.clock_trusted
+    };
+    let (trusted, untrusted) = (SimulatedTrust::trusted(), SimulatedTrust::untrusted());
+    for passed in [none, seconds(1), seconds(299)] {
+        for (back, forward, stays) in [
+            (none, none, true),
+            (seconds(2), none, true),
+            (seconds(2) + nano, none, false),
+            (HOUR, none, false),
+            (none, HOUR, true),
+        ] {
+            let found = after(&trusted, passed, back, forward);
+            assert_eq!(found, stays, "{passed:?}, {back:?}, {forward:?}");
+            assert!(!after(&untrusted, passed, back, forward));
+        }
+    }
+}
+
+/// The boot clock never goes back, so nobody knows what happened when it did.
+#[test]
+fn a_boot_clock_that_went_back_since_the_frame_ends_the_trust_too() {
+    let clock = SimulatedClock::starting_at(morning());
+    let before = clock.clock().now();
+    clock.advance(Duration::from_nanos(1));
+    let frame = SimulatedTrust::trusted().trust().read(&clock.clock());
+    let boot = BootId::new("boot-1").unwrap();
+    assert!(Mark::saved_at(&boot, frame, frame.moment).clock_trusted);
+    assert!(!Mark::saved_at(&boot, frame, before).clock_trusted);
+}

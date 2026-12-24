@@ -42,7 +42,6 @@
 
 pub mod binding;
 pub mod program;
-mod row;
 
 use std::error::Error;
 use std::fmt;
@@ -277,4 +276,4 @@ fn digest_of(key: ProgramKey) -> Digest {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

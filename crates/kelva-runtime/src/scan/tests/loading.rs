@@ -165,7 +165,7 @@ fn one_mark_keeps_a_program_that_hung_the_loader_off_the_thread_and_another_rule
     let book = OrderBook::default();
     let mut missed = Instance::start_due_in(&book, table.bound(), table.now());
     book.work_off();
-    let first = missed.step(|| table.now(), &table.latest).unwrap();
+    let first = missed.step(|| table.reads(), &table.latest).unwrap();
     assert_eq!(first.outputs.len(), 3);
     table.clock.advance(PERIOD * 2);
     table.take(HIGH, None);
