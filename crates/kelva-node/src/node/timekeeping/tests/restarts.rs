@@ -338,7 +338,10 @@ fn a_chip_does_not_count_again_after_a_step() {
         (0, 1)
     );
     drop(node);
+    let log = Log::new();
     assert_eq!(site.start("first").reason(), TrustReason::JournalUnreadable);
+    let why = "how the clock stood before error=it has a step, and not how the clock stood";
+    assert_eq!(log.with(why).len(), 1);
 }
 
 /// It can be a step of this boot. An entry of a change that comes after it says how the clock stood then.
