@@ -6,7 +6,8 @@
 //! [looks it up](look_up), and gets a [`Checked`] or a [`Refusal`]. Only a checked one goes into an engine.
 //!
 //! Whether the rule may go on is not decided here. That hangs on the [gap](crate::gap), which is the last check, and on the
-//! kind of the rule. Nothing in the node uses any of this yet.
+//! kind of the rule. Nothing in the node goes on from a snapshot yet: it stores them, and says how many
+//! [another version](refused_by_version) of the engine wrote.
 //!
 //! # Good for the next start only
 //!
@@ -31,8 +32,9 @@
 //! # The table
 //!
 //! `runtime_snapshot` has one row for each instance (record kind: runtime). A row is written as a whole with its digest, in
-//! [one statement](Snapshot::into_statement) that replaces the one of the same instance. Nothing here runs it. Whoever does
-//! puts as many into a change as [fit](Snapshot::bytes), and deletes what an earlier start has left.
+//! [one statement](Snapshot::into_statement) that replaces the one of the same instance. Nothing here runs it. The
+//! [state writer](crate::state_writer) does. It puts as many into a change as [fit](Snapshot::bytes), and deletes what an
+//! earlier start has left.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), "State snapshot and restart".
 
@@ -49,7 +51,7 @@ use crate::gap::{Mark, MarkRow};
 use crate::row::Table;
 use crate::rule::engine_version;
 
-pub use check::{Checked, Refusal, look_up};
+pub use check::{Checked, Refusal, look_up, refused_by_version};
 pub use name::InstanceName;
 
 /// How many values a row has in front of its digest.
@@ -139,6 +141,13 @@ const PARAMETERS: [&str; VALUES + 1] = [
     ":digest",
 ];
 
+/// Deletes some of the rows that other starts have written. So one change neither holds the store for long nor is ended for
+/// that: the longest state in the library has half a megabyte.
+const DELETE_SOME: &str = "\
+DELETE FROM runtime_snapshot WHERE rowid IN (
+    SELECT rowid FROM runtime_snapshot WHERE start <> :start LIMIT 64
+)";
+
 /// The start of the node that captures, or that looks for what the one before it has captured.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThisStart {
@@ -171,8 +180,6 @@ impl Snapshot {
             at_utc_us,
             clock_trusted,
         } = mark.into();
-        // None of the numbers gets as high as a column holds: the engine time alone would need 292 years.
-        let number_of = |it: u128| Sql::Integer(i64::try_from(it).unwrap_or(i64::MAX));
         Self([
             rule,
             equipment,
@@ -218,5 +225,16 @@ impl Snapshot {
     }
 }
 
+/// What deletes some of the rows that other starts than `start` have written. It changes nothing when there are none.
+pub(crate) fn delete_some(start: &ThisStart) -> Statement {
+    let values = vec![(":start", number_of(start.number.into()))];
+    Statement::new(DELETE_SOME, values)
+}
+
+/// A number as a column holds it. None of a snapshot gets as high as that: the engine time alone would need 292 years.
+fn number_of(it: u128) -> Sql {
+    Sql::Integer(i64::try_from(it).unwrap_or(i64::MAX))
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

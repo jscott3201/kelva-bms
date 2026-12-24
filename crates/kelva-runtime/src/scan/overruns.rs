@@ -132,7 +132,7 @@ impl Overruns {
     }
 
     /// The thread stops, and nothing holds it up any more when it waits.
-    pub(super) fn stop(mut self) {
+    pub(super) fn stop(&mut self) {
         let run = self.run.take();
         let overran = run.map(|mut run| run.tell(&self.thread, Stage::Stopped));
         if let Some(all) = both(overran, self.left) {

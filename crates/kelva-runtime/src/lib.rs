@@ -19,7 +19,8 @@
 //! 12. [`record`]: the programs and the bindings in the node store, whose revisions never change. Its tables are of the record kinds
 //!     entity, content revision and append-only log.
 //! 13. [`snapshot`]: the state of a fault rule from its last frame, for the next start of the node. Its table is of the record
-//!     kind runtime. The node neither writes nor reads one yet.
+//!     kind runtime.
+//! 14. [`state_writer`]: the thread that stores the snapshots at an orderly stop. No rule goes on from one yet.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -49,6 +50,7 @@ pub mod rule;
 pub mod scan;
 pub mod sink;
 pub mod snapshot;
+pub mod state_writer;
 
 #[cfg(test)]
 mod tests;

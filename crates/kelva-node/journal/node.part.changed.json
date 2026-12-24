@@ -66,6 +66,7 @@
         "event_recorder",
         "scan_thread",
         "loader",
+        "state_writer",
         "api",
         "journal"
       ],

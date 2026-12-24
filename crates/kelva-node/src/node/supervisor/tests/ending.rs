@@ -35,7 +35,7 @@ impl Watched {
     }
 }
 
-fn specs_of_the_parts() -> [(Part, ChildSpec); 8] {
+fn specs_of_the_parts() -> [(Part, ChildSpec); 9] {
     [
         (Part::Store, specs::STORE),
         (Part::Driver, specs::DRIVER),
@@ -44,6 +44,7 @@ fn specs_of_the_parts() -> [(Part, ChildSpec); 8] {
         (Part::Recorder, specs::RECORDER),
         (Part::Scan, specs::SCAN),
         (Part::Loader, specs::LOADER),
+        (Part::StateWriter, specs::STATE_WRITER),
         (Part::Api, specs::API),
     ]
 }

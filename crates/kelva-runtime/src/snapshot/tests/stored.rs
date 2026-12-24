@@ -7,6 +7,7 @@ use kelva_base::store::{Done, Prepared, SERVICE_LIMIT, ServiceWriter, Step, Stor
 use rusqlite::Connection;
 
 use super::*;
+use crate::journal::SnapshotsRefused;
 use crate::record::tests::Folder;
 use crate::tests::made_up_rule::{another_revision, binding};
 
@@ -27,7 +28,7 @@ fn store(folder: &Folder, snapshots: impl IntoIterator<Item = Snapshot>) {
 }
 
 /// What the start after [`WRITTEN_BY`] finds of the instance on this equipment.
-fn look(folder: &Folder, equipment: u8) -> Result<Checked, Refusal> {
+fn look(folder: &Folder, equipment: u16) -> Result<Checked, Refusal> {
     writer(folder).read(|moment| look_up(moment, &name(equipment), &next_start()))
 }
 
@@ -196,4 +197,53 @@ fn a_table_that_nobody_can_read_is_an_unreadable_snapshot_and_no_panic() {
         let refusal = look(&folder, 1).unwrap_err();
         assert!(matches!(refusal, Refusal::Unreadable(_)), "{refusal:?}");
     }
+}
+
+/// Puts one into the store that this start wrote with this version of the engine.
+fn insert_of(folder: &Folder, equipment: u16, start: u64, version: &str) {
+    let Snapshot(mut values) = written_by(start, &name(equipment), b"a state");
+    values[ENGINE_VERSION] = version.to_owned().into();
+    insert_by_hand(folder, Snapshot(values));
+}
+
+fn refused(folder: &Folder, this: u64) -> Result<Option<SnapshotsRefused>, StoreError> {
+    writer(folder).read(|moment| refused_by_version(moment, &start(this)))
+}
+
+#[test]
+fn a_start_counts_the_snapshots_of_the_last_stop_that_another_version_wrote_and_no_others() {
+    let folder = Folder::new();
+    assert_eq!(refused(&folder, WRITTEN_BY + 1), Ok(None));
+    store(&folder, [1, 2].map(|it| snapshot(&name(it), b"a state")));
+    insert_of(&folder, 3, WRITTEN_BY - 1, "0.12.0");
+    assert_eq!(refused(&folder, WRITTEN_BY + 1), Ok(None));
+
+    for equipment in 4..7 {
+        insert_of(&folder, equipment, WRITTEN_BY, "0.12.0");
+    }
+    // One that is damaged is refused for that, and no text that is no version gets into the journal.
+    insert_of(&folder, 7, WRITTEN_BY, "0.12.0");
+    let damaged = format!("WHERE equipment = '{}'", equipment(7));
+    folder.by_hand(&format!(
+        "UPDATE runtime_snapshot SET boot_ns = 0 {damaged}"
+    ));
+    insert_of(&folder, 8, WRITTEN_BY, "\"\n0.12.0");
+    let of_the_last_stop = SnapshotsRefused {
+        engine_version: "0.12.0".to_owned(),
+        snapshots: 3,
+    };
+    let found = refused(&folder, WRITTEN_BY + 1);
+    assert_eq!(found, Ok(Some(of_the_last_stop.clone())));
+    // The start before had some too, and this one is not that start's.
+    let one = SnapshotsRefused {
+        snapshots: 1,
+        ..of_the_last_stop
+    };
+    assert_eq!(refused(&folder, WRITTEN_BY), Ok(Some(one)));
+    for other in [0, 1, WRITTEN_BY + 2, u64::MAX] {
+        assert_eq!(refused(&folder, other), Ok(None), "{other}");
+    }
+
+    folder.damages(SHAPE.name);
+    assert!(refused(&folder, WRITTEN_BY + 1).is_err());
 }

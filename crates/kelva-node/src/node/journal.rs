@@ -392,6 +392,7 @@ struct GivenUp {
     driver: bool,
     collection: bool,
     loader: bool,
+    state_writer: bool,
 }
 
 impl GivenUp {
@@ -405,6 +406,7 @@ impl GivenUp {
             driver: is(Part::Driver),
             collection: is(Part::Collection),
             loader: is(Part::Loader),
+            state_writer: is(Part::StateWriter),
         }
     }
 }
@@ -589,6 +591,7 @@ mod tests {
             "event_recorder",
             "scan_thread",
             "loader",
+            "state_writer",
             "api",
         ];
         assert_eq!(named, expected);

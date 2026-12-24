@@ -301,3 +301,44 @@ fn a_scan_thread_passes_the_trust_in_the_clock_on_and_the_next_start_knows_the_n
         assert_eq!(pool.stop(), Ok(()));
     }
 }
+
+/// Only what a person may have to look into has a line. The build of the node stands in for a state that is long.
+#[test]
+fn a_scan_thread_goes_on_from_any_capture_that_fails_and_tells_of_those_that_are_no_ordinary_ones()
+{
+    let (table, log) = (Table::new(), Log::new());
+    let mut long = node(1);
+    long.build = "x".repeat(MOST_BYTES);
+    let instance = after(&table, 1);
+    assert!(instance.captured(&node(1), || table.now()).is_some());
+    let fresh = start(&table);
+    assert_eq!(fresh.captured(&node(1), || table.now()), None);
+    assert!(log.lines().is_empty(), "{:?}", log.lines());
+
+    assert_eq!(instance.captured(&long, || table.now()), None);
+    let no_clock = || panic!("a test wanted this panic");
+    assert_eq!(instance.captured(&node(1), no_clock), None);
+    let lines = log.lines();
+    let ends = ["bytes are too many to store at once", "it panicked"];
+    assert_eq!(lines.len(), ends.len(), "{lines:?}");
+    for (line, end) in lines.iter().zip(ends) {
+        let whose = format!("rule=\"MADE-UP\" equipment={}", instance.equipment);
+        assert!(line.starts_with("ERROR") && line.contains(&whose), "{line}");
+        assert!(line.ends_with(end), "{line}");
+    }
+}
+
+#[test]
+fn a_rule_that_would_have_started_fresh_in_any_case_is_an_ordinary_reason() {
+    for (why, is_ordinary) in [
+        (NotCaptured::NotRunning, true),
+        (NotCaptured::NoFrame, true),
+        (NotCaptured::LastFrameLate, true),
+        (NotCaptured::LossToHear, true),
+        (NotCaptured::TooLong(1), false),
+        (NotCaptured::EngineRefused(String::new()), false),
+        (NotCaptured::Panicked, false),
+    ] {
+        assert_eq!(why.is_ordinary(), is_ordinary, "{why}");
+    }
+}
