@@ -186,7 +186,7 @@ The owner looks at it again after Turso's 1.0. The design lead adds: after about
 
 | Thing | Convention | Example |
 | --- | --- | --- |
-| Table | `<crate>_<thing>`, the crate without `kelva-` | `faults_event`, `points_claim`, `model_equipment`, `base_journal` |
+| Table | `<crate>_<thing>`, the crate without `kelva-` | `points_claim`, `model_equipment`, `base_journal` |
 | Primary id | Column `id`, `TEXT NOT NULL`, the canonical 29-byte id, with a named unique index. Never `PRIMARY KEY` or `UNIQUE` inline on it: SQLite then makes an automatic index with no `CREATE` text, and the shape check refuses the store. A ledger or log table may key on `sequence` and carry its id in a column named for the kind, as `points_claim.claim` does | `eq_01arz3ndektsv4rrffq69g5fav` |
 | Reference | Named for its role, `TEXT` holding the id; a foreign key only inside one crate | `equipment`, `point`, `writer` |
 | Civil instant | Suffix `_utc_us`; `INTEGER` microseconds since 1970 UTC from the clock port | `read_utc_us` |
@@ -208,7 +208,7 @@ The one exception is the body of a history batch, where quality, flags, origin a
 
 ### Layout check instead of version numbers
 
-Formats stay at revision 1 until 1.0, so the revision cannot tell one layout from another. The `faults_event` code showed the way: at open it compares the exact `CREATE` text SQLite keeps for its table and index with the text compiled into the crate, and refuses any difference before anything is written.
+Formats stay at revision 1 until 1.0, so the revision cannot tell one layout from another. So each crate compares at open the exact `CREATE` text that SQLite keeps for its tables and indexes with the text compiled into it, and refuses any difference before anything is written.
 
 - The shared opener in `kelva-base` takes each crate’s list of statements and does that check for every crate, so a crate cannot skip it. A refusal is a typed error (`OtherShape`); naming the crate and the table in it is a small follow-up in `kelva-base`.
 - Before the first candidate of `v0.12` the remedy is to recreate the store (the bench, developers, and the demo's store), as agreed there. Nothing is converted and nothing is deleted by the node.
@@ -367,6 +367,8 @@ That is the rule for a change that is tried again as it was. **An entry of the n
 A part that was given up may still write until the process ends, so an entry of the same start can follow the stop entry. A core fault writes a stop entry too, with a cause of its own, in one change with its crash record and inside the 5 s in which it ends the process ([supervision-recovery.md](supervision-recovery.md); AIO-541).
 
 None of this says whether an instance may continue from its snapshot: the snapshot’s own row decides that ([runtime-host.md](runtime-host.md)). The start log of the supervision note is kept apart, because it is written before the store opens ([supervision-recovery.md](supervision-recovery.md)).
+
+**Programs and bindings.** Two kinds (design lead, 2026-12-24, AIO-282): `runtime.program.stored`, one for each new program revision, and `runtime.binding.stored`, one for each new binding revision. Who acts is whoever asked for it, and the service `node` when a start stores them from the node file. The subject is the `pg_` or the `bn_` id. The body of the first has the program key, which tells the revisions of one program apart, and that of the second has the program key, the equipment, and whether it was saved because the newest one before it could not be read. A start that stores nothing new writes neither, and a corrected card or a content id for another engine version is no new revision.
 
 **Reading by cursor** (design lead, 2026-12-22, AIO-617). A cursor names the journal and a sequence number.
 

@@ -22,9 +22,12 @@
 //!
 //! SQLite lets anybody who may write to the file change one all the same. So each row has a digest of what it says, and the
 //! source and each file are held against theirs. What does not match is [`Unreadable::Altered`], and nothing of it comes
-//! out. A row that somebody took away, or whose id or key was altered, is a row that is not there. Nobody notices here
-//! when somebody works the digests out again. The [journal](crate::journal) has an entry for each revision and
-//! each binding.
+//! out. A bundle gets a program only when every program is as it was stored, and none is missing that a revision names.
+//!
+//! Four things are not noticed here. A source, a content id or a file that is gone goes in again with the rule, a source
+//! with a second entry in the [journal](crate::journal): its key names the same bytes, so whatever names it is still right.
+//! A program that is gone with all its revisions is one that never was, and its bundle gets another one. A binding that is
+//! gone is missed only while it is the newest. And somebody can work the digests out again.
 //!
 //! # Inside a change
 //!
@@ -103,6 +106,8 @@ pub enum Record {
     Program(ProgramId),
     /// The program of the library bundle with this id.
     ProgramOf(String),
+    /// A program whose id nobody can read any more.
+    SomeProgram,
     /// The program revision with this key.
     Revision(ProgramKey),
     /// What a version of the engine calls the program revision with this key.
@@ -185,6 +190,7 @@ impl fmt::Display for Record {
         match self {
             Self::Program(id) => write!(f, "the program {id}"),
             Self::ProgramOf(bundle) => write!(f, "the program of the bundle {bundle:?}"),
+            Self::SomeProgram => f.write_str("a program whose id cannot be read"),
             Self::Revision(key) => write!(f, "the program revision {key}"),
             Self::ContentId(key) => write!(f, "a content id of the program revision {key}"),
             Self::File(key) => write!(f, "a card or vector file of the program revision {key}"),

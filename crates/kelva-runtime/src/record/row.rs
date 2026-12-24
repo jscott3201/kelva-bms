@@ -31,16 +31,33 @@ impl Table {
         Ok(())
     }
 
-    /// The rows that `which` names: it is the end of the query, from `WHERE` on.
-    ///
-    /// Anybody may have written into the file. So a value that is longer than the node writes it is not even read, and
-    /// comes out as no bytes. A text that is none comes out as its bytes. No digest is the right one for either.
+    /// The first `most` of the rows that `which` names: it is the end of the query, from `WHERE` on.
     pub(super) fn rows(
         &self,
         moment: &Transaction<'_>,
         which: &str,
         values: impl Params,
+        most: usize,
     ) -> Result<Vec<Vec<Sql>>, StoreError> {
+        let mut rows = Vec::new();
+        self.each(moment, &format!("{which} LIMIT {most}"), values, |row| {
+            rows.push(row);
+            Ok::<_, StoreError>(())
+        })?;
+        Ok(rows)
+    }
+
+    /// Hands out each of the rows that `which` names, one after the other, until `takes` has an error.
+    ///
+    /// Anybody may have written into the file. So a value that is longer than the node writes it is not even read, and
+    /// comes out as no bytes. A text that is none comes out as its bytes. No digest is the right one for either.
+    pub(super) fn each<E: From<StoreError>>(
+        &self,
+        moment: &Transaction<'_>,
+        which: &str,
+        values: impl Params,
+        mut takes: impl FnMut(Vec<Sql>) -> Result<(), E>,
+    ) -> Result<(), E> {
         let columns = self.columns.iter().map(|column| {
             let longest = self.longest;
             format!("CASE WHEN octet_length({column}) > {longest} THEN x'' ELSE {column} END")
@@ -49,7 +66,8 @@ impl Table {
         let query = format!("SELECT {columns} FROM {} {which}", self.shape.name);
         let why = |error| self.shape.why(moment, error);
         let mut query = moment.prepare(&query).map_err(why)?;
-        let rows = query.query_map(values, |row| {
+        let mut rows = query.query(values).map_err(why)?;
+        while let Some(row) = rows.next().map_err(why)? {
             let value = |at| {
                 Ok(match row.get_ref(at)? {
                     ValueRef::Text(text) => match str::from_utf8(text) {
@@ -62,10 +80,10 @@ impl Table {
                     ValueRef::Blob(bytes) => Sql::Blob(bytes.to_owned()),
                 })
             };
-            (0..self.columns.len()).map(value).collect()
-        });
-        let rows = rows.map_err(why)?.collect::<Result<_, _>>();
-        rows.map_err(why)
+            let row = (0..self.columns.len()).map(value).collect::<Result<_, _>>();
+            takes(row.map_err(why)?)?;
+        }
+        Ok(())
     }
 
     /// The digest of these values of a row of this table, and of whatever belongs to it. Two with the same one are the same,

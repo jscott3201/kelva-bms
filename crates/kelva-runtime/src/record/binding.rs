@@ -306,7 +306,7 @@ pub fn save(
 ) -> Result<(), Refused> {
     let program = revision(change, content.program)?;
     let program = program.ok_or(Refused::NoRevision(content.program))?.program;
-    if !find(change, "id = ?", &id.to_string())?.is_empty() {
+    if find(change, "id = ?", &id.to_string())?.is_some() {
         return Err(Refused::IdTaken(id.into()));
     }
     let newest = Unreadable::Altered(Record::NewestBinding);
@@ -348,8 +348,7 @@ pub fn binding(
     moment: &Transaction<'_>,
     id: BindingId,
 ) -> Result<Option<BindingRevision>, Unreadable> {
-    let rows = find(moment, "id = ?", &id.to_string())?;
-    let row = rows.into_iter().next();
+    let row = find(moment, "id = ?", &id.to_string())?;
     let record = Record::Binding(id);
     row.map(|row| read(moment, row, record)).transpose()
 }
@@ -361,8 +360,7 @@ pub fn binding(
 /// [`Unreadable`], also when the last one is gone: an older one is never given in its place.
 pub fn newest_binding(moment: &Transaction<'_>) -> Result<Option<BindingRevision>, Unreadable> {
     let last = last_number(moment)?;
-    let rows = find(moment, "number >= ? ORDER BY number DESC LIMIT 1", &last)?;
-    match rows.into_iter().next() {
+    match find(moment, "number >= ? ORDER BY number DESC", &last)? {
         None if last == 0 => Ok(None),
         None => Err(Unreadable::Gone(Record::NewestBinding)),
         Some(row) if row[0] != Sql::Integer(last) => {
@@ -376,12 +374,14 @@ pub fn newest_binding(moment: &Transaction<'_>) -> Result<Option<BindingRevision
     }
 }
 
+/// The first row that is so.
 fn find(
     moment: &Transaction<'_>,
     which: &str,
     value: &dyn rusqlite::ToSql,
-) -> Result<Vec<Vec<Sql>>, Unreadable> {
-    Ok(BINDINGS.rows(moment, &format!("WHERE {which}"), [value])?)
+) -> Result<Option<Vec<Sql>>, Unreadable> {
+    let rows = BINDINGS.rows(moment, &format!("WHERE {which}"), [value], 1);
+    Ok(rows?.pop())
 }
 
 /// The highest number that a binding ever had, and 0 before the first.
@@ -404,11 +404,8 @@ fn read(
 ) -> Result<BindingRevision, Unreadable> {
     let id = head[1].clone();
     // One more than there can be is enough to see that somebody has added some.
-    let which = format!(
-        "WHERE binding = ? ORDER BY ordinal LIMIT {}",
-        MAX_INPUTS + 1
-    );
-    let mut inputs = INPUTS.rows(moment, &which, [id])?;
+    let which = "WHERE binding = ? ORDER BY ordinal";
+    let mut inputs = INPUTS.rows(moment, which, [id], MAX_INPUTS + 1)?;
     for input in &mut inputs {
         input.remove(0);
     }

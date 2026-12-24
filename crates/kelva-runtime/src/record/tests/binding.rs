@@ -81,13 +81,6 @@ fn content() -> BindingContent {
 }
 
 impl Node {
-    /// One that has the program.
-    fn with_a_program() -> Self {
-        let mut node = Self::new();
-        node.takes_in(MADE, 1).unwrap();
-        node
-    }
-
     fn saves(&mut self, content: &BindingContent, by: &Author, fresh: u8) -> Result<(), Refused> {
         let who = self.by();
         self.changes(|change| save(change, id(fresh), content, by, &who))
