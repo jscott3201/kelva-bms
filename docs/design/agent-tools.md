@@ -46,7 +46,7 @@ operation exists by then, and with its operation otherwise.
 
 | Tool | Purpose | Level | From |
 | --- | --- | --- | --- |
-| `kelva_my_work` | This agent's own open items: claims with the lease left, proposals with their state, jobs, one-off schedule changes; one item in full by id, a job's result included | 1 | This note |
+| `kelva_my_work` | This agent's own open items: claims with the lease left, proposals with their state, remarks, look-agains, jobs, one-off schedule changes; one item in full by id, a job's result included | 1 | This note |
 | `kelva_explain_point` | The point trace: each step from device to sample, and where it stops | 1 | Toolbox |
 | `kelva_health` | Counters, states and health events for the site, a network, a device or a point | 1 | Toolbox |
 | `kelva_exchanges` | Exchange log records, or a capture's counts by service, outcome and device; never raw frames | 1 | Toolbox |
@@ -58,8 +58,8 @@ operation exists by then, and with its operation otherwise.
 | `kelva_settings` | List and explain settings | 1 | Settings |
 | `kelva_logs` | The node log with Read logs; the audit trail with Read audit | 1 | Logging |
 | `kelva_replay` | Start a replay of a rule, program or draft over a window of history, as a job | 1, with Run replay | Histories, graph views |
-| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence, a case or a comfort call, a commissioning finding it opens or a note on one, a draft work item, a handover or morning brief paragraph ("Limits on notes") | 2 | Alarm handling, fault detection |
-| `kelva_cancel` | Withdraw this agent's own open proposal, or cancel its own job | 1 | This note |
+| `kelva_note` | Add words, marked as the agent's: a note or analysis on an occurrence, a case or a comfort call, a commissioning finding it opens or a note on one, a draft work item, a handover or brief paragraph, a remark for the operator or a look-again ("Limits on notes") | 2 | Alarm handling, fault detection |
+| `kelva_cancel` | Withdraw this agent's own open proposal, remark or look-again, or cancel its own job | 1 | This note |
 | `kelva_renew` | Extend the leases of this agent's own claims | 3 | Command authority |
 | `kelva_draft_program` | Submit authoring text and vectors for a sequence or a fault rule, and get the admission findings | 4 | Sequence deployment, fault detection |
 
@@ -112,7 +112,7 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 | `kelva_release` | Lowering authority is never made to wait |
 | `kelva_renew` | No new value; it is judged like a write ("Renewing a lease") |
 | `kelva_propose` | The plan token it carries is the plan. It adds a row to the inbox and touches nothing else |
-| `kelva_cancel` | It only takes back the agent's own proposal or job. A proposal is a record others rely on, so withdrawing one is of the change class; a job is of the plan class |
+| `kelva_cancel` | It only takes back the agent's own proposal, remark, look-again or job. A proposal is a record others rely on, so withdrawing one is of the change class; a job is of the plan class |
 | `kelva_note` | Words marked as the agent's, inside their own limits. A finding it opens is one: it stops no sign-off until a person says so |
 | `kelva_draft_model`, `kelva_draft_program` | A draft runs nowhere until it is planned and published, or promoted |
 | `kelva_run_diagnostic`, for a probe | It writes no property; it has its own class, cost and share |
@@ -235,6 +235,7 @@ shapes are the event stream's, so both doors tell the same story.
 | Deployments, device health | At most 500 ids, or one filter: equipment, networks or devices | A change of mode or state |
 | Own claims | None: always the caller's | Shadowed, released, expired, lost, with the cause |
 | Own proposals | None: always the caller's | Approved, changed and approved, rejected, expired, closed with its subject, replaced, withdrawn by the agent, withdrawn by a stop |
+| Own remarks and look-agains | None: always the caller's. The watching agent also gets every look-again that is due | Put away, with useful or not useful; due, removed by a person |
 | Own jobs | None: always the caller's | Progress at most every 5 seconds; done, failed, cancelled |
 
 - A call waits at most 30 seconds and returns at most 200 changes, then a cursor. Only samples are
@@ -293,8 +294,9 @@ A person's override has an end date, not a lease. It is extended by a new plan.
 - A proposal about an alarm or a case also closes when its subject closes.
 - Two agents may propose the same act. The inbox shows them as one row with both reasons, and approving
   one closes the other as replaced.
-- An agent proposal never sends its own notification. It reaches people through the inbox and their
-  subscriptions.
+- An agent proposal never sends its own notification. It reaches people through the inbox, the Now page and
+  their subscriptions. The node may send a message about one that runs out before its person next looks, by
+  the rules of [assistant-and-operator.md](assistant-and-operator.md).
 - The numbers are first guesses, tuned on the bench with the alarm flood scenario.
 
 ## Limits on notes
@@ -306,7 +308,8 @@ A person's override has an end date, not a lease. It is extended by a new plan.
 | Length | 2,000 characters |
 | Commissioning findings | An agent has at most 10 open on a node that no person has touched since, each with a title of 120 characters. They need the Commissioning findings right under its grant ([engineering-workflows.md](engineering-workflows.md)) |
 | Notes per occurrence, case, comfort call or finding | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
-| Handover sheet or morning brief | One paragraph from each agent on each sheet; its newer one replaces it until a person accepts the sheet |
+| Remarks and look-agains | 10 open of each for an agent, 30 on the node, 20 new remarks in any 24 hours; one remark for one cause ([assistant-and-operator.md](assistant-and-operator.md)). Refused with `remark_limit` or `look_again_limit` |
+| Handover sheet or a brief | One paragraph from each agent on each sheet; its newer one replaces it until a person accepts the sheet |
 | Draft work items | They count toward the agent's 10 open proposals, and nothing is sent until a person sends it |
 
 A note is marked as the agent's wherever it is shown, and reads as untrusted text to every other agent.
@@ -375,6 +378,9 @@ Decided by the owner on 2026-12-21: tripping Stop agents withdraws every open pr
 - A withdrawn proposal closes with the cause "agents stopped" and stays in the record. It never comes
   back at the reset. An agent proposes again from the state it then finds, and the 24-hour wait after a
   rejection does not apply.
+
+The same act ends every remark and look-again of an agent and drops every message about one that has not
+gone out ([assistant-and-operator.md](assistant-and-operator.md), "Stopping").
 
 Two calls beside it are the design lead's:
 

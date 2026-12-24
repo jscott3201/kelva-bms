@@ -78,16 +78,16 @@ crates.
 | v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 18, web 9, platform 4, API 3, model 1, command 1 |
 | v0.10 Sequences | `kelva-control` | `kelva-services` | `kelva-web`, then `kelva-model` | control 14, web 7, services 7, model 6, platform 5, command 4, API 1, field 1 |
 | v0.10.1 Engineer | `kelva-web` | `kelva-control` | `kelva-web` on another page, then `kelva-model`, `kelva-platform` | web 11, control 7, platform 1, model 1 |
-| v0.11 Agents | `kelva-api` | `kelva-command`, then `kelva-services` | `kelva-platform`, then `kelva-model` | API 13, platform 3, command 3, model 2, web 2, services 1 |
+| v0.11 Agents | `kelva-api` | `kelva-command`, then `kelva-services` | `kelva-platform`, then `kelva-model` | API 15, platform 3, command 3, web 3, model 2, services 2 |
 | v0.11.1 Energy | `kelva-services` | `kelva-field` | `kelva-web`, then `kelva-api` | services 7, field 4, web 4, API 2, model 1 |
 | v0.11.2 Harden | `kelva-platform` | `kelva-platform` on another crate | `kelva-web` | platform 13, web 1 |
-| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 26, API 5, services 5, field 2, web 2, control 1 |
+| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 26, services 5, API 4, field 2, web 2, control 1 |
 | v0.13 Link | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-web` | platform 26, API 4, web 1 |
 | v0.14 Savings | `kelva-services` | `kelva-api` | `kelva-web` | services 4, API 1, web 1 |
 | v0.15 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
 | v0.16 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |
 
-The counts are the issues of each release on 2026-12-22, and of v0.5.2, v0.8.1 and v0.13 on 2026-12-24, with
+The counts are the issues of each release on 2026-12-22, and of v0.5.2, v0.8.1, v0.11, v0.12 and v0.13 on 2026-12-24, with
 the four issues added to v0.7.1 and v0.10.1 for site types, tags and templates that day, without the
 simulation bench's, whose closing test each release has.
 

@@ -37,7 +37,7 @@ It builds on these accepted notes, now in `docs/design/` of the kelva repository
 | Beside an existing BMS (AIO-19) | Each system keeps its own alarms; the node does not read alarms that exist only in the BMS in the first release; the site picks one notifier per kind of event |
 | Troubleshooting toolbox | Device health transitions are journaled, damped |
 | Outage and timing | Alarm delays restart from the next read after lost time; the VM clock profile raises a High node alarm |
-| Specialist agents | The Alarm watch role ships in the first release; it notes and proposes only |
+| Specialist agents | The Alarm watch role ships at v0.11 (owner, 2026-12-24); it notes, remarks and proposes only |
 | Design theme review | The theme’s attention list must show condition, presentation, the three list groups and class |
 
 **Sources read for this note.** The standards themselves were not read. ISA-18.2 and EEMUA 191 figures come from the article [Alarm management by the numbers](https://d1-live.emerson.com/documents/automation/article-alarm-management-by-numbers-deltav-en-38292.pdf) (March 2016), which says its targets are drawn from EEMUA 191, ISA-18.2 and IEC 62682. The chapter list of EEMUA 191 is from its fourth edition contents page, published by EEMUA (November 2024). BACnet Notification Class properties are from the page [Notification Class](https://docs.chipkin.com/protocols/bacnet/objects/notification-class/), and suggested priority ranges from a controller vendor’s help page, not linked because its address names the vendor. Haystack’s lack of an alarm model is from four Project Haystack forum threads, cited where used.
@@ -411,6 +411,7 @@ Agents triage alarms by proposal: the Alarm watch role groups, ranks, explains a
 | Propose a bulk acknowledgement of a group | One proposal, with the AI-off limits: at most 50 rows, never a Critical row. The rows are shown to the person, who accepts it, and each row is acknowledged as that person’s act. A proposal that holds a Critical row, holds more than 50 rows or has expired is refused | Proposal record; acknowledgements by the person, each linking the proposal |
 | Propose a shelf, an out of service, a rule edit, an upstream link or a template change | One proposal with the exact change and its plan | As above |
 | Propose attaching an alarm to a case | One proposal | As above |
+| Tell the operator what is worth a look, on an alarm or on anything else | A remark on the Now page, inside the row of the alarm it is about; by a message only within the rules of [assistant-and-operator.md](assistant-and-operator.md) | Remark record |
 | Draft a work item | A draft a person sends | Work item in draft, author the agent |
 | Draft the handover paragraph | Labelled, above the sheet | Agent note on the handover record |
 | Read metrics and the report and propose fixes for the worst offenders | Proposals as above | As above |

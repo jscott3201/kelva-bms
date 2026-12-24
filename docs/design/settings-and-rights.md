@@ -167,7 +167,7 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 | Invoke | Operator actions | Operator and up | Under a grant |
 | Trip Stop agents | Trip the Stop agents switch | Operator and up; Security administrator ([command-authority.md](command-authority.md)) | Never |
 | Trip Stop automation | Trip the Stop automation switch; stop a roll out ([engineering-workflows.md](engineering-workflows.md)) | Operator and up ([command-authority.md](command-authority.md)) | Never |
-| Acknowledge and ownership | Acknowledge; pass to, take over and hand over occurrences | Operator and up ([alarm-handling.md](alarm-handling.md)) | Never: agents note and propose ([alarms-events.md](alarms-events.md), question 7) |
+| Acknowledge and ownership | Acknowledge; pass to, take over and hand over occurrences; put away an assistant's remark and remove a look-again ([assistant-and-operator.md](assistant-and-operator.md)) | Operator and up ([alarm-handling.md](alarm-handling.md)) | Never: agents note and propose ([alarms-events.md](alarms-events.md), question 7) |
 | Operate alarms | Shelve and set maintenance, within the site's bounds | Operator and up | Never |
 | Out of service | Take an alarm out of service, with a reason and a review date | Operator and up; its own right so a site role can leave it out ([alarms-events.md](alarms-events.md)) | Never |
 | Tune alarm limits | Change an alarm rule's limits, delays and deadbands, live, with a reason | Operator and up ([alarm-handling.md](alarm-handling.md)) | Never; an agent proposes the edit |

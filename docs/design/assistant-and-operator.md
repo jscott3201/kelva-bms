@@ -1,0 +1,327 @@
+# Design note: the assistant comes to the operator (AIO-1253)
+
+Status: written by the design lead on 2026-12-24. Design only: nothing here is built. The owner decided that
+day that from v0.11 Agents the assistant's findings and proposals stand on the Now page, and that it may
+interrupt a person only within rules. Everything else is the design lead's, and every number is a starting
+value for the bench and the first sites to correct. It works inside the [agent tool set](agent-tools.md),
+[agent experience](agent-experience.md), [operator workspace](operator-workspace.md) and
+[notifications](notifications-escalation.md) notes and gives no agent a new right.
+
+## Summary
+
+An operator who has to go and look for what the assistant found has one more place to watch, not one less.
+So what it found stands in the list they already work from, and it is quiet unless waiting would cost
+something.
+
+| Topic | Rule |
+| --- | --- |
+| Where it speaks | In rows on Now, in the node's order, never above an alarm. One about an open alarm, case or proposal stands inside that row |
+| When it speaks | At two set times a day, in the node's own briefs. Between them only for one of four reasons, which the node checks where it can |
+| How often | One message for one cause, none again without a new fact, 3 to a person in any 24 hours |
+| Who sends | The node, by its own routes, in its own words. An agent sends nothing and picks no person, channel or time |
+| What it watches | "I will look again on Thursday" is a record with a time that a person can see and remove |
+| Silence | The node counts what the assistant looked at and says when it last looked, so quiet never passes for all well |
+| AI off | Now, the alarms and both briefs are whole. Nothing on the page says that something is missing |
+
+## What stays as it is
+
+- **Alarms never pass through the assistant.** They leave by the routes of
+  [notifications-escalation.md](notifications-escalation.md), at the same moment with AI on, off or broken.
+  Nothing here delays, folds, rewords, reorders or counts one.
+- **Agents never acknowledge, shelve, mute or decide who is told** ([alarm-handling.md](alarm-handling.md),
+  "Bounds").
+- **A proposal is still answered by a person** who holds the right, by the rules of the inbox.
+- **The panel is where a person asks.** This note is about what comes without being asked.
+- **A notice that an agent turns on** in the list of the person it works for is another matter, settled in
+  [agent-tools.md](agent-tools.md). It is a standing subscription; what follows is about single messages.
+
+## Two records
+
+The word "finding" already means a fault rule's result and a commissioning finding, so the record has its
+own name. On screen it is simply a row labelled "Assistant".
+
+### A remark
+
+A **remark** (`rk_`) is something that an agent wants a person to know. It is a ledger record in the node
+store, in `kelva-base` beside the journal, as a job is, so it outlives the process that wrote it and the
+planner in `kelva-alarms` can read it.
+
+| Field | Rule |
+| --- | --- |
+| Subject | One id that the agent may read: a point, equipment, space, device, network, alarm, case, comfort call, schedule, claim or proposal |
+| Kind | One of `comfort`, `equipment`, `data`, `energy`, `schedule`, `own_act`. Subject and kind together are the **cause** |
+| Headline, detail | 120 and 600 characters, plain text, web addresses and markup removed |
+| Records | 1 to 10 ids that the headline rests on. With none it is refused |
+| Confidence | In words: likely, possible or unsure |
+| Reason to interrupt | None, or one of the four below with its facts |
+| Written by | The agent, and the run that wrote it |
+
+- **One open remark for one cause.** The same agent writing again changes its own remark. A second agent
+  adds its headline, detail and records to it, as a second line under its own name. There is one row and one
+  message, whoever wrote.
+- **It joins what is open.** If the subject is an open alarm, case, comfort call or proposal, or equipment
+  or a point that has one, the remark shows as one line inside that row. If such a record opens later, the
+  remark moves into it. With several, it goes to the first in the node's order. It never changes the row's
+  words, place, state or count.
+- **It ends** when a person puts it away, the agent withdraws it, its subject closes or is retired, or 7
+  days have passed. The cause is kept, as for every ledger record.
+- **Limits.** 10 open for an agent, 30 on the node, and 20 new ones for an agent in any 24 hours. Beyond
+  one, the call is refused with `remark_limit` and the ids of its open ones.
+
+### A look-again
+
+A **look-again** (`la_`) says what an agent will come back to, why, and when.
+
+- It holds a subject, a reason of up to 200 characters, and a time from 15 minutes to 14 days ahead. An
+  agent has 10 open at most and the node 30.
+- **People see it and may remove it.** Removing it needs the right Acknowledge. The agent hears of it, and
+  may not set one for the same subject again for 7 days unless a person asks for it.
+- **When it is due** the node hands it to the watching agent ("Who does what"), which answers it: fine, or a
+  remark. If nobody takes it within an hour it is **missed**, and Now says so in the node's words: "The
+  assistant did not look at AHU-3 again at 14:00, as it said it would." The line stays until somebody
+  dismisses it.
+- **Which clock.** Within one run of the node, the boot clock. One that fell due while the node was down is
+  handed over at the start. With no trusted clock after a restart, every open one is handed over at once: to
+  look too early costs little.
+
+Both are written with `kelva_note`, listed by `kelva_my_work`, withdrawn with `kelva_cancel` and followed as
+one more topic of `kelva_watch`. No tool is added. People read and remove them over the same HTTP operations
+that the workspace uses.
+
+## Rows on Now
+
+"Needs you" keeps its order: alarms and cases by priority, then what is due within the hour, then what is
+due today. Two kinds of row join, on a site with AI on.
+
+| Row | Who sees it | Where it stands | Its action |
+| --- | --- | --- | --- |
+| A proposal, an agent's or a person's | Whoever may approve it, never its author | Within the hour or today, by the time it expires. One that expires later stands in a last group, "When you have time" | Open: the same diff and the same answers as in the inbox, on a phone by the rules of AIO-243 |
+| A remark | Whoever may read its subject and every record it cites | If the node has confirmed a time in it, by that time. Otherwise in "When you have time", oldest first | Open, and put away |
+
+- **"When you have time"** has a heading only while it has a row. It shows 5, then "and 3 more", which opens
+  them all. The Attention page has no such group: there a remark shows only inside the row that it joins.
+- **Labelled, and not only by colour.** Each row says "Assistant", its confidence and its records as links.
+  The node's facts and the assistant's words never share a sentence.
+- **Not in the counters.** The header counts alarms and cases, as before.
+- **Nothing moves under a finger.** While the pointer, the focus or a finger is on the list, a new assistant
+  row waits behind a line that says "1 more from the assistant". Alarm rows come in as they do today.
+- **Putting a remark away** asks one thing, "useful" or "not useful", and either answer closes it for
+  everybody. It needs the right Acknowledge, and the history names who did it. After "not useful", no agent
+  opens that cause again for 7 days unless there is a new fact. The answers show as two counts on the
+  agent's page. They change no right, level or limit by themselves.
+- **A cited record that is gone** shows as "no longer there". One that this reader may not see hides the
+  whole remark from them, so that a headline does not tell what the record would not.
+
+### The line under the list
+
+One line, written by the node and shown only where a watching agent is set:
+
+> The assistant looked at 41 things since 07:00 and has nothing for you. Last look 10:40. It will look again
+> at 3.
+
+- **The number is the node's own.** The node keeps, for the watching agent, when it last read each open
+  alarm, case, comfort call, equipment and device, at most 5,000 of them, saved every 15 minutes. "Since" is
+  the reader's last set time. It says "looked at", never "all is well": the node knows what was read, not
+  whether it was understood.
+- **When it is not looking**, the line says that instead: "The assistant has not looked since 08:10" after 2
+  hours without a read by day, or the state that [assistant-process.md](assistant-process.md) gives it.
+- **What was held.** "2 more waited, because today's 3 messages were used", with the rows marked.
+- "It will look again at 3" opens the list, each with its time, its reason and a control to remove it.
+
+## Two set times
+
+A person has two set times, the start and the end of their day. The start is their Digest time, 07:00 as
+shipped. The end is a new preference, 16:00 as shipped, both in the site's time zone. They belong to a
+person, not to the site, so people on different shifts each have their own.
+
+At a set time the node can send its brief. The morning brief exists from v0.9. This note adds an **end of
+day brief**, built in the same way without a model: what still needs somebody, what ends or falls due before
+the next morning, and who is on call tonight. With AI on, both have a section "From the assistant": its open
+remarks and proposals, what was held since the last brief, and the line above. With nothing to say, the
+section is that one line. The labelled paragraph of the morning brief stays as it is, and the end of day
+brief may have one too.
+
+A person who has neither brief turned on still has set times. The node uses them for the checks below, since
+that is when they are taken to open Now.
+
+## When it may interrupt
+
+Between set times the node sends a message for a remark or a proposal only when all of this holds.
+
+### One of four reasons
+
+| Reason | What the agent gives | What the node checks |
+| --- | --- | --- |
+| **It cannot wait.** It gets worse, or can no longer be fixed, before the next set time | A point and a limit that the node holds (an alarm rule's, a fault rule's or the occupied setpoint band). Or a time that the node holds: the start of an occupied period, the end of a window, the start of a demand event | The point is good and fresh with at least 3 samples in the last 30 minutes, and a straight line through them reaches the limit before the person's next set time. Or that time comes before the next set time and the subject is still in the state the remark names |
+| **An answer runs out.** A proposal expires before the next set time | The proposal, marked as worth a message | It is open, the person may approve it, and it ends before then because its lifetime does, its subject closes or a time that the node holds arrives. An earlier end that the agent chose does not count |
+| **Something it did has not worked** | Its claim, one-off schedule change or job, or an act that a person approved from its proposal | The ledger says so: the command was not confirmed, the claim was lost to a fault, the change or job failed. A person who overrides it is not a failure |
+| **It can no longer see** a network, a device or 10 or more points of what it watches | The subjects | Its own health records, or the agent's lost right, say the same |
+
+- **When it checks.** At the moment the agent writes, for each person with their own set times. For a proposal
+  it checks and sends 2 hours before the end, so that somebody who has just read their brief is not told twice.
+- **Not confirmed means held.** The remark stays on Now, its row says "the node could not confirm the
+  reason", and it goes into the next brief.
+- **On its own judgement.** Not everything that cannot wait has a limit or a time. For the first reason
+  alone the agent may say that it is a judgement. The message then says that the node has not checked it,
+  and a person gets at most 1 such message in any 24 hours, inside the limit of 3.
+- **Not what an alarm already said.** If the person has had an alarm notice for the same subject, or for the
+  device or network it hangs on, while that alarm is open, no message goes.
+
+### And the limits
+
+- **Only the watching agent.** A remark or proposal by any other agent stands on Now and interrupts nobody.
+- **Only people who turned it on.** "Let the assistant interrupt me" is off as shipped. Only the person
+  turns it on; an Administrator may turn it off for them. No agent may propose it, and a restore brings it
+  back off. While it is off, a row that would have gone out says so once, with a link to the preference.
+- **Who, among them.** The people responsible for the place, found as for an alarm route; if none of them
+  has it on, those with the Operator role who do, for that place. Each must be able to read the remark. If
+  that is nobody, it waits on Now. It never escalates and never reminds.
+- **One message for one cause.** Another for the same cause needs a **new fact**: the subject or a cited
+  record changed state in the journal since the last message, or a different one of the four reasons is now
+  confirmed. Other words for the same thing are not one.
+- **3 to a person in any 24 hours** (a setting, 0 to 10; 0 turns interruptions off for the site). A person
+  may set a lower number for themselves. What comes up within 10 minutes for one person goes as one message
+  and counts once.
+- **Quiet hours always hold it,** on call or not, and it goes into the next digest. The exceptions for
+  alarms do not apply.
+- **Not during a flood.** While `alarm.flood_on` stands, every one is held until it is off, then checked
+  again.
+- **Never in an alarm's way.** In the outbox it ranks below every alarm notice. It is not counted toward a
+  person's rate digest, so it cannot push an alarm into one.
+- **After a restart** the counts come from the stored deliveries. With no trusted clock, the node cannot
+  tell the next set time, so the first two reasons are held, and every message of the last day it knows of
+  still counts.
+
+### What the message says
+
+Push or email, as the person chooses, push as shipped. Never a paging service, a webhook or a shared list. A
+person of an outside party gets the minimal form.
+
+The node writes it, from the subject's name, the reason and the facts it checked:
+
+> Assistant: AHU-3 supply air may pass its 62 °F limit at about 11:40, before your 16:00 brief. Open Now.
+
+**The agent's own words never leave in it.** They wait on Now, labelled, behind a sign-in. A device name or
+a note that steered the model can so not put a sentence, a telephone number or an instruction on somebody's
+lock screen. A judgement reads "The assistant thinks that this cannot wait: AHU-3. The node has not checked
+it." Names are field text, as in every alarm message.
+
+### When the assistant itself falls silent
+
+Somebody who relies on being told must hear when nobody is watching. If the watching agent has not been
+ready for 30 minutes, and nobody stopped it on purpose, the node tells those who turned interruptions on:
+"The assistant is not watching since 14:02. Alarms work as always." It goes once in 24 hours at most, keeps
+to quiet hours and does not count toward the 3. When the assistant is back, only Now says so. Stop agents,
+AI off and a disabled agent are acts of people and send none.
+
+## Who does what
+
+To a person there is one assistant. Behind it are two roles, and the node knows them only as agents.
+
+| | Alarm watch | Front desk |
+| --- | --- | --- |
+| Works for | The site, as a standalone agent under its own grant | The person who asked, within their rights |
+| Speaks | In remarks, notes and proposals | In the panel, when somebody asks |
+| Remarks | Writes them | Explains one when asked. Writes none: it tells the person |
+| Look-agains | Sets its own, and answers all that fall due | Sets one when the person asks for it, marked with their name |
+| May interrupt | Yes, within the rules above | No |
+| If it is missing | No new remarks, and the line under the list says so. The panel still answers | No panel. Rows, briefs and messages go on, and every row links its records |
+
+**The watching agent** is a setting: the one standalone agent whose remarks may interrupt and who is handed
+what falls due. An Administrator names it; none is set as shipped. Without one, remarks and proposals of
+other agents still show on Now, there is no line under the list, and a look-again is refused with
+`no_watching_agent`. One for a subject that the watching agent may not read is refused as well. Front desk
+then tells the person that it cannot come back to it, and links the manual way: a follow-up date on a call,
+a snooze on a case, a work item.
+
+**Alarm watch comes at v0.11,** no longer v0.12 (owner, 2026-12-24). Beside what
+[alarm-handling.md](alarm-handling.md) gives it, it wakes when a case opens or is tested again, when a
+comfort call is logged, when a look-again is due, 30 minutes before each set time of the people who turned a
+brief on, and for a round every 2 hours by day, with at most one round in an hour. A round goes over the
+open alarms and cases, calls without an answer, equipment that runs when nobody is in, and its own earlier
+acts. The assistant package holds this as the role's configuration; the node knows nothing of it. Its
+ceiling stays level 2, so "something it did" is first of all an act that a person approved from its
+proposal.
+
+Its suite plays the operator's day of the closing tests, with the assistant on: what it should say, what it
+should keep to itself, and a bad alarm hour in which it should be quiet.
+
+## Stopping
+
+| What happens | Remarks | Look-agains | Messages waiting |
+| --- | --- | --- | --- |
+| Stop agents, Stop automation | All agents' end, with the cause "agents stopped" | End | Dropped |
+| AI off for the site | End. Now shows no trace, and proposals leave it for the inbox | End | Dropped |
+| The agent suspended, disabled or expired | Stay until their end, marked with its state | Its own end | Dropped |
+| The person who asked Front desk is disabled | Not affected | Those they asked for end | Dropped for them |
+| An update or a restart | Stay | Stay | Checked again, then sent or held |
+
+A dropped or held message is in the journal with its reason. Nothing comes back by itself when agents run
+again.
+
+**With AI off** a person has the same list, alarms, cases, calls and both briefs. The way to come back to
+something is the follow-up date, the snooze and the work item, and the way to be told early is an alarm rule
+or a subscription. Agents save the looking, never the knowing how.
+
+## Journal and settings
+
+- Kinds: `remark.opened`, `remark.changed`, `remark.ended`; `look_again.set`, `look_again.due`,
+  `look_again.ended`, with the agent, the person where there is one, and the cause. A message is planned,
+  held, sent and received by the `notify.*` kinds that exist; `notify.planned` gains the reasons for
+  holding: not confirmed, limit, quiet hours, flood, already told by an alarm.
+- Two settings join the AI and agents group: the watching agent (none as shipped) and assistant messages for
+  each person in 24 hours (3, from 0 to 10; lower is safer).
+- Four preferences join a person's own: end of day (16:00), end of day brief (off, on for the Operator role
+  if the site says so), let the assistant interrupt me (off), and my own lower number of messages.
+
+## Cases the tests must cover
+
+- The same cause by one agent twice, by two agents, after "not useful", and after each kind of new fact: one
+  row and one message.
+- A remark on equipment whose alarm opens a minute later, and closes; on equipment with an alarm and a case.
+  The alarm row's words, place and count are those of a node with AI off.
+- A proposal that ends in the night after a brief: one message 2 hours before its end, or none in quiet hours.
+- Each reason, true and false, and a value that is stale, falls away from its limit or has two samples. An
+  early end that the agent chose. A claim that a person overrode.
+- The fourth message; two within 10 minutes; a second judgement; a person's own lower number; the setting at
+  0.
+- Quiet hours on call; a flood that begins between the check and the sending; an alarm notice for the same
+  device sent a second before.
+- The bad alarm hour with the assistant talking all through: every alarm notice arrives at the same
+  simulated moment as with AI off.
+- Instructions, a web address and a telephone number in a device name, a headline and a detail. No outgoing
+  message holds anything of the headline or detail.
+- A reader who may see the subject and not one of the cited records: no row, no message, no count.
+- Look-agains: removed a second before they are due; due while the node is down; after a restart with no
+  trusted clock; taken by nobody; asked for by somebody who has been disabled; with no watching agent.
+- A restart between holding and sending, and Stop agents in the same moment: nothing is sent twice, and
+  nothing after the stop.
+- The watching agent gone for 29 and for 31 minutes, gone twice in an hour, and stopped by a person.
+- Now with AI off, with AI on and no watching agent, and with the assistant stopped while its rows are on
+  screen: no empty heading, no dead control.
+- A row that arrives while a finger is on the list, and a proposal withdrawn while its row is open.
+
+## Options rejected
+
+| Option | Why not |
+| --- | --- |
+| A page or tab of its own for what the assistant found | One more place to watch. The inbox and the agent page stay as the full lists |
+| Remarks sorted among the alarms by the assistant's own priority | A model would then decide what an operator reads first |
+| The assistant sends its own messages under a limit | It would choose the person, the words and the channel, and a steered one could write to a lock screen |
+| No interruptions, only the briefs | What can only be fixed at ten in the morning would be read at four |
+| Interruptions on as shipped | A site that is told too much turns everything off, alarms included |
+| A reminder kept in the assistant's memory | Nobody could see or remove it, and it would be lost with the process |
+| Learning from "useful" and "not useful" | A person could not tell why something was not said. The counts are for people to act on |
+
+## Build order
+
+| Milestone | Work |
+| --- | --- |
+| v0.11 Agents | The two records, their operations and what was looked at (AIO-1254); set times, the end of day brief, the reasons, limits and messages (AIO-1255); rows on Now, the line and the list of look-agains (AIO-1256); Alarm watch (AIO-347); the preferences page (AIO-1256) |
+
+## What was not checked
+
+No operator has used this and no model has been held to it. The numbers are first guesses: 3 messages and 1
+on judgement, 30 minutes of samples, the straight line, 10 and 30 records, 7 and 14 days, 2 hours between
+rounds. Whether a straight line over half an hour is good enough for slow equipment is for the simulated
+year to show.

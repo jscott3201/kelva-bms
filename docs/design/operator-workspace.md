@@ -388,6 +388,8 @@ The Now page answers “what needs me” for the place selected, the whole site 
 
 The list arrives at v0.5 with alarms and open overrides, read only. Fault cases join at v0.5.2 with the attention list (AIO-959), and comfort call follow-ups with them (AIO-1252). Overrides gain their acts at v0.6, and every other kind joins with the feature it comes from.
 
+**What the assistant found** (owner, 2026-12-24, AIO-1253; from v0.11, on a site with AI on). Proposals and the assistant’s remarks are rows of the same list, in the node’s order and never above an alarm: by their time where they have one, otherwise in a last group, “When you have time”. A remark about an open alarm, case, call or proposal is one labelled line inside that row and changes nothing else in it. The header counters do not count them. Under the list the node says in one line how much the assistant looked at, when it last looked, what it will look at again and what waited. While somebody works in the list, a new assistant row waits behind a line. With AI off none of this shows. [assistant-and-operator.md](assistant-and-operator.md) has the rules, with those for interrupting a person.
+
 **A checkout run you are in** (design lead, 2026-12-22, AIO-254; from v0.7.1). A technician who locks the phone, takes a call or signs in again in the middle of a checkout lands on Now, and must find the run again in one tap. So while a person is in a run that is not sealed, as the one making the test writes or as the witness, Now shows one line for it above the list: the equipment, the run's state (under way, paused or finishing, as [engineering-commissioning.md](engineering-commissioning.md), “The states of a run”, defines them), who else is in it, and a link to its page. It shows whatever place is selected. It is a link and nothing more: the run is not an item of the list, and it is not ended, paused or released from here. The line goes when the run is sealed or the person leaves it, and it follows the “not live” rule like everything else on the page. Nobody sees a line for a run they are not in.
 
 ### “Since you were last here”, the AI-off twin of the morning brief
@@ -501,7 +503,7 @@ The inbox lists proposals waiting for a person who may approve them, newest firs
 
 ### Agent activity (v0.11)
 
-One page per agent, for people who may read it: its kind (sponsored or standalone), sponsor, autonomy level and scope; claims it holds now with leases counting down; write budget used this hour; recent refusals with their rule codes; proposals it made and their outcome; suspension state. Undo is one action from where a change is shown: release an agent claim, or revert an agent’s schedule one-off, both under the viewer’s own rights.
+One page per agent, for people who may read it: its kind (sponsored or standalone), sponsor, autonomy level and scope; claims it holds now with leases counting down; write budget used this hour; recent refusals with their rule codes; proposals it made and their outcome; its remarks, with how many people found useful and not useful, and its look-agains; suspension state. Undo is one action from where a change is shown: release an agent claim, or revert an agent’s schedule one-off, both under the viewer’s own rights.
 
 ### The assistant panel (v0.11, with AI on)
 
@@ -638,7 +640,7 @@ The workspace commands equipment, so its client rules are checked by lint and te
 
 | Screen | AI off (complete) | AI on (adds) |
 | --- | --- | --- |
-| Now | “Since you were last here” from the journal | A labelled paragraph above it, citing rows (the morning brief, S14) |
+| Now | The “needs you” list; “since you were last here” from the journal | Proposals and labelled remarks as rows of the list (v0.11); a labelled paragraph above the summary, citing rows (the morning brief, S14) |
 | “Why” panel | Control, logic, timeline and lineage tabs | A labelled explanation in the assistant panel, citing the same records |
 | Attention list | Order, counts, detail, response steps | Grouping by likely cause and a suggested next step, labelled; it may add a note and propose, never acknowledge or shelve |
 | Search | Names, ids, classes and the filter language | A question in words, answered with links to the pages and points it used |
@@ -751,7 +753,7 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 | v0.9 Notify | Alarm rule editor with the rule test; the attention list grouped during a flood; the shift handover sheet; the office alarm screen, once designed; who was told, on the alarm page; My visit with its report; the work item sheet, opened from an alarm, a case, equipment or a point | AIO-488, AIO-441, AIO-987, AIO-440, AIO-940, AIO-525, AIO-945, AIO-298, AIO-944 |
 | v0.10 Sequences | The logic tab and live logic view for sequence claims; operator view of deployments (mode, evidence level, divergence report); the live picture of air handlers and terminal units, in 3D and flat | W14, W15, W22 |
 | v0.10.1 Engineer | The “How it is meant to run” tab; in Engineering, the sequence editor with replay, the written sequence, the values sheet, where a program runs with its roll out, the logic sheet and the trend review ([engineering-workflows.md](engineering-workflows.md)) | AIO-941, AIO-881 to AIO-884, AIO-1073, AIO-1078 to AIO-1082 |
-| v0.11 Agents | Proposals inbox; agent activity; Stop agents with agent claims, schedule one-offs and open proposals in its sheet; assistant panel | W16, W17 |
+| v0.11 Agents | Proposals and the assistant’s remarks on Now, with what it will look at again (AIO-1256); proposals inbox; agent activity; Stop agents with agent claims, schedule one-offs and open proposals in its sheet; assistant panel | W16, W17 |
 | v0.11.1 Energy | Site summary, Energy: Overview, Meters, One meter and Emissions | AIO-975 to AIO-978 |
 | v0.11.2 Harden | Administration: security | AIO-943 |
 | v0.12 First release | Administration: updates and backups; accessibility audit, phone pass on real devices, size and speed budgets, screenshots for the guides | AIO-774, W18 |
@@ -805,6 +807,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 | W15 | Equipment part definitions and the flat drawing for air handlers and terminal units (reshaped 2026-12-22) | Web workspace | v0.10 Sequences |
 | W22 | The live 3D equipment view (AIO-1063) from the part kit (AIO-1061), after the tablet test (AIO-776, v0.7 Diagnose); added 2026-12-22 | Web workspace | v0.10 Sequences |
 | W16 | Proposals inbox, agent activity, one-action undo, agent lists in the Stop agents sheet | Web workspace | v0.11 Agents |
+| AIO-1256 | Remarks and proposals as rows on Now, the line under the list, the look-agains, and the person’s preferences for them (added 2026-12-24) | Web workspace | v0.11 Agents |
 | W17 | Assistant panel: presence rules, labels, citations, no dead ends | Web workspace | v0.11 Agents |
 | W18 | First release pass: accessibility audit, phone on real devices, size and speed budgets, guide screenshots | Web workspace | v0.12 First release |
 

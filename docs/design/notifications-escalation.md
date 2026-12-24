@@ -12,6 +12,8 @@ Accepted by the owner on 2026-12-19. Four of the six owner questions are answere
 
 Kelva tells the right person about an alarm on the node alone, with no cloud service, and keeps telling more people until someone acknowledges it in a signed-in session. This note designs who is told, how, when, and what is recorded. It extends the accepted alarms and events note (AIO-10), whose routes, queues, email and webhook it keeps.
 
+**Amended by [assistant-and-operator.md](assistant-and-operator.md) (AIO-1253, owner, 2026-12-24).** From v0.11 Agents the node may send a message for the assistant between a person's two set times, for one of four reasons and within a daily limit, and there is an end of day brief beside the morning brief.
+
 ## Summary
 
 - **The workspace is the truth; every other channel is a copy.** A message never carries a credential and never changes an alarm on its own.
@@ -307,6 +309,14 @@ The morning brief is the Now page of the operator workspace note (its “needs y
 
 The brief is sent outside the workspace from v0.9 Notify, by email or push as each person chooses (owner question 5, decided 2026-12-19).
 
+### The end of day brief and messages for the assistant
+
+From v0.11 Agents (AIO-1255); the rules are in [assistant-and-operator.md](assistant-and-operator.md).
+
+- **End of day brief.** Built and sent as the morning brief is, with AI on or off: what still needs somebody, what ends or falls due before the next morning, and who is on call tonight.
+- **Messages for the assistant.** The planner may send a person one message for a remark or a proposal of the watching agent, when the person has turned that on and the node has found one of the four reasons true. The node writes the text. It goes by push or email and never escalates, reminds or reaches a paging service or a webhook.
+- **Behind every alarm.** In the outbox such a message ranks below all alarm notices, and it is not counted toward a person’s rate digest. Personal quiet hours hold it always, on call or not, and a flood holds it until the flood is over.
+
 ### The monthly site summary
 
 The one scheduled report of the first release: email only, from v0.9, off until a person subscribes, written without AI (owner decision of 2026-12-21, AIO-948). Every other scheduled report stays with FS-16. It exists for people who will not sign in each month, first of all the owner. The rest of this section is the design lead’s, 2026-12-21.
@@ -406,6 +416,8 @@ Each person sets how they are reached, inside limits the site sets per role, so 
 | Personal quiet hours | None | Cannot hold back Critical while on call |
 | Digest time | 07:00 site time | None |
 | Morning brief | Off; on for the Operator role if the site says so | None |
+| End of day, and the end of day brief (v0.11) | 16:00 site time. The brief is off; on for the Operator role if the site says so | None |
+| Let the assistant interrupt me, and at most how often (v0.11) | Off; the site’s number | Only the person turns it on, and may set a lower number than the site’s |
 | Subscriptions | The role’s defaults | None |
 | Monthly site summary by email | Off | The site switch. Only the person turns it on; it goes at their Digest time |
 | Mute an occurrence | None | Mutes that person for that occurrence only; the route still runs; not for Critical while on call |
@@ -454,7 +466,7 @@ Candidate libraries, to be checked against `deny.toml` when the build issues sta
 
 ### AI on and off
 
-With AI off, everything in this note works: routes, rotas, channels, digests and the morning brief are fixed logic over the journal. With AI on, the assistant may add the labelled paragraph to the morning brief, and nothing else in notification waits for a model.
+With AI off, everything in this note works: routes, rotas, channels, digests and the morning brief are fixed logic over the journal. With AI on, the assistant may add a labelled paragraph to a brief, and from v0.11 the node may send a message for it between briefs. Nothing in notification waits for a model.
 
 ### Agents
 
@@ -462,7 +474,7 @@ With AI off, everything in this note works: routes, rotas, channels, digests and
 | --- | --- |
 | Read routes, rotas, who is on call, receipts and the notification timeline | Send a notification on their own (alarm note, decided) |
 | Propose a route, rota or subscription change for a person to accept, security notices apart | Change routes, rotas, cover, responsibility, destinations, profiles, the security contact or anyone’s preferences |
-| Ask for a person’s attention through the proposals inbox, which notifies by that person’s subscription | Acknowledge, reply to a code, mute or pause an escalation |
+| Ask for a person’s attention through the proposals inbox, which notifies by that person’s subscription, and through a remark on the Now page. The node decides whether a message goes out for either ([assistant-and-operator.md](assistant-and-operator.md)) | Acknowledge, reply to a code, mute or pause an escalation |
 | Write the labelled paragraph of a morning brief, where the site turned that on | Read contact details |
 
 ## Cases the tests must cover
@@ -620,6 +632,7 @@ Everything in this note is open and works on one node with no cloud: routes, rot
 | B11 | Reply codes and the escalation pause (question 2). Not cut until question 2 is answered | Site services | None |
 | B12 | Morning brief delivery (question 5; AIO-436) | Site services | v0.9 Notify |
 | B14 | Monthly site summary by email (AIO-948) | Site services | v0.9 Notify |
+| AIO-1255 | The end of day brief, the two set times, and messages for the assistant | Site services | v0.11 Agents |
 | AIO-971 | Security notices: the rows, the security contact, the folding rule | Site services | v0.9 Notify |
 
 The bench scenarios that were B13 now sit with the issue each tests, in the table above.

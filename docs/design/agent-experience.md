@@ -8,6 +8,8 @@ accepted specialist agents note (AIO-345) in the repository.
 
 **Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, design lead, 2026-12-21).** Four read tools join the first tool set for point tagging (`kelva_vocabulary`, `kelva_check_proposal`, `kelva_try_rule`, `kelva_fit_template`, all level 1, in [api-agent-interface.md](api-agent-interface.md)), and `kelva_draft_model` also drafts naming rules and device profiles. The MCP prompt `onboard_device` strings them together, beside `investigate_point`, at v0.11 Agents. The Commissioning mapper's ceiling of 2 lets it use the four reads; it hands proposals to a person, who writes them into a draft.
 
+**Amended by [assistant-and-operator.md](assistant-and-operator.md) (AIO-1253, owner, 2026-12-24).** Alarm watch comes at v0.11, and what the assistant finds comes to the operator on Now, within rules for interrupting.
+
 **Amended by [assistant-process.md](assistant-process.md) (AIO-779, owner, 2026-12-20).** The assistant runs on the node box only and reaches the node on the agent socket, road `local-agent`, which binds every agent credential it holds; the socket serves the token endpoint, `/mcp`, the event stream and the two queue operations. A Front desk token lives no longer than its turn, at most 5 minutes. A box that never opted in holds nothing that can call a model; with the package installed and AI off, the assistant is parked.
 
 **Amended by [agent-tools.md](agent-tools.md) (AIO-932, design lead, 2026-12-21, on the owner's go-ahead for one pass).** The tool set grows, `kelva_watch` covers more than points, leases are renewed with `kelva_renew`, and proposals and long work have limits and one shape. From v0.4 an agent reads with an application token marked as an agent's (owner, 2026-12-21; “Signing in”). The five owner answers here are unchanged.
@@ -253,7 +255,7 @@ own agent principal with its own grant, level and budget, and knows nothing else
 | Role | Kind | Wakes on | Ceiling | When |
 | --- | --- | --- | --- | --- |
 | Front desk | Sponsored by the signed-in person | A person asks | The person's rights, level 2 by default | v0.11 |
-| Alarm watch | Standalone | Alarm bursts, shift change | 2: notes and proposals; never acknowledges or shelves | v0.12 |
+| Alarm watch | Standalone | Alarm bursts, shift change, a new case or comfort call, a look-again that is due, its rounds ([assistant-and-operator.md](assistant-and-operator.md)) | 2: notes, remarks and proposals; never acknowledges or shelves | v0.11 (owner, 2026-12-24) |
 | Fault analyst (an agent, not the Analyst role a person holds) | Standalone | A case opens or re-tests | 3 for severity 3 and 4 cases; 4 for rule drafts | v0.12 |
 | Network doctor | Standalone | Device and network health events | 3 within the diagnose share: probes only, no captures; no device writes | v0.12 |
 | Commissioning mapper | Sponsored by the engineer on the job | Discovery, plan import | 2; 4 for label and additive drafts it wrote itself, if granted | After the first release |
@@ -261,7 +263,7 @@ own agent principal with its own grant, level and budget, and knows nothing else
 | Energy steward | Standalone | Hourly, demand state | 3 within schedule agent limits; never starts or ends a shed | After the first release |
 
 - Roles hand work to each other only through node records, such as a note on a case or a proposal.
-- Triggers come from the event stream and a schedule; the node pushes nothing to a role.
+- Triggers come from the event stream and a schedule; the node pushes nothing to a role. A look-again that is due arrives the same way ([assistant-and-operator.md](assistant-and-operator.md)).
 - One model session per task; long-lived memory stays in node records.
 - The runner queues work in three classes: a person waiting, urgent events, background.
 - When Stop agents trips, the node refuses every role; the runner cancels its queue and reports it.
@@ -332,8 +334,8 @@ rusty-bacnet.
 | --- | --- |
 | v0.4 Serve | The read-only token marked as an agent's (AIO-630) |
 | v0.7 Diagnose | `--json` and stable exit codes on every command of the catalog-generated `kelva` client (AIO-262) |
-| v0.11 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva" |
-| v0.12 First release | Alarm watch, Fault analyst and Network doctor |
+| v0.11 Agents | The route with the SDK settings above, protected resource metadata, tool rules 11 to 18 and P1 (AIO-160); agent credentials, self-serve and the remote flag (AIO-114); conversations and the heartbeat (AIO-161); the stdio bridge; P2 to P4; the guide page "Using agents with Kelva"; Alarm watch, remarks and the rules for interrupting (AIO-347, AIO-1254 to AIO-1256) |
+| v0.12 First release | Fault analyst and Network doctor |
 | v0.16 Integrate | Browser sign-in for sponsored agents (AIO-574) |
 
 ## Owner questions
