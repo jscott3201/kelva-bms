@@ -121,9 +121,12 @@ async fn a_recorder_whose_commit_hangs_is_replaced_and_the_next_one_stores_what_
     // The next one hangs at the store, for much longer than its stall limit. That is no failure, and there is no other.
     looker.until(RECORDER, ChildState::Starting).await;
     until_there_are(&openings, 1).await;
+    let stalls_after = |limit| looker.change(RECORDER, |spec| spec.stall_limit = limit);
+    stalls_after(specs::RECORDER.stall_limit);
     for _ in 0..100 {
         assert!(looker.look_after(SECOND, &building.clock, &building.exits));
     }
+    stalls_after(Duration::MAX);
     assert_eq!(looker.service(RECORDER), (ChildState::Starting, 1));
     drop(opening);
     // It gets no generation, because the commit still has the store.

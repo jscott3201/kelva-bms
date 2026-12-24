@@ -49,6 +49,8 @@ struct Run {
     has_ended: AtomicBool,
     /// How often it has held the store for too long.
     own_trips: AtomicU64,
+    /// It holds the store for too long and ends for that, right when somebody asks whether it has ended.
+    ends_when_asked: AtomicBool,
     is_gone: AtomicBool,
 }
 
@@ -113,6 +115,10 @@ impl super::super::Running for OfTheKit {
     }
 
     fn has_ended(&self) -> bool {
+        if self.0.ends_when_asked.load(Ordering::Relaxed) {
+            self.0.own_trips.store(1, Ordering::Relaxed);
+            self.0.has_ended.store(true, Ordering::Relaxed);
+        }
         self.0.has_ended.load(Ordering::Relaxed)
     }
 
@@ -488,6 +494,17 @@ fn two_holds_of_the_store_at_one_look_park_a_part_at_once_and_two_with_ten_minut
     assert_eq!(tried.holds(1, true), ChildState::BackingOff);
 }
 
+#[test]
+fn a_run_that_holds_the_store_and_ends_in_the_middle_of_a_look_has_not_ended_unasked() {
+    let log = Log::new();
+    let mut tried = Tried::new(SPEC);
+    let run = tried.newest();
+    run.ends_when_asked.store(true, Ordering::Relaxed);
+    assert_eq!(tried.look_after(SECOND), ChildState::BackingOff);
+    let line = "after=backing_off cause=\"held_the_store\"";
+    assert_eq!(log.with(line).len(), 1);
+}
+
 /// It is about to end, and only the one from before hangs.
 #[test]
 fn a_run_that_holds_the_store_beside_one_that_hangs_is_no_second_one_that_hangs() {
@@ -706,7 +723,8 @@ async fn a_task_that_hangs_is_cancelled_and_aborted_when_its_stop_limit_is_over(
     }
 }
 
-/// The first change of the minute has its entry, and so has what is never held back. The rest waits.
+/// The first change of the minute has its entry, and so has what is never held back. The rest waits. One of the ends is
+/// because the part held the store.
 #[test]
 fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a_count() {
     let mut tried = Tried::new(SPEC);
@@ -721,8 +739,8 @@ fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a
     let mut entries = Entries::start(tried.watched.clock.clock()).unwrap();
     entries.keep(journal.unwrap().1);
     tried.watched.children.entries = Some(entries);
-    for seconds in [1, 2, 4] {
-        tried.ends();
+    for (seconds, times) in [(1, 0), (2, 1), (4, 0)] {
+        tried.holds(times, true);
         tried.backs_off(seconds);
         tried.until(ChildState::Running);
     }
@@ -744,7 +762,7 @@ fn the_journal_has_the_end_and_the_park_at_once_and_the_starts_between_them_as_a
     // The two that follow each end, the start and that it is up, are held back.
     let expected = [
         "running backing_off ended_unasked 0",
-        "backing_off backing_off ended_unasked 2",
+        "backing_off backing_off held_the_store 2",
         "backing_off backing_off ended_unasked 2",
         "backing_off parked too_many_failures 2",
     ];

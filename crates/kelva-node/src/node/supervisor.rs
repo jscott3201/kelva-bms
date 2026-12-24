@@ -638,7 +638,7 @@ impl Children {
             stop.goes_on(passed, self.is_starting);
         }
         for child in &mut self.list {
-            if child.has_ended_unasked() && !child.is_started_again() {
+            if !child.is_started_again() && child.has_ended_unasked() {
                 // Whoever stops the node tells of it.
                 self.lost.send_replace(Some(child.part));
             }
