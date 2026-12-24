@@ -104,6 +104,6 @@ lead moves the rules in when the release opens.
 | v0.12 First release | The rest of the package and of the bundle and restore; the terminal screens at the box | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`terminal-screens.md`](../../docs/design/terminal-screens.md) |
 | v0.12 First release | Signed releases, the early check and the conversion chain | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md), [`configuration-identity.md`](../../docs/design/configuration-identity.md) |
 | v0.13 Link | The site link | [`site-link.md`](../../docs/design/site-link.md) |
-| v0.16 Integrate | Provider sign-in, provider groups and linked accounts | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`remote-administration.md`](../../docs/design/remote-administration.md) |
-| v0.16 Integrate | BACnet/SC and the signing batch; ACME for the listener | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
+| v0.17 Integrate | Provider sign-in, provider groups and linked accounts | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`remote-administration.md`](../../docs/design/remote-administration.md) |
+| v0.17 Integrate | BACnet/SC and the signing batch; ACME for the listener | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
 | After v0.12 | The BACnet/SC integration hub | [`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) |

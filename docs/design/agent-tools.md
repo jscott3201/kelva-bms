@@ -47,7 +47,7 @@ operation exists by then, and with its operation otherwise.
 
 | Tool | Purpose | Level | From |
 | --- | --- | --- | --- |
-| `kelva_my_work` | This agent's own open items: claims with the lease left, proposals with their state, remarks, look-agains, jobs, one-off schedule changes; one item in full by id, a job's result included | 1 | This note |
+| `kelva_my_work` | This agent's own open items: claims with the lease left, proposals with their state, remarks, look-agains, jobs, one-off schedule changes; for the watching agent, the set times of the day, without persons; one item in full by id, a job's result included | 1 | This note |
 | `kelva_explain_point` | The point trace: each step from device to sample, and where it stops | 1 | Toolbox |
 | `kelva_health` | Counters, states and health events for the site, a network, a device or a point | 1 | Toolbox |
 | `kelva_exchanges` | Exchange log records, or a capture's counts by service, outcome and device; never raw frames | 1 | Toolbox |
@@ -250,9 +250,9 @@ What happens to an agent run from its start to its end:
 | Days in all | The agent runs of one program (`pg_`) on one piece of equipment, or one point, last 30 days together, whatever the revision. After that none starts, until a person who may extend a run has marked a report of them as read or has extended one. Then the count begins again. A program that the agent writes anew has days of its own, and the limit on runs at once still bounds the load |
 | New version | A start of another revision of the same program on the same equipment ends the agent run before it in the same publish. A run that a person took over, a live rule, an active routine and one in its soak period stay as they are, and the new run goes beside them |
 | Extension | Only a person with Fault work, or Publish for a routine: a new end date at most 30 days ahead. It stays an agent run |
-| Taking over, making live, promoting | Each removes the end date in the same publish, by a person with the right for it. From then on the deployment posts conditions like any other, no longer counts toward the limits, and neither the agent nor the Stop agents sheet can end it. Only a run that is still going can be made live or promoted, so the agent proposes that before the end date. The proposal does not extend the run, and closes when the run ends |
+| Taking over, making live, promoting | Each removes the end date in the same publish, by a person with the right for it. From then on the deployment posts conditions like any other, no longer counts toward the limits, and neither the agent nor the Stop agents sheet can end it. Only a run that is still going can be made live or promoted, so the agent proposes that before the end date. The proposal does not extend the run, and closes when the run ends. If the end date and a promotion meet, one of them wins: a retirement is stored only while the head still holds that end date, and once it is stored, taking over, making live and promoting are refused |
 | Ending by hand | The agent ends only its own agent runs. A person with Fault work, or Publish for a routine, ends any. Whoever may trip Stop agents ends them on that sheet: that right publishes this one change and nothing else, and a run that was taken over in the meantime is left alone and named |
-| The end date | The deployment is retired and its report is kept, also when the run is parked, shed or held. It needs no publish of its own and is journaled. An end that passes while the node is off counts at the next start, before the run is loaded. With no trusted clock the run goes on and says so until the clock is trusted |
+| The end date | The deployment is retired and its report is kept, also when the run is parked, shed or held. It needs no publish of its own and is journaled. An end that passes while the node is off counts at the next start, before the run is loaded. A start reads the stored retirements first, so a run that was retired is not loaded again, whatever the head shows and also with no trusted clock. With no trusted clock the run goes on and says so until the clock is trusted |
 | A right goes | A grant that ends or shrinks, a sponsor who is disabled or loses the right, a disabled, suspended or expired agent, agent publishing switched off, AI off for the site: nothing new starts, a new version included. Runs that are going stay until their end date, since they command nothing and a stop would throw away days of evidence |
 | Stop agents, Stop automation | The same. The sheet shows the count of agent runs and the request rate that they add. After the reset nothing starts by itself |
 | Rollback | It never brings back an agent run that ended, or an end date that a person's act removed. The deployment is then an ordinary shadow run |
@@ -405,7 +405,7 @@ A person's override has an end date, not a lease. It is extended by a new plan.
 | Length | 2,000 characters |
 | Commissioning findings | An agent has at most 10 open on a node that no person has touched since, each with a title of 120 characters. They need the Commissioning findings right under its grant ([engineering-workflows.md](engineering-workflows.md)) |
 | Notes per occurrence, case, comfort call or finding | One an hour for each agent, unless a person asks for more ([alarm-handling.md](alarm-handling.md), "Bounds") |
-| Remarks and look-agains | 10 open of each for an agent, 30 on the node, 20 new remarks in any 24 hours; one remark for one cause ([assistant-and-operator.md](assistant-and-operator.md)). Refused with `remark_limit` or `look_again_limit` |
+| Remarks and look-agains | 10 open of each for an agent, and 30 on the node, of which 10 are kept for the watching agent; in any 24 hours 20 new remarks, 60 changes to them and 40 new look-agains; one line for each agent in the remark on one cause ([assistant-and-operator.md](assistant-and-operator.md)). Refused with `remark_limit` or `look_again_limit` |
 | Handover sheet or a brief | One paragraph from each agent on each sheet; its newer one replaces it until a person accepts the sheet |
 | Draft work items | They count toward the agent's 10 open proposals, and nothing is sent until a person sends it |
 
@@ -566,6 +566,9 @@ Made in the same pull request:
 - An agent run at its end date, also while the node is off, while it is parked, after a restore, and with no
   trusted clock (it goes on and says so); extended by a person; going on through Stop agents, and ended from
   that sheet by an Operator; not brought back by a rollback; with a proposal to promote it still open. None of them ever writes to a device.
+- A promotion in the same moment as the end date, in both orders: either the routine is active and nothing
+  retires it, or the promotion is refused. A restart right after a retirement, with no trusted clock: the run
+  stays retired.
 - A point named by the agent: the run carries the mark, and going live or promotion is refused until a
   person has confirmed it. The confirmation leaves the binding revision, the deployment and its days as
   they were. The same after a person took the run over, and for a run that a person started from an agent's

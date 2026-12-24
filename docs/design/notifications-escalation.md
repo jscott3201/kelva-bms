@@ -155,6 +155,8 @@ The node sends no SMS, voice call or chat message itself. A site that wants them
 | Short | Web push, and the webhook’s short\_text field | Priority, site short name, equipment name, condition in a few words, link. Fits 160 characters, so a paging service can send it as one text message; names are cut, never the priority or link |
 | Minimal | Any channel a site marks so | Priority, site short name, “1 new alarm”, link. No names leave the site |
 
+**Names in every form** come from the site model, never from a device’s own text. Markup, web addresses and control characters are taken out, and each is cut to 80 characters, or shorter where the form is short. An alarm keeps the name of its unit whoever set it, because whoever gets it must know which unit it is. So an agent that may publish a rename can put up to 80 characters of its own into the next alarm message about that unit; a site that grants that right should know it ([assistant-and-operator.md](assistant-and-operator.md), “The name in it”, has the stricter rule for the assistant’s messages).
+
 By default email and webhook carry the full form, and web push and the webhook’s short\_text field carry the short form; a site may switch any channel to minimal (owner question 4, decided 2026-12-19).
 
 ### On the phone
@@ -283,8 +285,8 @@ An **access role** below is the Administrator role, or any role that holds Admin
 | Security contact | The security contact is set, changed, confirmed or removed | v0.9 |
 | Notices off | A person turns their own security notices off | v0.9 |
 | Agent raised | An agent is given a level above Observe (AIO-157) | v0.11 |
-| Provider changed | An identity provider (AIO-469) or a provider group row (AIO-953) is added, changed or removed, or an ended group role is given back | v0.16 |
-| Provider account | An account is made through an outside party's provider on an owner-held site, or an account is linked to a provider or unlinked (AIO-469) | v0.16 |
+| Provider changed | An identity provider (AIO-469) or a provider group row (AIO-953) is added, changed or removed, or an ended group role is given back | v0.17 |
+| Provider account | An account is made through an outside party's provider on an owner-held site, or an account is linked to a provider or unlinked (AIO-469) | v0.17 |
 
 A row that arrives after v0.9 is built and tested by the issue it names. A note that adds a new way into the node adds its row here.
 
@@ -316,8 +318,9 @@ The brief is sent outside the workspace from v0.9 Notify, by email or push as ea
 From v0.11 Agents (AIO-1255); the rules are in [assistant-and-operator.md](assistant-and-operator.md).
 
 - **End of day brief.** Built and sent as the morning brief is, with AI on or off: what still needs somebody, what ends or falls due before the next morning, and who is on call tonight.
-- **Messages for the assistant.** The planner may send a person one message for a remark or a proposal of the watching agent, when the person has turned that on and the node has found one of the four reasons true. The node writes the text. It goes by push or email and never escalates, reminds or reaches a paging service or a webhook.
-- **Behind every alarm.** In the outbox such a message ranks below all alarm notices, and it is not counted toward a person’s rate digest. Personal quiet hours hold it always, on call or not, and a flood holds it until the flood is over.
+- **Messages for the assistant.** The node may send a person one message for a remark or a proposal of the watching agent, when the person has turned that on and the node has found one of the four reasons true. A supervised part of its own checks that, with its own cursor and a time limit: the planner of alarm notices reads no remark and waits for no such check. The node writes the text. It goes by push or email and never escalates, reminds or reaches a paging service or a webhook.
+- **Behind every alarm.** In the outbox such a message ranks below all alarm notices, and it is not counted toward a person’s rate digest. Personal quiet hours hold it always, on call or not, and a flood holds it until the flood is over. While the outbox is at its cap, none is written.
+- **Not retried for 24 hours.** Every attempt repeats the checks, and the row ends at the time that the message names or at the person’s next set time, whichever comes first.
 
 ### The monthly site summary
 
@@ -384,7 +387,7 @@ Delivery keeps the alarm note’s rules and adds receipts, fallback between chan
 
 ### Retries and fallback
 
-- Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note), and the monthly site summary after 7 days.
+- Retries back off from 10 seconds to 15 minutes; after 24 hours a message is marked undelivered (alarm note), and the monthly site summary after 7 days. A message for the assistant ends sooner (“The end of day brief and messages for the assistant”).
 - After 5 failed attempts in a row a destination is marked failing, and a Node alarm shows in the workspace only.
 - **Outbox cap.** Each destination holds at most 10,000 rows and 64 MiB (proposed, inside the node-store budget of the performance budget note). When it is full, the lowest priority is folded into a digest first, then Low and then Medium rows are dropped, except the monthly site summary, which is never folded or dropped and gets no row while the outbox is full (“The monthly site summary”); Critical is never dropped or delayed to make room for lower, and every fold or drop is journaled with a count. If only High and Critical rows remain, High rows are folded into one digest per recipient, and Critical rows may use a reserve of 1,000 rows above the cap; past that the planner stops at its cursor, nothing is lost from the journal, and a Critical Node alarm is raised, as when the outbox store is full.
 - **Fallback by person.** Each person’s contact plan lists channels in order. If a message to that person on one channel fails or stays unsent for 2 minutes while its destination is failing, the next channel in their plan is tried. A Critical message to an on-call person always uses at least two channels where the person has two.
@@ -419,7 +422,7 @@ Each person sets how they are reached, inside limits the site sets per role, so 
 | Digest time | 07:00 site time | None |
 | Morning brief | Off; on for the Operator role if the site says so | None |
 | End of day, and the end of day brief (v0.11) | 16:00 site time. The brief is off; on for the Operator role if the site says so | None |
-| Let the assistant interrupt me, and at most how often (v0.11) | Off; the site’s number | Only the person turns it on, and may set a lower number than the site’s. The rules are in [assistant-and-operator.md](assistant-and-operator.md), “When it may interrupt” |
+| Let the assistant interrupt me, and at most how often (v0.11) | Off; the site’s number | Only the person turns it on, is asked for quiet hours then, and may set a lower number than the site’s. The rules are in [assistant-and-operator.md](assistant-and-operator.md), “When it may interrupt” |
 | Subscriptions | The role’s defaults | None |
 | Let my assistant add notices for me (v0.11) | Off | Only the person turns it on. The rules are in [agent-tools.md](agent-tools.md), “A notice for the person it works for” |
 | Monthly site summary by email | Off | The site switch. Only the person turns it on; it goes at their Digest time |

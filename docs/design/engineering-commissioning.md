@@ -14,7 +14,7 @@ Status: accepted by the owner on 2026-12-19, with all six decisions answered (a 
 
 **Amended: sensor checks (AIO-929, owner, 2026-12-21).** Point checkout at v0.7.1 also covers the sensors in the job's scope. A person on site records an instrument's reading beside the node's, the node judges the difference by a tolerance per class, and readiness counts it. Before this, the list held only the points the node may write, so equipment could be signed off with no sensor ever compared with an instrument ("Sensor checks").
 
-**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.16; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.16 Integrate, after the first release (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
+**Amended on 2026-12-21 (owner, AIO-951).** A file pack may also carry a site’s fault rule choices and tuned values, from v0.17; importing them starts nothing (“Fault rule choices in a pack”). File packs (AIO-260) are at v0.17 Integrate, after the first release (owner, 2026-12-22; first planned for v0.10): they matter from the second site on.
 
 **Amended on 2026-12-23 (owner, AIO-864).** A device profile travels alone as one file from v0.11.1, before the packs ([driver-binding.md](driver-binding.md), “Device profiles”).
 
@@ -361,17 +361,17 @@ Alarm rule fields are refused here with a typed error, in the filter edit and in
 
 ### Templates, naming rules and profiles
 
-The first templates are generated from the library’s point dictionaries and are read-only. An integrator writes more in the same schema-checked text: naming rules from v0.5.1 Faults, and templates of their own from v0.10.1 Engineer (owner, 2026-12-24, AIO-1187). Until then a site applies the generated templates. The packs that carry them come at v0.16 Integrate (AIO-260).
+The first templates are generated from the library’s point dictionaries and are read-only. An integrator writes more in the same schema-checked text: naming rules from v0.5.1 Faults, and templates of their own from v0.10.1 Engineer (owner, 2026-12-24, AIO-1187). Until then a site applies the generated templates. The packs that carry them come at v0.17 Integrate (AIO-260).
 
 - **Copy and change.** Copying a generated template records what it was derived from, so a later library change can be compared with it.
 - **Start from a finished unit.** An accepted unit becomes a template: its class, its site type, its parts, the points with their classes, and the relations inside it. Names become patterns that the person edits. Addresses and ids are never taken along.
 - **Checked on save.** Every class exists in the vocabulary pack, each point’s kind agrees with its class, each quantity with its unit, each relation with its ends, and a site type is one that the site has ([site-model.md](site-model.md), “Site types”). A failed check names the line.
 - **Applied as proposals.** Applying a template to devices or groups of points proposes classes, owners and relations; it accepts nothing. Re-applying a changed template proposes only the difference; equipment already made from it does not change by itself.
-- **Carried between sites.** From v0.16 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). A pack also carries the site types, tag declarations and own words that its parts use; a type keeps its id, and it arrives as a proposal. The same id with another parent or meaning is shown as a change of the site’s type and never applied by the import. A parent that this node’s vocabulary lacks refuses that type. A key that the other site already uses for something else is shown and settled by a person. An opening of a point to agents never travels in a pack ([command-authority.md](command-authority.md), “Points that agents keep off”). A single device profile already travels as one file from v0.11.1 (owner, 2026-12-23, AIO-864), and a pack carries that same file. Profiles also have a public folder in the repository from v0.5.1 (owner, 2026-12-23, AIO-1107). Apart from that there is no registry or market at v0.16; one may come later. A pack can also carry fault rule choices, below.
+- **Carried between sites.** From v0.17 Integrate, templates, naming rules and device profiles export as one file pack with their digests and import on another site as drafts (AIO-260). A pack also carries the site types, tag declarations and own words that its parts use; a type keeps its id, and it arrives as a proposal. The same id with another parent or meaning is shown as a change of the site’s type and never applied by the import. A parent that this node’s vocabulary lacks refuses that type. A key that the other site already uses for something else is shown and settled by a person. An opening of a point to agents never travels in a pack ([command-authority.md](command-authority.md), “Points that agents keep off”). A single device profile already travels as one file from v0.11.1 (owner, 2026-12-23, AIO-864), and a pack carries that same file. Profiles also have a public folder in the repository from v0.5.1 (owner, 2026-12-23, AIO-1107). Apart from that there is no registry or market at v0.17; one may come later. A pack can also carry fault rule choices, below.
 
 #### Fault rule choices in a pack
 
-A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951; at v0.16 since 2026-12-22). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
+A provider who tunes rules on one site should not start from the defaults on the next (owner decision of 2026-12-21, AIO-951; at v0.17 since 2026-12-22). So a pack may also carry which fault rules a site runs and how they are tuned. The rest is the design lead’s, 2026-12-21.
 
 **What the part holds**, one row per rule and equipment class: the rule’s bundle id and content id, the suggested gate it ran with, named by its digest, and each tuned parameter with its unit, the card’s default and the value. The part has its own format, `kelva/fault-choices/v1`. A site that has tuned nothing, which is every site until a rule can be tuned there (AIO-950), exports choices only.
 
@@ -559,7 +559,7 @@ The release plan needs fault rules live in v0.5.1, so the model and binding scre
 | v0.10.1 Engineer | Sequence editor: the canvas and text views of one draft, vectors and diff, replay with sandbox forcing, forms as blocks; an integrator’s own equipment templates, copied or made from a finished unit, then checked (AIO-1187); the screens of [engineering-workflows.md](engineering-workflows.md): values sheet, written sequence, where a program runs with its roll out, palette and patterns, logic sheet, trend review | Canvas edit operations on the engine model and the layout record; the checks, comparison, roll out and test attempts |
 | v0.11 Agents | Assistant proposals inside each screen above, labelled | Nothing new: agents use the same operations |
 | v0.12 First release | Handover report and acceptance; the `kelva` tool complete | Package builder, with the handover report in the one HTML form; `kelva preflight` |
-| v0.16 Integrate | File packs that carry an integrator’s own templates, site types, naming rules and device profiles to another site, with fault rule choices (AIO-260, AIO-951) | Pack export and import, each kind with its own check |
+| v0.17 Integrate | File packs that carry an integrator’s own templates, site types, naming rules and device profiles to another site, with fault rule choices (AIO-260, AIO-951) | Pack export and import, each kind with its own check |
 
 ### Shared with the operator workspace (AIO-175)
 
@@ -650,7 +650,7 @@ Cut in Linear on 2026-12-19 after acceptance, as AIO-247 to AIO-262 in this orde
 | Workspace: shadow, divergence and promotion checklist; functional test screens | Web workspace | v0.10 Sequences |
 | A site’s own equipment templates (AIO-1187) | Site model | v0.10.1 Engineer |
 | Site types, declared site tags and own words (AIO-1185, AIO-1186), and their screens (AIO-1188) | Site model, Web workspace | v0.7.1 Commission |
-| Integrator templates, naming rules and profiles as file packs | Site model | v0.16 Integrate |
+| Integrator templates, naming rules and profiles as file packs | Site model | v0.17 Integrate |
 | Handover package, printable report and owner acceptance | Node platform | v0.12 First release |
 | The `kelva` tool: catalog-generated online commands, offline checks, preflight | Node platform | v0.7 Diagnose for site commands (AIO-262), `plan` and `apply` at v0.7.1 (AIO-468); complete by v0.12 |
 

@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19, with all nine questions decided. Design only; nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 by the priority array pass (AIO-780: demand targets on virtual arrays) and on 2026-12-21 in its wording sweep (AIO-823).
+Status: accepted by the owner on 2026-12-19, with all nine questions decided. Design only; nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 by the priority array pass (AIO-780: demand targets on virtual arrays) and on 2026-12-21 in its wording sweep (AIO-823). Amended on 2026-12-24: the first four steps of the build order are v0.15 Peak (owner).
 
 Every demand signal the node receives resolves to one demand state per demand group: a mode and a level from 0 to 3. Verified library sequences turn that state into setpoint shifts, written at the Demand command level with a lease. A new host crate, `kelva-demand`, owns the state, the OpenADR 3 client, the served BACnet Load Control objects, demand monitoring, the baseline and the event report. It contains no control logic and never writes to equipment.
 
@@ -263,7 +263,7 @@ A strategy that writes an adjusted setpoint to the point it also reads would add
 | The all-automation stop is tripped | Released at once, with no ramp |
 | The agent stop is tripped | Demand writes stay; agent claims on tuning inputs are released and each returns to the next claim or its default |
 | The strategy fails or is held | Its claims lapse and each point falls to its own policy, as decided for every sequence |
-| The meter goes stale | The limiter holds, its level lapses, limit mode ends, and an alarm is posted. Events continue |
+| The meter goes stale | The limiter holds, its level lapses, limit mode ends, and an alarm is posted. Events continue, and so does a shed that staff started: neither uses the meter, and each has an end of its own. |
 | The node stops hard | BACnet slots do not expire, and a virtual-array point keeps the last value the node wrote. The boot sweep of the command authority note finds and reports them. The worst case is a bounded setpoint shift left in place until restart. Where the controller offers one, a device-side fallback (a heartbeat point or the controller’s own timer) is set for demand targets, and every demand target without one is listed on the site’s risk page |
 
 The design fails toward comfort: when the node cannot tell, it releases and alarms. The cost is a possible demand peak or a missed event. The last row is the one place this is not automatic, and it is the residual risk the command authority note already carries.
@@ -314,7 +314,7 @@ The report is read in the workspace and exported as JSON and CSV. It covers one 
 
 ## The four first-release hooks
 
-Four small pieces land before the first release so that demand response is added later without changing a format or a table.
+Four small pieces land before the first release so that demand response is added later without changing an existing format or table.
 
 | Hook | What lands | Where | Milestone |
 | --- | --- | --- | --- |
@@ -392,6 +392,8 @@ Positions this note takes without a question, because earlier decisions settle t
 ## Build order
 
 The feature set is built after the first release, in steps that each leave something a site can use.
+
+**Steps 1 to 4 are v0.15 Peak, right after v0.14 Savings** (owner, 2026-12-24). They need no utility program and no signal from outside the building. The release has a number of its own because its tables change the store layout, which only a minor version may do. It comes after Savings because Savings imports the utility's meter files and bills, and the peak the node works out can then be checked against them ([energy-baselines.md](energy-baselines.md)). Steps 5 to 7 have no release yet. Before v0.15 opens, the design lead cuts its screens and API operations and sizes its issues (AIO-1259).
 
 1. **Demand monitoring.** The billing meter, alignment, projection and period peak. No writes. Needs a meter the node can read, which for many sites means the Modbus driver.
 2. **The demand state and operator shed.** The resolver, demand groups, opt out, and one strategy: zone setpoint adjustment. This proves the write path end to end. Needs the sequence deployment path of v0.10 and the library routine.
