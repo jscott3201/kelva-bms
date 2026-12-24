@@ -1,25 +1,32 @@
 //! How a fault rule comes back after the node has stopped.
 //!
-//! A stored state is good for some rules and wrong for others, and neither the program nor a field of the card says for
-//! which. So each rule of the library has a row in [`TABLE`] with its class, and a rule without one is refused. A row
-//! holds for one program: its key is that of the source, so a library that changes a program needs a new row.
+//! A stored state is good for some rules and wrong for others, and no field of the card says for which. So each rule of
+//! the library has a row in [`TABLE`] with its class, and a rule without one is refused. A row holds for one program:
+//! its key is that of the source, so a library that changes a program needs a new row.
 //!
 //! No rule goes on from a stored state yet. Today the class decides only whether a rule is loaded.
 //!
 //! # How a class is found
 //!
-//! A person reads the rule's card before its row is written or changed, and never goes by the name of the rule or by its
-//! last class. What counts there:
+//! A person reads the rule's card and its program before its row is written or changed, and never goes by the name of
+//! the rule or by its last class. What the program remembers decides:
 //!
-//! - **What the card asks of the host.** It stands in `preconditions` and under "Host requirements": from when on the
-//!   rule may be believed after a start, what a gap does to it, and whether it may go on from a snapshot (the library
-//!   also says checkpoint).
-//! - **What the program remembers.** How long something has lasted, what the last readings were and a sum over them are
-//!   [`DelayAndWindow`](RestartClass::DelayAndWindow). A judgement of a whole local day, whose date the host gives as an
-//!   input, is [`Daily`](RestartClass::Daily). A count of events at instants of the program's own is
-//!   [`Counter`](RestartClass::Counter).
+//! - How long something has lasted, what the last readings were and a sum over them are [`DelayAndWindow`]. So are
+//!   crossings that are counted in a rolling window, as in HW-0011, VAV-0005 and VFD-0004: their count is an average
+//!   over the last readings, and a stop in which the rule missed no reading takes none of them away.
+//! - A total of all events since the start, which the program looks at only at instants of its own, is [`Counter`].
+//! - A judgement of a whole local day, whose date the host gives as an input, is [`Daily`].
+//!
+//! **What a card says about a restart is about a fresh start** (design lead, 2026-12-24, AIO-685). AHU-0027, the
+//! forgotten override, says that its duration does not survive a restart, and other cards ask for a full window after
+//! one. That is what `delayOnInit` does in an engine that begins anew. A rule that goes on from its state has missed no
+//! reading, so its time was watched without a gap. Such words therefore take no rule out of [`DelayAndWindow`]: only a
+//! program does that keeps a count of events as above, reads a date or judges a whole day.
 //!
 //! A rule that is none of the three has no row until the design says how it comes back.
+//!
+//! A card can change while its program does not. Then the key stays and no test says so, so whoever moves the library
+//! reads the changes of the cards as well.
 
 use super::{ProgramKey, RuleError};
 
@@ -30,10 +37,10 @@ pub enum RestartClass {
     /// a stop in which the rule missed no reading, so it may go on from the state of its last frame. After a longer stop
     /// it starts fresh.
     DelayAndWindow,
-    /// It judges a whole local day. It may go on as the class above does, and a day of which it missed something is
-    /// not judged.
+    /// It judges a whole local day, at the end of it. It may go on as the class above does. After a fresh start, the day
+    /// that has begun is not judged.
     Daily,
-    /// It counts events over hours, at instants of its own. It starts fresh after every stop, however short.
+    /// It counts events, and looks at their total at instants of its own. It starts fresh after every stop, however short.
     Counter,
 }
 

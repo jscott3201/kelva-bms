@@ -2,15 +2,20 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::collections::BTreeSet;
+
 use oce_api::{Engine, catalog};
 use open_control_library::{Bundle, bundle, bundles};
 
 use super::*;
 use crate::rule::FaultRule;
 
-/// The blocks that remember something and that a rule may hold when it goes on over a short stop. What they remember is
-/// a value of earlier frames, or for how long something has been so. Before a class joins them, somebody finds out in
-/// the engine what it remembers and whether that is still true after a stop.
+/// The blocks with a memory that a rule may hold when it goes on over a short stop. What they remember is a value of
+/// earlier frames, or for how long something has been so. Before a class joins them, somebody finds out in the engine
+/// what it remembers and whether that is still true after a stop.
+///
+/// That a rule holds no other does not show that it counts nothing: a loop through a `UnitDelay` can count, as in
+/// AHU-0023, and so can what comes after a `Change`. Those rules are in [`READ_FOR_COUNTING`].
 const MAY_GO_ON: &[&str] = &[
     "CDL.Discrete.Sampler",
     "CDL.Discrete.UnitDelay",
@@ -21,6 +26,13 @@ const MAY_GO_ON: &[&str] = &[
     "CDL.Reals.Less",
     "CDL.Reals.LessThreshold",
     "CDL.Reals.MovingAverage",
+];
+
+/// The rules of the class delay and window with a block that a program can count with. Somebody has read the card and
+/// the program of each: none keeps a total of events. Three count the crossings in a rolling window, three add up how
+/// far a value is off, and SYS-0010 looks at the reading before.
+const READ_FOR_COUNTING: [&str; 7] = [
+    "HW-0011", "SYS-0010", "VAV-0005", "VAV-0007", "VAV-0008", "VAV-0009", "VFD-0004",
 ];
 
 /// The id and the key of each rule of the library.
@@ -43,7 +55,7 @@ fn differences(rows: &[Row], library: &[(&str, String)]) -> Vec<String> {
             [] => found.push(format!(
                 "{id} has no row. Read its card first, as restart_class.rs says, and give it a class. Its key is {key}."
             )),
-            _ => found.push(format!("{id} has {} rows. Leave the one with the key {key}.", own.len())),
+            _ => found.push(format!("{id} has {} rows. Keep one, with the key {key}.", own.len())),
         }
     }
     for (id, ..) in rows {
@@ -56,28 +68,41 @@ fn differences(rows: &[Row], library: &[(&str, String)]) -> Vec<String> {
     found
 }
 
-/// What stands against the class "delay and window" in the program of a rule: each block that counts, reads a date or
-/// remembers something else than those above, and each input that the host has to make up, such as the local day.
-fn against_going_on(bundle: &Bundle) -> Vec<String> {
+/// The rules of the library whose row has this class. Another test tells of a rule without a row.
+fn rules_of(class: RestartClass) -> impl Iterator<Item = &'static Bundle> {
+    let is_of = move |bundle: &&Bundle| {
+        let mut rows = TABLE.iter();
+        rows.any(|row| row.0 == bundle.id() && row.2 == class)
+    };
+    bundles().iter().filter(is_of)
+}
+
+/// The classes of the blocks in a rule's program and the paths of its inputs, as the engine has them.
+fn parts(bundle: &Bundle) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut engine = Engine::new();
     let (_, loaded) = engine.load_cxf(bundle.graph()).unwrap();
-    let is_against = |class: &str| {
+    let blocks = loaded.model.blocks.iter();
+    let slots = engine.frame_slots().unwrap();
+    let inputs = slots.inputs().iter();
+    (
+        blocks.map(|block| block.class_iri.to_string()).collect(),
+        inputs.map(|input| input.path.to_string()).collect(),
+    )
+}
+
+/// What a rule of the class delay and window may not have: a block with a memory that is not listed above, a block that
+/// moves with time by itself, and an input that the host has to make up, such as the local day.
+fn not_allowed(bundle: &Bundle) -> Vec<String> {
+    let is_refused = |class: &String| {
         let mut known = catalog().iter();
         let entry = known.find(|entry| entry.class_path == class).unwrap();
         let moves_by_itself = class.contains(".Sources.") && !class.ends_with(".Constant");
-        (entry.stateful || moves_by_itself) && !MAY_GO_ON.contains(&class)
+        (entry.stateful || moves_by_itself) && !MAY_GO_ON.contains(&&**class)
     };
-    let classes = loaded.model.blocks.iter().map(|block| &*block.class_iri);
-    let slots = engine.frame_slots().unwrap();
-    let inputs = slots.inputs().iter().map(|input| &*input.path);
-    let mut against: Vec<_> = classes
-        .filter(|class| is_against(class))
-        .chain(inputs.filter(|path| path.contains("SoftwareSignal__")))
-        .map(str::to_owned)
-        .collect();
-    against.sort_unstable();
-    against.dedup();
-    against
+    let (blocks, inputs) = parts(bundle);
+    let blocks = blocks.into_iter().filter(is_refused);
+    let made_up = |path: &String| path.contains("SoftwareSignal__");
+    blocks.chain(inputs.into_iter().filter(made_up)).collect()
 }
 
 fn ids_of(class: RestartClass) -> Vec<&'static str> {
@@ -103,7 +128,7 @@ fn whoever_moves_the_library_is_told_the_rule_its_new_key_and_to_read_the_card_f
                       k1.";
     let has_changed = "The program of A-1 has changed. Read its card first, as restart_class.rs says, and see whether \
                        its class still holds. The new key is k1.";
-    let has_two = "A-1 has 2 rows. Leave the one with the key k1.";
+    let has_two = "A-1 has 2 rows. Keep one, with the key k1.";
     let is_unknown = "The row of A-3 names no rule of the library. Take it out.";
     let old = ("A-1", "k0", Counter);
     for (rows, words) in [
@@ -113,6 +138,7 @@ fn whoever_moves_the_library_is_told_the_rule_its_new_key_and_to_read_the_card_f
         (&[("A-1", "k2", Counter), second], has_changed),
         (&[first, first, second], has_two),
         (&[first, second, old], has_two),
+        (&[old, old, second], has_two),
         (&[first, second, ("A-3", "k1", Counter)], is_unknown),
     ] {
         assert_eq!(differences(rows, &library), [words]);
@@ -138,30 +164,47 @@ fn the_ten_rules_that_do_not_simply_go_on_are_the_two_daily_and_the_eight_that_c
 }
 
 #[test]
-fn no_rule_that_may_go_on_after_a_stop_counts_events_reads_a_date_or_takes_the_day_from_the_host() {
-    for bundle in bundles() {
-        let id = bundle.id();
-        // Another test tells of a rule without a row.
-        let Some((_, _, class)) = TABLE.iter().find(|row| row.0 == id) else {
-            continue;
-        };
-        let against = against_going_on(bundle);
-        match class {
-            RestartClass::DelayAndWindow => assert!(against.is_empty(), "{id}: {against:?}"),
-            // What it finds in the others, or it would find nothing in any.
-            RestartClass::Daily => {
-                assert!(
-                    against.iter().any(|it| it.ends_with("local_day")),
-                    "{id}: {against:?}"
-                );
-            }
-            RestartClass::Counter => {
-                for block in ["CDL.Integers.OnCounter", "CDL.Reals.Sources.CivilTime"] {
-                    assert!(against.iter().any(|it| it == block), "{id}: {against:?}");
-                }
-            }
+fn a_delay_and_window_rule_has_only_known_memories_no_clock_and_no_input_that_the_host_makes_up() {
+    for bundle in rules_of(DelayAndWindow) {
+        let found = not_allowed(bundle);
+        assert!(
+            found.is_empty(),
+            "{} has {found:?}. Read its card and its program, as restart_class.rs says.",
+            bundle.id()
+        );
+    }
+    // It finds something in the others, or it would find nothing in any.
+    for bundle in rules_of(Daily) {
+        let found = not_allowed(bundle);
+        assert!(
+            found.iter().any(|it| it.ends_with("local_day")),
+            "{bundle:?}: {found:?}"
+        );
+    }
+    for bundle in rules_of(Counter) {
+        let found = not_allowed(bundle);
+        for block in ["CDL.Integers.OnCounter", "CDL.Reals.Sources.CivilTime"] {
+            assert!(found.iter().any(|it| it == block), "{bundle:?}: {found:?}");
         }
     }
+}
+
+#[test]
+fn each_delay_and_window_rule_with_a_block_that_can_count_has_been_read_for_it() {
+    let could_count = |bundle: &&Bundle| {
+        let (blocks, _) = parts(bundle);
+        ["CDL.Discrete.UnitDelay", "CDL.Logical.Change"]
+            .iter()
+            .any(|class| blocks.contains(*class))
+    };
+    let rules = rules_of(DelayAndWindow).filter(could_count);
+    let rules: Vec<_> = rules.map(Bundle::id).collect();
+    assert_eq!(
+        rules, READ_FOR_COUNTING,
+        "A rule has joined or left those with a block that can count. Read its card and its program first, as \
+         restart_class.rs says. Put it into the list only when it keeps no total of events; otherwise it has another \
+         class."
+    );
 }
 
 #[test]
