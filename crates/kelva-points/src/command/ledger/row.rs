@@ -412,11 +412,21 @@ fn hold(row: &Row<'_>) -> Result<Option<Hold>, &'static str> {
 }
 
 fn slot(row: &Row<'_>) -> Result<Option<u8>, &'static str> {
-    let slot = optional(row, "slot")?;
-    match slot {
-        Some(0 | 17..) => Err("slot"),
-        _ => Ok(slot),
+    priority(row, "slot")
+}
+
+/// A priority that BACnet has. The node writes no other, so one is from somebody else.
+fn priority(row: &Row<'_>, column: &'static str) -> Result<Option<u8>, &'static str> {
+    let priority = optional(row, column)?;
+    match priority {
+        Some(0 | 17..) => Err(column),
+        _ => Ok(priority),
     }
+}
+
+/// The slot that is in control instead, which a shadowed claim always names.
+fn shadowed_by(row: &Row<'_>, column: &'static str) -> Result<u8, &'static str> {
+    priority(row, column)?.ok_or(column)
 }
 
 fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {
@@ -425,7 +435,7 @@ fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {
         "unknown" => Outcome::Unknown,
         "applied" => Outcome::Applied,
         "shadowed" => Outcome::Shadowed {
-            by: get(row, "outcome_shadowed_by")?,
+            by: shadowed_by(row, "outcome_shadowed_by")?,
         },
         "refused" => Outcome::Refused(Refused {
             rule: coded(row, "outcome_code", Refusal::from_code)?,
@@ -446,7 +456,7 @@ fn state(row: &Row<'_>) -> Result<ClaimState, &'static str> {
         "pending" => ClaimState::Pending,
         "applied" => ClaimState::Applied,
         "shadowed" => ClaimState::Shadowed {
-            by: get(row, "state_shadowed_by")?,
+            by: shadowed_by(row, "state_shadowed_by")?,
         },
         "unconfirmed" => ClaimState::Unconfirmed,
         "ending" => ClaimState::Ending {
