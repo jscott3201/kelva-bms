@@ -23,11 +23,11 @@
     "held_for_s": "the condition's test has been true continuously for at least this long; the clock starts again when the test turns false",
     "clocks": "a condition has at most one of steady_for_s and held_for_s. Both count frame times, like the rest of the runtime. A point that is not good starts the clock again, and so does a fresh start of the instance: the clock starts from zero. The clocks and the moment the gate opened are saved with the rule's snapshot, so a rule that continues after an orderly stop continues with its gate",
     "gate_open_for_span": "the gate opens when every condition holds, its steady_for_s or held_for_s included; answers count only once the gate has stayed open for the rule's warm-up span. The two add up: an operating state steady for 1800 s and a span of 1800 s wait an hour after each change, as G36 waits its ModeDelay and then its alarm delay. Until then the answer is not evaluated, reason gate unmet",
-    "optional": "used when the site has such a point; otherwise the fact named in if_absent_fact is confirmed instead",
-    "if_absent_fact": "the installation fact a person confirms when an optional condition's point does not exist on the site",
+    "optional": "the unit may have no point for this condition. When a person records the gate they choose one of three, and nothing is chosen for them: pick the point; confirm the fact named in if_absent_fact; or waive this one condition with a reason. A confirmed fact or a waiver counts as held in every frame, and the other conditions still have to hold. With none of the three the gate is not recorded, and the rule does not start",
+    "if_absent_fact": "the installation fact that makes an optional condition's answer known without a point. It is never used in place of a point that was picked and cannot be read",
     "note": "a remark on one condition, for the reader",
     "bound_by_hand": "the point has no confirmed library dictionary row; a person picks the site point, and the text says why",
-    "point_not_good": "a gate point that the input gate would refuse as an input of the rule (stale, down, out of range, never read, device fault) or that is missing makes the gate unmet; so does a fan status point while AHU-0039 is in fault on the same air handler"
+    "point_not_good": "a gate point that the input gate would refuse as an input of the rule (stale, down, out of range, never read, device fault), or that was picked and is no longer there, makes the gate unmet; so does a fan status point while AHU-0039 is in fault on the same air handler"
   },
   "entry_keys": {
     "tier": "first: offered to a new site and proven in v0.5. operating-state: needs an operating state point, proven in v0.6. later: not admitted from this file",
@@ -56,7 +56,7 @@
     "return-path": "The unit has a return air path; it is not a 100% outdoor air or makeup air unit.",
     "has-heating-coil": "The unit has a heating coil.",
     "clg-cmd-is-command": "The cooling valve input is the command the controller issues, not a position feedback.",
-    "freeze-protection-rare": "The site has no freeze protection status point; freeze protection runs are rare and shorter than the rule's alarm delay.",
+    "no-freeze-protection": "The unit has no freeze protection sequence, so freeze protection is never active on it. A unit that has one and gives no point for it does not fit this fact: waive the condition, with the reason.",
     "no-ventilation-override": "The site has no demand-controlled ventilation or ventilation override that holds outdoor air above minimum; or its periods are marked as exclusions.",
     "os-map": "The site's operating state codes are mapped to G36 OS#1 to OS#5 as this unit's controller defines them, and the encoding is stable.",
     "fan-cmd-is-run-enable": "The command input is the run enable written to the starter or drive, not a speed reference or a unit enable.",
@@ -115,7 +115,7 @@
           "test": "false",
           "optional": true,
           "bound_by_hand": "no AHU dictionary row; a site point a person picks",
-          "if_absent_fact": "freeze-protection-rare"
+          "if_absent_fact": "no-freeze-protection"
         }
       ],
       "gate_complete": true,
@@ -163,7 +163,7 @@
           "test": "false",
           "optional": true,
           "bound_by_hand": "no AHU dictionary row; a site point a person picks",
-          "if_absent_fact": "freeze-protection-rare"
+          "if_absent_fact": "no-freeze-protection"
         }
       ],
       "gate_complete": true,
@@ -342,7 +342,7 @@
           "test": "false",
           "optional": true,
           "bound_by_hand": "no AHU dictionary row; a site point a person picks",
-          "if_absent_fact": "freeze-protection-rare"
+          "if_absent_fact": "no-freeze-protection"
         }
       ],
       "gate_complete": true,
@@ -1060,7 +1060,7 @@
           "test": "false",
           "optional": true,
           "bound_by_hand": "no AHU dictionary row; a site point a person picks",
-          "if_absent_fact": "freeze-protection-rare"
+          "if_absent_fact": "no-freeze-protection"
         }
       ],
       "gate_complete": true,
