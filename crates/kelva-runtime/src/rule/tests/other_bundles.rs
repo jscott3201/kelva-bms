@@ -16,7 +16,7 @@ use serde_json::Value as Json;
 use crate::binding::InputBinding;
 use crate::frame::{Answer, NotEvaluated};
 use crate::instance::Instance;
-use crate::rule::{FaultRule, Made, RuleError};
+use crate::rule::{FaultRule, Made, ProgramKey, RestartClass, RuleError, TABLE};
 use crate::tests::made_up_rule::read;
 
 /// The rule of the library with this id, which no node can load. `outputs` are those beside `yFault`.
@@ -24,7 +24,9 @@ fn load(id: &str, outputs: &[&str]) -> Result<FaultRule, RuleError> {
     let bundle = open_control_library::bundle(id).unwrap();
     let refused = FaultRule::load(bundle);
     assert!(matches!(refused, Err(RuleError::NotAdmitted(_))));
-    FaultRule::from_parts(id, bundle.graph(), bundle.vectors(), bundle.card(), outputs)
+    let (graph, vectors, card) = (bundle.graph(), bundle.vectors(), bundle.card());
+    let class = RestartClass::of(TABLE, id, ProgramKey::of(graph))?;
+    FaultRule::from_parts(id, graph, vectors, card, outputs, class)
 }
 
 /// AHU-0018: a supply fan runs while nobody is in the building and nobody has overridden it. The fault is

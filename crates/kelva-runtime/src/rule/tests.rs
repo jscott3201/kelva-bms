@@ -160,7 +160,14 @@ fn a_program_that_the_engine_refuses_gives_its_reason_and_no_panic() {
         assert!(refused.source().is_some());
     }
     let cut_off = &graph().to_string().into_bytes()[..500];
-    let refused = FaultRule::from_parts("CUT-OFF", cut_off, VECTORS.as_bytes(), CARD, DESCRIPTIONS);
+    let refused = FaultRule::from_parts(
+        "CUT-OFF",
+        cut_off,
+        VECTORS.as_bytes(),
+        CARD,
+        DESCRIPTIONS,
+        RestartClass::DelayAndWindow,
+    );
     assert!(matches!(refused, Err(RuleError::Program(_))), "{refused:?}");
 }
 
@@ -214,7 +221,15 @@ fn a_rule_whose_period_has_no_cadence_is_refused_with_the_engines_reason() {
     // The host runs no such period. This is what holds if it ever takes one that the engine does not.
     let admit = |seconds| {
         let (graph, period) = (graph().to_string(), Period::of_seconds(seconds));
-        FaultRule::at_period("MADE-UP", graph.as_bytes(), period, CARD, DESCRIPTIONS)
+        let class = RestartClass::DelayAndWindow;
+        FaultRule::at_period(
+            "MADE-UP",
+            graph.as_bytes(),
+            period,
+            CARD,
+            DESCRIPTIONS,
+            class,
+        )
     };
     assert_eq!(admit(5).unwrap().period().seconds(), 5);
     let refused = admit(0).unwrap_err();

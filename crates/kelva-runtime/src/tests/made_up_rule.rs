@@ -21,7 +21,7 @@ use serde_json::{Value as Json, json};
 
 use crate::binding::{BoundRule, InputBinding};
 use crate::losses::Losses;
-use crate::rule::{FaultRule, RuleError};
+use crate::rule::{FaultRule, RestartClass, RuleError};
 
 pub const VECTORS: &str = r#"{"clock": {"step_s": 5}}"#;
 
@@ -70,6 +70,7 @@ pub fn load(
         vectors.as_bytes(),
         card,
         descriptions,
+        RestartClass::DelayAndWindow,
     )
 }
 
