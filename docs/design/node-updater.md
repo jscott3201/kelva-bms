@@ -345,7 +345,10 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
     ended, one person's group role that was ended;
   - for each grant, group row and role that was changed since, the narrower of the two, or what both allow where neither
     is narrower, and the earlier end, also one that was brought forward and has not come yet;
-  - each point that was taken off the allow list. Nothing else of the `command` section is carried over;
+  - each point that was taken off the allow list, and the closing of points to agents: a point stays open only where
+    both stores have the same opening, and where the replaced store cannot be read every point is closed
+    ([command-authority.md](command-authority.md), "Points that agents keep off"). Nothing else of the `command` section
+    is carried over;
   - a remote flag that was taken off, for staff too, and the mark as an outside party;
   - that the site is owner-held;
   - who made each end and when, with the ids of the grants and group rows that were taken out, because who may give the

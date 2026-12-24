@@ -82,8 +82,15 @@ wins: tell the lead so this file is corrected.
   The list in memory (`kelva-base`) counts against every revision until the act is published, then against older ones.
   A start that can read neither the waiting rows nor their journal entries gives nobody anything.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
-  pack fixed by the engine and library pins. There are no site-defined classes; site tags are free
-  key and value pairs that never drive binding.
+  pack fixed by the engine and library pins.
+- A site type (v0.7.1, AIO-1185) is the site's own name under exactly one released class. A row that
+  names a type always holds that class as an accepted one too, checked at acceptance and at publish.
+  The binder request, rules and sequences read released classes only and never see a type or a
+  subclass statement; nor does any reader outside the note's short list. Only a person accepts a type or
+  its place on a unit.
+- A site tag is declared before it is used (v0.7.1, AIO-1186): one spelling, set kinds and values. It
+  never drives binding. A type or tag change that moves something in an alarm scope or a schedule target
+  is a binding basis change, in a grant's scope (tags only) an authority change; the plan names it.
 - A tenant is a record with dated spaces and dated meter shares (v0.14, AIO-925), not a site tag: one tenant
   or *vacant* per space at a time, inherited from the space above unless a row says otherwise; shares
   of a meter never above 100 %; “none recorded” instead of a guess; never in the graph, the Haystack
@@ -96,7 +103,7 @@ wins: tell the lead so this file is corrected.
 - A tenant's name and reference are personal data (it may be a sole trader) and can be erased in every
   version. Changes need Tenant work. No agent holds either right, and no agent tool returns tenants.
 - Haystack tags are evidence in and a generated view out. The view is also served read only to
-  Haystack clients from v0.15 Integrate (AIO-531); it shows accepted facts only, never site tags.
+  Haystack clients from v0.16 Integrate (AIO-531); it shows accepted facts only, never site types or site tags.
   The Turtle export of a revision is on neither query path: written on first request after a
   publish into the cache directory, never backed up, removed at the next publish or node update;
   the last revision that passed its check keeps its file until a newer one passes.
