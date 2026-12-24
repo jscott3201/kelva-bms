@@ -290,6 +290,8 @@ settings"; AIO-915):
 - A return that closes a switch for that reason raises a High node alarm that says so and names the console command that opens it,
   so that a person who ran the update from afar knows why they are out.
 - A restore on a clean box starts with it closed ([configuration-identity.md](configuration-identity.md), "Restore").
+- With the site link, the same step carries over the relay operator's key, the newest relay list with its counter, and
+  whether the pairing was ended ([site-link.md](site-link.md), "The relay list").
 
 **A tripped stop switch stays tripped** (design lead, 2026-12-22, AIO-1093). A person may stop automation in the health
 window because the new version does something wrong, and the store that a return puts back is from before that. So the

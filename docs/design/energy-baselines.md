@@ -2,7 +2,7 @@
 
 Status: the owner answered all four owner questions on 2026-12-21, each as recommended. Design
 only: nothing here is built, and every number marked as a guess is a starting value. Issue AIO-930.
-It is built first after the first release, at v0.13 Savings (AIO-931), and takes the place of the outline that
+It is built at v0.14 Savings, after v0.13 Link (AIO-931), and takes the place of the outline that
 [metering-energy-emissions.md](metering-energy-emissions.md) held under "Baselines and savings".
 What is not marked as the owner's is the design lead's call.
 
@@ -571,7 +571,7 @@ the feature is announced.
 
 ## Build issues
 
-Children of AIO-931, 1,000 to 3,000 lines each, in v0.13 Savings, the next release after v0.12 First release (owner, 2026-12-22).
+Children of AIO-931, 1,000 to 3,000 lines each, in v0.14 Savings, the release after v0.13 Link (owner, 2026-12-22; moved up one by the owner on 2026-12-24).
 
 | Issue | Piece | Project | Waits on |
 | --- | --- | --- | --- |
