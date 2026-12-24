@@ -42,7 +42,7 @@ that the table at the end names before you build a part of it.
   again (owner, 2026-12-20). The run of a fault rule that counts begins at that next frame on a
   fresh engine, never in the late one. Wall time is recorded beside engine time, never turned into
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
-- Journal every break once, with cause and time, and every fresh start and restore: replay needs them.
+- Journal each reported break once, with cause and time, and each fresh start and restore, for replay.
   A fault rule's first event after a start says which, with its code.
 - An input whose stale-after is longer than the period has a gap tracker. After a report of lost time
   or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
@@ -50,7 +50,7 @@ that the table at the end names before you build a part of it.
   when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
   first sighting. Only one that arrived after the last report of lost time, or a lapse of its point,
   counts. Report a step that only a tracker found to the node, once a start;
-  park at a second in the hour.
+  park a rule at its 2nd in 1 h.
 - Report every accepted frame as accepted, a late one included, and make the next frame not continuous
   with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets no `accept`.
   Never copy a tracker.
