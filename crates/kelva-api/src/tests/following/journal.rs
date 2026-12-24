@@ -53,6 +53,25 @@ async fn numbers_that_other_entries_have_are_left_out_and_no_event_is() {
     assert_eq!(follower.last_id.as_ref(), ids.last());
 }
 
+/// Each has nearly as much as an entry may have. So a page has fewer of them than were asked for, and nothing is wrong.
+#[tokio::test(start_paused = true)]
+async fn a_page_of_long_events_ends_early_and_says_that_there_are_more_and_that_each_can_be_read() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.events_again(90, 16_000);
+    let mut api = Api::new(&site);
+    let mut read = Vec::new();
+    for has_more in [true, false] {
+        let after = read.last().copied().unwrap_or(0);
+        let query = format!("?limit=100&after={after}");
+        let page = api.get(&format!("/api/v0/events{query}")).await.json();
+        let ends = (&page["more"], &page["ends_before_unreadable"]);
+        assert_eq!(ends, (&json!(has_more), &json!(false)), "{query}");
+        read.extend(numbers(&mut api, &query).await);
+    }
+    assert!(read.into_iter().eq(1..=93));
+}
+
 /// A look by the numbers would end long before it comes to an event.
 #[tokio::test(start_paused = true)]
 async fn a_stream_begins_right_after_the_newest_event_however_many_other_entries_are_behind_it() {

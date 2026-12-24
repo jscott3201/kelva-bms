@@ -5,7 +5,7 @@ mod code;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::digest::Digest;
-use kelva_base::journal::{StoredEntry, journal_kinds};
+use kelva_base::journal::{Actor, NodeService, StoredEntry, Who, journal_kinds};
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
@@ -148,6 +148,9 @@ pub(crate) fn answer_code(answer: &Answer) -> &'static str {
 /// Whatever the node would not have written is an error, also a combination of fields that says two things: an answer is
 /// never guessed. The error is what of the entry cannot be read.
 pub(crate) fn read(entry: &StoredEntry) -> Result<StoredEvent, &'static str> {
+    if !is_of_the_recorder(entry) {
+        return Err("entry");
+    }
     let equipment = entry.subject.id().parse().map_err(|_| "subject")?;
     let body: RuleAnswered = serde_json::from_str(&entry.body).map_err(|_| "body")?;
     let subject = Subject {
@@ -166,6 +169,28 @@ pub(crate) fn read(entry: &StoredEntry) -> Result<StoredEvent, &'static str> {
         sequence: entry.sequence,
         event,
     })
+}
+
+/// Whether the recorder can have written what is beside the subject and the body. It acts by itself while the node runs: nobody
+/// calls it, nothing comes of it, and no device says when.
+const fn is_of_the_recorder(entry: &StoredEntry) -> bool {
+    let is_by_it = matches!(
+        entry.actor,
+        Actor {
+            who: Who::Service {
+                service: NodeService::EventRecorder,
+                ..
+            },
+            session: None,
+            origin: None,
+        }
+    );
+    is_by_it
+        && entry.start.is_some()
+        && entry.source.is_none()
+        && entry.operation.is_none()
+        && entry.others.is_empty()
+        && entry.outcome.is_none()
 }
 
 impl From<&AnswerEvent> for RuleAnswered {

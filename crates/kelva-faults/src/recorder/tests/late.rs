@@ -1,6 +1,6 @@
 //! Which entries say that they were recorded late, and that each has the time at which its event was found.
 
-use super::generation::meets_a_held_store;
+use super::generation::{is_refused_at_open, meets_a_held_store};
 use super::*;
 
 /// A recorder whose stamps are of the clock of `fan`.
@@ -93,10 +93,17 @@ fn an_event_that_waits_for_the_generation_or_the_session_of_its_recorder_is_late
     let next = find(&mut waits, &mut fan);
     while waits.store_next().is_some() {}
     assert_eq!(entries(&folder), [(late, true), (next, false)]);
+}
 
-    // One that has just opened knows it already, before there is an event.
-    let (_lock, waits) = meets_a_held_store(&folder);
-    assert!(waits.has_failed);
+/// The try that failed is that of the opening itself.
+#[test]
+fn an_event_that_is_found_before_the_first_try_after_a_failed_opening_is_late() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    drop(recorder(&folder));
+    let mut waits = is_refused_at_open(&folder);
+    let _found = find(&mut waits, &mut fan);
+    assert!(waits.waiting[0].is_late);
 }
 
 #[test]

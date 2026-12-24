@@ -121,26 +121,40 @@ impl Body for Other {
 
 /// Appends as many entries of another kind.
 pub(crate) fn others(folder: &Folder, count: u64) {
+    append(
+        folder,
+        NodeService::Node,
+        (0..count).map(|number| Other { number }),
+    );
+}
+
+/// Appends entries about the equipment, by this part of the node.
+pub(crate) fn append<B: Body>(
+    folder: &Folder,
+    service: NodeService,
+    bodies: impl IntoIterator<Item = B>,
+) {
     let mut writer = folder
         .store()
         .writer(&[journal::SHAPE, journal::SUBJECT_SHAPE]);
-    let entry = |number| {
+    let entry = |body| {
         Entry::of(Act {
             stamp: found(),
             source: None,
             operation: None,
             actor: Who::Service {
-                service: NodeService::Node,
+                service,
                 id: recorder_id(),
             }
             .into(),
             subject: Subject::of(equipment(1)),
             others: Vec::new(),
             outcome: None,
-            body: Other { number },
+            body,
         })
     };
-    let entries: Vec<_> = (0..count).map(|number| entry(number).unwrap()).collect();
+    let entries = bodies.into_iter().map(|body| entry(body).unwrap());
+    let entries: Vec<_> = entries.collect();
     let appended = writer.as_mut().unwrap().change(|change| {
         entries
             .iter()
