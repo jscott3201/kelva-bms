@@ -3,6 +3,10 @@
 //! Each [record](crate::record) declares both. A [document](crate::document) and a [draft](crate::draft) take any
 //! value; [`check`](crate::check) holds the values against these types.
 
+use std::fmt::Display;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::str::FromStr;
+
 use kelva_base::id::{EntityId, EntityKind};
 use kelva_base::text::{can_be_seen, is_unsafe};
 use serde_json::Value;
@@ -45,6 +49,15 @@ pub enum ValueType {
     Text,
     /// A whole number that is not negative. The name of the field ends in its unit, as in `ends_utc_us`.
     Whole,
+    /// A number, with or without a fraction, from minus [`LARGEST_NUMBER`] to that.
+    Number,
+    /// An IPv4 address, such as `192.0.2.255`. It has one spelling: the one that the node prints.
+    Ipv4,
+    /// An IPv4 address and a port, such as `192.0.2.20:47808`. It has one spelling too.
+    Ipv4WithPort,
+    /// A name out of a register that is not known here, such as the unit `DEG_C` or the object type `analog-input`: at most
+    /// [`LONGEST_WORD`] bytes, of letters, digits, `_` and `-`, and a letter first. Only the form is checked.
+    RegisterName,
 }
 
 /// What a row is found by.
@@ -90,6 +103,16 @@ impl ValueType {
             Self::Whole => value.as_f64().and_then(|number| {
                 is_right(number.fract() == 0.0 && (0.0..=LARGEST_NUMBER).contains(&number))
             }),
+            Self::Number => value
+                .as_f64()
+                .and_then(|number| is_right(number.abs() <= LARGEST_NUMBER)),
+            Self::Ipv4 => text.and_then(|text| is_right(is_as_printed::<Ipv4Addr>(text))),
+            Self::Ipv4WithPort => {
+                text.and_then(|text| is_right(is_as_printed::<SocketAddrV4>(text)))
+            }
+            Self::RegisterName => text
+                .filter(|text| is_register_name(text))
+                .map(|_| Says::AWord),
         };
         says.ok_or(Problem::WrongType)
     }
@@ -188,6 +211,20 @@ pub(crate) fn is_word(text: &str) -> bool {
     text.len() <= LONGEST_WORD
         && text.starts_with(|first: char| first.is_ascii_lowercase())
         && text.bytes().all(is_inside)
+}
+
+fn is_register_name(text: &str) -> bool {
+    let is_inside = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    text.len() <= LONGEST_WORD
+        && text.starts_with(|first: char| first.is_ascii_alphabetic())
+        && text.bytes().all(is_inside)
+}
+
+/// Whether `text` is a `T` in the spelling that the node prints. Another one, such as a port with a zero before it, would
+/// be another text for the same thing, and so a change where nothing changed.
+fn is_as_printed<T: FromStr + Display>(text: &str) -> bool {
+    text.parse::<T>()
+        .is_ok_and(|value| value.to_string() == text)
 }
 
 fn are_words(words: &[Value]) -> bool {

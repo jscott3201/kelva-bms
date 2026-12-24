@@ -1,7 +1,7 @@
 //! What a section may not say by itself: the first pass.
 
 use crate::fixture::{
-    accepted, assert_found, assert_found_at, edit, good, id, refused, set, set_in,
+    accepted, assert_found, assert_found_at, edit, good, id, line_of, refused, set, set_in,
 };
 use crate::made_up_zones::none;
 use kelva_base::id::kind::{Device, Equipment, Point};
@@ -289,6 +289,42 @@ fn a_number_outside_its_range_is_refused() {
         ("# mode", "points[4].range[1]", "range = [1, 4294967296]"),
     ] {
         assert_found(&set(table, "range", line), &[(line, path, "OutOfRange")]);
+    }
+}
+
+/// A site configuration holds whole numbers only up to there. Some controllers report the ends of a type of number as the
+/// limits of a point that has none, and somebody can copy them.
+#[test]
+fn a_range_that_no_row_can_hold_is_refused_and_the_finding_says_what_to_write() {
+    let range = |lowest: &str, highest: &str| {
+        let line = format!("range = [{lowest}, {highest}]");
+        (set("# damper", "range", &line), line)
+    };
+    let (text, line) = range("-3.4e38", "3.4e38");
+    let [lowest, highest] = [0, 1].map(|end| format!("points[3].range[{end}]"));
+    assert_found(
+        &text,
+        &[
+            (&line, &lowest, "OutOfRange"),
+            (&line, &highest, "OutOfRange"),
+        ],
+    );
+    let says = refused(&text).findings[0].to_string();
+    let line = line_of(&text, &line);
+    assert_eq!(
+        says,
+        format!(
+            "line {line}, {lowest}: expected a number from -9007199254740991 to 9007199254740991; write the lowest and \
+             the highest value that the point can really have"
+        )
+    );
+    accepted(&range("-9007199254740991", "9007199254740991.0").0);
+    for (lowest, highest, key) in [
+        ("-9007199254740992", "0", &*lowest),
+        ("0.0", "9007199254740992.0", &*highest),
+    ] {
+        let (text, line) = range(lowest, highest);
+        assert_found(&text, &[(&line, key, "OutOfRange")]);
     }
 }
 
@@ -594,4 +630,26 @@ fn who_and_when_beside_a_table_that_is_not_confirmed_contradict_it() {
             ("confirmed_at", "level_table.confirmed_at", "NotWith"),
         ],
     );
+}
+
+/// Four letters of Unicode are fillers of Hangul syllables. Alone they look like an empty text.
+#[test]
+fn a_text_of_letters_that_nobody_can_see_is_refused() {
+    let unseen = ('\0'..=char::MAX).filter(|ch| {
+        let is_seen = kelva_base::text::can_be_seen(ch.encode_utf8(&mut [0; 4]));
+        ch.is_alphanumeric() && !is_seen
+    });
+    let unseen: Vec<char> = unseen.collect();
+    assert_eq!(unseen, ['\u{115F}', '\u{1160}', '\u{3164}', '\u{FFA0}']);
+    let all: String = unseen.iter().collect();
+    for value in unseen.iter().map(char::to_string).chain([all]) {
+        for (table, path, key) in [
+            ("# mode", "points[4]", "name"),
+            ("[level_table]", "level_table", "confirmed_by"),
+            ("# of command", "rule.inputs[0]", "device_fault_reason"),
+        ] {
+            assert_refuses(table, path, &format!("{key} = \"{value}\""), "UnusableText");
+            accepted(&set(table, key, &format!("{key} = \"{value}a\"")));
+        }
+    }
 }

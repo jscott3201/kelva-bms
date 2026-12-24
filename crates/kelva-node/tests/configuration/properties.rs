@@ -11,7 +11,7 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::Index;
 
-use crate::fixture::{good, name_of};
+use crate::fixture::{good, name_of, place_of};
 use crate::made_up_zones::none;
 
 /// Every reference in what the check took leads to something, as a second look at it finds.
@@ -77,7 +77,7 @@ fn assert_answered(file: &[u8]) {
             assert!(!refused.findings.is_empty());
             let lines = 1 + file.iter().filter(|&&byte| byte == b'\n').count();
             for finding in &refused.findings {
-                assert!((1..=lines).contains(&finding.place.line), "{finding}");
+                assert!((1..=lines).contains(&place_of(finding).line), "{finding}");
                 assert!(
                     !finding.to_string().contains(char::is_control),
                     "{finding:?}"
