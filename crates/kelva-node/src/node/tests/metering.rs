@@ -3,16 +3,16 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use kelva_base::clock::Clock;
+use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::meter::{
     Answer, Found, Meter, PartReading, Reading, Readings, Reason, Said, Source,
 };
 use kelva_base::store::{LockTimes, LongestWaits, Store};
 use tokio::runtime::Builder;
 use tokio::task::{spawn_blocking, yield_now};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use super::building::{Building, Folder, Lines, Log};
 use crate::node::metering::{Metering, tell};
@@ -140,7 +140,38 @@ async fn a_part_that_never_says_what_it_uses_has_a_line_that_says_so_and_holds_u
     assert_eq!(written(&log, "node_store_log").len(), 2);
 }
 
-/// The only thread that may block is taken, as on a machine that stands still.
+/// Each look finds that another hour is over, because the part sets the clock of the meter on whenever it is asked.
+#[tokio::test(start_paused = true)]
+async fn the_node_looks_once_a_second_whether_another_hour_is_over() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.store()).unwrap();
+    let [hours, seconds] = [(); 2].map(|()| SimulatedClock::starting_at(UNIX_EPOCH));
+    let mut metering = Metering::of(Meter::new(hours.clock()), &store, seconds.clock());
+    let looks = Arc::new(AtomicUsize::new(0));
+    let counts = Arc::clone(&looks);
+    let an_hour_passes = move || {
+        hours.advance(Duration::from_secs(3600));
+        counts.fetch_add(1, Ordering::SeqCst);
+        Answer::Waited(LongestWaits::default(), Found::Counted)
+    };
+    metering.meter.add("hours", Source::asked(an_hour_passes));
+    let time_passes = async {
+        for _ in 0..105 {
+            seconds.advance(Duration::from_millis(100));
+            sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::select! {
+        // The clock is set on before each look at it.
+        biased;
+        () = time_passes => {}
+        never = metering.follow() => match never {},
+    }
+    assert_eq!(looks.load(Ordering::SeqCst), 11);
+}
+
+/// The only thread that may block is taken, as on a machine that stands still. A stop does not wait for a later look, so
+/// it says that the lines are missing.
 #[test]
 fn lines_that_nobody_could_read_in_time_come_with_a_later_look() {
     let (log, folder, clock) = (Log::new(), Folder::new(), Clock::system());
@@ -153,9 +184,11 @@ fn lines_that_nobody_could_read_in_time_come_with_a_later_look() {
         spawn_blocking(move || may_go.recv());
         let _ = timeout(Duration::from_millis(2_500), metering.follow()).await;
         assert_eq!(log.with(""), Vec::<String>::new());
+        metering.tell_the_last().await;
+        assert_eq!(log.with("WARN the log has no last lines").len(), 1);
         drop(goes);
         for _ in 0..30 {
-            if log.with("").is_empty() {
+            if log.with("INFO").is_empty() {
                 let _ = timeout(Duration::from_secs(1), metering.follow()).await;
             }
         }
@@ -246,7 +279,7 @@ fn a_number_that_is_not_known_stands_in_its_line_with_the_reason() {
             part_of: None,
         },
     }];
-    let since = std::time::UNIX_EPOCH + Duration::from_millis(1_800_000_000_999);
+    let since = UNIX_EPOCH + Duration::from_millis(1_800_000_000_999);
     tell(&Readings { since, parts });
     let line = "INFO bytes written part=\"log\" total=\"unknown not_read\" day=\"7 at_most\" since=\"2027-01-15T08:00:00Z\"";
     assert_eq!(log.with(""), [line]);

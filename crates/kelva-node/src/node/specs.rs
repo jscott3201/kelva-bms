@@ -10,6 +10,7 @@ use kelva_base::supervision::{ChildSpec, Class, RestartRule};
 use kelva_runtime::state_writer;
 
 use super::Part;
+use super::aside::READ;
 
 /// The stop has a step more than there are parts, for its own entry in the journal. What waits is stored before it, and
 /// the last try at that begins within a second. Another connection, such as that of a part that was given up, can keep
@@ -129,7 +130,8 @@ pub(super) fn whole_stop() -> Duration {
 /// The same for steps that have these limits.
 fn whole_of(limit: impl Fn(Part) -> Duration) -> Duration {
     let steps: Duration = STEPS.into_iter().map(limit).sum();
-    steps + LAST_WORK + LAST_LINES + MARGIN
+    // The one read after the steps is that of the last lines about what the node uses.
+    steps + READ + LAST_WORK + LAST_LINES + MARGIN
 }
 
 #[cfg(test)]
@@ -168,8 +170,8 @@ mod tests {
     #[test]
     fn the_whole_stop_may_take_as_long_as_its_steps_and_the_last_lines_and_ten_seconds() {
         let steps: Duration = STEPS.into_iter().map(stop_limit).sum();
-        assert_eq!(whole_stop(), steps + Duration::from_secs(2 + 1 + 10));
-        assert_eq!(whole_stop(), Duration::from_secs(260));
+        assert_eq!(whole_stop(), steps + Duration::from_secs(2 + 2 + 1 + 10));
+        assert_eq!(whole_stop(), Duration::from_secs(262));
         for longer in STEPS {
             let more = |part| u32::from(part == longer) * Duration::from_secs(7);
             let whole = whole_of(|part| stop_limit(part) + more(part));

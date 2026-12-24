@@ -443,7 +443,7 @@ impl Shared {
         connection.busy_timeout(BUSY_TIMEOUT)?;
         let files = Arc::new(Files::of(&connection, path, database)?);
         let (pages, page_size) = files.check_log(&connection)?;
-        let bytes = Bytes::of(&files, pages, page_size)?;
+        let bytes = Bytes::of(&files, pages, page_size);
         if is_new {
             make_it_the_nodes(&mut connection)?;
         }

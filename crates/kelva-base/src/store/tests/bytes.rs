@@ -1,12 +1,17 @@
 //! What the store says that it has written, beside what is in its files.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use proptest::prelude::*;
+use rusqlite::types::Value;
 
 use super::checkpoint::{before, ended, fill_the_log, pages};
-use super::guard::{PART, SHORT, endless, notes_with, patiently, service};
+use super::disk_errors::{insert_with_no_room, is_io_error, read_a_cut_log};
+use super::guard::{PART, SHORT, endless, note, notes_with, patiently, refused, service};
 use super::*;
 use crate::clock::Clock;
 use crate::meter::{PartReading, Reading, Reason, Said, Written};
+use crate::store::bytes::{Bytes, IN_MEMORY};
 
 /// Reads the log as the format of SQLite has it, and knows nothing of the store.
 struct LogFile {
@@ -118,6 +123,7 @@ proptest! {
         let mut log = LogFile::of(&folder);
         // Nobody has moved the log yet, so each of its bytes was written once.
         let mut expected = fs::metadata(folder.log()).unwrap().len();
+        let mut found = Found::Counted;
         prop_assert_eq!(into_the_log(&store), counted(expected));
         for happens in happens {
             match happens {
@@ -128,11 +134,12 @@ proptest! {
                         Err::<(), _>(StoreError::TooMuch)
                     });
                     prop_assert!(taken_back.is_err());
+                    found = Found::Estimated;
                 }
                 Happens::Checkpoint => move_the_log(&folder),
             }
             expected += log.written();
-            prop_assert_eq!(into_the_log(&store), counted(expected));
+            prop_assert_eq!(into_the_log(&store), Reading::Known(expected, found));
         }
     }
 }
@@ -258,6 +265,41 @@ fn a_checkpoint_that_fails_counts_as_if_it_had_moved_the_whole_log_and_so_does_t
     assert_eq!(into_the_database(&store), at_most(in_log + now));
 }
 
+/// This one has moved every page before it fails, which is the most that one can. The file of the log is as long as the log
+/// ever was, and that is no sign of what is in it.
+#[test]
+fn a_checkpoint_that_fails_with_a_short_log_in_a_long_file_counts_the_log_and_that_is_still_at_most()
+ {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    fill_the_log(&mut writer);
+    assert_eq!(ended(&store).failed, None);
+    let (first, _) = pages(&folder);
+    assert_eq!(into_the_database(&store), at_most(first));
+    let old = fs::read(folder.file()).unwrap();
+    let full = ffi::Error::new(ffi::SQLITE_FULL);
+    let mut fails = Some(rusqlite::Error::SqliteFailure(full, None));
+    before(&store, move |connection| {
+        let Some(error) = fails.take() else {
+            return Ok(());
+        };
+        connection.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))?;
+        Err(error)
+    });
+    store_rows(&mut writer, 1_200);
+    wait_until("it has failed", || store.checkpoints().failed.is_some());
+    let (in_log, moved) = pages(&folder);
+    assert!(
+        moved == in_log && in_log < first,
+        "{moved}, {in_log}, {first}"
+    );
+    assert_eq!(into_the_database(&store), at_most(first + in_log));
+    let new = fs::read(folder.file()).unwrap();
+    let is_new = |(place, page): &(usize, &[u8])| old.chunks(4_096).nth(*place) != Some(*page);
+    let written = new.chunks(4_096).enumerate().filter(is_new).count();
+    assert!(written > 0 && written <= usize::try_from(in_log).unwrap());
+}
+
 /// SQLite says then that it has moved nothing: the number that it gives is that of the new log.
 #[test]
 fn a_log_that_begins_anew_before_the_checkpoint_has_read_its_numbers_counts_with_all_its_pages() {
@@ -285,17 +327,270 @@ fn a_log_that_begins_anew_before_the_checkpoint_has_read_its_numbers_counts_with
     }
 }
 
-/// The other way would be a number that has missed some, and nobody would see that.
+/// SQLite only grows a log before it begins it anew, so a shorter one is another, whatever its header says.
 #[test]
-fn a_log_whose_header_cannot_be_read_makes_its_number_unknown_and_not_smaller() {
+fn a_log_that_is_shorter_after_a_checkpoint_than_it_was_counts_with_all_the_pages_that_it_had() {
     let folder = Folder::new();
-    let (store, _writer) = open(&folder);
-    let own = Written::of(Found::Counted);
+    let (store, mut writer) = open(&folder);
+    store_rows(&mut writer, 5);
+    let bytes = &store.0.checkpointer.bytes;
+    let more = pages(&folder).0 + 1;
+    let looks = other(&folder, "");
+    let had = (more.unsigned_abs(), 0);
+    bytes.moved(&looks, bytes.salts(), had, &mut None);
+    assert_eq!(into_the_database(&store), at_most(more));
+}
+
+const NOT_READ: Reading = Reading::Unknown(Reason::NotRead);
+
+/// The other way would be a number that has missed some, and nobody would see that. The header is there again for the
+/// second commit, and nobody knows then how long the log was before it.
+#[test]
+fn a_header_that_cannot_be_read_makes_its_writer_and_the_next_one_unknown_and_no_other() {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    store_rows(&mut writer, 5);
+    let bytes = &store.0.checkpointer.bytes;
+    let now = pages(&folder).0.unsigned_abs();
+    let whole = fs::read(folder.log()).unwrap();
+    let of_a_commit = |added| {
+        let own = Written::of(Found::Counted);
+        bytes.committed(now + added, Some(&own));
+        own.total()
+    };
+    assert_eq!(of_a_commit(1), counted(4_120));
+    cut_the_log(&folder);
+    assert_eq!(of_a_commit(100), NOT_READ);
+    fs::write(folder.log(), whole).unwrap();
+    let after = [101, 102, 104].map(of_a_commit);
+    assert_eq!(after, [NOT_READ, counted(4_120), counted(2 * 4_120)]);
+    assert_eq!(into_the_log(&store), NOT_READ);
+}
+
+/// Leaves less of the log than its header, for as long as SQLite does not need it.
+fn cut_the_log(folder: &Folder) {
     let log = fs::OpenOptions::new().write(true).open(folder.log());
     log.unwrap().set_len(10).unwrap();
-    store.0.checkpointer.committed(5, Some(&own));
-    let unknown = Reading::Unknown(Reason::NotRead);
-    assert_eq!([into_the_log(&store), own.total()], [unknown; 2]);
+}
+
+/// Whoever opens the store gets no error for that: this makes the numbers as the opening does.
+#[test]
+fn a_log_that_cannot_be_read_when_the_store_opens_takes_its_numbers_away_and_nothing_else() {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    store_rows(&mut writer, 5);
+    let [log, aside] = [folder.log(), folder.log().with_extension("aside")];
+    let opened_with = |pages| {
+        let bytes = Bytes::of(&store.0.files, pages, 4_096);
+        let first = bytes.into_the_log.total();
+        bytes.committed(pages + 1, None);
+        [first, bytes.into_the_log.total()]
+    };
+    assert_eq!(opened_with(7), [counted(0), counted(4_120)]);
+    fs::rename(&log, &aside).unwrap();
+    assert_eq!([opened_with(7), opened_with(0)], [[NOT_READ; 2]; 2]);
+    // Another file with the same bytes.
+    fs::copy(&aside, &log).unwrap();
+    assert_eq!(opened_with(7), [NOT_READ; 2]);
+    fs::rename(&aside, &log).unwrap();
+    cut_the_log(&folder);
+    assert_eq!(opened_with(7), [NOT_READ; 2]);
+    // The log of a new store has no header yet.
+    assert_eq!(opened_with(0)[0], counted(0));
+}
+
+/// It has no index, so a row changes one page.
+const PAGES: Shape = Shape {
+    name: "base_page",
+    table: "CREATE TABLE base_page (number INTEGER PRIMARY KEY, words TEXT NOT NULL, turn INTEGER NOT NULL) STRICT",
+    indexes: &[],
+};
+
+/// A store that has 600 rows, each on a page of its own, from changes that are not large.
+fn open_with_600_pages(folder: &Folder) -> (Store, Writer) {
+    let store = Store::open(&folder.file()).unwrap();
+    let mut writer = store.writer(&[PAGES]).unwrap();
+    let row = "x".repeat(3_000);
+    for _ in 0..600 / 100 {
+        let changed = writer.change(|change| {
+            let sql = "INSERT INTO base_page (words, turn) VALUES (?, 1)";
+            let mut rows = 0..100;
+            rows.try_for_each(|_| change.execute(sql, [&row]).map(drop))?;
+            Ok::<_, StoreError>(())
+        });
+        changed.unwrap();
+    }
+    (store, writer)
+}
+
+/// Changes the first so many of these pages. One whose bytes stay the same would not be written.
+const CHANGE: &str = "UPDATE base_page SET turn = turn + 1 WHERE number <= :pages";
+
+/// It is SQLite that decides how many, so this fails when that changes. The last change shows that the log is looked at
+/// before the commit.
+#[test]
+fn a_change_of_400_pages_is_not_in_the_log_before_its_commit_however_often_it_changes_them() {
+    let folder = Folder::new();
+    let (store, mut writer) = open_with_600_pages(&folder);
+    let mut log = LogFile::of(&folder);
+    let mut change = |pages: u64| {
+        let mut early = 0;
+        let changed = writer.change(|change| {
+            for _ in 0..3 {
+                change.execute(CHANGE, [pages.cast_signed()])?;
+            }
+            early = log.written();
+            Ok::<_, StoreError>(())
+        });
+        changed.unwrap();
+        [early, log.written()]
+    };
+    let before = bytes_of(into_the_log(&store));
+    assert_eq!(change(IN_MEMORY), [0, IN_MEMORY * 4_120]);
+    assert_eq!(into_the_log(&store), counted(before + IN_MEMORY * 4_120));
+    assert!(change(600)[0] > 0);
+}
+
+fn found_of(reading: Reading) -> Found {
+    match reading {
+        Reading::Known(_, found) => found,
+        Reading::Unknown(_) => panic!("{reading}"),
+    }
+}
+
+/// The other way would be a number that is told as counted and is several times too low.
+#[test]
+fn a_change_of_more_pages_makes_the_numbers_of_its_writer_and_of_the_log_estimated_until_the_next_start()
+ {
+    let folder = Folder::new();
+    let (store, mut core) = open_with_600_pages(&folder);
+    let mut log = LogFile::of(&folder);
+    let parts = [PART, "another part"];
+    let writers = parts.map(|part| store.service_writer(part, &[PAGES], PATIENCE).unwrap());
+    let [mut large, mut another] = writers;
+    let of = parts.map(|part| store.written_by(part));
+    let in_all = || [into_the_log(&store), of[0].total(), of[1].total()];
+    let found = || in_all().map(found_of);
+    let change = |pages: u64| {
+        let pages = Value::Integer(pages.cast_signed());
+        let change = Statement::new(CHANGE, vec![(":pages", pages)]);
+        Prepared::of(None, vec![Step::Run(change)]).unwrap()
+    };
+    let small = change(1);
+    assert!(patiently(&mut large, &change(IN_MEMORY)).0.is_ok());
+    assert_eq!(found(), [Found::Counted; 3]);
+    let before = in_all().map(bytes_of);
+    log.written();
+    assert!(patiently(&mut large, &change(IN_MEMORY + 1)).0.is_ok());
+    let expected = [Found::Estimated, Found::Estimated, Found::Counted];
+    assert_eq!(found(), expected);
+    let after = in_all().map(bytes_of);
+    let added = log.written();
+    assert!(added > IN_MEMORY * 4_120);
+    assert_eq!(after, [before[0] + added, before[1] + added, before[2]]);
+    // It stays so with small changes, and when the log begins anew.
+    for _ in 0..2 {
+        assert!(patiently(&mut large, &small).0.is_ok());
+        assert!(patiently(&mut another, &small).0.is_ok());
+        let of_the_core = core.change(|it| Ok::<_, StoreError>(it.execute(CHANGE, [1])?));
+        assert_eq!(of_the_core, Ok(1));
+        assert_eq!(found(), expected);
+        move_the_log(&folder);
+    }
+    drop((large, another, core, store));
+    let store = Store::open(&folder.file()).unwrap();
+    assert_eq!(into_the_log(&store), counted(0));
+}
+
+/// What a service tries, and what ends it.
+type Tries = fn(&Folder, &mut ServiceWriter);
+
+const BUSY: Tries = |folder, service| {
+    let _process = other(folder, "BEGIN IMMEDIATE");
+    service.wait_at_most(Duration::ZERO);
+    let busy = service.change(&notes_with(&["one"]));
+    assert_eq!(busy, refused(StoreError::Busy));
+};
+
+const CONDITION: Tries = |_, service| {
+    let nothing = Statement::new("DELETE FROM base_note WHERE number = 0", Vec::new());
+    let change = Prepared::of(Some(nothing), vec![Step::Run(note("one"))]);
+    assert_eq!(service.change(&change.unwrap()), Ok(Done::AlreadyThere));
+};
+
+const NO_TABLE: Tries = |_, service| {
+    let nowhere = Statement::new("DELETE FROM base_nowhere", Vec::new());
+    let change = Prepared::of(None, vec![Step::Run(nowhere)]);
+    assert!(service.change(&change.unwrap()).is_err());
+};
+
+const AFTER_A_ROW: Tries = |_, service| {
+    let nowhere = Statement::new("DELETE FROM base_nowhere", Vec::new());
+    let change = Prepared::of(None, vec![Step::Run(note("one")), Step::Run(nowhere)]);
+    assert!(service.change(&change.unwrap()).is_err());
+};
+
+/// It has changed no row when the guard ends it.
+const GUARD: Tries = |_, service| {
+    let [_, endless, ..] = endless();
+    let too_long = service.change(&Prepared::of(Some(endless), Vec::new()).unwrap());
+    assert_eq!(too_long, refused(StoreError::HeldTooLong(SHORT)));
+};
+
+/// It has changed no row either: the disk fails while it reads.
+const DISK: Tries = |folder, service| {
+    let failed = service
+        .inner()
+        .change(|change| read_a_cut_log(folder, change));
+    assert!(matches!(failed, Err(ChangeError::NotStored(error)) if is_io_error(&error)));
+};
+
+/// The only row is the one that finds no room.
+const FULL_DISK: Tries = |_, service| {
+    let full = service.inner().change(insert_with_no_room);
+    assert_eq!(full, Err(ChangeError::NotStored(StoreError::Full)));
+};
+
+const PANIC: Tries = |_, service| {
+    let mut panics = || {
+        service
+            .inner()
+            .change(|_| -> Result<(), StoreError> { panic!("a bug") })
+    };
+    assert!(catch_unwind(AssertUnwindSafe(&mut panics)).is_err());
+};
+
+/// Nobody can say of these how much they have written, and it is in no commit. The last step of a change is with the other
+/// tests of a disk that fails.
+#[test]
+fn a_change_that_is_taken_back_makes_its_numbers_estimated_unless_it_has_changed_nothing() {
+    let cases: [(Found, Duration, Tries); 8] = [
+        (Found::Counted, PATIENCE, BUSY),
+        (Found::Counted, PATIENCE, CONDITION),
+        (Found::Counted, PATIENCE, NO_TABLE),
+        (Found::Estimated, PATIENCE, AFTER_A_ROW),
+        (Found::Estimated, SHORT, GUARD),
+        (Found::Estimated, PATIENCE, DISK),
+        (Found::Estimated, PATIENCE, FULL_DISK),
+        (Found::Estimated, PATIENCE, PANIC),
+    ];
+    for (at, (expected, limit, tries)) in cases.into_iter().enumerate() {
+        let folder = Folder::new();
+        let (store, mut core) = open(&folder);
+        let mut service = service(&store, limit);
+        write(&mut core, "to read").unwrap();
+        let [own, another] = [PART, "another part"].map(|part| store.written_by(part));
+        let all = || [into_the_log(&store), own.total(), another.total()];
+        let before = all().map(bytes_of);
+        tries(&folder, &mut service);
+        let [log, own, another] = before;
+        let expected = [
+            Reading::Known(log, expected),
+            Reading::Known(own, expected),
+            counted(another),
+        ];
+        assert_eq!(all(), expected, "{at}");
+    }
 }
 
 #[test]
@@ -305,7 +600,7 @@ fn what_the_writers_of_a_service_store_has_a_number_of_its_own_and_is_in_that_of
     let own = store.written_by(PART);
     assert_eq!(own.total(), counted(0));
     let mut log = LogFile::of(&folder);
-    let mut first = service(&store, SHORT);
+    let mut first = service(&store, PATIENCE);
     let mut bytes = log.written();
     assert_eq!(own.total(), counted(bytes));
     let mut stores = |service: &mut ServiceWriter| {
@@ -315,14 +610,8 @@ fn what_the_writers_of_a_service_store_has_a_number_of_its_own_and_is_in_that_of
     };
     stores(&mut first);
     // The one that takes its place goes on with the same number.
-    let mut next = service(&store, SHORT);
-    stores(&mut next);
+    stores(&mut service(&store, PATIENCE));
     let before = [own.total(), into_the_log(&store)];
-    // One that the guard has ended is in no log.
-    let [endless, ..] = endless();
-    let endless = Prepared::of(Some(endless), Vec::new()).unwrap();
-    assert!(next.change(&endless).is_err());
-    assert_eq!([own.total(), into_the_log(&store)], before);
     write(&mut core, "of the core").unwrap();
     assert_eq!(own.total(), before[0]);
     assert_ne!(into_the_log(&store), before[1]);

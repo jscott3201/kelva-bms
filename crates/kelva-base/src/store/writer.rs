@@ -339,6 +339,9 @@ impl Writer {
         };
         // Below the turn, so that a panic closes the connection before the next one has its turn.
         let mut open = open;
+        let bytes = &self.store.0.checkpointer.bytes;
+        let mut attempt = bytes.attempt(self.written.as_ref());
+        let (said, rows) = (Said::so_far(), open.connection.total_changes());
         let has_begun = |error: Option<&StoreError>| {
             has_waited();
             queue.holding().has_asked(error);
@@ -349,13 +352,16 @@ impl Writer {
             change(transaction)
         };
         let (changed, is_sound) = open.change(&self.store.0.files, wait, has_begun, change);
-        if self
-            .guard
-            .as_ref()
-            .is_some_and(|guard| guard.has_ended_it().is_some())
-        {
+        let guard = self.guard.as_ref();
+        let is_ended_by_the_guard = guard.is_some_and(|guard| guard.has_ended_it().is_some());
+        if is_ended_by_the_guard {
             queue.holding().is_ended_by_the_guard();
         }
+        let has_failed = is_ended_by_the_guard || said.had_io_error() || said.was_full();
+        // A rollback does not take the count of the rows back.
+        let has_changed = open.connection.total_changes() != rows;
+        attempt.is_counted = changed.is_ok() || !(has_failed || has_changed);
+        drop(attempt);
         let open = is_sound.then_some(open).filter(Open::is_idle);
         drop(turn);
         self.open = open;

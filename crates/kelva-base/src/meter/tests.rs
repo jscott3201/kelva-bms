@@ -131,6 +131,44 @@ fn a_number_says_how_it_was_found_and_a_writer_that_has_lost_count_has_none() {
 }
 
 #[test]
+fn a_writer_that_can_only_estimate_from_now_on_says_so_of_its_total_and_its_day_and_never_goes_back()
+ {
+    let scene = Scene::of(Found::Counted);
+    (0..24).for_each(|_| scene.an_hour_with(1));
+    let told = || scene.says().map(|reading| reading.to_string());
+    assert_eq!(told(), ["24 counted"; 2]);
+    scene.written.is_estimated();
+    assert_eq!(told(), ["24 estimated"; 2]);
+    (0..30).for_each(|_| scene.an_hour_with(1));
+    assert_eq!(told(), ["54 estimated", "24 estimated"]);
+    scene.written.is_lost(Reason::NotRead);
+    assert_eq!(told(), ["unknown not_read"; 2]);
+}
+
+/// Those of the first hour are those of a start. A later one was not there in the hours before, and has no day of them.
+#[test]
+fn a_writer_that_is_added_later_has_no_day_until_24_whole_hours_are_over_since_then() {
+    for (mut at, known_from) in [(0, 24), (3599, 24), (3600, 26), (30 * 3600 + 1800, 55)] {
+        let scene = Scene::of(Found::Counted);
+        scene.clock.advance(Duration::from_secs(at));
+        let late = Written::of(Found::Counted);
+        scene.meter.add("late", Source::written(late.clone()));
+        for hour in at / 3600..known_from + 2 {
+            late.add(1);
+            let Said::Written { day, .. } = scene.meter.readings(PATIENCE).parts[1].said else {
+                panic!("it writes");
+            };
+            let is_known = hour >= known_from;
+            let expected = if is_known { counted(24) } else { TOO_SHORT };
+            assert_eq!(day, expected, "{known_from}, {hour}");
+            let next = (hour + 1) * 3600;
+            scene.clock.advance(Duration::from_secs(next - at));
+            at = next;
+        }
+    }
+}
+
+#[test]
 fn only_the_parts_that_were_added_are_there_in_their_order_with_the_time_from_which_they_count() {
     let scene = Scene::of(Found::Counted);
     let other = Written::of(Found::Counted);
@@ -197,6 +235,56 @@ fn a_part_that_never_answers_holds_up_no_other_and_is_not_asked_again_until_it_h
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     drop(goes);
     assert!(looks.any(|_| answers(&meter)[0] == Ok(waits(1))));
+}
+
+/// The second part shows that both have asked the first one, because they are asked in this order.
+#[test]
+fn whoever_reads_while_another_one_does_has_the_same_answer_of_the_same_look() {
+    let meter = Meter::new(SimulatedClock::starting_at(UNIX_EPOCH).clock());
+    let asked: [Arc<AtomicUsize>; 2] = Default::default();
+    let (goes, may_go) = mpsc::channel::<()>();
+    let (counts, may_go) = (Arc::clone(&asked[0]), Mutex::new(may_go));
+    let slow = move || {
+        counts.fetch_add(1, Ordering::SeqCst);
+        may_go.lock().unwrap().recv().unwrap();
+        waits(1)
+    };
+    let counts = Arc::clone(&asked[1]);
+    let at_once = move || waits(counts.fetch_add(1, Ordering::SeqCst) as u64);
+    meter.add("slow", Source::asked(slow));
+    meter.add("at once", Source::asked(at_once));
+    thread::scope(|scope| {
+        let reads = [1, 2].map(|number| {
+            let read = scope.spawn(|| meter.readings(PATIENCE).parts.remove(0).said);
+            while asked[1].load(Ordering::SeqCst) < number {
+                thread::yield_now();
+            }
+            read
+        });
+        goes.send(()).unwrap();
+        for read in reads {
+            assert_eq!(read.join().unwrap(), Said::Answered(Ok(waits(1))));
+        }
+    });
+    assert_eq!(asked[0].load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn ten_parts_that_hang_have_one_limit_together_and_not_one_each() {
+    let meter = Meter::new(SimulatedClock::starting_at(UNIX_EPOCH).clock());
+    let limit = Duration::from_secs(1);
+    let hangs = || loop {
+        thread::park();
+    };
+    for name in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] {
+        meter.add(name, Source::asked(hangs));
+    }
+    let began = Instant::now();
+    let parts = meter.readings(limit).parts;
+    let took = began.elapsed();
+    let missing = Said::Answered(Err(Reason::NoAnswer));
+    assert!(parts.len() == 10 && parts.iter().all(|part| part.said == missing));
+    assert!((limit..5 * limit).contains(&took), "{took:?}");
 }
 
 #[test]

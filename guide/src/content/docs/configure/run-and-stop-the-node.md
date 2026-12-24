@@ -374,9 +374,11 @@ line says how many are lost.
 ### See what the node writes to the disk
 
 The node measures how many bytes it writes and how long its parts keep the store to themselves. The log has these lines
-when the node has started, once an hour, and at the end of a stop. All of them together take less than 100 KB a day.
+when the node has started, once an hour, and at the end of a stop. All of them together take less than 100 KB on a day
+without a restart. Each restart adds up to about 4 KB.
 
-A node that [ends itself](#when-the-node-ends-itself) with exit code 3, or is killed, writes no last ones.
+A node that [ends itself](#when-the-node-ends-itself) with exit code 3 writes no last ones. Neither does one that is
+killed, or that gets a second signal while it stops.
 
 | Line | What it tells |
 | --- | --- |
@@ -384,13 +386,14 @@ A node that [ends itself](#when-the-node-ends-itself) with exit code 3, or is ki
 | `how long the store was held` | `by` is a part of the node, as in `a part of the node held the store for long`. `changes` counts its changes since the start, and `longest_ms` is the time that the longest one kept the others out, in milliseconds. `over_50_ms` counts those that took longer than 50 ms. If that number grows fast, commands of people wait longer. |
 | `the longest waits for the store` | The longest time since the start that a change has waited, in milliseconds: `command_ms` for a command of a person, and `other_ms` for all others. |
 | `a part does not say what it uses` | The part did not answer within a second, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. |
+| `the log has no last lines about what the node uses` | At the end of a stop nobody could read the numbers within 2 seconds. This run has no last ones. |
 
 | `part` | What the bytes are |
 | --- | --- |
 | `log` | What the node has handed to standard error. The program that takes the lines decides how much of it gets to the disk. |
-| `node_store_log` | What the changes have added to the log file of the store. A change of more than about 1.8 MB can write more than that. |
+| `node_store_log` | What the stored changes have added to the log file of the store. It is `counted` until a change has more than about 1.6 MB, or is given up halfway. From then on it is `estimated` until the next start, because such a change can write more than it adds. |
 | `node_store_checkpoint` | What the node has moved from that log file into the database of the store. |
-| `snapshots` | What a stop stores of the fault rules. `part_of` says that `node_store_log` has these bytes too. |
+| `snapshots` | What a stop stores of the fault rules, and a small record from each start. `part_of` says that `node_store_log` has these bytes too. It becomes `estimated` in the same way. |
 
 A word behind each number says how good it is, in `found` or in the number itself:
 

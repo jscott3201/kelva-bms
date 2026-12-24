@@ -11,12 +11,14 @@
 //!
 //! - A writer adds what it writes to a number of its own, [`Written`], at once. No writer waits for that.
 //! - Any other part gives a function. It may wait for the lock of the part, and a part that hangs can hold that for good. So
-//!   each look runs on a thread of its own and has a limit, and one that has not come back gets no second one.
+//!   each look runs on a thread of its own and has a limit, and one that has not come back gets no second one. Whoever asks
+//!   meanwhile waits for the same look.
 //!
 //! # The figure a day
 //!
 //! It is that of the last 24 whole hours, by the boot clock, counted from when the meter was made. Until there are as many
-//! it is unknown. The hour that runs is never in it.
+//! it is unknown. The hour that runs is never in it. A writer that is added within the first hour counts as there from the
+//! beginning, as those of a start are. For a later one the 24 begin with the next hour.
 //!
 //! The meter learns when something was written by [looking](Meter::look). Bytes count in the hour in which they were seen.
 //! So when nobody has looked for longer than an hour, as when the machine slept, all of them are in the hour of the next
@@ -28,8 +30,7 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -114,6 +115,7 @@ pub struct Written(Arc<Count>);
 struct Count {
     found: Found,
     bytes: AtomicU64,
+    is_estimated: AtomicBool,
     lost: OnceLock<Reason>,
 }
 
@@ -124,13 +126,20 @@ impl Written {
         Self(Arc::new(Count {
             found,
             bytes: AtomicU64::new(0),
+            is_estimated: AtomicBool::new(false),
             lost: OnceLock::new(),
         }))
     }
 
     /// Adds what was just written. It waits for nobody.
     pub fn add(&self, bytes: u64) {
-        self.0.bytes.fetch_add(bytes, Ordering::Relaxed);
+        // Whoever sees them sees what was said of them before.
+        self.0.bytes.fetch_add(bytes, Ordering::Release);
+    }
+
+    /// The writer can only estimate what it adds next, so its whole number is [`Found::Estimated`] from now on.
+    pub fn is_estimated(&self) {
+        self.0.is_estimated.store(true, Ordering::Relaxed);
     }
 
     /// The writer does not know how much it has just written, so nobody knows the number from now on.
@@ -142,14 +151,19 @@ impl Written {
     /// All of it since the writer began.
     #[must_use]
     pub fn total(&self) -> Reading {
-        self.reading(Some(self.0.bytes.load(Ordering::Relaxed)))
+        self.reading(Some(self.0.bytes.load(Ordering::Acquire)))
     }
 
     /// `bytes` of this writer, with what they are worth. `None` when it is too early for them.
     fn reading(&self, bytes: Option<u64>) -> Reading {
+        let found = if self.0.is_estimated.load(Ordering::Relaxed) {
+            Found::Estimated
+        } else {
+            self.0.found
+        };
         match (self.0.lost.get(), bytes) {
             (Some(reason), _) => Reading::Unknown(*reason),
-            (None, Some(bytes)) => Reading::Known(bytes, self.0.found),
+            (None, Some(bytes)) => Reading::Known(bytes, found),
             (None, None) => Reading::Unknown(Reason::TooShort),
         }
     }
@@ -164,8 +178,6 @@ pub enum Answer {
     Waited(LongestWaits, Found),
 }
 
-type Ask = Arc<dyn Fn() -> Answer + Send + Sync>;
-
 /// How a part is read.
 pub struct Source(Kind);
 
@@ -175,11 +187,22 @@ enum Kind {
         part_of: Option<&'static str>,
         hours: Box<Hours>,
     },
-    Asked {
-        ask: Ask,
-        /// Whether a look has not come back.
-        is_out: Arc<AtomicBool>,
-    },
+    Asked(Arc<Asked>),
+}
+
+struct Asked {
+    ask: Box<dyn Fn() -> Answer + Send + Sync>,
+    looks: Mutex<Looks>,
+    is_back: Condvar,
+}
+
+/// The looks at one part. There is one at a time.
+#[derive(Default)]
+struct Looks {
+    is_out: bool,
+    /// How many have come back, and what the last of them has brought. `None` when it has failed.
+    back: u64,
+    answer: Option<Answer>,
 }
 
 impl Source {
@@ -207,10 +230,11 @@ impl Source {
     /// close before the node ends.
     #[must_use]
     pub fn asked(ask: impl Fn() -> Answer + Send + Sync + 'static) -> Self {
-        Self(Kind::Asked {
-            ask: Arc::new(ask),
-            is_out: Arc::default(),
-        })
+        Self(Kind::Asked(Arc::new(Asked {
+            ask: Box::new(ask),
+            looks: Mutex::default(),
+            is_back: Condvar::new(),
+        })))
     }
 }
 
@@ -219,7 +243,9 @@ impl Source {
 struct Hours {
     /// Those that are over, the last one at the end.
     over: [u64; HOURS],
-    /// The one that runs, counted from the first of the meter, and what was seen in it so far.
+    /// The first that may be in a day, counted from the first of the meter.
+    first: u64,
+    /// The one that runs, and what was seen in it so far.
     hour: u64,
     running: u64,
     /// All that was ever seen.
@@ -242,7 +268,7 @@ impl Hours {
 
     /// The last 24 that are over. `None` before there are as many.
     fn day(&self) -> Option<u64> {
-        (self.hour >= HOURS as u64).then(|| self.over.iter().sum())
+        (self.hour >= self.first + HOURS as u64).then(|| self.over.iter().sum())
     }
 }
 
@@ -308,7 +334,12 @@ impl Meter {
     }
 
     /// Adds the part `name`, which no other has. What a writer has written before counts too, in the hour that runs.
-    pub fn add(&self, name: &'static str, source: Source) {
+    pub fn add(&self, name: &'static str, mut source: Source) {
+        if let Kind::Written { hours, .. } = &mut source.0 {
+            // One that began within an hour does not have the whole of it.
+            let hour = self.hour();
+            hours.first = if hour == 0 { 0 } else { hour + 1 };
+        }
         self.with(|parts| parts.push((name, source)));
     }
 
@@ -328,10 +359,19 @@ impl Meter {
         )]
         let now = Instant::now;
         let until = now() + limit;
-        let asked = self.with(|parts| parts.iter().map(|(_, part)| part.ask()).collect::<Vec<_>>());
-        let answers = asked.into_iter().map(|answer| {
+        let asked = |(_, source): &(_, Source)| match &source.0 {
+            Kind::Asked(asked) => Some(Arc::clone(asked)),
+            Kind::Written { .. } => None,
+        };
+        let asked: Vec<_> = self.with(|parts| parts.iter().map(asked).collect());
+        // All of them begin before the first one is waited for, and nobody waits for the registry meanwhile.
+        let looks = asked
+            .into_iter()
+            .map(|asked| asked.map(|asked| (asked.look(), asked)));
+        let looks: Vec<_> = looks.collect();
+        let answers = looks.into_iter().map(|look| {
             let left = until.saturating_duration_since(now());
-            answer.and_then(|answer| answer.recv_timeout(left).ok())
+            look.and_then(|(before, asked)| asked.answer_after(before, left))
         });
         let answers: Vec<_> = answers.collect();
         // Only now, so that a number of bytes is no older than the lines that tell of it. A part that was added meanwhile
@@ -351,13 +391,18 @@ impl Meter {
         }
     }
 
-    fn see(&self, parts: &mut [(&'static str, Source)]) -> u64 {
+    /// How many whole hours it has run.
+    fn hour(&self) -> u64 {
         let now = self.0.clock.now().monotonic();
         let runs = now.checked_duration_since(self.0.since.monotonic());
-        let hour = runs.unwrap_or_default().as_secs() / HOUR;
+        runs.unwrap_or_default().as_secs() / HOUR
+    }
+
+    fn see(&self, parts: &mut [(&'static str, Source)]) -> u64 {
+        let hour = self.hour();
         for (_, source) in parts {
             if let Kind::Written { written, hours, .. } = &mut source.0 {
-                hours.see(hour, written.0.bytes.load(Ordering::Relaxed));
+                hours.see(hour, written.0.bytes.load(Ordering::Acquire));
             }
         }
         hour
@@ -370,37 +415,51 @@ impl Meter {
     }
 }
 
-impl Source {
-    /// Begins to ask the part, on a thread of its own. `None` when there is none to ask, or when it has not answered the
-    /// last time.
-    fn ask(&self) -> Option<Receiver<Answer>> {
-        /// The look, until it has come back, also with a panic.
-        struct Out(Arc<AtomicBool>);
+impl Asked {
+    /// Begins a look on a thread of its own, unless one has not come back. Gives how many had come back before.
+    fn look(self: &Arc<Self>) -> u64 {
+        /// The look, until it is over: also with a panic, and when there is no thread for it.
+        struct Out(Arc<Asked>, Option<Answer>);
 
         impl Drop for Out {
             fn drop(&mut self) {
-                self.0.store(false, Ordering::Release);
+                let mut looks = self.0.looks();
+                looks.is_out = false;
+                looks.back += 1;
+                looks.answer = self.1.take();
+                self.0.is_back.notify_all();
             }
         }
 
-        let Kind::Asked { ask, is_out } = &self.0 else {
-            return None;
-        };
-        if is_out.swap(true, Ordering::AcqRel) {
-            return None;
+        let mut looks = self.looks();
+        let before = looks.back;
+        if std::mem::replace(&mut looks.is_out, true) {
+            return before;
         }
-        let (out, ask) = (Out(Arc::clone(is_out)), Arc::clone(ask));
-        let (tell, told) = channel();
-        let look = move || {
-            let answer = ask();
-            drop(out);
-            // Nobody waits any more when it took too long.
-            let _ = tell.send(answer);
-        };
+        drop(looks);
+        let mut out = Out(Arc::clone(self), None);
+        let look = move || out.1 = Some((out.0.ask)());
         let thread = thread::Builder::new().name("kelva-meter".to_owned());
-        thread.spawn(look).ok().map(|_| told)
+        drop(thread.spawn(look));
+        before
     }
 
+    /// What the part has said since as many looks as `before` had come back. Waits for it for `limit` at most.
+    fn answer_after(&self, before: u64, limit: Duration) -> Option<Answer> {
+        let is_out = |looks: &mut Looks| looks.back == before;
+        let waited = self.is_back.wait_timeout_while(self.looks(), limit, is_out);
+        let (looks, waited) = waited.unwrap_or_else(PoisonError::into_inner);
+        let answer = looks.answer.clone();
+        answer.filter(|_| !waited.timed_out())
+    }
+
+    fn looks(&self) -> MutexGuard<'_, Looks> {
+        // No code of a part runs with it.
+        self.looks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Source {
     fn said(&self, answer: Option<Answer>) -> Said {
         match &self.0 {
             Kind::Written {
@@ -412,7 +471,7 @@ impl Source {
                 day: written.reading(hours.day()),
                 part_of: *part_of,
             },
-            Kind::Asked { .. } => Said::Answered(answer.ok_or(Reason::NoAnswer)),
+            Kind::Asked(_) => Said::Answered(answer.ok_or(Reason::NoAnswer)),
         }
     }
 }

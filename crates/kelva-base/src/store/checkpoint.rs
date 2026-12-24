@@ -175,7 +175,7 @@ impl Checkpointer {
             Ok(pages) => self.bytes.moved(&open, before, *pages, last),
             // It has not begun.
             Err(error) if is_busy(error) => {}
-            Err(_) => self.bytes.has_failed_to_move(),
+            Err(_) => self.bytes.has_failed_to_move(&open, before),
         }
         if !moved.as_ref().is_err_and(is_io_error) {
             *connection = Some(open);

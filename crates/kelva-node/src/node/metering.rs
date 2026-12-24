@@ -18,7 +18,7 @@ use tokio::time::sleep;
 use tracing::{info, warn};
 
 use super::aside::{READ, aside};
-use super::health::Pace;
+use super::health::{LOOK, Pace};
 
 /// How long the parts have to say what they use, all together. It is less than what whoever waits for them has.
 const ANSWER: Duration = Duration::from_secs(1);
@@ -48,16 +48,29 @@ impl Metering {
     /// back, and may be dropped and called again at any time.
     pub(super) async fn follow(&mut self) -> Infallible {
         loop {
-            sleep(self.pace.left()).await;
-            let hour = Some(self.meter.look());
-            if self.told != hour && self.tell().await {
-                self.told = hour;
+            let mut left = self.pace.left();
+            if left.is_zero() {
+                let hour = Some(self.meter.look());
+                if self.told != hour && self.tell().await {
+                    self.told = hour;
+                }
+                left = LOOK;
             }
+            sleep(left).await;
+        }
+    }
+
+    /// Writes the last lines, or that there are none.
+    pub(super) async fn tell_the_last(&self) {
+        if !self.tell().await {
+            warn!(
+                "the log has no last lines about what the node uses, because nobody could read it in time"
+            );
         }
     }
 
     /// Writes the lines as they are now. `false` when there are none, because no thread came to read the parts in time.
-    pub(super) async fn tell(&self) -> bool {
+    async fn tell(&self) -> bool {
         let meter = self.meter.clone();
         let readings = aside(READ, move || meter.readings(ANSWER)).await;
         readings.iter().for_each(tell);
