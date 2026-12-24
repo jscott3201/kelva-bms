@@ -123,7 +123,7 @@ Rule 7 of AIO-18, plan is the only road to a change, holds for the `commit` and 
 
 | Agent road | Kinds |
 | --- | --- |
-| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing") |
+| Commit (level 3, inside its grant) | A command at the Agent level, a tuning input included; a named action whose own definition says `commit`; a one-off schedule change inside the schedule's agent limits; none of these when it would move a point that is closed to agents ([command-authority.md](command-authority.md), "Points that agents keep off"); acknowledge, snooze or dismiss a case of severity 3 or 4 that holds no posted alarm. At level 4 only: publish a draft of its own ("Publishing") |
 | Propose (level 2) | Everything in the row above; a named action whose definition says `propose`; an override with an end date; an acknowledgement of one to 50 alarms, none of them Critical, a shelf, out of service, an upstream link, attaching an alarm to a case; an alarm rule or limit edit; a meter's high-use limit; after v0.12, a savings study or an adjustment to one; a schedule, calendar or following edit; an operated setting; a route, rota or subscription; enabling a fault rule, or a set of them, and a retune; a snooze or dismissal of a case of severity 1 or 2; a sequence promotion with its evidence; an opt out, a shed or a demand policy change; a survey, capture or scan plan; a recording or retention policy, an invalid span, an import mapping; a configured value; a handover of equipment from the BMS; publishing a draft it wrote, of any class it may draft |
 | Direct | The list in "Writes that need no plan" |
 | None | The table "Not for agents" |
@@ -183,7 +183,9 @@ to it. What bounds that:
   and stays bad until a person accepts one. A draft that sets or changes that value, also on a new
   point, is a person's to publish ([driver-binding.md](driver-binding.md), "Modbus"; design lead,
   2026-12-23).
-- Starting the scan that finds a device, and accepting a class, stay with people.
+- Starting the scan that finds a device, and accepting a class or a site type, stay with people. To make a type and to
+  put one on a unit or a point are both such facts, so a draft that holds one is never an agent's to publish, though
+  the row is of the label class. A site's own word for a class is set by a person.
 
 A company record, and which company a person or an agent belongs to, decide what a reader sees. They are
 of the authority class, so an agent never publishes them (AIO-984).
@@ -198,7 +200,7 @@ token marked as an agent's.
 | Trip or reset a stop switch; use the Emergency level; take over another writer's value | None |
 | Submit, cancel or end an occupant request of any type | None, and no proposal ([api-agent-interface.md](api-agent-interface.md), "Operations and callers") |
 | Log, resolve or open again a comfort call, or read its caller text or occupant reference | A note on the call ([occupant-services.md](occupant-services.md), "Rights") |
-| Change the allow list or a limit in it, or the level table | None, and no draft, except a handover of equipment from the BMS, which it may propose. It may say in a note or a reply which limits the site model and the library card suggest |
+| Change the allow list or a limit in it, open a point to agents, or change the level table | None, and no draft, except a handover of equipment from the BMS, which it may propose. It may say in a note or a reply which limits the site model and the library card suggest |
 | Acknowledge, shelve, take out of service, own or pass an alarm; send, mute or pause a notification | Propose, where the table above lists it |
 | Set or change the security contact; turn security notices off for anyone | None, and no proposal ([notifications-escalation.md](notifications-escalation.md), “Security notices”) |
 | Accept a fact | Draft the facts; they wait in the classification review |
@@ -252,7 +254,7 @@ longer than the grant's ceiling.
 1. **No value.** A renewal repeats the claim's value. A new value needs a plan.
 2. **The same decision.** Each claim is judged as if it were written now, by every check of steps 2 to 4
    of the write path in [command-authority.md](command-authority.md), the write budget aside: the grant and its sponsor, the
-   allow list, the qualification, a suspended replacement, who owns the equipment, the stop switches,
+   allow list, the point's opening to agents, the qualification, a suspended replacement, who owns the equipment, the stop switches,
    the clock profile on a virtual machine, and the limits against the sequence's present value. A
    refused renewal names the rule and leaves the claim to end at its present lease.
 3. **The end only moves later**, to now plus the lease. A shorter length changes nothing. A repeat is
@@ -313,7 +315,8 @@ Beyond a limit the call is refused with `note_limit`.
 ## Long work is a job
 
 An operation that may outlast its call is marked **job** in the catalog, and always answers with a job.
-Surveys, captures, replays, trials over history and history exports are jobs, for people and agents.
+Surveys, captures, replays, trials over history, history exports and fetching a span back from the archive
+are jobs, for people and agents.
 
 | Field | Rule |
 | --- | --- |
@@ -333,7 +336,8 @@ Surveys, captures, replays, trials over history and history exports are jobs, fo
   start that kind may cancel anyone's. Cancelling a finished job whose result is still held, such as a
   canvas replay, drops the result at once.
 - A restart ends every job as failed with `node_restarted`, and the caller starts it again if it still
-  wants it. Stop agents, a suspension or a disabled agent cancels that agent's jobs.
+  wants it. Fetching from the archive is the exception: it goes on from the last part on disk, and its
+  deadline is worked out from its size ([histories.md](histories.md)). Stop agents, a suspension or a disabled agent cancels that agent's jobs.
 - The protocol's own tasks extension stays unused in v0.11 (AIO-569). If it is taken up later it wraps
   this record.
 

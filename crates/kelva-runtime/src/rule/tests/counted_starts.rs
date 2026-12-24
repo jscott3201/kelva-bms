@@ -48,7 +48,8 @@ fn rule() -> FaultRule {
     let bundle = open_control_library::bundle("CHW-0009").unwrap();
     let outputs = ["yWindowValid"];
     let (graph, vectors, card) = (bundle.graph(), bundle.vectors(), bundle.card());
-    let refused = FaultRule::from_parts("CHW-0009", graph, vectors, card, &outputs);
+    let class = RestartClass::Counter;
+    let refused = FaultRule::from_parts("CHW-0009", graph, vectors, card, &outputs, class);
     assert!(matches!(refused, Err(RuleError::NoKnownSpan(_))));
 
     let mut engine = Engine::new();
@@ -62,6 +63,7 @@ fn rule() -> FaultRule {
         grid: Grid::new(period_of(vectors).unwrap()).unwrap(),
         settling: Duration::from_secs(3600),
         severity: Severity::Warning,
+        restart_class: class,
         timers: Vec::new(),
     }
 }

@@ -163,7 +163,12 @@ fn configured(row: &PointRow) -> Option<ConfiguredPoint> {
     let source = PointSource {
         point: point.id,
         device: row.device.as_ref()?.value,
-        address: PointAddress::present_value(object.number, row.instance.as_ref()?.value),
+        address: PointAddress::Bacnet {
+            object_type: object.number,
+            instance: row.instance.as_ref()?.value,
+            property: row.property.as_ref()?.value,
+            index: None,
+        },
     };
     Some(ConfiguredPoint { point, source })
 }

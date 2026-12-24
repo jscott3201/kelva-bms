@@ -14,9 +14,9 @@ Kelva can take on new protocols and new outside systems without changing its cor
 
 Status: accepted by the owner on 2026-12-19 (AIO-312), with its three owner questions decided as recommended. Design only; nothing here is built, compiled or measured.
 
-**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy of a node's data held off site, a cloud store included, is a reader that pulls through the site link by cursor, not a destination of a push outbox. Gap 7 remains for pushing samples to a broker or data platform the site runs. *(Since then: the logging note and the owner made two scoped push exceptions, log destinations with the journal copy and the copy of sealed history files to the site's own archive target, and gap 7 closed as a reader; see the next amendment and “Data out: one egress model”.)*
+**Amended by [site-link.md](site-link.md) (AIO-51, owner, 2026-12-20).** A copy of a node's data held off site, a cloud store included, is a reader that pulls through the site link by cursor, not a destination of a push outbox. Gap 7 remains for pushing samples to a broker or data platform the site runs. *(Since then: the logging note and the owner made two scoped push exceptions, log destinations with the journal copy and the copy of sealed history files to the archive target that the site names, and gap 7 closed as a reader; see the next amendment and “Data out: one egress model”.)*
 
-**Amended by the sample feed design (AIO-320, owner, 2026-12-21).** Gap 7 closes as a reader, not a push: the owner chose the reader over a third push exception. A sample feed to a broker or data platform, the site's own included, is a separate process, `kelva feed`, a command of the `kelva` tool: it reads the event stream by cursor under a service principal and publishes to the broker. The node adds no push path for samples and never holds a broker's address or credentials. The copy of sealed history files to the site's own archive target stays the node's push ([histories.md](histories.md)). See “Sample feeds after the first release”.
+**Amended by the sample feed design (AIO-320, owner, 2026-12-21).** Gap 7 closes as a reader, not a push: the owner chose the reader over a third push exception. A sample feed to a broker or data platform, the site's own included, is a separate process, `kelva feed`, a command of the `kelva` tool: it reads the event stream by cursor under a service principal and publishes to the broker. The node adds no push path for samples and never holds a broker's address or credentials. The copy of sealed history files to the archive target that the site names stays the node's push ([histories.md](histories.md)). See “Sample feeds after the first release”.
 
 The recommendation, in nine points:
 
@@ -42,7 +42,7 @@ These are settled and are not reopened here.
 | Samples carry quality (ok, stale, bad, down, disabled, never read) and device flags apart; node receive time, start counter, sequence number | AIO-8 amended, data flow review | Every protocol maps into this one set |
 | Three point source kinds in one pt\_ id space: field, published, node-held | AIO-194, AIO-165 | The API-fed network adds a fourth way in, not a fourth kind |
 | One HTTP API with a typed operation catalog, SSE stream, signed webhooks for events only; MCP in the node; no in-process app plugins | API and agents (AIO-18) | Diagnostic tools become catalog operations |
-| Haystack served read-only on the API listener from v0.15 Integrate (owner, 2026-12-20 and 2026-12-22, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
+| Haystack served read-only on the API listener from v0.16 Integrate (owner, 2026-12-20 and 2026-12-22, AIO-531); node serves a minimal BACnet device in v1 | AIO-18, AIO-8, AIO-531 | Both are serving surfaces in the egress model |
 | No listener beyond those the lifecycle note names: HTTPS on the management interface, BACnet/IP on the field interface and, off by default, the SNMP notification listener; nothing outbound required; no telemetry | Node lifecycle (AIO-177) | The node is never an MQTT broker or OPC UA server in v1 |
 | One audit journal in a bottom crate, written in the change’s transaction | Data flow review, AIO-79 | Diagnose calls and egress registrations are journaled there |
 | Ontology = Brick plus named extension modules; a references module for protocol references | Ontology use review, ontology #38 | A protocol’s address becomes an RDF reference through that module |
@@ -62,13 +62,13 @@ Values from devices and outside systems enter through one intake; services read 
 | Path | What it carries | Enters through | When | State |
 | --- | --- | --- | --- | --- |
 | BACnet/IP driver | Samples, device facts, controller alarms by polling, trend logs, schedules | Read half to the point service; capabilities to alarms, history, schedules | v0.1 to v0.3; controller alarms v0.5.1; schedules v0.8; trend backfill v0.12 | Designed (AIO-8, AIO-92, AIO-84, AIO-133) |
-| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.15 | Designed (AIO-177, AIO-277) |
+| BACnet/SC driver | The same, over the site’s SC hub | The same | v0.16 | Designed (AIO-177, AIO-277) |
 | Haystack client driver | Samples, server tags as evidence, histories of an existing building management system (BMS) | Read half; history pull | v0.12 | Designed (AIO-193, AIO-149, AIO-134) |
 | Modbus driver | Samples from register maps | Read half | v0.11.1, over Modbus TCP, serial devices behind a TCP gateway included | Designed (AIO-8; AIO-317 with AIO-862 to 865) |
 | SNMP driver | Samples from OID maps by polling; a notification only brings a poll forward | Read half; the notification listener, UDP 162 on field interfaces, off by default | After the first release, not scheduled | Designed ([snmp-driver.md](snmp-driver.md), AIO-812) |
 | Read back after a write | The value the device now holds | Write half returns it as a sample | v0.6 | Designed (AIO-192) |
 | Requests to the node’s own BACnet device | Who-Is, reads of its Device object, COV notifications it asked for; later Load Control requests | Minimal device; later the demand resolver | v0.6; Load Control after v1 | Designed (AIO-191, AIO-173) |
-| HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.4 to v0.10; occupant requests v0.14 | Designed (AIO-18) |
+| HTTP API | Commands by plan and commit, drafts, operated fields, occupant requests | Application layer; commands become claims | v0.4 to v0.10; occupant requests v0.15 | Designed (AIO-18) |
 | MCP | The same operations for agents | The same application layer | v0.11 | Designed (AIO-160) |
 | Content | Library data package, device profiles, templates, integrator file packs | Schema-checked data with a digest, through the API | As services land | Designed (AIO-18, AIO-260) |
 | Files | History CSV, bulk edit CSV, update file; BMS backup later | API, then the owning service | v0.7.1 to v0.12 | Designed (AIO-128, AIO-255, AIO-273) |
@@ -88,7 +88,7 @@ Values from devices and outside systems enter through one intake; services read 
 | Site model export | Canonical JSON document; generated RDF graph | Pull | v0.6 to v0.11 | Designed (AIO-9, AIO-205) |
 | Packages and bundles | Handover package, support bundle, audit export, decommission record, backup bundle | Files; the first four signed by the node signing pair as [certificates-and-keys.md](certificates-and-keys.md) lists (the audit export, from v0.8.1, is unsigned and marked so until v0.11.2); the backup bundle encrypted, not signed | v0.12 | Designed (AIO-261, AIO-275) |
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
-| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.15 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
+| Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.16 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
 | Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3 store; v0.9 destinations | Designed (AIO-266, AIO-796) |
 | Samples to another system | A live feed to an MQTT broker or a data platform | Pull: `kelva feed`, a process outside the node, reads the stream by cursor and publishes; a complete copy reads sealed history files | After the first release | Designed (AIO-320) |
@@ -305,7 +305,7 @@ Webhooks, alarm email and web push, and OpenADR reports: events and acts. Sample
 Two copies off the node push without the outbox, each from a cursor of its own, because what they carry is a stream of records or of immutable files rather than events: a gap there is not "the oldest entries marked", and their budgets differ.
 
 - **Log destinations and the journal copy** read the log store and the journal by cursors kept in the log store directory, never in the node store, with their own budget, retry and gap rules ([logging.md](logging.md), "Delivery").
-- **The archive copy** copies sealed history files and scheduled bundles to the site's own archive target, each verified by digest after the copy. The history manifest records which sealed files are archived, and `bundles/index.json` which bundles are. A bundle is removed from the box after its copy is verified, or earlier only when the bundle retention cap forces it, with a node alarm ([configuration-identity.md](configuration-identity.md), "Where bundles go"). A failed copy is retried, never marked as a gap ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)).
+- **The archive copy** copies sealed history files and scheduled bundles to the archive target that the site names, its own or one that somebody else runs for it, each read back and verified by digest after the copy. The history manifest records which sealed files are archived, and `bundles/index.json` which bundles are. A bundle is removed from the box after its copy is verified, or earlier only when the bundle retention cap forces it, with a node alarm ([configuration-identity.md](configuration-identity.md), "Where bundles go"). A failed copy is retried, never marked as a gap ([histories.md](histories.md), [configuration-identity.md](configuration-identity.md)).
 
 Both go through the egress guard and are rows of the exposure statement. Nothing else pushes off the node.
 

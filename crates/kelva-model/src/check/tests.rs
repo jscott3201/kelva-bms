@@ -514,7 +514,14 @@ fn the_rows_of_a_site_lead_to_each_other_or_one_of_them_is_named() {
         let rows = site(|rows| drop(rows.as_object_mut().unwrap().remove(gone)));
         assert_eq!(found(&rows), expected, "without the {gone}");
     }
-    for key in ["FAN-1/status", "FAN-1/Status/2", "FAN-1Status", "Status"] {
+    for key in [
+        "FAN-1/status",
+        "FAN-1/Status/2",
+        "FAN-1Status",
+        "Status",
+        // Of another rule.
+        "FAN-2/Status",
+    ] {
         let rows = site(|rows| {
             let row = rows["rule_input"]["FAN-1/Status"].take();
             rows["rule_input"] = json!({ key: row });
@@ -523,6 +530,10 @@ fn the_rows_of_a_site_lead_to_each_other_or_one_of_them_is_named() {
     }
     let rows = site(|rows| rows["pump"] = json!({ "P-1": {} }));
     assert_eq!(found(&rows), ["pump - no_such_record"]);
+    // There is no head and no draft here, so no finding speaks of one.
+    let words = of_rows(&rows).first()[0].to_string();
+    let expected = "pump \"P-1\": there is no such record (no_such_record)";
+    assert_eq!(words, expected);
 }
 
 /// A unit and a type of object are names of other registers, and an id of a kind that has a record is looked up.

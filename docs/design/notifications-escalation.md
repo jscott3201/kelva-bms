@@ -279,8 +279,8 @@ An **access role** below is the Administrator role, or any role that holds Admin
 | Security contact | The security contact is set, changed, confirmed or removed | v0.9 |
 | Notices off | A person turns their own security notices off | v0.9 |
 | Agent raised | An agent is given a level above Observe (AIO-157) | v0.11 |
-| Provider changed | An identity provider (AIO-469) or a provider group row (AIO-953) is added, changed or removed, or an ended group role is given back | v0.15 |
-| Provider account | An account is made through an outside party's provider on an owner-held site, or an account is linked to a provider or unlinked (AIO-469) | v0.15 |
+| Provider changed | An identity provider (AIO-469) or a provider group row (AIO-953) is added, changed or removed, or an ended group role is given back | v0.16 |
+| Provider account | An account is made through an outside party's provider on an owner-held site, or an account is linked to a provider or unlinked (AIO-469) | v0.16 |
 
 A row that arrives after v0.9 is built and tested by the issue it names. A note that adds a new way into the node adds its row here.
 

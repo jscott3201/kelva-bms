@@ -318,7 +318,6 @@ fn time_zone(rows: &SiteRows, findings: &Findings) -> Option<ZoneName> {
 
 fn point(row: &Row<'_>) -> PointRow {
     let object = row.one_of("object_type", OBJECT_TYPES);
-    row.one_of("property", PROPERTIES);
     let kind = row.one_of("kind", KINDS);
     let (object, kind) = fitting(object, kind, row.findings);
     let stale_after = row.whole("stale_after_seconds", STALE_AFTER);
@@ -328,6 +327,7 @@ fn point(row: &Row<'_>) -> PointRow {
         device: row.read("device", |text| text.parse().map_err(Problem::NotAnId)),
         object,
         instance: row.whole("object_instance", INSTANCES),
+        property: row.one_of("property", PROPERTIES),
         accepts: kind.and_then(|kind| accepts(row, kind)),
         stale_after: stale_after.map(|Found { value, place }| Found {
             value: Duration::from_secs(value),
