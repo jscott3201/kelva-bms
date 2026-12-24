@@ -195,4 +195,4 @@ The node sends one command at a time. At most 8 wait for that, each for 5 second
 None of this holds a release back. One thing can: programs that are slow to send or to read, when they hold all
 128 connections. The release gets `too_many_connections` then. Send it again.
 
-The file `crates/kelva-api/openapi.json` in the repository describes every code.
+[Error codes](/reference/errors/) lists every code.

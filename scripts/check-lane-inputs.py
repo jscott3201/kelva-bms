@@ -7,7 +7,9 @@ change touches: a crate that includes ../../README.md as its rustdoc would other
 when that file changes. So that the lane rules and the tree cannot drift apart silently, this check
 refuses:
 
-- An include or a module path that leaves its crate, and an import that leaves web/ and guide/.
+- An include or a module path that leaves its crate.
+- An import in web/ or guide/, or a new URL("../x", ...) there, of a file outside both, unless
+  ci-lanes.sh says that a change to that file turns the web lane on.
 - A string in a crate that climbs ("../../docs/x.md") to a path whose change skips the Rust lane.
   That is how a test or a build script names a file it reads when it runs. The path counts from the
   crate's folder, which is CARGO_MANIFEST_DIR and the folder a test runs in, and ci-lanes.sh itself
@@ -92,24 +94,24 @@ def inside(path: Path, root: Path) -> bool:
 
 
 class NoLaneAnswer(SystemExit):
-    """The lane script failed, or did not say whether a path turns the Rust lane on.
+    """The lane script failed, or did not say whether a path turns the lane on.
 
     Nobody catches it but the self-test: it ends the check with its message and exit code 1.
     """
 
 
-def turns_rust_lane_on(path: str, lanes: Path) -> bool:
+def turns_lane_on(lane: str, path: str, lanes: Path) -> bool:
     """What the lane script says of a change to this one path, counted from the repository's root."""
     run = subprocess.run(
         ["bash", str(lanes), "--paths"], input=path + "\n", capture_output=True, encoding="utf-8"
     )
-    answer = [line for line in run.stdout.splitlines() if line.startswith("rust=")]
-    if run.returncode != 0 or answer not in (["rust=true"], ["rust=false"]):
+    answer = [line for line in run.stdout.splitlines() if line.startswith(f"{lane}=")]
+    if run.returncode != 0 or answer not in ([f"{lane}=true"], [f"{lane}=false"]):
         raise NoLaneAnswer(
-            f"FAIL: {lanes.name} --paths does not say whether {path} turns the Rust lane on: "
+            f"FAIL: {lanes.name} --paths does not say whether {path} turns the {lane} lane on: "
             f"exit code {run.returncode}, output {run.stdout + run.stderr!r}"
         )
-    return answer == ["rust=true"]
+    return answer == [f"{lane}=true"]
 
 
 def rust_strings(text: str) -> Iterator[tuple[int, str]]:
@@ -124,17 +126,17 @@ def rust_strings(text: str) -> Iterator[tuple[int, str]]:
             yield piece.start(), literal
 
 
-def skipped_input(target: Path, folder: bool, repo: Path, lanes: Path) -> str | None:
-    """What target is, if a change there skips the Rust lane. No change here alters a path outside."""
+def skipped_input(target: Path, folder: bool, repo: Path, lanes: Path, lane: str = "rust") -> str | None:
+    """What target is, if a change there skips the lane. No change here alters a path outside."""
     if target == repo:
         return "the repository's own root, which hides what is read there: name the file or its folder"
     if not inside(target, repo):
         return None
     name = target.relative_to(repo).as_posix()
     # The lane rules name files, so a folder is asked about with a file in it.
-    if turns_rust_lane_on(f"{name}/x" if folder or os.path.isdir(target) else name, lanes):
+    if turns_lane_on(lane, f"{name}/x" if folder or os.path.isdir(target) else name, lanes):
         return None
-    return f"{name}, and a change there skips the Rust lane"
+    return f"{name}, and a change there skips the {lane.capitalize()} lane"
 
 
 def run_time_findings(repo: Path, crate: Path, source: Path, text: str, lanes: Path) -> list[str]:
@@ -198,11 +200,11 @@ def rust_findings(repo: Path, lanes: Path) -> list[str]:
 
 
 # The web lane builds two Node trees, the web workspace and the user guide. Each may read the other,
-# because a change to either turns the same lane on, but nothing outside them.
+# because a change to either turns the same lane on, and outside them only what turns it on too.
 WEB_LANE = ("web", "guide")
 
 
-def web_findings(repo: Path) -> list[str]:
+def web_findings(repo: Path, lanes: Path) -> list[str]:
     found = []
     roots = [repo / name for name in WEB_LANE]
     for tree in roots:
@@ -216,8 +218,14 @@ def web_findings(repo: Path) -> list[str]:
                 continue
             text = source.read_text(encoding="utf-8", errors="replace")
             for match in WEB_IMPORT.finditer(text):
-                target = Path(os.path.normpath(source.parent / match.group(1)))
-                if not any(inside(target, root) for root in roots):
+                # Vite takes a query or a fragment after the name of the file. No lane rule knows them, and
+                # a name that no rule knows turns every lane on.
+                named = re.split(r"[?#]", match.group(1))[0]
+                target = Path(os.path.normpath(source.parent / named))
+                if any(inside(target, root) for root in roots):
+                    continue
+                outside = target != repo and not inside(target, repo)
+                if outside or skipped_input(target, named.endswith("/"), repo, lanes, "web"):
                     line = text.count("\n", 0, match.start()) + 1
                     found.append(
                         f"{source.relative_to(repo)}:{line}: imports {match.group(1)!r}, "
@@ -261,6 +269,27 @@ def self_test() -> list[str]:
         "guide/src/a.ts": ("import notes from '../../docs/notes.md?raw';\n", True),
         "guide/src/content/docs/b.mdx": ("import Tag from '../../../../web/src/Tag.tsx';\n", False),
         "guide/astro.config.mjs": ("import design from '../docs/design/README.md';\n", True),
+        "guide/scripts/document.mjs": (
+            "new URL('../../crates/kelva-api/openapi.json', import.meta.url);\n",
+            False,
+        ),
+        "guide/scripts/source.mjs": (
+            "new URL('../../crates/kelva-api/src/openapi.rs', import.meta.url);\n",
+            True,
+        ),
+        "guide/scripts/query.mjs": ("import text from '../../README.md?raw';\n", True),
+        "guide/scripts/query_allowed.mjs": (
+            "import text from '../../crates/kelva-api/openapi.json?raw';\n",
+            False,
+        ),
+        "guide/scripts/fragment.mjs": ("import text from '../../README.md#top';\n", True),
+        "guide/scripts/folder.mjs": ("import text from '../../docs';\n", True),
+        "guide/scripts/folder_with_slash.mjs": ("new URL('../../docs/', import.meta.url);\n", True),
+        "guide/scripts/absent_folder.mjs": ("new URL('../../changelog.d/', import.meta.url);\n", True),
+        "guide/scripts/crate.mjs": ("new URL('../../crates/a/', import.meta.url);\n", True),
+        "guide/scripts/repository.mjs": ("new URL('../../', import.meta.url);\n", True),
+        "guide/scripts/web_folder.mjs": ("new URL('../../web', import.meta.url);\n", False),
+        "guide/scripts/outside.mjs": ("new URL('../../../openapi.json', import.meta.url);\n", True),
         # Strings that climb in the crates today: files whose lane is on, and texts that are no file.
         "crates/kelva-node/tests/configuration/guide.rs": (
             'const PAGE: &str = "../../guide/src/content/docs/configure/write-the-configuration-file.md";\n',
@@ -361,7 +390,7 @@ def self_test() -> list[str]:
             link = root / path
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(target)
-        findings = rust_findings(root, LANES) + web_findings(root)
+        findings = rust_findings(root, LANES) + web_findings(root, LANES)
         for path, (_, refused) in (cases | links).items():
             hits = [f for f in findings if f.startswith(path + ":")]
             if len(hits) != int(refused):
@@ -377,13 +406,14 @@ def self_test() -> list[str]:
         if want not in findings:
             failures.append(f"FAIL: check-lane-inputs has no finding that says: {want}")
         lanes = root / "lanes.sh"
-        for script in ("exit 1", "", "echo web=true", "echo rust=", "echo rust=true; exit 1"):
-            lanes.write_text(script + "\n", encoding="utf-8")
-            try:
-                rust_findings(root, lanes)
-            except NoLaneAnswer:
-                continue
-            failures.append(f"FAIL: check-lane-inputs takes {script!r} for an answer about a lane")
+        for lane, other, check in (("rust", "web", rust_findings), ("web", "rust", web_findings)):
+            for script in ("exit 1", "", f"echo {other}=true", f"echo {lane}=", f"echo {lane}=true; exit 1"):
+                lanes.write_text(script + "\n", encoding="utf-8")
+                try:
+                    check(root, lanes)
+                except NoLaneAnswer:
+                    continue
+                failures.append(f"FAIL: check-lane-inputs takes {script!r} for an answer about the {lane} lane")
     return failures
 
 
@@ -397,7 +427,7 @@ def main() -> int:
             ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
         ).stdout.strip()
     )
-    findings = rust_findings(repo, LANES) + web_findings(repo)
+    findings = rust_findings(repo, LANES) + web_findings(repo, LANES)
     if findings:
         print("FAIL: a lane reads a file outside the paths that turn it on:", file=sys.stderr)
         print("\n".join(findings), file=sys.stderr)

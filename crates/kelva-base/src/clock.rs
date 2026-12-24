@@ -61,12 +61,17 @@
 //! the gate refuses it anywhere else, and once more in the build of each binary that a site runs. So
 //! nothing is ever packaged from a build of the tests, which has it.
 //!
+//! # Whether the time of day is right
+//!
+//! The port does not know. [`trust`] is where the node says it, for every service alike.
+//!
 //! The design is the simulation bench note, `docs/design/simulation-bench.md` (AIO-212).
 
 mod boot;
 #[cfg(any(test, feature = "simulated-clock"))]
 mod simulated;
 mod system;
+pub mod trust;
 
 use std::time::{Duration, SystemTime};
 

@@ -3,16 +3,17 @@
 use std::time::UNIX_EPOCH;
 
 use bacnet_types::primitives::PropertyValue;
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::id::ClaimId;
 use kelva_points::command::{
-    ClaimState, CommandSettings, EndCause, Level, LevelTable, Orphans, Outcome, PersonName, Sent,
-    StartRefused,
+    Boot, ClaimState, CommandSettings, EndCause, Level, LevelTable, Orphans, Outcome, PersonName,
+    Sent, StartRefused,
 };
 use kelva_points::point::Point;
 
 use crate::support::{
     FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, fan, lasting, set, setpoint,
-    settings, turn,
+    settings, synchronise_after, turn,
 };
 use crate::wire::IN_FLIGHT;
 
@@ -160,6 +161,43 @@ async fn in_another_boot_the_civil_end_decides_only_if_the_clock_was_and_is_trus
             assert_eq!(site.held().await, None);
         }
         assert_eq!(site.sent(), (1, 1));
+    }
+}
+
+/// The clock is 20 minutes fast at the second start. Each round it is put right one reading later, until that comes right
+/// after the start has read it.
+#[tokio::test(start_paused = true)]
+async fn a_synchronisation_while_the_ledger_opens_lets_no_claim_be_judged_by_the_time_from_before()
+{
+    for readings in 1.. {
+        let site = Site::new().await;
+        let node = site.start_node(boot("first", true)).await;
+        let claim = site
+            .claim(&node, lasting(30 * MINUTE, set("a", 21.0)))
+            .await;
+        node.crash(&site).await;
+        site.pass_quickly(MINUTE).await;
+        let trust = SimulatedTrust::untrusted();
+        let fast = site.clock.clock().now().civil() + 20 * MINUTE;
+        site.clock.set_civil(fast);
+        synchronise_after(&site, readings, &trust);
+        let second = Boot {
+            clock: trust.trust(),
+            ..boot("second", false)
+        };
+        let node = site.start_node(second).await;
+        assert!(trust.trust().now().is_trusted());
+        let now = site.look_up(&node, claim.id).await;
+        if now.state == ClaimState::Over(EndCause::Restarted) {
+            assert!(
+                readings > 1,
+                "it never came before the start has read the clock"
+            );
+            break;
+        }
+        // It came before the start has read the clock, so nothing of the 30 minutes is lost.
+        assert_eq!(now.state, ClaimState::Applied, "{readings}");
+        assert_eq!(now.hold.unwrap().ends, claim.hold.as_ref().unwrap().ends);
     }
 }
 

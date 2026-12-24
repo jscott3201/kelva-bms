@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_api::{State, WatchedRule, serve};
+use kelva_base::clock::trust::{BootWait, ClockDecider, ClockState, ClockTrust, TrustReason};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
@@ -107,7 +108,17 @@ where
     // No other node can have the store now, and nothing of this one uses it yet.
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
-    let count = move || count_this_start(&counted, by_clock, in_boot);
+    // Nothing asks the system yet.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that decides for the node"
+    )]
+    let trust = ClockDecider::new(ClockState {
+        reason: TrustReason::CannotSay,
+        wait: BootWait::Untrusted,
+    });
+    let (trust, for_stamps) = (trust.trust(), trust.trust());
+    let count = move || count_this_start(&counted, by_clock, for_stamps, in_boot);
     let (start, journal) = on_disk(Part::Store, count).await??;
     supervisor.keep(journal);
     info!(start, "this start has its number");
@@ -153,8 +164,7 @@ where
         allowed: allowed(configuration),
         boot: Boot {
             id: boot.clone(),
-            // Nothing can tell yet whether the time of day is right.
-            clock_is_trusted: false,
+            clock: trust,
         },
     };
     let path_clock = clock.clone();
@@ -331,11 +341,12 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
 fn count_this_start(
     store: &Store,
     clock: Clock,
+    trust: ClockTrust,
     boot: BootId,
 ) -> Result<(u64, Journal), StartFailed> {
     store.check(&TABLES).map_err(StartFailed::Store)?;
     drop(store.writer(&TABLES).map_err(StartFailed::Store)?);
-    Journal::start(store, clock, boot)
+    Journal::start(store, clock, trust, boot)
 }
 
 /// Says what the ledger holds from before, and what of it needs a person.

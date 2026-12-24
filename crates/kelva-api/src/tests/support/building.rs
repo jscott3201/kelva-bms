@@ -18,6 +18,7 @@ use bacnet_encoding::primitives::decode_application_value;
 use bacnet_services::write_property::WritePropertyRequest;
 use bacnet_types::enums::ConfirmedServiceChoice;
 use bacnet_types::primitives::PropertyValue;
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
@@ -95,7 +96,7 @@ pub fn settings() -> CommandSettings {
         allowed: outputs().into_iter().take(2).collect(),
         boot: Boot {
             id: nowhere::boot(),
-            clock_is_trusted: true,
+            clock: SimulatedTrust::trusted().trust(),
         },
     }
 }

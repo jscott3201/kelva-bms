@@ -34,6 +34,7 @@
 
 use std::time::Duration;
 
+use kelva_base::clock::trust::Reading;
 use kelva_base::clock::{BootId, Moment, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_drivers::contract::{self, Levels, NotSent, Report, WriteAnswer};
@@ -44,7 +45,6 @@ use super::claim::{
 };
 use super::ledger::{normal_text, to_the_microsecond};
 use super::request::Writer;
-use super::settings::Boot;
 use super::verdict::{Known, Verdict, slot_of, to_device};
 use crate::sample::Value;
 use crate::text::FieldText;
@@ -104,12 +104,12 @@ impl Held {
     pub(super) fn resumed(
         claim: Claim,
         earlier: Option<Claim>,
-        boot: &Boot,
+        boot: &BootId,
         in_flight: Duration,
-        now: Moment,
+        now: Reading,
     ) -> Self {
-        let mut held = Self::new(claim, earlier, boot.id.clone());
-        let until = now.monotonic().saturating_add(in_flight);
+        let mut held = Self::new(claim, earlier, boot.clone());
+        let until = now.moment.monotonic().saturating_add(in_flight);
         let has_landed = held.known().is_none_or(|known| {
             let found = known.found.map(|found| Slot::Holds(found.clone()));
             let was_seen = found.is_some_and(|found| known.proves_landing(&found));
@@ -621,9 +621,14 @@ fn count(claim: &mut Claim, boot: &BootId, now: MonotonicTime) -> bool {
     true
 }
 
-fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
+fn resume(claim: &mut Claim, boot: &BootId, now: Reading) {
+    let Reading {
+        moment: now,
+        is_trusted,
+        ..
+    } = now;
     if claim.ending.is_some() {
-        count(claim, &boot.id, now.monotonic());
+        count(claim, boot, now.monotonic());
         if !matches!(claim.state, ClaimState::Ending { .. }) {
             claim.state = ClaimState::Ending {
                 is_abandoned: false,
@@ -637,19 +642,19 @@ fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
     };
     // A clock that is behind the time when the claim was made is not the same one.
     let is_before_it_was_made =
-        claim.made.boot == boot.id && now.monotonic() < claim.made.on_boot_clock;
-    if hold.boot == boot.id && !is_before_it_was_made {
+        claim.made.boot == *boot && now.monotonic() < claim.made.on_boot_clock;
+    if hold.boot == *boot && !is_before_it_was_made {
         // No claim has more time left than it was given.
         hold.ends = hold.ends.min(now.monotonic().saturating_add(hold.length));
         return;
     }
-    let can_tell = boot.clock_is_trusted && claim.made.at <= now.civil();
+    let can_tell = is_trusted && claim.made.at <= now.civil();
     if let (Some(ends_at), true) = (hold.ends_at, can_tell) {
         let left = ends_at.duration_since(now.civil()).unwrap_or_default();
         hold.ends = now.monotonic().saturating_add(left.min(hold.length));
-        hold.boot = boot.id.clone();
+        hold.boot = boot.clone();
     } else {
-        end(claim, EndCause::Restarted, None, None, &boot.id, now);
+        end(claim, EndCause::Restarted, None, None, boot, now);
     }
 }
 

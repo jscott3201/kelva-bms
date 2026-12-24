@@ -12,7 +12,7 @@ use kelva_runtime::scan::Stage;
 use serde_json::{Value as Json, json};
 
 use super::*;
-use crate::node::tests::building::{Folder, Log, boot, on_each_line};
+use crate::node::tests::building::{Folder, Log, boot, on_each_line, untrusted};
 use crate::node::{journal, supervisor};
 
 /// Every part, so that the changes of a test can be told apart.
@@ -29,7 +29,7 @@ const PARTS: [Part; 8] = [
 
 fn journal(folder: &Folder) -> Journal {
     let store = Store::open(&folder.store()).unwrap();
-    let started = Journal::start(&store, Clock::system(), boot("first"));
+    let started = Journal::start(&store, Clock::system(), untrusted(), boot("first"));
     started.unwrap().1
 }
 

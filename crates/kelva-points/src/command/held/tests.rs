@@ -8,10 +8,12 @@ use std::slice::from_ref;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::id::{ClaimId, PointId};
 use kelva_drivers::contract::{CallError, ProtocolError, ReadProblem, WriteBlocked};
 
 use super::*;
+use crate::command::Boot;
 use crate::command::claim::{Hold, Made, Refusal};
 use crate::command::level::Level;
 use crate::command::request::{AskedEnd, PersonName};
@@ -35,8 +37,20 @@ fn after(time: Duration) -> Moment {
 fn boot(id: &str, clock_is_trusted: bool) -> Boot {
     Boot {
         id: BootId::new(id).unwrap(),
-        clock_is_trusted,
+        clock: match clock_is_trusted {
+            true => SimulatedTrust::trusted().trust(),
+            false => SimulatedTrust::untrusted().trust(),
+        },
     }
+}
+
+/// What a start in `boot` makes of `claim` and the one before it, when its clocks show `now`.
+fn resumed(claim: Claim, earlier: Option<Claim>, boot: &Boot, now: Moment) -> Held {
+    let clock = SimulatedClock::starting_at(start());
+    clock.advance(now.monotonic().since_origin());
+    clock.set_civil(now.civil());
+    let now = boot.clock.read(&clock.clock());
+    Held::resumed(claim, earlier, &boot.id, IN_FLIGHT, now)
 }
 
 /// The run of the boot clock that every claim here is made in.
@@ -145,7 +159,7 @@ fn numbers(values: &[contract::Value]) -> Vec<f64> {
 #[test]
 fn after_a_restart_the_boot_clock_decides_in_the_same_run_and_the_civil_clock_in_another() {
     let left = |boot: &Boot, now: Moment| {
-        let held = Held::resumed(claim(1), None, boot, IN_FLIGHT, now);
+        let held = resumed(claim(1), None, boot, now);
         assert!(!held.is_in_force());
         match &held.claim.ending {
             Some(ending) => Err(ending.cause),
@@ -197,7 +211,7 @@ fn after_a_restart_the_boot_clock_decides_in_the_same_run_and_the_civil_clock_in
     let mut unknown = claim(1);
     unknown.hold.as_mut().unwrap().ends_at = None;
     let now = other(MINUTE, 30 * MINUTE);
-    let held = Held::resumed(unknown, None, &trusted, IN_FLIGHT, now);
+    let held = resumed(unknown, None, &trusted, now);
     assert_eq!(held.claim.ending.unwrap().cause, EndCause::Restarted);
 }
 
@@ -210,7 +224,7 @@ fn after_a_restart_no_claim_has_more_time_left_than_it_was_given() {
     hold.ends_at = hold.ends_at.map(|ends_at| ends_at + 1000 * MINUTE);
     let now = after(15 * MINUTE);
     for boot in [boot("first", false), boot("second", true)] {
-        let held = Held::resumed(longer.clone(), None, &boot, IN_FLIGHT, now);
+        let held = resumed(longer.clone(), None, &boot, now);
         let left = held.claim.time_left(&boot.id, now.monotonic());
         assert_eq!(left, Some(30 * MINUTE), "{boot:?}");
     }
@@ -222,7 +236,7 @@ fn an_end_that_was_decided_stands_after_any_restart() {
     assert!(ending.end(EndCause::Released, Some(person()), None, after(12 * MINUTE)));
     let claim = ending.claim;
     let second = boot("second", true);
-    let held = Held::resumed(claim.clone(), None, &second, IN_FLIGHT, after(MINUTE));
+    let held = resumed(claim.clone(), None, &second, after(MINUTE));
     // Only the time it has been under way goes on, in the run of this start: from nothing, as it had been
     // under way for nothing when it was last counted.
     let under_way = UnderWay {
@@ -309,7 +323,7 @@ fn an_end_counts_on_after_a_start_with_the_time_off_in_the_same_run_and_without_
 
     // The same run: the node was off from 30 to 50 minutes, and that counts.
     let first = boot("first", false);
-    let same = Held::resumed(stored.clone(), None, &first, IN_FLIGHT, after(50 * MINUTE));
+    let same = resumed(stored.clone(), None, &first, after(50 * MINUTE));
     marked(same, day + 20 * MINUTE);
 
     // Another run, whatever its clock reads, or a reading of the same run from before the count: 10 minutes
@@ -320,7 +334,7 @@ fn an_end_counts_on_after_a_start_with_the_time_off_in_the_same_run_and_without_
         (&second, 1000 * MINUTE),
         (&first, 25 * MINUTE),
     ] {
-        let held = Held::resumed(stored.clone(), None, boot, IN_FLIGHT, after(start));
+        let held = resumed(stored.clone(), None, boot, after(start));
         let spent = held.claim.under_way.as_ref().unwrap().spent;
         assert_eq!(spent, 10 * MINUTE, "{boot:?} {start:?}");
         marked(held, start + day - 10 * MINUTE);
