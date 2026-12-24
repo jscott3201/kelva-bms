@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use rusqlite::types::Value;
 
 use super::checkpoint::{before, ended, fill_the_log, pages};
-use super::disk_errors::{insert_with_no_room, is_io_error, read_a_cut_log};
+use super::disk_errors::{Cut, insert_with_no_room, is_io_error, read_a_cut_log};
 use super::guard::{PART, SHORT, endless, note, notes_with, patiently, refused, service};
 use super::*;
 use crate::clock::Clock;
@@ -387,8 +387,12 @@ fn a_log_that_cannot_be_read_when_the_store_opens_takes_its_numbers_away_and_not
         [first, bytes.into_the_log.total()]
     };
     assert_eq!(opened_with(7), [counted(0), counted(4_120)]);
+    let looks = other(&folder, "SELECT count(*) FROM base_note");
     fs::rename(&log, &aside).unwrap();
     assert_eq!([opened_with(7), opened_with(0)], [[NOT_READ; 2]; 2]);
+    let gone = Bytes::of(&store.0.files, 7, 4_096);
+    gone.has_failed_to_move(&looks, gone.salts());
+    assert_eq!(gone.into_the_database.total(), NOT_READ);
     // Another file with the same bytes.
     fs::copy(&aside, &log).unwrap();
     assert_eq!(opened_with(7), [NOT_READ; 2]);
@@ -547,8 +551,29 @@ const DISK: Tries = |folder, service| {
 
 /// The only row is the one that finds no room.
 const FULL_DISK: Tries = |_, service| {
-    let full = service.inner().change(insert_with_no_room);
+    let full = |change: &Transaction<'_>| Ok::<_, StoreError>(insert_with_no_room(change)?);
+    let full = service.inner().change(full);
     assert_eq!(full, Err(ChangeError::NotStored(StoreError::Full)));
+};
+
+/// The closure keeps the error to itself, as in the next one, and says that all is well.
+const DISK_UNTOLD: Tries = |folder, service| {
+    let untold = service.inner().change(|change| {
+        let _cut = Cut::of(folder);
+        change.execute_batch("PRAGMA shrink_memory")?;
+        let read = change.query_row("SELECT max(words) FROM base_note", [], |_| Ok(()));
+        assert!(read.is_err());
+        Ok::<_, StoreError>(())
+    });
+    assert!(matches!(untold, Err(ChangeError::NotStored(_))));
+};
+
+const FULL_DISK_UNTOLD: Tries = |_, service| {
+    let untold = service.inner().change(|change| {
+        assert!(insert_with_no_room(change).is_err());
+        Ok::<_, StoreError>(())
+    });
+    assert!(matches!(untold, Err(ChangeError::NotStored(_))));
 };
 
 const PANIC: Tries = |_, service| {
@@ -564,7 +589,7 @@ const PANIC: Tries = |_, service| {
 /// tests of a disk that fails.
 #[test]
 fn a_change_that_is_taken_back_makes_its_numbers_estimated_unless_it_has_changed_nothing() {
-    let cases: [(Found, Duration, Tries); 8] = [
+    let cases: [(Found, Duration, Tries); 10] = [
         (Found::Counted, PATIENCE, BUSY),
         (Found::Counted, PATIENCE, CONDITION),
         (Found::Counted, PATIENCE, NO_TABLE),
@@ -572,6 +597,8 @@ fn a_change_that_is_taken_back_makes_its_numbers_estimated_unless_it_has_changed
         (Found::Estimated, SHORT, GUARD),
         (Found::Estimated, PATIENCE, DISK),
         (Found::Estimated, PATIENCE, FULL_DISK),
+        (Found::Estimated, PATIENCE, DISK_UNTOLD),
+        (Found::Estimated, PATIENCE, FULL_DISK_UNTOLD),
         (Found::Estimated, PATIENCE, PANIC),
     ];
     for (at, (expected, limit, tries)) in cases.into_iter().enumerate() {

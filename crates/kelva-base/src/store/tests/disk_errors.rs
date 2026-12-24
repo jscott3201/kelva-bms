@@ -142,17 +142,17 @@ fn an_error_of_the_disk_in_a_reading_ends_the_connection_also_when_nobody_says_s
     }
 }
 
-/// Lets the store become no larger, and then needs more.
-pub(super) fn insert_with_no_room(transaction: &Transaction<'_>) -> Result<(), StoreError> {
+/// Lets the store become no larger, and then needs more. The error is that of SQLite, of which the store has not heard yet.
+pub(super) fn insert_with_no_room(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     let pages: i64 = transaction.pragma_query_value(None, "page_count", |row| row.get(0))?;
     transaction.pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))?;
-    insert(transaction, &"long ".repeat(10_000))
+    transaction.execute_batch("INSERT INTO base_note (words) VALUES (hex(zeroblob(30000)))")
 }
 
 #[test]
 fn a_full_disk_keeps_its_connection() {
     let (folder, _store, _writer, mut second) = two_writers();
-    let full = second.change(insert_with_no_room);
+    let full = second.change(|change| Ok(insert_with_no_room(change)?));
     assert_eq!(full, Err(ChangeError::NotStored(StoreError::Full)));
     assert!(is_marked(&mut second));
     write(&mut second, "two").unwrap();

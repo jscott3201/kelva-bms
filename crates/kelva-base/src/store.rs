@@ -103,6 +103,18 @@ const CHECKPOINT_AT_THE_END: Duration = Duration::from_secs(3);
 
 /// The writer that [adds itself](Store::add_to) to a meter with the bytes that all changes have put into the write-ahead
 /// log.
+///
+/// # What it misses
+///
+/// The number turns from [counted](Found::Counted) to [estimated](Found::Estimated) with the first change that is large, or
+/// that can have written something and is taken back. Five things can write without being seen. The number is too low then
+/// and still says that it is counted, but no part of the node does any of them:
+///
+/// - a statement of several rows that is refused at one of them, in a change that is taken back
+/// - the same in a change that passes over the error and is stored
+/// - an index over a table that has rows, in a change that is taken back
+/// - a savepoint that is taken back in a change that is stored
+/// - a closure of [`Writer::read`] that writes
 pub const INTO_THE_LOG: &str = "node_store_log";
 
 /// The same for the bytes that the checkpoints have moved into the database.

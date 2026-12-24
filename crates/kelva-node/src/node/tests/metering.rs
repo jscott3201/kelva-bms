@@ -69,8 +69,12 @@ async fn each_writer_and_the_store_have_lines_at_the_start_after_an_hour_and_at_
     assert!(place("stopped part=store") < place("bytes written part=\"node_store_log\""));
 
     let [in_log, in_database, snapshots] = WRITERS.map(|writer| written(&log, writer));
+    // Nothing that the node does in its ordinary work makes them estimated.
+    for line in in_log.iter().chain(&snapshots) {
+        assert!(line.contains(" counted\" day="), "{line}");
+    }
     assert!(
-        in_log[0].contains(" counted\" day=\"unknown too_short\" since=\"20"),
+        in_log[0].contains(" day=\"unknown too_short\" since=\"20"),
         "{in_log:?}"
     );
     assert!(

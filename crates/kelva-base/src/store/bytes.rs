@@ -21,9 +21,8 @@
 //!
 //! It adds nothing to the number, but it can have written all the same, and then the number is estimated from there on too.
 //! That is so for each one that the guard has ended, that the disk has failed or that had changed a row. Few of the last
-//! kind are large. Nobody can tell which, so the number is meant to say too often that it is not exact, and never too seldom.
-//! Two things can write pages and count no row: a statement of several rows that is refused at one of them, and an index
-//! over a table that has rows. No change of the node does either.
+//! kind are large. Nobody can tell which, so the number is meant to say rather too often than too seldom that it is not
+//! exact. The documentation of [`INTO_THE_LOG`](super::INTO_THE_LOG) lists what it misses all the same.
 //!
 //! What another program does with the file is not told apart. The pages that it has added count with the next change of the
 //! node.

@@ -391,7 +391,7 @@ killed, or that gets a second signal while it stops.
 | `part` | What the bytes are |
 | --- | --- |
 | `log` | What the node has handed to standard error. The program that takes the lines decides how much of it gets to the disk. |
-| `node_store_log` | What the stored changes have added to the log file of the store. It is `counted` until a change has more than about 1.6 MB, or is given up halfway. From then on it is `estimated` until the next start, because such a change can write more than it adds. |
+| `node_store_log` | What the stored changes have added to the log file of the store. It is `counted` until a change has more than about 1.6 MB, or is given up halfway. From then on it is `estimated` until the next start, because such a change can write more than it adds. A change that has not come back is in no number yet. |
 | `node_store_checkpoint` | What the node has moved from that log file into the database of the store. |
 | `snapshots` | What a stop stores of the fault rules, and a small record from each start. `part_of` says that `node_store_log` has these bytes too. It becomes `estimated` in the same way. |
 

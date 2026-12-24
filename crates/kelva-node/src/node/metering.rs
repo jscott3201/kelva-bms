@@ -20,8 +20,13 @@ use tracing::{info, warn};
 use super::aside::{READ, aside};
 use super::health::{LOOK, Pace};
 
-/// How long the parts have to say what they use, all together. It is less than what whoever waits for them has.
+/// How long the parts have to say what they use, all together.
 const ANSWER: Duration = Duration::from_secs(1);
+
+const _: () = assert!(
+    ANSWER.as_millis() < READ.as_millis(),
+    "whoever waits for the parts goes before they have had their time"
+);
 
 /// The meter of a node, and which of its hours the log has.
 #[derive(Debug)]

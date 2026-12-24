@@ -306,6 +306,9 @@ impl Writer {
     /// SQLite can end the transaction while `change` runs, as it does when the disk is full. Nothing of the
     /// change is stored then, whatever `change` does after that and also when it gives `Ok`.
     ///
+    /// A savepoint that is taken back, a failed statement that `change` passes over and an index over a table with rows can
+    /// write bytes that [nobody counts](super::INTO_THE_LOG#what-it-misses).
+    ///
     /// # Errors
     ///
     /// [`ChangeError`], which says whether the change can turn up all the same. After too long a wait it is
@@ -357,7 +360,8 @@ impl Writer {
         if is_ended_by_the_guard {
             queue.holding().is_ended_by_the_guard();
         }
-        let has_failed = is_ended_by_the_guard || said.had_io_error() || said.was_full();
+        // A connection that is not sound may have met an error of the disk that the closure keeps to itself.
+        let has_failed = is_ended_by_the_guard || !is_sound || said.was_full();
         // A rollback does not take the count of the rows back.
         let has_changed = open.connection.total_changes() != rows;
         attempt.is_counted = changed.is_ok() || !(has_failed || has_changed);

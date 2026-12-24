@@ -237,36 +237,41 @@ fn a_part_that_never_answers_holds_up_no_other_and_is_not_asked_again_until_it_h
     assert!(looks.any(|_| answers(&meter)[0] == Ok(waits(1))));
 }
 
-/// The second part shows that both have asked the first one, because they are asked in this order.
+/// The second part shows that both have asked the first one, because they are asked in this order. Whoever waits by then is
+/// to be woken. In a round where one of them does not wait yet that shows nothing, so there are several rounds.
 #[test]
-fn whoever_reads_while_another_one_does_has_the_same_answer_of_the_same_look() {
-    let meter = Meter::new(SimulatedClock::starting_at(UNIX_EPOCH).clock());
-    let asked: [Arc<AtomicUsize>; 2] = Default::default();
-    let (goes, may_go) = mpsc::channel::<()>();
-    let (counts, may_go) = (Arc::clone(&asked[0]), Mutex::new(may_go));
-    let slow = move || {
-        counts.fetch_add(1, Ordering::SeqCst);
-        may_go.lock().unwrap().recv().unwrap();
-        waits(1)
-    };
-    let counts = Arc::clone(&asked[1]);
-    let at_once = move || waits(counts.fetch_add(1, Ordering::SeqCst) as u64);
-    meter.add("slow", Source::asked(slow));
-    meter.add("at once", Source::asked(at_once));
-    thread::scope(|scope| {
-        let reads = [1, 2].map(|number| {
-            let read = scope.spawn(|| meter.readings(PATIENCE).parts.remove(0).said);
-            while asked[1].load(Ordering::SeqCst) < number {
-                thread::yield_now();
+fn whoever_reads_while_another_one_does_has_the_answer_of_the_same_look_as_soon_as_it_is_there() {
+    for _ in 0..20 {
+        let meter = Meter::new(SimulatedClock::starting_at(UNIX_EPOCH).clock());
+        let asked: [Arc<AtomicUsize>; 2] = Default::default();
+        let (goes, may_go) = mpsc::channel::<()>();
+        let (counts, may_go) = (Arc::clone(&asked[0]), Mutex::new(may_go));
+        let slow = move || {
+            counts.fetch_add(1, Ordering::SeqCst);
+            may_go.lock().unwrap().recv().unwrap();
+            waits(1)
+        };
+        let counts = Arc::clone(&asked[1]);
+        let at_once = move || waits(counts.fetch_add(1, Ordering::SeqCst) as u64);
+        meter.add("slow", Source::asked(slow));
+        meter.add("at once", Source::asked(at_once));
+        let began = Instant::now();
+        thread::scope(|scope| {
+            let reads = [1, 2].map(|number| {
+                let read = scope.spawn(|| meter.readings(PATIENCE).parts.remove(0).said);
+                while asked[1].load(Ordering::SeqCst) < number {
+                    thread::yield_now();
+                }
+                read
+            });
+            goes.send(()).unwrap();
+            for read in reads {
+                assert_eq!(read.join().unwrap(), Said::Answered(Ok(waits(1))));
             }
-            read
         });
-        goes.send(()).unwrap();
-        for read in reads {
-            assert_eq!(read.join().unwrap(), Said::Answered(Ok(waits(1))));
-        }
-    });
-    assert_eq!(asked[0].load(Ordering::SeqCst), 1);
+        assert_eq!(asked[0].load(Ordering::SeqCst), 1);
+        assert!(began.elapsed() < PATIENCE, "somebody was not woken");
+    }
 }
 
 #[test]
@@ -287,18 +292,26 @@ fn ten_parts_that_hang_have_one_limit_together_and_not_one_each() {
     assert!((limit..5 * limit).contains(&took), "{took:?}");
 }
 
+/// It panics, answers, does both once more, and hangs from then on.
 #[test]
-fn a_part_that_panics_when_it_is_asked_has_no_answer_and_is_asked_again() {
+fn a_part_that_panics_or_hangs_now_has_no_answer_and_never_gets_its_old_one() {
     let meter = Meter::new(SimulatedClock::starting_at(UNIX_EPOCH).clock());
     let asked = AtomicUsize::new(0);
-    let fails = move || {
-        assert!(
-            asked.fetch_add(1, Ordering::SeqCst) > 0,
-            "a bug of the part"
-        );
-        waits(1)
+    let ask = move || match asked.fetch_add(1, Ordering::SeqCst) {
+        0 | 2 => panic!("a bug of the part"),
+        1 | 3 => waits(1),
+        _ => loop {
+            thread::park();
+        },
     };
-    meter.add("fails at first", Source::asked(fails));
-    assert_eq!(answers(&meter), [Err(Reason::NoAnswer)]);
-    assert!((0..100).any(|_| answers(&meter) == [Ok(waits(1))]));
+    meter.add("part", Source::asked(ask));
+    let reads = |limit| meter.readings(limit).parts.remove(0).said;
+    let (none, answer) = (Said::Answered(Err(Reason::NoAnswer)), Ok(waits(1)));
+    for _ in 0..2 {
+        assert_eq!(reads(PATIENCE), none);
+        assert_eq!(reads(PATIENCE), Said::Answered(answer.clone()));
+    }
+    for _ in 0..2 {
+        assert_eq!(reads(Duration::from_millis(50)), none);
+    }
 }
