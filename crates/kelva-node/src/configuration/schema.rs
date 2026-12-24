@@ -34,7 +34,6 @@ const LONGEST_STALE_AFTER: i64 = 15 * 60;
 const MOST_COMMANDS_PER_MINUTE: i64 = 600;
 
 /// All sections of the file. `None` is one that is missing or is no table.
-#[derive(Debug)]
 pub(super) struct File {
     pub(super) network: Option<Network>,
     pub(super) device: Option<Device>,
@@ -47,7 +46,6 @@ pub(super) struct File {
     pub(super) api: Option<Api>,
 }
 
-#[derive(Debug)]
 pub(super) struct Network {
     pub(super) id: Option<Found<NetworkId>>,
     pub(super) interface: Option<Found<Ipv4Addr>>,
@@ -55,14 +53,13 @@ pub(super) struct Network {
     pub(super) broadcast: Option<Found<Ipv4Addr>>,
 }
 
-#[derive(Debug)]
 pub(super) struct Device {
     pub(super) id: Option<Found<DeviceId>>,
     pub(super) instance: Option<Found<u32>>,
     pub(super) address: Option<Found<SocketAddrV4>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(super) struct PointRow {
     pub(super) id: Option<Found<PointId>>,
     pub(super) name: Option<Found<FieldText>>,
@@ -73,7 +70,6 @@ pub(super) struct PointRow {
     pub(super) stale_after: Option<Found<Duration>>,
 }
 
-#[derive(Debug)]
 pub(super) struct Rule {
     pub(super) library_id: Option<Found<String>>,
     pub(super) program_key: Option<Found<String>>,
@@ -81,7 +77,7 @@ pub(super) struct Rule {
     pub(super) inputs: Option<Found<Vec<InputRow>>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(super) struct InputRow {
     pub(super) input: Option<Found<String>>,
     pub(super) point: Option<Found<PointId>>,

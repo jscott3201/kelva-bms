@@ -12,10 +12,12 @@ lines, by its path, or handed on as a function. This refuses, in the files under
 - a file that ALLOWED lists for a call and that has none, so that the list says what is there.
 
 A new file belongs in the list only when it writes the value where it has to be: a row, an answer, a request
-to another machine, a screen of whoever may see it. Never for the log, an error or a panic.
+to another machine. Never for the log, an error, a panic, or what a command prints: when a service runs it, that
+is in the system journal.
 
-Tests may call them: a file in a folder named tests or with the name tests.rs, and a module under
-#[cfg(test)] in any file. Other code under a cfg(test) counts as code of the node.
+Tests may call them: a file in a folder named tests or with the name tests.rs, and in any file a module that is
+written #[cfg(test)] mod name { }. Other code under a cfg(test) counts as code of the node, also a test module
+that is written in another way, such as pub(crate) mod tests { }: a call there is refused.
 
 It does not see:
 
@@ -23,7 +25,7 @@ It does not see:
   into a log line there: that is for a reviewer of the file;
 - a value that nobody has wrapped, such as a text of a request or of the store before it is a name;
 - a call whose name a macro puts together from pieces, and code that an include! takes in;
-- code of the node in a folder named tests.
+- code of the node in a folder named tests or in a file named tests.rs.
 """
 
 from __future__ import annotations
@@ -45,7 +47,6 @@ ALLOWED = {
         "crates/kelva-model/src/draft/table.rs": "the rows of a draft say who opened, changed and discarded it",
         "crates/kelva-model/src/revision.rs": "a publisher that does not fit the row is refused",
         "crates/kelva-model/src/revision/row.rs": "the row of a revision and its digest have the publisher",
-        "crates/kelva-node/src/main.rs": "--check tells whoever has the file who confirmed its level table, on stdout",
         "crates/kelva-points/src/command/ledger/row.rs": "the row of a claim says who wrote and who released",
         "crates/kelva-points/src/command/request.rs": "PersonName has the call under the same name",
         "crates/kelva-runtime/src/record/binding.rs": "the row of a rule's input says who chose its point",
@@ -124,6 +125,11 @@ CASES: dict[str, tuple[str, str, list[str]]] = {
         [],
     ),
     "tests_in_two_modules": (LOG, f"#[cfg(test)]\nmod a {{ {CALL}}}\n#[cfg(test)]\nmod b {{ {CALL}}}", []),
+    "a_test_module_written_in_another_way": (
+        LOG,
+        f"#[cfg(test)]\npub(crate) mod tests {{\n{CALL}}}",
+        [NOT_LISTED.format(4, PERSONAL)],
+    ),
     "a_call_after_the_tests": (
         LOG,
         f"#[cfg(test)]\nmod tests {{ {QUOTES}}}\n{CALL}",

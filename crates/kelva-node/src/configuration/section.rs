@@ -27,15 +27,14 @@ pub(super) struct Context<'c> {
     pub(super) defaults: RefCell<Vec<AppliedDefault>>,
 }
 
-/// A value that is sound by itself, and where it stands.
-#[derive(Clone, Debug)]
+/// A value that is sound by itself, and where it stands. It has no debug form, because it can be the name of a person.
+#[derive(Clone)]
 pub(super) struct Found<T> {
     pub(super) value: T,
     pub(super) place: Place,
 }
 
-/// One table of the file.
-#[derive(Debug)]
+/// One table of the file. It has no debug form, because the text of the file is in it, with the name of a person.
 pub(super) struct Section<'a> {
     table: &'a DeTable<'a>,
     pub(super) place: Place,
@@ -43,8 +42,7 @@ pub(super) struct Section<'a> {
     pub(super) context: &'a Context<'a>,
 }
 
-/// One value of the file.
-#[derive(Debug)]
+/// One value of the file. It has no debug form either.
 pub(super) struct Field<'a> {
     value: &'a DeValue<'a>,
     pub(super) place: Place,

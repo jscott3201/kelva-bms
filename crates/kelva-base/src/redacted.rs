@@ -28,7 +28,8 @@ impl<T> Personal<T> {
         Self(value)
     }
 
-    /// The value itself, for a row, an answer or a screen that is to have it. Never for the log, an error or a panic.
+    /// The value itself, for a row or an answer that is to have it. Never for the log, an error, a panic, or what a
+    /// command prints: when a service runs it, that is in the system journal.
     ///
     /// Only the files that `scripts/check-raw-values.py` lists may call it.
     pub const fn reveal_personal(&self) -> &T {

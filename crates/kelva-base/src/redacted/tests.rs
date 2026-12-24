@@ -23,6 +23,7 @@ macro_rules! lacks {
 
 lacks!(Personal<String>: Deref, AsRef<String>, AsRef<str>, Borrow<String>, Borrow<str>, Into<String>);
 lacks!(Secret<String>: Deref, AsRef<String>, AsRef<str>, Borrow<String>, Borrow<str>, Into<String>);
+lacks!(Secret<Vec<u8>>: Deref, AsRef<[u8]>, AsRef<Vec<u8>>, Borrow<[u8]>, Borrow<Vec<u8>>, Into<Vec<u8>>);
 lacks!(Secret<String>: Clone, PartialEq);
 #[cfg(feature = "store")]
 lacks!(Personal<String>: serde::Serialize);
