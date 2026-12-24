@@ -48,6 +48,7 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use kelva_base::digest::Digest;
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
 use kelva_drivers::contract::{PointAddress, PointSource, StationAddress};
@@ -217,7 +218,10 @@ fn run(file: &[u8], findings: &Findings) -> Option<Configuration> {
         findings,
         defaults: RefCell::default(),
     };
-    let file = section::read_document(&document, &context, schema::read);
+    // Of the bytes that are checked here. Nothing reads the file a second time for it.
+    let digest = Digest::of(file);
+    let read = |section: &section::Section<'_>| schema::read(section, digest);
+    let file = section::read_document(&document, &context, read);
 
     let (points, rule) = references::check(&file, findings);
 

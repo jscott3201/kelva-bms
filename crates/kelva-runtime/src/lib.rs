@@ -25,6 +25,7 @@
 //! the fault detection note, `docs/design/fault-detection.md` (AIO-16). Nothing here is a stable
 //! surface before 1.0.
 
+pub mod author;
 pub mod binding;
 mod boundary;
 pub mod continuity;

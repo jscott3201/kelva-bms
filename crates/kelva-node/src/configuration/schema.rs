@@ -10,10 +10,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use kelva_api::COMMANDS_PER_MINUTE;
+use kelva_base::digest::Digest;
 use kelva_base::id::{DeviceId, EquipmentId, NetworkId, PointId};
 use kelva_points::command::LevelTable;
 use kelva_points::point::{Accepts, Kind, PointUnit, Scale, Unit};
 use kelva_points::text::FieldText;
+use kelva_runtime::author::Author;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
 
 use super::finding::{Place, Problem, name_of};
@@ -126,8 +128,8 @@ pub(super) const OBJECT_TYPES: &[(&str, ObjectType)] = &[
     ("characterstring-value", object(40, Kind::Text, true)),
 ];
 
-/// Reads the whole file.
-pub(super) fn read(file: &Section<'_>) -> File {
+/// Reads the whole file, whose bytes have this digest.
+pub(super) fn read(file: &Section<'_>, digest: Digest) -> File {
     let network = file.required("network");
     let device = file.required("device");
     let points = file.required("points");
@@ -140,7 +142,7 @@ pub(super) fn read(file: &Section<'_>) -> File {
         network: network.and_then(|field| field.table(self::network)),
         device: device.and_then(|field| field.table(self::device)),
         points: points.and_then(|field| self::points(&field)),
-        rule: rule.and_then(|field| field.table(self::rule)),
+        rule: rule.and_then(|field| field.table(|section| self::rule(section, digest))),
         level_table: level_table.and_then(|field| field.table(level_table::read)?),
         allow_list: allow_list.and_then(|field| field.table(self::allow_list)?),
         store: store.and_then(|field| field.table(self::store)?),
@@ -328,7 +330,7 @@ fn range<T: PartialOrd>(
     }
 }
 
-fn rule(section: &Section<'_>) -> Rule {
+fn rule(section: &Section<'_>, file: Digest) -> Rule {
     let text = |key| {
         let Found { value, place } = section.required(key)?.text()?;
         Some(Found {
@@ -338,7 +340,9 @@ fn rule(section: &Section<'_>) -> Rule {
     };
     let inputs = section.required("inputs").and_then(|field| {
         let list = field.list()?;
-        let rows = list.iter().map(|entry| entry.table(input));
+        let rows = list
+            .iter()
+            .map(|entry| entry.table(|section| input(section, file)));
         Some(Found {
             value: rows.map(Option::unwrap_or_default).collect(),
             // An input that is not bound is missing from the rule, so its line is that of the rule.
@@ -356,7 +360,7 @@ fn rule(section: &Section<'_>) -> Rule {
     }
 }
 
-fn input(section: &Section<'_>) -> InputRow {
+fn input(section: &Section<'_>, file: Digest) -> InputRow {
     let input = section.required("input").and_then(|field| field.text());
     InputRow {
         input: input.map(|Found { value, place }| Found {
@@ -364,14 +368,14 @@ fn input(section: &Section<'_>) -> InputRow {
             place,
         }),
         point: section.required("point").and_then(|field| field.id()),
-        device_fault: device_fault(section),
+        device_fault: device_fault(section, file),
         out_of_service: out_of_service(section),
     }
 }
 
 /// What a fault that the device reports does. The runtime host note names the default, hold, and the type
-/// of the runtime has it.
-fn device_fault(section: &Section<'_>) -> Option<DeviceFault> {
+/// of the runtime has it. Whoever may write the file approves the pass that is in it, so the file is who approved it.
+fn device_fault(section: &Section<'_>, file: Digest) -> Option<DeviceFault> {
     const KEY: &str = "device_fault";
     const REASON: &str = "device_fault_reason";
     const PASS: &str = "`device_fault = \"pass\"`";
@@ -392,7 +396,10 @@ fn device_fault(section: &Section<'_>) -> Option<DeviceFault> {
     match passes.map(|found| found.value) {
         Some(true) => {
             let reason = section.needed(REASON, PASS)?.words()?.value;
-            Some(DeviceFault::Pass { reason })
+            Some(DeviceFault::Pass {
+                reason,
+                approved_by: Author::NodeFile(file),
+            })
         }
         Some(false) => {
             section.forbid(REASON, HOLD);
