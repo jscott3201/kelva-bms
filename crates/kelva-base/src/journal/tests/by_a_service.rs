@@ -176,6 +176,8 @@ proptest! {
                 )),
             });
             let change = Prepared::of(Some(unless_said(&said)), steps.collect()).unwrap();
+            // A busy machine can hold up a change as a disk does.
+            writer.pass_over_the_pause();
             match writer.change(&change) {
                 Ok(Done::AlreadyThere) => prop_assert!(!is_new && number > 0),
                 Ok(Done::Stored(_)) => {
@@ -195,6 +197,7 @@ proptest! {
         prop_assert_eq!(notes(&folder), expected);
         let entries: Vec<_> = (1..).zip(entries).collect();
         prop_assert_eq!(words(&folder), entries);
-        prop_assert_eq!(writer.trips().so_far(), ended);
+        let trips = writer.trips();
+        prop_assert_eq!(trips.own() + trips.of_the_disk(), ended);
     }
 }

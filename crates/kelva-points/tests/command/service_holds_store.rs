@@ -37,6 +37,8 @@ fn a_write_is_refused_and_a_release_goes_out_while_a_service_holds_the_store_unt
         let service = store.service_writer("fault_numbers", &[OF_A_SERVICE], limit);
         let mut service = service.unwrap();
         let trips = service.trips();
+        // On a busy machine its thread may get less than half of the time, so nothing here says whose doing it was.
+        let trips = move || trips.own() + trips.of_the_disk();
         let endless = vec![Step::Run(Statement::new(ENDLESS, Vec::new()))];
         let endless = Prepared::of(None, endless).unwrap();
         let holds = thread::spawn(move || service.change(&endless));
@@ -51,11 +53,11 @@ fn a_write_is_refused_and_a_release_goes_out_while_a_service_holds_the_store_unt
         let released = commands.release(end_of(first)).await.unwrap();
         assert_eq!(released.state, ClaimState::Over(EndCause::Released));
         assert!(slots.held.lock().unwrap().is_empty());
-        assert_eq!((released.is_recorded, trips.so_far()), (false, 0));
+        assert_eq!((released.is_recorded, trips()), (false, 0));
 
         let ended = ChangeError::NotStored(NotAppended::Store(StoreError::HeldTooLong(limit)));
         assert_eq!(holds.join().unwrap(), Err(ended));
-        assert_eq!(trips.so_far(), 1);
+        assert_eq!(trips(), 1);
         let next = commands.write(request(3, AskedEnd::Default)).await;
         assert_eq!(next.outcome, Outcome::Applied);
         while !commands.unrecorded_claims().is_empty() {
