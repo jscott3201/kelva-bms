@@ -1067,7 +1067,6 @@
               "disabled",
               "down",
               "never_read",
-              "stale",
               "bad",
               "out_of_service",
               "wrong_kind",
@@ -1075,6 +1074,11 @@
               "not_finite",
               "out_of_range"
             ],
+            "type": "string"
+          },
+          {
+            "const": "stale",
+            "description": "The value is older than the point allows. Or it is from before the clock lost time or the subscription lapsed,\nso that nobody knows how old it is. The quality of the point can still be `ok` then.",
             "type": "string"
           },
           {
@@ -2315,16 +2319,25 @@
       },
       "RunCause": {
         "description": "Why a run began.",
-        "enum": [
-          "load",
-          "inputs_back",
-          "frame_missed",
-          "frame_late",
-          "clock_step",
-          "panicked",
-          "not_continuous"
-        ],
-        "type": "string"
+        "oneOf": [
+          {
+            "enum": [
+              "load",
+              "inputs_back",
+              "frame_missed",
+              "frame_late",
+              "clock_step",
+              "panicked",
+              "not_continuous"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "input_gap",
+            "description": "The rule had no new reading of an input for longer than the input may be silent, or its subscription lapsed.",
+            "type": "string"
+          }
+        ]
       },
       "Sample": {
         "description": "How and when an answer of the device came. Beside a `last_good` it can be of a later one, whose value was\nrefused.",

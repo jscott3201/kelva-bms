@@ -11,6 +11,7 @@ use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
 use kelva_runtime::loader::OrderBook;
+use kelva_runtime::losses::Losses;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::{FrameSink, frame_queue};
 use serde_json::json;
@@ -202,7 +203,9 @@ fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
         .bind(configuration.inputs().iter().cloned(), &latest)
         .unwrap();
     let equipment = configuration.equipment();
-    let instance = Instance::start(bound, equipment, clock.now(), &OrderBook::default());
+    let losses = Losses::new(clock.clone());
+    let engines = OrderBook::default();
+    let instance = Instance::start(bound, equipment, clock.now(), &engines, &losses);
     let mut dying =
         ScanPool::start(NonZeroUsize::MIN, &latest, &clock, Heartbeat::default).unwrap();
     dying.add(equipment, instance, Broken).unwrap();

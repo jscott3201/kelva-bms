@@ -3,6 +3,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::time::SystemTime;
+
+use kelva_points::sample::{ReceiveStamp, Via};
 use proptest::prelude::*;
 
 use super::*;
@@ -18,17 +21,70 @@ const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
 }
 
+/// When the first frame of each run here is due.
+fn origin() -> MonotonicTime {
+    after_the_origin(0)
+}
+
+/// So many milliseconds after the first frame of the run is due, or before that.
+fn after_the_origin(at: i64) -> MonotonicTime {
+    MonotonicTime::from_origin(ms(3_600_000_u64.checked_add_signed(at).unwrap()))
+}
+
+/// The reading with this number, which arrived so many milliseconds after the first frame of the run was due.
+fn reading(sequence: u64, at: i64) -> Option<Arrival> {
+    Some(Arrival {
+        stamp: ReceiveStamp {
+            time: SystemTime::UNIX_EPOCH,
+            start: 1,
+            sequence,
+        },
+        received: after_the_origin(at),
+        via: Via::Poll,
+        flags: None,
+    })
+}
+
+/// The reading with this number that arrived just as the frame of this instant was due.
+fn reading_of(instant: u64, sequence: u64) -> Option<Arrival> {
+    reading(sequence, i64::try_from(instant * 5000).unwrap())
+}
+
 /// A tracker with the engine that it belongs to, of which only the time of its last frame counts.
 struct Tracked {
     continuity: Continuity,
     last_frame_time: Option<f64>,
+    /// What the gate let through for the next frame.
+    readings: Vec<Option<Arrival>>,
 }
 
 impl Tracked {
     fn new() -> Self {
         Self {
-            continuity: Continuity::new(grid()),
+            continuity: Continuity::new(grid(), origin(), []),
             last_frame_time: None,
+            readings: Vec::new(),
+        }
+    }
+
+    /// One that also tracks two inputs, each of which may be silent for 12 s.
+    fn with_inputs() -> Self {
+        let period = grid().period();
+        let gap = longest_silence(Duration::from_secs(12), period).unwrap();
+        Self {
+            continuity: Continuity::new(grid(), origin(), [gap; 2]),
+            readings: vec![None; 2],
+            ..Self::new()
+        }
+    }
+
+    /// Runs the frames of these instants, all on time. In each of them the first input has a new reading, and the other
+    /// keeps the one that it has. Each reading arrives with the first frame that is on it.
+    fn ran_on_one_input(&mut self, instants: impl IntoIterator<Item = u64>) {
+        for instant in instants {
+            self.readings[0] = reading_of(instant, instant + 100);
+            self.readings[1] = self.readings[1].or(reading_of(instant, 1));
+            assert_eq!(self.frame(instant, ON_TIME), None, "{instant}");
         }
     }
 
@@ -43,7 +99,8 @@ impl Tracked {
 
     fn judge(&mut self, instant: u64, late_by: Duration) -> Judged {
         let placed = grid().place(instant, late_by).unwrap();
-        self.continuity.judge(&placed, self.last_frame_time)
+        self.continuity
+            .judge(&placed, self.last_frame_time, &self.readings)
     }
 
     /// Runs a frame that the engine accepts. Gives what was lost before it.
@@ -52,7 +109,7 @@ impl Tracked {
         let lost = judged.lost;
         assert_eq!(judged.continuous, lost.is_none());
         self.last_frame_time = Some(grid().place(instant, late_by).unwrap().seconds);
-        self.continuity.accept(judged);
+        self.continuity.accept();
         lost
     }
 }
@@ -180,11 +237,11 @@ fn an_instant_whose_frame_was_refused_is_empty() {
 fn a_reported_loss_breaks_every_frame_until_one_is_accepted() {
     for cause in Break::ALL {
         let mut tracked = Tracked::ran(0..2);
-        tracked.continuity.report(cause);
-        let lost = if cause == Break::ClockStep {
-            RunStart::ClockStep
-        } else {
-            RunStart::NotContinuous
+        tracked.continuity.report(cause, None);
+        let lost = match cause {
+            Break::ClockStep => RunStart::ClockStep,
+            Break::LapsedSubscription => RunStart::InputGap,
+            _ => RunStart::NotContinuous,
         };
         assert_eq!(tracked.judge(2, ON_TIME).lost, Some(lost));
         assert_eq!(tracked.frame(2, ON_TIME), Some(lost));
@@ -197,6 +254,179 @@ fn a_frame_that_the_tracker_refuses_to_judge_is_not_continuous() {
     // The engine has run past it.
     let mut tracked = Tracked::ran(0..4);
     let judged = tracked.judge(1, ON_TIME);
-    assert!(!judged.continuous && judged.token.is_none());
+    assert!(!judged.continuous && tracked.continuity.frames.token.is_none());
     assert_eq!(judged.lost, Some(RunStart::NotContinuous));
+}
+
+#[test]
+fn an_input_is_tracked_only_when_it_may_be_silent_for_longer_than_a_period() {
+    let a_nanosecond = Duration::from_nanos(1);
+    for &seconds in Period::FOR_FAULT_RULES {
+        let period = Period::of_seconds(seconds);
+        let seconds = Duration::from_secs(seconds);
+        for (age_limit, is_tracked) in [
+            (Duration::ZERO, false),
+            (seconds, false),
+            (seconds + a_nanosecond, true),
+            (Duration::MAX, true),
+        ] {
+            let gap = longest_silence(age_limit, period).unwrap();
+            assert_eq!(gap.is_some(), is_tracked, "{period:?}, {age_limit:?}");
+        }
+    }
+}
+
+/// Here each reading arrives with its frame. So 10 s are within the 12 s and 15 s are not. The silent input is the last one
+/// of the rule, or the first.
+#[test]
+fn a_frame_after_a_silence_of_one_input_is_not_continuous_however_often_the_other_is_read() {
+    for (new_reading_at, lost) in [(2, None), (3, Some(RunStart::InputGap))] {
+        for (often, silent) in [(0, 1), (1, 0)] {
+            let mut tracked = Tracked::with_inputs();
+            tracked.readings[silent] = reading_of(0, 1);
+            for instant in 0..=new_reading_at {
+                tracked.readings[often] = reading_of(instant, instant + 100);
+                if instant == new_reading_at {
+                    tracked.readings[silent] = reading_of(instant, 2);
+                }
+                let expected = lost.filter(|_| instant == new_reading_at);
+                assert_eq!(tracked.frame(instant, ON_TIME), expected, "{silent}");
+            }
+            // It was told once.
+            assert_eq!(tracked.frame(new_reading_at + 1, ON_TIME), None);
+        }
+    }
+}
+
+/// The gate can still let it through: it came up to a quarter of the period after the instant of its first frame.
+#[test]
+fn a_reading_that_was_there_already_does_not_end_the_silence_of_its_input() {
+    let mut tracked = Tracked::with_inputs();
+    tracked.ran_on_one_input(0..3);
+    tracked.readings[0] = reading_of(3, 200);
+    assert_eq!(tracked.frame(3, ON_TIME), Some(RunStart::InputGap));
+}
+
+/// The last sighting of the second input.
+fn sighting(tracked: &Tracked) -> Option<f64> {
+    let input = tracked.continuity.inputs[1].as_ref().unwrap();
+    input.tracker.continuity.last_sighting()
+}
+
+/// Each row: when the reading of the first frame arrived and when the next one did, the instant of the frame that is on
+/// that one, and what was lost. The longest silence is 12 s.
+#[test]
+fn a_silence_lasts_from_one_arrival_to_the_next_however_far_apart_their_frames_are() {
+    for (first, next, instant, lost) in [
+        // The frames are 10 s apart.
+        (-4900, 7100, 2, None),
+        (-4900, 7101, 2, Some(RunStart::InputGap)),
+        // And here they are 15 s apart.
+        (-125, 11_875, 3, None),
+        (-125, 11_876, 3, Some(RunStart::InputGap)),
+        (0, 10_001, 3, None),
+    ] {
+        let mut tracked = Tracked::with_inputs();
+        for number in 0..instant {
+            tracked.readings = vec![reading_of(number, number + 100), reading(1, first)];
+            assert_eq!(tracked.frame(number, ON_TIME), None, "{first}, {next}");
+            assert_eq!(sighting(&tracked), Some(first as f64 / 1000.0));
+        }
+        tracked.readings = vec![reading_of(instant, 200), reading(2, next)];
+        assert_eq!(tracked.frame(instant, ON_TIME), lost, "{first}, {next}");
+        assert_eq!(sighting(&tracked), Some(next as f64 / 1000.0));
+    }
+}
+
+/// The frame is told the time of its instant, and the engine takes a reading from after that for a step of the clock.
+#[test]
+fn a_reading_that_arrived_after_the_instant_of_its_frame_counts_at_that_instant() {
+    let mut tracked = Tracked::with_inputs();
+    for (instant, late_by) in [(0, 1), (1, 1250), (2, 0), (3, 700)] {
+        let arrived = i64::try_from(instant * 5000 + late_by).unwrap();
+        tracked.readings = vec![reading(instant + 1, arrived); 2];
+        assert_eq!(tracked.frame(instant, ms(late_by)), None, "{instant}");
+        assert_eq!(sighting(&tracked), Some(instant as f64 * 5.0));
+    }
+    // Nor does it count at another time in a later frame.
+    assert_eq!(tracked.frame(4, ON_TIME), None);
+    assert_eq!(sighting(&tracked), Some(15.0));
+    // A late frame is told its own time, and the reading came before that.
+    tracked.readings = vec![reading(9, 26_000); 2];
+    let lost = tracked.frame(5, ms(2000));
+    assert_eq!(
+        (lost, sighting(&tracked)),
+        (Some(RunStart::FrameLate), Some(26.0))
+    );
+}
+
+#[test]
+fn an_input_that_the_gate_held_leaves_its_silence_to_the_next_frame_that_has_a_reading() {
+    let mut tracked = Tracked::with_inputs();
+    tracked.ran_on_one_input(0..1);
+    for (instant, newest, lost) in [
+        (1, None, None),
+        (2, None, None),
+        (3, reading_of(3, 2), Some(RunStart::InputGap)),
+    ] {
+        tracked.readings = vec![reading_of(instant, instant + 100), newest];
+        let judged = tracked.judge(instant, ON_TIME);
+        // No frame has run since the first, so the instants of these are empty too.
+        let is_first = instant == 1;
+        assert_eq!(judged.continuous, is_first && lost.is_none());
+        assert_eq!(judged.reported, None);
+        let expected = if newest.is_some() { 15.0 } else { 0.0 };
+        assert_eq!(sighting(&tracked), Some(expected));
+    }
+}
+
+/// Nobody looked for a reading then.
+#[test]
+fn where_frames_were_missed_or_late_that_is_the_cause_and_not_the_silence_of_an_input() {
+    for (instant, late_by, lost) in [
+        (6, ON_TIME, RunStart::FrameMissed),
+        (6, ms(2000), RunStart::FrameMissed),
+        (2, ms(4000), RunStart::FrameLate),
+    ] {
+        let mut tracked = Tracked::with_inputs();
+        tracked.ran_on_one_input(0..2);
+        tracked.readings = vec![reading_of(instant, 200), reading_of(instant, 2)];
+        assert_eq!(tracked.frame(instant, late_by), Some(lost));
+    }
+}
+
+#[test]
+fn a_lapse_leaves_what_is_known_of_the_other_inputs_and_a_step_leaves_nothing() {
+    let sightings = |tracked: &Tracked| {
+        let inputs = tracked.continuity.inputs.iter();
+        inputs
+            .map(|it| it.as_ref().unwrap().tracker.continuity.last_sighting())
+            .collect::<Vec<_>>()
+    };
+    let mut tracked = Tracked::with_inputs();
+    tracked.ran_on_one_input(0..2);
+    assert_eq!(sightings(&tracked), [Some(5.0), Some(0.0)]);
+    let report = |tracked: &mut Tracked, cause, input| tracked.continuity.report(cause, input);
+    report(&mut tracked, Break::LapsedSubscription, Some(0));
+    assert_eq!(sightings(&tracked), [None, Some(0.0)]);
+    report(&mut tracked, Break::ClockStep, None);
+    assert_eq!(sightings(&tracked), [None, None]);
+}
+
+/// A reported loss says why, whatever else the trackers find.
+#[test]
+fn what_was_reported_is_the_cause_before_what_the_times_show() {
+    for (cause, input, lost) in [
+        (Break::ClockStep, None, RunStart::ClockStep),
+        (Break::LapsedSubscription, Some(0), RunStart::InputGap),
+    ] {
+        for instant in [3, 6] {
+            let mut tracked = Tracked::with_inputs();
+            tracked.ran_on_one_input(0..3);
+            tracked.continuity.report(cause, input);
+            tracked.readings = vec![reading_of(instant, 200), reading_of(instant, 2)];
+            let judged = tracked.judge(instant, ON_TIME);
+            assert_eq!((judged.lost, judged.reported), (Some(lost), Some(lost)));
+        }
+    }
 }

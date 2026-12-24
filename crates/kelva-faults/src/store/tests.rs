@@ -176,6 +176,54 @@ fn a_word_stands_for_one_case_and_another_word_for_none() {
     check::<RunStart>();
 }
 
+/// They are in the file of every node, so none of them may change by accident.
+#[test]
+fn the_stored_words_are_these() {
+    fn words<T: Code>() -> Vec<&'static str> {
+        T::ALL.iter().map(Code::code).collect()
+    }
+    let qualities = [
+        (Quality::Ok, "ok"),
+        (Quality::Stale, "stale"),
+        (Quality::Bad, "bad"),
+        (Quality::Down, "down"),
+        (Quality::Disabled, "disabled"),
+        (Quality::NeverRead, "never_read"),
+    ];
+    let holds = [
+        (HoldCause::NoSuchPoint, "no_such_point"),
+        (HoldCause::Disabled, "disabled"),
+        (HoldCause::Down, "down"),
+        (HoldCause::NeverRead, "never_read"),
+        (HoldCause::Stale, "stale"),
+        (HoldCause::Bad, "bad"),
+        (HoldCause::TooOld, "too_old"),
+        (HoldCause::DeviceFault, "device_fault"),
+        (HoldCause::OutOfService, "out_of_service"),
+        (HoldCause::WrongKind, "wrong_kind"),
+        (HoldCause::WrongUnit, "wrong_unit"),
+        (HoldCause::NotFinite, "not_finite"),
+        (HoldCause::OutOfRange, "out_of_range"),
+    ];
+    let starts = [
+        (RunStart::Load, "load"),
+        (RunStart::InputsBack, "inputs_back"),
+        (RunStart::FrameMissed, "frame_missed"),
+        (RunStart::FrameLate, "frame_late"),
+        (RunStart::ClockStep, "clock_step"),
+        (RunStart::InputGap, "input_gap"),
+        (RunStart::Panicked, "panicked"),
+        (RunStart::NotContinuous, "not_continuous"),
+    ];
+    assert!(qualities.iter().all(|(case, word)| case.code() == *word));
+    assert!(holds.iter().all(|(case, word)| case.code() == *word));
+    assert!(starts.iter().all(|(case, word)| case.code() == *word));
+    // None is left out here.
+    assert_eq!(words::<Quality>(), qualities.map(|(_, word)| word));
+    assert_eq!(words::<HoldCause>(), holds.map(|(_, word)| word));
+    assert_eq!(words::<RunStart>(), starts.map(|(_, word)| word));
+}
+
 #[test]
 fn a_number_that_is_none_comes_back_as_it_was_and_not_as_a_missing_value() {
     let numbers = [f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
