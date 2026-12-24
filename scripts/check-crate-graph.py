@@ -25,6 +25,8 @@ It reads what cargo resolved with every feature on, and refuses:
   either. Cargo leaves dev-dependencies out of a binary's build, and
   scripts/check-bench-containment.py keeps the bench out of the node, so kelva-node and kelva-cli
   never build with them.
+- shuttle, which runs the threads of a test in many orders, outside [dev-dependencies]. This holds for every
+  package that cargo resolves: the bench's too, and a library from outside that would bring it along.
 - A crate of this repository, the bench's and one that the workspace excludes too, that does not take
   the workspace's lints, which forbid unsafe code. The one exception is kelva-kernel-clock, which has a
   list of its own: it says "deny" there, so that its one call can be allowed where it stands, and has
@@ -69,6 +71,8 @@ BASE, FOR_TESTS = "kelva-base", {
     "faults": "fault-injection",
     "schemas": "journal-schemas",
 }
+# The library that is for tests only.
+TEST_LIBRARY = "shuttle"
 # The one crate that may have unsafe code.
 WITH_UNSAFE = "kelva-kernel-clock"
 # The one crate that decides whether the clock is trusted, and so the only one that asks the kernel.
@@ -89,6 +93,7 @@ HINTS = {
     "fast and independent)."
     for rule, feature in FOR_TESTS.items()
 } | {
+    "library": f"To fix: name {TEST_LIBRARY} under [dev-dependencies] only (docs/testing.md, Thread orders).",
     "lints": "To fix: [lints] is workspace = true in every crate, and the workspace forbids unsafe_code "
     f"(AGENTS.md, rule 3). {WITH_UNSAFE} alone has a list of its own: the workspace's, with unsafe_code "
     'at "deny".',
@@ -182,6 +187,9 @@ def findings(metadata: dict) -> list[tuple[str, str]]:
         name = packages[user]["name"]
         if name not in (DECIDES, WITH_UNSAFE) and any(d["pkg"] == crates[WITH_UNSAFE] for d in deps[user]):
             found.append(("trust", f"{name} -> {WITH_UNSAFE}: only {DECIDES} asks the kernel about its clock"))
+        built = {d["pkg"] for d in deps[user] if any(kind["kind"] != "dev" for kind in d["dep_kinds"])}
+        if any(packages[dependency]["name"] == TEST_LIBRARY for dependency in built):
+            found.append(("library", f"{name} -> {TEST_LIBRARY}: for tests only"))
     ours = [package for package in packages.values() if package["source"] is None]
     return found + [("lints", line) for line in without_the_lints(root, ours)]
 
@@ -282,6 +290,7 @@ def members() -> None:
 FOLDERS = {name: f"crates/{name}" for _, names, _ in LAYERS for name in names} | {
     "kelva-bench-device": "bench/crates/kelva-bench-device",
     "tokio": "../registry/tokio",
+    "shuttle": "../registry/shuttle",
 }
 FEATURES = {
     "kelva-base": {
@@ -292,6 +301,7 @@ FEATURES = {
     }
 }
 DEVELOPMENT_GRAPH = {
+    ("kelva-base", "shuttle", "dev"): [],
     ("kelva-drivers", "kelva-base", None): [],
     ("kelva-drivers", "kelva-base", "dev"): ["simulated-clock"],
     ("kelva-drivers", "kelva-bench-device", "dev"): [],
@@ -453,9 +463,7 @@ CASES = {
     },
     "the_clock_under_build_dependencies": {
         "entries": {("kelva-node", "kelva-base", "build"): CLOCK_ON},
-        "refused": {
-            "clock": ["kelva-node: [build-dependencies] kelva-base turns on simulated-clock"]
-        },
+        "refused": {"clock": ["kelva-node: [build-dependencies] kelva-base turns on simulated-clock"]},
     },
     "the_clock_for_one_target": {
         "entries": {
@@ -476,15 +484,11 @@ CASES = {
     },
     "the_clock_through_a_feature": {
         "features": {"kelva-points": {"test-support": ["kelva-base/simulated-clock"]}},
-        "refused": {
-            "clock": ["kelva-points: feature test-support turns on kelva-base/simulated-clock"]
-        },
+        "refused": {"clock": ["kelva-points: feature test-support turns on kelva-base/simulated-clock"]},
     },
     "the_clock_through_a_weak_feature": {
         "features": {"kelva-runtime": {"steppable": ["tokio/time", "kelva-base?/simulated-clock"]}},
-        "refused": {
-            "clock": ["kelva-runtime: feature steppable turns on kelva-base?/simulated-clock"]
-        },
+        "refused": {"clock": ["kelva-runtime: feature steppable turns on kelva-base?/simulated-clock"]},
     },
     "the_clock_through_a_renamed_dependency": {
         "entries": {
@@ -532,11 +536,17 @@ CASES = {
         "entries": {("kelva-node", "kelva-base", None): ["journal-schemas", "store"]},
         "refused": {"schemas": ["kelva-node: [dependencies] kelva-base turns on journal-schemas"]},
     },
+    "the_library_of_thread_orders_under_dependencies": {
+        "entries": {("kelva-base", "shuttle", None): []},
+        "refused": {"library": ["kelva-base -> shuttle: for tests only"]},
+    },
+    "the_library_of_thread_orders_in_the_bench_and_through_another_library": {
+        "entries": {("kelva-bench-device", "shuttle", "build"): [], ("tokio", "shuttle", None): []},
+        "refused": {"library": [f"{name} -> shuttle: for tests only" for name in ("kelva-bench-device", "tokio")]},
+    },
     "the_faults_through_a_feature": {
         "features": {"kelva-points": {"test-support": ["kelva-base/fault-injection"]}},
-        "refused": {
-            "faults": ["kelva-points: feature test-support turns on kelva-base/fault-injection"]
-        },
+        "refused": {"faults": ["kelva-points: feature test-support turns on kelva-base/fault-injection"]},
     },
     "both_features_for_tests_in_one_entry": {
         "entries": {

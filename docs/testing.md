@@ -317,7 +317,8 @@ written or next changed. Code that only takes a lock and gives it back needs non
   at the end. Each lock or yield that only the scenario adds makes a rare order rarer, so count with a plain atomic.
 - **Plant a fault before you trust it,** and count over 20 runs or more how often the test is red. With two needless
   yields and fewer orders, the queue's first test missed a fault in 18 of 30 runs.
-- **`[dev-dependencies]` only.** No program that ships has shuttle in it.
+- **`[dev-dependencies]` only.** No program that ships has shuttle in it. The gate refuses it anywhere else, in the
+  bench too ([`scripts/check-crate-graph.py`](../scripts/check-crate-graph.py)).
 
 **A red test** prints the seed of the order that failed. This runs that order first, with nothing changed in the source:
 
