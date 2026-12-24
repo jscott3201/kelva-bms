@@ -997,7 +997,7 @@
             "$ref": "#/components/schemas/Run"
           },
           "sequence": {
-            "description": "The place of the event among all of them. The order of the events is this number and never a time.",
+            "description": "The number of the event's entry in the journal of the node. The order of the events is this number and never a\ntime. Other entries have numbers too, so the next event can have a much higher one with nothing missing between.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"

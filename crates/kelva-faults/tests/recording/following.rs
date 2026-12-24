@@ -5,14 +5,13 @@ use std::num::NonZeroUsize;
 use std::thread;
 use std::time::Instant;
 
-use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::Recorder;
+use kelva_faults::reader::{EventReader, PageEnd};
 use kelva_faults::store::StoreError;
 use kelva_runtime::frame::{Answer, Frame, HoldCause};
 use kelva_runtime::sink::FrameSink;
 
-use crate::fan::{Fan, Folder, PERIOD, STATUS, equipment, rule, warming};
-use crate::support::{PATIENCE, record, record_for, start, stored};
+use crate::fan::{Fan, Folder, PERIOD, STATUS, equipment, warming};
+use crate::support::{PATIENCE, open, record, record_for, start, stored};
 
 /// Frames with one missed before each of them, so that each is an event.
 fn each_an_event(fan: &mut Fan, count: usize) -> Vec<Frame> {
@@ -73,23 +72,30 @@ fn a_reader_that_stops_and_resumes_while_events_are_written_gets_each_of_them_on
 }
 
 #[test]
-fn a_page_ends_at_its_limit_and_says_that_there_is_more() {
+fn a_page_ends_at_its_limit_or_at_a_megabyte_and_says_that_there_is_more() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let most = EventReader::LONGEST_PAGE;
-    let frames = each_an_event(&mut fan, most + 1);
-    record(&folder.file(), &frames, fan.clock());
+    let count = EventReader::LONGEST_PAGE + 1;
+    record(&folder.file(), &each_an_event(&mut fan, count), fan.clock());
 
     let reader = EventReader::open(&folder.file()).unwrap();
-    let newest = u64::try_from(most + 1).unwrap();
-    for (limit, gets) in [(1, 1), (most, most), (most + 1, most), (usize::MAX, most)] {
+    let newest = u64::try_from(count).unwrap();
+    for limit in [1, 100] {
         let page = reader.after(0, at_most(limit)).unwrap();
-        assert_eq!((page.events.len(), page.newest), (gets, newest));
+        assert_eq!((page.events.len(), page.newest), (limit, newest));
+        assert_eq!(page.end, PageEnd::Limit);
     }
-    let rest = reader.after(newest - 1, NonZeroUsize::MAX).unwrap();
-    assert_eq!(rest.events.len(), 1);
-    assert_eq!(rest.events[0].sequence, newest);
-    assert!(reader.after(newest, at_most(5)).unwrap().events.is_empty());
+    // Each of these events has more than a kilobyte.
+    let first = reader.after(0, NonZeroUsize::MAX).unwrap();
+    assert!((500..count).contains(&first.events.len()));
+    assert_eq!((first.newest, first.end), (newest, PageEnd::Limit));
+    let last = first.events.last().unwrap().sequence;
+    let rest = reader.after(last, NonZeroUsize::MAX).unwrap();
+    assert_eq!(rest.events[0].sequence, last + 1);
+    assert_eq!(rest.events.last().unwrap().sequence, newest);
+    assert_eq!(rest.end, PageEnd::Newest);
+    let none = reader.after(newest, at_most(5)).unwrap();
+    assert!(none.events.is_empty() && none.end == PageEnd::Newest);
 }
 
 #[test]
@@ -157,7 +163,7 @@ fn a_reader_makes_no_file_and_no_table() {
 #[test]
 fn a_file_without_events_gives_none() {
     let folder = Folder::new();
-    drop(Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap());
+    drop(open(&folder.store(), equipment(1), Fan::new().clock()));
     let reader = EventReader::open(&folder.file()).unwrap();
     let page = reader.after(0, at_most(10)).unwrap();
     assert_eq!((page.events, page.newest), (vec![], 0));
@@ -168,7 +174,7 @@ fn a_file_without_events_gives_none() {
 fn a_reader_that_was_open_before_sees_what_comes_after() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    drop(Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap());
+    drop(open(&folder.store(), equipment(1), fan.clock()));
     let reader = EventReader::open(&folder.file()).unwrap();
     assert_eq!(reader.latest().unwrap(), []);
     record(&folder.file(), &[fan.frame_as_is()], fan.clock());

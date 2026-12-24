@@ -73,15 +73,19 @@ async fn what_became_of_the_clock_since_the_last_look_is_told_at_the_stop() {
 async fn a_rule_waits_for_new_readings_and_starts_fresh_after_a_step_forward_and_never_after_one_back()
  {
     let (building, node) = Building::with_node().await;
-    let count = |rows: &str| ask(&building, &format!("SELECT 'one' FROM {rows}")).len();
-    let steps = || count("base_journal WHERE kind = 'node.clock.stepped'");
-    let held = || count("faults_event WHERE held_cause = 'stale'");
-    let runs = || count("faults_event WHERE run_cause = 'clock_step' AND frame_number = 0");
+    let count = |kind: &str, those: &str| {
+        let entries = format!("SELECT 'one' FROM base_journal WHERE kind = '{kind}' AND {those}");
+        ask(&building, &entries).len()
+    };
+    let steps = || count("node.clock.stepped", "true");
+    let events = |those: &str| count("faults.rule.answered", those);
+    let held = || events("body ->> 'held_cause' = 'stale'");
+    let runs = || events("body ->> 'run_cause' = 'clock_step' AND body ->> 'frame_number' = 0");
     let pass = async |time: Duration| {
         building.clock.advance(time);
         tokio::time::sleep(time).await;
     };
-    until("the rule has run", || count("faults_event") > 0).await;
+    until("the rule has run", || events("true") > 0).await;
     building.time.abort();
     for (number, by, is_lost) in [(1, -10, false), (2, 10, true)] {
         building.device.resume_answering();

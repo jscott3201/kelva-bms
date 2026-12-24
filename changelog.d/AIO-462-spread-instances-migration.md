@@ -1,7 +1,7 @@
 ---
 section: Migration notes
 ---
-- The table of the fault events, `faults_event`, has a new column, `run_offset_ms`. A node store written by an
+- A fault event in the store has a new value, `run_offset_ms`. A node store written by an
   earlier build is refused at start as one of another shape: the node does not start, and nothing is sent. Stop
   the earlier build first, and look for `claims_left=0` in the last lines of its log. With another number, a
   value may still be on the equipment: start that build again when the device answers, and stop it again.

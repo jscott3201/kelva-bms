@@ -892,6 +892,7 @@ dependencies = [
  "open-control-library",
  "proptest",
  "rusqlite",
+ "schemars",
  "serde",
  "serde_json",
  "tracing",

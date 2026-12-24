@@ -41,7 +41,7 @@ use serde_json::{Value as Json, json};
 use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::sleep;
 
-use super::{Answer, Api, Folder, equipment, nowhere, point, rule, start};
+use super::{Answer, Api, Folder, equipment, nowhere, point, recorder_id, rule, stamps, start};
 use crate::COMMANDS_PER_MINUTE;
 use crate::app::State;
 use crate::limits::Limits;
@@ -201,7 +201,16 @@ impl Building {
 
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
-        drop(Recorder::open(&store, &rule(), equipment(1)).unwrap());
+        drop(
+            Recorder::open(
+                &store,
+                &rule(),
+                equipment(1),
+                stamps(self.clock.clock()),
+                recorder_id(),
+            )
+            .unwrap(),
+        );
         let (boot, clock) = (settings.boot.id.clone(), self.clock.clock());
         let opened = CommandPath::open(
             settings,
