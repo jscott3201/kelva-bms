@@ -360,6 +360,33 @@ fn a_step_that_cannot_be_read_is_in_the_way_until_there_is_a_change_after_it() {
     }
 }
 
+/// Nothing of it was stored. The next process knows the chip only, and the clocks of the first look.
+#[test]
+fn a_first_synchronisation_without_an_entry_leaves_the_trust_in_the_chip_unless_it_stepped_the_clock()
+ {
+    for (by, expected) in [
+        (0, TrustReason::BatteryBackedClock),
+        (60, TrustReason::Stepped),
+    ] {
+        let site = Site::new();
+        site.chip_is_ahead(0);
+        let mut node = site.start("first");
+        site.move_store(true);
+        node.is_set_by(by);
+        site.system.says(true);
+        node.look_after(SECOND);
+        assert_eq!(node.reason(), TrustReason::Synchronised);
+        site.move_store(false);
+        assert_eq!(
+            (site.bodies(CHANGED).len(), site.bodies(STEPPED).len()),
+            (1, 0)
+        );
+        drop(node);
+        site.system.says(false);
+        assert_eq!(site.start("first").reason(), expected);
+    }
+}
+
 /// The chip did not answer the first process of the boot, and has a time from before the journal for the second one.
 #[test]
 fn a_chip_that_answers_after_a_restart_is_held_against_the_journal() {

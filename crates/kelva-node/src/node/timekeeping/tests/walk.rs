@@ -195,7 +195,8 @@ impl Walk {
                 self.has_forgotten = false;
             }
             let is_right = match (found, expected) {
-                // The journal has no synchronisation, so the chip still counts. It would have for longer without one.
+                // The one exception: the first synchronisation has no entry, so the chip still counts. The clock is no worse
+                // than one that was never synchronised, and that one is trusted for as long as nobody steps it.
                 (TrustReason::BatteryBackedClock, TrustReason::TooLongAgo) => self.has_forgotten,
                 _ if self.has_forgotten => expected.is_trusted() || !found.is_trusted(),
                 _ => found == expected,

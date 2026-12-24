@@ -1,5 +1,10 @@
 //! What the journal has of the clock: its steps, and why it is trusted or not. A process that starts again in the same boot
 //! goes on from there.
+//!
+//! What has no entry is not known to it, and then it trusts the clock no more than the process before, with one exception. A
+//! first synchronisation that a kill or the store has kept out of the journal leaves the clock chip as the reason, which has
+//! no end after seven days. That clock is no worse than one that was never synchronised, and when the time service had to
+//! step it, the step shows.
 
 use std::fmt;
 use std::time::{Duration, UNIX_EPOCH};
