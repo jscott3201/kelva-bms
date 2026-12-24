@@ -525,18 +525,24 @@ node's signed statement for its site-link key, and whether the pairing has ended
 - **An end is final for everybody but the operator key.** A pairing is known by its site-link key. An end stops that
   key at once. Each relay keeps the ends for good, and the two exchange them in both directions. No reading, no change
   of the holder and no older copy of the records brings a key back. Whoever pairs again has a new key.
+- **What names an end.** The relay where an end is entered gives it a random id of 128 bits, writes down the reason
+  (`unpair`, a replacement, or the node itself) and signs it with its relay key. The end keeps all of that at every
+  relay. For each key a relay keeps one end that is not lifted from each relay that signed one, and of several from
+  one relay the one with the lowest id. So `unpair` adds an end of its own to a key that another relay has ended, and
+  a new one after a lift.
 - **Only the operator can lift an end,** with a statement signed by the operator key (`kelva-relay operator lift`).
   This is for a relay that was broken into: it can end every pairing at both relays. The operator first takes that
   relay's key off the list, so that it can add no more ends, and then lifts the false ones. No site needs a visit,
-  because a node whose pairing was ended keeps dialling. A statement names the site-link keys and the single ends that
-  it lifts, so a later `unpair` of the same key counts again. The relays keep and exchange these statements as they do
-  the ends. Each end is kept with the relay that it came from and the time it arrived, and the tool lists them for the
-  operator, who leaves out the boxes that really were stolen. It refuses to lift an end where the name has another
-  pairing in force. An operator key that lay on that relay counts as exposed, and then every site pairs again ("The
-  relay list"), so the guide advises to keep it elsewhere.
+  because a node whose pairing was ended keeps dialling. A statement names pairs of site-link key and id, and holds
+  whichever arrives first, the end or the statement. So a later `unpair` of the same key counts again. The relays keep
+  and exchange these statements as they do the ends. The tool lists the ends that the relay signed, each with its
+  reason and the time it arrived, and the operator leaves out the boxes that really were stolen or replaced. It also
+  lists the pairings that were made at that relay, because whoever has a stolen box can make a valid new one there. It
+  refuses to lift an end where the name has another pairing in force. An operator key that lay on that relay counts as
+  exposed, and then every site pairs again ("The relay list"), so the guide advises to keep it elsewhere.
 - **A limit on ends.** A relay takes every end for a key that it has on record. Of keys that it does not know it keeps
-  10,000 at most (a starting value). Past that it takes none and says so in its health answer, and such an end stays
-  open at the relay that sent it.
+  10,000 at most (a starting value), and an end that is lifted frees its place. Past that it takes none and says so in
+  its health answer, and such an end stays open at the relay that sent it.
 - **An end is done when both relays have it.** `kelva-relay unpair` works at either relay and waits for the other
   one's answer. Without it the command says "ended here only", names the relay that is missing and exits with an
   error, so the operator can run it there too. Until the end is passed on, the relay says so in its health answer. For
@@ -552,16 +558,16 @@ node's signed statement for its site-link key, and whether the pairing has ended
   one does not answer, it goes on by itself if its own records were in step within the last 24 hours. Otherwise it
   waits until a person confirms that the other one is gone. The health answer asks for that as soon as the other one
   has been away for an hour, so a person can confirm it before a restart needs it. The confirmation holds until the
-  other is back. A relay that was taken off the list is not waited for. A relay that is not the holder keeps its limit
-  of 24 hours all the same. A relay whose records came from a backup always waits for the other relay or a person, and
-  shows the time of the backup, also where there is only one relay.
+  other is back, and it is in no backup. A relay that was taken off the list is not waited for. A relay that is not
+  the holder keeps its limit of 24 hours all the same. A relay whose records came from a backup always waits for the
+  other relay or a person, and shows the time of the backup, also where there is only one relay.
 - **An old holder that comes back** makes no codes and drops the ones not used yet, once it has read the newer list.
   It may have paired a site before that. The new holder takes over a pairing that only the old one has, unless its key
   was ended.
 - **Two pairings of one name.** Whoever reads a record checks the node's statement in it against the signing keys that
-  it already has for that name, and refuses the record when they do not fit. Where two pairings of one name are then
-  in force, the one made under the list with the higher counter stays. Under the same counter the one with the later
-  signed statement stays. The other one is ended.
+  it already has for that name, or a successor that they announced, whose statement is in the record. It refuses a
+  record that does not fit. Where two pairings of one name are then in force, the one made under the list with the
+  higher counter stays. Under the same counter the one with the later signed statement stays. The other one is ended.
 - **A node that has a newer list than its relay** shows it. The relay checks the operator's signatures and the
   counter, as a node does.
 - **What is left.** An end that was reported as open and that nobody followed up, when the relay that has it is lost
