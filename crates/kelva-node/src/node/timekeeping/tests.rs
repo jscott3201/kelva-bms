@@ -185,7 +185,8 @@ fn a_change_of_the_trust_has_both_states_and_the_last_synchronisation_and_waits_
     });
     let first = json!({
         "before": null, "after": waits, "last_synchronisation": null,
-        "found_at": {"boot_ns": 0, "utc_us": 1_800_000_000_000_000_u64}, "first_look_ns": 0, "held_back": 0, "not_stored_before": 0,
+        "found_at": {"boot_ns": 0, "utc_us": 1_800_000_000_000_000_u64},
+        "first_look_ns": 0, "held_back": 0, "not_stored_before": 0,
     });
     assert_eq!(site.bodies(CHANGED), from_ref(&first));
     node.look_after(58 * SECOND);
@@ -193,7 +194,8 @@ fn a_change_of_the_trust_has_both_states_and_the_last_synchronisation_and_waits_
         "before": waits,
         "after": {"trusted": true, "reason": "kept", "wait": "trusted"},
         "last_synchronisation": {"boot_ns": 1_000_000_000, "utc_us": 1_800_000_001_000_000_u64},
-        "found_at": {"boot_ns": 2_000_000_000, "utc_us": 1_800_000_002_000_000_u64}, "first_look_ns": 0, "held_back": 2, "not_stored_before": 0,
+        "found_at": {"boot_ns": 2_000_000_000, "utc_us": 1_800_000_002_000_000_u64},
+        "first_look_ns": 0, "held_back": 2, "not_stored_before": 0,
     });
     assert_eq!(site.bodies(CHANGED), [first, second]);
 }
@@ -363,28 +365,36 @@ fn a_step_while_no_process_ran_is_told_once_and_ends_the_trust_in_a_clock_that_r
     assert_eq!(told[0]["reason"], "while_the_node_was_down");
     node.look_after(MINUTE);
     drop(node);
-    let node = site.start("first");
+    let mut node = site.start("first");
     assert_eq!(node.reason(), TrustReason::Stepped);
     assert_eq!(site.bodies(STEPPED).len(), 1);
-}
-
-/// The change that follows from the step was held back when the process was killed.
-#[test]
-fn a_step_that_is_told_ends_the_trust_also_when_the_change_has_no_entry() {
-    let site = Site::new();
-    site.chip_is_ahead(0);
-    let mut node = site.start("first");
     node.is_set_by(60);
     node.look_after(SECOND);
-    assert_eq!(node.reason(), TrustReason::Stepped);
-    assert_eq!(
-        site.reasons(),
-        [[Json::Null, json!("battery_backed_clock")]]
-    );
-    drop(node);
-    let node = site.start("first");
-    assert_eq!(node.reason(), TrustReason::Stepped);
-    assert_eq!(site.bodies(STEPPED).len(), 1);
+    assert_eq!(site.bodies(STEPPED)[1]["reason"], "clock_set");
+}
+
+/// The change that follows from the step was held back when the process was killed. When that is a synchronisation, the step has
+/// a trusted entry, and nothing says why.
+#[test]
+fn a_step_that_is_told_ends_the_trust_also_when_the_change_has_no_entry() {
+    for (is_synchronised, now) in [
+        (false, TrustReason::Stepped),
+        (true, TrustReason::Synchronised),
+    ] {
+        let site = Site::new();
+        site.chip_is_ahead(0);
+        let mut node = site.start("first");
+        node.is_set_by(60);
+        site.system.says(is_synchronised);
+        node.look_after(SECOND);
+        assert_eq!(node.reason(), now);
+        let first = [Json::Null, json!("battery_backed_clock")];
+        assert_eq!(site.reasons(), [first]);
+        drop(node);
+        site.system.says(false);
+        assert_eq!(site.start("first").reason(), TrustReason::Stepped);
+        assert_eq!(site.bodies(STEPPED).len(), 1);
+    }
 }
 
 /// A step is over. What the trust is has to be in the journal, because the next process goes on from there.

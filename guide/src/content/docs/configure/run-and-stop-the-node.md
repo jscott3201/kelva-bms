@@ -139,10 +139,10 @@ and trusts the clock only if something speaks for it. No other system has that a
 node trusts the clock. Without that the node [releases the value](#after-a-loss-of-power).
 
 1. Run a time service on the machine, such as systemd-timesyncd or chrony.
-2. If it is chrony, look for a line with `rtcsync` in its configuration file, and add it if it is not there. Without it
-   Linux never says that the clock is right.
+2. If it is chrony, look for a line with `rtcsync` in its configuration file. If it is not there, add it and start chrony
+   again. Without it Linux never says that the clock is right.
 3. Start the node, and wait for the line `the clock is trusted` with `reason="synchronised"`. After a start of the
-   machine that can take a few minutes.
+   machine that can take a few minutes. Each start of the node has a line that says how the clock stands.
 
 Each line about the clock has a `reason`. The first three are trusted, and all others are not:
 
@@ -160,12 +160,14 @@ Each line about the clock has a `reason`. The first three are trusted, and all o
 | `no_build_date` | The same, and this build of the node does not know its own date. It trusts no clock chip then. | Look at the time service. |
 | `before_the_build_date` | The same, and the chip or the clock is earlier than the date of this build. | Set the clock. |
 | `before_the_journal` | The same, and the chip or the clock is more than 30 minutes earlier than the last entry in the [journal](#what-the-store-keeps-of-each-start-and-stop) from before the machine started. | Set the clock. |
-| `journal_unreadable` | The same, and that entry cannot be read. | Look for errors of the disk. |
+| `journal_unreadable` | The same, and an entry of the journal that the node needs to judge the chip cannot be read. | Look for errors of the disk, and at the time service. |
 | `stepped` | Somebody has set the clock by more than 2 seconds, and it was not synchronised after that. | Look at the time service. |
 | `too_long_ago` | It was synchronised more than 7 days ago. | See why the time service does not reach its server. |
 
-The node looks at the clock chip once after each start of the machine. If you set the clock by hand, restart the machine
-after it: the node trusts the chip only then. To start only the node again changes nothing.
+The node looks at the clock chip once after each start of the machine. To set the clock by hand, use
+`timedatectl set-time`, which sets the chip too. Then restart the machine: the node trusts the chip only after that. To
+start only the node again changes nothing. `date -s` does not set the chip, so what you set is lost with the next start of
+the machine.
 
 ## After a loss of power
 
@@ -208,9 +210,10 @@ changes an entry. No page or API shows the journal yet.
   other.
 - **The trust in the clock has changed**: the entry has the state before and after, each with its
   [reason](#keep-the-clock-right), and when the clock was synchronised last. The first look at the clock after each start
-  of the machine has an entry too.
+  of the machine has an entry too. So has the last look of a stop, when the clock is synchronised or the journal misses a
+  change. The next start goes on from there.
 
-The clock has at most one entry a minute of each of the two. The next one has how many changes were held back, and for a
+The clock has at most one entry a minute of each of the two, but for that one at the stop. The next one has how many changes were held back, and for a
 clock that was set the sum of them. It also says how many entries the disk did not take.
 
 A part that keeps changing has at most one entry a minute. It has the state that holds then, and how many changes were
@@ -273,7 +276,7 @@ part of the node itself.
 | `the journal has the overruns of a scan thread again` | The disk took a record of this thread after it had refused `refused` of them. `frames` counts all that the record has. |
 | `the journal misses an entry of the clock` | The disk did not take a [record](#what-the-store-keeps-of-each-start-and-stop) of the clock, and `error` says why. `of` says which: `the steps of the clock` or `the trust in the clock`. The next record has it too. For the trust the node tries again each minute, and for a step not before the next one. |
 | `the journal has an entry of the clock again` | The disk took such a record after it had refused `refused` of them. |
-| `the journal cannot say how the clock stood before` | The node could not read the store when it started, and `error` says why. It then looks at the clock as after a start of the machine. |
+| `the journal cannot say how the clock stood before` | The node could not read what the journal has of the clock, and `error` says why. It then trusts the clock only once it is synchronised. |
 | `this build cannot read what the journal has of the clock` | Another version of the node wrote the record with the number `entry`. The node looks at the clock as after a start of the machine. |
 | `the journal misses the last entries of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
 | `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |

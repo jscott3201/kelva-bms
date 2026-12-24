@@ -294,13 +294,18 @@ fn a_chip_counts_again_in_a_boot_only_when_its_first_look_has_no_entry() {
     // The boot was further on than it is.
     let later = another(|body| body["found_at"]["boot_ns"] = json!(u64::MAX));
     let step = |site: &Site| site.write("first", OfAnotherBuild::<true>(json!({})));
-    let cases: [(Happens<'_>, _); 6] = [
+    let later_step = |site: &Site| {
+        let at = json!({"boot_ns": u64::MAX, "utc_us": 0});
+        site.write("first", OfAnotherBuild::<true>(json!({ "found_at": at })));
+    };
+    let cases: [(Happens<'_>, _); 7] = [
         (&away, TrustReason::BatteryBackedClock),
         (&altered, TrustReason::JournalUnreadable),
         (&unknown, TrustReason::JournalUnreadable),
         (&without, TrustReason::JournalUnreadable),
         (&later, TrustReason::JournalUnreadable),
         (&step, TrustReason::JournalUnreadable),
+        (&later_step, TrustReason::JournalUnreadable),
     ];
     for (number, (happens, expected)) in cases.into_iter().enumerate() {
         let site = Site::new();

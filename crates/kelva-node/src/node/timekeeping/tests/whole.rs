@@ -67,42 +67,55 @@ async fn what_became_of_the_clock_since_the_last_look_is_told_at_the_stop() {
     assert_eq!(last["after"]["reason"], "synchronised");
 }
 
-/// The clock of the node goes on only when the test says so, and no frame comes before the step is found. Then the device is
-/// silent for one frame, and the reading from before the step is still fresh enough for any other rule.
+/// The clock of the node goes on only when the test says so. After each step the device is silent for one frame, whose last
+/// reading is 7 seconds old at most. It may be 14, so only a loss makes it too old.
 #[tokio::test(start_paused = true)]
 async fn a_rule_waits_for_new_readings_and_starts_fresh_after_a_step_forward_and_never_after_one_back()
  {
     let (building, node) = Building::with_node().await;
-    building.time.abort();
     let count = |rows: &str| ask(&building, &format!("SELECT 'one' FROM {rows}")).len();
     let steps = || count("base_journal WHERE kind = 'node.clock.stepped'");
+    let held = || count("faults_event WHERE held_cause = 'stale'");
     let runs = || count("faults_event WHERE run_cause = 'clock_step' AND frame_number = 0");
-    let passes = async |time: Duration| {
-        for _ in 0..time.as_millis() / 100 {
-            building.clock.advance(SECOND / 10);
-            std::thread::sleep(Duration::from_millis(1));
-            tokio::time::sleep(SECOND / 10).await;
-        }
+    let pass = async |time: Duration| {
+        building.clock.advance(time);
+        tokio::time::sleep(time).await;
     };
-    set_by(&building.clock, 10);
-    until("the step forward is found", || steps() == 1).await;
-    building.device.stop_answering();
-    passes(6 * SECOND).await;
-    assert_eq!(runs(), 0);
+    until("the rule has run", || count("faults_event") > 0).await;
+    building.time.abort();
+    for (number, by, is_lost) in [(1, -10, false), (2, 10, true)] {
+        building.device.resume_answering();
+        // A step has its entry at once when the last one is a minute old.
+        for passed in 0..600 {
+            let point = node.api.get(&format!("/api/v0/points/{}", fan())).await.1;
+            let age = point["state"]["age_ms"].as_u64();
+            if passed > 120 && age.is_some_and(|age| age <= 1000) {
+                break;
+            }
+            pass(SECOND / 2).await;
+        }
+        set_by(&building.clock, by);
+        until("the step is found", || steps() == number).await;
+        building.device.stop_answering();
+        for _ in 0..12 {
+            pass(SECOND / 2).await;
+        }
+        // The scan thread looks at the clock once a second of real time. The time of the driver stands still for as long,
+        // or the device would count as down.
+        let mut tries = 0..if is_lost { 300 } else { 20 };
+        while held() == 0 && tries.next().is_some() {
+            std::thread::sleep(SECOND / 10);
+        }
+        assert_eq!((held(), runs()), (usize::from(is_lost), 0), "{by}");
+    }
     building.device.resume_answering();
-    // The driver asks a device that was silent less often.
-    for _ in 0..300 {
+    for _ in 0..3000 {
         if runs() > 0 {
             break;
         }
-        passes(SECOND).await;
+        std::thread::sleep(SECOND / 100);
+        pass(SECOND / 10).await;
     }
-    assert_eq!(runs(), 1);
-    set_by(&building.clock, -10);
-    // Its entry waits for the minute of the first one.
-    passes(61 * SECOND).await;
-    until("the step back is found", || steps() == 2).await;
-    passes(10 * SECOND).await;
     assert_eq!(runs(), 1);
     assert!(node.node.stop().await.is_in_order());
 }
