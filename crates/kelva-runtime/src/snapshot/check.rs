@@ -10,6 +10,7 @@ use rusqlite::{OptionalExtension, Transaction};
 
 use super::{InstanceName, NUMBER, SNAPSHOTS, ThisStart, VALUES};
 use crate::gap::{Mark, MarkRow};
+use crate::journal::SnapshotsRefused;
 use crate::row::{integer, text_in};
 use crate::rule::engine_version;
 
@@ -149,6 +150,47 @@ pub fn look_up(
     judge(rows.pop().ok_or(Refusal::NoSnapshot)?, name, this)
 }
 
+/// What the start right before `this` one stored with another version of the engine. No instance can go on from any of it.
+/// `None` when there is nothing of the kind.
+///
+/// One that is damaged is no snapshot of any version, so this reads each of them whole, one after the other. There are none
+/// but in the first start after the engine was changed. They all have one version then, and when somebody has altered the
+/// store so that they have several, this names one of them.
+///
+/// # Errors
+///
+/// When the store does not give them.
+pub fn refused_by_version(
+    moment: &Transaction<'_>,
+    this: &ThisStart,
+) -> Result<Option<SnapshotsRefused>, StoreError> {
+    // Its length comes first, and is read without the text. So no text that somebody has put there is read to compare it.
+    let which = format!(
+        "WHERE start = ? AND octet_length(engine_version) <= {LONGEST_VERSION} AND engine_version <> ?"
+    );
+    let mut refused = None;
+    let written = (the_one_before(this), engine_version());
+    SNAPSHOTS.each(moment, &which, written, |row| {
+        let written = SNAPSHOTS.opened(row);
+        let written = written.and_then(|(values, _)| Written::of(values));
+        if let Some(Written { engine_version, .. }) = written {
+            let none = SnapshotsRefused {
+                engine_version,
+                snapshots: 0,
+            };
+            refused.get_or_insert(none).snapshots += 1;
+        }
+        Ok::<_, StoreError>(())
+    })?;
+    Ok(refused)
+}
+
+/// The number of the start right before `this` one. `None` for a number that no store can count to.
+fn the_one_before(this: &ThisStart) -> Option<i64> {
+    let this = i64::try_from(this.number).ok()?;
+    Some(this.saturating_sub(1))
+}
+
 /// Goes through the checks of a row that was read, in their order.
 pub(super) fn judge(
     row: Vec<Sql>,
@@ -158,8 +200,7 @@ pub(super) fn judge(
     let (values, _) = SNAPSHOTS.opened::<VALUES>(row).ok_or(Refusal::Altered)?;
     let written = Written::of(values).ok_or(Refusal::Altered)?;
     // Any earlier start is too old, and not only a later one wrong.
-    let the_one_before = i64::try_from(this.number).map(|this| this.saturating_sub(1));
-    if the_one_before != Ok(written.start) {
+    if the_one_before(this) != Some(written.start) {
         return Err(Refusal::NotTheLastStop(written.start));
     }
     if written.engine_version != engine_version() {

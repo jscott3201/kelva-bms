@@ -14,7 +14,7 @@ use kelva_base::time_zone::TimeZone;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::{Monitor, Now, Recorder, Unknown};
+use kelva_faults::recorder::{Backlog, Monitor, Now, Unknown};
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
 use kelva_points::collection::Collector;
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
@@ -25,6 +25,8 @@ use kelva_runtime::losses::Losses;
 use kelva_runtime::record;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
+use kelva_runtime::snapshot;
+use kelva_runtime::state_writer::Captures;
 use tokio::sync::{oneshot, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -37,7 +39,7 @@ use super::parts::{Api, Authority, Parts, Recorded, RunningDriver, Task, cause_o
 use super::records::{Records, Stored};
 use super::timekeeping::{Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
-use super::{Ended, Outside, Part, StartFailed, claims, specs};
+use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
 use crate::configuration::Configuration;
 
 /// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
@@ -56,7 +58,7 @@ const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 14] = {
+pub(super) const TABLES: [Shape; 15] = {
     let [
         programs,
         program_revisions,
@@ -80,6 +82,7 @@ pub(super) const TABLES: [Shape; 14] = {
         program_files,
         bindings,
         binding_inputs,
+        snapshot::SHAPE,
     ]
 };
 
@@ -151,10 +154,20 @@ where
     go_on(asked)?;
     let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
     let events = store.clone();
-    let recorder = move || Recorder::open(&events, &rule, equipment, stamps, recorder_id);
-    let recorder = on_disk(Part::Recorder, recorder).await?;
+    let (queue, frames) = frame_queue(FRAMES);
+    let clock_of_frames = clock.clone();
+    let backlog = Backlog::of(
+        &rule,
+        equipment,
+        stamps,
+        recorder_id,
+        frames,
+        clock_of_frames,
+    );
+    let turn = backlog.next_turn();
+    let recorder = on_disk(Part::Recorder, move || turn.open(&events)).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
-    match recorder.has_no_generation() {
+    match recorder.cannot_store() {
         None => {}
         // It keeps the events and tries again by itself.
         Some(EventsError::Busy) => {
@@ -237,10 +250,10 @@ where
     let rule = configuration.rule();
     let bound = rule.bind(configuration.inputs().iter().cloned(), &latest);
     let bound = bound.map_err(StartFailed::Rule)?;
-    let (queue, frames) = frame_queue(FRAMES);
     let heartbeat = supervisor.watch(Part::Recorder, specs::RECORDER);
-    let recording = recorder.start(frames, clock.clone(), heartbeat);
+    let recording = recorder.start(heartbeat);
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
+    recording.begin();
     let monitor = recording.monitor();
     parts.recording = Some(Recorded {
         recording,
@@ -254,6 +267,11 @@ where
     let stored = move || records.store(&at, &path, &by_clock);
     let told = on_disk(Part::Scan, stored).await?.and_then(Stored::tell);
     let may_run = told.map_err(StartFailed::NotRecorded)?;
+
+    let captures = Captures::of(snapshots::this_start(start, &boot));
+    parts.captures = Some(captures.clone());
+    snapshots::start(supervisor, store.clone(), captures, clock.clone()).await?;
+
     supervisor.add(Part::Scan, specs::SCAN);
     let heartbeat = || supervisor.heartbeat(Part::Scan);
     let scan = ScanPool::start(SCAN_THREADS, &latest, &clock, &trust, heartbeat);
@@ -350,7 +368,7 @@ fn go_on(asked: &watch::Receiver<bool>) -> Result<(), StartFailed> {
 
 /// Does `work` for `part` where it may block. A disk that never answers keeps the thread, and the start goes no
 /// further.
-async fn on_disk<T: Send + 'static>(
+pub(super) async fn on_disk<T: Send + 'static>(
     part: Part,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, StartFailed> {
@@ -369,8 +387,9 @@ fn allowed(configuration: &Configuration) -> Vec<Point> {
 }
 
 /// Looks at the clock for the first time, and gives this start [its number and its entry in the
-/// journal](Journal::start), which says whether the clock is trusted. The zone data of `zone` has an entry with it when it
-/// is not that of the newest one.
+/// journal](Journal::start), which says whether the clock is trusted. The zone data of `zone` has an entry in the same
+/// change when it is not that of the newest one. After that it [looks](snapshots::tell_of_the_refused) at what the last
+/// stop has stored of the fault rules.
 ///
 /// Every table is looked at before anything is written, so a store with a table of another shape is left as it was. Then
 /// those that are missing are made: a service starts without its table when the store is busy, and whoever reads that
@@ -390,7 +409,9 @@ fn count_this_start(
     let watch = Watch::begin(timekeeping, clock.clone(), &boot, &mut writer);
     let zone_data = ZoneDataChanged::since_the_newest(zone, &mut writer);
     drop(writer);
-    let (start, journal) = Journal::start(store, clock, watch.trust(), boot, zone_data)?;
+    let (start, mut journal) =
+        Journal::start(store, clock, watch.trust(), boot.clone(), zone_data)?;
+    snapshots::tell_of_the_refused(&mut journal, &snapshots::this_start(start, &boot));
     Ok((start, journal, watch))
 }
 

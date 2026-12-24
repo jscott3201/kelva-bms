@@ -10,7 +10,7 @@ use kelva_base::journal::Stamps;
 use kelva_base::supervision::Heartbeat;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
-use kelva_faults::recorder::Recorder;
+use kelva_faults::recorder::Backlog;
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::instance::Instance;
@@ -67,7 +67,7 @@ pub fn end(part: Part, building: &Building, parts: &mut Parts) {
         Part::Driver => end_the_driver(building, parts),
         Part::Scan => end_the_scan_thread(building, parts),
         Part::Recorder => end_the_recorder(building, parts),
-        Part::Loader => panic!("the {part} is started again"),
+        Part::Loader | Part::StateWriter => panic!("the {part} is started again"),
         Part::Journal | Part::Store => panic!("the {part} is there until the node stops"),
     }
 }
@@ -128,7 +128,7 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     let steps = stopped.steps.iter();
     let died: Vec<_> = steps.filter(|(_, end)| *end != StepEnd::InOrder).collect();
     assert_eq!(died, [&(part, StepEnd::Died(cause.clone()))]);
-    assert_eq!(stopped.steps.len(), 9);
+    assert_eq!(stopped.steps.len(), 10);
     // The journal has the part, and not what it says of its end.
     let last = last(&building);
     assert_eq!(
@@ -227,11 +227,11 @@ fn end_the_recorder(building: &Building, parts: &mut Parts) {
     let stamps = Stamps::new(building.clock.clock(), trust, boot, Some(1)).unwrap();
     let id = ServiceId::mint(UNIX_EPOCH, [7; 10]).unwrap();
     let (rule, equipment) = (configuration.rule(), configuration.equipment());
-    let other = Recorder::open(store, rule, equipment, stamps, id);
     let (queue, frames) = frame_queue(NonZeroUsize::MIN);
-    let other = other
-        .unwrap()
-        .start(frames, building.clock.clock(), Heartbeat::default());
+    let clock = building.clock.clock();
+    let backlog = Backlog::of(rule, equipment, stamps, id, frames, clock);
+    let other = backlog.next_turn().open(store).unwrap();
+    let other = other.start(Heartbeat::default());
     let Recorded {
         recording,
         has_ended,

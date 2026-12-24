@@ -39,6 +39,9 @@
         },
         "scan_thread": {
           "type": "boolean"
+        },
+        "state_writer": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -48,7 +51,8 @@
         "command_authority",
         "driver",
         "collection",
-        "loader"
+        "loader",
+        "state_writer"
       ],
       "type": "object"
     }
@@ -87,6 +91,7 @@
         "event_recorder",
         "scan_thread",
         "loader",
+        "state_writer",
         "api",
         "journal",
         null

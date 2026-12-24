@@ -11,6 +11,7 @@ use tokio::time::sleep;
 use super::hanging::{is_loading, start_with_the_loader_at, wait_until};
 use super::*;
 use crate::node::journal::Cause as StopCause;
+use crate::node::snapshots::tests::{rows, until_the_rule_judges};
 use crate::node::supervisor::service::Place;
 use crate::node::tests::building::{Api, ON, fan, left};
 use crate::node::tests::recording::last;
@@ -244,6 +245,36 @@ async fn a_node_stops_in_order_while_its_loader_backs_off_or_is_parked_or_hangs(
             "ended_unasked",
         ];
         assert_eq!(causes(&building), [expected[at]]);
+    }
+}
+
+/// It has nothing to do before the stop, and then it has the captures of the whole start. A node whose state writer is parked
+/// loses them, and nothing else.
+#[tokio::test(start_paused = true)]
+async fn a_state_writer_that_fails_is_replaced_and_the_next_one_stores_at_the_stop() {
+    for (restarts, then, stored) in [
+        (3, ChildState::Running, &["1 AHU-0039"][..]),
+        (0, ChildState::Parked, &[]),
+    ] {
+        let (building, mut running, looker) = a_node().await;
+        running.turn_on_the_fan().await;
+        let part = Part::StateWriter;
+        let limit = |spec: &mut ChildSpec| spec.restart_limit.as_mut().unwrap().restarts = restarts;
+        limit(&mut lock(&looker.children).child_mut(part).unwrap().spec);
+        let _panics = looker.put_in(part, Fault::Panic);
+        until("it panics, and another one comes or none", || {
+            looker.look_now();
+            // Its entry comes first: the state before it is that of the one that panics.
+            !causes(&building).is_empty() && lock(&looker.children).child(part).state == then
+        })
+        .await;
+        until_the_rule_judges(&building, &mut running).await;
+        let log = Log::new();
+        is_in_order(&running.node.stop().await);
+        assert_eq!(rows(&building), stored);
+        let lost = log.with("rules=1 cause=\"no state writer came to it\"");
+        assert_eq!(lost.len(), usize::from(stored.is_empty()), "{lost:?}");
+        assert_eq!(building.slot(FAN).await, None);
     }
 }
 

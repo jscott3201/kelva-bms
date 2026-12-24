@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::future::poll_fn;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::path::Path;
 use std::pin::pin;
 use std::sync::Arc;
@@ -27,7 +27,6 @@ use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, Simula
 use kelva_drivers::bacnet::{DeviceSettings, Limits as DriverLimits, NetworkSettings, start_on};
 use kelva_drivers::contract::{Driver, DriverTask, PointAddress, PointSource, StationAddress};
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::Recorder;
 use kelva_points::collection::Collector;
 use kelva_points::command::{
     AskedEnd, Boot, CommandPath, CommandSettings, Commands, Level, LevelTable, NodeCommands,
@@ -37,11 +36,12 @@ use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
+use kelva_runtime::sink::frame_queue;
 use serde_json::{Value as Json, json};
 use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::sleep;
 
-use super::{Answer, Api, Folder, equipment, nowhere, point, recorder_id, rule, stamps, start};
+use super::{Answer, Api, Folder, backlog, equipment, nowhere, point, rule, start};
 use crate::COMMANDS_PER_MINUTE;
 use crate::app::State;
 use crate::limits::Limits;
@@ -201,16 +201,9 @@ impl Building {
 
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
-        drop(
-            Recorder::open(
-                &store,
-                &rule(),
-                equipment(1),
-                stamps(self.clock.clock()),
-                recorder_id(),
-            )
-            .unwrap(),
-        );
+        let frames = frame_queue(NonZeroUsize::MIN).1;
+        let backlog = backlog(&rule(), equipment(1), frames, &self.clock.clock());
+        drop(backlog.next_turn().open(&store).unwrap());
         let (boot, clock) = (settings.boot.id.clone(), self.clock.clock());
         let opened = CommandPath::open(
             settings,

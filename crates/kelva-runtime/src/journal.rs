@@ -1,7 +1,8 @@
 //! What the [journal](kelva_base::journal) says of the runtime. The kinds and what they say are here.
 //!
-//! `kelva-node` writes the entries of the scan threads, because none of those waits for the store. The entry of a
-//! [record](crate::record) is stored in the same change as the record.
+//! `kelva-node` writes the entries of the scan threads, because none of those waits for the store, and the one of the
+//! [snapshots](crate::snapshot) that a start refuses. The entry of a [record](crate::record) is stored in the same change as
+//! the record.
 
 use std::time::Duration;
 
@@ -15,6 +16,7 @@ journal_kinds! {
     BindingStored = "runtime.binding.stored";
     ProgramStored<'_> = "runtime.program.stored";
     ScanOverran = "runtime.scan.overran";
+    SnapshotsRefused = "runtime.snapshots.refused";
 }
 
 /// A scan thread lost frames, because it was at work for so long that the next frame of a rule was due before the last
@@ -58,6 +60,17 @@ impl ScanOverran {
             first_loss_ms_ago: ms(since.unwrap_or_default()),
         }
     }
+}
+
+/// The start found snapshots of fault rules that another version of the engine stored at the stop before it. No version goes on
+/// from what another one wrote, so these rules start fresh. A start that finds none has no such entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct SnapshotsRefused {
+    /// The version of the engine that wrote them.
+    pub engine_version: String,
+    /// How many there are, one for each fault rule on a piece of equipment.
+    pub snapshots: u64,
 }
 
 /// The node has a new revision of a program. The entry is about the program. The same source a second time has none, and

@@ -30,9 +30,10 @@ mod replacing;
 mod restarting;
 mod told_later;
 
-const WITH_A_HEARTBEAT: [Part; 7] = [
+const WITH_A_HEARTBEAT: [Part; 8] = [
     Part::Scan,
     Part::Loader,
+    Part::StateWriter,
     Part::Recorder,
     Part::Api,
     Part::Commands,
@@ -420,9 +421,11 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     parts.scan.take().unwrap().stop().unwrap();
     let mut gone = vec![Part::Recorder, Part::Scan];
     only_these_are_silent(parts, &gone).await;
-    parts.supervisor.take(Part::Loader).unwrap().await.unwrap();
-    gone.push(Part::Loader);
-    only_these_are_silent(parts, &gone).await;
+    for service in [Part::Loader, Part::StateWriter] {
+        parts.supervisor.take(service).unwrap().await.unwrap();
+        gone.push(service);
+        only_these_are_silent(parts, &gone).await;
+    }
 
     let path = parts.authority.as_mut().unwrap().path.as_mut().unwrap();
     path.cut_off();

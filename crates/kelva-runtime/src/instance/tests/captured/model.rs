@@ -20,8 +20,8 @@ enum Loss {
 /// What happens to an instance.
 #[derive(Clone, Copy, Debug)]
 enum Event {
-    /// The next frame, on this value of `x` or, for once, on the reading that is there already. The thread comes to it so many milliseconds late, and is
-    /// held up in it for so many.
+    /// The next frame, on this value of `x` or, for once, on the reading that is there already. The thread comes to it so
+    /// many milliseconds late, and is held up in it for so many.
     Frame(Option<f64>, u64, u64),
     /// The next frame, with one of the answers of the wrong shape.
     WrongShape(usize),

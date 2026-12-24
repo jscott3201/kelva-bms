@@ -7,6 +7,7 @@ use kelva_base::store::{Done, Prepared, SERVICE_LIMIT, ServiceWriter, Step, Stor
 use rusqlite::Connection;
 
 use super::*;
+use crate::journal::SnapshotsRefused;
 use crate::record::tests::Folder;
 use crate::tests::made_up_rule::{another_revision, binding};
 
@@ -27,7 +28,7 @@ fn store(folder: &Folder, snapshots: impl IntoIterator<Item = Snapshot>) {
 }
 
 /// What the start after [`WRITTEN_BY`] finds of the instance on this equipment.
-fn look(folder: &Folder, equipment: u8) -> Result<Checked, Refusal> {
+fn look(folder: &Folder, equipment: u16) -> Result<Checked, Refusal> {
     writer(folder).read(|moment| look_up(moment, &name(equipment), &next_start()))
 }
 
@@ -89,8 +90,8 @@ fn insert_by_hand(folder: &Folder, snapshot: Snapshot) {
     change.commit().unwrap();
 }
 
-/// Breaks the list of the pages that the state goes on in, so that nobody can read all of it.
-fn break_the_state(folder: &Folder) {
+/// Breaks the list of the pages that a value of nothing but `fill` goes on in, so that nobody can read all of it.
+fn break_the_pages_of(folder: &Folder, fill: u8) {
     folder.by_hand("PRAGMA wal_checkpoint(TRUNCATE)");
     let size = Connection::open(folder.file()).unwrap();
     let size = size.query_row("PRAGMA page_size", [], |row| row.get::<_, u16>(0));
@@ -100,7 +101,7 @@ fn break_the_state(folder: &Folder) {
     let mut broken = 0;
     for (number, page) in pages.chunks(size).enumerate() {
         // Such a page begins with the number of the next one.
-        if page[4..].iter().all(|byte| *byte == FILL) {
+        if page[4..].iter().all(|byte| *byte == fill) {
             file.write_all_at(&[0xFF; 4], (number * size) as u64)
                 .unwrap();
             broken += 1;
@@ -118,7 +119,7 @@ fn a_row_that_no_change_can_hold_is_refused_before_it_is_read() {
     store(&folder, [longest.clone()]);
     let found = Sql::Blob(look(&folder, 1).unwrap().state);
     assert!(found == longest.0[STATE]);
-    break_the_state(&folder);
+    break_the_pages_of(&folder, FILL);
     let refusal = look(&folder, 1).unwrap_err();
     assert!(matches!(refusal, Refusal::Unreadable(_)), "{refusal:?}");
 
@@ -130,7 +131,7 @@ fn a_row_that_no_change_can_hold_is_refused_before_it_is_read() {
     insert_by_hand(&folder, too_long);
     let refusal = Refusal::TooLong(MOST_BYTES + 1);
     assert_eq!(look(&folder, 1).unwrap_err(), refusal);
-    break_the_state(&folder);
+    break_the_pages_of(&folder, FILL);
     assert_eq!(look(&folder, 1).unwrap_err(), refusal);
 }
 
@@ -196,4 +197,75 @@ fn a_table_that_nobody_can_read_is_an_unreadable_snapshot_and_no_panic() {
         let refusal = look(&folder, 1).unwrap_err();
         assert!(matches!(refusal, Refusal::Unreadable(_)), "{refusal:?}");
     }
+}
+
+/// Puts one into the store that this start wrote with this version of the engine.
+fn insert_of(folder: &Folder, equipment: u16, start: u64, version: &str) {
+    let Snapshot(mut values) = written_by(start, &name(equipment), b"a state");
+    values[ENGINE_VERSION] = version.to_owned().into();
+    insert_by_hand(folder, Snapshot(values));
+}
+
+fn refused(folder: &Folder, this: u64) -> Result<Option<SnapshotsRefused>, StoreError> {
+    writer(folder).read(|moment| refused_by_version(moment, &start(this)))
+}
+
+#[test]
+fn a_start_counts_the_snapshots_of_the_last_stop_that_another_version_wrote_and_no_others() {
+    let folder = Folder::new();
+    assert_eq!(refused(&folder, WRITTEN_BY + 1), Ok(None));
+    store(&folder, [1, 2].map(|it| snapshot(&name(it), b"a state")));
+    insert_of(&folder, 3, WRITTEN_BY - 1, "0.12.0");
+    assert_eq!(refused(&folder, WRITTEN_BY + 1), Ok(None));
+
+    for equipment in 4..7 {
+        insert_of(&folder, equipment, WRITTEN_BY, "0.12.0");
+    }
+    // One that is damaged is refused for that, and no text that is no version gets into the journal.
+    insert_of(&folder, 7, WRITTEN_BY, "0.12.0");
+    let damaged = format!("WHERE equipment = '{}'", equipment(7));
+    folder.by_hand(&format!(
+        "UPDATE runtime_snapshot SET boot_ns = 0 {damaged}"
+    ));
+    insert_of(&folder, 8, WRITTEN_BY, "\"\n0.12.0");
+    let of_the_last_stop = SnapshotsRefused {
+        engine_version: "0.12.0".to_owned(),
+        snapshots: 3,
+    };
+    let found = refused(&folder, WRITTEN_BY + 1);
+    assert_eq!(found, Ok(Some(of_the_last_stop.clone())));
+    // The start before had some too, and this one is not that start's.
+    let one = SnapshotsRefused {
+        snapshots: 1,
+        ..of_the_last_stop
+    };
+    assert_eq!(refused(&folder, WRITTEN_BY), Ok(Some(one)));
+    for other in [0, 1, WRITTEN_BY + 2, u64::MAX] {
+        assert_eq!(refused(&folder, other), Ok(None), "{other}");
+    }
+
+    folder.damages(SHAPE.name);
+    assert!(refused(&folder, WRITTEN_BY + 1).is_err());
+}
+
+/// To compare it with the version of this node would read all of it, however long it is.
+#[test]
+fn a_text_that_is_too_long_for_a_version_is_not_even_read_and_the_longest_version_is_counted() {
+    let folder = Folder::new();
+    insert_of(&folder, 1, WRITTEN_BY, &"9".repeat(MOST_BYTES));
+    break_the_pages_of(&folder, b'9');
+    let read = "SELECT max(engine_version) FROM runtime_snapshot";
+    let hand = Connection::open(folder.file()).unwrap();
+    assert!(
+        hand.query_row(read, [], |row| row.get::<_, String>(0))
+            .is_err()
+    );
+    assert_eq!(refused(&folder, WRITTEN_BY + 1), Ok(None));
+
+    let folder = Folder::new();
+    insert_of(&folder, 1, WRITTEN_BY, &"9".repeat(65));
+    assert_eq!(refused(&folder, WRITTEN_BY + 1), Ok(None));
+    insert_of(&folder, 2, WRITTEN_BY, &"9".repeat(64));
+    let counted = refused(&folder, WRITTEN_BY + 1).unwrap().unwrap();
+    assert_eq!(counted.snapshots, 1);
 }

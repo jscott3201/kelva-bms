@@ -74,13 +74,6 @@ pub(in crate::node) struct Place {
 
 impl Place {
     /// Does `work`, which waits for the store. Only a call to the store belongs in here.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the loader does not use the store, and the next services do"
-        )
-    )]
     pub(in crate::node) fn at_the_store<T>(&self, work: impl FnOnce() -> T) -> T {
         self.is_the_store.store(true, Ordering::Release);
         let done = work();
@@ -300,16 +293,19 @@ impl Served {
         }
     }
 
-    /// Lets go of a start that goes on, because the node stops.
+    /// Gives up a start that goes on, because the node stops, and begins none that is due. The run goes on.
     pub(super) fn start_no_more(&mut self) {
-        self.starting = None;
+        if self.starting.take().is_some() {
+            self.service.give_up();
+        }
         self.due = None;
     }
 
-    /// Stops what runs, which is nothing when the part has failed and was not started again.
-    pub(super) fn stop(&mut self) -> End {
+    /// Stops what runs, which is nothing when the part has failed and was not started again. Nothing starts it any more, and
+    /// a start that goes on is given up. Whatever that still hands over is dropped.
+    pub(super) fn stop(mut self) -> End {
         self.start_no_more();
-        match self.run.take() {
+        match self.run {
             Some(run) => run.stop(),
             None => Box::pin(ready(Ok(()))),
         }

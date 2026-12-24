@@ -6,9 +6,8 @@ use super::*;
 /// A recorder whose stamps are of the clock of `fan`.
 fn of(folder: &Folder, fan: &Fan) -> Recorder {
     let store = folder.store();
-    let stamps = stamps(fan.clock());
-    let mut recorder =
-        Recorder::open(&store, &rule(), equipment(1), stamps, recorder_id()).unwrap();
+    let mut recorder = super::open(&store).unwrap();
+    recorder.held().changes.has_stamps(stamps(fan.clock()));
     recorder.writer.wait_at_most(SHORT);
     recorder
 }
@@ -16,8 +15,8 @@ fn of(folder: &Folder, fan: &Fan) -> Recorder {
 /// Finds an event, as long after the last one as a frame that is an event takes. Gives the time at which it does.
 fn find(recorder: &mut Recorder, fan: &mut Fan) -> SystemTime {
     let frame = each_an_event(fan, 1).pop().unwrap();
-    let change = recorder.changes.take(frame).unwrap();
-    recorder.keep(change);
+    let change = recorder.held().changes.take(frame).unwrap();
+    recorder.held().keep(change);
     fan.clock().now().civil()
 }
 
@@ -82,13 +81,14 @@ fn an_event_that_waits_for_the_generation_or_the_session_of_its_recorder_is_late
     let mut fan = Fan::new();
     drop(recorder(&folder));
     let (lock, mut waits) = meets_a_held_store(&folder);
-    waits.changes = Changes::new(waits.changes.subject().clone(), PERIOD, stamps(fan.clock()));
+    let subject = subject(&waits);
+    waits.held().changes = Changes::new(subject, PERIOD, stamps(fan.clock()));
     let late = find(&mut waits, &mut fan);
     lock.execute_batch("ROLLBACK").unwrap();
     waits.writer.pass_over_the_pause();
     // The session is learnt, and the event is stored after that.
     assert_eq!(waits.store_next(), Some(Ok(())));
-    assert_eq!(waits.waiting.len(), 1);
+    assert_eq!(waits.held().waiting.len(), 1);
     while waits.store_next().is_some() {}
     let next = find(&mut waits, &mut fan);
     while waits.store_next().is_some() {}
@@ -103,7 +103,7 @@ fn an_event_that_is_found_before_the_first_try_after_a_failed_opening_is_late() 
     drop(recorder(&folder));
     let mut waits = is_refused_at_open(&folder);
     let _found = find(&mut waits, &mut fan);
-    assert!(waits.waiting[0].is_late);
+    assert!(waits.held().waiting[0].is_late);
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn an_event_of_a_recorder_that_was_replaced_is_late_from_its_first_try_on() {
     find(&mut first, &mut fan);
     assert_eq!(first.store_next(), Some(Err(StoreError::Replaced)));
     find(&mut first, &mut fan);
-    assert!(first.waiting.iter().all(|change| change.is_late));
+    assert!(first.held().waiting.iter().all(|change| change.is_late));
 }
 
 /// The first try had stored it, and nobody was told.
@@ -134,7 +134,7 @@ fn an_event_that_a_second_try_finds_stored_keeps_the_mark_and_the_time_of_the_fi
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     assert_eq!(recorder.store_next(), Some(Err(StoreError::Busy)));
     lock.execute_batch("ROLLBACK").unwrap();
-    assert!(recorder.waiting[0].is_late);
+    assert!(recorder.held().waiting[0].is_late);
     assert_eq!(recorder.store_next(), Some(Ok(())));
     assert_eq!(entries(&folder), [(found, false)]);
 }
@@ -146,8 +146,12 @@ fn an_event_that_tells_of_the_gap_before_it_as_well_has_its_own_time() {
     let mut recorder = of(&folder, &fan);
     let mut take_after = |recorder: &mut Recorder, dropped| {
         let _dropped = fan.frames(dropped, false, false);
-        let change = recorder.changes.take(fan.frame(false, false)).unwrap();
-        recorder.keep(change);
+        let change = recorder
+            .held()
+            .changes
+            .take(fan.frame(false, false))
+            .unwrap();
+        recorder.held().keep(change);
         fan.clock().now().civil()
     };
     let first = take_after(&mut recorder, 4);
@@ -177,7 +181,7 @@ fn a_rule_that_the_engine_refuses_for_an_hour_has_one_entry_and_the_next_one_has
     deliver(&mut queue, frames);
     catch_up(&mut worker);
     drop((queue, stop));
-    assert_eq!(worker.run(), Stopped::default());
+    assert_eq!(ends(worker), Stopped::default());
     let events = stored(&folder);
     let told: Vec<_> = { events.iter() }
         .map(|stored| (stored.event.answer.clone(), stored.event.refused))

@@ -167,7 +167,7 @@ async fn the_claims_are_listed_when_the_command_path_is_gone() {
     let points: Vec<_> = left(&stopped).iter().map(|left| left.point).collect();
     assert_eq!(points, [fan()]);
     assert!(!stopped.is_in_order());
-    let (part, end) = &stopped.steps[3];
+    let (part, end) = &stopped.steps[4];
     assert_eq!(*part, Part::Commands);
     assert!(matches!(end, StepEnd::Died(_)), "{end:?}");
     assert_eq!(building.slot(FAN).await, Some(ON));

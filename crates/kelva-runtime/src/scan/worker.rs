@@ -21,6 +21,7 @@ use crate::frame::Frame;
 use crate::instance::Instance;
 use crate::period::Period;
 use crate::sink::FrameSink;
+use crate::state_writer::Captures;
 
 /// The longest wait before the clock is read again. The operating system's timers need not count the
 /// time in which the machine was suspended, and the node's clock does. So after a suspend a frame is at
@@ -114,9 +115,9 @@ impl Worker {
         }
     }
 
-    /// Works until `hear` says to stop. `hear` waits for a request, for no longer than it is told, and does
-    /// not wait at all when that is zero.
-    pub(super) fn work(mut self, mut hear: impl FnMut(Duration) -> Heard) {
+    /// Works until `hear` says to stop, and gives itself back with the instances that it has then. `hear` waits for a
+    /// request, for no longer than it is told, and does not wait at all when that is zero.
+    pub(super) fn work(mut self, mut hear: impl FnMut(Duration) -> Heard) -> Self {
         while self.listens(&mut hear) {
             self.heartbeat.mark();
             if self.stops.load(Ordering::Acquire) {
@@ -126,6 +127,17 @@ impl Worker {
             self.run_next();
         }
         self.overruns.stop();
+        self
+    }
+
+    /// Captures the state of each instance. No frame may come after it.
+    pub(super) fn capture(&self, captures: &Captures) {
+        for entry in &self.entries {
+            let instance = &entry.instance;
+            if let Some(it) = instance.captured(captures.start(), || self.clock.now()) {
+                captures.put(it);
+            }
+        }
     }
 
     /// Does what is asked until nobody can ask any more. Those who waited for room get their answer too.

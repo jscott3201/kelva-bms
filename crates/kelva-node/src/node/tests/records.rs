@@ -266,10 +266,10 @@ async fn a_store_that_refuses_the_binding_refuses_the_start_and_leaves_no_record
                 has the highest number of all; a copy of the store from before helps, and the guide has the steps";
     assert!(words.starts_with(says), "{words}");
 
-    // There is no scan thread to stop, and the claim was released in order.
+    // There is no state writer and no scan thread to stop, and the claim was released in order.
     let started = STOP
         .iter()
-        .filter(|part| !matches!(part, Part::Api | Part::Scan));
+        .filter(|part| !matches!(part, Part::Api | Part::Scan | Part::StateWriter));
     let expected: Vec<_> = started.map(|part| (*part, StepEnd::InOrder)).collect();
     assert_eq!(not_started.stopped.steps, expected);
     assert_eq!(building.slot(FAN).await, None);

@@ -31,6 +31,13 @@
 //! It ends where it began, [in the instance](crate::instance), and the thread and its other instances go on. A panic in
 //! what they share ends the thread: in the list of what is due, in the counts, in a sink.
 //!
+//! # The stop
+//!
+//! A frame that runs is finished and delivered, and no other begins. After that each thread
+//! [captures](ScanPool::stop_and_capture) the state of its instances, when the node asks for it. One capture takes a fraction
+//! of a millisecond. It is in the [`Captures`] at once, for a [state writer](crate::state_writer) to store. The thread never
+//! waits for that one. The lock of the captures is like the others above. A panic in a capture costs that one alone.
+//!
 //! # Which thread
 //!
 //! Whoever adds an instance names its equipment. The first instance of an equipment goes to the thread with
@@ -78,7 +85,7 @@ use std::io;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -91,6 +98,7 @@ use kelva_points::table::LatestValues;
 use crate::boundary::{Caught, let_go};
 use crate::instance::{Instance, InstanceState, Shown};
 use crate::sink::FrameSink;
+use crate::state_writer::Captures;
 
 pub use meter::ThreadMeter;
 pub use overruns::{Overran, Stage};
@@ -119,6 +127,8 @@ struct ScanThread {
     requests: Requests,
     running: JoinHandle<()>,
     meter: ThreadMeter,
+    /// Where it puts the state of its instances when it stops. Nobody asks for that while this is empty.
+    captures: Arc<OnceLock<Captures>>,
 }
 
 /// The pool's end of what it asks of a thread. The thread stops when this is dropped.
@@ -234,6 +244,21 @@ impl ScanPool {
         let ended: Result<(), Caught> = ended.into_iter().collect();
         ended.map_err(|Caught| ScanThreadDied)
     }
+
+    /// Does the same, and has each thread put the state of its instances into `captures` after their last frame. Nothing of
+    /// that waits for whoever stores them. What a thread has captured is there also when it dies after that, and when nobody
+    /// waits for this any more.
+    ///
+    /// # Errors
+    ///
+    /// As for [`stop`](Self::stop).
+    pub fn stop_and_capture(self, captures: &Captures) -> Result<(), ScanThreadDied> {
+        for thread in &self.threads {
+            // It is empty: this is called once.
+            let _ = thread.captures.set(captures.clone());
+        }
+        self.stop()
+    }
 }
 
 impl ScanThread {
@@ -260,12 +285,20 @@ impl ScanThread {
             Arc::clone(&requests.stops),
             heartbeat,
         );
-        let work = move || worker.work(|wait| hear(&asked, wait));
+        let captures = Arc::new(OnceLock::<Captures>::new());
+        let its_captures = Arc::clone(&captures);
+        let work = move || {
+            let worker = worker.work(|wait| hear(&asked, wait));
+            if let Some(captures) = its_captures.get() {
+                worker.capture(captures);
+            }
+        };
         Ok(Self {
             running: thread::Builder::new().name(name.clone()).spawn(work)?,
             name,
             requests,
             meter,
+            captures,
         })
     }
 }

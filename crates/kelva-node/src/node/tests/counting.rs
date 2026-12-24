@@ -107,6 +107,7 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
         "runtime_program_file",
         "runtime_binding",
         "runtime_binding_input",
+        "runtime_snapshot",
     ];
     let altered = altered.map(|table| {
         let does = format!("ALTER TABLE {table} ADD COLUMN note TEXT");
@@ -344,7 +345,8 @@ async fn a_store_gets_the_table_that_it_misses_unless_another_one_is_not_of_this
 
     let building = after(none).await;
     let node = building.start("first").await;
-    let generation = "SELECT CAST(generation AS TEXT) FROM base_writer";
-    assert_eq!(ask(&building, generation), ["1"]);
+    let generation = "SELECT concat_ws(' ', part, generation) FROM base_writer ORDER BY part";
+    let expected = ["event_recorder 1", "state_writer 1"];
+    assert_eq!(ask(&building, generation), expected);
     assert!(node.node.stop().await.is_in_order());
 }

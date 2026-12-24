@@ -222,7 +222,7 @@ async fn a_stop_gives_up_a_part_that_hangs_and_the_next_start_releases_what_it_l
 /// recorder is the third thread. It is left out, because it would take the fifteen seconds that a stop gives it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_gives_up_a_thread_that_hangs_and_releases_the_claims() {
-    for part in [Part::Scan, Part::Loader] {
+    for part in [Part::Scan, Part::Loader, Part::StateWriter] {
         stop_while_it_hangs(part, true, 0).await;
     }
 }

@@ -10,11 +10,11 @@ fn made_up(folder: &Folder) -> Recorder {
     let mut recorder = recorder(folder);
     let subject = Subject {
         rule: RULE.to_owned(),
-        ..recorder.changes.subject().clone()
+        ..subject(&recorder)
     };
     let clock = SimulatedClock::starting_at(fan::start()).clock();
-    recorder.changes = Changes::new(subject, PERIOD, stamps(clock));
-    recorder.learn_the_session().unwrap();
+    recorder.held().changes = Changes::new(subject.clone(), PERIOD, stamps(clock));
+    recorder.learn_the_session(&subject).unwrap();
     recorder
 }
 
@@ -31,7 +31,7 @@ fn an_event_that_is_too_long_is_in_the_log_with_its_rule_and_the_ones_behind_it_
     let folder = Folder::new();
     let mut fan = Fan::new();
     let (mut queue, mut worker, stop) = worker(made_up(&folder), ROOM, fan.clock());
-    let monitor = worker.live.monitor();
+    let monitor = worker.monitor();
     // Two that follow each other, and a record that is lost before them, with the frame that was missed before it.
     let mut frames = each_an_event(&mut fan, 5);
     for place in [2, 3] {
@@ -71,7 +71,7 @@ fn an_event_that_is_too_long_is_in_the_log_with_its_rule_and_the_ones_behind_it_
         .collect();
     assert_eq!(errors, [&expected, &expected], "{lines:#?}");
     drop((queue, stop));
-    assert_eq!(worker.run(), Stopped::default());
+    assert_eq!(ends(worker), Stopped::default());
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn an_event_that_is_too_long_with_none_behind_it_is_told_by_the_next_one_or_by_t
         let events = stored(&folder);
         if is_followed {
             assert_eq!(
-                (events.len(), worker.run()),
+                (events.len(), ends(worker)),
                 (before + 1, Stopped::default())
             );
             let event = &events[before].event;
@@ -111,7 +111,7 @@ fn an_event_that_is_too_long_with_none_behind_it_is_told_by_the_next_one_or_by_t
                 unstored: 1,
                 frames_lost: 2,
             };
-            assert_eq!(worker.run(), stopped);
+            assert_eq!(ends(worker), stopped);
         }
     }
 }
@@ -126,8 +126,8 @@ fn an_event_that_is_too_long_does_not_hide_that_the_storage_fails() {
     let mut frames = each_an_event(&mut fan, 3);
     frames[1] = too_long(frames[1].clone());
     for frame in frames {
-        let change = recorder.changes.take(frame).unwrap();
-        recorder.keep(change);
+        let change = recorder.held().changes.take(frame).unwrap();
+        recorder.held().keep(change);
     }
     assert_eq!(recorder.store_next(), Some(Err(StoreError::Busy)));
     lock.execute_batch("ROLLBACK").unwrap();

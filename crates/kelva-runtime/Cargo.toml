@@ -31,7 +31,7 @@ sha2 = "0.10.9"
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-kelva-base = { path = "../kelva-base", features = ["journal-schemas", "simulated-clock"] }
+kelva-base = { path = "../kelva-base", features = ["fault-injection", "journal-schemas", "simulated-clock"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # The schema of the entries in the journal, which is checked in.
 schemars = "1.2.3"
