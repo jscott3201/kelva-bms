@@ -25,7 +25,9 @@
 //!   did counts whole. Nothing is taken over from the trackers of the run before.
 //! - One that arrived after the time that its frame is told counts at that time, because the engine would take a later one
 //!   for a step of the clock. So a silence can seem shorter or longer than it was by what a frame ran after its instant:
-//!   at most a quarter of a period.
+//!   at most a quarter of a period. A frame can be held up until after the next instant. Then such a reading counts at the
+//!   last instant that has come, and not at the time that the frame is told: the next frame can be told that instant, and
+//!   would be from before the reading. No silence is measured by that, because no run goes on from such a frame.
 //! - A reading that no frame is on is told to no tracker. An input that is read more often than its rule runs has such
 //!   readings, so two that count can lie further apart than any silence lasted: up to a period and the time between two
 //!   reads together. When the input may not be silent for that long, the rule can start fresh for nothing although every
@@ -116,16 +118,23 @@ impl Grid {
                     seconds: instant,
                     engine_time: self.instant(index),
                     passed: 0,
+                    readings_until: instant,
                 });
             }
             Slot::OnTime { index, .. } => index,
             Slot::Between { after, .. } => after + 1,
         };
+        let has_come = self.last_due(reading);
         Ok(Placed {
             seconds,
             engine_time: reading,
             // The time is never before the instant, so at least the window of `index` has ended.
             passed: ended.saturating_sub(index),
+            readings_until: if has_come > index {
+                self.instant(has_come).as_secs_f64()
+            } else {
+                seconds
+            },
         })
     }
 }
@@ -140,6 +149,8 @@ pub(crate) struct Placed {
     pub(crate) engine_time: Duration,
     /// How many instants the frame ran past, with its own: those whose window had ended when it ran.
     passed: u64,
+    /// The latest time at which a reading of the frame counts. No frame after it is told an earlier one.
+    readings_until: f64,
 }
 
 impl Placed {
@@ -256,6 +267,7 @@ impl Continuity {
         for (input, reading) in self.inputs.iter_mut().zip(readings) {
             if let (Some(input), Some(reading)) = (input, reading) {
                 let arrived = seconds_between(self.origin, reading.received);
+                let arrived = arrived.min(placed.readings_until);
                 let verdict = input.judge(placed.seconds, marks, reading.stamp.sequence, arrived);
                 inputs_go_on &= verdict.is_some_and(|verdict| verdict.continuous);
                 // Its reading is that old, or a new one ended a silence of that length.
@@ -335,18 +347,18 @@ impl Tracker {
 }
 
 impl InputTracker {
-    /// What the tracker says of a frame that has the reading with this number, which arrived at that time of the run.
+    /// What the tracker says of a frame that has the reading with this number, which counts at that time of the run.
     fn judge(
         &mut self,
         seconds: f64,
         marks: EngineMarks,
         reading: u64,
-        arrived: f64,
+        counts_at: f64,
     ) -> Option<Verdict> {
         if self.reading.replace(reading) != Some(reading) {
             // Its answer says nothing of the input. It refuses only a time that is no number, and none from a clock is
             // that. A time below zero is as good as any other, and the gap that a reading ends is in the verdict.
-            let _ = self.tracker.continuity.sighted(arrived.min(seconds));
+            let _ = self.tracker.continuity.sighted(counts_at);
         }
         self.tracker.judge(seconds, marks)
     }

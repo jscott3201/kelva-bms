@@ -360,6 +360,32 @@ fn a_reading_that_arrived_after_the_instant_of_its_frame_counts_at_that_instant(
     );
 }
 
+/// Each row: how late the frame of 5 s ran, when its reading arrived, both in milliseconds, and the time at which that counts.
+/// The next frame is due at the last instant that had come by then, or else at the next one.
+#[test]
+fn no_reading_of_a_frame_that_ran_past_the_next_instant_counts_after_the_frame_that_follows() {
+    for (late_by, arrived, counts_at, next) in [
+        (4999, 9998, 9.998, 2),
+        (5000, 10_000, 10.0, 2),
+        (5001, 10_001, 10.0, 2),
+        // It arrived before the instant, though the frame ran after it.
+        (5100, 9700, 9.7, 2),
+        (6249, 11_249, 10.0, 2),
+        (9999, 14_999, 10.0, 2),
+        (10_300, 15_200, 15.0, 3),
+        (10_300, 14_200, 14.2, 3),
+    ] {
+        let mut tracked = Tracked::with_inputs();
+        tracked.ran_on_one_input(0..1);
+        tracked.readings = vec![reading(200, arrived); 2];
+        tracked.judge(1, ms(late_by));
+        assert_eq!(sighting(&tracked), Some(counts_at), "{late_by}, {arrived}");
+        // If a frame is from before the last sighting, that is a step of the clock, and the tracker lets go of it.
+        tracked.judge(next, ON_TIME);
+        assert_eq!(sighting(&tracked), Some(counts_at), "{late_by}, {arrived}");
+    }
+}
+
 #[test]
 fn an_input_that_the_gate_held_leaves_its_silence_to_the_next_frame_that_has_a_reading() {
     let mut tracked = Tracked::with_inputs();
