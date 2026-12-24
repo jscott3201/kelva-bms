@@ -109,9 +109,13 @@ impl Told {
 
     /// The same until the child is in `state`.
     fn until(&mut self, state: ChildState, does: Does) {
-        while self.tried.state() != state {
+        for _ in 0..200 {
+            if self.tried.state() == state {
+                return;
+            }
             self.run(self.second + 1, does);
         }
+        panic!("it is {:?} and never {state:?}", self.tried.state());
     }
 
     /// Closes the journal and gives its entries. Every change has its line in the log, and is in an entry or in the line on

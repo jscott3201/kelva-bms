@@ -34,10 +34,10 @@ impl Tried {
         seen(&self.shared).given_up
     }
 
-    /// The newest run is silent until it is given up for that.
+    /// Nothing marks a heartbeat until the run or the start is given up for that.
     fn falls_silent(&mut self) {
-        while self.look_after(SECOND) == ChildState::Running {}
-        assert_eq!(self.state(), ChildState::BackingOff);
+        let is_given_up = (0..100).any(|_| self.look_after(SECOND) == ChildState::BackingOff);
+        assert!(is_given_up, "{:?}", self.state());
     }
 }
 
@@ -89,6 +89,7 @@ fn a_start_is_neither_begun_nor_judged_while_the_runtime_is_silent() {
     tried.while_the_runtime_is_silent();
     assert_eq!(tried.begun(), 0);
     assert_eq!(tried.look_after(SECOND), ChildState::Starting);
+    wait_until("the start has begun", || tried.begun() == 1);
     for _ in 2..TASK.stall_limit.as_secs() {
         assert_eq!(tried.look_after(SECOND), ChildState::Starting);
     }
@@ -167,7 +168,7 @@ fn three_starts_that_hang_keep_the_next_one_away_until_one_of_them_has_ended() {
     for (count, seconds) in [1, 2, 4].into_iter().enumerate() {
         held.push(tried.next(Way::Elsewhere));
         tried.backs_off(seconds);
-        while tried.look_after(SECOND) == ChildState::Starting {}
+        tried.falls_silent();
         assert_eq!(tried.hanging(), count + 1);
     }
     for _ in 0..2000 {
