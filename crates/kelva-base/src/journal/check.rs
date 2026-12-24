@@ -191,7 +191,8 @@ pub struct Broken {
 /// What can be wrong at one number of the journal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Damage {
-    /// There is no entry with this number, and there is one with a higher number.
+    /// There is no entry with this number. When a [check](check_chain) says so, there is one with a higher number. Whoever asks
+    /// for [one entry](super::entry_of_kind) hears it of a number past the end too.
     Missing,
     /// There is an entry, and it cannot be read: a value is of another type than its column, is no text, is empty, or
     /// is longer than any of an entry. Or the file is damaged there. Or no entry can have the number, which is below 1 or,

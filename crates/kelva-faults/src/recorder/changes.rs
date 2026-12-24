@@ -4,14 +4,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
+use kelva_base::journal::{Stamp, Stamps};
 use kelva_runtime::frame::{
     Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Parked, Run,
 };
 
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, Subject};
-use crate::store::{bounded, to_the_microsecond};
+use crate::journal::{bounded, to_the_microsecond};
 
-/// What an event has instead of its session while nobody knows that. The first session is 1, and the table takes no event
+/// What an event has instead of its session while nobody knows that. The first session is 1, and the store takes no event
 /// without one.
 const UNKNOWN_SESSION: u64 = 0;
 
@@ -19,6 +20,10 @@ const UNKNOWN_SESSION: u64 = 0;
 #[derive(Debug)]
 pub(super) struct Change {
     pub(super) event: AnswerEvent,
+    /// When it was found. Every try to store it has this one.
+    pub(super) found: Stamp,
+    /// Whether it is no longer stored as it is found: a try to store it has failed, or it waits behind one that had.
+    pub(super) is_late: bool,
     /// Whether the frame said the same as the one before it, and is an event only for the frames that are
     /// lost between them.
     pub(super) is_only_a_gap: bool,
@@ -51,13 +56,17 @@ pub(super) struct Changes {
     last_due: Option<MonotonicTime>,
     /// The frames that the engine refused since the last event.
     refused: u64,
+    /// What is missing since the last event because an event was given up when no other one waited behind it.
+    missing: Lost,
     /// The frames that the engine refused in this session.
     all_refused: u64,
+    stamps: Stamps,
 }
 
 impl Changes {
-    pub(super) fn new(subject: Subject, period: Duration) -> Self {
+    pub(super) fn new(subject: Subject, period: Duration, stamps: Stamps) -> Self {
         Self {
+            stamps,
             subject,
             session: None,
             period,
@@ -66,6 +75,7 @@ impl Changes {
             zero: None,
             last_due: None,
             refused: 0,
+            missing: Lost::default(),
             all_refused: 0,
         }
     }
@@ -99,6 +109,18 @@ impl Changes {
             event.session = session;
             after(&mut event.evaluated);
         }
+    }
+
+    /// This event was given up, and the next one is to tell of that.
+    pub(super) fn is_missing(&mut self, event: &AnswerEvent) {
+        self.refused += event.refused;
+        self.missing.frames += event.lost.frames;
+        self.missing.events += event.lost.events + 1;
+    }
+
+    /// What is missing that no event tells of yet.
+    pub(super) fn missing(&self) -> Lost {
+        self.missing
     }
 
     pub(super) fn period(&self) -> Duration {
@@ -167,6 +189,7 @@ impl Changes {
         }
         self.last = Some(says);
 
+        let missing = std::mem::take(&mut self.missing);
         // No frame and no run is from before the first run that was seen.
         let since_zero = |time: MonotonicTime| time.checked_duration_since(zero);
         let event = AnswerEvent {
@@ -190,13 +213,14 @@ impl Changes {
             evaluated: self.evaluated,
             refused: std::mem::take(&mut self.refused),
             lost: Lost {
-                frames: frames_lost,
-                // Nothing is given up before it has waited.
-                events: 0,
+                frames: frames_lost + missing.frames,
+                events: missing.events,
             },
         };
         Some(Change {
             event,
+            found: self.stamps.now(),
+            is_late: false,
             is_only_a_gap: is_the_same,
             may_be_stored: false,
         })

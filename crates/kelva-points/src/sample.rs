@@ -36,6 +36,44 @@ impl Value {
             Self::Text(_) => Kind::Text,
         }
     }
+
+    /// The value as the claims in the store have it: its kind and itself in one text, as `number:21.5`, `boolean:true`,
+    /// `state:3` and `text:Off`. So the state 1 is not the number 1, and a number is stored exactly.
+    ///
+    /// What is not a number is `bits:` and its 64 bits in hexadecimal, because a device may report that and it has to be
+    /// known again.
+    #[must_use]
+    pub fn to_stored(&self) -> String {
+        match self {
+            Self::Number(number) if number.is_nan() => format!("bits:{:016x}", number.to_bits()),
+            // The shortest text that reads back as the same number.
+            Self::Number(number) => format!("number:{number:?}"),
+            Self::Boolean(state) => format!("boolean:{state}"),
+            Self::Multistate(state) => format!("state:{state}"),
+            Self::Text(text) => format!("text:{}", text.as_str()),
+        }
+    }
+
+    /// The value that a [stored text](Self::to_stored) stands for, and `None` for one that stands for none.
+    ///
+    /// A number has more than one spelling, and a text is cleaned like any other from outside. So whoever has to know that
+    /// it is the very text that the node wrote compares the two. That a text [was cut](FieldText::is_cut) is not in the
+    /// stored one, so the text that comes back says that it was not.
+    #[must_use]
+    pub fn from_stored(text: &str) -> Option<Self> {
+        let (kind, value) = text.split_once(':')?;
+        Some(match kind {
+            "number" => Self::Number(value.parse().ok().filter(|number: &f64| !number.is_nan())?),
+            "bits" => {
+                let number = f64::from_bits(u64::from_str_radix(value, 16).ok()?);
+                Self::Number(Some(number).filter(|number| number.is_nan())?)
+            }
+            "boolean" => Self::Boolean(value.parse().ok()?),
+            "state" => Self::Multistate(value.parse().ok()?),
+            "text" => Self::Text(FieldText::new(value)),
+            _ => return None,
+        })
+    }
 }
 
 /// What the [`Intake`](crate::table::Intake) takes in for one point: what a driver got, as it got it,
@@ -136,4 +174,60 @@ pub enum BadCause {
     /// The device answered without a value. The text is the driver's, and may hold the device's
     /// words.
     Unreadable(FieldText),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A store that is there has these texts. With another spelling of one the claims in it could not be read any more, and
+    /// nobody could release what they hold.
+    #[test]
+    fn a_stored_value_has_this_very_text_and_comes_back_from_it_bit_by_bit() {
+        let number = Value::Number;
+        let text = |text: &str| Value::Text(FieldText::new(text));
+        for (value, stored) in [
+            (number(21.5), "number:21.5"),
+            (number(-0.0), "number:-0.0"),
+            (number(f64::INFINITY), "number:inf"),
+            (number(f64::NEG_INFINITY), "number:-inf"),
+            (number(f64::MAX), "number:1.7976931348623157e308"),
+            (number(f64::from_bits(1)), "number:5e-324"),
+            (
+                number(f64::from_bits(0x7ff8_0000_0000_0000)),
+                "bits:7ff8000000000000",
+            ),
+            (
+                number(f64::from_bits(0xfff8_0000_0000_beef)),
+                "bits:fff800000000beef",
+            ),
+            (Value::Boolean(true), "boolean:true"),
+            (Value::Boolean(false), "boolean:false"),
+            (Value::Multistate(u64::MAX), "state:18446744073709551615"),
+            (text(""), "text:"),
+            (text("number:1"), "text:number:1"),
+            // It is cleaned when it comes in, and is stored as it is then.
+            (text("on\noff"), "text:on\u{fffd}off"),
+        ] {
+            assert_eq!(value.to_stored(), stored);
+            let back = Value::from_stored(stored).unwrap();
+            match (&value, &back) {
+                (Value::Number(value), Value::Number(back)) => {
+                    assert_eq!(value.to_bits(), back.to_bits(), "{stored}");
+                }
+                _ => assert_eq!(value, back),
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_that_was_cut_comes_back_as_one_that_was_not() {
+        let long = FieldText::new(&"x".repeat(FieldText::MAX_LEN + 1));
+        assert!(long.is_cut());
+        let back = Value::from_stored(&Value::Text(long.clone()).to_stored());
+        let Some(Value::Text(back)) = back else {
+            panic!("{back:?}");
+        };
+        assert_eq!((back.as_str(), back.is_cut()), (long.as_str(), false));
+    }
 }

@@ -35,7 +35,8 @@
 //! # Reading it
 //!
 //! A [`Reader`] gives the entries after a [`Cursor`], page by page. The cursor has the [id of the journal](journal_id), so
-//! that nobody goes on in another one by a number alone.
+//! that nobody goes on in another one by a number alone. A crate that wants only the entries of [one kind](page_of_kind)
+//! gets them without a walk through the others.
 //!
 //! # Nothing is deleted
 //!
@@ -59,6 +60,7 @@ mod identity;
 mod kinds;
 mod newest;
 mod numbers;
+mod of_kind;
 mod reader;
 #[cfg(any(test, feature = "journal-schemas"))]
 pub mod schemas;
@@ -83,6 +85,7 @@ pub use self::export::{Filter, Format, NotExported, export};
 pub use self::identity::{SHAPE as IDENTITY_SHAPE, journal_id};
 pub use self::kinds::{Body, EntryKind};
 pub use self::newest::{NoEntry, newest_entry, newest_of_another_boot};
+pub use self::of_kind::{PageOfKind, entry_of_kind, last_of_kind, page_of_kind};
 pub use self::reader::{Cursor, NoPage, Page, PageEnd, Reader};
 pub use self::service::{NodeService, SHAPE as SERVICE_SHAPE};
 pub use self::stamp::{NotAStart, Stamp, Stamps};
@@ -156,8 +159,26 @@ CREATE TABLE base_journal_subject (
     )],
 };
 
-/// By the primary key, so it takes as long in a journal of any length.
-const LAST: &str = "SELECT sequence, hash FROM base_journal ORDER BY sequence DESC LIMIT 1";
+macro_rules! next_number {
+    () => {
+        "(SELECT coalesce(max(sequence), 0) + 1 FROM base_journal)"
+    };
+}
+
+/// The number that the next entry gets, as an expression for a statement of SQLite in the same change: 1 for the first entry.
+/// [`append`] asks for it too, so a row that has it and is written before the append has the number of that entry.
+///
+/// After the highest number that SQLite has it is a floating-point number, which a `STRICT` table takes for no integer.
+/// Nothing is appended then either: [`NotAppended::NoNumberLeft`].
+pub const NEXT_NUMBER: &str = next_number!();
+
+/// The number after the last entry, and the hash and the number of that one. By the primary key, so it takes as long in a
+/// journal of any length.
+const LAST: &str = concat!(
+    "SELECT ",
+    next_number!(),
+    ", hash, sequence FROM base_journal ORDER BY sequence DESC LIMIT 1"
+);
 
 const INSERT: &str = "\
 INSERT INTO base_journal (
@@ -208,10 +229,7 @@ pub(crate) fn write(
 ) -> Result<u64, NotAppended> {
     look()?;
     // Nobody else writes until the change ends, so nobody else can take the number after this one.
-    let (sequence, previous) = match last(change)? {
-        None => (1, [0; 32]),
-        Some((last, hash)) => (last.checked_add(1).ok_or(NotAppended::NoNumberLeft)?, hash),
-    };
+    let (sequence, previous) = last(change)?.unwrap_or((1, [0; 32]));
     let columns = entry.columns(sequence, &previous, is_late);
     let others = entry.others();
     let hash = Digest::of(&bytes::of(&columns, others));
@@ -231,17 +249,20 @@ pub(crate) fn write(
     Ok(sequence.unsigned_abs())
 }
 
-/// The number and the hash of the last entry.
+/// The number after the last entry, when there is one, and the hash of that entry.
 fn last(change: &Transaction<'_>) -> Result<Option<(i64, [u8; 32])>, NotAppended> {
     let found = change.query_row(LAST, [], |row| {
         let hash = row.get_ref(1)?.as_blob().ok();
         let hash = hash.and_then(|hash| hash.try_into().ok());
-        Ok((row.get(0)?, hash))
+        // Another table can have a key of any type, and SQLite works out a number after nearly all of them.
+        let hash = hash.filter(|_| row.get_ref(2).is_ok_and(|last| last.as_i64().is_ok()));
+        // It goes on with floating-point numbers after the highest one.
+        Ok((row.get_ref(0)?.as_i64().ok(), hash))
     });
     let found = found.optional();
     match found.map_err(|error| SHAPE.why(change, error))? {
         None => Ok(None),
-        Some((sequence, Some(hash))) => Ok(Some((sequence, hash))),
+        Some((next, Some(hash))) => Ok(Some((next.ok_or(NotAppended::NoNumberLeft)?, hash))),
         Some(_) if SHAPE.is_altered(change) => Err(StoreError::OtherShape(SHAPE.name).into()),
         Some(_) => Err(NotAppended::LastIsDamaged),
     }

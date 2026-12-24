@@ -32,7 +32,18 @@
 //! that. A file that somebody writes over is still the same file, and that is not noticed.
 //!
 //! Sometimes nobody can know whether an event was stored, because the file went away at that moment. It
-//! waits like the others, and each try stores it only when it is not there. So no event is in the file twice.
+//! waits like the others, and each try stores it only when it is not there. So no event is in the file twice. It counts as
+//! stored only when the file says that it is the newest event of its rule and equipment.
+//!
+//! An event that is longer than the journal takes would never be stored. It is given up at its turn, the ones behind it go on,
+//! and the next event counts it among those that are missing before it. The log has a line at ERROR with its rule.
+//!
+//! # Late or not
+//!
+//! An event has the time at which the recorder found it, also when it is stored long after that. Its entry in the journal
+//! is marked as recorded late when a try to store it has failed, and when it waits behind one that had or for the
+//! generation of the recorder. A moment in the queue is not late. A second try that finds the event stored changes
+//! nothing, so the mark is that of the try that has stored it.
 //!
 //! # A store that is busy at the start
 //!
@@ -46,8 +57,8 @@
 //! # The log
 //!
 //! Each event has one line at INFO, once it is stored. An event is a change of the answer, so an answer that stays
-//! as it is has none, and neither has one that is given up, although it may be in the file when nobody knew whether
-//! it was stored. A storage that fails is said by whoever reads the [`Status`].
+//! as it is has none, and neither has one that is given up for a store that fails, although it may be in the file when nobody
+//! knew whether it was stored. A storage that fails is said by whoever reads the [`Status`].
 
 mod changes;
 mod monitor;
@@ -62,20 +73,21 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
-use kelva_base::id::EquipmentId;
-use kelva_base::store::{ChangeError, Done, ServiceWriter, Store, Trips};
+use kelva_base::id::{EquipmentId, ServiceId};
+use kelva_base::journal::Stamps;
+use kelva_base::store::{ChangeError, Done, Prepared, ServiceWriter, Store, Trips};
 use kelva_base::supervision::Heartbeat;
 use kelva_runtime::frame::Frame;
 use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::FrameReceiver;
-use rusqlite::{Connection, OptionalExtension, params};
-use tracing::info;
+use tracing::{error, info};
 
 use self::changes::{Change, Changes};
 use self::monitor::{Last, Live};
 pub use self::monitor::{Monitor, Now, Status, Unknown, WriteError};
 use crate::event::{AnswerEvent, Evaluated, Subject};
-use crate::store::{self, StoreError};
+use crate::journal::{answer_code, bounded};
+use crate::store::{self, Newest, StoreError};
 
 /// How many events wait at most while the storage fails.
 pub const MOST_WAITING: usize = 1000;
@@ -88,6 +100,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub struct Recorder {
     writer: ServiceWriter,
+    /// The recorder as a service of the node: the actor of each entry.
+    id: ServiceId,
     /// What the last look at the files found.
     file_is_gone: bool,
     changes: Changes,
@@ -95,10 +109,15 @@ pub struct Recorder {
     waiting: VecDeque<Change>,
     /// How many events were given up in this session.
     given_up: u64,
+    /// Whether the last try to learn the session or to store an event failed. An event that is found now waits behind that.
+    has_failed: bool,
 }
 
 impl Recorder {
-    /// Opens `store` to record what `rule` says of `equipment`. The table is made when it is not there.
+    /// Opens `store` to record what `rule` says of `equipment`. The tables are made when they are not there.
+    ///
+    /// `stamps` are those of this start of the node, and `id` is the one that the site has for its
+    /// [event recorder](kelva_base::journal::NodeService::EventRecorder).
     ///
     /// It waits for the disk, and up to five seconds for another connection. When the store does not take the generation of
     /// this recorder in that time, or the disk fails, the recorder is there all the same and
@@ -106,28 +125,34 @@ impl Recorder {
     ///
     /// # Errors
     ///
-    /// [`StoreError::OtherShape`] when the table is not this node's, and [`StoreError::Gone`]. The file is then as it was.
-    /// Any other when the store has taken the generation and the events before cannot be read.
+    /// [`StoreError::OtherShape`] when a table is not this node's, and [`StoreError::Gone`]. The file is then as it was.
+    /// Any other when the store has taken the generation and what it has of the sessions before cannot be read.
     pub fn open(
         store: &Store,
         rule: &FaultRule,
         equipment: EquipmentId,
+        stamps: Stamps,
+        id: ServiceId,
     ) -> Result<Self, StoreError> {
         let writer = store::open_to_record(store)?;
         let subject = Subject {
-            rule: store::bounded(rule.id()),
+            rule: bounded(rule.id()),
             program: rule.identity().clone(),
             equipment,
         };
         let period = Duration::from_secs(rule.period().seconds());
         let mut recorder = Self {
-            changes: Changes::new(subject, period),
+            changes: Changes::new(subject, period, stamps),
             writer,
+            id,
             file_is_gone: false,
             waiting: VecDeque::new(),
             given_up: 0,
+            has_failed: false,
         };
-        match recorder.learn_the_session() {
+        let learnt = recorder.learn_the_session();
+        recorder.has_failed = learnt.is_err();
+        match learnt {
             Err(error) if recorder.writer.has_no_generation().is_none() => Err(error),
             _ => Ok(recorder),
         }
@@ -150,10 +175,13 @@ impl Recorder {
     /// Reads what the sessions before this one leave to know, for which the store has to have the generation.
     fn learn_the_session(&mut self) -> Result<(), StoreError> {
         let subject = self.changes.subject();
-        let before = self.writer.read(|moment| last_session(moment, subject))?;
+        let newest = self.writer.read(|moment| Newest::of(moment, subject))?;
+        let (session, before) = match newest {
+            None => (1, Evaluated::default()),
+            Some(newest) => (newest.next_session()?, newest.evaluated),
+        };
         let waiting = self.waiting.iter_mut();
-        self.changes
-            .is_session(before.session + 1, before.evaluated, waiting);
+        self.changes.is_session(session, before, waiting);
         Ok(())
     }
 
@@ -197,6 +225,7 @@ impl Recorder {
 
     /// Keeps the event, and gives up the oldest one when too many wait.
     fn keep(&mut self, mut change: Change) {
+        change.is_late = self.has_failed;
         // This one tells of the gap as well, and every frame between the two said the same. So there is
         // one at most however often the disk stalled.
         let is_told_by_this = |last: &mut Change| last.is_only_a_gap && !last.may_be_stored;
@@ -204,14 +233,23 @@ impl Recorder {
             tell_also(&mut change.event, &gap.event);
         }
         self.waiting.push_back(change);
-        if self.waiting.len() > MOST_WAITING
-            && let Some(oldest) = self.waiting.pop_front()
-            && let Some(next) = self.waiting.front_mut()
-        {
-            self.given_up += 1;
-            tell_also(&mut next.event, &oldest.event);
-            next.event.lost.events += 1;
+        if self.waiting.len() > MOST_WAITING {
+            self.give_up_the_oldest();
         }
+    }
+
+    /// The event after it tells that it is missing, also when that is not found yet.
+    fn give_up_the_oldest(&mut self) -> Option<AnswerEvent> {
+        let Change { event, .. } = self.waiting.pop_front()?;
+        self.given_up += 1;
+        match self.waiting.front_mut() {
+            Some(next) => {
+                tell_also(&mut next.event, &event);
+                next.event.lost.events += 1;
+            }
+            None => self.changes.is_missing(&event),
+        }
+        Some(event)
     }
 
     /// Tries to store the oldest event that waits, or to learn the session while it is not known. `None` when there is
@@ -222,30 +260,66 @@ impl Recorder {
         } else {
             self.store_the_oldest()
         };
+        if let Some(done) = &done {
+            self.has_failed = done.is_err();
+        }
+        if self.has_failed {
+            // Those that wait behind it as well.
+            self.waiting.iter_mut().for_each(|it| it.is_late = true);
+        }
         // Also when nothing waits, so that it is known before there is an event to lose.
         self.file_is_gone = !self.writer.has_its_files();
         done
     }
 
-    fn store_the_oldest(&mut self) -> Option<Result<(), StoreError>> {
-        let next = self.waiting.front_mut()?;
-        let done = store::insertion(&next.event).and_then(|insertion| {
-            let done = self.writer.change(&insertion);
-            done.map_err(|error| match error {
-                ChangeError::NotStored(error) => error.into(),
-                ChangeError::NotKnown(error) => {
-                    next.may_be_stored = true;
-                    error.into()
+    /// The change that stores the oldest event that can be stored. One that cannot is no reason to keep those behind it.
+    fn next_insertion(&mut self) -> Option<Prepared> {
+        loop {
+            let next = self.waiting.front()?;
+            match store::insertion(&next.event, &next.found, self.id, next.is_late) {
+                Ok(insertion) => return Some(insertion),
+                Err(error) => {
+                    let event = self.give_up_the_oldest()?;
+                    let Subject {
+                        rule, equipment, ..
+                    } = &event.subject;
+                    let answer = answer_code(&event.answer);
+                    error!(%error, rule, %equipment, answer, "a fault event cannot be stored and is given up");
                 }
-            })
+            }
+        }
+    }
+
+    fn store_the_oldest(&mut self) -> Option<Result<(), StoreError>> {
+        let insertion = self.next_insertion()?;
+        let next = self.waiting.front_mut()?;
+        let done = self.writer.change(&insertion);
+        let done = done.map_err(|error| match error {
+            ChangeError::NotStored(error) => error.into(),
+            ChangeError::NotKnown(error) => {
+                next.may_be_stored = true;
+                error.into()
+            }
         });
         let number = match done {
             Ok(Done::Stored(number)) => number,
             Ok(Done::AlreadyThere) => {
                 let event = &next.event;
-                let there = self.writer.read(|moment| store::number_of(moment, event));
-                // It is only for the log. The event is stored, whatever comes of this.
-                there.unwrap_or_default()
+                let newest = self
+                    .writer
+                    .read(|moment| Newest::of(moment, &event.subject));
+                match newest {
+                    Ok(Some(newest)) if newest.is(event) => Some(newest.entry),
+                    // Somebody has raised the row, or has taken it away since. This event may be in no entry.
+                    Ok(newest) => {
+                        let sequence = newest.map_or(0, |newest| newest.entry);
+                        return Some(Err(StoreError::Unreadable {
+                            sequence,
+                            what: "row",
+                        }));
+                    }
+                    Err(error) => return Some(Err(error)),
+                }
             }
             Err(error) => return Some(Err(error)),
         };
@@ -262,7 +336,7 @@ fn tell(number: Option<u64>, event: &AnswerEvent) {
     let Subject {
         rule, equipment, ..
     } = &event.subject;
-    let answer = store::answer_code(&event.answer);
+    let answer = answer_code(&event.answer);
     info!(event = number, rule, %equipment, answer, "a fault event is stored");
 }
 
@@ -271,37 +345,6 @@ fn tell_also(event: &mut AnswerEvent, before: &AnswerEvent) {
     event.refused += before.refused;
     event.lost.frames += before.lost.frames;
     event.lost.events += before.lost.events;
-}
-
-/// What the sessions before this one leave to know.
-#[derive(Default)]
-struct Before {
-    session: u64,
-    evaluated: Evaluated,
-}
-
-/// It reads the few columns that it needs and not the event, so that one that cannot be read keeps nobody
-/// from recording.
-fn last_session(connection: &Connection, subject: &Subject) -> Result<Before, StoreError> {
-    let time = |micros: Option<i64>| micros.and_then(store::time_from_micros);
-    let found = connection
-        .query_row(
-            "SELECT session, last_evaluated_utc_us, not_evaluated_since_utc_us FROM faults_event \
-             WHERE rule = ? AND equipment = ? ORDER BY sequence DESC LIMIT 1",
-            params![subject.rule, subject.equipment.to_string()],
-            |row| {
-                Ok(Before {
-                    // The table holds nothing below 1.
-                    session: row.get::<_, i64>(0)?.unsigned_abs(),
-                    evaluated: Evaluated {
-                        last: time(row.get(1)?),
-                        not_since: time(row.get(2)?),
-                    },
-                })
-            },
-        )
-        .optional()?;
-    Ok(found.unwrap_or_default())
 }
 
 /// A thread that records the frames of one rule.
@@ -398,9 +441,10 @@ impl Worker {
     /// Records until it is told to stop, or until the scan thread is gone and everything is stored.
     fn run(mut self) -> Stopped {
         while self.goes_on() {}
+        let missing = self.recorder.changes.missing();
         let mut stopped = Stopped {
-            unstored: 0,
-            frames_lost: self.frames.status().dropped_at_end(),
+            unstored: missing.events,
+            frames_lost: self.frames.status().dropped_at_end() + missing.frames,
         };
         for Change { event, .. } in &self.recorder.waiting {
             stopped.unstored += event.lost.events + 1;

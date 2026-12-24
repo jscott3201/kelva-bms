@@ -7,7 +7,6 @@ use serde_json::json;
 
 use super::until_open;
 use crate::limits::Limits;
-use crate::place::newest;
 use crate::tests::support::*;
 
 /// The numbers of the events that come after the first snapshot, as long as there are any.
@@ -174,7 +173,7 @@ async fn one_that_begins_with_now_gets_an_event_that_the_node_has_not_noticed_ye
 
 /// A site with more events than the buffers of a connection hold, and how many they are.
 pub(super) fn with_many_events() -> (Site, u64) {
-    let mut site = Site::new();
+    let mut site = Site::with_the_event_of_another_fan();
     // Each of these frames says something else than the one before.
     for number in 0..230 {
         site.take(COMMAND, Value::Boolean(false));
@@ -185,7 +184,7 @@ pub(super) fn with_many_events() -> (Site, u64) {
         }
         site.frame_as_is();
     }
-    let count = newest(&site.reader()).unwrap();
+    let count = site.reader().newest().unwrap();
     assert!(count > 200, "{count}");
     (site, count)
 }

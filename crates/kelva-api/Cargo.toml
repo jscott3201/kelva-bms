@@ -38,6 +38,8 @@ kelva-drivers = { path = "../kelva-drivers" }
 open-control-library.workspace = true
 # To spoil a store of events the way that a disk or a person does.
 rusqlite.workspace = true
+# To store an event again letter by letter.
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 # For a test that holds more files open than a process may by default.
 rustix = { version = "1.1.6", features = ["process"] }
 tokio = { version = "1.54.2", features = ["io-util", "rt-multi-thread", "test-util"] }

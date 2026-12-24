@@ -8,7 +8,7 @@ use std::time::Duration;
 use kelva_base::clock::{BootId, Clock, Moment};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_faults::event::StoredEvent;
-use kelva_faults::reader::EventReader;
+use kelva_faults::reader::{EventReader, PageEnd};
 use kelva_faults::recorder::Monitor;
 use kelva_faults::store::StoreError;
 use kelva_points::command::Commands;
@@ -177,8 +177,7 @@ impl App {
         };
         Ok(EventPage {
             more,
-            // A page that is not full has no more after it otherwise.
-            ends_before_unreadable: more && found.events.len() < limit.get(),
+            ends_before_unreadable: found.end == PageEnd::Damage,
             newest: found.newest,
             events: found.events.iter().map(FaultEvent::new).collect(),
             event_log,

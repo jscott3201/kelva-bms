@@ -41,7 +41,8 @@ pub(crate) struct FaultEvent {
     /// Names this event and no other, also after the store was replaced by an older copy, which gives
     /// numbers a second time. Give it as `after`, or as `Last-Event-ID` to a stream.
     pub(crate) id: String,
-    /// The place of the event among all of them. The order of the events is this number and never a time.
+    /// The number of the event's entry in the journal of the node. The order of the events is this number and never a
+    /// time. Other entries have numbers too, so the next event can have a much higher one with nothing missing between.
     pub(crate) sequence: u64,
     /// Which start of the recording it was. The node was down between two sessions.
     session: u64,

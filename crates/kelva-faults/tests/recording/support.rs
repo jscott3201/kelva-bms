@@ -15,17 +15,21 @@ use kelva_faults::recorder::{Recorder, Recording};
 use kelva_runtime::frame::{Answer, Frame};
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
-use crate::fan::{ROOM, equipment, rule};
+use crate::fan::{Folder, ROOM, equipment, recorder_id, rule, stamps};
 
 /// A recording that runs, and the end of its queue that the scan thread has in the node.
 pub fn start(path: &Path, equipment: EquipmentId, clock: Clock) -> (FrameQueue, Recording) {
     let (queue, frames) = frame_queue(ROOM);
-    let store = Store::open(path).unwrap();
-    let recorder = Recorder::open(&store, &rule(), equipment).unwrap();
+    let recorder = open(&Store::open(path).unwrap(), equipment, clock.clone());
     (
         queue,
         recorder.start(frames, clock, Heartbeat::default()).unwrap(),
     )
+}
+
+/// A recorder that takes the time of its events from `clock`.
+pub fn open(store: &Store, equipment: EquipmentId, clock: Clock) -> Recorder {
+    Recorder::open(store, &rule(), equipment, stamps(clock), recorder_id()).unwrap()
 }
 
 /// Records the frames in a session of their own, with an orderly stop.
@@ -55,7 +59,7 @@ pub fn stored(path: &Path) -> Vec<StoredEvent> {
 
 /// What is stored of a session with these frames, in a file of its own.
 pub fn events_of(frames: &[Frame], clock: Clock) -> Vec<AnswerEvent> {
-    let folder = crate::fan::Folder::new();
+    let folder = Folder::new();
     record(&folder.file(), frames, clock);
     let stored = stored(&folder.file()).into_iter();
     stored.map(|stored| stored.event).collect()
