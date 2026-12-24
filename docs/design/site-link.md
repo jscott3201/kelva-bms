@@ -175,8 +175,8 @@ connection by server name onto a stream of the node's tunnel, as the two layers 
 
 **The site-link key** is a key record of its own (`ky_`, purpose "site link"): an Ed25519 and
 ML-DSA-65 pair, with no certificate from the site authority. The node signing key never signs a
-live challenge, so it signs one statement that binds the site-link key to the node, and a verifier
-can chain the link key to the node's published keys. Rotating the link key is a re-pair.
+live challenge, so it signs one statement that binds the site-link key to the node, with the site id, the node id
+and the time of signing, and a verifier can chain the link key to the node's published keys. Rotating the link key is a re-pair.
 
 **Pairing** (decided 2026-12-20, owner question 3):
 
@@ -201,7 +201,8 @@ can chain the link key to the node's published keys. Rotating the link key is a 
 **Ending a pairing at the relay.** The operator can end it too, with `kelva-relay unpair <relay name>`, for a box
 that was stolen or that nobody can reach. The relay closes the tunnel, refuses the node's key from then on and never gives
 the name to another node. With several relays each does so once it has read the change ("What the relay
-reads").
+reads"). The relay keeps the name's site id and signing keys, so a code that replaces a node still works after this, for the
+box that takes the place of a stolen one ("Restoring a box").
 
 **Rights.** Pairing and unpairing need the Administer access right and a fresh sign-in; an agent may
 never pair or unpair. Both are authority changes, and neither uses the confirm window of
@@ -263,14 +264,15 @@ relay, so a break-in at a relay does not give it away.
   whether the pairing was ended are in the node store. A return, a rollback and a restore carry them into the
   incoming store in the step that carries the remote access switch ([node-updater.md](node-updater.md), "Remote
   access stays closed"), read by the build that wrote the store being replaced. When they cannot be read, the
-  node dials no relay and raises a High node alarm, until somebody on site pairs it again. Four cases need a rule
+  pairing counts as ended, its private key is deleted, and the node dials no relay and raises a High node alarm, until
+  somebody on site pairs it again. The private key is not in the store: it is a file of its own in `/var/lib/kelva/keys/`
+  ([certificates-and-keys.md](certificates-and-keys.md)), named by its `ky_` id, which no swap moves. That file is what is deleted
+  wherever this note says so, and a pairing without its file counts as ended. Four cases need a rule
   of their own:
   - **The step comes late.** While a carry-over file is there, the node dials no relay.
   - **The older build has no site link,** as when a node goes back from v0.13 to v0.12. Nothing is written into the
-    incoming store, which has no table for it. The pairing counts as ended, its private key is deleted from the
-    replaced store, and the site pairs again after the next update. The screen of the rollback says so first.
-  - **The pairing is newer than the incoming store.** Its private key is only in the replaced store. Such a pairing
-    is not carried over. It counts as ended, its private key is deleted, and a High node alarm says so. An
+    incoming store, which has no table for it. The pairing counts as ended, its private key is deleted, and the site pairs again after the next update. The screen of the rollback says so first.
+  - **The pairing is newer than the incoming store.** Such a pairing is not carried over. It counts as ended, its private key is deleted, and a High node alarm says so. An
     older pairing that the incoming store still has was ended when the newer one was made, and is ended there too.
   - **A restore ended it.** The mark says who ended the pairing. An end by the restore itself is not carried back
     ("Restoring a box").
@@ -289,29 +291,36 @@ already, so this adds no visit.
 
 - **The name stays.** The operator issues a code that replaces the node of one relay name, and with it the node keeps
   that name. Passkeys, bookmarks and agent addresses are bound to it and go on working.
-- **Only the same node can take it.** The relay keeps the node id and the node's public signing keys from the first pairing. A
-  replacement completes only when the statement for the new site-link key names that node id and is signed by those
-  signing keys, or by a successor that they announced. A full bundle carries the signing keys, so a restored box
-  can do this. A box without them gets a new name with an ordinary code, and so does a copy, which has a node id of its
-  own. A refused replacement leaves the pairing that was there as it is.
-- **A restore that fails keeps its pairing.** On a box that already had the site, the private key stays in the
-  displaced store until the restore's 15-minute window has passed. Then it is deleted there, and only then does the node
-  take a new code. The mark in the restored store says that the restore ended the pairing, and a return does not
+- **Only the same node can take it.** The relay keeps the site id and the node's public signing keys from the first pairing. A
+  replacement completes only when the statement for the new site-link key names that site id and is signed by those
+  signing keys, or by a successor that they announced. The node id does not count, because a restored box gets a new
+  one. A full bundle carries the signing keys, so a restored box can do this. A box without them gets a new name with an
+  ordinary code, and so does a copy, which has another site id. A refused replacement leaves the pairing that was there as
+  it is.
+- **A restore that fails keeps its pairing.** On a box that already had the site, the file of the private key stays until
+  the restore's 15-minute window has passed. Then it is deleted, and only then does the node take a new code. Until then
+  the node does not use it. The mark in the restored store says that the restore ended the pairing, and a return does not
   carry such a mark back, so a return within the window finds the pairing as it was. A return to the displaced store
   after that finds it ended.
-- **Unpairing stays possible in the window.** It deletes the private key from the displaced store at once. The end is
-  then a person's, and a return carries it.
+- **Unpairing stays possible in the window.** It deletes the private key at once. The end is then a person's, and a
+  return carries it. The node has no tunnel in the window and cannot tell the relay, so the screen says that the operator has to
+  end the pairing there (`kelva-relay unpair`).
 - **A deletion is finished.** The mark that a pairing ended is written before its private key is deleted. A start that
   finds such a mark and still a key, after a power cut, deletes the key first, except in the window of a restore that
   ended the pairing itself.
-- **The old box may still run.** The new pairing ends the old one, and each relay refuses the old key as soon as it
+- **The old box may still run.** The old pairing ends at the first tunnel handshake of the new box and not before, so
+  a replacement that comes to nothing within its 10 minutes leaves the old box connected. From that handshake on each relay refuses the old key as soon as it
   has read the change. A relay that cannot read its records goes on with the last ones ("What the relay
   reads"), for 24 hours at most, so for that long an old box could still answer there under the same name. The
   pairing screen lists which relays have confirmed the change, and tells the person to switch the old box off
   first.
-- **The replaced node hears of it.** If it is still connected, the relay tells it before it closes the tunnel. That node raises
-  a High node alarm that another box has taken its place at the relay, and dials no more, so a replacement that nobody at the site
-  expected is noticed there.
+- **The replaced node hears of it.** When the old box is connected, or dials again, the relay passes on the statement that the
+  new box signed for its site-link key. The old box stops only when its own signing keys, or a successor that they
+  announced, signed that statement, for its own site id, for another site-link key and at a later time than its own statement.
+  Then it raises a High node alarm that another box has taken its place at the relay, and dials no more, so a
+  replacement that nobody at the site expected is noticed there. Anything else counts as a failed try, and the node dials
+  again as the reconnect row says. So a relay that was broken into cannot take a node off its link for good with a message
+  of its own.
 - **Paired off-site readers** keep their registration. They read again when remote access is open: on a clean box
   its switch stays closed until somebody opens it at the console, and a reader of an outside party has lost its
   remote flag ([configuration-identity.md](configuration-identity.md), "Restore"). Then each goes on from its
