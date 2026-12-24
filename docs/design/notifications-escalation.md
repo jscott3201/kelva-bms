@@ -306,10 +306,10 @@ A row that arrives after v0.9 is built and tested by the issue it names. A note 
 The morning brief is the Now page of the operator workspace note (its “needs you” list and its “since you were last here” summary), sent to a person at a time they choose instead of waiting for them to open the Now page.
 
 - **AI off, always present.** The node builds it from the journal with no model: the Now page’s “needs you” list as it stands when the brief is built (alarms and cases, overrides ending or past review, node conditions), the “since you were last here” sections for what changed since the last brief, the shift note, and who is on call today. It is complete on its own.
-- **AI on, a labelled paragraph above it.** If the site has an assistant, it may add a short paragraph marked as written by the assistant, which cites the rows below it. If the assistant does not answer within 60 seconds, the brief goes without it and says so. The brief is never held for a model. The paragraph is plain text: the node strips URLs and markup from it, so the only link in the brief is the node’s own, and field text it quotes stays untrusted.
+- **AI on, a labelled paragraph above it.** If the site has an assistant, it may add a short paragraph marked as written by the assistant, which cites the rows below it. The node never asks for a paragraph at a person’s time. The watching agent writes one in its rounds before the site’s hours begin and end. A brief takes the newest one, with its time, if this reader may read every record that it cites. Otherwise it goes without. The brief is never held for a model. The paragraph is plain text: the node strips URLs and markup from it, so the only link in the brief is the node’s own, and field text it quotes stays untrusted.
 - **Bookmark.** Sending the brief does not move the person’s “since you were last here” bookmark; only “Mark as seen” in the workspace does, as the workspace note decided.
 - **Channel.** Email, in full form, by default. A short form by push says “3 new, 1 Critical” and links to the Now page.
-- **Data leaving the site.** The AI paragraph sends the brief’s rows to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
+- **Data leaving the site.** Writing the paragraph sends what the watching agent reads to whatever model endpoint the site configured, under the AI settings that already govern the assistant. With AI off nothing leaves the site but the email itself.
 
 The brief is sent outside the workspace from v0.9 Notify, by email or push as each person chooses (owner question 5, decided 2026-12-19).
 
@@ -545,7 +545,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | B8 | Rota empty for the next shift | Medium Node alarm days ahead; at run time the step is skipped and the next step runs at once |
 | B8 | Rota handoff across a daylight saving change | The handoff moves with the site’s clock |
 | B12 | Assistant paragraph containing a URL or markup | Stripped; the only link is the node’s own |
-| B12 | Assistant does not answer in 60 seconds | The brief goes without the paragraph and says so |
+| B12 | No paragraph is there, or the newest cites a record that this reader may not read | The brief goes without one |
 | B14 | Node off from the 31st to the 3rd | The summary goes once after the month closes and says it is late |
 | B14 | Node off for three months | Three months closed; one message, for the newest, naming the other two |
 | B14 | The node stops after the relay accepted and before it recorded that | At most one more message, with the same delivery id |

@@ -136,7 +136,9 @@ people make proposals to each other.
   told so. The answers show as two counts on the page of each agent whose line it was. They change no right,
   level or limit by themselves.
 - **What was put away stays away.** No agent may open a line about that cause for 7 days without a new fact.
-  It is refused with `remark_closed`, and may still put a note on the case or the alarm. The one exception is
+  It is refused with `remark_closed`, and may still put a note on the case or the alarm. For opening a line
+  again, a reason is measured against the next begin or end of the site's hours, never against a person's
+  time. The one exception to the 7 days is
   the watching agent, once, if none of its own lines about the cause was put away in that time. So a person
   closes the same thing twice at most, and nobody silences the watching agent by what another agent wrote. A
   line that the person could not see stays open. Naming another watching agent gives that one its one time
@@ -179,8 +181,11 @@ day brief**, built in the same way without a model: what still needs somebody, w
 the next morning, and who is on call tonight. With AI on, both have a section "From the assistant": its open
 remarks and proposals, what was held since the last brief, and the line above. With nothing to say, the
 section is that one line, and without a watching agent it is then left out. While agents are stopped, it says
-so and since when. The labelled paragraph of the morning brief stays as it is, and the end of day brief may
-have one too.
+so and since when. The end of day brief may have a labelled paragraph too, as the morning brief does.
+
+**The node never asks for a paragraph at a person's time.** The watching agent writes one in its rounds before
+the site's hours begin and end. A brief takes the newest one, with its time, if this reader may read every
+record that it cites. Otherwise it goes without.
 
 **A brief in full form holds the headlines,** labelled and cleaned like that paragraph, never the detail. It
 goes by email. By push, and in the minimal form, a brief has only a count.
