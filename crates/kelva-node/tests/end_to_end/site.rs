@@ -451,6 +451,14 @@ impl Node {
         lines.filter(|line| line.contains(words)).collect()
     }
 
+    /// The lines of what is not as it should be, but for those of the clock. Whether that is trusted hangs on the machine
+    /// that runs the test.
+    pub fn complaints(&self) -> Vec<&String> {
+        let is_bad = |line: &&String| line.contains(" WARN ") || line.contains(" ERROR ");
+        let lines = self.log.iter().filter(is_bad);
+        lines.filter(|line| !line.contains("clock is")).collect()
+    }
+
     /// Where the API listens, by the one line that says so. Wait for that line first.
     pub fn api(&self) -> SocketAddr {
         let lines = self.lines_with(" api=");

@@ -457,7 +457,12 @@ async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_sto
     let entries = entries(&building.folder).into_iter();
     let entries = entries.filter(|(.., body)| body["thread"] != THREAD);
     let kinds: Vec<_> = entries.map(|(kind, ..)| kind).collect();
-    assert_eq!(kinds, ["runtime.scan.overran", "node.process.stopped"]);
+    let expected = [
+        "node.clock.trust_changed",
+        "runtime.scan.overran",
+        "node.process.stopped",
+    ];
+    assert_eq!(kinds, expected);
 }
 
 #[test]
