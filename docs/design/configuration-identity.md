@@ -625,8 +625,58 @@ Local accounts are a product requirement here, not a fallback. Building control 
 
 - No default password and no shared account.
 - Passwords are stored as Argon2id hashes. A second factor by one-time code is available and can be required by role.
+- Nobody sets or sees another person's password (“Invite codes” below).
 - Failed attempts slow down and then lock for a time. A lockout never touches a session that is signed in, so it never blocks a release or a stop switch there. Failed attempts over the network and at the console count apart, and a lockout made over the network does not hold at the console: a stranger who guesses passwords cannot keep a person from the box itself (amended 2026-12-22, AIO-1055).
-- Passkeys are left for later. The browser standard ties them to a domain name, and many nodes are reached by address on a private network.
+- Passkeys come at v0.11.2 (AIO-566; [remote-administration.md](remote-administration.md), “Stronger sign-in”). The browser standard ties them to a domain name, and many nodes are reached by address on a private network, so the password and the one-time code stay for good.
+
+### One account, several proofs
+
+Decided 2026-12-24 (owner; AIO-1238), for v0.4, so that passkeys and company sign-in are added later without a change to accounts or sessions. The details from here to “Signing the `kelva` tool in” are design-lead calls.
+
+**Each proof is a row of its own** on the account, with its kind, a number inside the account, when it was made and when it was last used:
+
+| Kind | What the node keeps | Counts as | Release |
+| --- | --- | --- | --- |
+| Password | An Argon2id hash | First proof | v0.4 |
+| One-time code | The shared secret, encrypted under the data key, and the last time step used | Second factor | v0.4 |
+| Recovery code | One salted hash for each code | Second factor, once | v0.4 |
+| Passkey | The public key, and the name it was made for | Both at once, and resistant to phishing | v0.11.2 |
+| Link to a provider | Issuer and subject | First proof, and a second factor when the provider reports one | v0.16 |
+
+A reader that meets a kind it does not know refuses that proof and keeps the account.
+
+**The node says what is still needed.** Sign-in is one exchange of steps. After each proof the node answers with the steps it accepts next, or with a session. No page, tool or client holds a rule on which role needs what. An unfinished exchange lives in memory only, for at most 5 minutes, bound to the browser or tool that began it, and it counts as a request before sign-in. A name with no account gets the same steps in the same time as one that has an account.
+
+**Password rules** (after NIST SP 800-63B-4):
+
+- At least 15 characters where the password alone signs in, and at least 8 where the account must always give a second factor. A role change or a relaxed setting that takes the second factor away asks for a longer password at the next sign-in, before it gives a session. At most 128 characters; every character is allowed, spaces too.
+- Refused when it is on a list of common passwords that comes with the build, or holds the account name or the site's name. The refusal says which.
+- No rule on kinds of characters, no change on a schedule, no hints and no security questions. Pasting is never blocked.
+
+### Invite codes
+
+An Administrator makes an account, and the node shows a one-use code for it once. The Administrator gives it to the person directly. The person who types it sees the site, the account's name and who invited them, and then sets a password, enrols a one-time code where their role needs one, and sees their recovery codes (AIO-1245, v0.4).
+
+- **The code** is 16 letters and digits without look-alikes, 80 random bits, kept only as a hash. It lasts 72 hours (proposed), counted as the provider sign-in limit is below, so a clock set back adds nothing. A new code voids the one before, and disabling the person ends it. Wrong codes count for the lockouts.
+- **All or nothing.** The proofs are stored in one transaction, and only that spends the code. Who stops halfway can start again with the same code; of two people at the same moment, one gets in.
+- **A reset is the same act on an account that exists.** It ends the person's password, one-time code, recovery codes, passkeys and open sessions at once and gives a new code. Who may reset whom is under “Outside parties and handover”. An account that waits for its code cannot sign in, so it does not count as an Administrator who can, and the check on the last one refuses a reset that would leave none.
+- **From outside** a code is refused, unless whoever made it marked it for that. The mark needs what the remote flag on a grant of that person needs, and the person then enrols a second factor whatever their role, before they get a session.
+- The setup code of a new node and the code of `kelva-node recover` lead into the same steps.
+
+### One-time codes on a box with a wrong clock
+
+One-time codes follow the time of day. A box with no clock battery and no time source would refuse every Administrator after a power cut (AIO-857).
+
+- While the node does not trust its clock, a person at the console or on the site network whose code does not fit is asked for the next one too. The node looks for a place where both fit, one right after the other, forward from the later of the last step this account used and the newest time the node has trusted, at most 400 days ahead (proposed). At enrolment no earlier step exists, so the page sends the browser's own time, and the node uses it only as the place to start looking: the secret is new and shown to the same person.
+- When it finds one, it keeps the difference for this account until the clock is trusted or the node restarts. It never sets the clock.
+- The last step used only moves forward, and a code at or before it is refused, in this case too.
+- From outside, only the ordinary check holds. A recovery code works in every case, and the box is the last way back.
+
+### Signing the `kelva` tool in
+
+- **On the same computer** the tool opens the browser and waits on a loopback address (`127.0.0.1` or `[::1]`, a port of its own, with PKCE). The person approves on the node's page and the tool gets a session of theirs (RFC 8252). The node sends the answer to a loopback address and to no other.
+- **With no browser on that computer,** the tool shows a short code, and the person types it on a node page in a browser elsewhere. RFC 10027 advises against this way where the first one works, because someone can be talked into approving a stranger's code. So the tool uses it only when asked to or when it finds no browser.
+- The page shows the address that asked, the tool's name and the time, and says to refuse what one did not start. An approval never comes from following a link alone. The code is good for 10 minutes and one use, and the node refuses an approval that comes by another road than the request (console, site network or remote).
 
 ### Roles from a provider group
 
@@ -684,9 +734,9 @@ When the window closes unused, the node keeps running with no accounts, reads no
 
 ### Sessions
 
-A session is a row in the store with an opaque cookie. It records the principal, how they signed in, whether a second factor was used, when they last proved themselves, and how the request reached the node.
+A session is a row in the store with an opaque cookie. It records the principal, the proofs given with the kind and the time of each, the newest of a kind only, and how the request reached the node.
 
-- **Fresh sign-in.** Authority changes and stop switch resets need proof inside the last five minutes, as the command authority note requires.
+- **Fresh sign-in.** Authority changes and stop switch resets need proof inside the last five minutes, as the command authority note requires. A fresh sign-in, a fresh second factor and a factor that resists phishing are all read from that one list, so a new kind of proof changes no check.
 - **Origin.** The origin is taken from the listener a request arrived on: the site network listener, the console, or the site link. It is never taken from a header. A request through a proxy is not local unless that proxy is named in node settings. This is what makes the local-only Emergency rule enforceable.
 - **Lifetime.** An idle limit and an absolute limit, both site settings. Disabling a person ends their sessions and suspends the agents they sponsor.
 
@@ -1010,7 +1060,7 @@ Implementation issues are cut only after the owner’s answers. Expected, by mil
 
 - `v0.1`: the id type and prefix register, used first by the point table (AIO-67); the small node settings file and its check (AIO-73).
 - `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; the audit envelope; drift findings.
-- `v0.4` (Serve, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` and then `v0.3` before): first boot, local accounts and sessions (AIO-112); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The settings that change how people reach the node are shown, and cannot be changed yet (AIO-552). A part that hangs with an earlier change holds up no later publish (AIO-1116).
+- `v0.4` (Serve, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` and then `v0.3` before): first boot, local accounts and sessions (AIO-112), invite codes (AIO-1245) and the sign-in pages (AIO-1246; both added by the owner on 2026-12-24); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The settings that change how people reach the node are shown, and cannot be changed yet (AIO-552). A part that hangs with an earlier change holds up no later publish (AIO-1116).
 - `v0.5.2`: a full bundle with the recovery key, made from the command line with the node running or stopped, and restored from there (AIO-1159), with layout number 1 in its head and the digest check of the number at open (“When store conversions begin”).
 - `v0.7`: the confirm window, with the reverse change (AIO-1112), the undo at a start (AIO-1113), and who may confirm, the new session through the changed path and the setting (AIO-470). From then on those settings can be changed.
 - `v0.11`: agent principals, sponsors and tokens.
@@ -1037,6 +1087,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 12. Certificates and keys (owner decisions, 2026-12-20; AIO-576; [certificates-and-keys.md](certificates-and-keys.md)): bundles go only to age's hybrid post-quantum recipient and the recovery key is a post-quantum identity; the prefix register gains `ky_` and `ce_`; the rights gain Manage certificates, held by the Administrator starter role.
 13. Three starter roles join, Security administrator, Owner and Analyst. The register gains End access, End outside access, Accept handover, Export site configuration, Case triage, Fault work, Energy work and the rights other notes used without declaring them, and the stop switch right is split per switch (owner decisions, 2026-12-21; AIO-551, AIO-720, AIO-908; [settings-and-rights.md](settings-and-rights.md)).
 14. Company sign-in (owner decisions, 2026-12-21; AIO-469, AIO-269, AIO-953): a provider's group or application role may give a role that holds none of the rights the register gives to the Administrator alone; a linked local password works only within 30 days of the last sign-in through the provider; and on an owner-held site the last administrator who can sign in with a password alone is always an owner administrator, so an integrator's access can always be ended. An act by an outside party must also leave an owner administrator who can sign in by any road, as before. The bounds, linking by the person alone, the way the days are counted, the one-way rule on marks and the rule that a copied role does not give back what the owner's side ended are design-lead calls.
+15. One sign-in design (owner decisions, 2026-12-24; AIO-1238): proofs as typed rows on one account and a session that lists them, invite codes in place of a password that somebody else sets, and the sign-in pages, all at v0.4; a passkey for each node and none shared under a parent domain; sign-in through a provider stays at v0.16. Passkeys, which this note left for later, have their release.
 
 ## Sources, and what was not checked
 

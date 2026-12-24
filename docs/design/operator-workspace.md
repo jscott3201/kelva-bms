@@ -739,7 +739,7 @@ Each milestone adds the screens its kind of risk needs and nothing earlier: read
 
 | Milestone | Screens | Issues |
 | --- | --- | --- |
-| v0.3 Collect to v0.5.1 Faults | To v0.5: shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail; trend views; report view; Now page with “since you were last here”; phone layout and home screen install. At v0.5.1: case lists, case page, coverage and trial reports; equipment summary tables; Drivers with each network's scan, review and enable; drafts and publish; Model with its classification review | W1 to W9, N1 to N3, AIO-95, AIO-938 |
+| v0.3 Collect to v0.5.1 Faults | At v0.4: the sign-in pages, outside the frame (AIO-1246; owner, 2026-12-24). To v0.5: shell, left rail with the place tree and systems view, search, sign-in; point display; “why” panel control and source tabs; site, building, space, system, equipment and point pages; attention list with alarms; alarm detail; trend views; report view; Now page with “since you were last here”; phone layout and home screen install. At v0.5.1: case lists, case page, coverage and trial reports; equipment summary tables; Drivers with each network's scan, review and enable; drafts and publish; Model with its classification review | W1 to W9, N1 to N3, AIO-95, AIO-938 |
 | v0.6 Command | Override dialog and register; Stop automation in the header with its sheet; the stop switch reset page, Administration's first tab | W10, W11, AIO-815 |
 | v0.7 Diagnose | Networks are added and edited on Drivers, with the toolbox's network and device tools; the shared graph canvas, read-only, with the networks map; the “why” panel's logic tab and live logic view for fault rules; the case page's “Why” tab | AIO-311, AIO-877, AIO-878, AIO-879 |
 | v0.7.1 Commission | Engineering lands on the readiness board instead of Drivers; the guided Add a device flow; the shelve and out of service dialogs, with the shelved, suppressed and out of service lists; point checkout on a phone, with the line on Now that leads back to an open run | AIO-251, AIO-254, AIO-891, AIO-939 |
@@ -774,7 +774,7 @@ Cut in Linear on 2026-12-19, all in Backlog: W1 AIO-228, W2 AIO-229, W3 AIO-234,
 
 | Id | Issue | Project | Milestone |
 | --- | --- | --- | --- |
-| W1 | Workspace shell: frame, left rail with the place tree and systems view, addresses by id, search box, sign-in screens, role-aware sections, the stream client and the “not live” rule, catalogues, units and time display, themes, accessibility checks and size budget in the gate | Web workspace | v0.5 Watch |
+| W1 | Workspace shell: frame, left rail with the place tree and systems view, addresses by id, search box, role-aware sections (the sign-in pages come before it, at v0.4, AIO-1246), the stream client and the “not live” rule, catalogues, units and time display, themes, accessibility checks and size budget in the gate | Web workspace | v0.5 Watch |
 | W2 | Point display in three sizes and the “why” panel: control and source tabs | Web workspace | v0.5 Watch |
 | W3 | Generated pages: site, building, space, system, equipment and point, with templates for the fifteen library kinds and a generic template | Web workspace | v0.5 Watch |
 | W4 | Fault case lists in two orders, the case page, and the coverage and trial reports | Web workspace | v0.5.1 Faults |
