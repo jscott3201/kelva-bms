@@ -283,6 +283,11 @@ held back. An end without being asked and a park have their entry at once. If th
 another one a minute later, with the state that holds then, until the disk has it. The log has every change, and it
 alone has the start and the ordinary stop of a part.
 
+When the disk hangs again and again, the node replaces the `state writer` or the event recorder each time, and does not park
+it for that. From the fourth time in an hour on, such a part has one entry an hour, with the state that holds then and the
+number of changes that were held back. When an hour has passed without another one, it has one a minute again. A failure that
+[counts for parking](#when-a-part-fails) has its entry at once all the time.
+
 A start whose entry cannot be stored does not run.
 
 A stop also stores the last state of each fault rule, such as how long a delay has run. It replaces what the stop before
@@ -439,9 +444,9 @@ parked as well when two of its threads hang at the same time, whatever they wait
 when it holds the store for too long twice in 10 minutes.
 
 A slow disk is no failure of the event recorder: it stays, waits up to a minute, and tries again. When a single call to the
-disk takes longer than 30 seconds, the node replaces the event recorder. That is none of the four failures, but the wait
-before the next start doubles as after a failure. When the disk hangs while the event recorder is being started again, the
-node waits for the disk and starts no other one.
+disk takes longer than 30 seconds, the node replaces the event recorder or the `state writer` that waits for it. That is none
+of the four failures, but the wait before the next start doubles as after a failure. When the disk hangs while the part is
+being started again, the node waits for the disk and starts no other one.
 
 If you have asked for a stop already, the stop goes on without the part that failed, and nothing is started again.
 
