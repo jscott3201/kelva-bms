@@ -197,7 +197,7 @@ fn the_next_session_has_a_number_above_every_event_that_waits() {
     catch_up(&mut next);
     assert!(matches!(monitor.status().now, Now::Says { .. }));
     site.has_stored_all_in(&[1, 1, 2]);
-    // They waited for longer than a moment in the queue.
+    // The first two were refused once, and the third was found while they still waited.
     let late = late::entries(&site.folder)
         .into_iter()
         .map(|(_, is_late)| is_late);
@@ -259,6 +259,31 @@ fn a_recorder_that_has_only_taken_over_says_of_the_storage_what_the_one_before_i
     drop(site.next());
     // The first one had learnt its number.
     assert_eq!(stands(), (Some(2), false));
+}
+
+/// The next one reads the store well, and only then comes to the event that waits.
+#[test]
+fn the_storage_fails_until_an_event_that_waited_is_stored_and_not_only_until_the_next_recorder_reads_it()
+ {
+    let mut site = Site::new(ROOM);
+    let (mut first, _tells) = site.next();
+    let fails = || site.backlog.monitor().status().storage_fails;
+    let lock = other(&site.folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let frames = each_an_event(&mut site.fan, 2);
+    deliver(&mut site.queue, frames);
+    while first.take_next() == Some(Look::Took) {}
+    assert!(!fails());
+    assert!(first.recorder.store_next().unwrap().is_err());
+    assert!(fails());
+    lock.execute_batch("ROLLBACK").unwrap();
+    let (mut next, _tells) = site.next();
+    let status = site.backlog.monitor().status();
+    assert_eq!((status.session, status.events_waiting), (Some(2), 2));
+    assert!(fails());
+    assert_eq!(next.recorder.store_next(), Some(Ok(())));
+    assert!(!fails());
+    assert_eq!(site.backlog.monitor().status().events_waiting, 1);
 }
 
 /// It was on its way to the store with a copy. What it hears there is about its own writer, and the next recorder has tried

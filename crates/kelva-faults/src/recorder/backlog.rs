@@ -198,7 +198,8 @@ pub(super) struct Held {
     pub(super) waiting: VecDeque<Change>,
     /// How many events were given up since the node started.
     pub(super) given_up: u64,
-    /// Whether the last try to learn the session or to store an event failed. An event that is found now waits behind that.
+    /// Whether a try to learn the session or to store an event failed, and no event was stored since while one waited. An
+    /// event that is found now waits behind that.
     pub(super) has_failed: bool,
     /// Whether a frame was taken out of the queue and is not looked at yet. After a panic it stays so.
     pub(super) is_in_hand: bool,
@@ -384,6 +385,7 @@ impl Held {
     pub(super) fn is_stored(&mut self, tried: &Change) {
         if self.oldest_if(tried).is_some() {
             self.waiting.pop_front();
+            self.has_failed = false;
         }
     }
 
@@ -407,12 +409,12 @@ impl Held {
         file_is_gone: bool,
         at: SystemTime,
     ) {
-        if let Some(done) = done {
-            self.has_failed = done.is_err();
-        }
         if let Some(Err(error)) = done {
             let error = error.clone();
             self.last_error = Some(WriteError { error, at });
+            self.has_failed = true;
+        } else if self.waiting.is_empty() {
+            self.has_failed = false;
         }
         if self.has_failed {
             // Those that wait behind it as well.

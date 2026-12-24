@@ -60,8 +60,8 @@ pub struct Status {
     /// How many events were given up since the node started, because the storage failed for too long or because they were
     /// longer than the journal takes. One that was lost in a panic of the recorder is among them once another one runs.
     pub events_lost: u64,
-    /// Whether the last try to store an event, or to read the ones of the sessions before, has failed. Another recorder that
-    /// takes over changes nothing here before its own first try.
+    /// Whether a try to store an event, or to read the ones of the sessions before, has failed. It stays until an event is
+    /// stored or none waits, also when another recorder takes over.
     pub storage_fails: bool,
     /// The last time that the storage did not take an event. It stays when the storage works again.
     pub last_error: Option<WriteError>,
