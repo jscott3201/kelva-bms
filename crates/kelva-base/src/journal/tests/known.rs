@@ -104,7 +104,7 @@ fn refused() -> Entry {
         actor: Actor {
             who: Who::PersonAsNamed(Name::new("Zoë Müller 東京").unwrap()),
             session: None,
-            origin: Some(Mark::new("site").unwrap()),
+            origin: Some(Personal::new(Mark::new("site").unwrap())),
         },
         subject: Subject::of(point),
         others: vec![Subject::of(equipment), Subject::of(device)],

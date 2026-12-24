@@ -14,12 +14,14 @@ use tokio::time::{Instant, sleep};
 use super::building::{Building, Log, ON, SECOND, left, on_each_line, until};
 use super::counting::ask;
 use super::recording::changes;
+use crate::node::snapshots::tests::{after_a_stop, rows};
 use crate::node::{ClaimsNotKnown, Part, StartFailed, StepEnd};
 
 /// The order of a stop.
-pub const STOP: [Part; 9] = [
+pub const STOP: [Part; 10] = [
     Part::Api,
     Part::Scan,
+    Part::StateWriter,
     Part::Recorder,
     Part::Commands,
     Part::Driver,
@@ -40,6 +42,7 @@ async fn every_part_is_started_in_order_and_stopped_in_the_reverse_order() {
         "collection",
         "command authority",
         "event recorder",
+        "state writer",
         "scan thread",
         "API",
     ];
@@ -259,10 +262,30 @@ async fn a_stop_during_the_start_releases_the_claims_that_the_ledger_had_from_be
     let steps: Vec<_> = { not_started.stopped.steps.iter() }
         .map(|(part, _)| *part)
         .collect();
-    assert_eq!(steps, STOP[3..]);
+    assert_eq!(steps, STOP[4..]);
     assert_eq!(left(&not_started.stopped), []);
     assert!(not_started.stopped.is_in_order());
     assert_eq!(building.slot(Simulated::SupplyFanCommand).await, None);
+}
+
+/// Told to stop when only the scan thread and the API are missing. The rule has nothing to capture then, and the start after
+/// this one could not use what the start before it has stored.
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_the_start_deletes_the_states_that_no_start_can_use_any_more() {
+    let building = after_a_stop().await;
+    let (ask, asked) = watch::channel(false);
+    let teller = ask.clone();
+    let _guard = on_each_line(move |line| {
+        if line.contains("part=state writer before=starting after=running") {
+            teller.send_replace(true);
+        }
+    });
+    let node = building.start_with("first", building.connect(), ask, asked);
+    let not_started = node.await.err().unwrap();
+    assert!(matches!(not_started.why, StartFailed::Asked));
+    let expected: Vec<_> = STOP[1..].iter().map(|it| (*it, StepEnd::InOrder)).collect();
+    assert_eq!(not_started.stopped.steps, expected);
+    assert!(rows(&building).is_empty());
 }
 
 /// The driver has counted the device as lost, after three requests without an answer. Each claim gets one try, and

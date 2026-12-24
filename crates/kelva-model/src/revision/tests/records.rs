@@ -55,12 +55,12 @@ fn a_debug_form_shows_what_names_a_revision_and_nothing_that_somebody_wrote() {
     let publication = Publication {
         base: &base,
         at: Clock::system().now(),
-        publisher: "J. Meyer",
+        publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Supply fan renamed",
         checked_by: &checked_by,
         sections: &[point("Supply fan")],
     };
-    assert_eq!(head.publisher, publication.publisher);
+    assert_eq!(head.publisher, *publication.publisher);
     assert_eq!(record.summary, publication.summary);
     let named = [
         (format!("{head:?}"), "revision: 3"),

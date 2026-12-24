@@ -31,9 +31,10 @@ mod replacing;
 mod restarting;
 mod told_later;
 
-const WITH_A_HEARTBEAT: [Part; 7] = [
+const WITH_A_HEARTBEAT: [Part; 8] = [
     Part::Scan,
     Part::Loader,
+    Part::StateWriter,
     Part::Recorder,
     Part::Api,
     Part::Commands,
@@ -303,7 +304,13 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let folder = Folder::new();
     let store = Store::open(&folder.store()).unwrap();
     let mut watched = Watched::new();
-    let started = Journal::start(&store, watched.clock.clock(), untrusted(), boot("first"));
+    let started = Journal::start(
+        &store,
+        watched.clock.clock(),
+        untrusted(),
+        boot("first"),
+        None,
+    );
     let (_, mut journal) = started.unwrap();
     let time_of_a_try = SECOND / 4;
     journal.writer.wait_at_most(time_of_a_try);
@@ -414,9 +421,11 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     parts.scan.take().unwrap().stop().unwrap();
     let mut gone = vec![Part::Recorder, Part::Scan];
     only_these_are_silent(parts, &gone).await;
-    parts.supervisor.take(Part::Loader).unwrap().await.unwrap();
-    gone.push(Part::Loader);
-    only_these_are_silent(parts, &gone).await;
+    for service in [Part::Loader, Part::StateWriter] {
+        parts.supervisor.take(service).unwrap().await.unwrap();
+        gone.push(service);
+        only_these_are_silent(parts, &gone).await;
+    }
 
     let path = parts.authority.as_mut().unwrap().path.as_mut().unwrap();
     path.cut_off();

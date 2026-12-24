@@ -638,7 +638,7 @@ fn columns(author: &Author) -> [Sql; 3] {
     match author {
         Author::Person { id, name } => [
             id.to_string().into(),
-            name.as_str().to_owned().into(),
+            name.reveal_personal().to_owned().into(),
             Sql::Null,
         ],
         Author::NodeFile(file) => [Sql::Null, Sql::Null, blob(file)],

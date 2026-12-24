@@ -32,7 +32,7 @@ fn a_kill_leaves_the_old_head_or_the_new_one_and_it_is_whole() {
         let publication = Publication {
             base: &base,
             at: Clock::system().now(),
-            publisher: "J. Meyer",
+            publisher: &Personal::new("J. Meyer".to_owned()),
             summary: "Another fan",
             checked_by: &checked_by,
             sections: &[document],
@@ -79,7 +79,7 @@ fn a_disk_without_room_leaves_the_head_as_it_was() {
     let publication = Publication {
         base: &base,
         at: Clock::system().now(),
-        publisher: "J. Meyer",
+        publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Many points",
         checked_by: &checked_by,
         sections: &[document],
@@ -107,7 +107,7 @@ fn is_of(revision: &Revision, publication: &Publication<'_>) -> bool {
     let mut sections = publication.sections.iter();
     let same = |it: &SectionDocument| revision.document(it.section()).digest() == it.digest();
     let after = publication.at.civil().duration_since(revision.published_at);
-    revision.publisher == publication.publisher
+    revision.publisher == *publication.publisher
         && revision.summary == publication.summary
         && after.is_ok_and(|after| after < Duration::from_micros(1))
         && sections.all(same)
@@ -127,7 +127,7 @@ fn a_publication_of_which_nobody_knows_is_found_out_by_its_revision() {
         let publication = Publication {
             base: &base,
             at: clock.clock().now(),
-            publisher: "J. Meyer",
+            publisher: &Personal::new("J. Meyer".to_owned()),
             summary: "A grant",
             checked_by: &checked_by,
             sections: &[grant("publish")],

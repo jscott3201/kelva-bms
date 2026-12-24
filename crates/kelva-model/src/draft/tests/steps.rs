@@ -35,7 +35,7 @@ fn a_new_draft_is_open_and_says_who_opened_it_and_when() {
     assert_eq!(found.at, draft);
     assert_eq!(found.title, "Rename the fans");
     assert_eq!(found.author, by.actor.words());
-    assert_eq!(found.author.name.as_deref(), Some(PERSON));
+    assert_eq!(found.author.name, Some(Personal::new(PERSON.to_owned())));
     assert_eq!(found.opened_at, site.clock.clock().now().civil());
     assert_eq!(found.state, State::Open);
     assert_eq!(found.discarded, None);
@@ -63,7 +63,7 @@ fn a_draft_that_is_discarded_says_who_did_it_and_when_as_its_entry_does() {
             actor: Actor {
                 who,
                 session: None,
-                origin: Some(Mark::new("192.0.2.7").unwrap()),
+                origin: Some(Personal::new(Mark::new("192.0.2.7").unwrap())),
             },
             ..site.by()
         };
@@ -82,10 +82,10 @@ fn a_draft_that_is_discarded_says_who_did_it_and_when_as_its_entry_does() {
             let entry = ActorWords {
                 kind: row.get(0)?,
                 id: row.get(1)?,
-                name: row.get(2)?,
+                name: row.get::<_, Option<_>>(2)?.map(Personal::new),
                 sponsor: row.get(3)?,
                 session: row.get(4)?,
-                origin: row.get(5)?,
+                origin: row.get::<_, Option<_>>(5)?.map(Personal::new),
                 known: row.get(6)?,
             };
             Ok((entry, revision::time_from_micros(row.get(7)?).unwrap()))

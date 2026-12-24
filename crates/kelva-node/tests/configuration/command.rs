@@ -13,12 +13,22 @@ use crate::node_user;
 /// Runs the node in the folder, as the node's user ([`node_user`]). Gives its exit code, and what it printed on stdout
 /// and on stderr.
 fn node(folder: &Folder, args: &[&OsStr]) -> (i32, String, String) {
+    node_with(folder, args, &[])
+}
+
+/// The same, with these variables in its environment.
+fn node_with(
+    folder: &Folder,
+    args: &[&OsStr],
+    variables: &[(&str, &OsStr)],
+) -> (i32, String, String) {
     if let Err(refused) = node_user::hand_over(&folder.0, folder.1) {
         panic!("{:?} is not handed over: {refused}", folder.0);
     }
     let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
     let output = node_user::as_the_node_user(&mut command)
         .args(args)
+        .envs(variables.iter().copied())
         .current_dir(&folder.0)
         .output()
         .unwrap();
@@ -40,7 +50,7 @@ fn a_good_file_ends_with_0_and_shows_each_default_and_what_is_fixed() {
     let line = line_of(&text, "# of status");
     let expected = format!(
         "\"node.toml\" is accepted.\n\
-         The level table is confirmed by \"A. Person\".\n\
+         The level table is confirmed.\n\
          Defaults applied, because the file does not set them:\n  \
          line {line}, rule.inputs[1].device_fault = \"hold\"\n  \
          line {line}, rule.inputs[1].out_of_service = \"pass\"\n\
@@ -48,6 +58,26 @@ fn a_good_file_ends_with_0_and_shows_each_default_and_what_is_fixed() {
          rule runs each 5 s.\n"
     );
     assert_eq!(check(&Folder::new(), &text), (0, expected, String::new()));
+}
+
+/// A service runs the check before each start, and what it prints is in the system journal then.
+#[test]
+fn the_check_says_that_the_level_table_is_confirmed_and_not_by_whom() {
+    let text = good();
+    assert!(text.contains("confirmed_by = \"A. Person\""));
+    let refused = set("[network]", "port", "port = 0");
+    for (text, code) in [(text, 0), (refused, 1)] {
+        let (ended, output, errors) = check(&Folder::new(), &text);
+        assert_eq!(ended, code, "{errors}");
+        assert!(
+            !format!("{output}{errors}").contains("Person"),
+            "{output}{errors}"
+        );
+        assert_eq!(
+            output.contains("The level table is confirmed.\n"),
+            code == 0
+        );
+    }
 }
 
 #[test]
@@ -59,6 +89,23 @@ fn a_table_that_nobody_confirmed_is_no_error_and_is_said_to_refuse_every_write()
     assert_eq!((code, &*errors), (0, ""));
     let words = "NOT CONFIRMED. The node may start, and every write will be refused.";
     assert!(output.contains(words), "{output}");
+}
+
+/// A machine is often set to the zone of whoever set it up. The check prints the name of the zone alone, and nothing of the
+/// zone data.
+#[test]
+fn the_check_lists_utc_for_a_site_that_names_no_time_zone_whatever_tz_says() {
+    let folder = Folder::new();
+    let text = set("[site]", "time_zone", "");
+    fs::write(folder.at("node.toml"), &text).unwrap();
+    let args = ["--check".as_ref(), "node.toml".as_ref()];
+    let (code, output, errors) = node_with(&folder, &args, &[("TZ", "Asia/Tokyo".as_ref())]);
+    assert_eq!((code, &*errors), (0, ""));
+    let default = format!(
+        "line {}, site.time_zone = \"Etc/UTC\"\n",
+        line_of(&text, "[site]")
+    );
+    assert!(output.contains(&default), "{output}");
 }
 
 #[test]

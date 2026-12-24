@@ -8,6 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId};
 use kelva_node::configuration::{Configuration, Problem, Refused, check};
 
+use crate::made_up_zones::none;
 use crate::node_user::{self, Identity};
 
 /// The rule that this build runs, and its inputs.
@@ -42,6 +43,9 @@ pub fn good() -> String {
     let key = program_key();
     format!(
         r#"# A supply fan.
+[site]
+time_zone = "America/Chicago"
+
 [network]
 id = "{network}"
 interface = "192.0.2.10"
@@ -198,11 +202,11 @@ pub fn line_of(text: &str, needle: &str) -> usize {
 }
 
 pub fn accepted(text: &str) -> Configuration {
-    check(text.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+    check(text.as_bytes(), &none()).unwrap_or_else(|refused| panic!("{refused}"))
 }
 
 pub fn refused(text: &str) -> Refused {
-    match check(text.as_bytes()) {
+    match check(text.as_bytes(), &none()) {
         Ok(_) => panic!("the file is accepted"),
         Err(refused) => refused,
     }

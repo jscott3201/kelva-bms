@@ -25,6 +25,8 @@ mod building;
 mod core_fault;
 mod ending;
 mod failure_outlasts_delay;
+#[path = "../../src/node/tests/made_up_zones.rs"]
+mod made_up_zones;
 #[path = "../node_user/mod.rs"]
 mod node_user;
 mod overrunning;

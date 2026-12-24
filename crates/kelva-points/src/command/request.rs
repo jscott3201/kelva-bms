@@ -5,6 +5,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use kelva_base::id::{ClaimId, PointId};
+use kelva_base::redacted::Personal;
 use kelva_base::text::can_be_seen;
 
 use super::level::Level;
@@ -86,17 +87,18 @@ pub enum Writer {
 impl Writer {
     /// The name.
     #[must_use]
-    pub fn name(&self) -> &str {
+    pub const fn name(&self) -> &PersonName {
         match self {
-            Self::PersonAsNamed(name) => name.as_str(),
+            Self::PersonAsNamed(name) => name,
         }
     }
 }
 
 /// The name of a person, as somebody gave it, without the spaces around it and cleaned as [`FieldText`] says.
-/// It has a character that can be seen. The ledger gives it back to the last character.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct PersonName(FieldText);
+/// It has a character that can be seen. The ledger gives it back to the last character. Its debug form does not
+/// show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonName(Personal<FieldText>);
 
 impl PersonName {
     /// Takes `raw` as a name.
@@ -110,13 +112,14 @@ impl PersonName {
         if raw.contains(char::is_control) || !can_be_seen(name.as_str()) || name.is_cut() {
             return Err(NotAName);
         }
-        Ok(Self(name))
+        Ok(Self(Personal::new(name)))
     }
 
-    /// The name. It is somebody's text: show it as data.
+    /// The name itself, by [the one call](Personal::reveal_personal) that the gate looks for. It is somebody's text:
+    /// show it as data.
     #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
+    pub fn reveal_personal(&self) -> &str {
+        self.0.reveal_personal().as_str()
     }
 }
 
@@ -219,11 +222,38 @@ mod tests {
             ("\u{1F469}\u{200D}\u{1F527}", "\u{1F469}\u{200D}\u{1F527}"),
             ("-", "-"),
         ] {
-            let found = PersonName::new(raw).map(|name| name.as_str().to_owned());
+            let found = PersonName::new(raw).map(|name| name.reveal_personal().to_owned());
             assert_eq!(found.as_deref(), Ok(name));
             // It is the same when it comes back from the ledger.
             assert_eq!(PersonName::new(name), PersonName::new(raw));
         }
+    }
+
+    #[test]
+    fn a_request_can_be_printed_without_the_name_of_whoever_asks() {
+        let writer = Writer::PersonAsNamed(PersonName::new("Ada").unwrap());
+        assert_eq!(
+            format!("{writer:?}"),
+            "PersonAsNamed(PersonName([personal]))"
+        );
+        let write = WriteRequest {
+            key: RequestKey::new("a-key").unwrap(),
+            writer: writer.clone(),
+            point: PointId::mint(SystemTime::UNIX_EPOCH, [1; 10]).unwrap(),
+            level: Level::Operator,
+            value: Value::Boolean(true),
+            unit: None,
+            reason: FieldText::new("it is cold"),
+            end: AskedEnd::Default,
+        };
+        let release = ReleaseRequest {
+            claim: ClaimId::mint(SystemTime::UNIX_EPOCH, [1; 10]).unwrap(),
+            by: writer,
+            reason: None,
+        };
+        let shown = format!("{write:?} {write:#?} {release:?} {release:#?}");
+        assert_eq!(shown.matches("[personal]").count(), 4, "{shown}");
+        assert!(!shown.contains("Ada"), "{shown}");
     }
 
     /// The journal keeps the name of whoever acted, and it must never refuse the entry for it.
@@ -236,8 +266,8 @@ mod tests {
             .map(|some| format!("A{}", String::from_iter(some)));
         for raw in names.chain(["n".repeat(FieldText::MAX_LEN)]) {
             let name = PersonName::new(&raw).unwrap();
-            let kept = kelva_base::journal::Name::new(name.as_str()).unwrap();
-            assert_eq!(kept.as_str(), name.as_str());
+            let kept = kelva_base::journal::Name::new(name.reveal_personal()).unwrap();
+            assert_eq!(kept.reveal_personal(), name.reveal_personal());
         }
     }
 

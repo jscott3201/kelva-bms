@@ -303,15 +303,18 @@ impl Served {
         }
     }
 
-    /// Lets go of a start that goes on, because the node stops.
+    /// Gives up a start that goes on, because the node stops, and begins none that is due. The run goes on.
     pub(super) fn start_no_more(&mut self) {
-        self.starting = None;
+        if self.starting.take().is_some() {
+            self.service.give_up();
+        }
         self.due = None;
     }
 
     /// Stops what runs, which is nothing when the part has failed and was not started again. Nothing starts it any more, and
-    /// whatever a start still hands over is dropped.
-    pub(super) fn stop(self) -> End {
+    /// a start that goes on is given up. Whatever that still hands over is dropped.
+    pub(super) fn stop(mut self) -> End {
+        self.start_no_more();
         match self.run {
             Some(run) => run.stop(),
             None => Box::pin(ready(Ok(()))),

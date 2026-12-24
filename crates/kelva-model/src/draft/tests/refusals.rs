@@ -226,6 +226,6 @@ fn neither_a_refusal_nor_a_debug_form_shows_what_somebody_wrote() {
     site.discard(stored);
     let discarded = site.read(id(1)).unwrap();
     let who = discarded.discarded.as_ref().map(|(who, _)| &who.name);
-    assert_eq!(who, Some(&Some(PERSON.to_owned())));
+    assert_eq!(who, Some(&Some(Personal::new(PERSON.to_owned()))));
     hidden(format!("{discarded:?}"));
 }

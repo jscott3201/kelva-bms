@@ -12,6 +12,7 @@ use std::ops::RangeInclusive;
 use std::str::FromStr;
 
 use kelva_base::id::{Id, Kind};
+use kelva_base::time_zone::{SystemZones, TimeZone, ZoneName, choose};
 use kelva_points::text::FieldText;
 use toml::de::{DeTable, DeValue};
 
@@ -27,15 +28,14 @@ pub(super) struct Context<'c> {
     pub(super) defaults: RefCell<Vec<AppliedDefault>>,
 }
 
-/// A value that is sound by itself, and where it stands.
-#[derive(Clone, Debug)]
+/// A value that is sound by itself, and where it stands. It has no debug form, because it can be the name of a person.
+#[derive(Clone)]
 pub(super) struct Found<T> {
     pub(super) value: T,
     pub(super) place: Place,
 }
 
-/// One table of the file.
-#[derive(Debug)]
+/// One table of the file. It has no debug form, because the text of the file is in it, with the name of a person.
 pub(super) struct Section<'a> {
     table: &'a DeTable<'a>,
     pub(super) place: Place,
@@ -43,8 +43,7 @@ pub(super) struct Section<'a> {
     pub(super) context: &'a Context<'a>,
 }
 
-/// One value of the file.
-#[derive(Debug)]
+/// One value of the file. It has no debug form either.
 pub(super) struct Field<'a> {
     value: &'a DeValue<'a>,
     pub(super) place: Place,
@@ -278,6 +277,13 @@ impl<'a> Field<'a> {
     /// The id of something of one kind.
     pub(super) fn id<K: Kind>(&self) -> Option<Found<Id<K>>> {
         self.checked(self.text()?.value.parse().map_err(Problem::NotAnId))
+    }
+
+    /// The time zone with this name, from the zone data that is right for it. `zones` is that of the operating system.
+    pub(super) fn time_zone(&self, zones: &SystemZones) -> Option<Found<TimeZone>> {
+        let name = ZoneName::new(self.text()?.value).map_err(Problem::NotAZoneName);
+        let chosen = |name| choose(&name, zones).map_err(|none| Problem::NoSuchZone(none.into()));
+        self.checked(name.and_then(chosen))
     }
 
     /// A text of another form, which `expected` describes. `is_usable` can refuse a value of that form.

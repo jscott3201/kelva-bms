@@ -6,6 +6,7 @@ use std::time::SystemTime;
 
 use kelva_base::id::DraftId;
 use kelva_base::journal::ActorWords;
+use kelva_base::redacted::Personal;
 use kelva_base::store::{Shape, StoreError};
 use rusqlite::types::FromSql;
 use rusqlite::{Error, OptionalExtension, Row, Transaction, named_params};
@@ -115,12 +116,13 @@ pub(super) fn open(
     change: &Transaction<'_>,
     id: DraftId,
     title: &str,
-    author: &str,
+    author: &Personal<String>,
     at_utc_us: i64,
 ) -> Result<(), StoreError> {
     let insert = "\
 INSERT INTO model_draft (id, title, author, opened_utc_us, state, revision)
 VALUES (?, ?, ?, ?, 'open', 1)";
+    let author = author.reveal_personal();
     let row = (id.to_string(), title, author, at_utc_us);
     let done = change.execute(insert, row).map(drop);
     done.map_err(|error| DRAFTS.why(change, error))
@@ -267,7 +269,7 @@ pub(super) fn raise(
     change: &Transaction<'_>,
     id: DraftId,
     state: State,
-    discarded: Option<(&str, i64)>,
+    discarded: Option<(&Personal<String>, i64)>,
 ) -> Result<(), StoreError> {
     let update = "\
 UPDATE model_draft SET state = ?2, site_revision = ?3, discarded_by = ?4, discarded_utc_us = ?5, revision = revision + 1
@@ -278,6 +280,7 @@ WHERE id = ?1";
         State::Open | State::Discarded => None,
     };
     let (who, at_utc_us) = discarded.unzip();
+    let who = who.map(Personal::reveal_personal);
     let row = (id.to_string(), state.code(), site_revision, who, at_utc_us);
     let done = change.execute(update, row).map(drop);
     done.map_err(|error| DRAFTS.why(change, error))
@@ -408,7 +411,7 @@ pub(super) fn add(
     change: &Transaction<'_>,
     id: DraftId,
     rows: &[NewRow],
-    who: &str,
+    who: &Personal<String>,
     at_utc_us: i64,
 ) -> Result<(), StoreError> {
     let insert = "\
@@ -422,7 +425,7 @@ VALUES (:draft, :ordinal, :at_utc_us, :actor, :source, :reason, :record, :key, :
             ":draft": id,
             ":ordinal": row.ordinal,
             ":at_utc_us": at_utc_us,
-            ":actor": who,
+            ":actor": who.reveal_personal(),
             ":source": row.source.code(),
             ":reason": row.reason,
             ":record": row.record,
@@ -441,12 +444,12 @@ pub(super) fn take_back(
     change: &Transaction<'_>,
     id: DraftId,
     ordinal: i64,
-    who: &str,
+    who: &Personal<String>,
     at_utc_us: i64,
 ) -> Result<(), StoreError> {
     let update = "\
 UPDATE model_draft_change SET taken_back_utc_us = ?3, taken_back_by = ?4 WHERE draft = ?1 AND ordinal = ?2";
-    let row = (id.to_string(), ordinal, at_utc_us, who);
+    let row = (id.to_string(), ordinal, at_utc_us, who.reveal_personal());
     let done = change.execute(update, row).map(drop);
     done.map_err(|error| CHANGES.why(change, error))
 }

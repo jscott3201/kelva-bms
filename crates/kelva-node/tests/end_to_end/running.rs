@@ -32,6 +32,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         "collection",
         "command authority",
         "event recorder",
+        "state writer",
         "scan thread",
         "API",
     ];
@@ -41,6 +42,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     let stopped = [
         "API",
         "scan thread",
+        "state writer",
         "event recorder",
         "command authority",
         "driver",
@@ -98,7 +100,7 @@ async fn the_log_says_what_the_node_goes_by() {
     }
     assert_eq!(
         node.lines_with("a default applies").len(),
-        5,
+        6,
         "{:#?}",
         node.log
     );

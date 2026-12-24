@@ -108,7 +108,7 @@ fn a_revision_says_who_published_it_when_and_what_checked_it() {
         let publication = Publication {
             base: &base,
             at: clock.now(),
-            publisher: "Jürgen \"J\" O'Neil",
+            publisher: &Personal::new("Jürgen \"J\" O'Neil".to_owned()),
             summary: "🔧 \\ two\u{200d}",
             checked_by: &checked_by,
             sections: &[],
@@ -117,7 +117,7 @@ fn a_revision_says_who_published_it_when_and_what_checked_it() {
             .change(|change| publish(change, &publication))
             .unwrap();
         let revision = read_of(&mut writer, digests.revision()).unwrap();
-        assert_eq!(revision.publisher, publication.publisher);
+        assert_eq!(revision.publisher, *publication.publisher);
         assert_eq!(revision.summary, publication.summary);
         assert_eq!(revision.checked_by, checked_by);
         // The microsecond that it was in.
@@ -137,7 +137,7 @@ fn the_head_is_the_last_one_published_also_when_the_clock_was_set_back() {
         let publication = Publication {
             base: &base,
             at: clock.clock().now(),
-            publisher: "J. Meyer",
+            publisher: &Personal::new("J. Meyer".to_owned()),
             summary: "A grant",
             checked_by: &checked_by,
             sections: &[grant(right)],
@@ -266,7 +266,7 @@ fn what_is_stored_with_a_revision_is_there_with_it_or_neither_is() {
     let publication = Publication {
         base: &base,
         at: Clock::system().now(),
-        publisher: "J. Meyer",
+        publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "A grant",
         checked_by: &checked_by,
         sections: &[grant("publish")],
@@ -302,7 +302,7 @@ fn publish_words(
     let publication = Publication {
         base: &base,
         at: Clock::system().now(),
-        publisher,
+        publisher: &Personal::new(publisher.to_owned()),
         summary,
         checked_by: &checked_by,
         sections: &[],
@@ -342,7 +342,8 @@ fn a_publication_that_says_too_little_or_too_much_is_refused() {
 
     publish_words(&mut writer, Some(3), [&longest; 3], pins(MAX_PINS)).unwrap();
     let head = head_of(&mut writer).unwrap().unwrap();
-    assert_eq!((&head.publisher, &head.summary), (&longest, &longest));
+    let publisher = head.publisher.reveal_personal();
+    assert_eq!((publisher, &head.summary), (&longest, &longest));
     assert_eq!(head.checked_by.pins, pins(MAX_PINS));
 }
 
@@ -420,7 +421,7 @@ fn publish_nothing_on(
     let publication = Publication {
         base,
         at: Clock::system().now(),
-        publisher: "J. Meyer",
+        publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Nothing",
         checked_by: &build(),
         sections: &[],

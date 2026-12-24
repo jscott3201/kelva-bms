@@ -62,7 +62,9 @@ pub fn end(part: Part, building: &Building, parts: &mut Parts) {
         Part::Collection => parts.collection.as_ref().unwrap().cut_off(),
         Part::Driver => end_the_driver(building, parts),
         Part::Scan => end_the_scan_thread(building, parts),
-        Part::Loader | Part::Recorder => panic!("the {part} is started again"),
+        Part::Recorder | Part::Loader | Part::StateWriter => {
+            panic!("the {part} is started again")
+        }
         Part::Journal | Part::Store => panic!("the {part} is there until the node stops"),
     }
 }
@@ -122,7 +124,7 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     let steps = stopped.steps.iter();
     let died: Vec<_> = steps.filter(|(_, end)| *end != StepEnd::InOrder).collect();
     assert_eq!(died, [&(part, StepEnd::Died(cause.clone()))]);
-    assert_eq!(stopped.steps.len(), 9);
+    assert_eq!(stopped.steps.len(), 10);
     // The journal has the part, and not what it says of its end.
     let last = last(&building);
     assert_eq!(

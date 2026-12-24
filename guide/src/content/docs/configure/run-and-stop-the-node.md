@@ -147,6 +147,10 @@ and start the node again. Then look at each point that the log names.
 A value whose record is damaged also counts as left. The log says `a claim in the ledger cannot be read`. The node never
 releases it, so release it on the device yourself. It still counts at every stop until the record is put right.
 
+The last states of the fault rules do not count here. A stop that could not store them ends with 0 all the same when the
+rest was in order, and the log has a [line with `last state`](#read-the-log). It ends with 1 when the `state writer` itself
+hung or failed during the stop.
+
 ### How long a stop takes
 
 | Situation | Time |
@@ -249,6 +253,10 @@ No page or API shows the other entries yet.
 - **What a fault rule runs with** has an entry when the store gets it: one for its program, and one for its binding,
   which says what point feeds each input. A start with the same rule and the same points adds none. The entry of a binding
   also says whether the one before could not be read.
+- **The time zone data has changed**: the entry has the copy and the release that the node uses now, why it is that copy,
+  and the copy and the release before. It also has the time zone of the site. The first start with a store has such an
+  entry too, with nothing before. A start with the same copy and release adds none, also when the site has another zone.
+  If the entry before cannot be read, `previous_unreadable` is `true` and the entry has nothing before.
 - **A scan thread that lost frames** has an entry when it has caught up, or when it has been behind for a minute and
   again when it has caught up then. A scan thread runs the fault rules, and it loses a frame when it is too busy. The entry
   has the lost frames, the longest delay, and how long before the entry the first loss was seen. Each thread has at most one
@@ -264,6 +272,8 @@ No page or API shows the other entries yet.
   [reason](#keep-the-clock-right), and when the clock was synchronised last. The first look at the clock after each start
   of the machine has an entry too. So has the last look of a stop, when the clock is synchronised or the journal misses a
   change. The next start goes on from there.
+- **Another version of the engine stored the last states of the fault rules**: the first start after such a change has an
+  entry with that version and the number of states. Nobody can use them.
 
 The clock has at most one entry a minute of each of the two, but for that one at the stop. The next one has how many
 changes were held back, and for a clock that was set the sum of them. It also says how many entries the disk did not take.
@@ -274,6 +284,10 @@ another one a minute later, with the state that holds then, until the disk has i
 alone has the start and the ordinary stop of a part.
 
 A start whose entry cannot be stored does not run.
+
+A stop also stores the last state of each fault rule, such as how long a delay has run. It replaces what the stop before
+it stored. Nothing uses these states yet: after every start each rule starts fresh and
+[warms up](#when-a-fault-rule-first-runs).
 
 If you put the store back from a copy, the next start says how the last run looked in the copy. If the node ran while
 the copy was made, that is "without notice", although the run went on.
@@ -291,6 +305,9 @@ part of the node itself.
 | Line | What it tells |
 | --- | --- |
 | `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
+| `the site has its time zone` | `zone` is the [time zone](/configure/write-the-configuration-file/#site) of the site. `source` says where its rules come from: `system` is the operating system, and `bundled` is the copy that is a part of the node. `release` is the version of the rules, and `reason` says [why it is that copy](#why-the-node-uses-that-time-zone-data). |
+| `the site has its time zone, and the zone data of the operating system cannot be used for it` | The node uses its own copy of the rules, and `reason` says why. With `file_missing`, the operating system has newer rules but no file for this zone. Some systems have the old names in a package of their own: on Debian and Ubuntu, install `tzdata-legacy`, or use the new name of the zone. With `file_too_large`, `file_does_not_parse` or `unreadable`, install the time zone data of the operating system again. Restart the node after that. |
+| `the journal cannot say which zone data the node used before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of the zone data is damaged, or another version of the node wrote it, and `error` says which. The start stores a new one. If the disk does not take that either, the [node does not start](#when-the-node-does-not-start). If the record is damaged, look for errors of the disk. |
 | `the API listens` | `api` is the address of the API. The API answers from this line on. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
@@ -315,13 +332,19 @@ part of the node itself.
 | `the store cannot move its log into the database` | The store puts every change into a log file beside it first, and moves it into the database later. The disk did not take that step. No change is lost, and the node tries again after its next change. Until then the log file grows, so look at the disk and the room on it. If `error` ends with `the thread of the checkpoint failed`, the node does not try again before its next start: restart it. |
 | `the store takes long to move its log into the database` | That step has taken more than a minute. The node goes on meanwhile. A disk that slow may be about to fail. |
 | `the store moves its log into the database again` | The step worked again, in `last_s` seconds. |
-| `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `runtime` for the program and the binding of a fault rule, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
+| `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `runtime` for the program and the binding of a fault rule and for the last states of the fault rules, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
 | `a program outside of the node held the store for long` | The node waited `held_s` seconds until it could write to the store. Most often another program has the store open, such as a tool for databases. Close it. If there is no such program, the disk was slow to answer: look for errors of the disk in the log of the operating system, and for other programs that write much to the same disk. |
 | `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node stores the fault events later. If the program keeps the store for more than 5 seconds, the [node does not start](#when-the-node-does-not-start). |
+| `another version of the engine stored the last states of the fault rules, so nobody can use them` | The version of the node has changed since the last stop. `snapshots` counts the states, and `engine_version` is the version that stored them. Nothing is wrong. |
+| `the journal does not say whether the last states of the fault rules can be used` | The node could not read these states, or the disk did not take the record of them. `cause` says why. The node goes on. |
+| `the store does not have the last state of every fault rule` | The stop could not store these states. `rules` counts the rules whose state is missing, and `cause` says why. Most often the disk did not take them, or not in time. With `no state writer came to it` the [`state writer`](#when-a-part-fails) was `parked`, waited for its next start, or hung before it took them. The stop goes on, and nothing on the equipment depends on it. |
+| `nobody knows whether the store has the last state of every fault rule` | The `state writer` took these states, and did not say in time what came of them, or the disk did not say it. The store may have them, or may still get them. `rules` counts the rules that this is about, and `cause` says why. The stop goes on, and the next start finds what is there. |
+| `the states of the fault rules from earlier starts were not all deleted` | A stop deletes these states, because nobody can use them. The disk did not take that, or there was no time left for it, and `cause` says why. Nothing is lost, and the next stop deletes them. |
+| `the state of a fault rule was not captured for the next start` | The node could not take the last state of the rule that `rule` names, and `why` says the reason. It is a defect of the node: report the line. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
-| `a part is parked and stays down` | The `loader` or the event recorder failed too often, or two of its threads hang, or its changes held the store for too long twice. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
-| `a part was not started` | The next start of the `loader` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
-| `the store holds up the start of a part, and no other start begins before it is free` | The event recorder is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Until then no fault event is stored. |
+| `a part is parked and stays down` | The `loader`, the `state writer` or the event recorder failed too often, or two of its threads hang, or the changes of the event recorder held the store for too long twice. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
+| `a part was not started` | The next start of the `loader`, the `state writer` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
+| `the store holds up the start of a part, and no other start begins before it is free` | `part` is the event recorder or the `state writer`. It is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Without the event recorder no fault event is stored until then. |
 | `a part ended without being asked` | A part of the node failed. `cause` says why, and `before` is the state that the part had. Without the API the node stops in order and ends with 1. Without any other part it [ends itself](#when-the-node-ends-itself). |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
 | `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. |
@@ -351,6 +374,18 @@ The state of a device or of the network can change many times in a second. It ha
 If nobody takes the lines, the node goes on without them. It never waits for its log. When somebody takes them again, a
 line says how many are lost.
 
+### Why the node uses that time zone data
+
+`the site has its time zone` has one of these reasons. None of them is an error.
+
+| `reason` | What it means |
+| --- | --- |
+| `system_is_newer` | The copy of the operating system is newer, and the node uses it. |
+| `same_release` | Both copies are the same release. The node uses its own. |
+| `system_is_older` | The copy of the operating system is older. The node uses its own. |
+| `no_release_declared` | The copy of the operating system does not say its release, so it counts as older. The node uses its own, also after an update of the other. |
+| `no_system_files` | The operating system has no time zone files. The node uses its own copy. |
+
 ### When a part fails
 
 Each part of the node but the store shows all the time that it goes on. When a part no longer does, or ends without being
@@ -359,8 +394,9 @@ asked, the node reports it with an `ERROR` line.
 - **The driver, command authority, the collection or a scan thread:** the node cannot go on without it. It
   [ends itself](#when-the-node-ends-itself): at once after an end, and after 10 seconds when the part hangs.
 - **The API:** when it hangs, the node reports it after 30 seconds and goes on. When it ends, the node stops in order.
-- **The `loader` or the event recorder:** the node starts another one, after 1 second at first. The wait doubles with each
-  failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on all the time and keeps its values.
+- **The `loader`, the `state writer` or the event recorder:** the node starts another one, after 1 second at first. The wait
+  doubles with each failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on all the time and
+  keeps its values.
 
 After its fourth failure in 10 minutes such a part is **parked**: it stays down until you start the node again. It is
 parked as well when two of its threads hang at the same time, whatever they wait for. The event recorder is also parked
@@ -376,7 +412,7 @@ If you have asked for a stop already, the stop goes on without the part that fai
 | `cause` | `after` | What happened |
 | --- | --- | --- |
 | `started` | `running` | The part is up. |
-| `silent` | `stalled` | The part has not moved for 10 seconds, or 30 seconds for the event recorder, the `loader` and the API. |
+| `silent` | `stalled` | The part has not moved for 10 seconds, or 30 seconds for the event recorder, the `loader`, the `state writer` and the API. |
 | `moved_again` | `running` | The part goes on. |
 | `ended_unasked` | `backing_off` | The part ended by itself. The node waits before it starts the part again. |
 | `held_the_store` | `backing_off` | A change of the part held the store for more than 2 seconds, and the disk was not the reason. |
@@ -393,12 +429,14 @@ A slow device does not make a part `stalled`. A write or a release is several ca
 hangs in a call shows after about 25 seconds and not after 10.
 
 While the `loader` is down, the fault rules that run go on. A rule that waits for it finds no fault and says `loading`.
+The `state writer` stores the last states of the fault rules when the node stops. Without it they are not stored, and
+nothing else is lost.
 
 While the event recorder is down, the fault rules go on, but **no fault event is stored**. The API says `ended` for each
 rule. The next recorder stores the events that waited. If too many waited, the next event says how much is missing before
 it.
 
-If the API stays `stalled`, or the `loader` or the event recorder is `parked`:
+If the API stays `stalled`, or the `loader`, the `state writer` or the event recorder is `parked`:
 
 1. [Stop the node](#stop-the-node) and start it again.
 2. If the part fails again, report it as a defect of the node. Add the lines with its name, such as `part=loader`. For the

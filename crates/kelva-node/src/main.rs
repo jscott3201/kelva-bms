@@ -17,6 +17,7 @@ use std::io::{self, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 
+use kelva_base::time_zone::SystemZones;
 use kelva_node::configuration::{self, Configuration};
 
 const USAGE: &str = "Usage:
@@ -36,7 +37,8 @@ end. Every value stays on the equipment then, and nobody ends it in time, so sta
 once. On Linux it goes on with these values. After a restart of the machine, and on every other system,
 it releases them.
 
---check opens no store and no network. It ends with 0 when the file is accepted, with 1 when it is
+--check opens no store and no network. It reads the time zone files of the machine on which it runs, so
+run it on the machine that the node is for. It ends with 0 when the file is accepted, with 1 when it is
 refused, and with 2 when there was no file to check.";
 
 fn main() -> ExitCode {
@@ -98,7 +100,7 @@ fn start(path: &Path) -> Result<bool, (u8, String)> {
     run::run(path, configuration).map_err(|error| (1, error))
 }
 
-/// Checks the file at `path`, and opens nothing but the file.
+/// Checks the file at `path`, and opens nothing but the file and the zone files of this machine.
 fn check(path: &Path) -> Result<String, (u8, String)> {
     let configuration = read(path)?;
     Ok(format!(
@@ -108,11 +110,12 @@ fn check(path: &Path) -> Result<String, (u8, String)> {
 }
 
 /// Reads and checks the file at `path`. There is one check, so a node never starts from a file that `--check`
-/// refuses.
+/// refuses. The zone data of the site's time zone is chosen here, once: an upgrade of the operating system before the start
+/// makes no other choice.
 fn read(path: &Path) -> Result<Configuration, (u8, String)> {
     let file = configuration::read_file(path)
         .map_err(|error| (2, format!("cannot read {path:?}: {error}")))?;
-    configuration::check(&file).map_err(|refused| {
+    configuration::check(&file, &SystemZones::installed()).map_err(|refused| {
         let again =
             "A check that needs a refused value has not run. Correct these and check again.";
         (1, format!("{path:?} is refused.\n{refused}\n{again}"))
@@ -122,10 +125,8 @@ fn read(path: &Path) -> Result<Configuration, (u8, String)> {
 /// What a person has to know of a file that is accepted.
 fn summary(configuration: &Configuration) -> String {
     let mut text = match configuration.level_table().confirmation() {
-        Some(confirmation) => {
-            let by = confirmation.by.as_str();
-            format!("The level table is confirmed by {by:?}.")
-        }
+        // Not by whom: what a command of a service prints is in the system journal.
+        Some(_) => "The level table is confirmed.".to_owned(),
         None => "The level table is NOT CONFIRMED. The node may start, and every write will be \
                  refused."
             .to_owned(),

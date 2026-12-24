@@ -25,7 +25,7 @@ const TASKS: [Part; 4] = [Part::Commands, Part::Driver, Part::Collection, Part::
 fn failure() -> impl Strategy<Value = (u32, Part, Fault)> {
     let tasks = (select(&TASKS), select(vec![Fault::Panic, Fault::Stall]));
     let threads = (
-        select(&[Part::Scan, Part::Recorder, Part::Loader]),
+        select(&[Part::Scan, Part::Recorder, Part::Loader, Part::StateWriter]),
         Just(Fault::Panic),
     );
     let what = prop_oneof![2 => tasks, 1 => threads];
@@ -98,9 +98,13 @@ async fn a_life(failures: Vec<(u32, Part, Fault)>, asked: u32) {
     let (building, running) = Building::with_node().await;
     running.turn_on_the_fan().await;
     let (end, taken) = live(&building, running, &failures, asked).await;
-    // The driver opens its link again after the first one, and needs nobody for it. The loader and the recorder are started
-    // again.
-    let goes_on = [Part::Driver, Part::Loader, Part::Recorder];
+    // The driver opens its link again after the first one, and needs nobody for it. The others are started again.
+    let goes_on = [
+        Part::Driver,
+        Part::Loader,
+        Part::StateWriter,
+        Part::Recorder,
+    ];
     let has_ended = |(part, fault, _): &(Part, Fault, Injected)| {
         *fault == Fault::Panic && !goes_on.contains(part)
     };
@@ -115,10 +119,8 @@ async fn a_life(failures: Vec<(u32, Part, Fault)>, asked: u32) {
             taken.iter().any(|(it, ..)| it == part),
             "{part} did not fail"
         );
-        assert!(
-            ![Part::Api, Part::Recorder, Part::Loader].contains(part),
-            "{part} is a service"
-        );
+        let services = [Part::Api, Part::Recorder, Part::Loader, Part::StateWriter];
+        assert!(!services.contains(part), "{part} is a service");
     }
     drop(taken);
     // What the disk is at ends by itself.
