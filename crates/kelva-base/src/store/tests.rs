@@ -399,7 +399,9 @@ fn a_store_with_a_table_that_no_crate_has_any_more_is_refused_by_its_name_and_le
     let folder = Folder::new();
     drop(other(
         &folder,
-        &(the_nodes() + "CREATE TABLE Base_Old (x); CREATE INDEX base_older ON Base_Old (x)"),
+        &(the_nodes()
+            + "CREATE TABLE Base_Old (x); CREATE INDEX base_older ON Base_Old (x);
+               CREATE VIEW base_seen AS SELECT x FROM Base_Old"),
     ));
     let before = folder.files();
     let store = Store::open(&folder.file()).unwrap();
@@ -407,7 +409,9 @@ fn a_store_with_a_table_that_no_crate_has_any_more_is_refused_by_its_name_and_le
     assert_eq!(store.check(&[LETTERS, NOTES]), Ok(()));
     let refused = store.refuse_tables(&["base_note", "base_old"]);
     assert_eq!(refused, Err(StoreError::OtherShape("base_old")));
-    assert_eq!(store.refuse_tables(&["base_note", "base_older"]), Ok(()));
+    // Neither an index nor a view has anything of its own that would be missing.
+    let others = store.refuse_tables(&["base_note", "base_older", "base_seen"]);
+    assert_eq!(others, Ok(()));
     drop(store);
     assert!(folder.files() == before);
 }

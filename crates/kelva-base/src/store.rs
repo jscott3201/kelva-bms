@@ -657,8 +657,8 @@ pub enum StoreError {
     /// [its number](APPLICATION_ID). Nothing was changed.
     OtherProgram,
     /// The table with this [name](Shape::name), which begins with that of its crate, or one of its indexes has
-    /// another shape in the file. Nothing was changed. The file is from another version of the node, or it is
-    /// not the node's.
+    /// another shape in the file. Or the file has a table with this name that [no part has](Store::refuse_tables). Nothing was
+    /// changed. The file is from another version of the node, or it is not the node's.
     OtherShape(&'static str),
     /// The table is not there yet: nobody has opened this file to write to it.
     NoTable,
