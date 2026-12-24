@@ -340,7 +340,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Runs on | What | Why apart |
 | --- | --- | --- |
 | The supervisor's own thread | The look at the parts, the exit for a core fault, the watchdog ping | It goes on when every worker of both runtimes is stuck |
-| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket | Nothing a person or a service does can delay a lease timer, a field reply or a release |
+| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket, the task that hears the signals, and the node's own task, which has the start and the stop with every release (design lead, 2026-12-24, AIO-539). What the start does for the API alone runs on the service runtime | Nothing a person or a service does can delay a lease timer, a field reply or a release |
 | Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
 | Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
 | The schedule evaluator's own thread | What the schedules command | A frozen service runtime does not stop a schedule |

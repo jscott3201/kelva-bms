@@ -5,7 +5,9 @@ a patch of v0.5.2, see "A patch of v0.5.2"), with its changelog section assemble
 fragments, and the owner tags the commit that the merge leaves on `main`. Afterwards `main` goes back
 into `development`, so that the next release can merge. The release workflow that builds, signs and
 publishes from a tag is designed in [`releases-and-channels.md`](design/releases-and-channels.md) and
-not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md).
+not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md). v0.5.2
+adds one Debian package for each architecture with its published SHA-256, and no signature. Who builds and
+publishes them, and at which step, is not written yet: AIO-1162 writes it here before that tag.
 
 The lead prepares the release and merges its pull requests; the owner chooses when to release and
 creates the tag. The commands here are git, `gh` and [`scripts/changelog.py`](../scripts/changelog.py),
@@ -20,8 +22,10 @@ whose header lists everything it refuses. The build, lint and test commands are 
   will carry the version without the `v`, and its signing certificate the ref `refs/tags/v<version>`
   (design note, "The manifest").
 - **The changelog heading** is `## [X.Y.Z] - YYYY-MM-DD`, dated in UTC.
-- A milestone named `v0.N` is released as `0.N.0`, and its patches as `0.N.1` and on. One named `v0.N.M` is released
-  as `0.N.M`, and its patches take the numbers after it: those of v0.5.2 are `0.5.3` and on.
+- A milestone named `v0.N` is released as `0.N.0`, and one named `v0.N.M`
+  as `0.N.M`. Before v0.12 only v0.5.2 has patches, `0.5.3` and on, because no other release before v0.12
+  publishes a package: a defect in one of those is fixed in the next milestone. No milestone takes a number
+  after `0.5.2` in that line. From v0.12 on a milestone has two numbers, and the third is for patches only.
 - The first release kept the form it was made in: the tag `v0.1` and the heading `## [0.1]`, for the
   version `0.1.0`. Neither changes, and `assemble` reads `## [0.1]` as `0.1.0`.
 - Between releases, `development` builds carry the version of the last release, or of the one being
@@ -65,7 +69,11 @@ branches in a checkout that others use:
    what the node can do today. Correct what it can do at every release. "Nothing is released yet" means that
    there is no build to install: it goes with the first release that publishes one, planned as v0.5.2: a package for
    a node that only reads. From then on the pages say that this one can be installed, that it only reads, and that v0.12
-   is the first release meant for everybody. The releases from v0.6 to v0.11.2 publish no package. Until v0.5.2
+   is the first release meant for everybody. The releases from v0.6 to v0.11.2 publish no package. For v0.5.2,
+   `SECURITY.md` gets a row that says that v0.5.2 gets fixes until v0.12 is released. The release notes and the
+   install page say that the node only reads, that no real building has run it and no outside party has tested
+   it, how to check the SHA-256, and that the building stays on v0.5.2 and its patches until v0.12, which takes
+   over everything it has. Until v0.5.2
    the banner names the version that the guide describes, from v0.2.0 on. For v0.2.0, do "Once" in
    step 6 as well. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page, and
    the release notes say that no real building has run the version, whether an outside penetration test
@@ -214,8 +222,8 @@ equipment, and another layout of the store. So a fix for it comes from a branch 
 2026-12-24). The scripts and workflows do not know such a branch yet: AIO-1168 builds that, tries it and writes
 the steps here, before v0.5.2 is tagged.
 
-- **The branch** is `release/0.5`, cut from the tag of v0.5.2 when the first fix is due. It has the protection of
-  `main`, which only the owner can set, and `CI OK` on every pull request into it.
+- **The branch** is `release/0.5`, cut from the tag of v0.5.2 when the first fix is due. This one branch has the
+  protection of `main`, which only the owner can set, and `CI OK` on every pull request into it.
 - **A fix goes to `development` first** and is then taken over, so that none is forgotten. Where the code there has
   changed, the branch gets a fix of its own, and its pull request says so.
 - **It takes fixes only:** no new feature, no change of the store's layout, and no advance of the engine or the library
