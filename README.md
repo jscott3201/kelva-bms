@@ -102,6 +102,7 @@ The guide takes it from there, step by step:
 | [Run the node and stop it](https://jscott3201.github.io/kelva-bms/configure/run-and-stop-the-node/) | Start it, see that it works, and stop it without leaving a value on the equipment |
 | [Read points and follow the stream](https://jscott3201.github.io/kelva-bms/api/read-points-and-follow-the-stream/) | Read values and faults from your own software |
 | [Command a point and release it](https://jscott3201.github.io/kelva-bms/api/command-a-point/) | Write one value for a time, see what came of it, and let it go |
+| [API reference](https://jscott3201.github.io/kelva-bms/reference/) | Look up every operation, error and type of the API, or load its description into your own tools |
 
 ## Roadmap
 
@@ -131,7 +132,9 @@ The guide takes it from there, step by step:
 | v0.14 Tenants | Occupant requests, after-hours use and tenant records |
 | v0.15 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
-Each version is to be proven against [simulated equipment](docs/design/simulation-bench.md), not in a real building.
+Each version is to be proven against [simulated equipment](docs/design/simulation-bench.md), not in a real
+building. v0.12 goes out only after it has run a [simulated building](docs/design/building-simulator.md) for a
+whole year in fast time and for 30 days in real time.
 
 ## Built on open projects
 
