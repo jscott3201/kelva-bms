@@ -10,10 +10,10 @@
 #   bash .agents/gate.sh hygiene    tracked-file scan, file size, dependency pins, the build profiles
 #                                   and the keys of the Rust caches, changelog fragments, CI lane,
 #                                   CI OK, guide source, bench containment, crate graph, shipped build, npm
-#                                   licence and coverage table rules, the exceptions from the check
-#                                   of clock reads, the one place with unsafe code, the place of the
-#                                   files that only tests use, the design index; needs no toolchain
-#                                   and no network
+#                                   licence and coverage table rules, that a part which stops early is
+#                                   red, the exceptions from the check of clock reads, the one place with
+#                                   unsafe code, the place of the files that only tests use, the design
+#                                   index; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -48,6 +48,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$(pwd -P)
 mode=${1:-all}
+# Set on the last line of a part that has an EXIT trap. After an error of `set -u`, the bash of macOS (3.2)
+# gives such a trap the status 0, so the trap ends red when this is not set (scripts/check-exit-traps.py).
+finished=
 
 hygiene() {
   bash scripts/check-tracked-files.sh
@@ -62,6 +65,7 @@ hygiene() {
   bash scripts/ci-lanes.sh --self-test
   bash scripts/ci-ok.sh --self-test
   bash scripts/guide-source.sh --self-test
+  python3 scripts/check-exit-traps.py
   python3 scripts/check-lane-inputs.py
   python3 scripts/check-bench-containment.py --self-test
   python3 scripts/check-crate-graph.py --self-test
@@ -223,11 +227,12 @@ web() (
   npm run build
   npm test
   make_maps_folder
-  trap 'rm -rf "$maps"' EXIT
+  trap 'rm -rf "$maps"; [ "$finished" = yes ] || exit 1' EXIT
   # Errors only: the build above showed its warnings, and this one adds Vite's note that it will
   # not empty a folder outside the workspace, which names the temporary path.
   npm run --silent build -- --sourcemap --outDir "$maps" --logLevel error
   python3 ../scripts/check-npm-licences.py web "$maps"
+  finished=yes
 )
 
 guide() (
@@ -237,10 +242,11 @@ guide() (
   npm run check
   npm run build
   make_maps_folder
-  trap 'rm -rf "$maps"' EXIT
+  trap 'rm -rf "$maps"; [ "$finished" = yes ] || exit 1' EXIT
   # This second build is for GitHub Pages' address, so a link that is broken only there fails here too.
   GUIDE_BASE=/kelva-bms/ GUIDE_SOURCEMAPS=1 npm run --silent build -- --outDir "$maps" --silent
   python3 ../scripts/check-npm-licences.py guide "$maps"
+  finished=yes
 )
 
 # The address GitHub Pages gives the guide: the repository's name.

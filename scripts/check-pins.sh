@@ -178,6 +178,10 @@ if mode == "resolved":
 PY
 }
 
+# Set on the last line of what has an EXIT trap. After an error of `set -u`, bash 3.2 gives such a trap the
+# status 0, so each trap here ends red when this is not set.
+finished=
+
 check() { # check <manifests|resolved>
   local pin library commit blob theirs
   # In a hook GIT_DIR names this repository, and git would look for the library's commit in it.
@@ -195,13 +199,14 @@ check() { # check <manifests|resolved>
   blob=$(mktemp)
   # Expanded now: blob is local to this function.
   # shellcheck disable=SC2064
-  trap "rm -f '$blob'" EXIT
+  trap "rm -f '$blob'; [[ \$finished == yes ]] || exit 1" EXIT
   git -C "$library" show "$commit:ENGINE_PIN" > "$blob" ||
     fail "the library's ENGINE_PIN cannot be read from commit $commit in $library"
   theirs=$(read_pin "$blob" "the library's ENGINE_PIN")
   [[ $theirs == "$pin" ]] ||
     fail "ENGINE_PIN is $pin, but the pinned library is verified on engine $theirs"
   echo "Engine pin equals the library's ($pin)."
+  finished=yes
 }
 
 # Shuts the machine's git out of the self-test: the repository that GIT_DIR names in a hook, and a
@@ -237,10 +242,8 @@ isolate_git() { # isolate_git <scratch folder>
 }
 
 # Runs when the self-test ends, however it ends.
-finished=
 leave() { # leave <scratch folder>
   local status=$? elsewhere=$1/elsewhere/.git
-  # After an error of `set -u`, bash 3.2 gives an EXIT trap the status 0.
   if [[ $status == 0 && $finished != yes ]]; then
     echo 'FAIL: check-pins: the self-test ended early, and the cases after that did not run' >&2
     status=1
