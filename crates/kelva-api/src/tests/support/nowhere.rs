@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::Store;
@@ -26,7 +27,7 @@ pub fn path(folder: &Folder, clock: Clock) -> (CommandPath, Commands) {
         allowed: Vec::new(),
         boot: Boot {
             id: boot(),
-            clock_is_trusted: false,
+            clock: SimulatedTrust::untrusted().trust(),
         },
     };
     let store = Store::open(&folder.file()).unwrap();

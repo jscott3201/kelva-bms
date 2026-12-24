@@ -232,7 +232,8 @@ impl CommandPath {
         clock: Clock,
         heartbeat: Heartbeat,
     ) -> Result<(Self, NodeCommands), StartRefused> {
-        let now = clock.now();
+        // The one answer for every claim. The clock may be synchronised while the ledger opens.
+        let now = settings.boot.clock.read(&clock);
         let mut spots = BTreeMap::new();
         for point in settings.allowed {
             if !is_writable(&point) {
@@ -241,7 +242,7 @@ impl CommandPath {
             match spots.entry(point.id) {
                 Entry::Occupied(_) => return Err(StartRefused::AllowedTwice(point.id)),
                 Entry::Vacant(spot) => {
-                    spot.insert(Spot::new(Some(point), None, now.monotonic()));
+                    spot.insert(Spot::new(Some(point), None, now.moment.monotonic()));
                 }
             }
         }
@@ -250,10 +251,10 @@ impl CommandPath {
         let in_flight = device.in_flight();
         for (claim, earlier) in open {
             let point = claim.point;
-            let held = Held::resumed(claim, earlier, &settings.boot, in_flight, now);
+            let held = Held::resumed(claim, earlier, &settings.boot.id, in_flight, now);
             ledger.keep(vec![held.claim.clone()]);
             let spot = spots.entry(point);
-            let spot = spot.or_insert_with(|| Spot::new(None, None, now.monotonic()));
+            let spot = spot.or_insert_with(|| Spot::new(None, None, now.moment.monotonic()));
             spot.held = Some(held);
         }
         let view = ledger.view();

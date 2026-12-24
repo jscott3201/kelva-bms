@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::supervision::{Calls, Heartbeat};
 use kelva_drivers::contract::{
@@ -128,7 +129,7 @@ fn commands(site: &Site, fan: &Fan) -> Commands {
         }],
         boot: Boot {
             id: kelva_base::clock::BootId::new("first").unwrap(),
-            clock_is_trusted: false,
+            clock: SimulatedTrust::untrusted().trust(),
         },
     };
     let store = Store::open(&site.folder.file()).unwrap();

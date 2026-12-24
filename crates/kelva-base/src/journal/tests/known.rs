@@ -72,7 +72,13 @@ const HASH_OF_SEEN: &str = "00e652e6398a141a1618074f2aedc0d1111a8b513eda987c79d2
 fn stamps_before_1970(start: Option<u64>) -> Stamps {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH - Duration::from_secs(2));
     clock.advance(Duration::from_millis(1500));
-    Stamps::new(clock.clock(), BootId::new("boot-1").unwrap(), start).unwrap()
+    Stamps::new(
+        clock.clock(),
+        untrusted(),
+        BootId::new("boot-1").unwrap(),
+        start,
+    )
+    .unwrap()
 }
 
 /// The body of the first one. Its fields are written in this order.

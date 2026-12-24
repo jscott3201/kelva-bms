@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use kelva_base::clock::BootId;
+use kelva_base::clock::trust::ClockTrust;
 use kelva_base::id::PointId;
 use kelva_base::store::StoreError;
 
@@ -25,14 +26,14 @@ pub struct CommandSettings {
     pub boot: Boot,
 }
 
-/// Which run of the boot clock this is, and whether the civil clock can be trusted.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Which run of the boot clock this is, and what says whether the civil clock can be trusted.
+#[derive(Clone, Debug)]
 pub struct Boot {
     /// The run.
     pub id: BootId,
-    /// Whether the civil clock is known to be right. `false` until something can tell. A claim that is
-    /// made while it is not does not outlive this run.
-    pub clock_is_trusted: bool,
+    /// Asked at each act that hangs on it. A claim that is made while the civil clock is not trusted does not outlive
+    /// this run.
+    pub clock: ClockTrust,
 }
 
 /// Why the command path did not start. Nothing was sent.

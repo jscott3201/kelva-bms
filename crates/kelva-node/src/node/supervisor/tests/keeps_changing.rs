@@ -23,7 +23,7 @@ impl Kept {
         let mut watched = Watched::new();
         let folder = Folder::new();
         let store = Store::open(&folder.store()).unwrap();
-        let journal = Journal::start(&store, watched.clock.clock(), boot("first"));
+        let journal = Journal::start(&store, watched.clock.clock(), untrusted(), boot("first"));
         let (entries, by_hand) = ByHand::start(journal.unwrap().1, watched.clock.clock());
         watched.children.entries = Some(entries);
         let driver = watched.watch(Part::Driver, specs::DRIVER);

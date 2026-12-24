@@ -307,7 +307,11 @@ async fn a_change_that_the_store_takes_while_the_journal_is_stopped_is_not_among
     let store = Store::open(&folder.store()).unwrap();
     let clock = SimulatedClock::starting_at(std::time::UNIX_EPOCH).clock();
     let supervisor = alone(clock.clone());
-    supervisor.keep(Journal::start(&store, clock, boot("first")).unwrap().1);
+    supervisor.keep(
+        Journal::start(&store, clock, untrusted(), boot("first"))
+            .unwrap()
+            .1,
+    );
     let _heartbeat = supervisor.watch(Part::Collection, specs::COLLECTION);
     supervisor.runs(Part::Collection);
     let locker = Connection::open(folder.store()).unwrap();

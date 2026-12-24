@@ -15,6 +15,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::PropertyValue;
+use kelva_base::clock::trust::{ClockTrust, SimulatedTrust};
 use kelva_base::clock::{BootId, Clock, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
 use kelva_base::supervision::Heartbeat;
@@ -74,6 +75,11 @@ pub fn left(stopped: &Stopped) -> &[ClaimLeft] {
 /// The run of the boot clock with this name.
 pub fn boot(name: &str) -> BootId {
     BootId::new(name).unwrap()
+}
+
+/// The answer for a clock that nobody trusts.
+pub fn untrusted() -> ClockTrust {
+    SimulatedTrust::untrusted().trust()
 }
 
 /// Waits for something that a thread of the node does. Such a thread waits in real time, so this does too: for half a

@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::time::{Duration, UNIX_EPOCH};
 
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, Clock, SimulatedClock};
 use kelva_base::id::{Id, Kind};
 use kelva_base::journal::{self, Mark, Name, Stamps, Who};
@@ -110,7 +111,13 @@ impl Site {
         let writer = writer(&folder);
         let clock = SimulatedClock::starting_at(UNIX_EPOCH + Duration::from_secs(1_766_400_000));
         let boot = BootId::new("boot-1").unwrap();
-        let stamps = Stamps::new(clock.clock(), boot, Some(7)).unwrap();
+        let stamps = Stamps::new(
+            clock.clock(),
+            SimulatedTrust::untrusted().trust(),
+            boot,
+            Some(7),
+        )
+        .unwrap();
         Self {
             folder,
             writer,
