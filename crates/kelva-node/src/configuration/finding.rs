@@ -6,6 +6,7 @@ use std::fmt;
 use std::time::Duration;
 
 use kelva_base::id::{DeviceId, ParseIdError, PointId};
+use kelva_faults::journal::EventTooLong;
 use kelva_points::command::TableRefused;
 use kelva_points::point::Kind;
 use kelva_points::table::InvalidPoint;
@@ -167,6 +168,9 @@ pub enum Problem {
     NoSuchRule(String),
     /// The library has the rule, and this node does not run it.
     RuleNotOffered(RuleError),
+    /// The rule could say something that the node journal has no room for. Such a rule would lose an event in the middle of
+    /// a fault, so it does not run at all.
+    EventTooLong(EventTooLong),
     /// The program is not the one of the rule in this build, which has this key.
     OtherProgram(ProgramKey),
     /// The rule has no such input. It has these.
@@ -266,6 +270,7 @@ impl fmt::Display for Problem {
             Self::NoSuchDevice(device) => write!(f, "the file has no device {device}"),
             Self::NoSuchRule(id) => write!(f, "the library in this build has no rule {id}"),
             Self::RuleNotOffered(error) => write!(f, "this node does not run the rule: {error}"),
+            Self::EventTooLong(error) => write!(f, "this node does not run the rule: {error}"),
             Self::OtherProgram(key) => write!(
                 f,
                 "this is not the program of the rule in this build, which is {key}"

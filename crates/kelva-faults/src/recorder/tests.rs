@@ -11,6 +11,7 @@ mod gaps;
 mod generation;
 mod late;
 mod log;
+mod longest;
 mod told;
 mod too_long;
 
