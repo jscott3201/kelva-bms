@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
 use kelva_base::supervision::{
-    ChildSpec, ChildState, Class, Heartbeat, Pulse, RestartRule, RunsOn,
+    ChildSpec, ChildState, Class, Heartbeat, Pulse, RestartLimit, RestartRule, RunsOn,
 };
 use tracing::error;
 
@@ -76,8 +76,22 @@ impl Child {
 
     /// It has failed. What follows is [decided](restart) by its specification.
     pub(super) fn fail(&mut self, cause: Cause, now: MonotonicTime) -> Option<Change> {
-        match self.served.as_mut()?.fail(&self.spec, now) {
-            Next::StartAt(_) => Some(self.go(ChildState::BackingOff, cause)),
+        let served = self.served.as_mut()?;
+        match served.fail(&self.spec, now) {
+            Next::StartAt(_) => {
+                if served.is_without_a_limit(&self.spec) {
+                    self.pace.fails_again(now);
+                }
+                if served.is_too_often(&self.spec, now) {
+                    let RestartLimit { restarts, window } = RestartLimit::OF_A_SERVICE;
+                    let (part, window_s) = (self.part, window.as_secs());
+                    error!(
+                        %part, restarts, window_s,
+                        "a part fails more often than a service may, and is started again all the same"
+                    );
+                }
+                Some(self.go(ChildState::BackingOff, cause))
+            }
             Next::Park(why) => Some(self.go(ChildState::Parked, why)),
             Next::StopTheNode => None,
         }
@@ -119,12 +133,28 @@ impl Child {
     ) {
         change.iter().for_each(Change::tell);
         let message = match change {
-            Some(change) if change.is_at_once() => Some(self.pace.at_once(change, now)),
+            Some(change) if self.is_at_once(&change, now) => Some(self.pace.at_once(change, now)),
             change => self.pace.look(change, now),
         };
         if let (Some(message), Some(entries)) = (message, entries) {
             entries.put(Telling::Part(message));
         }
+    }
+
+    /// Whether this change has its entry now, however short ago the last one was. What nothing parks the part for keeps the
+    /// [pace](super::pace) of a part that fails again and again, and a part without a limit never has a second entry that
+    /// waits for the store. Whatever else ends the part is told at once.
+    fn is_at_once(&mut self, change: &Change, now: MonotonicTime) -> bool {
+        let served = self.served.as_ref();
+        let keeps_failing = self.pace.keeps_failing(now);
+        if change.after != ChildState::BackingOff {
+            return change.is_at_once();
+        }
+        if self.spec.restart_limit.is_none() {
+            return change.is_at_once() && !keeps_failing && !self.pace.has_one_on_its_way();
+        }
+        let counts = served.is_some_and(|served| !served.is_without_a_limit(&self.spec));
+        change.is_at_once() || (keeps_failing && counts)
     }
 
     /// Looks at its heartbeats, and gives the change that this makes. A silence has grown by `passed`.

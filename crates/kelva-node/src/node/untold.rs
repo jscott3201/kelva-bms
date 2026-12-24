@@ -54,24 +54,19 @@ pub(super) struct Untold<N> {
     pub(super) count: u64,
     /// Whether the newest has never waited: it was not held back, and no entry of it was refused.
     pub(super) is_new: bool,
+    /// Whether the newest had an entry of its own as soon as it was there, whatever became of that.
+    pub(super) is_at_once: bool,
     /// Whether one of them at least has had no entry yet, not even one that was refused.
     pub(super) is_untried: bool,
     /// How many entries of them were refused.
     pub(super) refused: u64,
 }
 
-impl Untold<Change> {
-    /// How many of them have waited. An entry says so. One that has its entry [at once](Change::is_at_once) is never one
-    /// of them, also when it has: its states would not tell that from a change before it that has.
-    pub(super) fn held_back(&self) -> u64 {
-        self.count - u64::from(self.is_new || self.news.is_at_once())
-    }
-}
-
 impl<N: News> Untold<N> {
-    /// How many of them have waited.
-    pub(super) fn waited(&self) -> u64 {
-        self.count - u64::from(self.is_new)
+    /// How many of them have waited. An entry says so. One that had its entry [at once](Self::is_at_once) is never one of them,
+    /// also when the store has refused that: its states would not tell it from a change before it that has waited.
+    pub(super) fn held_back(&self) -> u64 {
+        self.count - u64::from(self.is_new || self.is_at_once)
     }
 
     /// Whether there is to be an entry of them, once its time has come.
@@ -85,8 +80,17 @@ impl<N: News> Untold<N> {
             news,
             count: 1,
             is_new: true,
+            is_at_once: false,
             is_untried: true,
             refused: 0,
+        }
+    }
+
+    /// The same for something that has its entry now, however short ago the last one was.
+    pub(super) const fn at_once(news: N) -> Self {
+        Self {
+            is_at_once: true,
+            ..Self::of(news)
         }
     }
 
@@ -108,6 +112,7 @@ impl<N: News> Untold<N> {
             news: self.news.after(earlier.news),
             count: earlier.count + self.count,
             is_new: self.is_new,
+            is_at_once: self.is_at_once,
             is_untried: earlier.is_untried || self.is_untried,
             refused: earlier.refused + self.refused,
         }

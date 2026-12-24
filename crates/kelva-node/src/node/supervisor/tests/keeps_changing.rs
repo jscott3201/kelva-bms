@@ -255,6 +255,60 @@ fn an_entry_that_is_refused_begins_the_minute_all_the_same() {
     }
 }
 
+/// This is of the type alone, and so is the next one. The seconds are those of the failures, and the last one is that of the
+/// question.
+#[test]
+fn a_part_keeps_failing_from_its_fourth_failure_in_an_hour_until_it_had_none_for_an_hour() {
+    let at = |second| MonotonicTime::from_origin(second * SECOND);
+    let keeps_failing = |failures: &[u32], now| {
+        let mut pace = Pace::<Change>::default();
+        failures
+            .iter()
+            .for_each(|second| pace.fails_again(at(*second)));
+        pace.keeps_failing(at(now))
+    };
+    let rows: [(&[u32], u32, bool); 9] = [
+        (&[], 0, false),
+        (&[1, 2, 3], 3, false),
+        (&[1, 2, 3, 4], 4, true),
+        (&[1, 1200, 2400, 3600], 3600, true),
+        (&[1, 1200, 2400, 3601], 3601, false),
+        (&[1, 2, 3, 4], 3603, true),
+        (&[1, 2, 3, 4], 3604, false),
+        // It goes on with one failure an hour, and with a pause of an hour everything begins again.
+        (&[1, 2, 3, 4, 3603, 7202], 7202, true),
+        (&[1, 2, 3, 4, 3604, 3605, 3606], 3606, false),
+    ];
+    for (failures, now, expected) in rows {
+        assert_eq!(keeps_failing(failures, now), expected, "{failures:?} {now}");
+    }
+}
+
+/// The one that it takes the place of was never stored, so there is still one an hour.
+#[test]
+fn a_part_that_keeps_failing_has_the_next_entry_a_minute_after_one_that_was_refused() {
+    let at = |second| MonotonicTime::from_origin(second * SECOND);
+    let change = Change {
+        part: Part::Api,
+        before: ChildState::Running,
+        after: ChildState::BackingOff,
+        cause: Cause::EndedUnasked,
+    };
+    let mut pace = Pace::default();
+    (0..4).for_each(|second| pace.fails_again(at(second)));
+    pace.look(Some(change), at(3)).unwrap().confirm();
+    pace.fails_again(at(3000));
+    assert!(pace.look(Some(change), at(3602)).is_none());
+    drop(pace.look(Some(change), at(3603)).unwrap());
+    assert!(pace.look(Some(change), at(3662)).is_none());
+    let entry = pace.look(Some(change), at(3663)).unwrap();
+    assert_eq!((entry.untold().count, entry.untold().refused), (4, 1));
+    entry.confirm();
+    pace.fails_again(at(3663));
+    assert!(pace.look(Some(change), at(7262)).is_none());
+    assert!(pace.look(Some(change), at(7263)).is_some());
+}
+
 /// This is of the type alone, with a part that ends and hangs in turn.
 #[test]
 fn the_minute_begins_with_an_entry_at_once_too_and_none_follows_while_one_is_on_its_way() {

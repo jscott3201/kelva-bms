@@ -212,6 +212,16 @@ impl Served {
         self.given_up.iter().filter(is_a_thread).count()
     }
 
+    /// Whether the restart after the last failure counts [toward no limit](Restarts::is_without_a_limit).
+    pub(super) fn is_without_a_limit(&self, spec: &ChildSpec) -> bool {
+        self.restarts.is_without_a_limit(spec)
+    }
+
+    /// Whether a person is to be told now that it [fails too often](Restarts::is_too_often).
+    pub(super) fn is_too_often(&mut self, spec: &ChildSpec, now: MonotonicTime) -> bool {
+        self.restarts.is_too_often(spec, now)
+    }
+
     /// Whether the run has ended without being asked.
     pub(super) fn has_ended(&self) -> bool {
         self.run.as_ref().is_some_and(|run| run.has_ended())
