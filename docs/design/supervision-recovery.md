@@ -507,7 +507,7 @@ write stays on the equipment for the length of the loop:
 A step that can refuse a start for a reason of its own therefore comes after command authority has taken up the claims
 from before. The node saves the program and the binding that it is about to run there, right before the scan threads. A
 store that refuses them ends the start as any late step does: the parts that run stop in order, and the stop releases the
-claims (AIO-282).
+claims. A stored program that is damaged does not refuse the start: its rule is parked (AIO-282).
 
 Before the sweep starts a network's driver it records that network as sweeping in the store, and clears the mark
 when the network is done. A start that finds a network still marked, because the process died there, skips that
