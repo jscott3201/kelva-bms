@@ -55,8 +55,7 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
         last.ends_with("INFO the node has stopped claims_left=0"),
         "{last}"
     );
-    let bad = |line: &&String| line.contains("WARN") || line.contains("ERROR");
-    assert_eq!(node.log.iter().find(bad), None);
+    assert_eq!(node.complaints(), Vec::<&String>::new());
 }
 
 /// A program that starts a node learns from the log where its API is. It need not wait for anything after that line, and

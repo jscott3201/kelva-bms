@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::hint::spin_loop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -155,6 +157,7 @@ fn an_instance_that_starts_after_a_loss_lost_nothing_and_knows_when_it_was() {
     assert_eq!(hears(&mut instance), []);
     let lost_at: Vec<_> = instance.lost_at().collect();
     assert_eq!(lost_at, [Some(MonotonicTime::from_origin(Duration::ZERO))]);
+    assert!(!instance.step_since_frame);
 }
 
 #[test]
@@ -197,6 +200,38 @@ fn of_the_losses_that_many_threads_tell_at_once_none_is_missed() {
     let told = lock(&losses.0.told).newest;
     assert_eq!(told, (points.len() * (EACH + 1)) as u64);
     assert_eq!(hears(&mut instance), []);
+}
+
+/// The one that comes to a round first goes on when it has seen the other one, and that takes a moment. So the other one
+/// waits as well, for a little longer in each of a hundred rounds. In some of them the two come to the same place at once.
+#[test]
+fn of_two_instances_that_find_a_step_at_the_same_moment_only_one_tells_of_it() {
+    let rounds: Vec<_> = (0..20_000)
+        .map(|_| (simulated().1, AtomicUsize::new(0)))
+        .collect();
+    let finds = || {
+        let numbers = (0..).zip(&rounds).map(|(round, (losses, here))| {
+            if here.fetch_add(1, Ordering::Relaxed) == 0 {
+                while here.load(Ordering::Relaxed) < 2 {
+                    thread::yield_now();
+                }
+            } else {
+                (0..round % 100).for_each(|_| spin_loop());
+            }
+            losses.found_by_an_instance()
+        });
+        numbers.collect::<Vec<_>>()
+    };
+    let (one, other) = thread::scope(|scope| {
+        let one = scope.spawn(finds);
+        (finds(), one.join().unwrap())
+    });
+    for told in one.into_iter().zip(other) {
+        assert!(
+            matches!(told, (Some(1), None) | (None, Some(1))),
+            "{told:?}"
+        );
+    }
 }
 
 /// How long a test waits for what must not happen. In a test that fails it happens at once.
@@ -269,4 +304,23 @@ fn whoever_can_tell_of_a_loss_keeps_no_instance_and_can_go_to_any_thread() {
     // There is nobody to tell.
     step(&clock, &losses);
     losses.lapsed([point(1)]);
+}
+
+/// A lapse is told after the instance has listened, and before it finds the step.
+#[test]
+fn what_is_told_around_the_step_that_an_instance_found_is_heard_and_lets_no_older_reading_through()
+{
+    let (clock, losses) = simulated();
+    let mut instance = listener(&losses, [1]);
+    losses.lapsed([point(1)]);
+    clock.advance(Duration::from_secs(1));
+    let found = clock.clock().now().monotonic();
+    instance.found_a_step(found);
+    assert_eq!(hears(&mut instance), [(Break::LapsedSubscription, Some(0))]);
+    assert_eq!(instance.lost_at().next(), Some(Some(found)));
+    instance.tell_of_the_step();
+    assert!(hears(&mut instance).is_empty() && !instance.step_since_frame);
+    step(&clock, &losses);
+    assert_eq!(hears(&mut instance), [(Break::ClockStep, None)]);
+    assert!(instance.step_since_frame);
 }

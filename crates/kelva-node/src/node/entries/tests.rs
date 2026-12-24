@@ -130,13 +130,14 @@ impl ByHand {
         (entries, by_hand)
     }
 
-    /// Tries to store the next entry. Gives the part, or [`Part::Scan`] for the overruns of a scan thread, when the entry
-    /// was made, in microseconds, and whether it is stored. `None` when none waits.
+    /// Tries to store the next entry. Gives the part, or [`Part::Scan`] for the overruns of a scan thread and
+    /// [`Part::Store`] for what becomes of the clock, when the entry was made, in microseconds, and whether it is stored. `None` when none waits.
     pub fn store_next(&mut self) -> Option<(Part, i64, bool)> {
         let next = self.waiting.try_recv().ok()?;
         let part = match &next.telling {
             Telling::Part(message) => message.untold().news.part,
             Telling::Scan(..) => Part::Scan,
+            Telling::Steps(_) | Telling::Trust(_) => Part::Store,
         };
         let at = next.stamp.at_utc_us();
         Some((part, at, self.keeper.as_mut()?.store(next)))

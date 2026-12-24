@@ -11,13 +11,21 @@
 //!
 //! A step of the clock concerns every input of every instance, and a lapse the inputs that read one of its points.
 //!
+//! # A step that an instance finds itself
+//!
+//! The boot clock never goes back. When the trackers of an instance find that a time did, nobody knows whether the node is
+//! at fault or this one instance. So the first such step in a start of the node is told to every instance, and no later one:
+//! a fault in one instance must not start every rule fresh again and again. The instance holds each step that it finds
+//! against its own readings. What it told itself is no report to it, and explains no step that it finds after that.
+//!
 //! # Nobody waits
 //!
 //! A loss is written down in one place, and nobody is sent a message. It has a number, and an instance knows the number
 //! of the newest one that it has heard of. In each frame it compares the two, under a lock that nobody has for longer than
 //! it takes to read the clock or to copy a pointer. So whoever tells of a loss waits for no frame, and an instance misses
 //! none: not when it is held or waits for its engine, nor when it is between two threads. What is written down does not
-//! grow past one loss for each point and one step of the clock.
+//! grow past one loss for each point and one step of the clock. Only the instance that tells of a step can have to wait,
+//! once in a start of the node, for whoever tells of a loss at that moment.
 //!
 //! # No frame passes a loss by
 //!
@@ -36,13 +44,14 @@
 //! The design is the runtime host note, `docs/design/runtime-host.md`, "Late and missed frames" and "Lost time".
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::PointId;
 
-use crate::continuity::Break;
+use crate::continuity::{Break, Judged, WentBack};
 #[cfg(test)]
 use crate::tests::faults::{Faults, Place};
 
@@ -63,8 +72,11 @@ struct Shared {
     /// Whoever has this lock copies one pointer, or reads the clock and swaps one, and does nothing else.
     told: Mutex<Arc<Told>>,
     /// Whoever tells has this through the whole change. Otherwise two could start from the same list, and one of their
-    /// losses would be gone. It is always taken before `told`, and no frame ever takes it.
+    /// losses would be gone. It is always taken before `told`. No frame takes it but the one that tells of the step that
+    /// it found, which is one in a start of the node.
     telling: Mutex<()>,
+    /// Whether an instance has told of a step that it found itself, or is about to.
+    one_was_found: AtomicBool,
     #[cfg(test)]
     faults: Faults,
 }
@@ -104,6 +116,7 @@ impl Losses {
             clock,
             told: Mutex::default(),
             telling: Mutex::default(),
+            one_was_found: AtomicBool::new(false),
             #[cfg(test)]
             faults: Faults::default(),
         }))
@@ -141,17 +154,25 @@ impl Losses {
         });
     }
 
-    /// Writes down one loss more, as `write` says. Everything that takes longer than to read the clock and to swap a pointer
-    /// happens beside the lock that the frames take.
-    fn tell(&self, write: impl FnOnce(&mut Told, Loss)) {
+    /// Tells of a step that an instance found itself, when it is the first in this start of the node, and gives its number.
+    fn found_by_an_instance(&self) -> Option<u64> {
+        // Of two at the same moment one swaps first. What is told is passed on under the lock.
+        let is_later = self.0.one_was_found.swap(true, Ordering::Relaxed);
+        (!is_later).then(|| self.tell(|told, loss| told.step = Some(loss)))
+    }
+
+    /// Writes down one loss more, as `write` says, and gives its number. Everything that takes longer than to read the clock
+    /// and to swap a pointer happens beside the lock that the frames take.
+    fn tell(&self, write: impl FnOnce(&mut Told, Loss)) -> u64 {
         let shared = &*self.0;
         let _telling = lock(&shared.telling);
         let before = Arc::clone(&lock(&shared.told));
         let mut now = Told::clone(&before);
         now.newest += 1;
+        let number = now.newest;
         let at = Arc::default();
         let loss = Loss {
-            number: now.newest,
+            number,
             at: Arc::clone(&at),
         };
         write(&mut now, loss);
@@ -168,6 +189,13 @@ impl Losses {
         shared.faults.meet(Place::Swap);
         // The old one is not freed here, because `before` has it too.
         *told = now;
+        number
+    }
+
+    /// How many losses were told of.
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> u64 {
+        lock(&self.0.told).newest
     }
 
     /// Where a test can hold whoever tells of a loss.
@@ -188,6 +216,11 @@ pub(crate) struct Listener {
     losses: Losses,
     /// The number of the newest loss that it knows of.
     heard: u64,
+    /// The number of the step that it told of itself, if it did.
+    own: Option<u64>,
+    /// Whether it has heard of a step since the last accepted frame of the instance, which sets this back. Until then such
+    /// a report explains a step that a tracker gives.
+    pub(crate) step_since_frame: bool,
     /// In the order of the rule's inputs.
     inputs: Vec<Input>,
 }
@@ -209,9 +242,12 @@ impl Listener {
         let mut listener = Self {
             losses: losses.clone(),
             heard: 0,
+            own: None,
+            step_since_frame: false,
             inputs: points.map(|point| Input { point, lost_at }).collect(),
         };
         listener.listen(|_, _| {});
+        listener.step_since_frame = false;
         listener
     }
 
@@ -230,16 +266,37 @@ impl Listener {
         for (at, input) in self.inputs.iter_mut().enumerate() {
             let lapse = told.lapses.get(&input.point);
             let concern = told.step.iter().chain(lapse);
-            input.lost_at = concern.map(Loss::at).max();
+            // A step that the instance found itself is in none of them, and can be the later one.
+            input.lost_at = input.lost_at.max(concern.map(Loss::at).max());
             if is_new(lapse) {
                 report(Break::LapsedSubscription, Some(at));
             }
         }
-        if is_new(told.step.as_ref()) {
+        let step = told.step.as_ref();
+        if is_new(step) && step.map(|step| step.number) != self.own {
+            self.step_since_frame = true;
             report(Break::ClockStep, None);
         }
         // It comes last. After a panic before it the next frame hears all of it again.
         self.heard = told.newest;
+    }
+
+    /// The step that a tracker found, when no report explains it.
+    pub(crate) fn unexplained(&self, judged: &Judged) -> Option<WentBack> {
+        let is_explained = |step| step == WentBack::Reading && self.step_since_frame;
+        judged.went_back.filter(|step| !is_explained(*step))
+    }
+
+    /// The instance found a step that no report explains. No reading that arrived up to `at` counts any more.
+    pub(crate) fn found_a_step(&mut self, at: MonotonicTime) {
+        for input in &mut self.inputs {
+            input.lost_at = input.lost_at.max(Some(at));
+        }
+    }
+
+    /// Tells the others of the step that the instance found, when it is the first in this start of the node.
+    pub(crate) fn tell_of_the_step(&mut self) {
+        self.own = self.losses.found_by_an_instance().or(self.own);
     }
 
     /// For each input when the last loss that concerns it was told, if there was one.
