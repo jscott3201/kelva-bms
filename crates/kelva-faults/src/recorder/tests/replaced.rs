@@ -463,6 +463,20 @@ fn a_recorder_does_nothing_before_it_is_told_to_begin_and_nothing_at_all_when_it
     site.has_stored_all_in(&[2]);
 }
 
+/// Else a recorder with nothing to do would look a thousand times a second.
+#[test]
+fn each_wait_for_a_frame_is_twice_as_long_as_the_one_before_up_to_a_tenth_of_a_second() {
+    let millis = |waits: &[u64]| -> Vec<_> {
+        let waits = waits.iter().copied();
+        waits.map(Duration::from_millis).collect()
+    };
+    let of = |all| waits(Duration::from_millis(all)).collect::<Vec<_>>();
+    assert_eq!(of(350), millis(&[1, 2, 4, 8, 16, 32, 64, 100, 100, 23]));
+    assert_eq!(of(5), millis(&[1, 2, 2]));
+    assert_eq!(of(0), []);
+    assert_eq!(waits(LONGEST_WAIT).sum::<Duration>(), LONGEST_WAIT);
+}
+
 /// Nobody wakes it for a frame. Without the sleep between two looks it would keep a processor busy.
 #[test]
 fn a_recorder_sleeps_for_its_whole_wait_and_ends_it_early_only_for_a_frame_or_a_stop() {

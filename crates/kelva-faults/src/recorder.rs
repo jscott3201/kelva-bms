@@ -97,6 +97,7 @@ mod turns;
 use std::error::Error;
 use std::fmt;
 use std::io;
+use std::iter;
 use std::mem;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::Duration;
@@ -449,19 +450,26 @@ impl Worker {
 
     /// Waits until it has taken a frame, until it is told to stop, or for as long as it may.
     fn wait_for_a_frame(&self) {
-        let (mut left, mut wait) = (self.longest_wait, SOON);
-        while !left.is_zero() {
-            wait = wait.min(left);
+        for wait in waits(self.longest_wait) {
             if self.told.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
                 return;
             }
             if !matches!(self.take_next(), Some(Look::Empty | Look::Closed)) {
                 return;
             }
-            left -= wait;
-            wait = (wait * 2).min(LOOK);
         }
     }
+}
+
+/// The waits before each look at a queue that stays empty, until `all` of the time is over.
+fn waits(all: Duration) -> impl Iterator<Item = Duration> {
+    let (mut left, mut next) = (all, SOON);
+    iter::from_fn(move || {
+        let wait = next.min(left);
+        left -= wait;
+        next = (next * 2).min(LOOK);
+        (!wait.is_zero()).then_some(wait)
+    })
 }
 
 #[cfg(test)]

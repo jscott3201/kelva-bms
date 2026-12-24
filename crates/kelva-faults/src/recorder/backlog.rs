@@ -137,6 +137,10 @@ impl Turn {
     /// this recorder in that time, or the disk fails, the recorder is there all the same and
     /// [says why](Recorder::cannot_store).
     ///
+    /// Whoever starts the next recorder must not do so while this is still under way. It looks at its turn first and takes
+    /// its place at the store a moment later. When the turn ends between the two, and the next recorder opens in that moment,
+    /// this one shuts it out: no event is lost or stored twice by that, but the next recorder ends, and none is left.
+    ///
     /// # Errors
     ///
     /// [`StoreError::OtherShape`] when a table is not this node's, and [`StoreError::Gone`]. The file is then as it was.

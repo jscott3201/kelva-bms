@@ -6,7 +6,6 @@ use std::time::Instant;
 use super::disk_errors::{Cut, is_io_error};
 use super::guard::{PART, all, notes_with, refused, service};
 use super::*;
-use crate::store::faults::At;
 
 /// The generation that the store has for a service.
 fn stored(folder: &Folder, part: &str) -> Option<i64> {
@@ -294,8 +293,11 @@ fn a_writer_that_is_given_up_while_it_waits_for_the_lock_raises_no_generation() 
 }
 
 /// The disk holds up its first connection, and it is given up before it has begun to ask for a generation.
+#[cfg(feature = "fault-injection")]
 #[test]
 fn a_writer_that_is_late_to_open_does_not_take_the_place_of_one_that_came_after_it() {
+    use crate::store::faults::At;
+
     let folder = Folder::new();
     let store = Store::open(&folder.file()).unwrap();
     let second = Arc::new(Mutex::new(None));
