@@ -32,6 +32,14 @@ lead moves the rules in when the release opens.
   Owner (the last two a design-lead call); a site may relax it per role for
   local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a fixed
   floor (L4), on every remote road from v0.6.
+- Owner, 2026-12-24: each proof of an account is a typed row, and a session lists the proofs given with kind and
+  time. The node names the next step of a sign-in; no page or tool holds a rule on which role needs what. Nobody
+  sets another person's password: an invite code, shown once and kept as a hash, lets the person set it, and is void
+  once its maker's access ends. A session let in by a typed code never counts as resistant to phishing.
+- Owner, 2026-12-24: a passkey belongs to one node. Its relying party is the whole host name, never a parent domain
+  (v0.11.2). For a name used only from outside, a person on site allows themselves one first passkey for 72 hours, or
+  an invite code marked for outside use lets them make it. Beside those two, only the site setting for the kind of
+  second factor loosens the rule on phishing. A passkey never counts in the check on the last owner administrator.
 - Owner, 2026-12-20: a published change of a point's driver binding that changes its target
   device or object voids its write qualification; a new address for the same device instance
   and object keeps it.

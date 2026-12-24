@@ -281,7 +281,7 @@ A `429` or `503` of this table always means that nothing was carried out. A stre
 | --- | --- | --- | --- |
 | `/` and `/help/`, the workspace and the guide | Yes: files only, the same for everyone | Static files | v0.4 |
 | `/pdf-reader`, the sealed page that draws a page of a PDF ([operator-workspace.md](operator-workspace.md)) | Yes: one file, the same for everyone | A static file with a policy of its own | v0.8.1 |
-| Sign-in, the second factor and first boot | Yes, with the lockouts of sign-in | No principal exists yet | v0.4 |
+| Sign-in, the second factor, first boot, invite codes and the sign-in of the `kelva` tool | Yes, with the lockouts of sign-in | No principal exists yet | v0.4 |
 | `/healthz` | Yes, on the HTTPS listener only, not through the site link | Asked by machines that hold no credential | v0.4 |
 | `/.well-known/kelva/keys` | Yes | [site-link.md](site-link.md) | With the site link |
 | `/mcp` | No | Another protocol; every tool in it is an operation | v0.11, AI on |
@@ -436,7 +436,7 @@ Every call has a principal, and there are three kinds that call the API. Sequenc
 - Administrator operations need a fresh sign-in, as the command authority note requires.
 - The first milestone has no sign-in and listens on localhost only. Sign-in and roles arrive at v0.4 Serve, when the listener opens to the management network.
 
-The detail of session lifetime, lockout, password rules and certificate handling belongs to platform security (FS-24), which has no design note yet.
+Password rules, invite codes, lockout and what a session holds are in [configuration-identity.md](configuration-identity.md); certificate handling is in [node-lifecycle-security.md](node-lifecycle-security.md).
 
 ### One decision function
 
