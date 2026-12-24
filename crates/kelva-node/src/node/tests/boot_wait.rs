@@ -182,8 +182,9 @@ async fn a_kill_during_the_wait_makes_it_no_longer_and_no_claim_is_decided_twice
 }
 
 // The next process of a boot goes on from the journal. What a kill or the disk has kept out of that can make it trust the
-// clock more than the one before. In each of these somebody has set the clock by hand, ten minutes behind the right time,
-// and the store has lost the decision on the claim as well. A wrong yes would give it ten minutes more.
+// clock more than the one before. In each of these the store has lost the decision on the claim as well, because one that
+// it has is never made again. Where somebody has set the clock by hand, it is ten minutes behind the right time, so a wrong
+// yes gives the claim ten minutes more.
 
 /// The claim is as it was before this boot, as when the disk has refused what the node decided.
 const NOT_DECIDED: &str = "\
