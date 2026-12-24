@@ -81,7 +81,10 @@ impl Plan {
             .map(move |walk| (walk.class, walk.point, value(walk)))
     }
 
-    /// How many changes of each class are due from here up to and including `until`.
+    /// How many changes of each class are due from here up to and including `until`, to hold against what was made.
+    ///
+    /// It works out every one of them, so `until` is a time that a run reaches. The times end after 584,000 years, and
+    /// from there on this never returns.
     pub fn due_by(self, until: Duration) -> Vec<u64> {
         let mut due = vec![0; self.classes.len()];
         for change in self.take_while(|change| change.at <= until) {

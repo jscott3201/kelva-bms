@@ -76,11 +76,11 @@ const REFUSED: &str = r##"
 10 | both | 0.5 | 0 | "change" has to be a number from 0.000001 to 1000000000
 10 | both | 0.5 | -0.5 | "change" has to be a number from 0.000001 to 1000000000
 10 | reader | 0.5 | 10.6 | "change" has to fit between low and high at least once
-10 | reader | 5.5 | -6 | "change" has to fit between low and high at least once
+ 9 | reader | 5.5 | -6 | "high" has to be above low
 10 | reader | 5.5 | 500001 | "change" has to be at least a millionth of the larger of low and high
-10 | both | analog-input | binary-input | "change" has to be 1 for a binary-input, from low 0 to high 1
-10 | both | analog-input | multi-state-input | "change" has to be 1 for a multi-state-input, from low 1 to a high of at most 1024
-10 | both | analog-input | accumulator | "change" has to be a whole number for an accumulator, and so have low, from 0, and high
+ 8 | both | analog-input | binary-input | "low" has to be 0 for a binary-input
+ 8 | both | analog-input | multi-state-input | "low" has to be 1 for a multi-state-input
+ 8 | both | analog-input | accumulator | "low" has to be a whole number from 0 for an accumulator
 "##;
 
 #[test]
@@ -97,40 +97,52 @@ fn each_mistake_is_refused_with_its_line_and_key_and_the_schema_takes_only_what_
     }
 }
 
-/// Each row: the object type, low, high and change, and whether they go together.
+/// Each row: the object type, low, high and change, and the key and the line of the one that has to change, if any.
 #[test]
 fn the_values_of_a_class_fit_its_object_and_the_schema_says_so_too() {
-    for (object, low, high, change, fits) in [
-        ("analog-input", "-1e9", "1e9", "1000", true),
-        ("analog-input", "0", "0.000001", "0.000001", true),
-        ("analog-input", "0", "1e9", "1e9", true),
-        ("analog-input", "0", "1", "0.00000095", false),
-        ("analog-input", "-1e9", "1e9", "1000000001", false),
-        ("analog-input", "-1000000001", "0", "1000", false),
-        ("analog-input", "1000000001", "1e9", "1000", false),
-        ("analog-input", "-1e9", "-1000000001", "1000", false),
-        ("analog-input", "0", "1000000001", "1000", false),
-        ("binary-input", "0", "1", "1", true),
-        ("binary-input", "0", "1", "0.5", false),
-        ("binary-input", "0.0", "1.0", "1.0", true),
-        ("binary-input", "0", "2", "1", false),
-        ("binary-input", "-1", "1", "1", false),
-        ("multi-state-input", "1", "2", "1", true),
-        ("multi-state-input", "1", "1024", "1", true),
-        ("multi-state-input", "1", "1025", "1", false),
-        ("multi-state-input", "1", "1", "1", false),
-        ("multi-state-input", "0", "4", "1", false),
-        ("multi-state-input", "1", "4.5", "1", false),
-        ("multi-state-input", "1", "4", "2", false),
-        ("accumulator", "0", "1000000000", "7", true),
-        ("accumulator", "-1", "9", "1", false),
-        ("accumulator", "0.5", "9", "1", false),
-        ("accumulator", "0", "9.5", "1", false),
-        ("accumulator", "0", "9", "1.5", false),
+    let (fits, low_is, high_is, change_is) = (
+        "",
+        "line 8: \"low\" ",
+        "line 9: \"high\" ",
+        "line 10: \"change\" ",
+    );
+    for (object, low, high, change, wrong) in [
+        ("analog-input", "-1e9", "1e9", "1000", fits),
+        ("analog-input", "0", "0.000001", "0.000001", fits),
+        ("analog-input", "0", "1e9", "1e9", fits),
+        ("analog-input", "0.1", "0.3", "0.2", fits),
+        ("analog-input", "20.1", "20.3", "0.2", fits),
+        ("analog-input", "0", "1", "0.00000095", change_is),
+        ("analog-input", "-1e9", "1e9", "1000000001", change_is),
+        ("analog-input", "-1000000001", "0", "1000", low_is),
+        ("analog-input", "1000000001", "1e9", "1000", low_is),
+        ("analog-input", "-1e9", "-1000000001", "1000", high_is),
+        ("analog-input", "0", "1000000001", "1000", high_is),
+        ("binary-input", "0", "1", "1", fits),
+        ("binary-input", "0.0", "1.0", "1.0", fits),
+        ("binary-input", "-1", "1", "1", low_is),
+        ("binary-input", "0", "2", "1", high_is),
+        ("binary-input", "0", "1", "0.5", change_is),
+        ("multi-state-input", "1", "2", "1", fits),
+        ("multi-state-input", "1", "1024", "1", fits),
+        ("multi-state-input", "0", "4", "1", low_is),
+        ("multi-state-input", "1", "1", "1", high_is),
+        ("multi-state-input", "1", "1025", "1", high_is),
+        ("multi-state-input", "1", "4.5", "1", high_is),
+        ("multi-state-input", "1", "4", "2", change_is),
+        ("accumulator", "0", "1000000000", "7", fits),
+        ("accumulator", "-1", "9", "1", low_is),
+        ("accumulator", "0.5", "9", "1", low_is),
+        ("accumulator", "0", "9.5", "1", high_is),
+        ("accumulator", "0", "9", "1.5", change_is),
     ] {
         let text = with_values(object, low, high, change);
-        assert_eq!(Mix::read(text.as_bytes()).is_ok(), fits, "{text}");
-        assert_eq!(takes(&text), fits, "{text}");
+        let said = Mix::read(text.as_bytes())
+            .err()
+            .map_or(String::new(), |it| it.to_string());
+        assert_eq!(said.is_empty(), wrong.is_empty(), "{said}: {text}");
+        assert!(said.starts_with(wrong), "{said}: {text}");
+        assert_eq!(takes(&text), wrong.is_empty(), "{text}");
     }
 }
 
@@ -177,18 +189,32 @@ fn every_key_is_needed_and_has_one_kind_and_the_same_bounds_in_the_reader_and_th
     }
 }
 
-/// 0.3 / 0.1 is a hair below 3 in binary, and 1.9999998 is no rounding of 2 but close to it.
+/// 0.3 / 0.1 is a hair below 3 in binary. 1.9999998 is close to 2 without being a rounded one, and an accumulator
+/// has no such hair to give.
 #[test]
 fn the_highest_value_is_reached_where_a_division_rounds_and_never_passed() {
-    for (high, change, places, highest) in [
-        ("0.3", "0.1", 4, 0.3),
-        ("0.35", "0.1", 4, 0.3),
-        ("0.9999999", "0.5", 3, 0.9999999),
+    for (object, high, change, places, highest) in [
+        ("analog-input", "0.3", "0.1", 4, Value::Analog(0.3)),
+        ("analog-input", "0.35", "0.1", 4, Value::Analog(0.3)),
+        (
+            "analog-input",
+            "0.9999999",
+            "0.5",
+            3,
+            Value::Analog(0.9999999),
+        ),
+        (
+            "accumulator",
+            "999999999",
+            "500000000",
+            2,
+            Value::Total(500_000_000),
+        ),
     ] {
-        let mix = Mix::read(with_values("analog-input", "0", high, change).as_bytes()).unwrap();
+        let mix = Mix::read(with_values(object, "0", high, change).as_bytes()).unwrap();
         let class = &mix.classes()[0];
         assert_eq!(class.places(), places, "{high} by {change}");
-        assert_eq!(class.value(places - 1), Value::Analog(highest));
+        assert_eq!(class.value(places - 1), highest);
     }
 }
 
@@ -333,7 +359,7 @@ fn the_shipped_mix_is_the_first_one_of_the_issue_and_the_schema_takes_it() {
 }
 
 /// What `REFUSED` marks with `reader`, but for what the texts below do not hold.
-const ONLY_THE_READER_SEES: [&str; 2] = ["has to fit between", "a millionth"];
+const ONLY_THE_READER_SEES: [&str; 3] = ["above low", "has to fit between", "a millionth"];
 
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]

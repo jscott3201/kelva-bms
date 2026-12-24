@@ -10,7 +10,8 @@
 //! - **The same seed gives the same changes**, on every machine and in whatever order the devices are asked.
 //! - **The rates do not drift.** Each change has its time from the beginning of the run, and how late the one before
 //!   it was made moves nothing.
-//! - **Every change can be seen.** It moves a point to another value, and an analog one by more than its COV_Increment.
+//! - **Every change moves a point to another value**, and an analog one by more than its COV_Increment. A reader that
+//!   polls can still miss some.
 //!
 //! Nothing here knows of a socket, a clock or a task. Whoever serves the devices makes each change when it is due.
 

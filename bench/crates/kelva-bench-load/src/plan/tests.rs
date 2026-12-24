@@ -143,17 +143,17 @@ fn another_seed_or_device_shares_no_time_and_another_class_moves_nothing() {
 /// The smallest ranges have both of their ends at every second change.
 #[test]
 fn every_change_moves_its_point_by_the_cov_increment_or_to_another_state() {
-    let classes = [
+    let rows = [
         ("analog-input", "15", "30", "0.2"),
         ("analog-input", "-3", "-2", "0.7"),
         ("binary-input", "0", "1", "1"),
         ("multi-state-input", "1", "2", "1"),
         ("multi-state-input", "1", "4", "1"),
         ("accumulator", "4294967", "4294970", "3"),
-    ]
-    .iter()
-    .enumerate()
-    .map(|(place, (object, low, high, change))| {
+        // Rises past what 32 bits hold.
+        ("accumulator", "0", "1000000000", "1000000000"),
+    ];
+    let classes = rows.iter().enumerate().map(|(place, (object, low, high, change))| {
         format!(
             r#"{{"name": "c{place}", "points": 2, "object": "{object}", "change_every_seconds": 1, "low": {low},
             "high": {high}, "change": {change}, "read_by": "cov", "read_every_seconds": 1}}"#
@@ -179,7 +179,9 @@ fn every_change_moves_its_point_by_the_cov_increment_or_to_another_state() {
                 assert!((1..=4).contains(&new));
                 seen.insert((change.class, new));
             }
-            (Value::Total(old), Value::Total(new)) => assert_eq!(new, old + 3),
+            (Value::Total(old), Value::Total(new)) => {
+                assert_eq!(new, old + rows[change.class].3.parse::<u64>().unwrap());
+            }
             other => panic!("{other:?}"),
         }
         now[point].2 = change.value;

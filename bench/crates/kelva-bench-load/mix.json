@@ -1,6 +1,6 @@
 {
   "$schema": "mix.schema.json",
-  "note": "The first mix, for each device of 50 points. It was not measured at a site. It adds up to the history load of the performance budget, 42 samples a second for 5,000 points. Together 0.428 changes a second. The times between two reads are the poll classes of docs/design/driver-binding.md: normal is 30 s and slow is 300 s, which is also how often a point is read that has a subscription.",
+  "note": "The first mix, for each device of 50 points. It was not measured at a site. The values change 42.8 times a second for 5,000 points, as many as the history load of the performance budget. A reader with the read times below sees about 30 of these, because a polled point can change more than once between two reads. The read times are the poll classes of docs/design/driver-binding.md: normal is 30 s and slow is 300 s, which is also how often a point is read that has a subscription.",
   "classes": [
     {
       "name": "temperatures",

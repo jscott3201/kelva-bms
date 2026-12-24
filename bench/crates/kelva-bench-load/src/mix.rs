@@ -1,6 +1,6 @@
 //! The mix: which points a device has, how often each changes and by how much, and how a reader is to get it.
 
-use crate::json::{self, Mistake, Object};
+use crate::json::{self, Field, Mistake, Object};
 
 #[cfg(test)]
 mod tests;
@@ -148,12 +148,12 @@ impl Class {
             }
         };
         let change_every_seconds = file.take("change_every_seconds")?.whole_number(1..=DAY)?;
-        let low = file.take("low")?.number(-MOST_VALUE..=MOST_VALUE)?;
-        let high = file.take("high")?.number(-MOST_VALUE..=MOST_VALUE)?;
-        let change_field = file.take("change")?;
-        let change = change_field.number(LEAST_CHANGE..=MOST_VALUE)?;
-        if let Some(what) = object.refuses(low, high, change) {
-            return Err(change_field.wrong(what));
+        let fields = [file.take("low")?, file.take("high")?, file.take("change")?];
+        let low = fields[0].number(-MOST_VALUE..=MOST_VALUE)?;
+        let high = fields[1].number(-MOST_VALUE..=MOST_VALUE)?;
+        let change = fields[2].number(LEAST_CHANGE..=MOST_VALUE)?;
+        if let Some(mistake) = object.refuses(&fields, low, high, change) {
+            return Err(mistake);
         }
         let read_field = file.take("read_by")?;
         let read_by = match read_field.text(40)?.as_str() {
@@ -183,8 +183,7 @@ impl Class {
 
     /// How many values there are from the lowest to the highest, one change apart: at least 2.
     pub(crate) fn places(&self) -> u64 {
-        // A quotient a hair below a whole number is one that was rounded down.
-        ((self.high - self.low) / self.change + 1e-6).floor() as u64 + 1
+        1 + self.object.steps(self.low, self.high, self.change) as u64
     }
 
     /// The value at `place`, counted from the lowest one. Only an accumulator goes past the highest.
@@ -203,26 +202,55 @@ impl Class {
 }
 
 impl ObjectKind {
-    /// Why an object of this kind cannot go from `low` to `high` by `change`, if it cannot.
-    fn refuses(self, low: f64, high: f64, change: f64) -> Option<&'static str> {
-        if high - low < change {
-            return Some("has to fit between low and high at least once");
-        }
-        let are_whole = [low, high, change].iter().all(|it| it.fract() == 0.0);
-        match self {
-            Self::AnalogInput if change < low.abs().max(high.abs()) * LEAST_CHANGE => {
-                Some("has to be at least a millionth of the larger of low and high")
+    /// How many changes fit between `low` and `high`.
+    ///
+    /// In binary a quotient can be a hair below the whole number that it is in decimal: from 0.1 to 0.3, a change of
+    /// 0.2 fits 0.9999999999999999 times. So an analog input gets a millionth of a change on top. The others have
+    /// whole numbers, which are exact.
+    fn steps(self, low: f64, high: f64, change: f64) -> f64 {
+        let hair = if self == Self::AnalogInput { 1e-6 } else { 0.0 };
+        ((high - low) / change + hair).floor()
+    }
+
+    /// What is wrong with the values of an object of this kind, in the field that has to change. `fields` are those of
+    /// `low`, `high` and `change`.
+    fn refuses(self, fields: &[Field<'_>; 3], low: f64, high: f64, change: f64) -> Option<Mistake> {
+        let [low_field, high_field, change_field] = fields;
+        let is_whole = |value: f64| value.fract() == 0.0;
+        let is_states = is_whole(high) && (2.0..=1024.0).contains(&high);
+        let least = low.abs().max(high.abs()) * LEAST_CHANGE;
+        Some(match self {
+            Self::BinaryInput if low != 0.0 => low_field.wrong("has to be 0 for a binary-input"),
+            Self::BinaryInput if high != 1.0 => high_field.wrong("has to be 1 for a binary-input"),
+            Self::BinaryInput if change != 1.0 => {
+                change_field.wrong("has to be 1 for a binary-input")
             }
-            Self::BinaryInput if (low, high, change) != (0.0, 1.0, 1.0) => {
-                Some("has to be 1 for a binary-input, from low 0 to high 1")
+            Self::MultiStateInput if low != 1.0 => {
+                low_field.wrong("has to be 1 for a multi-state-input")
             }
-            Self::MultiStateInput if !are_whole || low != 1.0 || high > 1024.0 || change != 1.0 => {
-                Some("has to be 1 for a multi-state-input, from low 1 to a high of at most 1024")
+            Self::MultiStateInput if !is_states => {
+                high_field.wrong("has to be a whole number from 2 to 1024 for a multi-state-input")
             }
-            Self::Accumulator if !are_whole || low < 0.0 => Some(
-                "has to be a whole number for an accumulator, and so have low, from 0, and high",
-            ),
-            _ => None,
-        }
+            Self::MultiStateInput if change != 1.0 => {
+                change_field.wrong("has to be 1 for a multi-state-input")
+            }
+            Self::Accumulator if !is_whole(low) || low < 0.0 => {
+                low_field.wrong("has to be a whole number from 0 for an accumulator")
+            }
+            Self::Accumulator if !is_whole(high) => {
+                high_field.wrong("has to be a whole number for an accumulator")
+            }
+            Self::Accumulator if !is_whole(change) => {
+                change_field.wrong("has to be a whole number for an accumulator")
+            }
+            _ if high <= low => high_field.wrong("has to be above low"),
+            _ if self.steps(low, high, change) < 1.0 => {
+                change_field.wrong("has to fit between low and high at least once")
+            }
+            Self::AnalogInput if change < least => {
+                change_field.wrong("has to be at least a millionth of the larger of low and high")
+            }
+            _ => return None,
+        })
     }
 }
