@@ -103,7 +103,9 @@ fn change_of(recorder: &Recorder, place: usize) -> Prepared {
 
 /// Changes a setting of the recorder's connection, which stays.
 fn set_up(recorder: &mut Recorder, how: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
-    let done = { &mut recorder.writer }.read(|moment| how(moment).map_err(StoreError::from));
+    let done = recorder
+        .writer
+        .read(|moment| how(moment).map_err(StoreError::from));
     done.unwrap();
 }
 

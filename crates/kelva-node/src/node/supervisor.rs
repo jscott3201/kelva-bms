@@ -49,11 +49,11 @@
 //! # A runtime that does nothing
 //!
 //! A service that is a task can be silent because the runtime is: every worker of it may be blocked by somebody else. When
-//! the runtime has not run the [wake-up](wake) of the look before, a look passes over each service [that runs
-//! there](RunsOn::TheRuntime). No silence grows, nothing of the service is given up, aborted or started, and nothing counts
-//! for anything. What the service did meanwhile is found in the next look for which the runtime has done something. A
-//! service with threads of its own is judged all the time, and so is every core part: with all of its workers blocked the
-//! node cannot go on.
+//! the runtime has not run the [wake-up](wake) of the look before, a look passes over each service that [runs
+//! there](kelva_base::supervision::RunsOn::TheRuntime). No silence grows, nothing of the service is given up, aborted or
+//! started, and nothing counts for anything. What the service did meanwhile is found in the next look for which the
+//! runtime has done something. A service with threads of its own is judged all the time, and so is every core part: with
+//! all of its workers blocked the node cannot go on.
 //!
 //! # What is told of a change
 //!

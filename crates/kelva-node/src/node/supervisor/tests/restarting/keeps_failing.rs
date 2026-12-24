@@ -258,7 +258,8 @@ fn one_entry_waits_of_a_part_without_a_limit_that_fails_while_the_store_takes_no
     assert_eq!(found, expected);
 }
 
-/// It comes back each time, with the waits of any part. The log has each failure, and one line that says that there are too many.
+/// It comes back each time, with the waits of any part. The log has each failure, and one line that says that there are too
+/// many.
 #[test]
 fn ten_failures_in_ten_minutes_have_one_line_that_a_part_without_a_limit_fails_too_often() {
     const TOO_OFTEN: &str = "a part fails more often than a service may";

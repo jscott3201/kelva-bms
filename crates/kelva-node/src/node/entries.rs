@@ -36,8 +36,8 @@ use super::timekeeping::entries::{self as clock, ClockStepped, ClockTrustChanged
 use super::untold::{Message, News, Untold};
 
 /// How many entries wait for the store. A part has one on its way, one more for each time that it ends without being asked,
-/// and one when it is parked. One that is never parked has one in all. A scan thread has one, and the clock has two, or three at a stop. So there is room for all of
-/// them.
+/// and one when it is parked. One that is never parked has one in all. A scan thread has one, and the clock has two, or
+/// three at a stop. So there is room for all of them.
 const ROOM: usize = 64;
 
 /// How long after the call of the stop a try may still begin. A disk that is only slow takes what waits in that time.

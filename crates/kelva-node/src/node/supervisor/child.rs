@@ -74,7 +74,7 @@ impl Child {
         has_ended.then_some(Cause::EndedUnasked)
     }
 
-    /// It has failed. What follows is [decided](restart) by its specification.
+    /// It has failed. What follows is [decided](super::restart) by its specification.
     pub(super) fn fail(&mut self, cause: Cause, now: MonotonicTime) -> Option<Change> {
         let served = self.served.as_mut()?;
         match served.fail(&self.spec, now) {
