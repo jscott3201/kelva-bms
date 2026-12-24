@@ -63,12 +63,16 @@ async fn a_stream_begins_right_after_the_newest_event_however_many_other_entries
     let newest = reader.up_to(u64::MAX).unwrap().unwrap();
     let place = Place::after(EventId::of(&newest));
     assert_eq!((Place::newest(&reader), place.number), (Ok(place), 3));
-    let all = look_back(&reader, place.number, |_| false);
-    assert_eq!(all, Ok(LookBack::Found(EventId::Beginning)));
     let mut api = Api::new(&site);
     let mut follower = Follower::open(&mut api, None).await;
     follower.expect("snapshot").await;
     assert_eq!(follower.last_id, Some(place.landmark.to_string()));
+
+    // One look goes over all of them too, from the event behind them to the first.
+    site.until_fault();
+    assert_eq!(reader.newest(), Ok(10_004));
+    let all = look_back(&reader, 10_004, |_| false);
+    assert_eq!(all, Ok(LookBack::Found(EventId::Beginning)));
 }
 
 #[tokio::test(start_paused = true)]
