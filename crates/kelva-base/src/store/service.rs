@@ -108,17 +108,21 @@ impl ServiceWriter {
         limit: Duration,
         wait: &Wait,
     ) -> Result<Self, StoreError> {
+        // Before it asks the disk for anything. One that hangs there and is given up is then behind whoever comes after it.
+        let place = store.next_place(part);
         let guard = Guard::of(limit);
         let shapes = [shapes, &[SHAPE]].concat();
         let its_guard = Some(Arc::clone(&guard));
         let mut writer = Writer::new(store, &shapes, Lane::Other, BUSY_TIMEOUT, its_guard);
+        #[cfg(feature = "fault-injection")]
+        store.faults().strike(At::TheOpening);
         let opened = writer.open(wait);
         let mut writer = Self {
             writer,
             guard,
             part,
             shapes,
-            place: store.next_place(part),
+            place,
             generation: None,
             raising: Retry::default(),
             held_up: Retry::default(),

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::Store;
 
-/// A place in each change of a [service](super::ServiceWriter), on the thread of that service.
+/// A place in each change of a [service](super::ServiceWriter), and one in its start, on the thread of that service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum At {
     /// The change has the lock of the store, and its [guard](super::ServiceWriter#the-guard) is on. A wait here is one of a
@@ -20,13 +20,15 @@ pub enum At {
     TheCommit,
     /// The change is stored, and the service has not heard of it. Others have the store again.
     TheAnswer,
+    /// A new writer is about to open its first connection. It has no generation yet and holds nothing.
+    TheOpening,
 }
 
 type Does = Arc<dyn Fn() + Send + Sync>;
 
 /// What each place does.
 #[derive(Default)]
-pub(super) struct Faults(Mutex<[Option<Does>; 3]>);
+pub(super) struct Faults(Mutex<[Option<Does>; 4]>);
 
 impl fmt::Debug for Faults {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -43,7 +45,7 @@ impl Faults {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, [Option<Does>; 3]> {
+    fn lock(&self) -> MutexGuard<'_, [Option<Does>; 4]> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
