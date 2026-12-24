@@ -38,7 +38,7 @@
 //!   one too. One that was refused is not, so its instant stays empty.
 //! - What the times do not show is reported as a [`Break`]. Whoever finds such a loss [tells of it](crate::losses).
 //! - The clock that all of these times come from never goes back. A tracker that is told a time from before an earlier one
-//!   says that [time went back](WentBack), and that is told apart from what was lost.
+//!   says that time went back, and that is told apart from what was lost.
 //! - A tracker belongs to one engine. A fresh engine gets new ones, and none is copied or saved.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md`, "Late and missed frames".
