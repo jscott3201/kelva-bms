@@ -2,7 +2,7 @@
 //! changes nothing about it.
 
 use kelva_base::cases::{Failure, Row, UnderTest, after, at_once, run};
-use kelva_base::clock::{BootId, Clock};
+use kelva_base::clock::{BootId, Clock, SimulatedClock};
 
 use super::TrustReason::*;
 use super::*;
@@ -34,8 +34,8 @@ struct Node {
 #[derive(Clone, Default)]
 struct Disk {
     build_date: Option<SystemTime>,
-    /// What the journal has of the clock, with the boot of each.
-    of_the_clock: Vec<(BootId, Known)>,
+    /// What the journal has of the clock, with the boot of it.
+    of_the_clock: Option<(BootId, Known)>,
     /// The boot and the time of the newest entry of any kind.
     newest: Vec<(BootId, SystemTime)>,
 }
@@ -82,9 +82,9 @@ impl UnderTest for Node {
             build_date: disk.build_date,
             newest: earlier.map_or(Newest::None, |(_, at)| Newest::At(*at)),
         };
-        let known = disk.of_the_clock.last().filter(|(of, _)| *of == boot);
+        let known = disk.of_the_clock.as_ref().filter(|(of, _)| *of == boot);
         Self {
-            judge: Judge::new(facts, known.map(|(_, known)| *known)),
+            judge: Judge::new(facts, known.map(|(_, known)| *known), clock.now().into()),
             clock,
             boot,
             disk,
@@ -109,12 +109,14 @@ impl UnderTest for Node {
         let found = self.judge.look(Seen { now, kernel, chip });
         let is_changed = found.before != Some(found.now.state);
         if is_changed || found.step.is_some() {
-            // The entry of a step says nothing of the state, and that of a change comes after it.
-            let stored = Known {
-                was_stepped: !is_changed,
-                ..found.now
+            let stored = self.disk.of_the_clock.take();
+            let stored = match stored.filter(|(of, _)| *of == self.boot) {
+                Some((_, stored)) if !is_changed => {
+                    stored.stepped(now, found.now.state.is_trusted())
+                }
+                _ => found.now,
             };
-            self.disk.of_the_clock.push((self.boot.clone(), stored));
+            self.disk.of_the_clock = Some((self.boot.clone(), stored));
             self.disk.newest.push((self.boot.clone(), now.civil));
         }
         if std::mem::take(&mut system.has_other_entry) {
@@ -542,6 +544,30 @@ fn a_system_that_cannot_say_is_untrusted_at_once_and_nobody_waits() -> Result<()
             .expect(is(NotSynchronised, Untrusted))
             .because("nobody knows what became of the clock in between"),
     ])
+}
+
+/// Whoever reads a chip can hang on it, so nobody reads one whose answer changes nothing.
+#[test]
+fn a_chip_is_asked_until_it_has_answered_in_the_wait_and_only_when_nothing_else_speaks() {
+    let none = Facts {
+        build_date: None,
+        newest: Newest::None,
+    };
+    let now = Clocks::from(SimulatedClock::starting_at(noon()).clock().now());
+    let synchronised = Kernel::Synchronised(SECOND);
+    let begins = || Judge::new(none, None, now);
+    assert!(begins().wants_the_chip(Kernel::NotSynchronised, now.boot));
+    assert!(begins().wants_the_chip(Kernel::Synchronised(6 * SECOND), now.boot));
+    assert!(!begins().wants_the_chip(synchronised, now.boot));
+    assert!(!begins().wants_the_chip(Kernel::CannotSay, now.boot));
+    for (chip, still) in [(Chip::Unreadable, true), (Chip::None, false)] {
+        let mut judge = begins();
+        let kernel = Kernel::NotSynchronised;
+        judge.look(Seen { now, kernel, chip });
+        assert_eq!(judge.wants_the_chip(kernel, now.boot), still);
+        let over = now.boot.saturating_add(2 * MINUTE);
+        assert!(!judge.wants_the_chip(kernel, over));
+    }
 }
 
 /// The answer for a chip and a system clock that are this many seconds from noon.

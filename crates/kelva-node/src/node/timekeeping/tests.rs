@@ -1,5 +1,10 @@
 //! What the journal, the log and everybody who asks have of the clock, over the looks and the starts of a node.
 
+mod answers;
+mod restarts;
+mod walk;
+mod whole;
+
 use std::fs;
 use std::slice::from_ref;
 use std::sync::mpsc::channel;
@@ -15,7 +20,7 @@ use super::*;
 use crate::node::entries::tests::ByHand;
 use crate::node::journal::Journal;
 use crate::node::start::TABLES;
-use crate::node::tests::building::{Building, Folder, Log, SECOND, System, boot, fan, until};
+use crate::node::tests::building::{Folder, Log, SECOND, System, boot};
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
@@ -25,6 +30,13 @@ const CHANGED: &str = "node.clock.trust_changed";
 
 fn noon() -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+}
+
+/// Somebody sets the clock forward by so many seconds, or back.
+fn set_by(clock: &SimulatedClock, seconds: i64) {
+    let now = clock.clock().now().civil();
+    let by = Duration::from_secs(seconds.unsigned_abs());
+    clock.set_civil(if seconds < 0 { now - by } else { now + by });
 }
 
 /// A box, whose clock is not synchronised and which has no clock chip yet.
@@ -123,12 +135,8 @@ impl Process {
         while self.by_hand.store_next().is_some() {}
     }
 
-    /// Somebody sets the clock forward by so many seconds, or back.
     fn is_set_by(&self, seconds: i64) {
-        let now = self.clock.clock().now().civil();
-        let by = Duration::from_secs(seconds.unsigned_abs());
-        let to = if seconds < 0 { now - by } else { now + by };
-        self.clock.set_civil(to);
+        set_by(&self.clock, seconds);
     }
 
     fn reason(&self) -> TrustReason {
@@ -146,6 +154,7 @@ fn ten_steps_in_a_minute_have_one_entry_and_then_one_with_the_count_and_the_sum(
     }
     let first = json!({
         "direction": "forward", "amount_ms": 10_000, "reason": "clock_set",
+        "found_at": {"boot_ns": 1_000_000_000, "utc_us": 1_800_000_011_000_000_u64},
         "held_back": 0, "sum_ms": 10_000, "not_stored_before": 0,
     });
     assert_eq!(site.bodies(STEPPED), from_ref(&first));
@@ -155,6 +164,7 @@ fn ten_steps_in_a_minute_have_one_entry_and_then_one_with_the_count_and_the_sum(
     node.look_after(SECOND);
     let second = json!({
         "direction": "back", "amount_ms": 90_000, "reason": "clock_set",
+        "found_at": {"boot_ns": 10_000_000_000_u64, "utc_us": 1_799_999_978_000_000_u64},
         "held_back": 9, "sum_ms": -42_000, "not_stored_before": 0,
     });
     assert_eq!(site.bodies(STEPPED), [first, second]);
@@ -175,7 +185,7 @@ fn a_change_of_the_trust_has_both_states_and_the_last_synchronisation_and_waits_
     });
     let first = json!({
         "before": null, "after": waits, "last_synchronisation": null,
-        "first_look_ns": 0, "held_back": 0, "not_stored_before": 0,
+        "found_at": {"boot_ns": 0, "utc_us": 1_800_000_000_000_000_u64}, "first_look_ns": 0, "held_back": 0, "not_stored_before": 0,
     });
     assert_eq!(site.bodies(CHANGED), from_ref(&first));
     node.look_after(58 * SECOND);
@@ -183,7 +193,7 @@ fn a_change_of_the_trust_has_both_states_and_the_last_synchronisation_and_waits_
         "before": waits,
         "after": {"trusted": true, "reason": "kept", "wait": "trusted"},
         "last_synchronisation": {"boot_ns": 1_000_000_000, "utc_us": 1_800_000_001_000_000_u64},
-        "first_look_ns": 0, "held_back": 2, "not_stored_before": 0,
+        "found_at": {"boot_ns": 2_000_000_000, "utc_us": 1_800_000_002_000_000_u64}, "first_look_ns": 0, "held_back": 2, "not_stored_before": 0,
     });
     assert_eq!(site.bodies(CHANGED), [first, second]);
 }
@@ -218,35 +228,6 @@ fn the_first_look_of_a_boot_has_an_entry_also_for_a_no_and_a_process_of_this_boo
     );
 }
 
-/// Nothing is trusted because of an entry that somebody has altered, and nobody goes back to an older one.
-#[test]
-fn a_process_that_cannot_read_what_held_before_begins_as_after_a_boot() {
-    for change in [
-        "UPDATE base_journal SET at_utc_us = at_utc_us + 1 WHERE kind = 'node.clock.trust_changed'",
-        "DELETE FROM base_journal WHERE kind = 'node.clock.trust_changed'",
-    ] {
-        let site = Site::new();
-        site.system.says(true);
-        drop(site.start("first"));
-        site.store().execute(change, []).unwrap();
-        site.system.says(false);
-        site.clock.advance(SECOND);
-        let node = site.start("first");
-        assert_eq!(node.reason(), TrustReason::NoBatteryBackedClock, "{change}");
-    }
-    // The journal says that this boot was further on than it is.
-    let mut site = Site::new();
-    site.clock.advance(HOUR);
-    site.system.says(true);
-    drop(site.start("first"));
-    site.clock = SimulatedClock::starting_at(noon());
-    site.system.says(false);
-    assert_eq!(
-        site.start("first").reason(),
-        TrustReason::NoBatteryBackedClock
-    );
-}
-
 #[test]
 fn a_process_knows_when_the_clock_was_synchronised_last_before_it() {
     for at in [noon(), UNIX_EPOCH - HOUR] {
@@ -261,6 +242,11 @@ fn a_process_knows_when_the_clock_was_synchronised_last_before_it() {
             panic!("the first look and the change have an entry each")
         };
         let last = "last_synchronisation";
+        let expected = match at.duration_since(UNIX_EPOCH) {
+            Ok(_) => 1_800_000_000_000_000_i64,
+            Err(_) => -3_600_000_000,
+        };
+        assert_eq!(first[last]["utc_us"], expected);
         assert_eq!(
             (&second[last], first[last].is_object()),
             (&first[last], true)
@@ -276,11 +262,13 @@ fn the_wait_ends_two_minutes_after_the_first_look_of_the_boot_for_the_next_proce
     let mut node = site.start("first");
     site.chip_is_ahead(-7200);
     site.clock.advance(MINUTE);
-    while node.reason() == TrustReason::ChipUnreadable {
-        // Another thread reads the chip.
+    // Another thread reads the chip.
+    let began = Instant::now();
+    while node.reason() == TrustReason::ChipUnreadable && began.elapsed() < 30 * SECOND {
         std::thread::sleep(Duration::from_millis(1));
         node.look_after(Duration::ZERO);
     }
+    assert_eq!(node.reason(), TrustReason::ChipDiffers);
     assert_eq!(site.reasons().len(), 2);
     drop(node);
     site.clock.advance(MINUTE);
@@ -424,6 +412,7 @@ fn a_step_that_the_store_refused_is_counted_in_the_next_and_the_trust_is_tried_a
     node.look_after(SECOND);
     let expected = json!({
         "direction": "back", "amount_ms": 4_000, "reason": "clock_set",
+        "found_at": {"boot_ns": 121_000_000_000_u64, "utc_us": 1_800_000_127_000_000_u64},
         "held_back": 1, "sum_ms": 6_000, "not_stored_before": 1,
     });
     assert_eq!(site.bodies(STEPPED), [expected]);
@@ -508,30 +497,4 @@ fn why_the_system_cannot_say_is_in_the_log_once() {
     assert_eq!(node.reason(), TrustReason::CannotSay);
     let lines = log.with("the system cannot say whether its clock is synchronised");
     assert_eq!(lines.len(), 1, "{lines:?}");
-}
-
-/// Everything between the kernel and what a person sees of a claim. Its supervisor looks once a second of real time.
-#[tokio::test(start_paused = true)]
-async fn a_node_whose_clock_is_synchronised_while_it_runs_gives_the_next_claim_an_end_in_civil_time()
- {
-    let building = Building::new().await;
-    building.system.says(false);
-    let node = building.start("first").await;
-    let on = json!({"kind": "boolean", "boolean": true});
-    let turn_on = || node.api.command(fan(), on.clone());
-    let (_, before) = turn_on().await;
-    assert_eq!(before["ends"]["at"], Json::Null, "{before}");
-    building.system.says(true);
-    let journal = Connection::open(building.store()).unwrap();
-    let is_told = || {
-        let told = "SELECT count(*) FROM base_journal WHERE clock_trusted AND body LIKE '%\"synchronised\"%'";
-        journal
-            .query_row(told, [], |row| row.get::<_, u32>(0))
-            .unwrap()
-            == 1
-    };
-    until("the journal has it", is_told).await;
-    let (_, after) = turn_on().await;
-    assert!(after["ends"]["at"].is_string(), "{after}");
-    let _ = node.node.stop().await;
 }

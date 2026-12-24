@@ -25,6 +25,10 @@
 //! Every step and every change has one line in the log. The [entries](entries) in the journal have the pace of those of a
 //! part: one a minute at most of each of the two kinds, and what was held back in the next one.
 //!
+//! The next process of this boot goes on from them, so a node that is stopped in order leaves one more of the trust. It has
+//! the last synchronisation, of which there is no change. After a kill that is not known, and the one of the change before
+//! counts.
+//!
 //! The design is the note on units, locale and time, `docs/design/units-locale-time.md` (AIO-83), "Clock trust and steps".
 
 mod chip;
@@ -105,14 +109,65 @@ impl fmt::Debug for Timekeeping {
 /// Whoever is told that the time of day went forward, with the reading before that and the one after it.
 type OnTimeLost = Box<dyn FnMut(Moment, Moment) + Send>;
 
-/// Looks at the clock, and says what it has found.
-pub(super) struct Watch {
+/// Asks the system, and works out what follows.
+struct Observer {
     clock: Clock,
     kernel: Box<dyn FnMut() -> io::Result<KernelClock> + Send>,
     /// Whether the log has why the kernel cannot say.
     has_told_why: bool,
     chip: Reader,
     judge: Judge,
+}
+
+impl Observer {
+    /// Looks once, and waits for the clock chip no longer than `limit`. Gives the reading of the clock too.
+    ///
+    /// The kernel is asked before the clock is read, so that a time service which sets the clock in between is seen with
+    /// the step it made. But whoever sets it in between has made the answer worthless, and nobody can tell the two apart by
+    /// that answer. So it counts only when the clock was not stepped before the reading, and else the kernel is asked again.
+    fn look(&mut self, limit: Duration) -> (Found, Moment) {
+        let says = self.ask();
+        let now = self.clock.now().monotonic();
+        let chip = match self.judge.wants_the_chip(says, now) {
+            true => self.chip.read(limit),
+            false => Chip::Unreadable,
+        };
+        let read = self.clock.now();
+        let now = Clocks::from(read);
+        let kernel = match self.judge.step(now) {
+            Some(_) => self.ask(),
+            None => says,
+        };
+        (self.judge.look(Seen { now, kernel, chip }), read)
+    }
+
+    /// What the kernel says. The log has once why it cannot say.
+    fn ask(&mut self) -> Kernel {
+        match (self.kernel)() {
+            Ok(clock) if clock.is_synchronised => Kernel::Synchronised(clock.max_error),
+            Ok(_) => Kernel::NotSynchronised,
+            Err(error) => {
+                if !std::mem::replace(&mut self.has_told_why, true) {
+                    warn!(%error, "the system cannot say whether its clock is synchronised");
+                }
+                Kernel::CannotSay
+            }
+        }
+    }
+}
+
+/// Which look of a process it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    First,
+    Later,
+    /// The node stops, and there is no look after it that has an entry.
+    Last,
+}
+
+/// Looks at the clock, and says what it has found.
+pub(super) struct Watch {
+    observer: Observer,
     trust: ClockDecider,
     /// Both clocks at the last look.
     last: Moment,
@@ -133,27 +188,28 @@ impl Watch {
         writer: &mut Writer,
     ) -> Self {
         let Timekeeping {
-            mut kernel,
+            kernel,
             chips,
             build_date,
         } = timekeeping;
-        let Recalled { known, newest } = Recalled::of(writer, boot, clock.now().monotonic());
-        let mut judge = Judge::new(Facts { build_date, newest }, known);
-        let mut chip = Reader::new(chips, clock.clone());
-        let mut has_told_why = false;
-        let kernel_says = ask(&mut kernel, &mut has_told_why);
-        let (found, last) = look(&mut judge, &mut chip, &clock, kernel_says, LONGEST_READ);
+        let began = clock.now();
+        let Recalled { known, newest } = Recalled::of(writer, boot, began.monotonic());
+        let facts = Facts { build_date, newest };
+        let mut observer = Observer {
+            chip: Reader::new(chips, clock.clone()),
+            clock,
+            kernel,
+            has_told_why: false,
+            judge: Judge::new(facts, known, began.into()),
+        };
+        let (found, last) = observer.look(LONGEST_READ);
         #[expect(
             clippy::disallowed_methods,
             reason = "the one place that decides for the node"
         )]
         let trust = ClockDecider::new(found.now.state);
         Self {
-            clock,
-            kernel,
-            has_told_why,
-            chip,
-            judge,
+            observer,
             trust,
             last,
             first: Some(found),
@@ -171,27 +227,29 @@ impl Watch {
     /// Looks again, and waits for nothing. What is to be stored goes into `entries`, and the first time so does what the
     /// first look has found.
     pub(super) fn look(&mut self, entries: &mut Option<Entries>) {
+        self.look_in(Turn::Later, entries);
+    }
+
+    /// Looks for the last time that has an entry. That of the trust does not wait for its minute. There is one when the clock
+    /// is synchronised or when the state has no stored entry, and otherwise the next process finds all that it needs.
+    pub(super) fn look_at_the_end(&mut self, entries: &mut Option<Entries>) {
+        self.look_in(Turn::Last, entries);
+    }
+
+    fn look_in(&mut self, turn: Turn, entries: &mut Option<Entries>) {
         if let Some(first) = self.first.take() {
-            self.tell(&first, entries);
+            self.tell(&first, Turn::First, entries);
         }
-        let kernel = ask(&mut self.kernel, &mut self.has_told_why);
-        let no_time = Duration::ZERO;
-        let (found, now) = look(
-            &mut self.judge,
-            &mut self.chip,
-            &self.clock,
-            kernel,
-            no_time,
-        );
+        let (found, now) = self.observer.look(Duration::ZERO);
         let last = std::mem::replace(&mut self.last, now);
         if found.step.is_some_and(|(step, _)| step.is_forward) {
             self.time_may_be_lost(last, now);
         }
-        self.tell(&found, entries);
+        self.tell(&found, turn, entries);
     }
 
     /// Everybody who asks has the new answer before anything is written of it.
-    fn tell(&mut self, found: &Found, entries: &mut Option<Entries>) {
+    fn tell(&mut self, found: &Found, turn: Turn, entries: &mut Option<Entries>) {
         let Found { step, before, now } = found;
         self.trust.tell(step.map(|(step, _)| step), now.state);
         if let Some((step, reason)) = step {
@@ -200,7 +258,8 @@ impl Watch {
             warn!(direction, amount_ms, reason, "the clock was stepped");
         }
         let change = Change::of(found);
-        if change.is_some() {
+        // Whoever started the node waits for this line, also when an earlier process of this boot has found the same.
+        if change.is_some() || turn == Turn::First {
             let before = before.map(|before| before.reason.code());
             let (reason, wait) = (now.state.reason.code(), now.state.wait.code());
             match (now.state.is_trusted(), now.state.wait) {
@@ -213,10 +272,17 @@ impl Watch {
             }
         }
         let at = now.last.boot;
-        let step = self.steps.look(step.map(Steps::of), at);
-        let change = self.changes.look(change, at);
+        let step = step.map(|step| Steps::of(step, now.last));
+        let step = self.steps.look(step, at);
+        let change = match (change, turn) {
+            (change, Turn::First | Turn::Later) => self.changes.look(change, at),
+            (Some(change), Turn::Last) => Some(self.changes.at_once(change, at)),
+            (None, Turn::Last) => {
+                let is_wanted = now.is_synchronised() || self.changes.waits();
+                is_wanted.then(|| self.changes.once_more(Change::none(*now), at))
+            }
+        };
         if let Some(entries) = entries {
-            // In this order: a step that comes after a change says that the change does not have it.
             step.into_iter()
                 .for_each(|step| entries.put(Telling::Steps(step)));
             change
@@ -228,8 +294,8 @@ impl Watch {
     /// The time of day went forward. It can be time in which the machine stood still and no clock but that one shows it, so
     /// what follows one frame of a rule may not go on from the frame before.
     ///
-    /// Nobody [listens](Self::on_time_lost) yet: the call for all rules is AIO-692. A step back is none, because the rules
-    /// run by the boot clock. One from before this process is none either, because every rule begins anew with it.
+    /// A step back is none, because the rules run by the boot clock. One from before this process is none either, because every
+    /// rule begins anew with it.
     fn time_may_be_lost(&mut self, before: Moment, after: Moment) {
         if let Some(on_time_lost) = &mut self.on_time_lost {
             on_time_lost(before, after);
@@ -237,7 +303,6 @@ impl Watch {
     }
 
     /// Has `listener` told of each step forward from now on, on the thread of the supervisor. It must not block.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the rules listen with AIO-692"))]
     pub(super) fn on_time_lost(&mut self, listener: impl FnMut(Moment, Moment) + Send + 'static) {
         self.on_time_lost = Some(Box::new(listener));
     }
@@ -251,7 +316,8 @@ impl Watch {
                 "the last steps of the clock have no entry in the journal"
             );
         }
-        if let Some(left) = self.changes.left() {
+        // An entry that is only there for the last synchronisation has no change.
+        if let Some(left) = self.changes.left().filter(|left| left.count > 0) {
             let (count, reason) = (left.count, left.news.state().reason.code());
             info!(
                 count,
@@ -259,40 +325,6 @@ impl Watch {
             );
         }
     }
-}
-
-/// What the kernel says. The log has once why it cannot say.
-fn ask(
-    kernel: &mut (dyn FnMut() -> io::Result<KernelClock> + Send),
-    has_told_why: &mut bool,
-) -> Kernel {
-    match kernel() {
-        Ok(clock) if clock.is_synchronised => Kernel::Synchronised(clock.max_error),
-        Ok(_) => Kernel::NotSynchronised,
-        Err(error) => {
-            if !std::mem::replace(has_told_why, true) {
-                warn!(%error, "the system cannot say whether its clock is synchronised");
-            }
-            Kernel::CannotSay
-        }
-    }
-}
-
-/// Looks once, and waits for the clock chip no longer than `limit`.
-fn look(
-    judge: &mut Judge,
-    chip: &mut Reader,
-    clock: &Clock,
-    kernel: Kernel,
-    limit: Duration,
-) -> (Found, Moment) {
-    let chip = match judge.wants_the_chip(kernel, clock.now().monotonic()) {
-        true => chip.read(limit),
-        false => Chip::Unreadable,
-    };
-    let read = clock.now();
-    let now = Clocks::from(read);
-    (judge.look(Seen { now, kernel, chip }), read)
 }
 
 #[cfg(test)]

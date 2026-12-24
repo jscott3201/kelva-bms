@@ -89,24 +89,44 @@ pub fn untrusted() -> ClockTrust {
 #[derive(Clone)]
 pub struct System {
     kernel: Arc<Mutex<Option<KernelClock>>>,
+    /// What happens right after the next answer of the kernel.
+    then: Arc<Mutex<Option<Then>>>,
     chips: PathBuf,
 }
+
+type Then = Box<dyn FnOnce() + Send>;
 
 impl System {
     /// One whose clock chips are in `folder`. It has none yet.
     pub fn in_folder(folder: &Folder) -> Self {
         Self {
             kernel: Arc::default(),
+            then: Arc::default(),
             chips: folder.0.join("rtc"),
         }
     }
 
     /// The kernel says from now on that the clock is synchronised, or that it is not.
     pub fn says(&self, is_synchronised: bool) {
+        self.says_within(is_synchronised, SECOND / 10);
+    }
+
+    /// The same, and that the clock can be off by so much.
+    pub fn says_within(&self, is_synchronised: bool, max_error: Duration) {
         *self.kernel.lock().unwrap() = Some(KernelClock {
             is_synchronised,
-            max_error: SECOND / 10,
+            max_error,
         });
+    }
+
+    /// The kernel cannot say it any more.
+    pub fn cannot_say(&self) {
+        *self.kernel.lock().unwrap() = None;
+    }
+
+    /// Does this right after the next answer of the kernel, before anybody can do anything with it.
+    pub fn after_an_answer(&self, then: impl FnOnce() + Send + 'static) {
+        *self.then.lock().unwrap() = Some(Box::new(then));
     }
 
     /// The clock chip `name` has these two texts from now on.
@@ -131,10 +151,12 @@ impl System {
 
     /// What a node asks. Its build is of 1970.
     pub fn timekeeping(&self) -> Timekeeping {
-        let kernel = Arc::clone(&self.kernel);
+        let (kernel, then) = (Arc::clone(&self.kernel), Arc::clone(&self.then));
         Timekeeping {
             kernel: Box::new(move || {
                 let says = *kernel.lock().unwrap();
+                let then = then.lock().unwrap().take();
+                then.into_iter().for_each(|then| then());
                 says.ok_or_else(|| std::io::ErrorKind::Unsupported.into())
             }),
             chips: self.chips.clone(),

@@ -11,7 +11,8 @@
 //! part runs which hangs.
 //!
 //! The overruns of a scan thread have the same pace, and none of them has its entry at once. So do the changes of the trust
-//! in the clock, and its steps. A refused entry of steps has none after it before there is another step.
+//! in the clock, and its steps. A refused entry of steps has none after it before there is another step. The trust has one
+//! more at the [stop](Pace::once_more), however short ago the last one was.
 
 use std::mem::take;
 use std::time::Duration;
@@ -75,9 +76,21 @@ impl<N: News> Pace<N> {
     ///
     /// It is for a part that ended without being asked or is parked. One that a person stops is never held back either, and
     /// there is none yet.
-    pub(super) fn at_once(&mut self, news: N, now: MonotonicTime) -> Message<N> {
+    pub(in crate::node) fn at_once(&mut self, news: N, now: MonotonicTime) -> Message<N> {
         self.hear();
         self.tell(Untold::of(news).after(self.untold), now)
+    }
+
+    /// The same for how things stand when nothing has changed. What was held back goes with it, and it does not count.
+    pub(in crate::node) fn once_more(&mut self, stands: N, now: MonotonicTime) -> Message<N> {
+        self.hear();
+        self.tell(Untold::of_no_news(stands).after(self.untold), now)
+    }
+
+    /// Whether something waits for an entry. What is on its way to the store does not.
+    pub(in crate::node) fn waits(&mut self) -> bool {
+        self.hear();
+        self.untold.is_some()
     }
 
     fn tell(&mut self, untold: Untold<N>, now: MonotonicTime) -> Message<N> {

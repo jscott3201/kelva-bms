@@ -44,7 +44,8 @@ impl News for Overran {
     }
 }
 
-/// The news since the newest entry that is stored. There is one at least.
+/// The news since the newest entry that is stored. There is one at least, or
+/// [none](Untold::of_no_news) where an entry says again how things stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Untold<N> {
     /// All of them in one.
@@ -86,6 +87,15 @@ impl<N: News> Untold<N> {
             is_new: true,
             is_untried: true,
             refused: 0,
+        }
+    }
+
+    /// How things stand, for an entry that is there although nothing has happened.
+    pub(super) const fn of_no_news(stands: N) -> Self {
+        Self {
+            count: 0,
+            is_new: false,
+            ..Self::of(stands)
         }
     }
 

@@ -448,7 +448,10 @@ impl Supervisor {
         let now = self.clock.now().monotonic();
         let mut children = lock(&self.children);
         children.read_the_scans(now);
-        children.look_at_the_clock();
+        let Children { clock, entries, .. } = &mut *children;
+        if let Some(clock) = clock {
+            clock.look_at_the_end(entries);
+        }
         children.entries.take_if(|entries| entries.has_journal())
     }
 

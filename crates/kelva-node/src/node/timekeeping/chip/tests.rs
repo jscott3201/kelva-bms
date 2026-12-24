@@ -50,6 +50,48 @@ fn the_time_is_that_of_the_chip_that_the_system_clock_was_set_from() {
 }
 
 #[test]
+fn a_folder_that_does_not_say_whether_the_clock_was_set_from_it_is_no_chip() {
+    let folder = Folder::new();
+    fs::create_dir_all(folder.0.join("rtc/rtc0")).unwrap();
+    assert_eq!(read_all(&folder), Chip::None);
+}
+
+/// A folder that nobody may read is no machine without a chip. Root may read each.
+#[test]
+#[cfg(unix)]
+fn chips_that_the_node_may_not_read_do_not_answer() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = Folder::new();
+    System::in_folder(&folder).chip("rtc0", "1\n", "77\n");
+    let chips = folder.0.join("rtc");
+    let may = |mode| fs::set_permissions(&chips, fs::Permissions::from_mode(mode)).unwrap();
+    may(0);
+    let is_root = fs::read_dir(&chips).is_ok();
+    let says = read_all(&folder);
+    may(0o755);
+    if is_root {
+        eprintln!("Root: a folder without rights was not tested");
+    } else {
+        assert_eq!(says, Chip::Unreadable);
+    }
+}
+
+/// Only a part of it is read, and what is there is no number.
+#[test]
+#[cfg(unix)]
+fn a_file_without_an_end_is_no_answer_and_keeps_nobody_waiting() {
+    let folder = Folder::new();
+    System::in_folder(&folder).chip("rtc0", "1\n", "77\n");
+    let time = folder.0.join("rtc/rtc0/since_epoch");
+    fs::remove_file(&time).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", &time).unwrap();
+    let mut reader = reader(&folder);
+    assert_eq!(reader.read(Duration::from_secs(30)), Chip::Unreadable);
+    assert!(reader.asked.is_none(), "the read is over");
+}
+
+#[test]
 fn a_chip_whose_files_hold_no_number_does_not_answer() {
     let too_long = "0".repeat(21) + "7\n";
     for text in [

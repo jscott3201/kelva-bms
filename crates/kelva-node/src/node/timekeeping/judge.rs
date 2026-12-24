@@ -122,13 +122,32 @@ pub(super) struct Known {
     /// The newest look that found the clock synchronised in this boot. The time that is lost in a pause of the machine is to
     /// be worked out from it (AIO-405).
     pub(super) last_sync: Option<Clocks>,
-    /// Both clocks at the last look, or when the entry was made that this is taken from.
+    /// Both clocks at the last look.
     pub(super) last: Clocks,
-    /// Whether the journal has a step that came after this state. Never so after a look.
+    /// Whether the journal has a step that a later look has found, and that ended the trust. Never so after a look.
     pub(super) was_stepped: bool,
 }
 
 impl Known {
+    /// Whether a time service keeps the clock right now.
+    pub(super) fn is_synchronised(&self) -> bool {
+        self.state.reason == TrustReason::Synchronised
+    }
+
+    /// This, when a later look has found a step and has the clocks `at`. `is_trusted` is whether the clock was trusted when
+    /// that step got its entry.
+    ///
+    /// A step ends every trust but that of a synchronisation. So a clock that is trusted after one was synchronised at that
+    /// look or since.
+    pub(super) fn stepped(self, at: Clocks, is_trusted: bool) -> Self {
+        let holds = is_trusted && self.is_synchronised();
+        Self {
+            last: at,
+            was_stepped: !holds,
+            ..self
+        }
+    }
+
     /// Whether the clock chip still counts at `now`: it has not answered, and the wait goes on.
     pub(super) fn waits_for_the_chip(&self, now: MonotonicTime) -> bool {
         let is_unread = self.state.reason == TrustReason::ChipUnreadable;
@@ -192,18 +211,27 @@ pub(super) struct Found {
 pub(super) struct Judge {
     facts: Facts,
     known: Option<Known>,
-    /// Whether this process has looked before.
-    has_looked: bool,
+    /// Both clocks at the last look, or at a reading from before the first one of a boot.
+    last: Clocks,
+    /// Whether the last look was one of an earlier process.
+    was_down: bool,
 }
 
 impl Judge {
-    /// One that goes on from what the journal has of this boot, or begins with the first look of a boot.
-    pub(super) const fn new(facts: Facts, known: Option<Known>) -> Self {
+    /// One that goes on from what the journal has of this boot, or begins with the first look of a boot. `began` is a
+    /// reading from before anything was asked for that look.
+    pub(super) fn new(facts: Facts, known: Option<Known>, began: Clocks) -> Self {
         Self {
             facts,
             known,
-            has_looked: false,
+            last: known.map_or(began, |known| known.last),
+            was_down: known.is_some(),
         }
+    }
+
+    /// The step that a look finds which reads the clocks as `now`.
+    pub(super) fn step(&self, now: Clocks) -> Option<ClockStep> {
+        step(self.last, now)
     }
 
     /// Whether the next look needs the clock chip. The kernel comes first, and there is one look at the chip in a boot.
@@ -216,16 +244,20 @@ impl Judge {
     pub(super) fn look(&mut self, seen: Seen) -> Found {
         let Seen { now, kernel, chip } = seen;
         let before = self.known;
-        let step = before.and_then(|before| step(before.last, now));
+        let step = self.step(now);
+        let is_stepped = step.is_some() || before.is_some_and(|before| before.was_stepped);
         let is_synchronised = is_synchronised(kernel);
         let reason = match (&before, kernel) {
             (_, Kernel::CannotSay) => TrustReason::CannotSay,
             _ if is_synchronised => TrustReason::Synchronised,
-            (None, _) => self.facts.judge(chip),
-            (Some(before), _) => {
-                let is_stepped = step.is_some() || before.was_stepped;
-                before.on_its_own(now.boot, is_stepped, || self.facts.judge(chip))
-            }
+            (None, _) => match self.facts.judge(chip) {
+                // Whatever the chip says, the system clock does not have its time from there any more.
+                TrustReason::BatteryBackedClock | TrustReason::ChipUnreadable if is_stepped => {
+                    TrustReason::Stepped
+                }
+                reason => reason,
+            },
+            (Some(before), _) => before.on_its_own(now.boot, is_stepped, || self.facts.judge(chip)),
         };
         // The chip may still answer.
         let is_open = reason == TrustReason::ChipUnreadable
@@ -245,10 +277,10 @@ impl Judge {
             _ => BootWait::Waiting,
         };
         let last_sync = before.and_then(|before| before.last_sync);
-        let why = match (is_synchronised && last_sync.is_none(), self.has_looked) {
+        let why = match (is_synchronised && last_sync.is_none(), self.was_down) {
             (true, _) => StepReason::FirstSynchronisation,
-            (false, false) => StepReason::WhileTheNodeWasDown,
-            (false, true) => StepReason::ClockSet,
+            (false, true) => StepReason::WhileTheNodeWasDown,
+            (false, false) => StepReason::ClockSet,
         };
         let known = Known {
             state: ClockState { reason, wait },
@@ -262,7 +294,8 @@ impl Judge {
             was_stepped: false,
         };
         self.known = Some(known);
-        self.has_looked = true;
+        self.last = now;
+        self.was_down = false;
         Found {
             step: step.map(|step| (step, why)),
             before: before.map(|before| before.state),

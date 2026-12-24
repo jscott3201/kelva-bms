@@ -110,9 +110,12 @@ where
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
     let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot);
-    let (start, journal, watch) = on_disk(Part::Store, count).await??;
+    let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     supervisor.keep(journal);
+    let losses = Losses::new(clock.clone());
+    let told = losses.clone();
+    watch.on_time_lost(move |before, after| told.clock_stepped(before, after));
     supervisor.watches_the_clock(watch);
     info!(start, "this start has its number");
     supervisor.runs(Part::Store);
@@ -226,7 +229,6 @@ where
         // In this order, because the thread counts a frame before it tells of it.
         supervisor.reads(thread, move || (meter.take_overran(), meter.overruns()));
     }
-    let losses = Losses::new(clock.clone());
     let instance = Instance::start(bound, equipment, clock.now(), &parts.engines, &losses);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
