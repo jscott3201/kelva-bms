@@ -71,6 +71,9 @@
 //! there is no way to store it.
 
 mod classes;
+mod control;
+mod drivers;
+mod settings;
 
 use std::error::Error;
 use std::fmt;
@@ -79,6 +82,9 @@ use kelva_base::id::EntityKind;
 
 pub(crate) use self::classes::digest as digest_of_classes;
 pub use self::classes::{ClassCounts, Classes};
+pub use self::control::{FAULT_RULE, RULE_INPUT};
+pub use self::drivers::{DEVICE, NETWORK, POINT};
+pub use self::settings::SETTING;
 
 use crate::section::Section;
 use crate::value::{KeyType, ValueType, visible};
@@ -201,13 +207,22 @@ impl OperatedField {
     }
 }
 
-const fn authority(name: &'static str, value: ValueType, presence: Presence) -> Field {
+const fn configured(
+    name: &'static str,
+    value: ValueType,
+    presence: Presence,
+    change: ChangeClass,
+) -> Field {
     Field {
         name,
         value,
         presence,
-        class: FieldClass::Configured(ChangeClass::Authority),
+        class: FieldClass::Configured(change),
     }
+}
+
+const fn authority(name: &'static str, value: ValueType, presence: Presence) -> Field {
+    configured(name, value, presence, ChangeClass::Authority)
 }
 
 /// A point that may be commanded. The point's id finds it, and that it is there is all that it says yet: its
@@ -264,7 +279,17 @@ pub const ROLE: Record = Record {
 };
 
 /// Every record that there is. Whoever stores another kind of configuration declares it here first.
-pub const RECORDS: &[Record] = &[ALLOW_LIST_ENTRY, GRANT, ROLE];
+pub const RECORDS: &[Record] = &[
+    ALLOW_LIST_ENTRY,
+    DEVICE,
+    FAULT_RULE,
+    GRANT,
+    NETWORK,
+    POINT,
+    ROLE,
+    RULE_INPUT,
+    SETTING,
+];
 
 impl Record {
     /// Its name in the document of its section.

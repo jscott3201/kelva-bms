@@ -34,8 +34,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::iter::once;
 
-use crate::record::{GRANT, Presence, Record};
-use crate::rows::{Fields, Records, RowId};
+use serde_json::Value;
+
+use crate::record::{GRANT, Presence, RECORDS, RULE_INPUT, Record};
+use crate::rows::{Fields, Records, RowId, SiteRows};
 use crate::section::Section;
 use crate::value::{KeyType, Says, cut, name, visible};
 
@@ -160,6 +162,8 @@ pub enum Problem {
     RoleAndRight,
     /// The grant names neither a role nor a right.
     NoRoleOrRight,
+    /// The input of a rule is not found by its rule, `/` and its name.
+    KeyNotOfItsFields,
 }
 
 impl Problem {
@@ -176,7 +180,29 @@ impl Problem {
             Self::LeadsNowhere => "leads_nowhere",
             Self::RoleAndRight => "role_and_right",
             Self::NoRoleOrRight => "no_role_or_right",
+            Self::KeyNotOfItsFields => "key_not_of_its_fields",
         }
+    }
+}
+
+/// What a person reads, with the code behind it.
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let what = match self {
+            Self::NoSuchRecord => "there is no such record",
+            Self::NoSuchField => "a revision has no such field",
+            Self::Missing => "it has to be there and is not",
+            Self::WrongType => "this is no value for it",
+            Self::WrongKind => "this is the id of another kind of thing",
+            Self::ScopeNotKnown => {
+                "a class of equipment, or a role within one, is not known yet as a scope"
+            }
+            Self::LeadsNowhere => "what it names is not there",
+            Self::RoleAndRight => "it names a role and a right, and gives only one of them",
+            Self::NoRoleOrRight => "it names neither a role nor a right",
+            Self::KeyNotOfItsFields => "it has to be found by its rule, a slash and its input",
+        };
+        write!(f, "{what} ({})", self.code())
     }
 }
 
@@ -222,7 +248,33 @@ impl Findings<'_> {
 type Rule = fn(&Site<'_>, &mut Findings<'_>);
 
 /// The rules on more than one field or row. This is the one place for them.
-const RULES: &[Rule] = &[a_grant_gives_a_role_or_a_right, everything_leads_somewhere];
+const RULES: &[Rule] = &[
+    a_grant_gives_a_role_or_a_right,
+    an_input_is_found_by_its_rule_and_its_name,
+    everything_leads_somewhere,
+];
+
+/// What is wrong with a site configuration of these rows and no others, always in the same order. Every row counts as one
+/// that a draft changes.
+///
+/// It is the check that a [plan](crate::plan) makes, for somebody who has rows and no store: whoever makes rows out of a
+/// file, and whoever reads the rows of a revision back and builds a part of the node from them.
+///
+/// A record in the wrong section cannot be seen here, because the section is taken from the declaration of the record.
+/// Whoever makes [`SiteRows`] out of the sections of a head refuses a record that is outside its section first.
+#[must_use]
+pub fn of_rows(rows: &SiteRows) -> Listed<RowFinding> {
+    let mut sections: BTreeMap<Section, Records> = BTreeMap::new();
+    for (row, fields) in rows {
+        let record = RECORDS.iter().find(|record| record.name == row.record);
+        // One that nobody has declared is a finding in whatever section it is.
+        let section = record.map_or(Section::Model, |record| record.section);
+        let records = sections.entry(section).or_default();
+        let of_record = records.entry(row.record.clone()).or_default();
+        of_record.insert(row.key.clone(), fields.clone());
+    }
+    check(RECORDS, &sections, &|_, _| true)
+}
 
 /// What is wrong with the site configuration of these rows, always in the same order: first in the rows of which
 /// `is_drafted` is true, so that no number of others hides them.
@@ -294,6 +346,23 @@ fn a_grant_gives_a_role_or_a_right(site: &Site<'_>, findings: &mut Findings<'_>)
             _ => continue,
         };
         findings.add((name, key, None), problem);
+    }
+}
+
+/// The key of a rule's input is its rule, `/` and its name, so no rule has an input twice.
+fn an_input_is_found_by_its_rule_and_its_name(site: &Site<'_>, findings: &mut Findings<'_>) {
+    for (record, name, key, fields) in site.rows() {
+        if record.is_none_or(|record| record.name != RULE_INPUT.name) {
+            continue;
+        }
+        let text = |field: &str| fields.get(field).and_then(Value::as_str);
+        // One that is not there, or is no text, is a finding already.
+        if let (Some(rule), Some(input)) = (text("rule"), text("input")) {
+            let rest = key.strip_prefix(rule).and_then(|it| it.strip_prefix('/'));
+            if rest != Some(input) {
+                findings.add((name, key, None), Problem::KeyNotOfItsFields);
+            }
+        }
     }
 }
 
@@ -412,26 +481,13 @@ impl fmt::Display for RowFinding {
 impl RowFinding {
     /// As text, with `known_as` right behind the row.
     pub(crate) fn shown(&self, known_as: &str) -> String {
-        let what = match self.problem {
-            Problem::NoSuchRecord => "there is no such record",
-            Problem::NoSuchField => "a revision has no such field",
-            Problem::Missing => "it has to be there and is not",
-            Problem::WrongType => "this is no value for it",
-            Problem::WrongKind => "this is the id of another kind of thing",
-            Problem::ScopeNotKnown => {
-                "a class of equipment, or a role within one, is not known yet as a scope"
-            }
-            Problem::LeadsNowhere => "what it names is not there",
-            Problem::RoleAndRight => "it names a role and a right, and gives only one of them",
-            Problem::NoRoleOrRight => "it names neither a role nor a right",
-        };
         let whose = if self.is_drafted {
             ""
         } else {
             ", in a row of the head that the draft does not change"
         };
         let place = self.place.shown(known_as);
-        format!("{place}: {what} ({}){whose}", self.problem.code())
+        format!("{place}: {}{whose}", self.problem)
     }
 }
 

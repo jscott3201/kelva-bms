@@ -40,11 +40,51 @@ impl fmt::Display for Place {
     }
 }
 
-/// One thing that is wrong with a file.
+/// Where something is that a check looked at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum At {
+    /// A place in the file.
+    File(Place),
+    /// A row of a site configuration or a field of it, named as a plan names it.
+    Row(kelva_model::check::Place),
+}
+
+impl At {
+    /// The line, or the row, without the key or the field in it.
+    fn whole(&self) -> String {
+        match self {
+            Self::File(place) => format!("line {}", place.line),
+            Self::Row(place) => place.row.to_string(),
+        }
+    }
+}
+
+impl From<&Self> for At {
+    fn from(at: &Self) -> Self {
+        at.clone()
+    }
+}
+
+impl From<&Place> for At {
+    fn from(place: &Place) -> Self {
+        Self::File(place.clone())
+    }
+}
+
+impl fmt::Display for At {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File(place) => place.fmt(f),
+            Self::Row(place) => place.fmt(f),
+        }
+    }
+}
+
+/// One thing that is wrong with a file, or with the rows of a site configuration.
 #[derive(Debug)]
 pub struct Finding {
     /// Where it is.
-    pub place: Place,
+    pub place: At,
     /// What it is.
     pub problem: Problem,
 }
@@ -55,7 +95,8 @@ impl fmt::Display for Finding {
     }
 }
 
-/// Why the node does not take a file: everything that the check found, in the order of the lines.
+/// Why the node does not take a file, or the rows of a site configuration: everything that the check found, in the order of
+/// the lines, with what is in a row before that.
 ///
 /// A check that needs a value which was refused has not run. So a file can have a finding more once
 /// these are corrected.
@@ -149,8 +190,8 @@ pub enum Problem {
     NotAZoneName(NotAZoneName),
     /// The zone data in use does not have the time zone, spelled so.
     NoSuchZone(Box<NoSuchZone>),
-    /// The text is empty or blank, longer than [`FieldText::MAX_LEN`], or has a character that cannot be
-    /// seen or that moves the text around it.
+    /// The text is empty or blank, or longer than [`FieldText::MAX_LEN`]. Or it has no letter and no digit, nothing that
+    /// can be seen, or a character that hides in the text or moves what is around it.
     UnusableText,
     /// The list has more entries than this.
     TooMany(usize),
@@ -163,8 +204,8 @@ pub enum Problem {
     NotLoopback,
 
     /// What may be there once is there already: the id of a point, a point of the allow list, or an
-    /// input of the rule. The number is the line of the first one.
-    Duplicate(usize),
+    /// input of the rule. The place is that of the first one.
+    Duplicate(At),
     /// The file has no such point.
     NoSuchPoint(PointId),
     /// The file has no such device.
@@ -183,11 +224,11 @@ pub enum Problem {
     /// No point feeds this input of the rule.
     InputNotBound(String),
 
-    /// Another point has the same address. The number is the line of the first one.
-    DuplicateAddress(usize),
+    /// Another point has the same address. The place is that of the first one.
+    DuplicateAddress(At),
     /// The node, the device and the broadcast of the network do not have an address each. The place is that
     /// of the other one.
-    SameAddress(Place),
+    SameAddress(At),
     /// This address is on the loopback interface and the others are not, or the other way round.
     OnlySomeLoopback,
     /// The point is on an input object, which takes no commands.
@@ -277,7 +318,7 @@ impl fmt::Display for Problem {
                 "the API has no sign-in yet, so it opens on this machine only: expected an address \
                  such as 127.0.0.1:8080"
             ),
-            Self::Duplicate(line) => write!(f, "line {line} has the same one already"),
+            Self::Duplicate(first) => write!(f, "{} has the same one already", first.whole()),
             Self::NoSuchPoint(point) => write!(f, "the file has no point {point}"),
             Self::NoSuchDevice(device) => write!(f, "the file has no device {device}"),
             Self::NoSuchRule(id) => write!(f, "the library in this build has no rule {id}"),
@@ -295,9 +336,10 @@ impl fmt::Display for Problem {
                 )
             }
             Self::InputNotBound(input) => write!(f, "no point feeds the input {input} of the rule"),
-            Self::DuplicateAddress(line) => {
-                write!(f, "the point in line {line} has the same address")
+            Self::DuplicateAddress(first @ At::File(_)) => {
+                write!(f, "the point in {} has the same address", first.whole())
             }
+            Self::DuplicateAddress(first) => write!(f, "{} has the same address", first.whole()),
             Self::SameAddress(other) => write!(f, "the same address is in {other}"),
             Self::OnlySomeLoopback => write!(
                 f,
@@ -367,11 +409,11 @@ impl Findings {
         }
     }
 
-    pub(super) fn add(&self, place: &Place, problem: Problem) {
+    pub(super) fn add(&self, place: impl Into<At>, problem: Problem) {
         let mut kept = self.kept.borrow_mut();
         if kept.len() < MAX_FINDINGS {
             kept.push(Finding {
-                place: place.clone(),
+                place: place.into(),
                 problem,
             });
         } else {
@@ -382,11 +424,63 @@ impl Findings {
     /// Gives what was found, or `None` when that is nothing.
     pub(super) fn into_refused(self) -> Option<Refused> {
         let mut findings = self.kept.into_inner();
-        // The sort keeps the order of those in one line.
-        findings.sort_by_key(|finding| finding.place.line);
+        // The sort keeps the order of those in one line, and of those in rows.
+        findings.sort_by_key(|finding| match &finding.place {
+            At::File(place) => place.line,
+            At::Row(_) => 0,
+        });
         (!findings.is_empty()).then(|| Refused {
             findings,
             more: self.more.get(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kelva_model::rows::RowId;
+
+    use super::*;
+
+    #[test]
+    fn a_finding_names_a_row_and_a_field_where_the_file_has_a_line_and_a_key() {
+        let of_row = |key: &str, field: Option<&str>| {
+            At::Row(kelva_model::check::Place {
+                row: RowId {
+                    record: "point".to_owned(),
+                    key: key.to_owned(),
+                },
+                field: field.map(str::to_owned),
+            })
+        };
+        let of_file = |line, key: &str| {
+            At::File(Place {
+                line,
+                key: key.to_owned(),
+            })
+        };
+        let findings = Findings::new();
+        findings.add(of_file(9, "b"), Problem::Duplicate(of_file(4, "a")));
+        findings.add(of_file(8, "b"), Problem::DuplicateAddress(of_file(4, "a")));
+        findings.add(of_file(7, "b"), Problem::SameAddress(of_file(4, "a")));
+        findings.add(of_row("two", Some("unit")), Problem::Missing);
+        let one = || of_row("one", Some("object_instance"));
+        findings.add(of_row("two", None), Problem::Duplicate(one()));
+        findings.add(of_row("two", None), Problem::DuplicateAddress(one()));
+        findings.add(of_row("two", None), Problem::SameAddress(one()));
+        let refused = findings.into_refused().unwrap().to_string();
+        assert_eq!(
+            refused.lines().collect::<Vec<_>>(),
+            [
+                "point \"two\", unit: it is missing, and it has no default",
+                "point \"two\": point \"one\" has the same one already",
+                "point \"two\": point \"one\" has the same address",
+                "point \"two\": the same address is in point \"one\", object_instance",
+                "line 7, b: the same address is in line 4, a",
+                "line 8, b: the point in line 4 has the same address",
+                "line 9, b: line 4 has the same one already",
+                "7 findings",
+            ]
+        );
     }
 }

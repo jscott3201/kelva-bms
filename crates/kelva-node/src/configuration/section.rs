@@ -12,12 +12,15 @@ use std::ops::RangeInclusive;
 use std::str::FromStr;
 
 use kelva_base::id::{Id, Kind};
+use kelva_base::text::can_be_seen;
 use kelva_base::time_zone::{SystemZones, TimeZone, ZoneName, choose};
+use kelva_model::canonical::LARGEST_NUMBER;
 use kelva_points::text::FieldText;
 use toml::de::{DeTable, DeValue};
 
 use super::document::Lines;
-use super::finding::{Findings, LONGEST_SHOWN, Place, Problem, shown};
+use super::finding::{At, Findings, LONGEST_SHOWN, Place, Problem, shown};
+use super::names::named;
 use super::{AppliedDefault, MAX_POINTS};
 
 /// What every part of the first pass needs.
@@ -32,7 +35,7 @@ pub(super) struct Context<'c> {
 #[derive(Clone)]
 pub(super) struct Found<T> {
     pub(super) value: T,
-    pub(super) place: Place,
+    pub(super) place: At,
 }
 
 /// One table of the file. It has no debug form, because the text of the file is in it, with the name of a person.
@@ -170,7 +173,7 @@ impl<'a> Field<'a> {
         match value {
             Ok(value) => Some(Found {
                 value,
-                place: self.place.clone(),
+                place: At::from(&self.place),
             }),
             Err(problem) => {
                 self.refuse(problem);
@@ -229,16 +232,10 @@ impl<'a> Field<'a> {
             .value;
         // One that does not fit in the type is outside every range.
         let value = i64::from_str_radix(integer.as_str(), integer.radix()).ok();
-        self.or_refuse(value.filter(|value| range.contains(value)), || {
-            Problem::OutOfRange(format!(
-                "a whole number from {} to {}",
-                range.start(),
-                range.end()
-            ))
-        })
+        self.checked(within(value, &range))
     }
 
-    /// A finite number, with or without a fraction.
+    /// A number, with or without a fraction, that a row of the site configuration can hold.
     pub(super) fn number(&self) -> Option<Found<f64>> {
         let digits = match self.value {
             DeValue::Float(float) => Some(float.as_str()),
@@ -246,8 +243,14 @@ impl<'a> Field<'a> {
             _ => None,
         };
         let digits = self.of_type(digits, "a decimal number")?.value;
-        let value = digits.parse().ok().filter(|value: &f64| value.is_finite());
-        self.or_refuse(value, || Problem::OutOfRange("a finite number".to_owned()))
+        let is_kept = |value: &f64| value.abs() <= LARGEST_NUMBER;
+        self.or_refuse(digits.parse().ok().filter(is_kept), || {
+            // Some controllers report the ends of a type as their limits when they have none.
+            Problem::OutOfRange(format!(
+                "a number from -{LARGEST_NUMBER} to {LARGEST_NUMBER}; write the lowest and the highest value that the \
+                 point can really have"
+            ))
+        })
     }
 
     /// The text here, as the file gives it. Do not show it: that is for [`shown`].
@@ -257,21 +260,12 @@ impl<'a> Field<'a> {
 
     /// A text that people read: a name or a reason.
     pub(super) fn words(&self) -> Option<Found<FieldText>> {
-        let raw = self.text()?.value;
-        let cleaned = FieldText::new(raw);
-        // The node keeps what the person wrote, or does not take it.
-        let is_kept = cleaned.as_str() == raw && raw.contains(char::is_alphanumeric);
-        self.or_refuse(is_kept.then_some(cleaned), || Problem::UnusableText)
+        self.checked(words(self.text()?.value))
     }
 
     /// One of the names in `choices`.
     pub(super) fn one_of<T: Copy>(&self, choices: &[(&'static str, T)]) -> Option<Found<T>> {
-        let text = self.text()?.value;
-        let choice = choices.iter().find(|(name, _)| *name == text);
-        self.or_refuse(choice.map(|&(_, value)| value), || Problem::NotOneOf {
-            found: shown(text),
-            allowed: choices.iter().map(|&(name, _)| name).collect(),
-        })
+        self.checked(named(choices, self.text()?.value))
     }
 
     /// The id of something of one kind.
@@ -295,6 +289,25 @@ impl<'a> Field<'a> {
         let value = self.text()?.value.parse().ok().filter(is_usable);
         self.or_refuse(value, || Problem::WrongForm(expected))
     }
+}
+
+/// `value` when it is in `range`.
+pub(super) fn within(value: Option<i64>, range: &RangeInclusive<i64>) -> Result<i64, Problem> {
+    let value = value.filter(|value| range.contains(value));
+    value.ok_or_else(|| {
+        let (first, last) = (range.start(), range.end());
+        Problem::OutOfRange(format!("a whole number from {first} to {last}"))
+    })
+}
+
+/// `raw` as a text that people read. The node keeps what the person wrote, or does not take it.
+///
+/// Some letters are fillers that nobody can see, and a row of the site configuration holds no text of nothing else.
+pub(super) fn words(raw: &str) -> Result<FieldText, Problem> {
+    let cleaned = FieldText::new(raw);
+    let is_name = raw.contains(char::is_alphanumeric) && can_be_seen(raw);
+    let is_kept = is_name && cleaned.as_str() == raw;
+    is_kept.then_some(cleaned).ok_or(Problem::UnusableText)
 }
 
 /// Whether one station can have this address, such as one of a site or of the loopback interface. Below

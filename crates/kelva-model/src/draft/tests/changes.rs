@@ -332,12 +332,15 @@ fn a_draft_takes_the_records_of_the_node() {
     let kept: Vec<_> = kept.map(Option::unwrap).collect();
     assert_eq!(kept, [grant, role, entry]);
     // That one is only in the tests.
-    let blower = named("Blower");
-    let changes = [point("pt_1", Some(&blower))];
+    let nothing = Fields::new();
+    let changes = [RowChange {
+        record: "point_meaning",
+        ..point("pt_1", Some(&nothing))
+    }];
     let step = site
         .writer
         .read(|moment| add(moment, draft, Some(1), &changes, Source::Agent, &by));
-    let why = NotAChange::NoSuchRecord("point".to_owned());
+    let why = NotAChange::NoSuchRecord("point_meaning".to_owned());
     assert_eq!(unprepared(step), DraftRefused::Change { at: 0, why });
 }
 
