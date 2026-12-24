@@ -73,7 +73,7 @@ proptest! {
 
     /// A check comes after each event, and each is held against the truth of its own moment.
     #[test]
-    fn a_known_gap_is_the_true_one_wherever_the_clocks_were_right_and_unknown_wherever_none_was(
+    fn a_gap_is_the_true_one_where_the_clocks_were_right_and_unknown_exactly_where_the_design_says_so(
         starts_at in prop_oneof![Just(0_i64), -500_000_000..500_000_000_i64, Just(1_800_000_000_000_000)],
         trusted_then in prop::bool::weighted(0.8),
         history in vec((event(), micros()), 1..12),
@@ -84,7 +84,7 @@ proptest! {
         let mark = Mark::try_from(MarkRow::from(&machine.mark())).unwrap();
         let mut trusted_now = trusted_then;
         let mut truth = Truth::default();
-        let mut lost = NOTHING_LOST;
+        let mut lost = LostTime::NOTHING;
         for (number, (event, due_in)) in history.into_iter().enumerate() {
             let now = machine.clock.clock().now().civil();
             let micros = |time: u32| Duration::from_micros(time.into());

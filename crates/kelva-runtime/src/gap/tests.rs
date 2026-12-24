@@ -15,11 +15,6 @@ mod model;
 const HOUR: Duration = Duration::from_secs(3600);
 const MICRO: Duration = Duration::from_micros(1);
 
-const NOTHING_LOST: LostTime = LostTime {
-    confirmed: Duration::ZERO,
-    possible: Duration::ZERO,
-};
-
 const fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
 }
@@ -87,7 +82,7 @@ impl Machine {
 
     /// A check at the frame itself, with nothing lost.
     fn check_now(&self, mark: &Mark) -> Gap {
-        self.check(mark, Duration::ZERO, NOTHING_LOST)
+        self.check(mark, Duration::ZERO, LostTime::NOTHING)
     }
 }
 
@@ -156,7 +151,7 @@ fn after_a_boot_with_an_untrusted_clock_no_gap_is_known() {
         let after = before.starts_again(civil, false);
         for _ in 0..3 {
             for due_in in [Duration::ZERO, seconds(4), HOUR] {
-                let gap = after.check(&mark, due_in, NOTHING_LOST);
+                let gap = after.check(&mark, due_in, LostTime::NOTHING);
                 assert_eq!(gap, Gap::Unknown(WhyUnknown::ClockNotTrustedNow));
             }
             after.clock.advance(seconds(5));
@@ -171,7 +166,7 @@ fn a_confirmed_loss_is_added_to_a_gap_by_the_boot_clock() {
     machine.clock.advance(seconds(20));
     let lost = LostTime {
         confirmed: seconds(10),
-        ..NOTHING_LOST
+        ..LostTime::NOTHING
     };
     assert_eq!(machine.check(&mark, Duration::ZERO, lost), known(30));
     assert_eq!(machine.check(&mark, seconds(5), lost), known(35));
@@ -185,7 +180,7 @@ fn a_gap_of_20_s_by_the_time_of_day_stays_20_s_with_a_confirmed_loss_of_10_s_bef
     before.clock.set_civil(morning() + seconds(10));
     let lost = LostTime {
         confirmed: seconds(10),
-        ..NOTHING_LOST
+        ..LostTime::NOTHING
     };
     let after = before.starts_again(morning() + seconds(20), true);
     assert_eq!(after.check(&mark, Duration::ZERO, lost), known(20));
@@ -195,7 +190,7 @@ fn a_gap_of_20_s_by_the_time_of_day_stays_20_s_with_a_confirmed_loss_of_10_s_bef
 fn a_possible_loss_adds_nothing_by_either_clock() {
     let lost = LostTime {
         possible: HOUR,
-        ..NOTHING_LOST
+        ..LostTime::NOTHING
     };
     let machine = Machine::running("one", morning(), true);
     let mark = machine.mark();
@@ -219,7 +214,7 @@ fn a_trusted_clock_that_reads_earlier_than_the_last_accepted_frame_measures_noth
     assert_eq!(after.check_now(&mark), earlier);
     // Not 7 s: the frame that comes next is after the mark, and the clock that would say so is behind.
     let after = before.starts_again(morning() - seconds(3), true);
-    assert_eq!(after.check(&mark, seconds(10), NOTHING_LOST), earlier);
+    assert_eq!(after.check(&mark, seconds(10), LostTime::NOTHING), earlier);
     let lost = LostTime {
         confirmed: HOUR,
         possible: HOUR,
@@ -241,8 +236,8 @@ fn a_boot_clock_that_reads_earlier_in_the_same_run_measures_nothing() {
     for civil in [morning(), morning() + HOUR] {
         let earlier = Machine::running("one", civil, true);
         for (due_in, lost) in [
-            (Duration::ZERO, NOTHING_LOST),
-            (HOUR, NOTHING_LOST),
+            (Duration::ZERO, LostTime::NOTHING),
+            (HOUR, LostTime::NOTHING),
             (HOUR, lost),
         ] {
             let gap = earlier.check(&mark, due_in, lost);
@@ -297,13 +292,13 @@ fn the_time_from_the_check_to_the_next_frame_counts_by_either_clock() {
     before.clock.advance(seconds(20));
     let after = before.starts_again(morning() + seconds(20), true);
     for machine in [&before, &after] {
-        let gap = |due_in| machine.check(&mark, due_in, NOTHING_LOST);
+        let gap = |due_in| machine.check(&mark, due_in, LostTime::NOTHING);
         assert_eq!(gap(seconds(4)), known(24));
         assert_eq!(gap(MICRO), Gap::Known(seconds(20) + MICRO));
         assert_eq!(gap(Duration::ZERO), known(20));
         // The instance runs the frame now, however long ago it was due.
         let long_ago = MonotonicTime::from_origin(MICRO);
-        let gap = mark.gap_until(long_ago, &machine.boot, machine.read(), NOTHING_LOST);
+        let gap = mark.gap_until(long_ago, &machine.boot, machine.read(), LostTime::NOTHING);
         assert_eq!(gap, known(20));
     }
 }
@@ -314,12 +309,25 @@ fn a_gap_that_was_known_at_load_is_unknown_at_the_first_frame_when_the_clock_was
     let before = Machine::running("one", morning(), true);
     let mark = before.mark();
     let after = before.starts_again(morning() + seconds(20), true);
-    assert_eq!(after.check(&mark, seconds(5), NOTHING_LOST), known(25));
+    assert_eq!(after.check(&mark, seconds(5), LostTime::NOTHING), known(25));
     after.clock.advance(seconds(5));
     assert_eq!(after.check_now(&mark), known(25));
     after.sets_the_clock_back(seconds(40));
     let earlier = Gap::Unknown(WhyUnknown::ClockReadsEarlier);
     assert_eq!(after.check_now(&mark), earlier);
+}
+
+/// Nothing in the reading shows it. The node's next look at the clock ends the trust, and then the gap is unknown.
+#[test]
+fn a_trusted_clock_that_was_set_back_but_not_to_before_the_mark_makes_the_gap_short_by_as_much() {
+    let before = Machine::running("one", morning(), true);
+    let mark = before.mark();
+    let after = before.starts_again(morning() + seconds(25), true);
+    after.sets_the_clock_back(seconds(22));
+    assert_eq!(after.check_now(&mark), known(3));
+    after.trusts_its_clock(false);
+    let not_now = Gap::Unknown(WhyUnknown::ClockNotTrustedNow);
+    assert_eq!(after.check_now(&mark), not_now);
 }
 
 #[test]
@@ -328,7 +336,7 @@ fn the_check_at_the_first_frame_goes_by_the_trust_of_its_own_moment() {
     let mark = before.mark();
     let not_now = Gap::Unknown(WhyUnknown::ClockNotTrustedNow);
     let after = before.starts_again(morning() + seconds(20), true);
-    assert_eq!(after.check(&mark, seconds(5), NOTHING_LOST), known(25));
+    assert_eq!(after.check(&mark, seconds(5), LostTime::NOTHING), known(25));
     after.clock.advance(seconds(5));
     after.trusts_its_clock(false);
     assert_eq!(after.check_now(&mark), not_now);
@@ -349,7 +357,7 @@ fn a_wrong_time_never_goes_with_the_trust_that_came_right_after_it() {
         trust.set(state(true));
     });
     let now = after.read();
-    let gap = mark.gap_until(now.moment.monotonic(), &after.boot, now, NOTHING_LOST);
+    let gap = mark.gap_until(now.moment.monotonic(), &after.boot, now, LostTime::NOTHING);
     assert_eq!(gap, Gap::Unknown(WhyUnknown::ClockNotTrustedNow));
     assert_eq!(after.check_now(&mark), known(20));
 }
@@ -366,7 +374,7 @@ fn no_time_is_too_long_to_be_measured() {
     let longest = Gap::Known(Duration::MAX);
     machine.clock.advance(MICRO);
     // The boot clock read an hour at the mark, and the last instant that it has is due.
-    let until_the_last = machine.check(&mark, Duration::MAX, NOTHING_LOST);
+    let until_the_last = machine.check(&mark, Duration::MAX, LostTime::NOTHING);
     assert_eq!(until_the_last, Gap::Known(Duration::MAX - HOUR));
     assert_eq!(machine.check(&mark, Duration::ZERO, lost), longest);
     assert_eq!(machine.check(&mark, Duration::MAX, lost), longest);
@@ -378,7 +386,10 @@ fn no_time_is_too_long_to_be_measured() {
         panic!("it is measured");
     };
     assert!(gap > seconds(i64::MAX as u64));
-    assert_eq!(after.check(&first, Duration::MAX, NOTHING_LOST), longest);
+    assert_eq!(
+        after.check(&first, Duration::MAX, LostTime::NOTHING),
+        longest
+    );
 }
 
 #[test]
@@ -409,18 +420,51 @@ fn a_mark_comes_back_from_its_row_as_it_was() {
     }
 }
 
-/// The columns hold 292 years of the boot clock, and 292,000 years to each side of 1970.
+/// The mark is then from before the frame, so the gap can only be longer.
 #[test]
-fn a_time_that_no_column_holds_becomes_the_nearest_one() {
-    let far = seconds(i64::MAX as u64);
-    for (civil, at_utc_us) in [(UNIX_EPOCH + far, i64::MAX), (UNIX_EPOCH - far, i64::MIN)] {
-        let machine = Machine::running("one", civil, true);
-        // Its boot clock goes on, and the time of day has no room for that.
-        machine.clock.set_civil(UNIX_EPOCH);
-        machine.clock.advance(300 * 366 * 24 * HOUR);
-        machine.clock.set_civil(civil);
-        let row = MarkRow::from(&machine.mark());
-        assert_eq!((row.boot_ns, row.at_utc_us), (i64::MAX, at_utc_us));
+fn a_boot_clock_of_more_than_292_years_is_stored_as_the_last_time_that_the_column_holds() {
+    let machine = Machine::running("one", UNIX_EPOCH, true);
+    machine.clock.advance(300 * 366 * 24 * HOUR);
+    let row = MarkRow::from(&machine.mark());
+    assert_eq!(row.boot_ns, i64::MAX);
+}
+
+/// The time of day at which a column has its last number, or its first.
+const FURTHEST: Duration = Duration::from_micros(i64::MAX as u64);
+
+/// The mark of a frame at `civil` by a trusted clock, and what a trusted clock says of it 20 s later, after a reboot.
+fn marked_far_away(civil: SystemTime) -> (MarkRow, Gap) {
+    let before = Machine::running("one", civil, true);
+    let mark = before.mark();
+    let after = before.starts_again(civil + seconds(20), true);
+    (MarkRow::from(&mark), after.check_now(&mark))
+}
+
+#[test]
+fn a_time_of_day_after_the_last_one_that_the_column_holds_is_stored_as_not_trusted() {
+    let last = UNIX_EPOCH + FURTHEST;
+    let (row, gap) = marked_far_away(last);
+    assert_eq!((row.at_utc_us, row.clock_trusted), (i64::MAX, 1));
+    assert_eq!(gap, known(20));
+    for later in [last + MICRO, UNIX_EPOCH + seconds(i64::MAX as u64 - 20)] {
+        let (row, gap) = marked_far_away(later);
+        assert_eq!((row.at_utc_us, row.clock_trusted), (i64::MAX, 0));
+        assert_eq!(gap, Gap::Unknown(WhyUnknown::ClockNotTrustedThen));
+    }
+}
+
+/// Its nearest number would be a later time, and the gap too short.
+#[test]
+fn a_time_of_day_before_the_first_one_that_the_column_holds_is_stored_as_not_trusted() {
+    let first = UNIX_EPOCH - FURTHEST - MICRO;
+    let (row, gap) = marked_far_away(first);
+    assert_eq!((row.at_utc_us, row.clock_trusted), (i64::MIN, 1));
+    assert_eq!(gap, known(20));
+    let earlier = [Duration::from_nanos(1), MICRO, HOUR].map(|by| first - by);
+    for earlier in earlier {
+        let (row, gap) = marked_far_away(earlier);
+        assert_eq!((row.at_utc_us, row.clock_trusted), (i64::MIN, 0));
+        assert_eq!(gap, Gap::Unknown(WhyUnknown::ClockNotTrustedThen));
     }
 }
 
@@ -526,7 +570,7 @@ impl UnderTest for Program {
         self.has_run = true;
         self.stored = Some(MarkRow::from(&Mark::of(boot, now)));
         let mark = Mark::try_from(mark?).unwrap();
-        Some(mark.gap_until(now.moment.monotonic(), boot, now, NOTHING_LOST))
+        Some(mark.gap_until(now.moment.monotonic(), boot, now, LostTime::NOTHING))
     }
 }
 

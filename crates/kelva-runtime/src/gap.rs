@@ -31,7 +31,18 @@
 //!
 //! There are two for an instance that wants to go on: one when it is loaded, and one at its first frame, which comes
 //! later when an input is late. Each takes a new [`Reading`] from [`ClockTrust::read`], and nothing of the first is kept
-//! for the second. A clock that was set back between them, or is not trusted any more, makes the gap unknown.
+//! for the second. A clock that was set back to before the mark, or is not trusted any more, makes the gap unknown.
+//!
+//! A smaller step back leaves the gap known and makes it short by as much. After one of more than 2 s the node's next
+//! look at the clock ends the trust, unless a time service has made the step. And a trusted clock can be off itself: by
+//! up to 5 s when it is synchronised, and by more when it runs free or was set from a clock chip
+//! (`docs/design/units-locale-time.md`, "When the clock is trusted").
+//!
+//! # Which reading of a frame
+//!
+//! A frame reads the clock before it copies its inputs and once more after that, and its thread can be held up anywhere.
+//! The mark has the earliest reading of its frame, and the check at the first frame the latest one of that frame. So the
+//! gap is never shorter than the time between the two copies.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), "Gaps".
 //!
@@ -54,34 +65,38 @@ pub struct Mark {
     /// The run of the boot clock that `monotonic` belongs to.
     boot: BootId,
     monotonic: MonotonicTime,
-    /// Whole microseconds since 1970, rounded down. So a gap can be too long by less than one, and never too short.
+    /// Whole microseconds since 1970, rounded down. So they make a gap too long by less than one, and never too short.
     at_utc_us: i64,
+    /// Never for a time that `at_utc_us` cannot hold.
     clock_trusted: bool,
 }
 
 impl Mark {
-    /// The mark of an accepted frame that ran at `read_at`, in the run of the boot clock named `boot`.
+    /// The mark of an accepted frame, in the run of the boot clock named `boot`.
     ///
-    /// `read_at` is the reading that the frame itself took when its inputs had been copied. It is not one from after the
-    /// frame, and not one of the moment when a state is saved. The gap is the time without an observation, and a thread
-    /// that was held up since the inputs were copied would hide a part of it.
+    /// `earliest` is the first reading that the frame took, before it copied its inputs. It is not the one from after the
+    /// copy, not one from after the frame, and not one of the moment when a state is saved. The gap is the time without
+    /// an observation, and with a later reading the time for which the thread was held up would be missing from it.
+    ///
+    /// A time of day that is further from 1970 than a row can hold, 292,000 years, is marked as not trusted.
     #[must_use]
-    pub fn of(boot: &BootId, read_at: Reading) -> Self {
-        let micros = nanos_since_1970(read_at.moment.civil()).div_euclid(NANOS_PER_MICRO);
+    pub fn of(boot: &BootId, earliest: Reading) -> Self {
+        let micros = nanos_since_1970(earliest.moment.civil()).div_euclid(NANOS_PER_MICRO);
+        let nearest = micros.clamp(i64::MIN.into(), i64::MAX.into());
         Self {
             boot: boot.clone(),
-            monotonic: read_at.moment.monotonic(),
-            // A time that the column cannot hold, 292,000 years away, becomes the nearest one that it can.
-            at_utc_us: micros.clamp(i64::MIN.into(), i64::MAX.into()) as i64,
-            clock_trusted: read_at.is_trusted,
+            monotonic: earliest.moment.monotonic(),
+            at_utc_us: nearest as i64,
+            clock_trusted: earliest.is_trusted && nearest == micros,
         }
     }
 
     /// How long it is from this frame to the one that is due at `next_due`, or to now when that has passed: the instance
     /// then runs the frame now.
     ///
-    /// `now` is read for this check and for no other, and `boot` names the run of the boot clock that it and `next_due`
-    /// belong to. `lost` is what was lost since the mark. A sum that is too long for the type is the longest that it holds.
+    /// `now` is read for this check and for no other. At a first frame it is the latest reading that the frame took, after
+    /// it copied its inputs. `boot` names the run of the boot clock that `now` and `next_due` belong to. `lost` is what was
+    /// lost since the mark. A sum that is too long for the type is the longest that it holds.
     pub fn gap_until(
         &self,
         next_due: MonotonicTime,
@@ -134,14 +149,23 @@ fn nanos_since_1970(time: SystemTime) -> i128 {
 
 /// Time that was lost since a [`Mark`]: it passed, and the boot clock did not count it.
 ///
-/// Each kind has a field of its own, so whoever fills this in says which one it is. The default is nothing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Each kind has a field of its own, so whoever fills this in says which one it is. There is no default, so that whoever
+/// has looked for no loss has to say so, with [`NOTHING`](Self::NOTHING).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LostTime {
     /// What was certainly lost, all together. It is added to a gap that the boot clock measures.
     pub confirmed: Duration,
     /// By how much the time of day went ahead where that may have been a loss, or somebody who set the clock. How much
     /// of it was lost is unknown, so it is never added.
     pub possible: Duration,
+}
+
+impl LostTime {
+    /// No loss is known of. A pause of the machine that nobody has found is not in the gap then.
+    pub const NOTHING: Self = Self {
+        confirmed: Duration::ZERO,
+        possible: Duration::ZERO,
+    };
 }
 
 /// How long an instance was away, or that nobody can tell.
