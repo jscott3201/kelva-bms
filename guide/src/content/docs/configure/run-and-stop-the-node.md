@@ -87,12 +87,12 @@ what you still need.
 1. Look for errors of the disk in the log of the operating system. If the disk fails, replace it first.
 2. [Stop the node](#stop-the-node), and wait for `claims_left=0` in the last lines. The copy does not know of a value that
    is still on the equipment.
-3. Move the store away, and keep it. It is the file that `path` in `[store]` names, with the files beside it whose names
-   end in `-wal` and `-shm`, if there are any.
+3. Move the store away, and keep it. It is the file that `path` in `[store]` names. If there are files beside it whose
+   names end in `-wal` and `-shm`, they belong to it.
 4. Put the copy in its place, under the same name. The user that runs the node must be able to write to it.
 5. Start the node again, and see that the rule no longer says `parked`.
 
-Without a copy, only an empty store has the rule run again. It has no fault event, no journal and no record of a command
+Without a copy, the rule runs again with an empty store. That one has no fault event, no journal and no record of a command
 from before. Give the node a new `path`, after you have
 [looked at what is still on the equipment](#when-the-store-cannot-be-used).
 
@@ -305,7 +305,7 @@ part of the node itself.
 | `the store moves its log into the database again` | The step worked again, in `last_s` seconds. |
 | `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
 | `a program outside of the node held the store for long` | The node waited `held_s` seconds until it could write to the store. Most often another program has the store open, such as a tool for databases. Close it. If there is no such program, the disk was slow to answer: look for errors of the disk in the log of the operating system, and for other programs that write much to the same disk. |
-| `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node stores the fault events later. If the program keeps the store for some seconds more, the [node does not start](#when-the-node-does-not-start). |
+| `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node stores the fault events later. If the program keeps the store for more than 5 seconds, the [node does not start](#when-the-node-does-not-start). |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
 | `a part is parked and stays down` | The `loader` failed too often, or two of its threads hang. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
 | `a part was not started` | The next start of the `loader` failed, and `cause` says why. It counts as a failure of the part. |
@@ -468,7 +468,7 @@ The line `the node does not start` gives the cause:
 | `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `this start cannot be counted` | The disk is full or fails, or somebody has changed the store. Read the words after the colon. When it is the disk, make room and start the node again. |
 | `command authority does not start`, `the fault events in the store cannot be opened`, or `the claims in the store cannot be opened for the API` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
-| `the store does not take what the fault rule runs with` | The node stores the program and the binding of the rule before the rule runs. Read the words after the first colon. If the disk is full, make room. If another connection keeps the store busy, close the program that has it open. Then start the node again. As at any stop, the node has released the values that it held, and `claims_left` counts those that are left. |
+| `the store does not take what the fault rule runs with` | The node stores the program and the binding of the rule before the rule runs. Read the words after the first colon. If the disk is full, make room. If another connection keeps the store busy, the node has waited 5 seconds for it: close the program that has the store open. Then start the node again. As at any stop, the node has released the values that it held, and `claims_left` counts those that are left. |
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
 
 ### When the store cannot be used
