@@ -3,15 +3,26 @@
 
 use std::collections::BTreeSet;
 use std::hint::spin_loop;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::UNIX_EPOCH;
 
+use kelva_base::id::ServiceId;
+use kelva_base::journal::Stamps;
 use kelva_base::store::SERVICE_LIMIT;
 use kelva_base::store::faults::At;
-use kelva_faults::recorder::{Now, Stopped as Lost, Unknown};
+use kelva_faults::recorder::{Backlog, Now, Stopped as Lost, Unknown};
+use kelva_points::table::Intake;
+use kelva_runtime::instance::Instance;
+use kelva_runtime::loader::OrderBook;
+use kelva_runtime::losses::Losses;
+use kelva_runtime::sink::{FrameSink, frame_queue};
 use tokio::select;
 
 use super::replacing::{a_node, monitor, renew, the_rule_goes_on};
 use super::*;
+use crate::node::parts::FaultRecorder;
+use crate::node::supervisor::service::Service;
 use crate::node::tests::building::{fan, left, setpoint};
 use crate::node::tests::counting::ask;
 use crate::node::{StepEnd, Stopped};
@@ -151,6 +162,58 @@ async fn a_recorder_whose_commit_hangs_is_replaced_and_the_next_one_stores_what_
     assert_eq!(lost, Lost::default());
     are_all_there(&building, 2);
     assert_eq!(failures(&building), Vec::<Json>::new());
+}
+
+/// The thread of the supervisor does both, and a recorder that hangs may hold any lock.
+#[tokio::test]
+async fn the_next_recorder_is_started_and_given_up_while_somebody_holds_the_events() {
+    let building = Building::new().await;
+    let configuration = building.configuration();
+    let (rule, equipment) = (configuration.rule(), configuration.equipment());
+    let clock = building.clock.clock();
+    let points = configuration.points().iter().map(|it| it.point.clone());
+    let intake = Intake::new(points, clock.clone(), 1).unwrap();
+    let latest = intake.latest_values();
+    let inputs = configuration.inputs().iter().cloned();
+    let bound = rule.bind(inputs, &latest).unwrap();
+    let (engines, losses) = (OrderBook::default(), Losses::new(clock.clone()));
+    let now = clock.now();
+    let mut instance = Instance::start_parked(bound, equipment, now, &engines, &losses);
+    let first = instance.next_due().checked_duration_since(now.monotonic());
+    building.clock.advance(first.unwrap());
+    let frame = instance.step(|| untrusted().read(&clock), &latest);
+
+    // Only the stamp of an event is read from this one, and whoever makes the event of a frame holds the lock.
+    let stands = SimulatedClock::starting_at(UNIX_EPOCH);
+    let stamps = Stamps::new(stands.clock(), untrusted(), boot("a-boot"), None).unwrap();
+    let id = ServiceId::mint(UNIX_EPOCH, [7; 10]).unwrap();
+    let (mut queue, frames) = frame_queue(NonZeroUsize::MIN);
+    let events = Backlog::of(rule, equipment, stamps, id, frames, clock);
+    queue.deliver(frame.unwrap());
+    let (comes, there) = channel();
+    let (lets_go, held) = channel::<()>();
+    stands.after_reading(1, move || {
+        comes.send(()).unwrap();
+        let _ = held.recv();
+    });
+    let counted = events.clone();
+    let holds = thread::spawn(move || counted.left());
+    there.recv_timeout(10 * SECOND).unwrap();
+
+    let store = Store::open(&building.store()).unwrap();
+    let mut service = FaultRecorder { events, store };
+    let (says, said) = channel();
+    let supervises = thread::spawn(move || {
+        let start = service.start(Heartbeat::default());
+        service.give_up();
+        says.send(()).unwrap();
+        drop(start);
+    });
+    let is_free = said.recv_timeout(10 * SECOND).is_ok();
+    drop(lets_go);
+    supervises.join().unwrap();
+    assert_eq!(holds.join().unwrap().unstored, 1);
+    assert!(is_free, "it waits for the lock");
 }
 
 /// Each commit goes on once its recorder was given up, and the disk is quick until the next one hangs. All of it is within ten

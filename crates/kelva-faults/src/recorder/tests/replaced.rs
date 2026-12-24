@@ -201,7 +201,7 @@ fn the_next_session_has_a_number_above_every_event_that_waits() {
     let late = late::entries(&site.folder)
         .into_iter()
         .map(|(_, is_late)| is_late);
-    assert!(late.eq([true, true, false]));
+    assert!(late.eq([true; 3]));
 }
 
 /// It says the same as the last event of the recorder before, and its run is the same one.
@@ -461,6 +461,30 @@ fn a_turn_ends_and_the_next_one_begins_while_somebody_holds_the_backlog() {
     let next = site.backlog.next_turn();
     assert!(first.recorder.turn.is_over() && !next.is_over());
     drop(held);
+}
+
+/// The supervisor asks all of this once a second, and it tells a recorder to begin.
+#[test]
+fn a_recording_answers_the_supervisor_while_somebody_holds_the_backlog() {
+    let site = Site::new(ROOM);
+    let (worker, tells) = site.next();
+    let recording = recording_of(worker, tells);
+    let (says, said) = channel();
+    let held = site.held();
+    let asks = thread::spawn(move || {
+        recording.begin();
+        let answers = (
+            recording.has_ended(),
+            recording.own_trips(),
+            recording.is_at_the_store(),
+        );
+        says.send(answers).unwrap();
+        recording
+    });
+    let answers = said.recv_timeout(Duration::from_secs(10));
+    drop(held);
+    assert_eq!(answers, Ok((false, 0, false)));
+    assert_eq!(asks.join().unwrap().stop(), Ok(Stopped::default()));
 }
 
 /// It would take the place of the writer that works now.
