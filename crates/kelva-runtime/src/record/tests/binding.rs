@@ -92,13 +92,13 @@ fn saved(number: u8) -> InForce {
 impl Node {
     /// The first half of what a start does.
     fn reads_newest(&self) -> Newest {
-        Newest::read(&open_to_read(&self.folder.file(), &SHAPES).unwrap())
+        Newest::read(&mut open_to_read(&self.folder.file(), &SHAPES).unwrap())
     }
 
     /// The second half.
     fn saves_after(
         &mut self,
-        newest: &Newest,
+        newest: Newest,
         content: &BindingContent,
         by: &Author,
         fresh: u8,
@@ -127,7 +127,7 @@ impl Node {
         by: &Author,
         fresh: u8,
     ) -> Result<InForce, Refused> {
-        self.saves_after(&self.reads_newest(), content, by, fresh)
+        self.saves_after(self.reads_newest(), content, by, fresh)
     }
 
     fn binding(&mut self, number: u8) -> Result<Option<BindingRevision>, Unreadable> {
@@ -241,20 +241,24 @@ fn the_newest_binding_is_the_last_one_whatever_its_id_and_the_clock_say() {
 fn nothing_is_saved_over_a_binding_or_for_a_program_that_is_not_there_or_by_nobody() {
     let mut node = Node::with_a_program();
     let file = node_file(b"a node file");
-    let before = node.reads_newest();
+    let [before, just_before] = [node.reads_newest(), node.reads_newest()];
     node.saves(&content(), &file, 1).unwrap();
     let nowhere = ProgramKey::of(b"{}");
     let unknown = BindingContent::new(nowhere, equipment(), [plain("uSta", 1)]).unwrap();
     let taken = Refused::IdTaken(id::<kelva_base::id::kind::Binding>(1).into());
     let other = content_of([plain("uSta", 4)]);
-    let newest = node.reads_newest();
     for (newest, content, fresh, why) in [
-        (&newest, &other, 1, taken),
-        (&newest, &unknown, 2, Refused::NoRevision(nowhere)),
-        // Somebody has saved one in between, and it does not matter which.
-        (&before, &other, 2, Refused::NotTheNewest),
+        (node.reads_newest(), &other, 1, taken),
         (
-            &before,
+            node.reads_newest(),
+            &unknown,
+            2,
+            Refused::NoRevision(nowhere),
+        ),
+        // Somebody has saved one in between, and it does not matter which.
+        (before, &other, 2, Refused::NotTheNewest),
+        (
+            just_before,
             &super::binding::content(),
             2,
             Refused::NotTheNewest,
@@ -275,8 +279,8 @@ fn nothing_is_saved_over_a_binding_or_for_a_program_that_is_not_there_or_by_nobo
         (actor(Who::AtTheDevice), None),
         (by_node.clone(), None),
     ] {
-        let fresh = super::id(2);
-        let refused = node.changes(|change| save_if_new(change, &newest, &other, file, fresh, &by));
+        let (newest, fresh) = (node.reads_newest(), super::id(2));
+        let refused = node.changes(|change| save_if_new(change, newest, &other, file, fresh, &by));
         assert_eq!(refused, Err(Refused::NoAuthor));
     }
     assert_eq!((node.bindings(), node.entries().len()), ([1, 2], 2));

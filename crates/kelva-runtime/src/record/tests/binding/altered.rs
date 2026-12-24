@@ -300,6 +300,78 @@ fn a_binding_with_the_highest_number_of_all_leaves_no_room_for_another_one() {
     assert_eq!(refused, Err(Refused::NoNumberLeft));
 }
 
+/// The first number of all is 1.
+#[test]
+fn a_binding_is_saved_where_none_is_left_and_the_count_is_no_number_of_one() {
+    for count in ["-1", "'many'"] {
+        let mut node = after(&format!(
+            "DELETE FROM runtime_binding; \
+             UPDATE sqlite_sequence SET seq = {count} WHERE name = 'runtime_binding'"
+        ));
+        let file = node_file(b"a node file");
+        assert_eq!(node.saves(&content(), &file, 4), Ok(saved(4)), "{count}");
+        let kept = InForce {
+            is_new: false,
+            ..saved(4)
+        };
+        assert_eq!(node.restarted().saves(&content(), &file, 5), Ok(kept));
+    }
+}
+
+/// The disk may fail once and not again. The start goes on then, and saves the binding that it cannot compare.
+#[test]
+fn a_binding_is_saved_when_only_the_first_step_could_not_read_the_number() {
+    let mut node = after("PRAGMA wal_checkpoint(TRUNCATE)");
+    let damaged = Folder::new();
+    fs::copy(node.folder.file(), damaged.file()).unwrap();
+    damaged.damages("sqlite_sequence");
+    let newest = Newest::read(&mut open_to_read(&damaged.file(), &SHAPES).unwrap());
+    assert!(matches!(
+        newest.found(),
+        Found::Unreadable(Unreadable::Store(_))
+    ));
+    let done = node.saves_after(newest, &content(), &node_file(b"a node file"), 4);
+    assert_eq!(done, Ok(saved(4)));
+}
+
+/// Whoever starts the node leaves the rule out when its program cannot be read, and refuses the start for the rest.
+#[test]
+fn only_a_page_of_the_program_that_nobody_can_read_makes_the_new_binding_unreadable() {
+    for (damaged, is_of_the_program) in [
+        ("runtime_program", true),
+        ("runtime_program_revision", true),
+        ("runtime_binding_by_id", false),
+    ] {
+        let mut node = after("SELECT 1");
+        let before = node.all_but(8);
+        node.folder.damages(damaged);
+        let mut node = node.restarted();
+        let other = content_of([plain("uSta", 4)]);
+        let refused = node.saves(&other, &node_file(b"a node file"), 8);
+        let is_expected = match &refused {
+            Err(Refused::Unreadable(Unreadable::Store(_))) => is_of_the_program,
+            Err(Refused::Store(_)) => !is_of_the_program,
+            _ => false,
+        };
+        assert!(is_expected, "{damaged}: {refused:?}");
+        assert_eq!(node.all_but(9), before, "{damaged}");
+    }
+}
+
+/// No binding counts of which the journal does not say who saved it.
+#[test]
+fn a_binding_whose_entry_the_journal_does_not_take_is_not_saved() {
+    let mut node = after("SELECT 1");
+    let before = node.all_but(8);
+    node.folder.damages("base_journal");
+    let mut node = node.restarted();
+    let other = content_of([plain("uSta", 4)]);
+    let refused = node.saves(&other, &node_file(b"a node file"), 8);
+    assert!(matches!(refused, Err(Refused::Journal(_))), "{refused:?}");
+    assert_eq!(node.all_but(9), before);
+    assert_eq!(node.newest().unwrap().unwrap().content, content());
+}
+
 /// A change could store nothing more after it has met such a page, so the reading comes before it.
 #[test]
 fn a_binding_on_a_page_that_nobody_can_read_is_replaced_too() {

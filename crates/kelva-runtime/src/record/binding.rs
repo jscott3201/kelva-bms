@@ -295,8 +295,8 @@ pub struct BindingRevision {
     pub saved_utc_us: i64,
 }
 
-/// The newest binding, as [`read`](Self::read) found it.
-#[derive(Clone, Debug, PartialEq)]
+/// The newest binding, as [`read`](Self::read) found it. It is good for one [`save_if_new`], so nothing copies it.
+#[derive(Debug, PartialEq)]
 pub struct Newest {
     found: Found,
     /// The number that the next binding gets, which tells whether one was saved since then. `None` when it could not be read,
@@ -328,12 +328,17 @@ impl Newest {
     ///
     /// The newest is the one with the highest number, and SQLite counts these numbers. When that count is another one, the
     /// newest binding is gone or somebody has altered the count, and it is unreadable too. When the newest is gone and
-    /// somebody has set the count back to the one before it, nobody notices, and that one comes out.
+    /// somebody has set the count back to the one before it, nobody notices, and that one comes out. Nobody notices either
+    /// when all bindings are gone and the count with them.
+    ///
+    /// SQLite looks for the highest number where it belongs in the order of the rows. When a flipped bit has put a row out of
+    /// that order, it can find another number. So in rare cases each start saves another binding, or every start is refused.
+    /// Nothing here can tell, but SQLite's own check of the file, `PRAGMA integrity_check`, does.
     #[must_use]
-    pub fn read(reader: &Connection) -> Self {
+    pub fn read(reader: &mut Connection) -> Self {
         let mut next = None;
         let mut read = || {
-            let moment = reader.unchecked_transaction().map_err(StoreError::from)?;
+            let moment = reader.transaction().map_err(StoreError::from)?;
             let numbers = Numbers::read(&moment)?;
             next = numbers.next();
             numbers.newest(&moment)
@@ -374,11 +379,16 @@ pub struct InForce {
 /// # Errors
 ///
 /// [`Refused`]. The change is to be given up then. It is [`Refused::Unreadable`] only when that is about the program.
+///
+/// When somebody has saved a binding since `newest` was read, it is [`Refused::NotTheNewest`]. That goes unnoticed when the
+/// number of the newest could not be read then, because there is nothing to compare.
+///
 /// With a binding that has the highest number of all there is no room for another one, which is [`Refused::NoNumberLeft`]:
-/// only somebody who alters the file can give it that number.
+/// only somebody who alters the file can give it that number. One with the number below that is replaced once, and the
+/// first content after it that differs is refused.
 pub fn save_if_new(
     change: &Transaction<'_>,
-    newest: &Newest,
+    newest: Newest,
     content: &BindingContent,
     node_file: Option<Digest>,
     fresh: BindingId,
@@ -396,14 +406,15 @@ pub fn save_if_new(
     if newest.next.is_some() && newest.next != next {
         return Err(Refused::NotTheNewest);
     }
-    if let Found::This(newest) = &newest.found
-        && newest.content.is_same_as(content)
-    {
-        return Ok(InForce {
-            id: newest.id,
-            is_new: false,
-        });
-    }
+    let previous_unreadable = match newest.found {
+        Found::This(newest) if newest.content.is_same_as(content) => {
+            return Ok(InForce {
+                id: newest.id,
+                is_new: false,
+            });
+        }
+        found => matches!(found, Found::Unreadable(_)),
+    };
     let program = revision(change, content.program)?;
     let program = program.ok_or(Refused::NoRevision(content.program))?.program;
     if find(change, "id = ?", &fresh.to_string())?.is_some() {
@@ -433,7 +444,7 @@ pub fn save_if_new(
         digest: digest.to_string(),
         equipment: content.equipment.to_string(),
         node_file: node_file.map(|file| file.to_string()),
-        previous_unreadable: matches!(newest.found, Found::Unreadable(_)),
+        previous_unreadable,
         program_key: content.program.to_string(),
     };
     let others = vec![Subject::of(program.id), Subject::of(content.equipment)];
