@@ -36,6 +36,43 @@ impl Value {
             Self::Text(_) => Kind::Text,
         }
     }
+
+    /// The value as every record of the node has it: its kind and itself in one text, as `number:21.5`, `boolean:true`,
+    /// `state:3` and `text:Off`. So the state 1 is not the number 1, and a number is stored exactly.
+    ///
+    /// What is not a number is `bits:` and its 64 bits in hexadecimal, because a device may report that and it has to be
+    /// known again.
+    #[must_use]
+    pub fn to_stored(&self) -> String {
+        match self {
+            Self::Number(number) if number.is_nan() => format!("bits:{:016x}", number.to_bits()),
+            // The shortest text that reads back as the same number.
+            Self::Number(number) => format!("number:{number:?}"),
+            Self::Boolean(state) => format!("boolean:{state}"),
+            Self::Multistate(state) => format!("state:{state}"),
+            Self::Text(text) => format!("text:{}", text.as_str()),
+        }
+    }
+
+    /// The value that a [stored text](Self::to_stored) stands for, and `None` for one that stands for none.
+    ///
+    /// A number has more than one spelling, and a text is cleaned like any other from outside. So whoever has to know that
+    /// it is the very text that the node wrote compares the two.
+    #[must_use]
+    pub fn from_stored(text: &str) -> Option<Self> {
+        let (kind, value) = text.split_once(':')?;
+        Some(match kind {
+            "number" => Self::Number(value.parse().ok().filter(|number: &f64| !number.is_nan())?),
+            "bits" => {
+                let number = f64::from_bits(u64::from_str_radix(value, 16).ok()?);
+                Self::Number(Some(number).filter(|number| number.is_nan())?)
+            }
+            "boolean" => Self::Boolean(value.parse().ok()?),
+            "state" => Self::Multistate(value.parse().ok()?),
+            "text" => Self::Text(FieldText::new(value)),
+            _ => return None,
+        })
+    }
 }
 
 /// What the [`Intake`](crate::table::Intake) takes in for one point: what a driver got, as it got it,

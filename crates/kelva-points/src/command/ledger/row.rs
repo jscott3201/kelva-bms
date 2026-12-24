@@ -27,9 +27,7 @@ use crate::text::FieldText;
 ///
 /// - Times of the boot clock and lengths are in nanoseconds, and civil times are in microseconds since
 ///   1970.
-/// - A value is text, as `number:21.5`, `boolean:true` and `state:3`. So a number is stored exactly. What is
-///   not a number is `bits:` and its 64 bits in hexadecimal, because a device may report that and it has to
-///   be known again. A slot can be `empty` and `unreadable` as well.
+/// - A value is [text](Value::to_stored), as `number:21.5`. A slot can be `empty` and `unreadable` as well.
 /// - From `slot` to `ends_utc_us` the row says where the claim is written and how long it lasts.
 /// - From `ending_spent_ns` to `ending_seen_in_boot` it says how long the end has been under way: so long at that
 ///   reading of the boot clock, in that run of it. They are there exactly when the end is decided.
@@ -180,7 +178,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
         ("writer", writer.as_str().to_owned().into()),
         ("point", claim.point.to_string().into()),
         ("level", claim.level.code().to_owned().into()),
-        ("value", value_text(&claim.value).into()),
+        ("value", claim.value.to_stored().into()),
         ("unit", text(claim.unit.map(|unit| unit.unit.code()))),
         ("scale", text(claim.unit.map(|unit| scale_code(unit.scale)))),
         ("reason", claim.reason.as_str().to_owned().into()),
@@ -192,7 +190,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
         ("clock_trusted", claim.made.clock_was_trusted.into()),
         ("slot", hold.map(|hold| hold.slot).into()),
         ("place", hold.map(|hold| hold.place.clone()).into()),
-        ("sent_value", hold.map(|hold| value_text(&hold.sent)).into()),
+        ("sent_value", hold.map(|hold| hold.sent.to_stored()).into()),
         ("length_ns", hold.map(|hold| nanos(hold.length)).into()),
         ("ends_boot_ns", hold.map(|hold| instant(hold.ends)).into()),
         ("ends_in_boot", text(hold.map(|hold| hold.boot.as_str()))),
@@ -347,7 +345,7 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
         writer: person(get(row, "writer")?, "writer")?,
         point: parsed(row, "point")?,
         level: coded(row, "level", Level::from_code)?,
-        value: coded(row, "value", value_from)?,
+        value: coded(row, "value", Value::from_stored)?,
         unit: unit(row)?,
         reason: FieldText::new(&get::<String>(row, "reason")?),
         asked_end: asked_end(row)?,
@@ -405,7 +403,7 @@ fn hold(row: &Row<'_>) -> Result<Option<Hold>, &'static str> {
     Ok(Some(Hold {
         slot,
         place: get(row, "place")?,
-        sent: coded(row, "sent_value", value_from)?,
+        sent: coded(row, "sent_value", Value::from_stored)?,
         length: length.ok_or("length_ns")?,
         ends: instant_from(row, "ends_boot_ns")?.ok_or("ends_boot_ns")?,
         boot: boot(row, "ends_in_boot")?,
@@ -584,36 +582,10 @@ const fn scale_code(scale: Scale) -> &'static str {
     }
 }
 
-fn value_text(value: &Value) -> String {
-    match value {
-        Value::Number(number) if number.is_nan() => format!("bits:{:016x}", number.to_bits()),
-        // The shortest text that reads back as the same number.
-        Value::Number(number) => format!("number:{number:?}"),
-        Value::Boolean(state) => format!("boolean:{state}"),
-        Value::Multistate(state) => format!("state:{state}"),
-        Value::Text(text) => format!("text:{}", text.as_str()),
-    }
-}
-
-fn value_from(text: &str) -> Option<Value> {
-    let (kind, value) = text.split_once(':')?;
-    Some(match kind {
-        "number" => Value::Number(value.parse().ok().filter(|number: &f64| !number.is_nan())?),
-        "bits" => {
-            let number = f64::from_bits(u64::from_str_radix(value, 16).ok()?);
-            Value::Number(Some(number).filter(|number| number.is_nan())?)
-        }
-        "boolean" => Value::Boolean(value.parse().ok()?),
-        "state" => Value::Multistate(value.parse().ok()?),
-        "text" => Value::Text(FieldText::new(value)),
-        _ => return None,
-    })
-}
-
 fn slot_text(slot: &Slot) -> String {
     match slot {
         Slot::Empty => "empty".to_owned(),
-        Slot::Holds(value) => value_text(value),
+        Slot::Holds(value) => value.to_stored(),
         Slot::Unreadable => "unreadable".to_owned(),
     }
 }
@@ -622,7 +594,7 @@ fn slot_from(text: &str) -> Option<Slot> {
     match text {
         "empty" => Some(Slot::Empty),
         "unreadable" => Some(Slot::Unreadable),
-        value => value_from(value).map(Slot::Holds),
+        value => Value::from_stored(value).map(Slot::Holds),
     }
 }
 
@@ -684,7 +656,7 @@ pub(in crate::command) fn is_same_request(claim: &Claim, request: &WriteRequest)
         && claim.point == request.point
         && claim.level == request.level
         // By their texts: what is not a number differs from itself.
-        && value_text(&claim.value) == value_text(&request.value)
+        && claim.value.to_stored() == request.value.to_stored()
         && claim.unit == request.unit
         && claim.reason.as_str() == request.reason.as_str()
         && claim.asked_end == normal_end(request.end)
