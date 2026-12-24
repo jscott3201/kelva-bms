@@ -55,14 +55,15 @@ pub(super) const COMMANDS: ChildSpec = core(184);
 /// It ends with the driver.
 pub(super) const COLLECTION: ChildSpec = core(2);
 
-/// It stores what waits. The limit covers the try that runs and one last one. For each of them another connection can keep
-/// the store busy for five seconds, and then its change may hold the lock for
+/// It stores what waits, and has all of the limit for that but the [two seconds](super::aside::READ) in which the node
+/// counts what is left. That covers the try that runs and one last one. For each of them another connection can keep the
+/// store busy for five seconds, and then its change may hold the lock for
 /// [two seconds](kelva_base::store::SERVICE_LIMIT).
 ///
 /// There can be more tries that wait: when the recorder has as many events as it may keep and more is in the queue, or when
 /// it gets its session only at the stop. Then the limit ends the step, and what is not stored when the process ends is
 /// lost.
-pub(super) const RECORDER: ChildSpec = service(15);
+pub(super) const RECORDER: ChildSpec = service(17);
 
 /// It finishes one frame, which takes microseconds.
 pub(super) const SCAN: ChildSpec = core(3);
@@ -131,6 +132,7 @@ mod tests {
     use kelva_base::supervision::{ROUND, RestartRule};
 
     use super::*;
+    use crate::node::aside::READ;
     use crate::node::entries::LAST_TRY;
 
     /// One try at the store is one piece of work, and an idle wait may come after it.
@@ -175,7 +177,7 @@ mod tests {
         let steps = [
             (Part::Api, 12),
             (Part::Scan, 3),
-            (Part::Recorder, 15),
+            (Part::Recorder, 17),
             (Part::Commands, 184),
             (Part::Driver, 5),
             (Part::Collection, 2),
@@ -189,7 +191,7 @@ mod tests {
         // SQLite waits a little longer than it is told to.
         let a_try = BUSY_TIMEOUT + Duration::from_millis(300);
         // The guard gives the change of a service its own time after that.
-        assert!(stop_limit(Part::Recorder) > 2 * (a_try + SERVICE_LIMIT));
+        assert!(stop_limit(Part::Recorder) - READ > 2 * (a_try + SERVICE_LIMIT));
         assert!(stop_limit(Part::Journal) > LAST_TRY + 2 * a_try);
         assert_eq!(steps.map(|(part, _)| part), STEPS);
     }

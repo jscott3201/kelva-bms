@@ -300,13 +300,15 @@ impl Stopping {
     }
 
     /// Stops the recorder, if one runs, and asks `left` how many events are lost then. They are counted whatever became of
-    /// it: it can be parked or wait for its next start, and it can hang. `None` when nobody knows, which is no stop in order.
+    /// it: it can be parked or wait for its next start, and it can hang. The count has its time out of that of the part.
+    /// `None` when nobody knows, which is no stop in order.
     async fn recorder(
         &mut self,
         left: impl FnOnce() -> recorder::Stopped + Send + 'static,
     ) -> Option<recorder::Stopped> {
         if let Some(stop) = self.supervisor.take(Part::Recorder) {
-            self.step(Part::Recorder, stop).await;
+            let limit = specs::stop_limit(Part::Recorder) - READ;
+            self.step_within(limit, Part::Recorder, stop).await;
         }
         let left = aside(READ, left).await;
         if let Some(recorder::Stopped {
@@ -529,19 +531,14 @@ mod tests {
             let took = seconds_of(stopping.step::<()>(part, pending())).await;
             assert_eq!(took, limit, "{part}");
         }
-        for (part, limit) in [
-            (Part::Scan, 3),
-            (Part::Recorder, 15),
-            (Part::Loader, 1),
-            (Part::Store, 5),
-        ] {
+        for (part, limit) in [(Part::Scan, 3), (Part::Loader, 1), (Part::Store, 5)] {
             let took = seconds_of(stopping.thread(part, hangs())).await;
             assert_eq!(took, limit, "{part}");
         }
         assert_eq!(seconds_of(stopping.journal(hangs())).await, 12);
         drop(go_on);
         let given_up = |(_, end): &(Part, StepEnd)| *end == StepEnd::TookTooLong;
-        assert_eq!(stopping.steps.len(), 8);
+        assert_eq!(stopping.steps.len(), 7);
         assert!(stopping.steps.iter().all(given_up), "{:?}", stopping.steps);
     }
 
@@ -568,6 +565,47 @@ mod tests {
         drop(go_on);
         assert_eq!(took, 2);
         let given_up = (Part::Commands, StepEnd::TookTooLong);
+        assert_eq!(stopping.steps, [given_up]);
+    }
+
+    /// A recorder whose thread never ends.
+    struct Hangs;
+
+    impl Service for Hangs {
+        fn give_up(&mut self) {}
+
+        fn start(&mut self, _: Heartbeat) -> Start {
+            panic!("nobody starts another one")
+        }
+    }
+
+    impl Running for Hangs {
+        fn begin(&self) {}
+
+        fn has_ended(&self) -> bool {
+            false
+        }
+
+        fn stop(self: Box<Self>) -> End {
+            Box::pin(pending())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_recorder_that_hangs_and_the_count_of_its_events_that_hangs_too_have_one_limit() {
+        let mut stopping = stopping();
+        let _heartbeat = stopping.supervisor.watch(Part::Recorder, specs::RECORDER);
+        let supervisor = &stopping.supervisor;
+        supervisor.serves(Part::Recorder, Hangs, Box::new(Hangs));
+        let (go_on, hang) = mpsc::channel::<()>();
+        let counts = move || {
+            let _ = hang.recv();
+            recorder::Stopped::default()
+        };
+        let took = seconds_of(stopping.recorder(counts)).await;
+        drop(go_on);
+        assert_eq!(took, specs::RECORDER.stop_limit.as_secs());
+        let given_up = (Part::Recorder, StepEnd::TookTooLong);
         assert_eq!(stopping.steps, [given_up]);
     }
 
