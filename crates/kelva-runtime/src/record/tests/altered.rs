@@ -1,5 +1,8 @@
 //! That whoever reads a program learns when it is not the one that was stored.
 
+use rusqlite::types::Value as Sql;
+
+use super::program::FILES;
 use super::*;
 
 /// What is found of the rule that was taken in: each record by itself.
@@ -130,4 +133,18 @@ fn whatever_is_altered_in_a_row_is_an_error_that_names_the_record() {
         ];
         assert!(named.iter().any(|name| text.contains(name)), "{text}");
     }
+}
+
+/// Its digest is wrong too, but then it would be in memory already.
+#[test]
+fn a_value_that_is_longer_than_the_node_writes_one_is_not_even_read() {
+    let mut node = Node::new();
+    node.takes_in(MADE, 1).unwrap();
+    let long = format!("content = zeroblob({})", MAX_FILE + 1);
+    let does = format!("UPDATE runtime_program_file SET {long} WHERE kind = 'card'");
+    node.folder.by_hand(&does);
+    let rows = node.read(|moment| Ok(FILES.rows(moment, "ORDER BY kind", [])?));
+    let content = rows.unwrap().into_iter().map(|row| row.last().cloned());
+    let expected = [&b""[..], MADE.vectors].map(|bytes| Some(Sql::Blob(bytes.to_vec())));
+    assert_eq!(content.collect::<Vec<_>>(), expected);
 }
