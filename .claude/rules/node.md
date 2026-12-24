@@ -96,11 +96,13 @@ lead moves the rules in when the release opens.
 | v0.4 Serve | The one crypto policy, the key register and the data key | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
 | v0.4 Serve | `kelva-updater`, the one root helper: its units, request channel and limits act; installs at v0.12 | [`node-updater.md`](../../docs/design/node-updater.md) |
 | v0.4 Serve | The parser child for untrusted files: its two locks, its own unit and user (AIO-544 tries the unit first) | [`supervision-recovery.md`](../../docs/design/supervision-recovery.md), "Untrusted heavy work" |
+| v0.5.2 Install | The Debian package, a full bundle and its restore on a clean box, for a node that only reads; its store is layout number 1 | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`configuration-identity.md`](../../docs/design/configuration-identity.md) |
 | v0.9 Notify | The one outbox, and what may leave the node | [`notifications-escalation.md`](../../docs/design/notifications-escalation.md), [`site-link.md`](../../docs/design/site-link.md) |
 | v0.11 Agents | The assistant beside the node: its socket, group and unit | [`assistant-process.md`](../../docs/design/assistant-process.md) |
 | v0.11.2 Harden | The node authority and the signing key pair; certificates from a site CA | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
-| v0.12 First release | The Debian package; the bundle and restore; the terminal screens at the box | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`terminal-screens.md`](../../docs/design/terminal-screens.md) |
+| v0.12 First release | The rest of the package and of the bundle and restore; the terminal screens at the box | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`terminal-screens.md`](../../docs/design/terminal-screens.md) |
 | v0.12 First release | Signed releases, the early check and the conversion chain | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md), [`configuration-identity.md`](../../docs/design/configuration-identity.md) |
-| v0.15 Integrate | Provider sign-in, provider groups and linked accounts | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`remote-administration.md`](../../docs/design/remote-administration.md) |
-| v0.15 Integrate | BACnet/SC and the signing batch; ACME for the listener | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
-| After v0.12 | The site link; the BACnet/SC integration hub | [`site-link.md`](../../docs/design/site-link.md), [`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) |
+| v0.13 Link | The site link | [`site-link.md`](../../docs/design/site-link.md) |
+| v0.16 Integrate | Provider sign-in, provider groups and linked accounts | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`remote-administration.md`](../../docs/design/remote-administration.md) |
+| v0.16 Integrate | BACnet/SC and the signing batch; ACME for the listener | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
+| After v0.12 | The BACnet/SC integration hub | [`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) |

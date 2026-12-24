@@ -2,11 +2,13 @@
 //!
 //! [`FaultRule::load`] takes a bundle of the library and gives a rule that is ready to be bound to
 //! points. The program, the period, the severity and the timers all come from that one bundle, so
-//! they belong together. The node adds no logic and no threshold of its own.
+//! they belong together. The node adds no logic and no threshold of its own. What it adds is the rule's
+//! [`RestartClass`], which stands in no field of the bundle.
 
 mod card;
 mod identity;
 mod made;
+mod restart_class;
 mod span;
 
 use std::error::Error;
@@ -22,6 +24,8 @@ use serde::Deserialize;
 use self::card::Card;
 pub use self::identity::{ProgramIdentity, ProgramKey, engine_version};
 pub(crate) use self::made::{Accepted, Made, kind_word, type_word};
+pub use self::restart_class::RestartClass;
+use self::restart_class::{Row, TABLE};
 use crate::continuity::Grid;
 use crate::period::Period;
 #[cfg(test)]
@@ -53,6 +57,7 @@ pub struct FaultRule {
     grid: Grid,
     settling: Duration,
     severity: Severity,
+    restart_class: RestartClass,
     timers: Vec<Timer>,
 }
 
@@ -115,16 +120,24 @@ impl FaultRule {
     /// [`RuleError`] when this host may not run the rule, or when a part of the bundle is not what
     /// the host needs.
     pub fn load(bundle: &Bundle) -> Result<Self, RuleError> {
+        Self::load_by(TABLE, bundle)
+    }
+
+    /// The same with the restart class that `rows` gives the rule.
+    fn load_by(rows: &[Row], bundle: &Bundle) -> Result<Self, RuleError> {
         let (_, diagnostics) = ADMITTED
             .iter()
             .find(|(id, _)| *id == bundle.id())
             .ok_or_else(|| RuleError::NotAdmitted(bundle.id().to_owned()))?;
+        let key = ProgramKey::of(bundle.graph());
+        let restart_class = RestartClass::of(rows, bundle.id(), key)?;
         Self::from_parts(
             bundle.id(),
             bundle.graph(),
             bundle.vectors(),
             bundle.card(),
             diagnostics,
+            restart_class,
         )
     }
 
@@ -134,8 +147,10 @@ impl FaultRule {
         vectors: &[u8],
         card: &str,
         diagnostics: &[&str],
+        restart_class: RestartClass,
     ) -> Result<Self, RuleError> {
-        Self::at_period(id, graph, period_of(vectors)?, card, diagnostics)
+        let period = period_of(vectors)?;
+        Self::at_period(id, graph, period, card, diagnostics, restart_class)
     }
 
     /// The rule of these parts, with its frames due at `period`.
@@ -145,6 +160,7 @@ impl FaultRule {
         period: Period,
         card: &str,
         diagnostics: &[&str],
+        restart_class: RestartClass,
     ) -> Result<Self, RuleError> {
         let grid = Grid::new(period).map_err(|error| RuleError::Cadence(Box::new(error)))?;
         let card = Card::read(card)?;
@@ -173,6 +189,7 @@ impl FaultRule {
             grid,
             settling,
             severity: card.severity,
+            restart_class,
             timers,
         })
     }
@@ -199,6 +216,12 @@ impl FaultRule {
     #[must_use]
     pub const fn severity(&self) -> Severity {
         self.severity
+    }
+
+    /// What a restart of the node leaves of the rule's state.
+    #[must_use]
+    pub const fn restart_class(&self) -> RestartClass {
+        self.restart_class
     }
 
     /// The rule's times, from its card and in the order of their names. The program holds the same
@@ -325,6 +348,14 @@ fn period_of(vectors: &[u8]) -> Result<Period, RuleError> {
 pub enum RuleError {
     /// Nobody has checked yet that this host runs the rule as its card asks. The id is the bundle's.
     NotAdmitted(String),
+    /// Nobody has said yet how the rule comes back after a restart with this program. A person reads its card and gives
+    /// it a class in the table of `restart_class.rs`.
+    NoRestartClass {
+        /// The id of the bundle.
+        id: String,
+        /// The key of its program.
+        key: ProgramKey,
+    },
     /// The engine refuses the program.
     Program(Box<dyn Error + Send + Sync>),
     /// The program has an input or output that is neither a number nor on and off.
@@ -355,6 +386,11 @@ impl fmt::Display for RuleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAdmitted(id) => write!(f, "this host has not been checked to run {id}"),
+            Self::NoRestartClass { id, key } => write!(
+                f,
+                "{id} has no restart class for its program {key}, so nobody can say whether it may go \
+                 on after a restart"
+            ),
             Self::Program(_) => write!(f, "the engine refuses the rule's program"),
             Self::UnsupportedType(name) => {
                 write!(f, "{name} of the rule is neither a number nor on and off")

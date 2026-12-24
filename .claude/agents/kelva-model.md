@@ -48,7 +48,7 @@ binder.
 
 ## Never
 
-- Invent a class: Kelva uses Brick plus the named extension classes in open-control-ontology. A
-  missing class is an upstream ask to the ontology.
-- Let site tags or a display path drive binding, or derive an id from a name.
+- Invent a class, or treat a site type as one: Kelva uses Brick plus the named extension classes in
+  open-control-ontology. A missing class is an upstream ask to the ontology.
+- Let a site type, a site tag or a display path drive binding, or derive an id from a name.
 - Accept a proposed fact on a person's behalf: only people accept.

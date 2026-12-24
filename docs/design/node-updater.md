@@ -269,7 +269,8 @@ kept until the next update is staged, for a rollback.
 A return and a rollback put an older copy of the store in place, so the `kelva` step gives its journal a new id, as a restore does: the older copy gives numbers a second time that a reader may have seen ([data-and-service-patterns.md](data-and-service-patterns.md)). Only a store that a restore or a rollback displaced keeps its id when it comes back, because the one that replaced it had its own.
 
 A return, a restore or a rollback only ever activates `current`, `previous` or a newly checked newer build. No older
-build is ever installed.
+build is ever installed. The one exception is a site of v0.5.2 that goes back from v0.12, which a person does by hand
+and not the updater ([configuration-identity.md](configuration-identity.md), “When store conversions begin”; AIO-1167).
 
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
 the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. Until then the bundle waits in `/var/lib/kelva/incoming/` ([api-agent-interface.md](api-agent-interface.md), “A file coming in”). On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
@@ -290,6 +291,11 @@ settings"; AIO-915):
 - A return that closes a switch for that reason raises a High node alarm that says so and names the console command that opens it,
   so that a person who ran the update from afar knows why they are out.
 - A restore on a clean box starts with it closed ([configuration-identity.md](configuration-identity.md), "Restore").
+- With the site link, the same step carries over the relay operator's key, the newest relay list with its counter, and
+  whether the pairing was ended and by whom ([site-link.md](site-link.md), "The relay list"). An end by a restore
+  itself is not carried back when that restore fails. Going back to v0.12, which has no table for this, nothing is
+  written; the pairing counts as ended and its private key is deleted. A pairing that is newer than the incoming store is
+  treated the same, with a High node alarm. While a carry-over file is there, the node dials no relay.
 
 **A tripped stop switch stays tripped** (design lead, 2026-12-22, AIO-1093). A person may stop automation in the health
 window because the new version does something wrong, and the store that a return puts back is from before that. So the
@@ -339,7 +345,10 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
     ended, one person's group role that was ended;
   - for each grant, group row and role that was changed since, the narrower of the two, or what both allow where neither
     is narrower, and the earlier end, also one that was brought forward and has not come yet;
-  - each point that was taken off the allow list. Nothing else of the `command` section is carried over;
+  - each point that was taken off the allow list, and the closing of points to agents: a point stays open only where
+    both stores have the same opening, and where the replaced store cannot be read every point is closed
+    ([command-authority.md](command-authority.md), "Points that agents keep off"). Nothing else of the `command` section
+    is carried over;
   - a remote flag that was taken off, for staff too, and the mark as an outside party;
   - that the site is owner-held;
   - who made each end and when, with the ids of the grants and group rows that were taken out, because who may give the

@@ -47,4 +47,4 @@ lead so this file is corrected.
 | --- | --- | --- |
 | v0.4 Serve | `kelva certs list` and `show`, from the key register | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
 | v0.12 First release | Checking a release on the laptop, with the verifier in `kelva-base` | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md) |
-| v0.15 Integrate | `kelva authority`: the site authority on the laptop, its console and its renewal rounds | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
+| v0.16 Integrate | `kelva authority`: the site authority on the laptop, its console and its renewal rounds | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |

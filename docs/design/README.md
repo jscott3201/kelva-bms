@@ -48,7 +48,7 @@ Configuration and identity, under Start here, is this layer's note too.
 | [Certificate setup and renewal tooling](certificate-tooling.md) | AIO-785 | A certificate source per purpose, the node as an ACME client for its listener, named crypto profiles that align post-quantum settings across sites, the `kelva authority` console with renewal rounds, and the certificates step, pane, doctor and trust kit |
 | [Supervision, restart and recovery](supervision-recovery.md) | AIO-537 | Every running part is a supervised child of class core, service or job: a service restarts in place and, but for the API and the log writer, is parked past its limit while the core runs on, a frozen service runtime is replaced and never stops automation, a core fault restarts the process with its claims kept, and a crash loop ends in a restricted start that stops automation and releases first |
 | [Logging across the node](logging.md) | AIO-796 | One node log with its own bounded store on the box and warnings in the system journal; every log event declared in a register with classed fields; levels as scoped settings, timed raises and a flight recorder written only on triggers; OpenTelemetry and syslog destinations through the egress guard reading the store by cursor, and a security copy of chosen journal kinds |
-| [The site link](site-link.md) | AIO-51 | One outbound connection to a paired relay that carries end-to-end TLS sessions to the node's own listener, with no VPN and no inbound port; data leaves by cursor reads, except the log and archive copies, which push; control enters through command authority; after the first release |
+| [The site link](site-link.md) | AIO-51 | An outbound connection to a paired relay, or to two that its operator signed for, that carries end-to-end TLS sessions to the node's own listener, with no VPN and no inbound port; data leaves by cursor reads, except the log and archive copies, which push; control enters through command authority; v0.13 Link, straight after v0.12, a read-only step for services first |
 | [The BACnet/SC integration hub](sc-integration-hub.md) | AIO-786 | After the first release, an SC network may host a small hub on the field interface that admits only enrolled peers, such as a BMS, enrolled by UUID, VMACs and leaf digests; the site's SC hub for field controllers waits for the standby pair |
 
 Also read: [Engineering and commissioning](engineering-commissioning.md) for the `kelva` tool's site
@@ -85,7 +85,7 @@ Path rule: [`model.md`](../../.claude/rules/model.md).
 
 | Note | Issue | What it settles |
 | --- | --- | --- |
-| [Site model](site-model.md) | AIO-9, AIO-61 | The node's record of what the building is (spaces, equipment, points and how they relate): typed tables, tenants with dates, drafts, published revisions, the generated graph and binder requests |
+| [Site model](site-model.md) | AIO-9, AIO-61 | The node's record of what the building is (spaces, equipment, points and how they relate): typed tables, a site’s own types and declared tags, tenants with dates, drafts, published revisions, the generated graph and binder requests |
 | [Photos, documents and other attached files](file-store.md) | AIO-979, AIO-980 | One file store on the node: bytes named by digest, an attachment that names its record, images made again in the limited child process, PDFs never opened, its own size limit, and a removal that leaves a trace |
 
 ## Runtime and control: `kelva-runtime`, `kelva-faults`
@@ -116,7 +116,7 @@ schedule crates; the demand and energy crates join it when they exist.
 | [Occupant events, reports, the staff page and the space read](occupant-services.md) | AIO-960, AIO-961, AIO-962, AIO-963 | What a tenant app hears about its own requests, the report type and the comfort call record, where staff work through both, and the one answer an app may read about a space |
 | [Demand response and the demand state](demand-response.md) | AIO-58 | One demand state per demand group from every demand signal, turned into setpoint shifts by verified library sequences; the `kelva-demand` crate, OpenADR 3 and the event report |
 | [Metering, energy and emissions](metering-energy-emissions.md) | AIO-334 | Energy as a ledger: trusted meter intervals, energy by meter, building and use, and emissions from published factor sets stamped with their edition |
-| [Energy baselines and savings](energy-baselines.md) | AIO-930 | What a change to the building saved: one published regression on outdoor temperature, a range on every result, a locked baseline, adjustments a person records, and the import of utility files and bills; built first after v0.12 |
+| [Energy baselines and savings](energy-baselines.md) | AIO-930 | What a change to the building saved: one published regression on outdoor temperature, a range on every result, a locked baseline, adjustments a person records, and the import of utility files and bills; built at v0.14 Savings, after v0.13 Link |
 
 ## API and agents: `kelva-api`
 
@@ -213,7 +213,8 @@ On 2026-12-22 the owner split the large releases into smaller ones and moved 40 
 pilot. The releases are now v0.1 Thin slice, v0.1.1 Corrections, v0.2 Core, v0.3 Collect, v0.4 Serve,
 v0.5 Watch, v0.5.1 Faults, v0.6 Command, v0.7 Diagnose, v0.7.1 Commission, v0.8 Schedules, v0.8.1
 Operate, v0.9 Notify, v0.10 Sequences, v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden and v0.12 First
-release, the pilot. After it come v0.13 Savings, v0.14 Tenants and v0.15 Integrate. The later ones take
+release, the pilot. After it came v0.13 Savings, v0.14 Tenants and v0.15 Integrate, each one number higher since
+2026-12-24 (below). The later ones take
 minor numbers because the store layout may change only at a minor version once it is frozen.
 The notes were converted the same day: every line that says when something ships carries today's name.
 A line that records what was decided, amended or first planned keeps the name it had then. Later that
@@ -222,17 +223,28 @@ day the owner added v0.10.1 Engineer between v0.10 and v0.11, and the notes were
 simulated runs that [the performance budget](performance-budget.md) names, and the notes were converted
 the same day. So a line with an earlier date may now say "the first candidate of v0.12" where it said
 "the pilot" or "the first real site" for the start of the freeze (moved by the design lead), and "after
-the first release" where it said "after the pilot". Read a dated line this way:
+the first release" where it said "after the pilot". On 2026-12-24 the owner added v0.5.2 Install between
+v0.5.1 and v0.6: the node as a package that a person installs beside a building's own system, and that only
+reads. It takes a first part of the package, the host firewall, the backup and the guide from v0.12, and the
+rest of each stays there. The owner decided the same day that such a site keeps everything when it moves
+to v0.12: the layout of v0.5.2 is layout number 1, and v0.12 converts it once.
+Read a dated line this way:
 
 | A dated line says | The work is now in |
 | --- | --- |
 | v0.5 Watch | v0.5 Watch (alarms, histories, trends, the first pages), or v0.5.1 Faults (fault rules and cases, the device and model review pages, the demo, the developer preview) |
 | v0.7 Commission | v0.7 Diagnose (the toolbox, the `kelva` tool's site commands, the read-only graph canvas, the export to a BMS), or v0.7.1 Commission (the commissioning job, readiness, checkout, the file store) |
-| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day, comfort calls included), v0.14 Tenants (occupant requests, after-hours use, tenant records), or v0.15 Integrate (the Haystack and Brick view, settings profiles) |
+| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day, comfort calls included), v0.15 Tenants (occupant requests, after-hours use, tenant records), or v0.16 Integrate (the Haystack and Brick view, settings profiles) |
 | v0.10 Sequences, for the drawn editor, replay on the canvas, “Open as blocks” and “How it is meant to run” | v0.10.1 Engineer |
 | v0.10 to v0.12, for meters, energy and emissions | v0.11.1 Energy |
 | v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
-| v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.15 Integrate |
+| v0.12 First release, for the package, the host firewall, the bundle and the install guide | v0.5.2 Install as far as a node that only reads needs them on one version, the rest v0.12 |
+| v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.16 Integrate |
 
 Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
 issue's milestone wins.
+
+On 2026-12-24 the owner put v0.13 Link, the site link, straight after v0.12, and the three releases after it
+moved up one number: v0.14 Savings, v0.15 Tenants and v0.16 Integrate. The notes were converted the same day, their
+dated lines included: a line about 2026-12-22 that says work moved to v0.14, v0.15 or v0.16 gives the number that
+the release has now. Changelog fragments, issues and comments from before keep the number they were written with.
