@@ -13,8 +13,7 @@ fn of_two_that_take_the_same_rule_in_at_once_one_makes_the_program_and_both_name
         let store = Store::open(&node.folder.file()).unwrap();
         let writers = [1, 2].map(|fresh| (fresh, store.writer(&tables()).unwrap()));
         let (identity, by) = (MADE.identity(), node.by());
-        let files = (MADE.vectors, MADE.card);
-        let rule = LibraryRule::from_parts(MADE.bundle_id, MADE.cxf, files, &identity).unwrap();
+        let rule = MADE.rule(&identity).unwrap();
         let together = Barrier::new(writers.len());
         // Nothing in a thread may panic before the barrier: the other would wait for it for ever.
         let programs = thread::scope(|scope| {

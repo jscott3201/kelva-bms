@@ -6,6 +6,7 @@ mod killed;
 mod library;
 
 use std::fs;
+use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
@@ -54,6 +55,17 @@ impl Folder {
         let other = Connection::open(self.file()).unwrap();
         let unchecked = "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF;";
         other.execute_batch(&format!("{unchecked}{does}")).unwrap();
+    }
+
+    /// Makes the first page of this table or index one that nobody can read, as a disk does that fails.
+    fn damages(&self, name: &str) {
+        self.by_hand("PRAGMA wal_checkpoint(TRUNCATE)");
+        let reader = Connection::open(self.file()).unwrap();
+        let sql =
+            "SELECT (rootpage - 1) * page_size FROM sqlite_schema, pragma_page_size WHERE name = ?";
+        let at: i64 = reader.query_row(sql, [name], |row| row.get(0)).unwrap();
+        let file = fs::File::options().write(true).open(self.file()).unwrap();
+        file.write_all_at(&[0xFF; 64], at.unsigned_abs()).unwrap();
     }
 }
 
@@ -105,6 +117,15 @@ impl Made<'_> {
             content_id: self.content_id.replace(' ', "-"),
             engine_version: self.engine_version.to_owned(),
         }
+    }
+
+    /// The rule that has this identity.
+    fn rule<'a>(&self, identity: &'a ProgramIdentity) -> Result<LibraryRule<'a>, Refused>
+    where
+        Self: 'a,
+    {
+        let files = (self.vectors, self.card);
+        LibraryRule::from_parts(self.bundle_id, self.cxf, files, identity)
     }
 }
 
@@ -165,8 +186,7 @@ impl Node {
     /// Takes the rule in, with this id for a new program. Nothing of it stays when it is refused.
     fn takes_in(&mut self, made: Made<'_>, fresh: u8) -> Result<ProgramId, Refused> {
         let (identity, by) = (made.identity(), self.by());
-        let files = (made.vectors, made.card);
-        let rule = LibraryRule::from_parts(made.bundle_id, made.cxf, files, &identity)?;
+        let rule = made.rule(&identity)?;
         let taken_in = self
             .writer
             .change(|change| take_in(change, &rule, id(fresh), &by));
@@ -310,21 +330,16 @@ fn one_changed_byte_of_the_source_is_another_revision_of_the_same_program() {
         let found = node.read(|moment| revision(moment, made.key()));
         assert_eq!(found.unwrap().unwrap().cxf, made.cxf);
     }
-    let keys = node
-        .entries()
-        .into_iter()
-        .map(|(_, body)| body["program_key"].clone());
+    let entries = node.entries().into_iter();
+    let keys = entries.map(|(_, body)| body["program_key"].clone());
     let expected = [MADE, changed].map(|made| json!(made.key().to_string()));
     assert_eq!(keys.collect::<Vec<_>>(), expected);
 }
 
 #[test]
 fn another_version_of_the_engine_adds_what_it_calls_the_program_and_renames_nothing() {
-    let later = Made {
-        content_id: "another content id",
-        engine_version: "0.14.0",
-        ..MADE
-    };
+    let later = ("another content id", "0.14.0");
+    let later = MADE.with(|it| (it.content_id, it.engine_version) = later);
     let mut node = Node::with_a_program();
     assert_eq!(node.takes_in(later, 2), Ok(id(1)));
     assert_eq!(node.rows(), [1, 1, 2, 2]);
@@ -371,38 +386,31 @@ fn what_is_stored_is_never_written_over_and_a_refusal_leaves_nothing_behind() {
 fn a_rule_that_is_past_a_bound_or_whose_content_id_is_of_another_source_is_refused() {
     let mut node = Node::new();
     let longest = vec![b' '; MAX_FILE];
-    let whole = Made {
-        cxf: &longest,
-        card: &longest,
-        vectors: &longest,
-        ..MADE
-    };
+    let all = &*longest;
+    let whole = MADE.with(|it| (it.cxf, it.card, it.vectors) = (all, all, all));
     assert_eq!(node.takes_in(whole, 1), Ok(id(1)));
     let found = node.read(|moment| revision(moment, whole.key()));
     assert_eq!(found.unwrap().unwrap().cxf, longest);
     assert_eq!(node.file(whole, FileKind::Card, &longest), Some(longest));
 
     let too_long = &*vec![b' '; MAX_FILE + 1];
-    let cxf = MADE.with(|it| it.cxf = too_long);
-    let card = MADE.with(|it| it.card = too_long);
-    let vectors = MADE.with(|it| it.vectors = too_long);
     for (made, what) in [
-        (cxf, "CXF source"),
-        (card, "card"),
-        (vectors, "vector file"),
+        (MADE.with(|it| it.cxf = too_long), "CXF source"),
+        (MADE.with(|it| it.card = too_long), "card"),
+        (MADE.with(|it| it.vectors = too_long), "vector file"),
     ] {
         assert_eq!(node.takes_in(made, 2), Err(Refused::TooLong(what)));
     }
 
     let (long, longer) = ("i".repeat(256), "i".repeat(257));
     for word in ["", "two\nlines", "\u{202e}", &longer] {
-        let bundle = MADE.with(|it| it.bundle_id = word);
-        let content_id = MADE.with(|it| it.content_id = word);
-        let engine = MADE.with(|it| it.engine_version = word);
         for (made, what) in [
-            (bundle, "id of the bundle"),
-            (content_id, "content id"),
-            (engine, "version of the engine"),
+            (MADE.with(|it| it.bundle_id = word), "id of the bundle"),
+            (MADE.with(|it| it.content_id = word), "content id"),
+            (
+                MADE.with(|it| it.engine_version = word),
+                "version of the engine",
+            ),
         ] {
             assert_eq!(node.takes_in(made, 2), Err(Refused::NotAWord(what)));
         }
@@ -418,10 +426,8 @@ fn a_rule_that_is_past_a_bound_or_whose_content_id_is_of_another_source_is_refus
     assert_eq!(found, Ok(vec![long.identity()]));
 
     let of_another = MADE.with(|it| it.cxf = b"{}").identity();
-    let files = (MADE.vectors, MADE.card);
-    let rule = LibraryRule::from_parts(MADE.bundle_id, MADE.cxf, files, &of_another);
     let refused = Refused::OtherSource(of_another.key, MADE.key());
-    assert_eq!(rule.err(), Some(refused));
+    assert_eq!(MADE.rule(&of_another).err(), Some(refused));
 }
 
 #[test]
@@ -444,25 +450,19 @@ fn every_error_says_in_words_what_is_wrong_and_which_record_it_is_about() {
     }
     let engine_version = "0.13.0".to_owned();
     let program = Box::new(program_with(id(1), MADE));
+    let other_program = Refused::SourceOfAnother { key, program };
+    let other_content_id = Refused::OtherContentId {
+        key,
+        engine_version,
+    };
+    let taken = Refused::IdTaken(id::<kelva_base::id::kind::Program>(1).into());
     for (refused, names) in [
         (Refused::TooLong("card"), ["card", "1048576"]),
         (Refused::NotAWord("content id"), ["content id", "256"]),
         (Refused::OtherSource(other, key), [&*other_text, &*key_text]),
-        (
-            Refused::SourceOfAnother { key, program },
-            ["TST-0001", &key_text],
-        ),
-        (
-            Refused::OtherContentId {
-                key,
-                engine_version,
-            },
-            ["0.13.0", &key_text],
-        ),
-        (
-            Refused::IdTaken(id::<kelva_base::id::kind::Program>(1).into()),
-            [&*program_id(1), "already"],
-        ),
+        (other_program, ["TST-0001", &key_text]),
+        (other_content_id, ["0.13.0", &key_text]),
+        (taken, [&*program_id(1), "already"]),
         (NotAppended::NoNumberLeft.into(), ["journal", "entry"]),
     ] {
         let text = refused.to_string();
@@ -477,46 +477,34 @@ fn a_source_and_a_file_are_in_no_debug_text() {
     let digest = Digest::of(MADE.card);
     let card = node.read(|moment| file(moment, MADE.key(), FileKind::Card, digest));
     let (key, bytes) = (MADE.key().to_string(), format!("bytes: {}", MADE.cxf.len()));
-    let shown = [format!("{found:?}"), format!("{card:?}")];
-    assert!(
-        shown[0].contains(&key) && shown[0].contains(&bytes),
-        "{shown:?}"
-    );
-    assert!(shown[1].contains(&digest.to_string()), "{shown:?}");
+    let shown = format!("{found:?} {card:?}");
+    for part in [key, bytes, digest.to_string()] {
+        assert!(shown.contains(&part), "{shown}");
+    }
     for part in ["source", "severity"] {
         // Neither as text nor as the numbers of its bytes.
         let numbers = format!("{:?}", part.as_bytes());
-        let numbers = numbers.trim_matches(['[', ']']);
-        assert!(
-            shown
-                .iter()
-                .all(|it| !it.contains(part) && !it.contains(numbers))
-        );
+        assert!(!shown.contains(part) && !shown.contains(numbers.trim_matches(['[', ']'])));
     }
 }
 
 #[test]
 fn the_name_of_a_person_is_in_no_text_of_who_approved_or_stored_something() {
     const PERSON: &str = "Ada Example";
-    let name = || Name::new(PERSON).unwrap();
+    let (id, name) = (id(3), Name::new(PERSON).unwrap());
+    let actor = Actor::from(Who::Person {
+        id,
+        name: name.clone(),
+    });
     let pass = DeviceFault::Pass {
         reason: kelva_points::text::FieldText::new("It judges the sensor"),
-        approved_by: Author::Person {
-            id: id(3),
-            name: name(),
-        },
+        approved_by: Author::Person { id, name },
     };
-    let by = By {
-        actor: Actor::from(Who::Person {
-            id: id(3),
-            name: name(),
-        }),
-        ..Node::new().by()
-    };
+    let stamp = Node::new().by().stamp;
+    let by = By { actor, stamp };
     for text in [format!("{pass:?}"), format!("{by:?}")] {
         assert!(!text.contains("Ada"), "{text}");
         // It says which person it was.
-        let id = id::<kelva_base::id::kind::Person>(3).to_string();
-        assert!(text.contains(&id), "{text}");
+        assert!(text.contains(&id.to_string()), "{text}");
     }
 }

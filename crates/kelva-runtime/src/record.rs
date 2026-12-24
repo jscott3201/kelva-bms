@@ -113,7 +113,7 @@ pub enum Record {
 /// Why a record cannot be read. Nothing of what it says came out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreadable {
-    /// The node store itself.
+    /// The node store itself, such as a page of it that is malformed.
     Store(StoreError),
     /// The record is not as it was stored: somebody has altered it, or the disk has.
     Altered(Record),
@@ -124,8 +124,10 @@ pub enum Unreadable {
 /// Why a program was not stored. The change is to be given up then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// The store itself, or a record that is there already and cannot be read.
+    /// A record that is there already cannot be read, whatever the reason. The store may take others all the same.
     Unreadable(Unreadable),
+    /// The store does not take the change.
+    Store(StoreError),
     /// The source or a file of the program, as this says, has more than [`MAX_FILE`](program::MAX_FILE) bytes.
     TooLong(&'static str),
     /// This is not 1 to 256 visible ASCII characters: the id of the bundle, the content id or the version of the engine.
@@ -167,7 +169,7 @@ macro_rules! from {
 
 from! {
     StoreError => Unreadable::Store;
-    StoreError => Refused::Unreadable;
+    StoreError => Refused::Store;
     Unreadable => Refused::Unreadable;
     NotAnEntry => Refused::Entry;
     NotAppended => Refused::Journal;
@@ -202,6 +204,7 @@ impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unreadable(why) => why.fmt(f),
+            Self::Store(why) => why.fmt(f),
             Self::TooLong(what) => write!(
                 f,
                 "the {what} of the program has more than {} bytes",

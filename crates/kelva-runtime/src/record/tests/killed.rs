@@ -36,13 +36,10 @@ fn a_process_that_takes_a_rule_in() {
         return;
     };
     let mut node = Node::at(Folder(folder.into()));
-    let (cxf, identity, by) = (large(MADE.cxf), MADE.identity(), node.by());
-    let identity = ProgramIdentity {
-        key: ProgramKey::of(&cxf),
-        ..identity
-    };
-    let files = (MADE.vectors, MADE.card);
-    let rule = LibraryRule::from_parts(MADE.bundle_id, &cxf, files, &identity).unwrap();
+    let (cxf, by) = (large(MADE.cxf), node.by());
+    let made = MADE.with(|it| it.cxf = &cxf);
+    let identity = made.identity();
+    let rule = made.rule(&identity).unwrap();
     let stored = node.writer.change(|change| {
         take_in(change, &rule, id(1), &by)?;
         says(PLACES[0]);
@@ -78,13 +75,8 @@ fn a_kill_leaves_all_of_a_rule_or_nothing_and_the_next_start_takes_it_in() {
 
         let mut node = Node::at(folder);
         let count = i64::from(is_there);
-        let left = [count, count, count, 2 * count];
-        let entries = usize::from(is_there);
-        assert_eq!(
-            (node.rows(), node.entries().len()),
-            (left, entries),
-            "{place}"
-        );
+        let left = ([count, count, count, 2 * count], usize::from(is_there));
+        assert_eq!((node.rows(), node.entries().len()), left, "{place}");
         let cxf = large(MADE.cxf);
         let made = MADE.with(|it| it.cxf = &cxf);
         let expected = if is_there { id(1) } else { id(2) };
