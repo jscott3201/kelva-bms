@@ -368,6 +368,8 @@ A part that was given up may still write until the process ends, so an entry of 
 
 None of this says whether an instance may continue from its snapshot: the snapshot’s own row decides that ([runtime-host.md](runtime-host.md)). The start log of the supervision note is kept apart, because it is written before the store opens ([supervision-recovery.md](supervision-recovery.md)).
 
+**Programs and bindings.** Two kinds by the service `runtime` (design lead, 2026-12-24, AIO-282): `runtime.program.stored`, one for each new program revision, and `runtime.binding.stored`, one for each new binding revision. The subject is the `pg_` or the `bn_` id. The body of the first has the program key, which tells the revisions of one program apart, and that of the second has the program key and the equipment. A start that stores nothing new writes neither, and a corrected card or a content id for another engine version is no new revision.
+
 **Reading by cursor** (design lead, 2026-12-22, AIO-617). A cursor names the journal and a sequence number.
 
 - **The journal’s id** (`jn_`) is in `base_journal_identity`, a table of `kelva-base` with one row. It is minted in the change that raises the start counter, before the first entry of that start, when the journal has none or what stands there is no id. It is in the bundle and not in the site export. Whatever puts an older copy of the store in place mints a new one, since that copy gives numbers a second time: a restore, and the return or rollback of an update. Only a store that a restore or a rollback displaced keeps its id when it comes back, because the one that replaced it had its own. A cursor of another journal is refused, and so is one that is ahead of the last entry, and a read of a journal without an id.

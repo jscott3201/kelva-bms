@@ -75,8 +75,8 @@ that the table at the end names before you build a part of it.
   an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock like command authority.
   A clock that now reads earlier than at the last accepted frame gives an unknown gap: start fresh.
   A confirmed loss adds to a boot clock gap, never to a UTC gap.
-- A fault rule continues after a restart only from an orderly stop and within a period and a
-  quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
+- After a restore no instant less than 3/4 period after the last frame is taken. A fault rule
+  continues only from an orderly stop and within a period and a quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
   which every input is current; so does the next frame on time after a late one, although it reads
   continuous. The two daily rules run every slot instead, and the close of a day that did not run
   from local midnight, or lost over an hour of readings, is hidden. A restore with no slot missed
@@ -84,7 +84,7 @@ that the table at the end names before you build a part of it.
   Admission refuses a rule without a restart class. A second panic within an hour parks
   (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
   boundary, its gate included. A fresh engine is made on the scan thread, from the seed, in a frame that
-  is not continuous, a late one too, and again in the next on time; the loader does the first one and the one
+  is not continuous, a late one too, and again in the next on time; the loader does the first and the one
   after a panic, and never takes an order again that hung it: that program's waiting and later orders park
   (AIO-663), and so does a running instance of it in the frame that needs a fresh engine, after a panic too
   (AIO-756).
@@ -92,7 +92,7 @@ that the table at the end names before you build a part of it.
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a
   plain sum: a sampler or a unit delay behind a delay waits for its own next instant. Round it up to
-  a whole frame after each block. Clear also needs every ready output of the rule to be true. The
+  a whole frame after each block. Clear also needs every ready output true. The
   rule's vectors check the span in tests; admission refuses nothing for a difference. It refuses a
   rule with a block on that path that has no such time (a hysteresis, a counter, a latch, a loop),
   unless the rule is on the note's named list. An edge (`Edge`, `FallingEdge`, both
@@ -106,13 +106,12 @@ that the table at the end names before you build a part of it.
 - Snapshots: every instance whose run would go on, at an orderly stop, to flash; sequences also to memory when a hold
   has lasted as long as the lease and, for one that becomes active, at promotion and rollback;
   active ones also to memory on a timer and to flash inside their share of the daily write budget.
-  They restore to the engine's exact bytes. A fault rule's serves only the next start.
+  They restore to exact bytes. A fault rule's serves only the next start.
 - Memory budget: measure an instance's footprint per program revision and engine version; a pin
   advance re-measures before admission. A load refused for memory refuses the deployment, not a frame.
-- Run-time warnings are counted per instance and code; one that repeats raises one
-  condition while it lasts.
+- Run-time warnings count per instance and code; a repeated one raises one condition.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
-  after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
+  after a hypervisor pause: each tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
 - Shedding (v0.5.1): a rule that overloads by itself, shadows, fault rules, never an active
   sequence; by processor time over five minutes.
