@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use kelva_base::clock::trust::SimulatedTrust;
+use kelva_base::clock::trust::{BootWait, ClockState, SimulatedTrust, TrustReason};
 use kelva_base::clock::{BootId, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
@@ -98,6 +98,34 @@ pub fn boot(id: &str, clock_is_trusted: bool) -> Boot {
             false => SimulatedTrust::untrusted().trust(),
         },
     }
+}
+
+/// The run `id` of the boot clock, in which the node waits for its clock until the test says that this is over.
+pub fn waiting(id: &str) -> (Boot, SimulatedTrust) {
+    let trust = SimulatedTrust::new(ClockState {
+        reason: TrustReason::NotSynchronised,
+        wait: BootWait::Waiting,
+    });
+    (in_run(id, &trust), trust)
+}
+
+/// The run `id` of the boot clock, with what `trust` says of the civil clock.
+pub fn in_run(id: &str, trust: &SimulatedTrust) -> Boot {
+    Boot {
+        clock: trust.trust(),
+        ..boot(id, false)
+    }
+}
+
+/// The wait for the clock is over: a time service has set it, or none has answered in time.
+pub fn end_the_wait(trust: &SimulatedTrust, is_trusted: bool) {
+    trust.set(match is_trusted {
+        true => SimulatedTrust::trusted().trust().now(),
+        false => ClockState {
+            reason: TrustReason::NotSynchronised,
+            wait: BootWait::Untrusted,
+        },
+    });
 }
 
 /// Has the time service put the clock of the site back by 20 minutes, right after so many readings of it more. It is trusted
@@ -331,10 +359,12 @@ impl Site {
         };
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
+        let of_this_start = settings.boot.clone();
         let (device, clock) = (Box::new(device), self.clock.clock());
         let (path, commands) =
             CommandPath::open(settings, device, &store, clock, Heartbeat::default())?;
         self.wire.read_ledger(&file);
+        self.wire.node_starts_in(of_this_start);
         let told = Arc::clone(&read_backs.lock().unwrap().told);
         self.wire.node_is_told(told);
         turns.node_runs(Commands::clone(&commands), points);
