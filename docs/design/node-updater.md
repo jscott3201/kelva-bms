@@ -355,7 +355,10 @@ replaced store, so nothing of this holds there ([configuration-identity.md](conf
     access back depends on it
     ([settings-and-rights.md](settings-and-rights.md), "Ending access");
   - a password or second factor that was set since, in the form that both builds know. Where the incoming build cannot
-    take one, the old one stops working and the person sets it anew. Every session ends.
+    take one, the old one stops working and the person sets it anew. Every session ends;
+  - a reset that still waits for its invite code: what it ended stays ended. The code itself is void, like every open
+    invite code, and an Administrator makes a new one
+    ([configuration-identity.md](configuration-identity.md), "Invite codes").
 - **Standing remote access for outside parties** is off after a rollback and a restore, and no outside grant has the
   flag. After a return the setting is on, and a grant has its flag, only where both stores have it. A restore turned
   both off, so the return to a displaced store leaves them off, and an owner administrator turns them on again.
