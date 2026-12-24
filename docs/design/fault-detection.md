@@ -163,7 +163,7 @@ A fault rule written on site, by a person or drafted by an agent, enters the nod
 2. **Shape.** The same outputs as a library rule: the fault output and optionally a window-valid output. It never writes equipment. It declares its inputs and a tick from the periods the host accepts for fault rules.
 3. **Evidence.** Its own vectors, at least one case that must raise the fault and one that must stay clear (decided 2026-12-19). The node replays them at admission and after every engine change. A test kept from a replay with a forced input is not one of them ([engineering-workflows.md](engineering-workflows.md), “Keeping a replay as a test”). Its evidence level is “site”, shown wherever the rule appears.
 4. **Gate and trial.** Unchanged: a gate or a named waiver, a history replay, the silent run, and a named person makes it live.
-5. **Agents.** An agent at autonomy 4 may draft a rule and its vectors and propose it; only a person makes it live.
+5. **Agents.** An agent at autonomy 4 may draft a rule and its vectors, and with the right Shadow own draft start its silent run; only a person makes it live.
 6. **Cases.** The same lifecycle and re-test. The author sets severity 2 to 4; severity 1 needs a person’s named approval.
 7. **Impact.** Shown only when measured, never estimated, since no card range exists.
 8. **Library path.** A site rule may be exported as a contribution to the library, reviewed there under the library’s rules. The node never changes a library rule.
@@ -284,7 +284,7 @@ The report states what happened and does not claim an accuracy.
 
 ### Going live
 
-A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may replay a rule over history and read reports, and may propose enabling a rule or a set of them, to start a trial or to go live, and a retune. It starts no trial, labels nothing and makes nothing live. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
+A named person with Fault work ([settings-and-rights.md](settings-and-rights.md)) makes a rule live, per deployment or for a reviewed set. The proposed defaults are a silent run of 7 days and at least 1,000 evaluated frames, both settable per site and per rule. An agent may replay a rule over history and read reports, and may propose enabling a rule or a set of them, to start a trial or to go live, and a retune. It labels nothing and makes nothing live, and it starts no trial but a silent run of a rule that it wrote itself, under a grant (owner, 2026-12-24, AIO-157; [agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). Making that rule live removes the run’s end date in the same publish. This mirrors the decision that only people promote a sequence, with a lower bar because a fault rule cannot write.
 
 A rule that is live keeps its trial report, and the same figures keep accumulating as running statistics, so the question “is this rule still worth its noise” has a standing answer.
 
@@ -548,11 +548,11 @@ An agent uses the same API under its own grant. The owner decided the limits on 
 
 | An agent may | An agent may not |
 | --- | --- |
-| Read everything above | Make a rule live, pause or retire one |
+| Read everything above | Make a rule live, pause or retire one, but for ending a silent run that it started and that is still its own |
 | Add notes, attach analysis, and propose a diagnosis with its reasoning | Record a gate, an installation fact or a waiver |
 | Draft a work item for a person to send, and propose rules to enable, a retune, or a dismissal or snooze of a case of severity 1 or 2 or one that holds a posted alarm | Close a case, or acknowledge, snooze or dismiss one of severity 1 or 2 or one that holds a posted alarm |
 | Under a grant, acknowledge, snooze and dismiss cases of severity 3 and 4 that hold no posted alarm, with a reason and, for a snooze, an end date | Label an episode as a real fault or a false alarm in the field evidence |
-| Run a history replay and read its report; read a findings report and run its preview | Change severity; issue a findings report; start a set in trial; import a file pack’s rule choices |
+| Run a history replay and read its report; read a findings report and run its preview | Change severity; issue a findings report; start a trial, but for a silent run of a rule it wrote, under a grant; import a file pack’s rule choices |
 
 Each proposal is a record a person accepts or rejects in one step, and the acceptance is the person’s act in the audit trail. Triage by an agent is recorded as the agent’s act. An agent’s dismissal as a false alarm is counted apart from people’s labels in a rule’s statistics and is left out of exported field evidence, so a rule’s record on real buildings rests on what people confirmed. A person can reopen any case an agent set aside, and the agent stop switch ends agent triage with everything else agents do. With AI off, nothing in this table is missing from the product; only the proposals are.
 
@@ -570,7 +570,7 @@ A failed comparison is a **conformance finding**: “the controller’s supply a
 
 ### Shadow execution beside an existing controller
 
-A shadow deployment computes what a sequence would command and writes nothing. Its divergence report is the bar a sequence must pass before a person promotes it. The fault service takes one thing from it: a shadow that diverges persistently after promotion-grade agreement is a finding, usually that something on site changed. Before that point, divergence is trial data for the sequence and belongs to its own report, not to the case list.
+A shadow deployment computes what a sequence would command and writes nothing. Its divergence report is the bar a sequence must pass before a person promotes it. The fault service takes one thing from it: a shadow that diverges persistently after promotion-grade agreement is a finding, usually that something on site changed. An agent run, one that an agent started and that is still its own, never makes one: its divergence stays in its report ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). Before that point, divergence is trial data for the sequence and belongs to its own report, not to the case list.
 
 Fault rules get the same treatment in reverse. A new revision of a rule, or a retune, runs silently beside the live one. The service reports where their answers differ before the new one replaces the old.
 
@@ -664,7 +664,7 @@ Seven questions, each brought as its own decision card in this order. The table 
 | 1 | Must a fault rule pass a trial and be made live by a named person before it opens cases? | Yes. Silent run of 7 days and 1,000 evaluated frames by default, set per site; history replay where history allows | Decided 2026-12-19, as recommended |
 | 2 | May a rule go live without a recorded gate for its card’s precondition? | No. A gate, or a named person’s waiver with a reason | Decided 2026-12-19, as recommended |
 | 3 | What closes a case? | A passing re-test by the same rule. A person may close without one, with a reason, shown as closed unverified | Decided 2026-12-19, as recommended |
-| 4 | What may agents do with rules and cases? | Read, annotate, analyse and propose. People make rules live, label, dismiss, snooze and close | Decided 2026-12-19, wider than recommended: agents may also acknowledge, snooze and dismiss cases of severity 3 and 4 under a grant |
+| 4 | What may agents do with rules and cases? | Read, annotate, analyse and propose. People make rules live, label, dismiss, snooze and close | Decided 2026-12-19, wider than recommended: agents may also acknowledge, snooze and dismiss cases of severity 3 and 4 under a grant. Widened 2026-12-24 (owner, AIO-157): under a grant they may start a silent run of a rule they wrote |
 | 5 | Does a snooze need an end date? | Yes. Default 30 days, ceiling one year; “until released” is a separate right with a review date | Decided 2026-12-19, as recommended |
 | 6 | What impact figure may a case show? | A computed figure only from this building’s measurements; otherwise the card’s range labelled as a population estimate, with hours in fault | Decided 2026-12-19, as recommended |
 | 7 | How are cases grouped in the first release? | Only by relations the library declares: suppression, adjudication and clusters. No inferred causes | Decided 2026-12-19, as recommended |
