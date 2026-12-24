@@ -158,6 +158,22 @@ fn tasks_that_hang_keep_no_start_away_and_each_is_forgotten_when_it_has_ended() 
     );
 }
 
+/// Its failures alone park it, although it has no room for a single thread that hangs.
+#[test]
+fn a_task_that_hangs_parks_no_part_with_a_limit_before_it_has_failed_too_often() {
+    let mut tried = Tried::new(ChildSpec {
+        restart_limit: SPEC.restart_limit,
+        hanging_limit: 1,
+        ..TASK
+    });
+    for seconds in [1, 2, 4] {
+        tried.falls_silent();
+        tried.backs_off(seconds);
+        tried.until(ChildState::Running);
+    }
+    assert!((0..100).any(|_| tried.look_after(SECOND) == ChildState::Parked));
+}
+
 /// The threads of its starts are its own, and each of them stays for as long as what it waits for.
 #[test]
 fn three_starts_that_hang_keep_the_next_one_away_until_one_of_them_has_ended() {
