@@ -60,6 +60,13 @@
 //! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why. There is
 //! no error while the store is only slow.
 //!
+//! **A claim that ends because the clock is not right yet.** After a restart of the machine only a trusted time of day
+//! can tell how much of a claim's time is left, and a time service needs a while for it. So as long as the node
+//! [waits for its clock](kelva_base::clock::trust::BootWait), it is undecided how long a claim from before lasts, and
+//! nothing is written to its slot for the sake of time. Everything that needs no time of day goes ahead: a new write, a
+//! release, an end that was decided before, a claim of this run, and what is read in the slot. When the wait is over,
+//! every undecided claim is judged by one reading of the clock. None gets more time than it had at the beginning.
+//!
 //! **An end that waits for the disk.** An end is stored before anything is sent for it. So on a healthy disk the last of
 //! many ends goes after the changes of all of them. For a slow one the ends that are due wait about a second, all of them
 //! together. While the disk fails, is busy or slow, or never answers, claims end from memory. No claim is made while it

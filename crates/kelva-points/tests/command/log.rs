@@ -13,7 +13,8 @@ use tracing::subscriber::{DefaultGuard, NoSubscriber, set_default};
 use tracing_subscriber::fmt;
 
 use crate::support::{
-    Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, id, lasting, set, turn,
+    Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_of, end_the_wait, id, lasting, set, turn,
+    waiting,
 };
 use crate::wire::Fate;
 
@@ -406,4 +407,31 @@ async fn after_a_start_with_a_lost_device_the_log_says_once_which_slot_decides()
         let expected = if is_emptied { in_control } else { shadowed };
         assert_eq!(log.take(), [expected]);
     }
+}
+
+/// One line is about the wait, and none about each second of it. What is decided then has the lines of any other end.
+#[tokio::test(start_paused = true)]
+async fn a_start_that_waits_for_its_clock_says_so_once_and_with_how_many_claims() {
+    let log = Log::new();
+    let site = Site::new().await;
+    let node = site.start_node(boot("first", true)).await;
+    let short = lasting(MINUTE, set("a", 21.0));
+    let short = site.claim(&node, short).await.id;
+    site.claim(&node, turn("b", true)).await;
+    node.crash(&site).await;
+    log.take();
+    let (second, trust) = waiting("second");
+    let node = site.start_node(second).await;
+    let waits =
+        "INFO claims from before the machine started wait until its clock is known claims=2";
+    assert_eq!(log.take(), [waits]);
+    site.pass_quickly(2 * MINUTE).await;
+    assert_eq!(log.take(), NOTHING);
+    end_the_wait(&trust, true);
+    site.pass(2 * SECOND).await;
+    assert_eq!(log.take(), ends(short, 1, EndCause::Expired));
+    // The one that is left belongs to this run, so another start in it waits for nothing.
+    node.crash(&site).await;
+    site.start_node(waiting("second").0).await;
+    assert_eq!(log.take(), NOTHING);
 }

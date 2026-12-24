@@ -79,7 +79,8 @@ impl Claim {
     /// How long it still lasts, at `now` of the boot clock in its run `boot`. Zero once it is to end.
     ///
     /// `None` for one that was never in force, and for one whose [end](Hold::ends) belongs to another run of
-    /// the boot clock: a time of one run says nothing in another.
+    /// the boot clock: a time of one run says nothing in another. The second is so while the node waits for its clock
+    /// after a restart of the machine, and nobody knows yet how much is left.
     #[must_use]
     pub fn time_left(&self, boot: &BootId, now: MonotonicTime) -> Option<Duration> {
         let hold = self.hold.as_ref()?;
@@ -117,9 +118,10 @@ pub struct Hold {
     pub sent: Value,
     /// How long it lasts from when it was made.
     pub length: Duration,
-    /// When it ends on the boot clock. Within a run of the node only this ends it.
+    /// When it ends on the boot clock. Within a run of that clock only this ends it.
     pub ends: MonotonicTime,
-    /// The run of the boot clock that `ends` belongs to.
+    /// The run of the boot clock that `ends` belongs to. While that is an earlier one and the claim has no end, it is
+    /// undecided how long it still lasts: the node waits for its clock after a restart of the machine.
     pub boot: BootId,
     /// When it ends in UTC, if the clock was trusted when it was made. It decides only after the machine
     /// started anew, and only if the clock is trusted then.
