@@ -215,16 +215,16 @@ Each table lists a threat, who mounts it (the K-numbers of the adversaries above
 
 ### 6. The site link (after the first release)
 
-The site link (FS-29, AIO-51) is designed later, with a spike (AIO-356) on its transport. Its security requirements are fixed now so that design inherits them.
+The site link (FS-29, AIO-51) is designed in [site-link.md](site-link.md), with a spike (AIO-356) on its transport. These are its security requirements, which that note answers one by one.
 
 | # | Requirement | Why |
 | --- | --- | --- |
-| L1 | One outbound connection from the node; no inbound port on the site | No internet-facing listener |
+| L1 | Outbound connections only, at most two; no inbound port on the site | No internet-facing listener |
 | L2 | End-to-end TLS from the remote client to the node’s own listener, through the relay; the relay sees only ciphertext | A relay compromise yields no sessions and no commands for clients that pin the node’s key, and is detected through Certificate Transparency for browsers on the relay’s name ([site-link.md](site-link.md)) |
 | L3 | The site-link listener, beside the management and field listeners, with origin “site link”; never treated as site network | Emergency and test-write locality stay enforceable (AIO-15) |
 | L4 | A second factor on every remote sign-in, whatever the role’s local setting | Remote takeover is the highest-scale threat (K5) |
 | L5 | Remote access off by default, turned on per site and per person or service, with an end date for outside parties | Matches the outside-party rule of AIO-17. For an outside party the end is the access window’s or, where the site allows standing access, the remote flag’s own (A10) |
-| L6 | The relay authenticates the node by a key the node made; a node refuses a relay it was not paired with | No relay impersonation |
+| L6 | The relay authenticates the node by a key the node made; a node refuses a relay that the operator it paired with did not sign for ([site-link.md](site-link.md), “The relay list”) | No relay impersonation |
 | L7 | The same is true for a self-hosted relay | Open core keeps the same guarantees |
 
 ### 7. Updates, content and the supply chain

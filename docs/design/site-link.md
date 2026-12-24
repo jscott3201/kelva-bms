@@ -8,13 +8,21 @@ Status: all seven owner questions answered on 2026-12-20, each as recommended; t
 
 **Amended by the building occupants review (AIO-51, owner, 2026-12-21).** Occupant requests may cross the link under a setting of their own, off by default, while every other write stays off ("Control in").
 
+**Amended (AIO-51, 2026-12-24).** The owner decided when: the link comes straight after v0.12, before
+v0.13; the transport trial and the open design points start at once; and the link is built while v0.12 is
+on its 30-day run ("When it is built"). The design lead settled five points the same day: the node pins the
+key of the relay's operator, and a signed list names the relays, up to two at once ("The relay list"); a
+restored box pairs again ("Restoring a box"); relay names are random ("The relay name"); the link comes in
+two steps, a read-only one for services first ("Two steps"); and what the relay reads of a client before it
+routes it ("What the relay reads").
+
 Design only: nothing here is built or
-measured, and every timing and count is a starting value for the bench to confirm.
+measured but for one small trial ("What a first trial showed"), and every timing and count is a starting value for the bench to confirm.
 
 The site link lets people, agents and services off site reach a node without a VPN and without an
-inbound port. It is one outbound connection from the node to a relay. Everything that crosses it is
+inbound port. It is an outbound connection from the node to a relay. Everything that crosses it is
 an ordinary client of the node's own HTTPS listener, with end-to-end TLS through a relay that sees
-only ciphertext. It ships after the first release (decided 2026-12-20); remote work before then
+only ciphertext. It ships right after the first release (decided 2026-12-20 and 2026-12-24); remote work before then
 runs over the VPN roads of [remote-administration.md](remote-administration.md), under the same
 rules.
 
@@ -50,14 +58,14 @@ rules.
 
 | Layer | Ends | Authenticated by | Carries |
 | --- | --- | --- | --- |
-| Outer tunnel | Node and relay | Node: the site-link key. Relay: the key the node pinned at pairing, and its public certificate | Streams, keepalives, and the relay's note of each client's address (recorded, never trusted) |
+| Outer tunnel | Node and relay | Node: the site-link key. Relay: its key in the signed relay list, whose operator key the node pinned at pairing, and its public certificate | Streams, keepalives, and the relay's note of each client's address (recorded, never trusted) |
 | Inner session | Client and node | Node: its relay-name certificate. Client: sign-in, agent credential or service credential | HTTPS API, event stream, `/mcp`, workspace, history files |
 
-1. **The node dials out.** The link task opens one QUIC connection to the relay name it was paired
-   with, on UDP 443, and both ends authenticate.
+1. **The node dials out.** The link task opens one QUIC connection to each relay it uses, one or two of
+   the relay list, on UDP 443, and both ends authenticate.
 2. **A client dials the relay name.** A browser, an agent host or a service opens TLS to the
    node's name under the relay's domain on TCP 443. The relay reads only the server name in the
-   client hello.
+   client hello ("What the relay reads").
 3. **The relay opens a stream** on the node's tunnel for each client connection and copies bytes
    both ways. It never holds a session key.
 4. **The node terminates** the client's TLS on its site-link listener, which sits beside the two listeners of
@@ -70,6 +78,17 @@ rules.
 The relay can route, count and drop. A relay compromise yields no sessions for clients that pin
 the node's key, which our own clients do, and is detected through Certificate Transparency for
 browsers on a name in the relay's domain ("The relay operator and the node's name", requirement L2).
+
+### What the relay reads
+
+A client hello with a post-quantum key share is larger than one packet, so it often arrives in pieces.
+
+- The relay collects bytes until it can read the server name, at most 16 KiB and 10 seconds, and then
+  passes on every byte it collected, unchanged.
+- A hello that is too long, too slow, without a server name or for a name with no tunnel gets no answer:
+  the relay closes the connection, the same way each time, so the answer does not say which names exist.
+- The relay holds its pairing records locally. When the place it gets them from cannot be reached, it goes on
+  with the last ones it had.
 
 The link carries only the listener's routes. The remote tunnels of [remote-administration.md](remote-administration.md)
 (AIO-568; the BACnet foreign-device tunnel, after the first release) never ride it; carrying them
@@ -114,6 +133,21 @@ certificate, so during a renewal the old and new statements are both valid.
   validity has passed, refuses the session, fetches the statements once more, and then reports the
   node as untrusted rather than falling back to the certificate.
 
+## The relay name
+
+The node's name under the relay's domain is random: the relay draws at least 100 random bits at pairing and
+writes them as one lowercase DNS label. Public certificates are listed in public Certificate Transparency
+logs, and a name in DNS can be seen by others, so a name made from a building, its owner or its address would
+publish who uses the relay. The workspace shows the site's own name beside the random one. Pairing again
+gives a new name.
+
+**Other sites share the relay's domain.** A browser counts `a.relay.example` and `b.relay.example` as one site
+unless the domain is on the public suffix list, and the node does not rely on that list. The site-link
+listener keeps the checks that the door of the API has today: the Host must be one of the node's own names, a
+foreign Origin is refused, and so is a `Sec-Fetch-Site` other than `same-origin` or `none`, `same-site`
+included. The session cookie is bound to the one host already
+([node-lifecycle-security.md](node-lifecycle-security.md)).
+
 ## Transports
 
 QUIC gives streams with their own flow control and priority, connection migration across an address
@@ -143,14 +177,14 @@ can chain the link key to the node's published keys. Rotating the link key is a 
 **Pairing** (decided 2026-12-20, owner question 3):
 
 1. The relay's operator issues a one-time pairing code (`kelva-relay pair` on a self-hosted relay).
-2. An Administrator on site, at the console or in a site-network session, enters the relay name and
-   the code. Pairing from a remote session is refused, like every other widening
+2. An Administrator on site, at the console or in a site-network session, enters the relay's
+   domain and the code. Pairing from a remote session is refused, like every other widening
    ([settings-and-rights.md](settings-and-rights.md), case 82).
 3. The node makes the site-link key, sends its public keys and the signed statement, and pins the
-   key the relay returns.
-4. The relay's public certificate for its name must also validate, and its key must match the pin,
-   so a mis-issued public certificate alone cannot impersonate the relay (requirement L6). A
-   self-hosted relay meets the same checks (L7).
+   operator key the relay returns with the relay list that this key signed.
+4. The relay's public certificate for its name must also validate, and its key must be the one the list
+   gives for that name, so a mis-issued public certificate alone cannot impersonate the relay (requirement
+   L6). A self-hosted relay meets the same checks (L7).
 5. Unpairing narrows, so it is allowed remotely with a fresh second factor. Pairing again is local.
 
 **Rights.** Pairing and unpairing need the Administer access right and a fresh sign-in; an agent may
@@ -160,13 +194,51 @@ first tunnel handshake inside 10 minutes, or undone by the link itself, and a st
 pairing with no handshake yet undoes it; unpairing narrows and is applied at once, so the
 session that asked for it may end without confirming.
 
-**Relay key rotation.** The relay may publish a successor key signed by its current key with both
-algorithms; the node checks both signatures, re-pins and audits the change, with no site visit. A
-relay whose current key is lost or exposed cannot do this, and every node it serves pairs again on
-site.
+### The relay list
+
+One pinned relay key would make every move to another relay a visit to every site. So the node pins the key
+of the relay's operator, an Ed25519 and ML-DSA-65 pair that signs a list and nothing else (design lead,
+2026-12-24). The operator can keep it off the relay, so a break-in at a relay does not give it away.
+
+| The list holds | Rule at the node |
+| --- | --- |
+| The operator and a counter | A list whose counter is not higher than the one in use is refused, so an old list cannot be played back |
+| One to four relays, each with its name and its public keys | Every name must be under the relay domain the person entered at pairing. A list never opens another destination or port |
+| When it was signed and when it ends | A list past its end is still used, and a tunnel stays up; the node raises a Node alarm, since somebody may be holding back a newer list |
+
+- **How it arrives.** Over any working tunnel. Both signatures are checked, the change is audited, and no person
+  is asked: the list can only move the tunnel between relays of the operator the site paired with.
+- **Two tunnels.** With two or more relays on the list the node keeps tunnels to the first two it can reach.
+  The relay name points at both, a client reaches the node through either, and relays never forward to each
+  other. The limit on streams counts over both tunnels. A session does not move when its relay goes away: the
+  client connects again. With one relay on the list there is one tunnel, and the first relay we run or ship
+  needs no second.
+- **A relay key that is lost or exposed** is replaced in the next list, with no site visit.
+- **The operator key** is followed by a successor that it signs with both algorithms; the node re-pins and
+  audits it. An operator key that is lost or exposed cannot do this, and every node it serves pairs again on
+  site.
+- **A self-hosted relay** makes its operator key with `kelva-relay operator init`, on the relay's own box or on
+  another machine. On the relay's box it is simpler, and a break-in there then exposes it too; the guide says
+  so.
+
+### Restoring a box
+
+**A restored box pairs again, on site** (design lead, 2026-12-24). The private site-link key is the one key that
+no bundle carries, so two boxes never answer for one node. A restore ends the pairing in the restored store,
+says so, and leaves the relay settings filled in, so that a person only enters a new code. A restore is local
+already, so this adds no visit.
+
+- **The old box may still run.** A code that the operator issues to replace a node ends the old pairing when
+  the new one completes, and the relay then refuses the old key.
+- **Unpairing deletes the private key,** so a return to an older store or a rollback of an update, which put an
+  older store on the same box, cannot bring back a pairing that was ended. One that was not ended goes on.
+- **Paired off-site readers** keep their registration, and each reads again from its cursor by the ordinary
+  rules, or starts from a snapshot where the restore gave the journal a new id.
+
+### Checks at the start of a tunnel
 
 **Mutual authentication through an inspecting proxy.** After the outer TLS handshake, node and relay
-each sign the other's fresh challenge with their pinned keys, Ed25519 and ML-DSA-65, and both
+each sign the other's fresh challenge, the node with the site-link key and the relay with its key on the list, Ed25519 and ML-DSA-65, and both
 signatures are checked. A site whose proxy inspects TLS adds the proxy's authority as a trust
 anchor with purpose "site link, outer tunnel only", under the Manage certificates right: added
 locally only, removable remotely. The inner sessions never consult it, so the proxy sees tunnel
@@ -199,7 +271,7 @@ the node pushes to (decided 2026-12-20, owner question 1). One API, one set of r
 | Node log | `logs.read` by cursor and `logs.tail` on the event stream ([logging.md](logging.md)) | The log store's cursor |
 
 A reader states its cursor on each read. The node keeps three health points for the link (AIO-382):
-link state, path (QUIC or TCP), and, per paired off-site reader, how far its copy lags. A Node alarm
+link state and path (QUIC or TCP), each per tunnel, and, per paired off-site reader, how far its copy lags. A Node alarm
 warns when a lag nears the retention of the hot store, the journal or the audit trail. Retention
 still applies: a reader whose cursor falls past it starts again from a snapshot and the sealed files
 still on the node, and the gap is recorded. Store-and-forward needs nothing more, since journal,
@@ -295,8 +367,10 @@ Watching is `kelva_watch` resumed by cursor, and a site whose link is down reads
 
 The relay is open: a `kelva-relay` binary in this repository (decided 2026-12-20, owner question 7), the same code any
 operator runs. It holds no site data and no session keys. It keeps a pairing record per node and routes
-client connections by server name. The open relay serves one owner's sites; running many relays
-behind a load balancer is not designed here.
+client connections by server name. The open relay serves one owner's sites. Two relays of one operator on
+one relay list are designed ("The relay list"); how they share their pairing records is settled with the
+build issues, and a record holds public keys only. Running many relays behind a load balancer is not designed
+here.
 
 ## Exposure and the threat model
 
@@ -305,7 +379,7 @@ profile allows exactly them, each through the egress guard:
 
 | Destination | Port | Why |
 | --- | --- | --- |
-| The paired relay name | UDP 443 and TCP 443 | The tunnel |
+| The relay names on the signed relay list, at most four, all under the domain entered at pairing | UDP 443 and TCP 443 | The tunnels |
 | The ACME certificate authority the node uses | TCP 443 | Renewing the relay-name certificate |
 | The Certificate Transparency monitor the node uses | TCP 443 | Watching for certificates issued for its name |
 | The site's explicit web proxy, where one is named | Its port | All of the above when the site sends outbound traffic through a proxy |
@@ -314,20 +388,55 @@ A node behind a proxy reaches the authority and the monitor through that proxy. 
 
 | # | Met by |
 | --- | --- |
-| L1 | One outbound connection from the link task; no listener faces the internet |
+| L1 | One or two outbound connections from the link task; no listener faces the internet |
 | L2 | The relay copies streams and never terminates a client's TLS; our own clients pin the node's key; for browsers on a relay-domain name a certificate the node did not ask for is detected through Certificate Transparency (owner question 8) |
 | L3 | The site-link listener, origin remote, road `site-link` |
 | L4 | A second factor on every remote sign-in, already required |
 | L5 | Unpaired by default; the remote flag and access windows of [remote-administration.md](remote-administration.md) |
-| L6 | The pinned relay key and the signed challenges in both directions |
+| L6 | The pinned operator key, the relay keys on the list it signed, and the signed challenges in both directions |
 | L7 | `kelva-relay` meets the same checks |
 
 ## When it is built
 
-After the first release (decided 2026-12-20). The spike (AIO-356) runs during v0.7.1 Commission, so the
-relay can be built and measured before the node side starts (decided 2026-12-20, owner question 6). Build issues are cut
-when the link is scheduled: the link task and pairing, the site-link listener and origin,
-`kelva-relay`, the link health points (AIO-382) and the off-site lag alarm.
+Straight after v0.12, before v0.13 (owner, 2026-12-24, AIO-51). It is built while v0.12 is on its 30-day run
+([performance-budget.md](performance-budget.md)) and ships in the release after it. The transport trial
+(AIO-356) and the points this note left open start at once; the trial was planned for v0.7.1. No earlier
+release waits for the link. Build issues are cut when the trial has its result.
+
+How the build keeps clear of the run (design lead, 2026-12-24):
+
+- Faults that the run finds go first. A restart of the run takes the same people.
+- No change for the link enters the v0.12 release branch. A fix from the run goes to both branches.
+- No building uses the link before somebody outside the project has tested its security, the relay path
+  included.
+
+### Two steps
+
+| Step | Who comes through | What it needs |
+| --- | --- | --- |
+| 1. Read only | Paired off-site readers that are services, with a read grant and the remote flag. The listener refuses everything else: sign-in, `/mcp` and every write | The link task, pairing and the relay list, the site-link listener, the listener key statement, the health points (AIO-382) and the lag alarm, `kelva-relay` and the client that dials it |
+| 2. People and agents | Everything this note describes | The relay-name certificate and the Certificate Transparency watch (AIO-381), both together, the site settings for writes and for occupant requests, and the workspace's pages |
+
+Step 1 uses no public certificate: the reader checks the node's own certificate against the listener key
+statement, and learned the node's signing key from the credential file that the workspace issued on site. It
+is about seven of the twelve issues inside the node (an estimate from this note, not a plan).
+
+### Room to leave in earlier releases
+
+- **v0.4 Serve:** the listener takes any stream of bytes with the caller's address and the origin, and not a TCP
+  connection alone, so that a stream of the tunnel can be served by the same code (AIO-264).
+- **v0.6 Command:** the origin is a type that carries the road, so that `site-link` is one more road (AIO-561).
+- Pairing and reader rows are new tables, which a later minor version may add. No stored format of v0.12 has to
+  change for the link.
+
+### What a first trial showed
+
+On 2026-12-24 a throwaway relay, node and client with quinn 0.11.12 and rustls 0.23.49 ran on one x86-64 machine
+over loopback. TLS from client to node went through the blind relay by server name with X25519MLKEM768; a hello
+in 16 pieces was joined; and the same QUIC packets ran over a WebSocket, with bulk transfer at about a third of
+the speed. The relay's memory grew by about 45 MB for each 1,000 idle tunnels, and by about 40 MB for 200 on the
+WebSocket path. An idle tunnel moved about 0.6 MB a day, or 1 MB on the WebSocket path, before network
+headers. Real networks, packet loss, ARM64, iroh and many nodes that reconnect at once are still for AIO-356.
 
 ## Owner questions
 
@@ -338,7 +447,7 @@ when the link is scheduled: the link task and pairing, the site-link listener an
 | 3 | Who pairs a node with a relay, and from where? | An Administrator on site, with a one-time code; a separate site-link key | Decided 2026-12-20, as recommended |
 | 4 | What happens to a person's override placed through the link when it drops? | It keeps its own end date; agent writes release by lease | Decided 2026-12-20, as recommended |
 | 5 | How strict is post-quantum key exchange? | Outer tunnel prefers hybrid; inner sessions between our own ends require it | Decided 2026-12-20, as recommended |
-| 6 | When is the link built? | After the first release; the spike runs during v0.7.1 Commission | Decided 2026-12-20, as recommended |
+| 6 | When is the link built? | After the first release; the spike runs during v0.7.1 Commission | Decided 2026-12-20, as recommended. Amended 2026-12-24 (owner): straight after v0.12, built during its 30-day run, with the trial and the design points started at once |
 | 7 | Where does the relay's code live? | In this repository, as the open `kelva-relay` binary | Decided 2026-12-20, as recommended |
 | 8 | Is the relay operator's reach over browser sessions on a relay-domain name accepted? | Accept it: our own clients pin the node's key; a site's own name is optional | Decided 2026-12-20, as recommended |
 

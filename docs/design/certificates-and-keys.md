@@ -26,7 +26,7 @@ Kelva is post-quantum ready for confidentiality in the first release and prepare
 | The node makes a name-constrained authority at first boot that signs only its listener certificate; a phone trusts it once by QR code (AIO-177, question 2) | Unchanged. This note adds its rotation and the life of the certificates it issues |
 | The node as a certificate authority for other devices was rejected (AIO-177) | Kept. The site authority runs on a laptop, never on the node |
 | BACnet/SC at v0.15 (first planned for v0.12) as a node joining the site's hub, certificate from the site's authority by signing request (AIO-177, question 3) | Unchanged. This note defines the authority for sites that have none |
-| Every private key is made on the node and never leaves it except wrapped inside a full bundle (AIO-177) | Kept for every key here, including field devices' own keys, which stay on the device |
+| Every private key is made on the node and never leaves it except wrapped inside a full bundle (AIO-177) | Kept for every key here, including field devices' own keys, which stay on the device. The site-link key alone is in no bundle ([site-link.md](site-link.md)) |
 | The data key is sealed to a TPM or held in a root-only file; `kelva keys rotate` at the console (AIO-177, question 6; node-updater.md) | Unchanged |
 | Releases signed keylessly with Sigstore (AIO-177, question 4), checked by the updater, not the node ([node-updater.md](node-updater.md)) | Unchanged; the updater takes whatever algorithms its shipped trusted root allows |
 | Bundles encrypted with age to a site recovery key held by the owner (AIO-17) | The recipient is age's hybrid post-quantum one |
@@ -151,7 +151,7 @@ The node signing key becomes a pair, Ed25519 and ML-DSA-65 (owner question 4). E
 
 Not signed: backup bundles (encrypted to the recovery recipient; the manifest carries the chain head and digests), device backup files read from a BACnet device (something the node takes in: kept with a digest and recorded, never signed), and releases. API cursors and session tokens that the node "signs" are keyed integrity checks under their own keys, never signatures of the pair.
 
-A second pair, the **site-link key**, is made for the site link when it arrives (agreed with the site link design, 2026-12-20). It authenticates live connections, so it is kept apart from the signing pair, which binds it with a signed statement.
+A second pair, the **site-link key**, is made for the site link when it arrives (agreed with the site link design, 2026-12-20). It authenticates live connections, so it is kept apart from the signing pair, which binds it with a signed statement. Its private keys are the one exception to the rule that a full bundle carries every key: no bundle holds them, and a restored box pairs again ([site-link.md](site-link.md), “Restoring a box”; design lead, 2026-12-24).
 
 ## Backup bundles
 
