@@ -44,6 +44,7 @@ lead moves the rules in when the release opens.
   person go at once.
   A part without a restart limit has one entry an hour from its fourth end in an hour on, and so has a service for the
   restarts after a silence at the store, which do not count toward its limit (AIO-1114).
+  At most 8 entries of one part wait for the store; a ninth is refused as by a full queue (AIO-1114).
   The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
   with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock with no step over

@@ -14,6 +14,8 @@ use super::hanging::wait_until;
 use super::*;
 
 mod holding;
+mod keeps_failing;
+mod on_the_runtime;
 
 /// How a start goes.
 enum Way {
@@ -53,6 +55,7 @@ struct Run {
     /// It holds the store for too long and ends for that, right when somebody asks whether it has ended.
     ends_when_asked: AtomicBool,
     is_at_the_store: AtomicBool,
+    is_aborted: AtomicBool,
     is_gone: AtomicBool,
 }
 
@@ -136,6 +139,10 @@ impl super::super::Running for OfTheKit {
         self.0.is_at_the_store.load(Ordering::Relaxed)
     }
 
+    fn abort(&mut self) {
+        self.0.is_aborted.store(true, Ordering::Relaxed);
+    }
+
     fn stop(self: Box<Self>) -> End {
         Box::pin(async { Ok(()) })
     }
@@ -207,7 +214,8 @@ impl Tried {
     }
 
     fn hanging(&self) -> usize {
-        self.served().hanging()
+        self.served()
+            .hanging(&self.watched.children.child(CHILD).spec)
     }
 
     fn begun(&self) -> usize {

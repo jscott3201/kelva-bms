@@ -83,27 +83,30 @@ impl Kept {
         while self.by_hand.store_next().is_some() {}
         self.close();
         assert_eq!(self.log.with("misses"), Vec::<String>::new());
-        let bodies = entries(&self.folder).into_iter().map(|(.., body)| body);
-        let store = rusqlite::Connection::open(self.folder.store()).unwrap();
-        let times = "SELECT boot_ns / 1000000000 FROM base_journal WHERE kind = 'node.part.changed' ORDER BY sequence";
-        let mut times = store.prepare(times).unwrap();
-        let times = times.query_map([], |row| row.get::<_, u32>(0)).unwrap();
         let now = self.watched.clock.clock().now().monotonic().since_origin();
-        let began = u32::try_from(now.as_secs()).unwrap() - self.second;
-        let told = times.zip(bodies).map(|(time, body)| {
-            let words = ["part", "before", "after", "cause"]
-                .map(|field| body[field].as_str().unwrap().to_owned());
-            format!(
-                "{} {} {}",
-                time.unwrap() - began,
-                words.join(" "),
-                body["held_back"]
-            )
-        });
-        let told: Vec<_> = told.collect();
-        assert_eq!(told, expected);
+        assert_eq!(told(&self.folder, now - self.second * SECOND), expected);
         self.log
     }
+}
+
+/// Each entry of a part, as the second since `began`, the change, and how many changes were held back.
+pub fn told(folder: &Folder, began: Duration) -> Vec<String> {
+    let bodies = entries(folder).into_iter().map(|(.., body)| body);
+    let store = rusqlite::Connection::open(folder.store()).unwrap();
+    let times = "SELECT boot_ns / 1000000000 FROM base_journal WHERE kind = 'node.part.changed' ORDER BY sequence";
+    let mut times = store.prepare(times).unwrap();
+    let times = times.query_map([], |row| row.get::<_, u32>(0)).unwrap();
+    let told = times.zip(bodies).map(|(time, body)| {
+        let words = ["part", "before", "after", "cause"]
+            .map(|field| body[field].as_str().unwrap().to_owned());
+        format!(
+            "{} {} {}",
+            u64::from(time.unwrap()) - began.as_secs(),
+            words.join(" "),
+            body["held_back"]
+        )
+    });
+    told.collect()
 }
 
 /// It falls silent and marks once each 12 seconds, so it is stalled in second 10, runs again in second 12, and so on.
@@ -172,6 +175,22 @@ fn the_minute_is_over_when_the_machine_slept_through_it() {
     let _ = kept.has(&expected);
 }
 
+/// The API falls silent with the runtime, and nobody says that it does. The driver is a core part. What was held back of the
+/// API has its entry all the same.
+#[test]
+fn while_the_runtime_does_nothing_the_api_is_not_judged_and_what_was_held_back_is_told() {
+    let mut kept = Kept::new();
+    kept.run(12, |_| true, 2..12);
+    kept.watched.children.runtime_answers = Some(false);
+    kept.run(100, |_| false, 13..101);
+    let expected = [
+        "11 api running stalled silent 0",
+        "22 driver running stalled silent 0",
+        "71 api stalled running moved_again 1",
+    ];
+    let _ = kept.has(&expected);
+}
+
 #[test]
 fn two_parts_that_keep_changing_have_a_minute_each() {
     let mut kept = Kept::new();
@@ -234,6 +253,90 @@ fn an_entry_that_is_refused_begins_the_minute_all_the_same() {
         assert_eq!(without_room_so_far(entries), expected, "{until}");
         assert_eq!(kept.log.with("too many changes wait").len(), 1);
     }
+}
+
+const A_FAILURE: Change = Change {
+    part: Part::Api,
+    before: ChildState::Running,
+    after: ChildState::BackingOff,
+    cause: Cause::EndedUnasked,
+};
+
+/// This is of the type alone, and so are the next two. The seconds are those of the failures, and the last one is that of the
+/// question.
+#[test]
+fn a_part_keeps_failing_from_its_fourth_failure_in_an_hour_until_it_had_none_for_an_hour() {
+    let at = |second| MonotonicTime::from_origin(second * SECOND);
+    let keeps_failing = |failures: &[u32], now| {
+        let mut pace = Pace::<Change>::default();
+        failures
+            .iter()
+            .for_each(|second| pace.fails_again(at(*second)));
+        pace.keeps_failing(at(now))
+    };
+    let rows: [(&[u32], u32, bool); 9] = [
+        (&[], 0, false),
+        (&[1, 2, 3], 3, false),
+        (&[1, 2, 3, 4], 4, true),
+        (&[1, 1200, 2400, 3600], 3600, true),
+        (&[1, 1200, 2400, 3601], 3601, false),
+        (&[1, 2, 3, 4], 3603, true),
+        (&[1, 2, 3, 4], 3604, false),
+        // It goes on with one failure an hour, and with a pause of an hour everything begins again.
+        (&[1, 2, 3, 4, 3603, 7202], 7202, true),
+        (&[1, 2, 3, 4, 3604, 3605, 3606], 3606, false),
+    ];
+    for (failures, now, expected) in rows {
+        assert_eq!(keeps_failing(failures, now), expected, "{failures:?} {now}");
+    }
+}
+
+/// The seconds are those of the failures that nothing parks the part for, and of one that counts toward its limit.
+#[test]
+fn a_failure_that_counts_waits_for_nothing_in_the_hour_after_one_that_does_not() {
+    let at = |second| MonotonicTime::from_origin(second * SECOND);
+    let rows: [(&[u32], u32, bool); 6] = [
+        (&[], 5, false),
+        (&[1], 1, true),
+        (&[1], 3600, true),
+        (&[1], 3601, false),
+        (&[1, 3000], 6599, true),
+        (&[1, 3000], 6600, false),
+    ];
+    for (failures, counts, expected) in rows {
+        let mut pace = Pace::<Change>::default();
+        failures
+            .iter()
+            .for_each(|second| pace.fails_again(at(*second)));
+        assert!(!pace.hurries(false, at(counts)), "{failures:?} {counts}");
+        let hurries = pace.hurries(true, at(counts));
+        assert_eq!(hurries, expected, "{failures:?} {counts}");
+        // One that has to wait does so until the first of the others, and none waits after the entry of that.
+        pace.fails_again(at(counts + 1));
+        assert!(pace.hurries(false, at(counts + 1)));
+        pace.at_once(A_FAILURE, at(counts + 1)).confirm();
+        assert!(!pace.hurries(false, at(counts + 2)));
+    }
+}
+
+/// The one that it takes the place of was never stored, so there is still one an hour.
+#[test]
+fn a_part_that_keeps_failing_has_the_next_entry_a_minute_after_one_that_was_refused() {
+    let at = |second| MonotonicTime::from_origin(second * SECOND);
+    let change = A_FAILURE;
+    let mut pace = Pace::default();
+    (0..4).for_each(|second| pace.fails_again(at(second)));
+    pace.look(Some(change), at(3)).unwrap().confirm();
+    pace.fails_again(at(3000));
+    assert!(pace.look(Some(change), at(3602)).is_none());
+    drop(pace.look(Some(change), at(3603)).unwrap());
+    assert!(pace.look(Some(change), at(3662)).is_none());
+    let entry = pace.look(Some(change), at(3663)).unwrap();
+    assert_eq!((entry.untold().count, entry.untold().refused), (4, 1));
+    entry.confirm();
+    pace.fails_again(at(3663));
+    assert!(pace.look(Some(change), at(7262)).is_none());
+    assert!(pace.look(Some(change), at(7263)).is_some());
 }
 
 /// This is of the type alone, with a part that ends and hangs in turn.

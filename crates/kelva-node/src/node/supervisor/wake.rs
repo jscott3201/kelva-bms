@@ -8,6 +8,8 @@
 //! That holds for the timers and not for every task: Tokio keeps the task that was woken last in a slot of the worker that
 //! woke it, and no other worker takes it from there. So a task that wakes a core part and blocks its worker in the same poll
 //! holds that part although others are free, and the process [ends](super::CoreFault::Silent) after the stall limit.
+//!
+//! One that has not run when the next look comes says that the runtime does nothing. No service on it is judged then.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

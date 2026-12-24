@@ -126,7 +126,7 @@ Path rule: [`api.md`](../../.claude/rules/api.md).
 | --- | --- | --- |
 | [API and agent interface](api-agent-interface.md) | AIO-18 | One API (HTTP and JSON, an OpenAPI document and one event stream) with every operation defined once in a typed catalog, so a call has one schema, one permission check and one audit record whoever makes it |
 | [Agent experience and the MCP surface](agent-experience.md) | AIO-569 | The four doors (HTTP, MCP, the `kelva` tool, the assistant), how agent hosts sign in and reach `/mcp`, tool rules 11 to 18, the specialist roles and the checks that keep AI-off parity |
-| [The agent tool set](agent-tools.md) | AIO-932 | The agent tools and what is not for agents, one road for every change, what an agent can watch, renewing a lease, limits on proposals, and one job record for long work |
+| [The agent tool set](agent-tools.md) | AIO-932 | The agent tools and what is not for agents, one road for every change, shadow runs of an agent's own drafts, what an agent can watch, renewing a lease, limits on proposals, and one job record for long work |
 | [How the assistant runs beside the node](assistant-process.md) | AIO-779 | The assistant on the node box only, reaching the node on the agent socket with road-bound tokens, its unit and secrets, how it parks when AI is off, and how the updater installs its build at the node's version; no QUIC between the two |
 
 ## Workspace and tools: `web/`, `guide/`, the `kelva` tool
@@ -226,7 +226,9 @@ the same day. So a line with an earlier date may now say "the first candidate of
 the first release" where it said "after the pilot". On 2026-12-24 the owner added v0.5.2 Install between
 v0.5.1 and v0.6: the node as a package that a person installs beside a building's own system, and that only
 reads. It takes a first part of the package, the host firewall, the backup and the guide from v0.12, and the
-rest of each stays there. The owner decided the same day that such a site keeps everything when it moves
+rest of each stays there. It also gives
+the operator of that node one list of alarms and fault cases, and a small comfort call log, both moved up from
+v0.8.1 (owner, the same day). The owner decided the same day that such a site keeps everything when it moves
 to v0.12: the layout of v0.5.2 is layout number 1, and v0.12 converts it once.
 Read a dated line this way:
 
@@ -234,7 +236,7 @@ Read a dated line this way:
 | --- | --- |
 | v0.5 Watch | v0.5 Watch (alarms, histories, trends, the first pages), or v0.5.1 Faults (fault rules and cases, the device and model review pages, the demo, the developer preview) |
 | v0.7 Commission | v0.7 Diagnose (the toolbox, the `kelva` tool's site commands, the read-only graph canvas, the export to a BMS), or v0.7.1 Commission (the commissioning job, readiness, checkout, the file store) |
-| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day, comfort calls included), v0.15 Tenants (occupant requests, after-hours use, tenant records), or v0.16 Integrate (the Haystack and Brick view, settings profiles) |
+| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day), v0.5.2 Install (the attention list with fault cases joined, the comfort call log), v0.15 Tenants (occupant requests, after-hours use, tenant records), or v0.16 Integrate (the Haystack and Brick view, settings profiles) |
 | v0.10 Sequences, for the drawn editor, replay on the canvas, “Open as blocks” and “How it is meant to run” | v0.10.1 Engineer |
 | v0.10 to v0.12, for meters, energy and emissions | v0.11.1 Energy |
 | v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
