@@ -177,7 +177,31 @@ fn every_field_of_the_longest_event_has_the_longest_value_that_it_can_have() {
     assert_eq!(texts, expected);
 }
 
-/// An event that has as much as one can have.
+/// The recorder cuts a name, and what cannot be seen in it becomes a character of three bytes. It has every input, also when
+/// two have one name after the cut.
+#[test]
+fn the_longest_event_has_every_name_as_the_recorder_writes_it() {
+    let unseen = "\n".repeat(80);
+    let [one, other] = ["a", "b"].map(|end| "x".repeat(256) + end);
+    let names = [&*unseen, &one, &other];
+    let program = rule();
+    let outputs = [(&*unseen, Kind::Boolean)].into_iter();
+    let longest = longest_event(&unseen, program.identity(), names.into_iter(), outputs);
+
+    let written = "\u{fffd}".repeat(80);
+    let cut = "x".repeat(256);
+    assert_eq!(
+        [&unseen, &one, &other].map(|name| bounded(name)),
+        [&*written, &cut, &cut]
+    );
+    assert_eq!(longest.rule, written);
+    let inputs: Vec<_> = longest.inputs.iter().map(|input| &*input.name).collect();
+    assert_eq!(inputs, [&*written, &cut, &cut]);
+    let outputs: Vec<_> = longest.outputs.iter().map(|output| &*output.name).collect();
+    assert_eq!(outputs, [written]);
+}
+
+/// An event that has as much as a record can hold.
 fn event_with_the_most(names: &[&str], outputs: &[(&str, Kind)]) -> AnswerEvent {
     let mut event = event(Answer::NotEvaluated(NotEvaluated::EngineRefused(
         longest_text(),
@@ -211,7 +235,8 @@ pub(crate) fn length_of(event: &AnswerEvent) -> usize {
     body.unwrap().len()
 }
 
-/// So a rule is not refused for an event that nobody will ever see.
+/// So a rule is not refused for an event that no record can hold. The event here has a text for each input. A record can hold
+/// that, but no node of today makes one, and an event with numbers is [much shorter](longest_event).
 #[test]
 fn the_longest_event_is_hardly_longer_than_one_that_can_be() {
     let (names, outputs) = (["short", "the_longest_name_of_all"], [("y", Kind::Number)]);
@@ -271,26 +296,48 @@ fn the_largest_rule_of_the_library_fits_with_a_fifth_to_spare() {
     assert_eq!((id, longest, count), ("FPB-0006", 5_189, 9));
 }
 
+/// No rule that can be loaded is so large, so the longest event is made up.
 #[test]
 fn a_rule_is_let_in_when_its_longest_event_fits_and_refused_for_one_byte_more() {
     let rule = rule();
-    let longest = longest_event(rule.id(), rule.identity(), rule.inputs(), rule.outputs());
-    let longest = length(&longest);
-    assert_eq!(longest_event_fits(&rule, LONGEST_BODY), Ok(()));
-    assert_eq!(longest_event_fits(&rule, longest), Ok(()));
-    let most = longest - 1;
-    let refused = longest_event_fits(&rule, most).unwrap_err();
-    let words = format!(
-        "an event of the rule AHU-0039 can have {longest} bytes, and an entry of the node journal takes {most} at most"
-    );
-    assert_eq!(refused.to_string(), words);
-    let rule = "AHU-0039".to_owned();
+    let of_this_rule = longest_event(rule.id(), rule.identity(), rule.inputs(), rule.outputs());
+    assert_eq!(longest_event_fits(&rule), Ok(length(&of_this_rule)));
+
+    let mut longest = of_this_rule;
+    longest.content_id += &"x".repeat(LONGEST_BODY - length(&longest));
+    assert_eq!(fits(&longest), Ok(16_384));
+    longest.content_id.push('x');
+    let refused = fits(&longest).unwrap_err();
     let expected = EventTooLong {
-        rule,
-        longest,
-        most,
+        rule: "AHU-0039".to_owned(),
+        longest: 16_385,
     };
     assert_eq!(refused, expected);
+    assert_eq!(
+        refused.to_string(),
+        "an event of the rule AHU-0039 can have 16385 bytes, and an entry of the node journal takes 16384 at most"
+    );
+}
+
+/// The numbers that the text of [`longest_event`] names, for names of 20 bytes.
+#[test]
+fn a_rule_is_refused_from_23_number_inputs_on_and_82_would_fit_if_every_value_were_a_number() {
+    let rule = rule();
+    let of = |count: usize| {
+        let names: Vec<_> = (0..count).map(|number| format!("{number:020}")).collect();
+        let outputs = [("yFault", Kind::Boolean)].into_iter();
+        let names = names.iter().map(String::as_str);
+        longest_event("AHU-0039", rule.identity(), names, outputs)
+    };
+    let with_numbers = |mut event: RuleAnswered| {
+        for input in &mut event.inputs {
+            input.value = Some(longest_value(Kind::Number));
+        }
+        event
+    };
+    assert!(fits(&of(22)).is_ok() && fits(&of(23)).is_err());
+    assert!(fits(&with_numbers(of(82))).is_ok() && fits(&with_numbers(of(83))).is_err());
+    assert_eq!(length(&of(1)) - length(&with_numbers(of(1))), 486);
 }
 
 #[test]
@@ -305,6 +352,8 @@ fn a_rule_has_the_inputs_and_outputs_that_its_bundle_and_its_frames_have() {
     assert_eq!(names, ports(graph));
 
     let frame = Fan::new().until_clear().pop().unwrap();
+    let seen = frame.inputs.iter().map(|input| &*input.name);
+    assert!(seen.eq(rule.inputs()));
     let given = { frame.outputs.iter() }.map(|output| (&*output.name, output.value.kind()));
     assert!(given.eq(rule.outputs()));
 }

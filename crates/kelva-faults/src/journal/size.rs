@@ -6,6 +6,7 @@
 use std::error::Error;
 use std::fmt;
 
+use kelva_base::journal::LONGEST_BODY;
 use kelva_points::point::Kind;
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
@@ -19,50 +20,47 @@ use super::{FlagsSeen, InputSeen, OutputGiven, RuleAnswered, bounded};
 pub struct EventTooLong {
     /// The id of the rule.
     pub rule: String,
-    /// How many bytes the body of its longest event can have.
+    /// How many bytes the body of its longest event can have. The body of an entry may have [`LONGEST_BODY`].
     pub longest: usize,
-    /// How many the body of an entry may have.
-    pub most: usize,
 }
 
 impl fmt::Display for EventTooLong {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self {
-            rule,
-            longest,
-            most,
-        } = self;
+        let Self { rule, longest } = self;
         write!(
             f,
-            "an event of the rule {rule} can have {longest} bytes, and an entry of the node journal takes {most} at most"
+            "an event of the rule {rule} can have {longest} bytes, and an entry of the node journal takes {LONGEST_BODY} \
+             at most"
         )
     }
 }
 
 impl Error for EventTooLong {}
 
-/// Whether every event that `rule` can have fits into an entry, whatever its points and the engine say. Ask it before the
-/// rule runs.
-///
-/// `most` is how many bytes the body of an entry may have, which is
-/// [`LONGEST_BODY`](kelva_base::journal::LONGEST_BODY) for the journal of the node. The rest of an entry has a room of its
-/// own.
+/// Whether every event that `rule` can have fits into an entry of the node journal, whatever its points and the engine say.
+/// Ask it before the rule runs. The answer is how many bytes the body of the longest one can have. The rest of an entry has
+/// a room of its own.
 ///
 /// # Errors
 ///
-/// [`EventTooLong`] when the longest one has more.
-pub fn longest_event_fits(rule: &FaultRule, most: usize) -> Result<(), EventTooLong> {
-    let longest = longest_event(rule.id(), rule.identity(), rule.inputs(), rule.outputs());
-    let longest = length(&longest);
-    if longest <= most {
-        return Ok(());
+/// [`EventTooLong`] when they are more than [`LONGEST_BODY`].
+pub fn longest_event_fits(rule: &FaultRule) -> Result<usize, EventTooLong> {
+    fits(&longest_event(
+        rule.id(),
+        rule.identity(),
+        rule.inputs(),
+        rule.outputs(),
+    ))
+}
+
+/// The same for a rule that has this for its longest event.
+fn fits(longest_event: &RuleAnswered) -> Result<usize, EventTooLong> {
+    let longest = length(longest_event);
+    if longest <= LONGEST_BODY {
+        return Ok(longest);
     }
-    let rule = bounded(rule.id());
-    Err(EventTooLong {
-        rule,
-        longest,
-        most,
-    })
+    let rule = longest_event.rule.clone();
+    Err(EventTooLong { rule, longest })
 }
 
 /// The bytes of the body, written as that of an entry is. So what JSON makes of a text is counted in.
@@ -73,8 +71,9 @@ pub(crate) fn length(body: &RuleAnswered) -> usize {
 
 /// The body that says everything at once, each thing at its longest. No event of this rule has a longer one.
 ///
-/// No answer has a held input and a message of the engine, so it can be some hundred bytes more than the longest that there
-/// is.
+/// It is more than the longest that there is. No answer has a held input and a message of the engine, which is some hundred
+/// bytes. And each input is counted with a text for its value, also one that takes a number: that is 486 bytes more for each
+/// of these. So a rule is refused from about 23 number inputs on, and up to about 82 would fit if every value were a number.
 pub(crate) fn longest_event<'a>(
     rule: &str,
     program: &ProgramIdentity,
@@ -83,7 +82,10 @@ pub(crate) fn longest_event<'a>(
 ) -> RuleAnswered {
     let inputs = inputs.map(|name| InputSeen {
         name: bounded(name),
-        // A point can give a value of any kind, also of one that the rule does not take.
+        // Also for an input that takes numbers. The node has one table of points, binds the rule on it and runs it on it,
+        // and refuses there to bind a point of another kind. But a frame records what the table of that moment has, and
+        // nothing in the runtime says that it is the one of the binding. Once points can change while the node runs, that is
+        // a way in the node too. The frame is held then, and what came is what helps to find out why.
         value: Some(longest_value(Kind::Text)),
         quality: Some(Word(Code::longest())),
         flags: Some(FlagsSeen {

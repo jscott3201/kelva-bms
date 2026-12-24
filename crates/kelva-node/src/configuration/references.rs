@@ -7,8 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kelva_base::id::PointId;
-use kelva_base::journal::LONGEST_BODY;
-use kelva_faults::journal::longest_event_fits;
+use kelva_faults::journal::{EventTooLong, longest_event_fits};
 use kelva_runtime::rule::FaultRule;
 
 use super::finding::{Findings, Problem, shown};
@@ -62,7 +61,7 @@ pub(super) fn check<'f>(
             points.resolve(point, findings);
         }
     }
-    let built_in = rule.and_then(|rule| built_in(rule, LONGEST_BODY, findings));
+    let built_in = rule.and_then(|rule| built_in(rule, longest_event_fits, findings));
     if let (Some(rule), Some(built_in)) = (rule, &built_in) {
         inputs(rule, built_in, findings);
     }
@@ -96,8 +95,13 @@ fn points<'f>(file: &'f File, findings: &Findings) -> Points<'f> {
     Points { rows, is_complete }
 }
 
-/// The rule that the section names, out of the library that is built in. An event of it may have as many bytes as `room`.
-fn built_in(rule: &Rule, room: usize, findings: &Findings) -> Option<Arc<FaultRule>> {
+/// The rule that the section names, out of the library that is built in. `fits` says whether the journal takes every event of
+/// it.
+fn built_in(
+    rule: &Rule,
+    fits: impl Fn(&FaultRule) -> Result<usize, EventTooLong>,
+    findings: &Findings,
+) -> Option<Arc<FaultRule>> {
     let id = rule.library_id.as_ref()?;
     let refuse = |problem| {
         findings.add(&id.place, problem);
@@ -110,7 +114,7 @@ fn built_in(rule: &Rule, room: usize, findings: &Findings) -> Option<Arc<FaultRu
         Ok(loaded) => loaded,
         Err(error) => return refuse(Problem::RuleNotOffered(error)),
     };
-    if let Err(error) = longest_event_fits(&loaded, room) {
+    if let Err(error) = fits(&loaded) {
         return refuse(Problem::EventTooLong(error));
     }
     let key = loaded.identity().key;
@@ -159,7 +163,7 @@ mod tests {
     use super::super::finding::Place;
     use super::*;
 
-    /// No rule of the library is too large for the journal, so the room is made smaller here.
+    /// No rule of the library is too large for the journal, so another function says here that this one is.
     #[test]
     fn a_rule_whose_event_could_be_too_long_is_refused_with_its_name_its_size_and_the_cap() {
         let place = Place {
@@ -176,26 +180,25 @@ mod tests {
             inputs: None,
         };
         let sound = Findings::new();
-        assert!(built_in(&section, LONGEST_BODY, &sound).is_some());
+        assert!(built_in(&section, longest_event_fits, &sound).is_some());
         assert!(sound.into_refused().is_none());
 
+        let is_too_long = |rule: &FaultRule| {
+            let (rule, longest) = (rule.id().to_owned(), 16_385);
+            Err(EventTooLong { rule, longest })
+        };
         let findings = Findings::new();
-        assert!(built_in(&section, 1000, &findings).is_none());
+        assert!(built_in(&section, is_too_long, &findings).is_none());
         let refused = findings.into_refused().unwrap();
         let [finding] = &refused.findings[..] else {
             panic!("{refused}");
         };
-        let Problem::EventTooLong(error) = &finding.problem else {
-            panic!("{refused}");
-        };
-        assert_eq!((&*error.rule, error.most), ("AHU-0039", 1000));
-        assert!(error.longest > 1000);
+        assert!(matches!(finding.problem, Problem::EventTooLong(_)));
         assert_eq!(finding.place, place);
-        let words = format!(
-            "line 7, rule.library_id: this node does not run the rule: an event of the rule AHU-0039 can have {} bytes, and \
-             an entry of the node journal takes 1000 at most",
-            error.longest
+        assert_eq!(
+            finding.to_string(),
+            "line 7, rule.library_id: this node does not run the rule: an event of the rule AHU-0039 can have 16385 bytes, \
+             and an entry of the node journal takes 16384 at most"
         );
-        assert_eq!(finding.to_string(), words);
     }
 }
