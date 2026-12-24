@@ -45,6 +45,12 @@ pub(in crate::node) trait Service: Send {
 
     /// Gives the next start, for the helper. This itself waits for nothing.
     fn start(&mut self, heartbeat: Heartbeat) -> Start;
+
+    /// The API, for a test that looks into it.
+    #[cfg(test)]
+    fn as_the_api(&self) -> Option<&crate::node::api::ApiService> {
+        None
+    }
 }
 
 /// The work of one start. It may take long, and it says when it is at the store.
@@ -342,14 +348,25 @@ impl Served {
 
 #[cfg(test)]
 impl Served {
+    pub(super) fn service(&self) -> &dyn Service {
+        &*self.service
+    }
+
+    /// Whether nothing that was given up is left.
+    pub(super) fn is_rid_of_all(&self) -> bool {
+        self.given_up.is_empty()
+    }
+
     /// Whether the helper of the start that goes on has ended, so that what it hands over waits for the next look.
     pub(super) fn has_handed_over(&self) -> bool {
         let starting = self.starting.as_ref();
         starting.is_some_and(|starting| starting.helper.has_ended())
     }
 
-    /// Whether the run says that it is at the store.
+    /// Whether the run says that it is at the store, or the start that goes on does.
     pub(super) fn is_at_the_store(&self) -> bool {
+        let starting = self.starting.as_ref();
         self.run.as_ref().is_some_and(|run| run.is_at_the_store())
+            || starting.is_some_and(|starting| starting.place.is_the_store())
     }
 }

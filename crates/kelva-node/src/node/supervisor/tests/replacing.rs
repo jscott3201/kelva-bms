@@ -326,14 +326,7 @@ async fn a_state_writer_that_hangs_at_the_store_again_and_again_is_not_parked_an
     let began = now();
     for hang in 1..=5 {
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let is_there = || {
-            lock(&looker.children)
-                .child(PART)
-                .served
-                .as_ref()
-                .unwrap()
-                .is_at_the_store()
-        };
+        let is_there = || looker.is_at_the_store(PART);
         wait_until("it waits for the lock", || {
             let was_there = is_there();
             // One try could be on its way out.

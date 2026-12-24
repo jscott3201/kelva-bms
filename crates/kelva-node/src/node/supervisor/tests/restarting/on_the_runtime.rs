@@ -5,12 +5,10 @@ use kelva_base::supervision::RunsOn;
 
 use super::*;
 
-/// Three of its starts may hang, and it is never parked.
+/// Three of its starts may hang, and it is never parked. It has less time to end, so that the tests are shorter.
 const TASK: ChildSpec = ChildSpec {
-    restart_limit: None,
-    hanging_limit: 3,
     stop_limit: SECOND.saturating_mul(3),
-    ..SPEC.on_the_runtime()
+    ..specs::API
 };
 
 impl Tried {

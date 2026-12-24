@@ -5,10 +5,7 @@ use super::*;
 use crate::node::entries::tests::{ByHand, last};
 
 /// It has no limit, and may be silent for as long as any service.
-const NEVER_PARKED: ChildSpec = ChildSpec {
-    restart_limit: None,
-    ..SPEC
-};
+const NEVER_PARKED: ChildSpec = specs::API;
 
 const HOUR: u32 = 3600;
 const DAY: u32 = 24 * HOUR;
