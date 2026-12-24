@@ -33,7 +33,7 @@ pub struct Boot {
     pub id: BootId,
     /// Asked at each act that hangs on it. A claim that is made while the civil clock is not trusted does not outlive
     /// this run. While it [waits](kelva_base::clock::trust::BootWait) for the clock, no claim from an earlier run ends for
-    /// the sake of time.
+    /// the sake of time, but for ten minutes at most.
     pub clock: ClockTrust,
 }
 

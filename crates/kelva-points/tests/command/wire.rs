@@ -38,6 +38,9 @@ pub const LATE: Duration = Duration::from_secs(5);
 /// waits for an answer.
 pub const IN_FLIGHT: Duration = Duration::from_secs(6);
 
+/// How long the node waits for its clock when nobody says that the wait is over.
+pub const LONGEST_WAIT: Duration = Duration::from_secs(10 * 60);
+
 const WRITE: ConfirmedServiceChoice = ConfirmedServiceChoice::WRITE_PROPERTY;
 
 /// The device that the node is configured for.
@@ -109,8 +112,8 @@ struct Line {
     ledger: Option<Connection>,
     /// Whether the node can store nothing now, so an end need not be in the ledger.
     storage_fails: bool,
-    /// The run of the boot clock in which the node was started last, and the claims whose end was decided by then.
-    start: Option<(Boot, BTreeSet<String>)>,
+    /// The run of the boot clock in which the node was started last, the claims whose end was decided by then, and when.
+    start: Option<(Boot, BTreeSet<String>, MonotonicTime)>,
 }
 
 impl Wire {
@@ -168,13 +171,14 @@ impl Wire {
             let ended = ended.query_map([], |row| row.get(0)).unwrap();
             ended.map(Result::unwrap).collect()
         });
-        self.line().start = Some((boot, ended));
+        self.line().start = Some((boot, ended, self.clock.now().monotonic()));
     }
 
     /// Whether `claim` has ended for `cause` before its time could be known: the node still waits for its clock, and the
     /// time of the claim belongs to `run` of the boot clock, which is an earlier one.
     pub fn is_ended_too_early(&self, claim: &str, run: &str, cause: &str) -> bool {
-        self.line().is_ended_too_early(claim, run, cause)
+        let now = self.clock.now().monotonic();
+        self.line().is_ended_too_early(claim, run, cause, now)
     }
 
     /// What `ask` finds in the ledger.
@@ -423,7 +427,7 @@ impl Line {
                 Some(claim)
             }
             (Some([claim, state, _, _, sent, run, cause]), true) => {
-                if self.is_ended_too_early(&claim, &run, &cause) {
+                if self.is_ended_too_early(&claim, &run, &cause, now) {
                     wrong.push(format!(
                         "the claim {claim} is {cause}, and the clock is not known"
                     ));
@@ -444,9 +448,10 @@ impl Line {
         claim
     }
 
-    fn is_ended_too_early(&self, claim: &str, run: &str, cause: &str) -> bool {
-        self.start.as_ref().is_some_and(|(boot, ended)| {
+    fn is_ended_too_early(&self, claim: &str, run: &str, cause: &str, now: MonotonicTime) -> bool {
+        self.start.as_ref().is_some_and(|(boot, ended, began)| {
             boot.clock.now().wait == BootWait::Waiting
+                && now < began.saturating_add(LONGEST_WAIT)
                 && boot.id.as_str() != run
                 && ["expired", "restarted"].contains(&cause)
                 && !ended.contains(claim)

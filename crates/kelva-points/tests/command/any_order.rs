@@ -7,8 +7,8 @@
 //! what a slot holds, which the node cannot. After each event the node is asked what it knows, and that is
 //! compared with the ledger, with the requests and with the slots: **a value that the node wrote is in a slot
 //! only while a claim of the node on that point is open.** And while the node waits for its clock, no claim from before
-//! the machine started ends for the sake of time. At the end everything works again, and nothing may
-//! be left of what was in doubt.
+//! the machine started ends for the sake of time, but each does when the node has waited for as long as it may. At the
+//! end everything works again, and nothing may be left of what was in doubt.
 //!
 //! An order that broke something once is a test of its own in [`known_orders`](crate::known_orders).
 //!
@@ -41,7 +41,7 @@ use crate::support::{
     FAN, MINUTE, Node, SECOND, SETPOINT, Site, end_the_wait, fan, in_run, lasting, setpoint,
     waited_for,
 };
-use crate::wire::{Fate, INSTANCE, READ_COUNTS_FOR, Writers};
+use crate::wire::{Fate, INSTANCE, LONGEST_WAIT, READ_COUNTS_FOR, Writers};
 
 /// What the node has answered.
 enum Told {
@@ -58,6 +58,8 @@ struct World {
     boots: u32,
     /// What is known of the clock in this boot.
     trust: SimulatedTrust,
+    /// When the node was started last.
+    began: MonotonicTime,
     requests: Vec<(Ask, u16)>,
     /// What was asked of the node and not answered yet. Each answer comes with its number in the order in which
     /// they come.
@@ -91,6 +93,7 @@ impl World {
         Self {
             log,
             crashes: 0,
+            began: site.now(),
             site,
             part: Part::start(&node),
             node: Some(node),
@@ -245,6 +248,7 @@ impl World {
                     self.boots += 1;
                     self.trust = trust;
                 }
+                self.began = self.site.now();
                 let boot = in_run(&self.boot(), &self.trust);
                 let node = self.site.start_node(boot).await;
                 self.part = Part::start(&node);
@@ -253,6 +257,11 @@ impl World {
             Event::WaitEnds { is_trusted } => {
                 if self.is_waiting() {
                     end_the_wait(&self.trust, is_trusted);
+                }
+            }
+            Event::WaitHangs => {
+                if self.is_waiting() {
+                    self.site.pass_quickly(LONGEST_WAIT).await;
                 }
             }
             Event::PartEnds => {
@@ -354,11 +363,15 @@ impl World {
             self.take_answer(answer);
         }
         for claim in open.iter().cloned() {
-            // One of this run ends in time, whatever else goes on: when the call to a device that is under way is over.
-            let is_to_go_on = claim.ending.is_none() && self.is_of_this_run(&claim);
-            let ends = claim.hold.as_ref().unwrap().ends;
-            let is_late = is_to_go_on && ends.saturating_add(MINUTE / 2) <= self.site.now();
-            assert!(!is_late, "{claim:?}");
+            // One of this run ends in time, whatever else goes on: when the call to a device that is under way is over. And
+            // it is decided of each other one when it ends, whether anybody knows the clock or not.
+            let ends = if self.is_of_this_run(&claim) {
+                claim.hold.as_ref().unwrap().ends
+            } else {
+                self.began.saturating_add(LONGEST_WAIT)
+            };
+            let is_late = ends.saturating_add(MINUTE / 2) <= self.site.now();
+            assert!(!(claim.ending.is_none() && is_late), "{claim:?}");
             self.take(claim);
         }
 

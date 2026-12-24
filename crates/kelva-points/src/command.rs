@@ -67,6 +67,10 @@
 //! release, an end that was decided before, a claim of this run, and what is read in the slot. When the wait is over,
 //! every undecided claim is judged by one reading of the clock. None gets more time than it had at the beginning.
 //!
+//! The wait ends in any case. The clock's own wait is two minutes at most. If nobody says that it is over, because what
+//! looks at the clock hangs, the [`CommandPath`] stops waiting ten minutes after it was opened, and says so in the log. No
+//! trusted clock is there then, so every claim that is still undecided is released.
+//!
 //! **An end that waits for the disk.** An end is stored before anything is sent for it. So on a healthy disk the last of
 //! many ends goes after the changes of all of them. For a slow one the ends that are due wait about a second, all of them
 //! together. While the disk fails, is busy or slow, or never answers, claims end from memory. No claim is made while it

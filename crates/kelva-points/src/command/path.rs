@@ -20,7 +20,7 @@ use kelva_drivers::contract::{
 };
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use tracing::info;
+use tracing::{info, warn};
 
 use self::releasing::First;
 use super::claim::{Claim, Hold, Orphan, Outcome, Sent};
@@ -60,6 +60,12 @@ const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 /// count adds no change of the ledger to the tries, and none to an end that is marked already.
 const COUNT_EVERY: Duration = LONGEST_WAIT_WHILE_LOST.saturating_mul(2);
 
+/// How long this path waits for the clock after a restart of the machine when nobody says that the wait is over. The clock's
+/// own wait ends after two minutes, but only what looks at the clock can say so, and nothing watches that. Without a limit
+/// here a claim would stay in force for as long as it hangs. It is far above the two minutes, so that it never decides
+/// while the clock is looked at. Whoever makes those longer, or a setting, has to look at this one.
+const LONGEST_WAIT_FOR_THE_CLOCK: Duration = Duration::from_secs(10 * 60);
+
 /// The most writes that wait, and the most releases. Each have a line of their own, so that no write takes the
 /// place of a release.
 const MOST_WAITING: usize = 64;
@@ -90,6 +96,8 @@ pub struct CommandPath {
     clock: Clock,
     table: LevelTable,
     boot: Boot,
+    /// When this path stops [waiting for the clock](LONGEST_WAIT_FOR_THE_CLOCK), whatever is said of it.
+    waits_until: MonotonicTime,
     /// The points that may be written, and those that have a claim from before.
     spots: BTreeMap<PointId, Spot>,
     ledger: Ledger,
@@ -201,12 +209,6 @@ impl Spot {
     }
 }
 
-/// The claims in `spots` of which nobody has [decided](Held::is_undecided) how long they still last.
-fn undecided(spots: &BTreeMap<PointId, Spot>) -> impl Iterator<Item = &Held> {
-    let held = spots.values().filter_map(|spot| spot.held.as_ref());
-    held.filter(|held| held.is_undecided())
-}
-
 /// Whether something can be written to `point`, by what is declared of it.
 fn is_writable(point: &Point) -> bool {
     let takes_some = match &point.accepts {
@@ -267,7 +269,8 @@ impl CommandPath {
             let spot = spot.or_insert_with(|| Spot::new(None, None, now.moment.monotonic()));
             spot.held = Some(held);
         }
-        let claims = undecided(&spots).count();
+        let held = spots.values().filter_map(|spot| spot.held.as_ref());
+        let claims = held.filter(|held| held.is_itself_undecided()).count();
         if claims > 0 {
             info!(
                 claims,
@@ -289,6 +292,10 @@ impl CommandPath {
             clock,
             table: settings.table,
             boot: settings.boot,
+            waits_until: now
+                .moment
+                .monotonic()
+                .saturating_add(LONGEST_WAIT_FOR_THE_CLOCK),
             spots,
             ledger,
             orders,
@@ -491,16 +498,28 @@ impl CommandPath {
 
     /// Decides how long each claim from before a restart of the machine still lasts, as soon as the node does not wait
     /// for its clock any more. Until then such a claim has no end by time, and **nothing is written to its slot for the
-    /// sake of time**.
+    /// sake of time**. The wait ends in any case: this path goes on without the clock when it has waited for
+    /// [too long](LONGEST_WAIT_FOR_THE_CLOCK).
     ///
-    /// All of them are judged by one reading, which is taken after the answer that the wait is over, and stored in one
-    /// change. Each step asks for that answer, since nobody tells the path when it comes.
+    /// All of them are judged by one reading, which is taken after the answer about the wait, and stored in one change. The
+    /// same reading says whether this path has waited for too long. Such a clock is not trusted, unless that has come since
+    /// the answer. Each step asks for the answer, since nobody tells the path when it comes.
     async fn judge_what_waited(&mut self) {
-        let has_one = undecided(&self.spots).next().is_some();
-        if !has_one || self.boot.clock.now().wait == BootWait::Waiting {
+        let mut held = self.spots.values().filter_map(|spot| spot.held.as_ref());
+        if !held.any(Held::is_undecided) {
             return;
         }
+        let is_waiting = self.boot.clock.now().wait == BootWait::Waiting;
         let now = self.boot.clock.read(&self.clock);
+        if is_waiting {
+            if now.moment.monotonic() < self.waits_until {
+                return;
+            }
+            warn!(
+                waited_s = LONGEST_WAIT_FOR_THE_CLOCK.as_secs(),
+                "claims from before the machine started wait no longer, because the wait for the clock does not end"
+            );
+        }
         let mut changed = Vec::new();
         for spot in self.spots.values_mut() {
             let was_to_end = spot.is_to_end();

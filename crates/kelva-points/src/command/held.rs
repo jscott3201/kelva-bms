@@ -140,11 +140,16 @@ impl Held {
         held
     }
 
+    /// Whether the claim itself is [undecided](Self::is_undecided), whatever is with the earlier one.
+    pub(super) fn is_itself_undecided(&self) -> bool {
+        is_undecided(&self.claim, &self.boot)
+    }
+
     /// Whether nobody has decided yet how long the claim still lasts, or the earlier one, because the machine has
     /// started anew since that was decided last. Its [end](super::Hold::ends) is no time of this run then.
     pub(super) fn is_undecided(&self) -> bool {
-        let mut claims = std::iter::once(&self.claim).chain(&self.earlier);
-        claims.any(|claim| is_undecided(claim, &self.boot))
+        let mut earlier = self.earlier.iter();
+        self.is_itself_undecided() || earlier.any(|claim| is_undecided(claim, &self.boot))
     }
 
     /// Decides how long the claim still lasts, and the earlier one, where that is [undecided](Self::is_undecided). Every

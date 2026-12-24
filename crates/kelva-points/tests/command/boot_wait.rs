@@ -7,15 +7,16 @@
 use std::time::Duration;
 
 use bacnet_types::primitives::PropertyValue;
-use kelva_base::clock::SimulatedClock;
 use kelva_base::clock::trust::SimulatedTrust;
+use kelva_base::clock::{MonotonicTime, SimulatedClock};
 use kelva_points::command::{Claim, ClaimState, EndCause, Outcome, Sent};
+use tokio::time::sleep;
 
 use crate::support::{
     FAN, Halt, MINUTE, Node, SECOND, SETPOINT, Site, boot, end_the_wait, in_run, lasting, set,
     synchronise_after, turn, waiting,
 };
-use crate::wire::Fate;
+use crate::wire::{Fate, LONGEST_WAIT};
 
 /// What the clock of a machine without a clock chip loses at a loss of power here.
 const OFF: Duration = Duration::from_secs(20 * 60);
@@ -537,4 +538,90 @@ async fn a_write_that_never_landed_is_found_during_the_wait_and_the_claim_before
     site.pass(2 * SECOND).await;
     assert_over(&site, &node, &before, EndCause::Restarted).await;
     assert_eq!((site.held().await, site.sent()), (None, (1, 1)));
+}
+
+// Nobody says that the wait is over, because what looks at the clock hangs. The path stops waiting by itself.
+
+/// Lets time pass until the node has waited for `left` less than it may, if it was started at `began`.
+async fn wait_until(site: &Site, began: MonotonicTime, left: Duration) {
+    let until = began.saturating_add(LONGEST_WAIT - left);
+    let time = until.checked_duration_since(site.now()).unwrap();
+    site.pass_quickly(time).await;
+}
+
+/// The clock stands still at the last moment of the wait and right after it, while the path goes on.
+#[tokio::test(start_paused = true)]
+async fn a_wait_whose_end_nobody_tells_is_over_after_ten_minutes_and_not_a_moment_sooner() {
+    let moment = Duration::from_nanos(1);
+    let (site, claims) = after_a_loss_of_power([15, 60]).await;
+    let began = site.now();
+    let node = site.start_node(waiting("second").0).await;
+    wait_until(&site, began, moment).await;
+    sleep(3 * SECOND).await;
+    let open = node.commands.open_claims();
+    let is_undecided = |claim: &Claim| {
+        claim.ending.is_none() && claim.hold.as_ref().unwrap().boot == boot("first", true).id
+    };
+    assert_eq!((open.len(), site.sent()), (2, (2, 0)));
+    assert!(open.iter().all(is_undecided), "{open:?}");
+    site.clock.advance(moment);
+    sleep(3 * SECOND).await;
+    assert_eq!(site.sent(), (2, 2));
+    for claim in &claims {
+        assert_over(&site, &node, claim, EndCause::Restarted).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clock_that_is_known_after_nine_minutes_still_decides() {
+    let (site, [over, in_force]) = after_a_loss_of_power([15, 60]).await;
+    let began = site.now();
+    let (second, trust) = waiting("second");
+    let node = site.start_node(second).await;
+    wait_until(&site, began, MINUTE).await;
+    for claim in [&over, &in_force] {
+        assert_undecided(&site, &node, claim).await;
+    }
+    synchronise(&site, &trust);
+    site.pass(2 * SECOND).await;
+    for _ in 0..2 {
+        assert_over(&site, &node, &over, EndCause::Expired).await;
+        assert_in_force(&site, &node, &in_force).await;
+        assert_eq!(site.sent(), (2, 1));
+        // The end of the wait that nobody told would have been here.
+        site.pass_quickly(2 * MINUTE).await;
+    }
+}
+
+/// The clock is 20 minutes fast until the time service sets it, right after another reading of it each round. That is around
+/// the last moment of the wait. Either the clock is known then or it is not, for all of them, and never as it was before.
+#[tokio::test(start_paused = true)]
+async fn a_synchronisation_at_the_last_moment_judges_every_claim_by_the_right_clock_or_by_none() {
+    let mut in_force = 0;
+    let rounds = 1..=12;
+    for readings in rounds.clone() {
+        let (site, claims) = after_a_loss_of_power([60, 60]).await;
+        let began = site.now();
+        let (second, trust) = waiting("second");
+        site.clock.set_civil(site.date() + 2 * OFF);
+        let node = site.start_node(second).await;
+        wait_until(&site, began, SECOND).await;
+        synchronise_after(&site, readings, &trust);
+        site.clock.advance(SECOND);
+        sleep(3 * SECOND).await;
+        assert!(trust.trust().now().is_trusted(), "{readings}");
+        if node.commands.open_claims().is_empty() {
+            for claim in &claims {
+                assert_over(&site, &node, claim, EndCause::Restarted).await;
+            }
+            assert_eq!(site.sent(), (2, 2), "{readings}");
+        } else {
+            for claim in &claims {
+                assert_in_force(&site, &node, claim).await;
+            }
+            assert_eq!(site.sent(), (2, 0), "{readings}");
+            in_force += 1;
+        }
+    }
+    assert!((1..rounds.count()).contains(&in_force), "{in_force}");
 }

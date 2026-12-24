@@ -87,6 +87,8 @@ pub enum Event {
     },
     /// The wait for the clock is over, if there is one, and the clock is trusted or not.
     WaitEnds { is_trusted: bool },
+    /// If the node waits for the clock, nobody says that this is over, for as long as it may wait.
+    WaitHangs,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -177,5 +179,6 @@ pub fn any_event() -> impl Strategy<Value = Event> {
             Event::Crash { halt, restart, seconds }
         }),
         2 => any::<bool>().prop_map(|is_trusted| Event::WaitEnds { is_trusted }),
+        1 => Just(Event::WaitHangs),
     ]
 }
