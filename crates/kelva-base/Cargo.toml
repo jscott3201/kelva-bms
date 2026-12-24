@@ -33,16 +33,15 @@ jiff = { version = "1.1.1", optional = true, default-features = false, features 
 # The bundled zone data, as files. jiff has a feature for it, which would answer to any crate beside the one choice.
 jiff-tzdb = { version = "1.0.0", optional = true }
 rusqlite = { workspace = true, optional = true }
+# Two clocks that std does not read: the one that also counts while the system is suspended, on Linux, and the one that
+# says for how long a thread was computing.
+rustix = { version = "1.1.6", features = ["time"] }
 # The body of a journal entry is written as JSON from a type of the crate that appends it.
 serde = { version = "1.0.230", optional = true }
 serde_json = { version = "1.0.157", optional = true }
 # The digest that names content. The engine uses the same version.
 sha2 = "0.10.9"
 tokio = { version = "1.54.2", optional = true, features = ["time"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-# The monotonic clock that counts while the system is suspended, which std does not read.
-rustix = { version = "1.1.6", features = ["time"] }
 
 [dev-dependencies]
 # Without the default features: they add process forking, which no test here uses.

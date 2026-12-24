@@ -60,7 +60,14 @@ pub(super) fn endless() -> [Statement; 4] {
         .map(|sql| Statement::new(sql.as_str(), Vec::new()))
 }
 
-/// Tries `change` again for as long as the machine is too slow for it, and says how often it was.
+/// How many changes the guard has ended, whosever doing it was. A test that has a thread compute cannot say that: on a busy
+/// machine the thread may get less than half of the time.
+pub(super) fn all(trips: &Trips) -> u64 {
+    trips.own() + trips.of_the_disk()
+}
+
+/// Tries `change` at once, whatever pause the writer has, and again for as long as the machine is too slow for it. Says how
+/// often it was.
 pub(super) fn patiently(
     writer: &mut ServiceWriter,
     change: &Prepared,
@@ -68,6 +75,7 @@ pub(super) fn patiently(
     let wait = Wait::of(PATIENCE);
     let mut ended = 0;
     loop {
+        writer.pass_over_the_pause();
         match writer.change(change) {
             Err(ChangeError::NotStored(NotAppended::Store(StoreError::HeldTooLong(_))))
                 if !wait.left().is_zero() =>
@@ -94,10 +102,11 @@ fn a_statement_that_does_not_end_is_ended_with_its_whole_change_and_the_next_one
             Prepared::of(None, steps),
             Prepared::of(Some(endless), vec![Step::Run(note("half"))]),
         ] {
+            service.pass_over_the_pause();
             let too_long = service.change(&change.unwrap());
             assert_eq!(too_long, refused(StoreError::HeldTooLong(SHORT)));
             ended += 1;
-            assert_eq!(trips.so_far(), ended);
+            assert_eq!(all(&trips), ended);
         }
         // SQLite is well, so the connection is the same.
         assert!(is_marked(service.inner()));
@@ -105,7 +114,7 @@ fn a_statement_that_does_not_end_is_ended_with_its_whole_change_and_the_next_one
         assert_eq!(done, Ok(Done::Stored(Some(number))));
         ended += too_slow;
     }
-    assert_eq!(trips.so_far(), ended);
+    assert_eq!(all(&trips), ended);
     let expected = ["before", "after", "after", "after", "after"];
     assert_eq!(notes(&folder), expected);
 }
@@ -130,9 +139,10 @@ fn a_change_whose_time_runs_out_between_two_statements_does_nothing_more_and_is_
         vec![slow()],
         vec![Step::Run(note("one")), slow()],
     ]) {
+        service.pass_over_the_pause();
         let changed = service.change(&Prepared::of(None, steps).unwrap());
         assert_eq!(changed, refused(StoreError::HeldTooLong(TINY)));
-        assert_eq!(service.trips().so_far(), number);
+        assert_eq!(all(&service.trips()), number);
     }
     assert_eq!(notes(&folder), [""; 0]);
 }
@@ -147,7 +157,7 @@ fn a_statement_that_fails_by_itself_is_no_trip() {
         panic!("{failed:?}")
     };
     assert!(why.contains("CHECK"), "{why}");
-    assert_eq!(service.trips().so_far(), 0);
+    assert_eq!(all(&service.trips()), 0);
     assert_eq!(notes(&folder), [""; 0]);
 }
 
@@ -166,7 +176,8 @@ fn a_commit_that_takes_longer_than_the_guard_keeps_its_answer_and_is_no_trip() {
     let (stored, ended) = patiently(&mut service, &notes_with(&["one"]));
     assert_eq!(stored, Ok(Done::Stored(Some(1))));
     assert_eq!(was_on.recv(), Ok(false));
-    assert_eq!(service.trips().so_far(), ended);
+    assert_eq!(all(&service.trips()), ended);
+    assert_eq!(service.rests_for(), None);
     // Its time is long over, and nothing after it is ended for that.
     let count = format!("{ENDLESS} SELECT count(*) FROM (SELECT x FROM n LIMIT 100000)");
     let read =
@@ -184,7 +195,7 @@ fn a_change_that_another_process_keeps_out_is_no_trip_however_long_it_waits() {
     let process = other(&folder, "BEGIN IMMEDIATE");
     let changed = service.change(&notes_with(&["one"]));
     assert_eq!(changed, refused(StoreError::Busy));
-    assert_eq!(service.trips().so_far(), 0);
+    assert_eq!(all(&service.trips()), 0);
     drop(process);
 }
 
@@ -257,7 +268,7 @@ fn a_full_disk_keeps_a_change_of_a_service_out_and_is_no_trip() {
     assert_eq!(room(&mut service, 10_000), Ok(()));
     assert_eq!(service.change(&change), Ok(Done::Stored(Some(2))));
     assert_eq!(notes(&folder), ["one", &long]);
-    assert_eq!(service.trips().so_far(), 0);
+    assert_eq!(all(&service.trips()), 0);
 }
 
 /// Even the change that takes no time is refused by its generation or its files first, and that is no trip either.
@@ -275,5 +286,5 @@ fn a_store_that_is_gone_refuses_a_change_of_a_service_and_is_no_trip() {
     fs::rename(folder.0.join("away"), folder.file()).unwrap();
     let (stored, ended) = patiently(&mut service, &notes_with(&["two"]));
     assert_eq!(stored, Ok(Done::Stored(Some(1))));
-    assert_eq!(service.trips().so_far(), ended);
+    assert_eq!(all(&service.trips()), ended);
 }

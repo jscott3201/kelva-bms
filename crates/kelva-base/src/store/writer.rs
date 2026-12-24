@@ -345,7 +345,7 @@ impl Writer {
         if self
             .guard
             .as_ref()
-            .is_some_and(|guard| guard.has_ended_it())
+            .is_some_and(|guard| guard.has_ended_it().is_some())
         {
             queue.holding().is_ended_by_the_guard();
         }
@@ -452,5 +452,12 @@ impl<E: Error> Error for ChangeError<E> {}
 impl Writer {
     pub(super) const fn is_guarded(&self) -> bool {
         self.guard.is_some()
+    }
+
+    /// Does this at each row that a statement of the open connection changes, in the middle of the statement.
+    pub(super) fn at_each_row(&mut self, mut does: impl FnMut() + Send + 'static) {
+        let open = self.open.as_mut().unwrap();
+        let hook = move |_: rusqlite::hooks::Action, _: &str, _: &str, _: i64| does();
+        open.connection.update_hook(Some(hook)).unwrap();
     }
 }

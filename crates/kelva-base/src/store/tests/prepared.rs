@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use rusqlite::types::Value;
 
-use super::guard::{PART, note, notes_with, refused, service, text};
+use super::guard::{PART, all, note, notes_with, refused, service, text};
 use super::*;
 use crate::journal::NotAppended;
 
@@ -85,7 +85,7 @@ fn a_second_try_after_nobody_knew_stores_nothing_twice() {
     fs::rename(&to, &from).unwrap();
     assert_eq!(writer.change(&change), Ok(Done::AlreadyThere));
     assert_eq!(notes(&folder), ["one", "two"]);
-    assert_eq!(writer.trips().so_far(), 0);
+    assert_eq!(all(&writer.trips()), 0);
 }
 
 #[test]
