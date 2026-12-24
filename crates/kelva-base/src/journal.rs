@@ -229,10 +229,7 @@ pub(crate) fn write(
 ) -> Result<u64, NotAppended> {
     look()?;
     // Nobody else writes until the change ends, so nobody else can take the number after this one.
-    let (sequence, previous) = match last(change)? {
-        None => (1, [0; 32]),
-        Some((next, hash)) => (next.ok_or(NotAppended::NoNumberLeft)?, hash),
-    };
+    let (sequence, previous) = last(change)?.unwrap_or((1, [0; 32]));
     let columns = entry.columns(sequence, &previous, is_late);
     let others = entry.others();
     let hash = Digest::of(&bytes::of(&columns, others));
@@ -253,7 +250,7 @@ pub(crate) fn write(
 }
 
 /// The number after the last entry, when there is one, and the hash of that entry.
-fn last(change: &Transaction<'_>) -> Result<Option<(Option<i64>, [u8; 32])>, NotAppended> {
+fn last(change: &Transaction<'_>) -> Result<Option<(i64, [u8; 32])>, NotAppended> {
     let found = change.query_row(LAST, [], |row| {
         let hash = row.get_ref(1)?.as_blob().ok();
         let hash = hash.and_then(|hash| hash.try_into().ok());
@@ -263,7 +260,7 @@ fn last(change: &Transaction<'_>) -> Result<Option<(Option<i64>, [u8; 32])>, Not
     let found = found.optional();
     match found.map_err(|error| SHAPE.why(change, error))? {
         None => Ok(None),
-        Some((next, Some(hash))) => Ok(Some((next, hash))),
+        Some((next, Some(hash))) => Ok(Some((next.ok_or(NotAppended::NoNumberLeft)?, hash))),
         Some(_) if SHAPE.is_altered(change) => Err(StoreError::OtherShape(SHAPE.name).into()),
         Some(_) => Err(NotAppended::LastIsDamaged),
     }
