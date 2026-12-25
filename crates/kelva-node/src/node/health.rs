@@ -12,6 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kelva_api::ApiFootprint;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::store::{Checkpoints, LongHold, Store, StoreError};
 use kelva_drivers::contract::{
@@ -74,6 +75,7 @@ pub(super) struct Sources {
     pub(super) latest: LatestValues,
     /// One for each rule.
     pub(super) engines: Vec<Footprint>,
+    pub(super) api: ApiFootprint,
     /// It keeps the store open, so whoever stops the node drops this first.
     pub(super) store: Store,
 }

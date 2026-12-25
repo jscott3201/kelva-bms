@@ -11,7 +11,7 @@
 //! # Serving it
 //!
 //! ```no_run
-//! use kelva_api::{COMMANDS_PER_MINUTE, CommandCount, State, WatchedRule, serve};
+//! use kelva_api::{ApiFootprint, COMMANDS_PER_MINUTE, CommandCount, State, WatchedRule, serve};
 //! # use kelva_base::{clock::{BootId, Clock}, id::EquipmentId, supervision::{Fence, Heartbeat}};
 //! # use kelva_faults::{reader::EventReader, recorder::Recording};
 //! # use kelva_points::{command::Commands, table::Intake};
@@ -42,6 +42,7 @@
 //!     pass: fence.pass(),
 //!     boot,
 //!     command_count: CommandCount::new(COMMANDS_PER_MINUTE),
+//!     footprint: ApiFootprint::default(),
 //! };
 //! let listener = tokio::net::TcpListener::bind("127.0.0.1:8470").await?;
 //! let stop = async {
@@ -81,6 +82,7 @@ mod changes;
 mod command_count;
 mod door;
 mod event_id;
+mod footprint;
 mod http;
 mod limits;
 pub mod openapi;
@@ -92,6 +94,7 @@ mod stream;
 
 pub use app::{State, WatchedRule};
 pub use command_count::CommandCount;
+pub use footprint::ApiFootprint;
 pub use limits::COMMANDS_PER_MINUTE;
 pub use problem::Code;
 pub use serve::{ServeError, serve};

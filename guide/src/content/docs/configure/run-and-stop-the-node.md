@@ -489,16 +489,18 @@ No number about memory is `counted`. Each part works its own out from what it ho
 | `engines` | The programs of the fault rules and the engines that run them, worked out from the length of each program. A rule that keeps a long history of its inputs takes more than this says. |
 | `point_table` | The points with their last values, and the commands that are not over. |
 | `driver` | The points that the driver reads, and its record of the last requests to the devices. |
+| `api` | The connections that are open with the answers that wait on them, and what the API has ready for its streams. It can be 0 in the first lines, when the API has not begun yet. |
 | `log_queue` | Lines of the log that nobody has taken yet, and the room for them. |
 
-The caches of the store and the API have no line yet. Their memory is in `not_accounted`, and so are the program itself and
-the stacks of its threads. So most of the memory of a small site is in that number.
+The store has no line. The node has up to nine connections to it, and each of them can keep about 2 MB of the database in
+memory, so up to 18 MB in all. That memory is in `not_accounted`, and so are the program itself and the stacks of its
+threads. So most of the memory of a small site is in that number.
 
 Compare the hourly lines of one run with each other. The last lines of a stop come after the parts have ended, when many of
 them hold nothing any more.
 
 - **A part grows from hour to hour** although nobody adds points or rules. `driver` does so for many hours after a start,
-  until it has its last 10,000 requests, and then stays as it is.
+  until it has its last 10,000 requests, and then stays as it is. `api` does so while more programs are connected.
 - **`not_accounted` grows and does not stop** while the parts stay as they are. Something that has no line takes the memory.
 
 In both cases [report it](#report-the-memory-of-a-node).
