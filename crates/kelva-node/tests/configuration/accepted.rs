@@ -303,3 +303,40 @@ fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
     let sources = site.points().iter().map(|it| it.source.clone());
     driver.read.watch(sources.collect()).unwrap();
 }
+
+/// Somebody prints one into the log by mistake one day. A text under any other key counts as a person's, also one that the
+/// file gets tomorrow.
+#[test]
+fn the_debug_form_of_a_configuration_and_of_its_site_has_no_text_that_a_person_has_written() {
+    let of_nobody = "time_zone id interface broadcast address device object_type property kind unit scale library_id \
+                     program_key equipment input point device_fault out_of_service path";
+    let of_nobody: Vec<_> = of_nobody.split(' ').collect();
+    let text = good();
+    let texts = text.lines().filter_map(|line| line.split_once(" = \""));
+    let written = texts.filter(|(key, _)| !of_nobody.contains(key));
+    let written: Vec<_> = written.map(|(_, it)| it.trim_end_matches('"')).collect();
+    // The names of the points, one reason, and whoever has confirmed the level table.
+    assert_eq!(written.len(), 8);
+    let configuration = accepted(&text);
+    let site = configuration.site();
+    for shown in [
+        format!("{configuration:?}"),
+        format!("{configuration:#?}"),
+        format!("{site:?}"),
+        format!("{site:#?}"),
+    ] {
+        for it in &written {
+            assert!(!shown.contains(it), "{it}: {shown}");
+        }
+        // What an operator looks for is there.
+        for it in [
+            &point(6).to_string(),
+            RULE,
+            STATUS,
+            "192.0.2.20",
+            "America/Chicago",
+        ] {
+            assert!(shown.contains(it), "{it}: {shown}");
+        }
+    }
+}

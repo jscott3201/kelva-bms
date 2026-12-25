@@ -160,7 +160,7 @@ async fn a_body_may_be_this_long_and_no_longer() {
     // It does not say how long it is.
     let piece = format!("1000\r\n{}\r\n", " ".repeat(0x1000));
     let pieces = head("Transfer-Encoding: chunked") + &piece.repeat(1000);
-    assert_eq!(api.send(pieces).await.code(), "body_too_large");
+    assert_eq!(api.send(pieces).await.body, answer.body);
     assert_eq!(building.rows().len(), 1);
 
     // Reading takes no body, and a long one is refused there too.
@@ -168,6 +168,35 @@ async fn a_body_may_be_this_long_and_no_longer() {
         "GET /api/v0/points HTTP/1.1\r\nHost: localhost:{PORT}\r\nContent-Length: 1000000\r\n\r\n"
     );
     assert_eq!(api.send(read).await.code(), "body_too_large");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_longest_body_is_the_same_command_however_it_is_cut() {
+    let (building, mut node) = Building::with_node().await;
+    let mut body = turn(true).to_string().into_bytes();
+    body.resize(Limits::default().body_bytes, b' ');
+    let whole = node.api.send(change(&body)).await;
+    assert_eq!(whole.status, 200);
+    for size in [1, 7, 100, 5000] {
+        let mut chunked = head("Transfer-Encoding: chunked").into_bytes();
+        for chunk in body.chunks(size) {
+            chunked.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
+            chunked.extend_from_slice(&[chunk, b"\r\n"].concat());
+        }
+        // The line behind the last chunk is no part of the body.
+        chunked.extend_from_slice(b"0\r\nX: y\r\n\r\n");
+        // They have the same key, so the node does nothing again and gives the first answer.
+        assert_eq!(node.api.send(chunked).await.body, whole.body, "{size}");
+        let mut connection = node.api.connect(1 << 16);
+        for piece in change(&body).chunks(size) {
+            connection.write_all(piece).await.unwrap();
+            tokio::task::yield_now().await;
+        }
+        let mut answer = Vec::new();
+        connection.read_to_end(&mut answer).await.unwrap();
+        assert_eq!(Answer::parse(&answer).body, whole.body, "{size}");
+    }
+    assert_eq!(building.rows().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -189,6 +218,70 @@ async fn a_body_has_this_long_to_arrive() {
     let mut bytes = Vec::new();
     let _ = connection.read_to_end(&mut bytes).await;
     tokio::time::sleep(SECOND).await;
+    assert_eq!(building.rows().len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_and_a_release_wait_as_long_for_a_body_that_never_starts_as_for_one_that_stops() {
+    let (_building, mut node) = Building::with_node().await;
+    let claim = node.set("claim", 21.0).await;
+    let body = turn(true).to_string();
+    let command = String::from_utf8(change(body.as_bytes())).unwrap();
+    let release = format!("{}/release", path_of(&claim));
+    let release = command.replace(&commands_of(point(FAN)), &release);
+    let most = Limits::default().body_time;
+    for request in [command, release] {
+        for missing in [body.len(), 1] {
+            let began = Instant::now();
+            let answer = node.api.send(&request[..request.len() - missing]).await;
+            assert_eq!((answer.status, &*answer.code()), (408, "body_too_slow"));
+            let waited = began.elapsed();
+            let expected = most..most + Duration::from_millis(2);
+            assert!(expected.contains(&waited), "{waited:?}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_caller_whose_body_breaks_off_is_told_that_it_did_not_arrive_whole() {
+    let (building, mut node) = Building::with_node().await;
+    let body = turn(true).to_string();
+    let short = change(body.as_bytes());
+    let chunk = format!("{:x}\r\n{body}\r\n", body.len());
+    for request in [
+        short[..short.len() - 1].to_vec(),
+        (head("Transfer-Encoding: chunked") + &chunk).into_bytes(),
+    ] {
+        let mut connection = node.api.connect(1 << 16);
+        connection.write_all(&request).await.unwrap();
+        connection.shutdown().await.unwrap();
+        let answer = exchange(connection, b"").await;
+        assert_eq!((answer.status, &*answer.code()), (400, "invalid_body"));
+        let detail = &answer.json()["detail"];
+        assert_eq!(*detail, "The body did not arrive whole.");
+    }
+    assert_eq!(building.rows().len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_body_that_comes_a_byte_at_a_time_has_no_longer_for_that() {
+    let (building, mut node) = Building::with_node().await;
+    let (mut from_node, mut to_node) = tokio::io::split(node.api.connect(1 << 16));
+    let body = turn(true).to_string();
+    let head = head(&format!("Content-Length: {}", body.len()));
+    to_node.write_all(head.as_bytes()).await.unwrap();
+    let began = Instant::now();
+    let drip = tokio::spawn(async move {
+        for byte in body.bytes() {
+            let _ = to_node.write_all(&[byte]).await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
+    let mut answer = Vec::new();
+    from_node.read_to_end(&mut answer).await.unwrap();
+    drip.abort();
+    assert_eq!(Answer::parse(&answer).code(), "body_too_slow");
+    assert!(began.elapsed() <= Limits::default().body_time + Duration::from_secs(1));
     assert_eq!(building.rows().len(), 0);
 }
 

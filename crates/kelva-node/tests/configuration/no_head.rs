@@ -18,18 +18,22 @@ use crate::starts::Starts;
 /// The ways out that a refusal can name. `ways_out.rs` holds each against what the next start does.
 pub const AGAIN: &str = "Close every other program that has the store open, and start the node again, which begins anew";
 pub const MAKE_ROOM: &str = "Make room on the disk, and start the node again";
-pub const LET_IT_WRITE: &str = "Let the user that runs the node write to the store, ";
-pub const BACK_IN_PLACE: &str = "Put the store and the files beside it back to where they were, and only then start the node again: ";
-pub const FORMER_FILE: &str =
-    "Put the node file back as it was when the node ran last, and start the node again: ";
-pub const IF_IT_COMES_BACK: &str = "Start the node again. Only if it says the same again, the disk fails or the store is \
-     damaged: put back a copy of the store. Everything since that copy is lost then, ";
-pub const OF_ANOTHER_NODE: &str = "Start the version of the node that has written the store. Only if none has, somebody has \
-     changed it: put back a copy of the store. Everything since that copy is lost then, ";
-pub const NO_START_GETS_OUT: &str = "Starting the node again does not help: put back a copy of the store. Everything since \
-     that copy is lost then, also which values the node has on the equipment, so look for those first and release them on \
-     the device. ";
-const WAYS_OUT: [&str; 8] = [
+pub const LET_IT_WRITE: &str = "Let the user that runs the node write to the store, to the files beside it and to their folder, and \
+     start the node again. If the file system has become read-only by itself, the disk fails";
+pub const BACK_IN_PLACE: &str = "Put the store and the files beside it back to where they were, and only then start the node again. A \
+     store without the log beside it counts as none: what was stored last is missing, or everything. Where there is none, \
+     the node begins with an empty one. Only if the files are gone for good: ";
+pub const FORMER_FILE: &str = "Only if it says the same again, this node file cannot be published in this store: put back the one with \
+     which the node ran last, or, if nobody has it any more, take back what was changed in it since. If the node ran last \
+     in another version, start that one. If none has ever run with this store, name a new one as `path` in `[store]`";
+pub const IF_IT_COMES_BACK: &str = "Start the node again. If it says the same again, see that the user that runs the node may read and \
+     write the store, the files beside it and their folder. Only if that does not help either, the disk fails or the store \
+     is damaged: ";
+pub const OF_ANOTHER_NODE: &str = "Start the version of the node that has written the store. Only if none has, somebody has changed it: ";
+pub const OF_ANOTHER_PROGRAM: &str = "Look first at `path` in `[store]` of the node file. ";
+pub const NAME_A_ZONE: &str = "Name the time zone of the site in the node file, as `time_zone` in `[site]`, and start the node again. ";
+pub const NO_START_GETS_OUT: &str = "Starting the node again does not help: ";
+const WAYS_OUT: [&str; 10] = [
     AGAIN,
     MAKE_ROOM,
     LET_IT_WRITE,
@@ -37,8 +41,20 @@ const WAYS_OUT: [&str; 8] = [
     FORMER_FILE,
     IF_IT_COMES_BACK,
     OF_ANOTHER_NODE,
+    OF_ANOTHER_PROGRAM,
+    NAME_A_ZONE,
     NO_START_GETS_OUT,
 ];
+/// The last thing that these name. The values on the equipment come before the copy, which does not know of them.
+const WITH_A_COPY: [&str; 4] = [
+    BACK_IN_PLACE,
+    IF_IT_COMES_BACK,
+    OF_ANOTHER_NODE,
+    NO_START_GETS_OUT,
+];
+const THE_COPY: &str = "look first for the values that the node has on the equipment, and release them on the device. Then put back a \
+     copy of the store. Everything since that copy is lost then, also the record of those values. The guide has the steps, \
+     under \"Put back a copy of the store\"";
 
 pub fn renamed() -> Configuration {
     accepted(&edit(&good(), "Operating mode", "Quiet hours"))
@@ -51,8 +67,10 @@ pub fn says(refused: &NoHead, begins: &str, way_out: &str) {
     assert!(text.starts_with(begins), "{text}");
     let ways = WAYS_OUT.into_iter().filter(|it| text.contains(it));
     assert_eq!(ways.collect::<Vec<_>>(), [way_out], "{text}");
-    let names_a_copy = text.contains("copy of the store. ");
-    assert_eq!(names_a_copy, way_out.contains("copy of the store"));
+    let has_a_copy = WITH_A_COPY.contains(&way_out);
+    assert_eq!(text.contains("a copy"), has_a_copy, "{text}");
+    let with_a_copy = format!("{way_out}{THE_COPY}");
+    assert!(!has_a_copy || text.contains(&with_a_copy), "{text}");
     assert!(!text.replace('\n', "").contains(is_unsafe), "{text:?}");
     let written = good();
     let written = written.lines().filter_map(|line| {

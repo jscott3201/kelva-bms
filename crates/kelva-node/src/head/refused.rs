@@ -21,14 +21,15 @@ use kelva_model::rows::HeadNotRead;
 
 use crate::configuration::NotWanted;
 
-/// Ends an advice with the copy of the store, and with what it costs.
+/// Ends an advice with the copy of the store, and with what it costs. The values on the equipment come before it: with the
+/// copy in place nobody knows of them.
 macro_rules! or_a_copy {
     ($before:literal) => {
         concat!(
             $before,
-            "put back a copy of the store. Everything since that copy is lost then, also which values the node has on the \
-             equipment, so look for those first and release them on the device. The guide has the steps, under \"Put back a \
-             copy of the store\""
+            "look first for the values that the node has on the equipment, and release them on the device. Then put back a \
+             copy of the store. Everything since that copy is lost then, also the record of those values. The guide has the \
+             steps, under \"Put back a copy of the store\""
         )
     };
 }
@@ -37,15 +38,28 @@ macro_rules! or_a_copy {
 const AGAIN: &str = "Close every other program that has the store open, and start the node again, which begins anew";
 const MAKE_ROOM: &str = "Make room on the disk, and start the node again";
 const LET_IT_WRITE: &str = "Let the user that runs the node write to the store, to the files beside it and to their folder, \
-     and start the node again";
-const BACK_IN_PLACE: &str = "Put the store and the files beside it back to where they were, and only then start the node \
-     again: where there is no store it begins with an empty one";
-/// Nothing can be published, and nothing has to be when the file says what the head does.
-const FORMER_FILE: &str = "Put the node file back as it was when the node ran last, and start the node again: then it has \
-     nothing to publish, and runs";
-const IF_IT_COMES_BACK: &str = or_a_copy!(
-    "Start the node again. Only if it says the same again, the disk fails or the store is damaged: "
+     and start the node again. If the file system has become read-only by itself, the disk fails";
+const BACK_IN_PLACE: &str = or_a_copy!(
+    "Put the store and the files beside it back to where they were, and only then start the node again. A store without the \
+     log beside it counts as none: what was stored last is missing, or everything. Where there is none, the node begins \
+     with an empty one. Only if the files are gone for good: "
 );
+/// The way of [`AGAIN`] first, because most of these come up as well when somebody else has published something while the
+/// node started, and nothing tells which it was. After that nothing can be published, and with the former file nothing has
+/// to be.
+const FORMER_FILE: &str = "Close every other program that has the store open, and start the node again. Only if it says the \
+     same again, this node file cannot be published in this store: put back the one with which the node ran last, or, if \
+     nobody has it any more, take back what was changed in it since. If the node ran last in another version, start that \
+     one. If none has ever run with this store, name a new one as `path` in `[store]`";
+const IF_IT_COMES_BACK: &str = or_a_copy!(
+    "Start the node again. If it says the same again, see that the user that runs the node may read and write the store, the \
+     files beside it and their folder. Only if that does not help either, the disk fails or the store is damaged: "
+);
+/// Never with a copy: whoever puts that at the path overwrites the database of the other program.
+const OF_ANOTHER_PROGRAM: &str = "Look first at `path` in `[store]` of the node file. If that is not where the store of the \
+     node is, put the path right, and start the node again. Put nothing over the file that is there. If the path is right, \
+     somebody has put that file in the place of the store: move it away, and put the store and the files beside it back \
+     before you start the node";
 const OF_ANOTHER_NODE: &str = or_a_copy!(
     "Start the version of the node that has written the store. Only if none has, somebody has changed it: "
 );
@@ -66,6 +80,9 @@ pub enum NoHead {
         /// Why the time zone of the file does not take the place of that of the site, when that one is in the way.
         zone_stays: Option<String>,
     },
+    /// The site keeps its time zone, because the node file names none, and this node cannot run by that one. Something else
+    /// can be wrong too. Nothing was changed.
+    NoZone(NotWanted),
     /// The store cannot be opened to write to it.
     NotOpened(NotAPublisher),
     /// The open drafts that earlier starts have left are still there, or nobody knows whether they are.
@@ -139,6 +156,16 @@ impl fmt::Display for NoHead {
                     None => Ok(()),
                 };
             }
+            // Nobody has asked who has set that of the site. When it was somebody else, the next start says so.
+            Self::NoZone(why) => {
+                return write!(
+                    f,
+                    "this node cannot use the time zone that the site has in the store, the node file names none, and nothing \
+                     was changed. Name the time zone of the site in the node file, as `time_zone` in `[site]`, and start the \
+                     node again. It takes the place of the one in the store, unless somebody else than the node file has set \
+                     that. This is wrong:\n{why}"
+                );
+            }
             Self::NoId => {
                 return f.write_str(
                     "the operating system gives no random numbers for the id of a draft, so the site of the node file is \
@@ -172,9 +199,8 @@ fn of_the_store(why: &StoreError) -> &'static str {
         StoreError::ReadOnly => LET_IT_WRITE,
         StoreError::Gone => BACK_IN_PLACE,
         StoreError::NotOpen(why) | StoreError::NoGeneration(why) => of_the_store(why),
-        StoreError::OtherProgram | StoreError::OtherShape(_) | StoreError::NoTable => {
-            OF_ANOTHER_NODE
-        }
+        StoreError::OtherProgram => OF_ANOTHER_PROGRAM,
+        StoreError::OtherShape(_) | StoreError::NoTable => OF_ANOTHER_NODE,
         StoreError::Setting(_)
         | StoreError::TooMuch
         | StoreError::Replaced
