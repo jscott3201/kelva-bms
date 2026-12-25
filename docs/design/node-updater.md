@@ -71,7 +71,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store), and the carry-over file with its spare and the ends that one build writes for the other ("The carry-over file"); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness and the state of both stop switches, rewritten every 10 s and at once when a switch changes | The node |
-| `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, return, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
+| `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, return, restore or rollback has the node stopped, and while recovery moves files; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
 | `/run/kelva-updater/window.json` | root, 0644 in the same directory, in memory | Present while a window is open: tells the node which one and until when (“The health window”) | The updater only |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
@@ -107,8 +107,10 @@ the links in `/usr/bin`; builds are never the package manager's.
   (to read the inbox) and `kelva-admin` (to reach the console socket).
 - `kelva-updater-recover.service` runs once at boot, ordered before `kelva-node.service`, and on the failure of any
   updater unit (`OnFailure=`). It only finishes or undoes file steps that the state record shows in progress, and writes the window's file again.
-  At a boot it never starts the node: the service manager does, and the hold is gone with the memory. After a failure it does more
-  (“When the updater itself fails”). It never waits on the node's start, so it cannot hold it up.
+  Before it moves the first file it writes the hold, at a boot too, and takes it away when the last one is moved. So when it
+  dies in between, the node does not start on stores that are half moved: the next run finishes the step and starts the node,
+  because a start is owed. When it gets through at a boot, the service manager starts the node as always. After a failure it does
+  more (“When the updater itself fails”). It never waits on the node's start, so it cannot hold it up.
 - `kelva-updater-window.service`, ordered after `kelva-node.service`, watches a health window, a return window or a
   restore window. The updater starts it after it starts the node, and `kelva-updater-recover` starts it at boot when
   the record shows a window open. It holds the lock for the window's length. It also starts while a carry-over file is
@@ -529,7 +531,7 @@ is still there. Every step can run twice with the same result: a link
 rename leaves either link whole, and a store or history step looks, in each directory, at which of the live, converted and pre-update files exist
 before it moves one.
 
-`kelva-updater-recover.service` reads the record at boot, before the node starts, and only moves files. After a failure of an updater unit it does the same, and what the next paragraph adds:
+`kelva-updater-recover.service` reads the record at boot, before the node starts, moves files, and does point 4 of the list below. After a failure of an updater unit it does the whole list:
 
 | Record says | Recovery does |
 | --- | --- |
@@ -544,7 +546,13 @@ before it moves one.
 
 **When the updater itself fails** (design lead, 2026-12-25, AIO-546). An updater unit that crashes, is killed or runs into its time
 bound can leave the hold behind, and then neither the service manager nor the console can start the node. A return happens with nobody
-there. So after a failure, without a boot in between, the recover unit does this in order:
+there.
+
+The record has one more mark, **a start is owed**. The updater sets it before it writes the hold, and takes it out only after it has
+asked the service manager for the start of the node. It does not hang on the state, so it also holds for an act that is abandoned. The
+recover unit sets it before it writes a hold as well, so no hold ever stands without the mark.
+
+After a failure, without a boot in between, the recover unit does this in order:
 
 1. It ends every step on node data that the failed unit left running.
 2. When the record says stopping or returning, or restoring or rolling back with the swap not begun, the node may still run or be in the
@@ -552,8 +560,12 @@ there. So after a failure, without a boot in between, the recover unit does this
    second request for the same stop changes nothing. Without this wait, a start would find a node that still runs, and that node
    would then end with nobody to start it.
 3. It does what the table says for the record, and writes the window's file where a window is open or about to open.
-4. When the hold is there, or the record says starting or any of the states of point 2, it takes the hold away and starts the node and the
-   window unit, without waiting for either. In every other case it leaves the node as it is, so a node that a person has stopped stays stopped.
+4. When a start is owed, it takes the hold away, asks for the start of the node and the window unit without waiting for either, and then
+   takes the mark out. In every other case it leaves the node as it is, so a node that a person has stopped stays stopped.
+
+At a boot it does point 4 too. The service manager starts the node then in any case, and a second request for the same start changes
+nothing, but a mark that stayed would later start a node that a person has stopped. Point 4 also asks for the start of the console
+socket unit, before that of the node: at a boot that unit may have met the hold, and nothing else would start it again.
 
 When the recover unit fails too, the service manager runs it again, after 1 s at first and then at most 60 s apart, for as long as it
 takes. The window unit has a time bound as the request unit has one: the length of its window and 30 minutes. So no unit that hangs keeps
