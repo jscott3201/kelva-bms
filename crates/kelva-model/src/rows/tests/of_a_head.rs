@@ -168,9 +168,14 @@ fn a_section_that_has_no_rows_of_records_gives_none() {
 fn a_record_outside_the_section_that_it_is_declared_for_is_refused_by_its_name() {
     let point = |is_in| many(is_in, "point", 1, r#"{"name":"Fan"}"#);
     let right = point(Section::Drivers);
+    // It is neither the first nor the last record there.
+    let among = r#"{"aaa":{"a":{}},"point":{"pt_1":{"name":"Fan"}},"zzz":{"z":{}}}"#;
+    let among = SectionDocument::with(Section::Settings, among.to_owned());
     for sections in [
         vec![point(Section::Settings)],
         vec![right.clone(), point(Section::Settings)],
+        vec![among.clone()],
+        vec![right, among],
     ] {
         let mut site = with(&sections);
         for asked in [&[Section::Settings][..], &Section::ALL] {
