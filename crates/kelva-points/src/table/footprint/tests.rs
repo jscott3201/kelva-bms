@@ -80,7 +80,13 @@ fn a_look_that_waits_at_one_point_holds_up_no_writer_of_another() {
     let latest = intake.latest_values();
     let held = intake.0.slots[&id(1)].lock();
     thread::scope(|scope| {
-        let look = scope.spawn(move || latest.memory());
+        let (begins, has_begun) = mpsc::channel();
+        let look = scope.spawn(move || {
+            begins.send(()).unwrap();
+            latest.memory()
+        });
+        has_begun.recv().unwrap();
+        // It has nothing to do but to come to the lock.
         thread::sleep(Duration::from_millis(50));
         let (wrote, written) = mpsc::channel();
         let intake = &intake;

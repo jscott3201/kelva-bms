@@ -8,9 +8,11 @@ mod capturing;
 mod loading;
 mod losses;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::panic_any;
 use std::sync::mpsc::{Sender, TrySendError, channel};
+use std::thread::{self, JoinHandle};
 use std::time::{Instant, UNIX_EPOCH};
 
 use kelva_base::supervision::Pulse;
@@ -131,12 +133,19 @@ impl FrameSink for Tells {
     }
 }
 
+thread_local! {
+    /// The standard library drops these when it is done with everything else of the thread, what a panic carried too.
+    static LAST: RefCell<Vec<Sender<()>>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Holds its thread up in each frame until the test lets go of it.
 struct Holds {
     began: Sender<()>,
     until: Receiver<()>,
     /// Whether the thread dies then.
     dies: bool,
+    /// The thread has it from its first frame on, until it is gone.
+    last: Option<Sender<()>>,
     /// Closed when this sink is gone.
     _queue: FrameQueue,
 }
@@ -146,28 +155,34 @@ struct Held {
     began: Receiver<()>,
     let_go: Sender<()>,
     queue: FrameReceiver,
+    /// Closed when nothing of the thread is left.
+    is_gone: Receiver<()>,
 }
 
 fn holds(dies: bool) -> (Holds, Held) {
     let (has_begun, began) = channel();
     let (let_go, until) = channel();
+    let (last, is_gone) = channel();
     let (sending, queue) = frame_queue(some(1));
     let sink = Holds {
         began: has_begun,
         until,
         dies,
+        last: Some(last),
         _queue: sending,
     };
     let held = Held {
         began,
         let_go,
         queue,
+        is_gone,
     };
     (sink, held)
 }
 
 impl FrameSink for Holds {
     fn deliver(&mut self, _: Frame) {
+        LAST.with_borrow_mut(|last| last.extend(self.last.take()));
         let _ = self.began.send(());
         let _ = self.until.recv();
         if self.dies {
@@ -184,6 +199,12 @@ fn add_held(pool: &mut ScanPool, table: &Table, number: u8, dies: bool) -> (Inst
     let handle = pool.add(equipment(number), instance, sink).unwrap();
     held.began.recv_timeout(PATIENCE).unwrap();
     (handle, held)
+}
+
+/// Waits until nothing is left of a thread that was [held](Held::is_gone).
+fn until_it_is_gone(is_gone: &Receiver<()>) {
+    let end = is_gone.recv_timeout(PATIENCE);
+    assert_eq!(end, Err(RecvTimeoutError::Disconnected));
 }
 
 #[test]
@@ -374,7 +395,28 @@ fn an_engine_counts_for_as_long_as_a_thread_that_was_given_up_in_its_frame_has_i
         drop(pool);
         assert_eq!(takes.held(), (1, 1));
         drop(held.let_go);
-        wait_until(|| takes.held() == (0, 0));
+        until_it_is_gone(&held.is_gone);
+        assert_eq!(takes.held(), (0, 0));
+    }
+}
+
+/// Nobody joins a thread of a pool that is dropped. What it dies of panics once more when it is dropped, and whoever has
+/// that then ends the process, unless the thread itself has let go of it.
+#[test]
+fn a_thread_that_dies_ends_no_process_whether_its_pool_is_dropped_before_or_after_that() {
+    for is_dropped_before in [true, false] {
+        let table = table();
+        let mut pool = threads(1, &table);
+        let (_, held) = add_held(&mut pool, &table, 1, true);
+        if is_dropped_before {
+            drop(pool);
+            drop(held.let_go);
+            until_it_is_gone(&held.is_gone);
+        } else {
+            drop(held.let_go);
+            until_it_is_gone(&held.is_gone);
+            drop(pool);
+        }
     }
 }
 
