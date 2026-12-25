@@ -288,15 +288,22 @@ fn a_stop_that_never_ends_is_ended_at_its_limit_and_the_claims_are_kept() {
         wait_until("the stop has begun", || {
             lock(&looker.children).stopping == Some(Part::Api)
         });
+        // A look counts the time since the one before it, so the first of all counts none. Whether the supervisor has made
+        // that one by itself by now depends on how long the node took to come this far. After this one it has, either way.
+        let moment = Duration::from_nanos(1);
+        assert!(looker.look_after(moment, &building.clock, &building.exits));
         let whole = specs::whole_stop().as_secs();
         let mut looks = 0;
-        while looker.look_after(SECOND, &building.clock, &building.exits) {
+        // The thread lets go of its lock before it tells of the end, so this goes by what the look decided.
+        while !lock(&looker.children).is_ending {
+            assert!(looks < whole, "nobody ends the stop");
+            looker.look_after(SECOND, &building.clock, &building.exits);
             looks += 1;
-            assert!(looks <= whole, "nobody ends the stop");
         }
-        // A look counts for a second at most. The thread also looks by itself, when this one has not asked for a second of
-        // real time. The last look, which ends the process, is not among those that this one has counted.
-        let looked = looks + looker.own_looks_at_the_stop() + 1;
+        wait_until("the process is ended", || building.exits.has_one());
+        // A look counts for a second at most, so the stop takes one for each of its seconds. The thread also looks by itself,
+        // when this one has not asked for a second of real time, and those looks count as well.
+        let looked = looks + looker.own_looks_at_the_stop();
         assert!(looked >= whole, "{looks} {looked}");
         let expected = CoreFault::StopTooLong(Some(Part::Api));
         assert_eq!(building.exits.take(), [expected]);

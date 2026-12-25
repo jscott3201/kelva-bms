@@ -50,6 +50,9 @@ const OPERATOR: usize = 8;
 /// The clock of the node moves in steps of this length, along with that of the tests.
 const STEP: Duration = Duration::from_millis(50);
 
+/// How long [`until`] waits at most.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
 pub const ON: PropertyValue = PropertyValue::Enumerated(1);
 pub const OFF: PropertyValue = PropertyValue::Enumerated(0);
 
@@ -171,17 +174,17 @@ impl System {
     }
 }
 
-/// Waits for something that a thread of the node does. Such a thread waits in real time, so this does too: for half a
-/// minute at most.
+/// Waits for something that a thread of the node does. Such a thread waits in real time, so this does too: for one minute
+/// of real time at most, also on a runtime whose clock is paused. That is half of the time after which a test is killed
+/// with no message.
 pub async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
-    for _ in 0..30_000 {
-        if is_so() {
-            return;
-        }
+    let began = std::time::Instant::now();
+    while !is_so() {
+        let waited = began.elapsed();
+        assert!(waited < LONGEST_WAIT, "not within one minute: {what}");
         thread::sleep(Duration::from_millis(1));
         sleep(STEP).await;
     }
-    panic!("not within half a minute: {what}");
 }
 
 /// Runs the task of a node until it takes the exit of the process itself, which cuts it off there.
