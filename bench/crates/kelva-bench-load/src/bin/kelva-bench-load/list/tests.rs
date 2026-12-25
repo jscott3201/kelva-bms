@@ -1,5 +1,8 @@
 //! That a reader finds the whole list or none, and that no run takes the file of another.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
 use serde_json::{Value, json};
 
 use super::*;
@@ -50,6 +53,35 @@ fn a_file_that_is_there_already_is_named_and_left_alone() {
         assert_eq!(left, "another run's");
         fs::remove_file(folder.0.join(name)).unwrap();
     }
+}
+
+/// Each has the list for a moment, again and again, and nobody waits for the other.
+#[test]
+fn of_two_runs_that_begin_together_one_gets_the_list() {
+    let folder = Folder::new("two-lists");
+    let (is_taken, begin) = (AtomicBool::new(false), Instant::now());
+    let runs = || {
+        let mut had = 0;
+        while had < 500 {
+            assert!(begin.elapsed() < Duration::from_secs(20), "no list is free");
+            match List::at(folder.0.join(LIST)) {
+                Ok(mut list) => {
+                    assert!(!is_taken.swap(true, Ordering::SeqCst), "both have it");
+                    list.write(&places()).unwrap();
+                    // As a run does. The other one can only slip in while the list is there.
+                    std::thread::sleep(Duration::from_micros(100));
+                    is_taken.store(false, Ordering::SeqCst);
+                    had += 1;
+                }
+                Err(error) => assert_eq!(error.kind(), ErrorKind::AlreadyExists),
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(runs);
+        scope.spawn(runs);
+    });
+    assert!(folder.files().is_empty());
 }
 
 #[test]

@@ -4,11 +4,15 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
 use serde_json::Value;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kelva-bench-load");
@@ -42,7 +46,7 @@ impl Drop for Folder {
 }
 
 /// A program that runs, and what it says on standard error. It is killed when a test fails.
-struct Program(Child, BufReader<ChildStderr>);
+struct Program(Child, BufReader<UnixStream>);
 
 impl Drop for Program {
     fn drop(&mut self) {
@@ -54,16 +58,41 @@ impl Drop for Program {
 impl Program {
     /// Starts it in a shell that runs `before` first, such as a limit, and then becomes the program.
     fn start(before: &str, arguments: &str, list: &Path) -> Self {
+        Self::start_heard(UnixStream::pair().unwrap(), before, arguments, list)
+    }
+
+    /// Starts it with a standard error that is full. So it stops at the first word that it wants to say, and goes on
+    /// when somebody listens.
+    fn start_unheard(arguments: &str, list: &Path) -> Self {
+        let (ours, mut errors) = UnixStream::pair().unwrap();
+        errors.set_nonblocking(true).unwrap();
+        for piece in [1024, 1] {
+            let full = loop {
+                if let Err(error) = errors.write_all(&vec![b'.'; piece]) {
+                    break error;
+                }
+            };
+            assert_eq!(full.kind(), ErrorKind::WouldBlock);
+        }
+        errors.set_nonblocking(false).unwrap();
+        Self::start_heard((ours, errors), "", arguments, list)
+    }
+
+    fn start_heard(
+        (ours, errors): (UnixStream, UnixStream),
+        before: &str,
+        arguments: &str,
+        list: &Path,
+    ) -> Self {
         let line = format!("{before} exec \"$0\" {arguments} --list \"$1\"");
-        let mut child = Command::new("sh")
+        let child = Command::new("sh")
             .args(["-c", &line, PROGRAM])
             .arg(list)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(OwnedFd::from(errors))
             .spawn()
             .unwrap();
-        let errors = BufReader::new(child.stderr.take().unwrap());
-        Self(child, errors)
+        Self(child, BufReader::new(ours))
     }
 
     /// Waits until it says a line with `words`.
@@ -76,10 +105,8 @@ impl Program {
         }
     }
 
-    fn signal(&self, name: &str) {
-        let id = self.0.id().to_string();
-        let sent = Command::new("kill").args(["-s", name, &id]).status();
-        assert!(sent.unwrap().success());
+    fn signal(&self, signal: Signal) {
+        kill(Pid::from_raw(self.0.id() as i32), signal).unwrap();
     }
 
     fn has_ended(&mut self) -> bool {
@@ -117,19 +144,11 @@ fn report(printed: &str) -> Value {
 const READY: &str = "every device answers";
 
 #[test]
-fn a_run_lists_every_device_while_it_goes_on_and_ends_by_itself_with_a_report() {
+fn a_run_ends_by_itself_with_a_report_and_takes_its_list_away() {
     let folder = Folder::new("length");
     let mut program = Program::start("", "edge --seconds 1 --seed 7", &folder.list());
     program.says("100 devices for edge, seed 7");
     program.says(READY);
-    let list: Value = serde_json::from_slice(&fs::read(folder.list()).unwrap()).unwrap();
-    let devices = list["devices"].as_array().unwrap();
-    let instances: Vec<_> = devices.iter().map(|it| it["instance"].as_u64()).collect();
-    assert_eq!(instances, (10_001..=10_100).map(Some).collect::<Vec<_>>());
-    let ports: HashSet<_> = devices.iter().map(|it| it["port"].as_u64()).collect();
-    assert_eq!(ports.len(), 100);
-    assert!(devices.iter().all(|it| it["address"] == "127.0.0.1"));
-
     let (code, printed, said) = program.ends();
     assert_eq!((code, said.as_str()), (Some(0), ""));
     let report = report(&printed);
@@ -141,37 +160,52 @@ fn a_run_lists_every_device_while_it_goes_on_and_ends_by_itself_with_a_report() 
 }
 
 #[test]
-fn a_signal_ends_a_run_with_a_report_and_more_of_them_do_not_cut_it_off() {
-    for name in ["INT", "TERM"] {
-        let folder = Folder::new(name);
+fn a_run_lists_every_device_until_a_signal_ends_it_with_a_report_and_more_do_not_cut_it_off() {
+    for signal in [Signal::SIGINT, Signal::SIGTERM] {
+        let folder = Folder::new(signal.as_str());
         let mut program = Program::start("", "edge", &folder.list());
         program.says(READY);
+        let list: Value = serde_json::from_slice(&fs::read(folder.list()).unwrap()).unwrap();
+        let devices = list["devices"].as_array().unwrap();
+        let instances: Vec<_> = devices.iter().map(|it| it["instance"].as_u64()).collect();
+        assert_eq!(instances, (10_001..=10_100).map(Some).collect::<Vec<_>>());
+        let ports: HashSet<_> = devices.iter().map(|it| it["port"].as_u64()).collect();
+        assert_eq!(ports.len(), 100);
+        assert!(devices.iter().all(|it| it["address"] == "127.0.0.1"));
+
         // Again and again until the program is gone, so also while it stops the devices and prints the report.
         let begin = Instant::now();
         while !program.has_ended() {
-            assert!(begin.elapsed() < LONG, "{name} does not end it");
-            program.signal(name);
+            assert!(begin.elapsed() < LONG, "{signal} does not end it");
+            program.signal(signal);
+            std::thread::sleep(Duration::from_millis(1));
         }
         let (code, printed, said) = program.ends();
-        assert_eq!((code, said.as_str()), (Some(0), ""), "{name}");
+        assert_eq!((code, said.as_str()), (Some(0), ""), "{signal}");
         report(&printed);
-        assert!(folder.is_empty(), "{name}");
+        assert!(folder.is_empty(), "{signal}");
     }
 }
 
+/// The signal comes as soon as there is a file to leave behind. The program cannot start its devices meanwhile, however
+/// late the signal is.
 #[test]
-fn a_signal_while_the_devices_start_ends_the_program_without_a_report_or_a_list() {
-    let folder = Folder::new("early");
-    let mut program = Program::start("", "server", &folder.list());
-    program.says("2000 devices for server");
-    program.signal("TERM");
-    let (code, printed, said) = program.ends();
-    assert_eq!((code, printed.as_str()), (Some(1), ""));
-    assert!(
-        said.contains("told to stop before every device had answered"),
-        "{said}"
-    );
-    assert!(folder.is_empty());
+fn a_signal_right_after_the_list_was_begun_ends_the_program_without_a_report_or_a_file() {
+    for signal in [Signal::SIGINT, Signal::SIGTERM] {
+        let folder = Folder::new(&format!("early-{signal}"));
+        let mut program = Program::start_unheard("server", &folder.list());
+        let begin = Instant::now();
+        while folder.is_empty() {
+            assert!(begin.elapsed() < LONG, "it begins no list");
+        }
+        program.signal(signal);
+        program.says("2000 devices for server");
+        let (code, printed, said) = program.ends();
+        assert_eq!((code, printed.as_str()), (Some(1), ""), "{signal}");
+        let why = "kelva-bench-load: told to stop before every device had answered\n";
+        assert_eq!(said, why, "{signal}");
+        assert!(folder.is_empty(), "{signal}");
+    }
 }
 
 #[test]

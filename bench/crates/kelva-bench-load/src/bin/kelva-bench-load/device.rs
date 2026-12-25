@@ -202,6 +202,9 @@ fn object(
         }
         Value::Binary(is_on) => {
             let mut input = BinaryInputObject::new(instance, name)?;
+            // By itself a new one reports an alarm for as long as it is active.
+            let detects = PropertyIdentifier::EVENT_DETECTION_ENABLE;
+            input.write_property(detects, None, PropertyValue::Boolean(false), None)?;
             input.set_physical_input(is_on);
             Box::new(input)
         }

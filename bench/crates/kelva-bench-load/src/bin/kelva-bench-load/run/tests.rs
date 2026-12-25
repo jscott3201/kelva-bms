@@ -10,6 +10,7 @@ use bacnet_types::enums::{ObjectType, PropertyIdentifier};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_bench_load::mix::ObjectKind;
 use kelva_bench_load::plan::LONGEST_RUN;
+use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 
 use super::*;
@@ -82,6 +83,7 @@ async fn a_client_reads_each_device_its_points_and_their_units_as_the_plan_has_t
     let (devices, _asker) = start(&settings).await.unwrap();
     // A socket at the address itself and one for broadcasts, for each device and for the asker.
     assert_eq!(open_files() - before, 4 * FILES_OF_A_DEVICE as usize);
+    assert!(devices.iter().all(|(_, device)| device.was_asked()));
     let reader = Reader::new().await;
     use PropertyIdentifier as Property;
     for (number, place) in (0_u32..).zip(places_of(&devices)) {
@@ -239,6 +241,17 @@ async fn a_change_that_its_point_does_not_take_ends_the_run_with_the_device_and_
     }
 }
 
+#[tokio::test]
+async fn a_device_whose_task_panics_ends_the_run_with_its_name() {
+    let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
+    let (mut devices, asker) = start(&settings).await.unwrap();
+    let place = devices[1].0;
+    devices[1].1.forget_its_points();
+    let ended = timeout(LONG, change(&settings, devices, &asker, pending())).await;
+    let said = ended.unwrap().err();
+    assert_eq!(said, Some(place.failed("panicked")));
+}
+
 /// The time begins to count when somebody first waits for the stop, which is after the points began to change.
 #[tokio::test]
 async fn a_stopped_run_ends_when_it_is_stopped_and_makes_no_change_after_it() {
@@ -253,34 +266,67 @@ async fn a_stopped_run_ends_when_it_is_stopped_and_makes_no_change_after_it() {
     assert!(last > Duration::ZERO && last <= until, "{last:?}");
 }
 
-/// The numbers of a run in which a device made one change more or one less than its plan has are no report.
-#[test]
-fn a_count_that_is_not_that_of_the_plan_names_the_device_and_gives_no_report() {
-    let settings = settings(Mix::shipped().unwrap(), Duration::from_secs(600));
-    let cost = Cost {
-        start_cpu_seconds: 0.0,
-        run_cpu_seconds: 0.0,
-        peak_memory_bytes: 0,
+/// What the device `number` made when it was `latest` with one of its changes.
+fn made(number: u32, changes: Vec<u64>, latest: Duration) -> (Place, Made) {
+    let place = Place {
+        address: LOCALHOST,
+        port: 47_809,
+        instance: FIRST_INSTANCE + number,
     };
+    let made = Made {
+        changes,
+        last: Duration::ZERO,
+        latest,
+    };
+    (place, made)
+}
+
+const NO_COST: Cost = Cost {
+    start_cpu_seconds: 0.0,
+    run_cpu_seconds: 0.0,
+    peak_memory_bytes: 0,
+};
+
+/// The numbers of a run in which a device made one change more or one less than its plan has are no report.
+#[tokio::test]
+async fn a_count_that_is_not_that_of_the_plan_names_the_device_and_gives_no_report() {
+    let settings = settings(Mix::shipped().unwrap(), Duration::from_secs(600));
     let due = Plan::new(&settings.mix, SEED, 1).due_by(settings.length);
     for (off, is_report) in [(0, true), (1, false), (-1, false)] {
         let mut changes = due.clone();
         changes[4] = changes[4].checked_add_signed(off).unwrap();
-        let made = Made {
-            changes,
-            last: Duration::ZERO,
-            latest: Duration::ZERO,
-        };
-        let place = Place {
-            address: LOCALHOST,
-            port: 47_809,
-            instance: FIRST_INSTANCE + 1,
-        };
-        let report = report(&settings, settings.length, &[(place, made)], cost.clone());
-        let is_named = |why: String| why.starts_with(&place.failed("made "));
+        let made = made(1, changes, Duration::ZERO);
+        let named = made.0.failed("made ");
+        let report = report(&settings, settings.length, vec![made], NO_COST).await;
+        let is_named = |why: String| why.starts_with(&named);
         assert_eq!(report.is_ok(), is_report, "{off}");
         assert!(report.err().is_none_or(is_named), "{off}");
     }
+}
+
+#[tokio::test]
+async fn the_latest_change_in_the_report_is_the_latest_of_all_devices() {
+    let settings = settings(Mix::shipped().unwrap(), Duration::from_secs(600));
+    let due = |number| Plan::new(&settings.mix, SEED, number).due_by(settings.length);
+    let all = [(0, 2), (1, 5), (2, 3)];
+    let all = all.map(|(number, ms)| made(number, due(number), Duration::from_millis(ms)));
+    let report = report(&settings, settings.length, all.into(), NO_COST).await;
+    assert_eq!(report.unwrap().latest_change_seconds, 0.005);
+}
+
+/// The processor works for a while before the points begin to change, and next to nothing afterwards.
+#[tokio::test]
+async fn what_the_start_costs_is_not_in_the_cost_of_the_run() {
+    let settings = settings(Mix::shipped().unwrap(), Duration::from_millis(10));
+    let work = Duration::from_millis(300);
+    let ready = |_: &[Place]| {
+        let begin = processor_time()?;
+        while processor_time()? < begin + work {}
+        Ok(())
+    };
+    let cost = ran(&settings, pending(), ready).await.unwrap().generator;
+    let work = work.as_secs_f64();
+    assert!(cost.start_cpu_seconds > work && cost.run_cpu_seconds < work);
 }
 
 fn open_files() -> usize {
@@ -334,11 +380,16 @@ async fn a_stop_in_the_middle_gives_a_report_of_what_was_due_by_then_and_frees_e
     let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
     let before = open_files();
     let mut places: Vec<Place> = Vec::new();
+    let (is_ready, begun) = oneshot::channel();
     let ready = |all: &[Place]| {
         places.extend(all);
-        Ok(())
+        is_ready.send(()).map_err(|()| "nobody waits".to_owned())
     };
-    let report = ran(&settings, sleep(Duration::from_millis(300)), ready).await;
+    let stop = async {
+        begun.await.unwrap();
+        sleep(Duration::from_millis(300)).await;
+    };
+    let report = ran(&settings, stop, ready).await;
     let report = report.unwrap();
     assert!(report.seconds > 0.0 && report.seconds < LONG.as_secs_f64());
     assert!(report.classes.iter().all(|it| it.due == it.made));

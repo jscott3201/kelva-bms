@@ -42,8 +42,18 @@
 //! # Where it runs
 //!
 //! On Linux and macOS, on a machine or in a container, with no path or setting of the host. It needs two open files for
-//! each device, and raises its own limit as far as the system lets it. A client can have 64 subscriptions at a device,
-//! as many as the stack allows by itself. This is a tool for tests and never part of the node.
+//! each device, and raises its own limit as far as the system lets it.
+//!
+//! A client can have 64 subscriptions at a device, and at most 16 of them without a lifetime: as many as the stack
+//! allows by itself.
+//!
+//! The report comes some time after the end, because the changes that were due are counted anew, and no signal cuts the
+//! count off. For 2,000 devices after 31 days it took a laptop 97 seconds on one processor, 56 on two, 34 on four and
+//! 21 on ten, and it is shorter in proportion for fewer devices or days. A container that is killed meanwhile has no
+//! report. The usual ten seconds to stop are enough for two days of 2,000 devices. After a month of them, give it
+//! three minutes (`docker stop -t 180`).
+//!
+//! This is a tool for tests and never part of the node.
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -113,15 +123,15 @@ async fn serve(asked: Arguments) -> Result<(), (u8, String)> {
     let refused = |why: String| (REFUSED, why);
     let failed = |why: String| (FAILED, why);
     let mix = mix(asked.mix.as_deref()).map_err(refused)?;
-    let mut list =
-        List::at(asked.list).map_err(|error| refused(format!("the list for readers: {error}")))?;
-    cost::allow_files_for(asked.devices).map_err(failed)?;
-    // Caught before the first device starts and for as long as the program runs, so that no signal ends it without a
-    // stop, nor while the report is written.
+    // Caught before the list makes its file and for as long as the program runs. So no signal ends it in a way that
+    // leaves the file behind, nor while the report is written.
     let caught =
         |kind| signal(kind).map_err(|error| failed(format!("no signal can be caught: {error}")));
     let mut interrupt = caught(SignalKind::interrupt())?;
     let mut terminate = caught(SignalKind::terminate())?;
+    let mut list =
+        List::at(asked.list).map_err(|error| refused(format!("the list for readers: {error}")))?;
+    cost::allow_files_for(asked.devices).map_err(failed)?;
     let stop = async {
         tokio::select! {
             _ = interrupt.recv() => {}

@@ -56,7 +56,7 @@ struct Content<'p> {
 
 impl List {
     /// The list that will stand at `path`. Its unfinished file is made beside it at once, so that a folder in which
-    /// none can be made is found before a device starts.
+    /// none can be made is found before a device starts. Of several runs that begin together, one gets the list.
     ///
     /// # Errors
     ///
@@ -66,19 +66,21 @@ impl List {
         let mut unfinished = path.clone().into_os_string();
         unfinished.push(".unfinished");
         let unfinished = PathBuf::from(unfinished);
-        if path.symlink_metadata().is_ok() {
-            return Err(is_there(&path));
-        }
         let file = File::create_new(&unfinished).map_err(|error| match error.kind() {
             ErrorKind::AlreadyExists => is_there(&unfinished),
             _ => error,
         })?;
-        Ok(Self {
+        let list = Self {
             path,
             unfinished,
             file,
             is_written: false,
-        })
+        };
+        // Only now, when no other run can begin or finish a list here. Looked at before, one could come in between.
+        if list.path.symlink_metadata().is_ok() {
+            return Err(is_there(&list.path));
+        }
+        Ok(list)
     }
 
     /// Writes the list in one step: a reader finds all of it or no file.

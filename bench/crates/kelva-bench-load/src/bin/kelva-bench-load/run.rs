@@ -105,6 +105,8 @@ pub async fn run(
     ready: impl FnOnce(&[Place]) -> Result<(), String>,
 ) -> Result<Report, String> {
     let at_first = processor_time()?;
+    // Not needed before the end. A system that does not say it ends the run here, and not after a month.
+    peak_memory()?;
     let mut stop = pin!(stop);
     let (devices, asker) = tokio::select! {
         biased;
@@ -125,7 +127,7 @@ pub async fn run(
         stopped.map_err(|error| place.failed(format!("does not stop: {error}")))?;
         made.push((place, of_device));
     }
-    report(settings, until, &made, generator)
+    report(settings, until, made, generator).await
 }
 
 type Started = (Place, Device<BipTransport>);
@@ -209,22 +211,28 @@ async fn change(
     Ok((until, all))
 }
 
-/// Puts the numbers together, and holds what each device made against its plan, which is worked out anew.
-fn report(
+/// Puts the numbers together, and holds what each device made against its plan, which is worked out anew. That is most
+/// of the work after a long run, so each device is a task of its own and every core has a part.
+async fn report(
     settings: &Settings,
     until: Duration,
-    made: &[(Place, Made)],
+    made: Vec<(Place, Made)>,
     generator: Cost,
 ) -> Result<Report, String> {
-    let mut totals = vec![(0, 0); settings.mix.classes().len()];
+    let mut counts = JoinSet::new();
     for (place, made) in made {
-        let plan = Plan::new(
-            &settings.mix,
-            settings.seed,
-            place.instance - FIRST_INSTANCE,
-        );
+        let number = place.instance - FIRST_INSTANCE;
+        let plan = Plan::new(&settings.mix, settings.seed, number);
         // A stop can overtake a change that was due in the same moment.
-        let due = plan.due_by(until.max(made.last));
+        let until = until.max(made.last);
+        counts.spawn(async move { (place, made, plan.due_by(until)) });
+    }
+    let mut totals = vec![(0, 0); settings.mix.classes().len()];
+    let mut latest = Duration::ZERO;
+    while let Some(counted) = counts.join_next().await {
+        let counted = counted.map_err(|error| format!("what was due cannot be counted: {error}"));
+        let (place, made, due) = counted?;
+        latest = latest.max(made.latest);
         if due != made.changes {
             let changes = &made.changes;
             return Err(place.failed(format!("made {changes:?} changes where {due:?} were due")));
@@ -245,14 +253,13 @@ fn report(
             made,
         }
     });
-    let latest = made.iter().map(|(_, made)| made.latest).max();
     Ok(Report {
         load: settings.load,
         devices: settings.devices,
         seed: settings.seed,
         seconds,
         classes: classes.collect(),
-        latest_change_seconds: latest.unwrap_or_default().as_secs_f64(),
+        latest_change_seconds: latest.as_secs_f64(),
         generator,
     })
 }
