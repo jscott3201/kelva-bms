@@ -13,7 +13,8 @@
 //! - **Every change moves a point to another value**, and an analog one by more than its COV_Increment. A reader that
 //!   polls can still miss some.
 //!
-//! Nothing here knows of a socket, a clock or a task. Whoever serves the devices makes each change when it is due.
+//! Nothing here knows of a socket, a clock or a task. The program `kelva-bench-load` serves the devices and makes each
+//! change when it is due.
 
 mod json;
 pub mod mix;

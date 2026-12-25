@@ -9,6 +9,10 @@ pub fn takes(text: &str) -> bool {
 }
 
 fn fits(value: &Value, schema: &Value, root: &Value) -> bool {
+    // `false` stands for a key that must not be there.
+    if schema == &Value::Bool(false) {
+        return false;
+    }
     let keywords = schema.as_object().unwrap();
     keywords.iter().all(|(keyword, says)| {
         let bound = || says.as_f64().unwrap();

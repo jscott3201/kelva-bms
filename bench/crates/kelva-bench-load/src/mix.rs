@@ -1,5 +1,7 @@
 //! The mix: which points a device has, how often each changes and by how much, and how a reader is to get it.
 
+use bacnet_types::enums::EngineeringUnits;
+
 use crate::json::{self, Field, Mistake, Object};
 
 #[cfg(test)]
@@ -10,6 +12,7 @@ const MOST_BYTES: usize = 64 * 1024;
 const MOST_CLASSES: usize = 32;
 const MOST_POINTS: u32 = 500;
 const MOST_NOTE: usize = 1024;
+const MOST_UNITS: usize = 64;
 /// The longest time between two changes or two reads: a day, in seconds.
 const DAY: u32 = 86_400;
 /// The largest value. A REAL of 32 bits holds one of this size to within 32.
@@ -32,6 +35,9 @@ pub struct Class {
     pub points: u32,
     /// What holds each of them.
     pub object: ObjectKind,
+    /// What an analog input or an accumulator says that it measures in. `NO_UNITS` when the file has none, and for the
+    /// others, which have no such property.
+    pub units: EngineeringUnits,
     /// The mean time between two changes of one point, in seconds, at least 1.
     pub change_every_seconds: u32,
     /// How a reader is to get them. The devices serve every point either way.
@@ -147,6 +153,14 @@ impl Class {
                 ));
             }
         };
+        let has_units = matches!(object, ObjectKind::AnalogInput | ObjectKind::Accumulator);
+        let units = match file.take_if_there("units") {
+            None => EngineeringUnits::NO_UNITS,
+            Some(field) if has_units => units_named(&field.text(MOST_UNITS)?).ok_or_else(|| {
+                field.wrong("has to be a unit by its BACnet name, such as degrees-celsius")
+            })?,
+            Some(field) => return Err(field.wrong("is for an analog-input or an accumulator")),
+        };
         let change_every_seconds = file.take("change_every_seconds")?.whole_number(1..=DAY)?;
         let fields = [file.take("low")?, file.take("high")?, file.take("change")?];
         let low = fields[0].number(-MOST_VALUE..=MOST_VALUE)?;
@@ -167,6 +181,7 @@ impl Class {
             name,
             points,
             object,
+            units,
             change_every_seconds,
             read_by,
             read_every_seconds,
@@ -179,6 +194,16 @@ impl Class {
     /// The COV_Increment of an analog input: half of a change, so that no rounding to a REAL hides one.
     pub fn cov_increment(&self) -> f32 {
         (self.change / 2.0) as f32
+    }
+
+    /// How many states a multi-state input has, at least 2. `None` for the others.
+    pub fn states(&self) -> Option<u32> {
+        (self.object == ObjectKind::MultiStateInput).then_some(self.high as u32)
+    }
+
+    /// How much each change adds to an accumulator, at least 1. `None` for the others.
+    pub fn pulses(&self) -> Option<u64> {
+        (self.object == ObjectKind::Accumulator).then_some(self.change as u64)
     }
 
     /// How many values there are from the lowest to the highest, one change apart: at least 2.
@@ -253,4 +278,13 @@ impl ObjectKind {
             _ => return None,
         })
     }
+}
+
+/// The unit that the protocol calls `name`, in small letters with a `-` between two words and in no other spelling.
+/// The names are those of the BACnet stack and not of the node, whose own table of units a run may be there to check.
+fn units_named(name: &str) -> Option<EngineeringUnits> {
+    let spelled = |known: &str| known.to_ascii_lowercase().replace('_', "-");
+    let mut all = EngineeringUnits::ALL_NAMED.iter();
+    all.find(|(known, _)| spelled(known) == name)
+        .map(|(_, units)| *units)
 }
