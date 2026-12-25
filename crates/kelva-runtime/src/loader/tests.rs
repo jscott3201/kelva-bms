@@ -43,11 +43,13 @@ fn start(book: &OrderBook) -> Loader {
 /// What comes of an order, in one word.
 fn word(handed: &Handed) -> &'static str {
     match handed {
-        Handed::Engine(_) => "engine",
+        Handed::Fresh(Fresh::Engine(_)) => "engine",
+        Handed::Fresh(Fresh::NoEngine(_)) => "none",
+        Handed::Fresh(Fresh::Panicked) => "panicked",
         Handed::Restored(_) => "restored",
-        Handed::InsteadOfRestored(..) => "instead",
-        Handed::NoEngine(_) => "none",
-        Handed::Panicked => "panicked",
+        Handed::InsteadOfRestored(_, Fresh::Engine(_)) => "instead",
+        Handed::InsteadOfRestored(_, Fresh::NoEngine(_)) => "none instead",
+        Handed::InsteadOfRestored(_, Fresh::Panicked) => "panicked instead",
     }
 }
 
@@ -140,7 +142,7 @@ fn an_order_with_a_state_brings_the_engine_that_has_run_that_far_and_one_without
         panic!("it has no engine with the state");
     };
     assert_eq!(last_frame(&made), Some(60.0));
-    let Some(Handed::Engine(made)) = without.look() else {
+    let Some(Handed::Fresh(Fresh::Engine(made))) = without.look() else {
         panic!("it has no fresh engine");
     };
     assert_eq!(last_frame(&made), None);
@@ -160,7 +162,7 @@ fn a_state_that_no_engine_takes_is_told_with_a_fresh_engine_in_the_same_turn() {
         let orders = book.orders(&program);
         let ticket = orders.order_with(Some(stored(state)));
         book.work_off();
-        let Some(Handed::InsteadOfRestored(made, why)) = ticket.look() else {
+        let Some(Handed::InsteadOfRestored(why, Fresh::Engine(made))) = ticket.look() else {
             panic!("{panics:?}: nobody says that the state was refused");
         };
         assert_eq!(why.code(), "refused_by_engine", "{panics:?}");
@@ -170,16 +172,19 @@ fn a_state_that_no_engine_takes_is_told_with_a_fresh_engine_in_the_same_turn() {
     }
 }
 
-/// What is wrong with the program itself is told as it is without a state.
+/// What is wrong with the program itself is told as it is without a state, and beside why the state was refused.
 #[test]
-fn a_program_that_gives_no_fresh_engine_either_says_that_and_not_that_its_state_was_refused() {
+fn a_program_that_gives_no_fresh_engine_either_says_both() {
     let (book, [panics, refuses]) = (OrderBook::default(), [program(), program()]);
     panics.faults.panic_at(&[Place::Make; 2]);
     refuses.faults.refuse_engines(2);
     let state = state_after_a_minute();
     let orders = [&panics, &refuses].map(|it| book.orders(it).order_with(Some(stored(&state))));
     let loader = start(&book);
-    assert_eq!(orders.each_ref().map(comes), ["panicked", "none"]);
+    assert_eq!(
+        orders.each_ref().map(comes),
+        ["panicked instead", "none instead"]
+    );
     assert_eq!(loader.stop(), Ok(()));
 }
 
@@ -196,6 +201,30 @@ fn a_state_waits_with_its_order_for_the_loader_after_the_one_that_was_given_up()
     // An engine of another revision has other blocks, and would not take it.
     assert_eq!(comes(&waits), "instead");
     assert_eq!(second.stop(), Ok(()));
+}
+
+/// It can be the state that hangs it, or the program. Nobody can tell that from outside.
+#[test]
+fn a_program_whose_state_hangs_the_loader_is_marked_and_the_state_is_not_tried_again() {
+    let (book, program) = (OrderBook::default(), program());
+    let first = book.next_turn().start(Heartbeat::default()).unwrap();
+    let hangs = program.faults.stop_at(Place::Restore);
+    let orders = book.orders(&program);
+    let ticket = orders.order_with(Some(stored(&state_after_a_minute())));
+    let of_another_instance = orders.order();
+    first.begin();
+    hangs.wait();
+    book.end_turn();
+    assert!(orders.is_marked());
+    let second = start(&book);
+    // It is past the order by then.
+    assert_eq!(comes(&book.orders(&another_revision()).order()), "engine");
+    drop(hangs);
+    wait_until("the first one ends", || first.has_ended());
+    assert!(ticket.look().is_none() && of_another_instance.look().is_none());
+    // The one that the state went into, and no other.
+    assert_eq!(program.faults.makers().len(), 1);
+    assert_eq!((first.stop(), second.stop()), (Ok(()), Ok(())));
 }
 
 /// The program that hangs has its mark while the loader still hangs and before there is another one, and every instance of
@@ -384,7 +413,9 @@ fn an_order_that_a_loader_hears_of_after_its_turn_is_the_first_one_of_the_next_a
     let book = OrderBook::default();
     let (heard, behind) = (program(), another_revision());
     let first = book.next_turn();
-    let ticket = book.orders(&heard).order();
+    // Its state stays with it. The next loader would make a fresh engine otherwise, and nobody would hear why.
+    let state = stored(&state_after_a_minute());
+    let ticket = book.orders(&heard).order_with(Some(state));
     let mut open = first.open().unwrap();
     let Some(Asked::For(order)) = open.hear(Duration::ZERO) else {
         panic!("it is an order");
@@ -397,7 +428,7 @@ fn an_order_that_a_loader_hears_of_after_its_turn_is_the_first_one_of_the_next_a
     let hangs = behind.faults.hang();
     let waits = book.orders(&behind).order();
     let next = start(&book);
-    assert_eq!(comes(&ticket), "engine");
+    assert_eq!(comes(&ticket), "restored");
     hangs.until_it_hangs();
     drop(hangs);
     assert_eq!(comes(&waits), "engine");

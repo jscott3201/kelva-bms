@@ -175,21 +175,29 @@ fn a_frame_has_the_time_of_its_instant_up_to_a_quarter_of_the_period_late_and_th
 }
 
 /// The engine ran its last frame at 10 s, before the stop. Its next one is that of 15 s, whatever the boot clock says then.
+/// Each row: when the only reading of the second input arrived, counted from that frame, and the first frame that comes more
+/// than 12 seconds after it. The time before that frame counts too.
 #[test]
 fn a_run_that_goes_on_from_a_state_is_broken_once_and_counts_a_silence_in_the_time_of_the_program()
 {
-    let mut tracked = Tracked {
-        last_frame_time: Some(10.0),
-        ..Tracked::with_inputs()
-    };
     let gap = longest_silence(Duration::from_secs(12), grid().period()).unwrap();
-    tracked.continuity = Continuity::new(grid(), origin(), grid().instant(3), [gap; 2]);
-    // The second input has no other reading than this one, which arrived just as the first frame was due.
-    tracked.readings = vec![reading_of(0, 1); 2];
-    assert!(tracked.frame(3, ON_TIME).is_some());
-    for (instant, lost) in [(4, None), (5, None), (6, Some(RunStart::InputGap))] {
-        tracked.readings[0] = reading_of(instant - 3, instant);
-        assert_eq!(tracked.frame(instant, ON_TIME), lost, "{instant}");
+    for (arrived, lost_at) in [(0, 6), (-4000, 5)] {
+        let mut tracked = Tracked {
+            last_frame_time: Some(10.0),
+            readings: vec![reading(1, arrived); 2],
+            ..Tracked::with_inputs()
+        };
+        tracked.continuity = Continuity::new(grid(), origin(), grid().instant(3), [gap; 2]);
+        assert!(tracked.frame(3, ON_TIME).is_some());
+        for instant in 4..=lost_at {
+            tracked.readings[0] = reading_of(instant - 3, instant);
+            let lost = (instant == lost_at).then_some(RunStart::InputGap);
+            assert_eq!(
+                tracked.frame(instant, ON_TIME),
+                lost,
+                "{arrived}: {instant}"
+            );
+        }
     }
 }
 

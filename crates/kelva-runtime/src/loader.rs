@@ -5,8 +5,9 @@
 //! finds it in its next frame. An instance has one order open at most, so there are never more than there are instances.
 //!
 //! An order can come with the state that the stop before had stored. The engine then gets that, and the state is gone from
-//! the order, whatever comes of it. When the engine does not take the state, or panics over it, the loader makes a fresh one
-//! in the same turn and says why. That panic counts for nobody. No instance orders with a state yet (AIO-685).
+//! the order, whatever comes of it. When the engine does not take the state, or panics over it, the loader tries a fresh one
+//! in the same turn. The instance gets the reason with whatever comes of that, and logs it. No instance orders with a state
+//! yet (AIO-685).
 //!
 //! The engines that a scan thread makes itself are those of a rule that starts fresh: one in the frame that finds a gap,
 //! and another in the next one after a late frame ([`crate::instance`], "Runs"). It makes none of a program that hung a
@@ -23,7 +24,9 @@
 //! The book outlives it, so another one goes on with the orders that are left. The supervisor of the node starts it, after
 //! a wait. Before that, as soon as it finds that the loader has ended or hangs, it [ends its turn](OrderBook::end_turn).
 //! When the loader was at an order then, that revision of the program is marked. It hung one loader, or ended it, so it
-//! would do the same to the next one, and to a scan thread too.
+//! would do the same to the next one, and to a scan thread too. When the order had a state, it can be the state that did it,
+//! and nobody can tell the two apart from outside. The program is marked all the same: were it not, a bad program could hang
+//! two loaders, and the second one parks the loader for every rule. The state is not tried again either.
 //!
 //! No engine of a marked program is ever made again, by a loader or on a scan thread. Each instance of it goes on for as
 //! long as it needs no other engine, and is [parked](Parked::EngineBuildStalled) in the frame that needs one. An instance
@@ -43,8 +46,9 @@
 //!
 //! # A panic
 //!
-//! One while a fresh engine is made is caught. The instance is told, and counts it as its own. Any other ends the loader, and
-//! nobody else: its [`Thread`] lets go of what the panic carried.
+//! One while a fresh engine is made is caught. The instance is told, and counts it as its own. One over a state is caught
+//! too. It is a refusal of that state, and counts for nobody. Any other ends the loader, and nobody else: its [`Thread`]
+//! lets go of what the panic carried.
 //!
 //! # A loader that hangs
 //!
@@ -127,22 +131,18 @@ pub(crate) struct Ticket {
 
 /// What comes of an order.
 pub(crate) enum Handed {
-    /// The engine, which has run no frame.
-    Engine(Box<Made>),
+    /// This came of the fresh engine that was ordered.
+    Fresh(Fresh),
     /// The engine with the state that came with the order. It has run no frame since.
     Restored(Box<Made>),
-    /// The engine did not take that state, for this reason. This one has run no frame.
-    InsteadOfRestored(
-        Box<Made>,
-        #[cfg_attr(
-            not(test),
-            expect(
-                dead_code,
-                reason = "an instance says it with the next part of AIO-685"
-            )
-        )]
-        Refusal,
-    ),
+    /// The engine did not take that state, for this reason. This came of the fresh one that was tried in its place.
+    InsteadOfRestored(Refusal, Fresh),
+}
+
+/// What came of the try to make a fresh engine.
+pub(crate) enum Fresh {
+    /// The engine, which has run no frame.
+    Engine(Box<Made>),
     /// There is none, and there would be none the next time. The text is the engine's.
     NoEngine(String),
     /// It panicked while it was made.
@@ -358,9 +358,9 @@ impl Turn {
     /// Makes an engine for the order that the loader is at, and hands it over.
     fn make(&self, mut order: Order) {
         let handed = match order.state.take().map(|state| order.program.restore(state)) {
-            None => fresh(&order.program, Handed::Engine),
+            None => Handed::Fresh(fresh(&order.program)),
             Some(Ok(made)) => Handed::Restored(Box::new(made)),
-            Some(Err(why)) => fresh(&order.program, |made| Handed::InsteadOfRestored(made, why)),
+            Some(Err(why)) => Handed::InsteadOfRestored(why, fresh(&order.program)),
         };
         let is_done = self.turns().is_done(self.number, &order.mark);
         let left = if is_done {
@@ -412,12 +412,12 @@ impl Turn {
     }
 }
 
-/// Makes a fresh engine of `program`. What is handed over is `with` it, or that there is none.
-fn fresh(program: &Program, with: impl FnOnce(Box<Made>) -> Handed) -> Handed {
+/// Tries to make a fresh engine of `program`.
+fn fresh(program: &Program) -> Fresh {
     match contain(|| program.make()) {
-        Ok(Ok(made)) => with(Box::new(made)),
-        Ok(Err(why)) => Handed::NoEngine(why.to_string()),
-        Err(_) => Handed::Panicked,
+        Ok(Ok(made)) => Fresh::Engine(Box::new(made)),
+        Ok(Err(why)) => Fresh::NoEngine(why.to_string()),
+        Err(_) => Fresh::Panicked,
     }
 }
 

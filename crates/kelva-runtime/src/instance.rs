@@ -111,11 +111,12 @@ use crate::frame::{
     Answer, Frame, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked,
     Run, RunStart,
 };
-use crate::loader::{Handed, OrderBook, Orders, Ticket};
+use crate::loader::{Fresh, Handed, OrderBook, Orders, Ticket};
 use crate::losses::{Listener, Losses};
 use crate::offset::Offset;
 use crate::period::Period;
 use crate::rule::{Accepted, Made};
+use crate::snapshot::Refusal;
 #[cfg(test)]
 use crate::tests::faults::{LONG_AFTER, Place};
 #[cfg(test)]
@@ -514,20 +515,35 @@ impl Instance {
             return Ok(());
         };
         self.ticket = None;
-        match handed {
-            // The second is a fresh one as well.
-            Handed::Engine(made) | Handed::InsteadOfRestored(made, _) => {
-                self.program.next = Some(*made);
-                Ok(())
+        let fresh = match handed {
+            Handed::Fresh(fresh) => fresh,
+            Handed::InsteadOfRestored(why, fresh) => {
+                // Before anything that comes of the fresh one, which can park the rule.
+                self.tells_of_a_refusal(&why);
+                fresh
             }
             // No instance orders one yet. One that came would have a state that nobody has held against the clocks.
             Handed::Restored(made) => {
                 let _ = drop_inside(made);
+                return Ok(());
+            }
+        };
+        match fresh {
+            Fresh::Engine(made) => {
+                self.program.next = Some(*made);
                 Ok(())
             }
-            Handed::NoEngine(why) => Err(self.park(Parked::EngineNotBuilt(why))),
-            Handed::Panicked => Err(self.has_panicked(looked)),
+            Fresh::NoEngine(why) => Err(self.park(Parked::EngineNotBuilt(why))),
+            Fresh::Panicked => Err(self.has_panicked(looked)),
         }
+    }
+
+    fn tells_of_a_refusal(&self, why: &Refusal) {
+        error!(
+            rule = self.rule.id,
+            %why,
+            "a fault rule does not go on from its stored state"
+        );
     }
 
     fn due(&self, instant: u64) -> MonotonicTime {
