@@ -8,12 +8,13 @@
 //!    operated.
 //! 3. [`canonical`] and [`document`]: the one text of what a section says, and its digest.
 //! 4. [`revision`]: the numbered revisions, which nothing changes once they are published.
-//! 5. [`draft`]: the changes that somebody collects for the next one.
-//! 6. [`check`] and [`plan`]: what would come of a draft, what is wrong with it, and what is published of it.
-//! 7. [`load`]: how much of all this one plan has in memory, and how large a site configuration can be.
-//! 8. [`publish`]: the one door for a plan and a publish, which asks every part of the node first.
-//! 9. [`rollback`]: what takes published revisions back, as a draft like any other.
-//! 10. [`apply`]: every part of the node is given what was published, and which one runs which revision.
+//! 5. [`rows`]: the same row by row.
+//! 6. [`draft`]: the changes that somebody collects for the next one.
+//! 7. [`check`] and [`plan`]: what would come of a draft, what is wrong with it, and what is published of it.
+//! 8. [`load`]: how much of all this one plan has in memory, and how large a site configuration can be.
+//! 9. [`publish`]: the one door for a plan and a publish, which asks every part of the node first.
+//! 10. [`rollback`]: what takes published revisions back, as a draft like any other.
+//! 11. [`apply`]: every part of the node is given what was published, and which one runs which revision.
 //!
 //! The tables `model_revision` and `model_section_document` are of the record kind content revision, `model_draft` with its
 //! `model_draft_change` is a ledger record, and [`model_applied`](apply::SHAPE) is a queue.

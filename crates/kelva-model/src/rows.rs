@@ -2,6 +2,11 @@
 //!
 //! This is the one place that knows how a section is stored. The [plan](crate::plan) and a [draft](crate::draft) read
 //! rows, and never the document of a section.
+//!
+//! Whoever holds the rows of the head against others, or builds a part of the node from them, [reads](HeadRows) those of
+//! whole sections.
+
+mod of_a_head;
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -9,6 +14,7 @@ use std::collections::btree_map::Entry;
 use rusqlite::Transaction;
 use serde_json::{Map, Value};
 
+pub use self::of_a_head::{HeadNotRead, HeadRows};
 use crate::canonical;
 use crate::document::{DocumentRefused, SectionDocument};
 use crate::record::Record;
@@ -30,7 +36,7 @@ pub struct RowId {
 /// The rows of a site configuration, or of some of its sections.
 ///
 /// Nothing here says which section a row was in: that is the one which the declaration of its record names. So whoever
-/// makes this out of the sections of a head refuses a record that is outside its section first.
+/// makes this out of the sections of a head refuses a record that is outside its section first, as [`HeadRows`] does.
 pub type SiteRows = BTreeMap<RowId, Fields>;
 
 /// The rows of a section: by the name of their record, and then by what they are found by.
@@ -177,4 +183,4 @@ pub(crate) fn document(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
