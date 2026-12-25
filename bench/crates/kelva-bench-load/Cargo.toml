@@ -1,6 +1,6 @@
 [package]
 name = "kelva-bench-load"
-description = "How the points of hundreds of simulated devices change, for the runs that measure the node."
+description = "Hundreds of simulated devices that change like a building, for the runs that measure the node."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,11 +10,21 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-serde = "1.0.230"
+bacnet-client.workspace = true
+bacnet-objects.workspace = true
+bacnet-server.workspace = true
+bacnet-transport.workspace = true
+bacnet-types.workspace = true
+# The only safe calls for what a process used of the machine. The BACnet stack has it already.
+nix = { version = "0.31.4", default-features = false, features = ["resource"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]
+bacnet-encoding.workspace = true
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+tokio = { version = "1.54.2", features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -1,0 +1,335 @@
+//! A handful of devices over UDP on this machine, in real time: what a client reads of them, and how a run ends.
+
+use std::future::{pending, poll_fn};
+use std::net::UdpSocket;
+use std::task::Poll;
+
+use bacnet_client::client::{BACnetClient, ClientConfig, CovEvent};
+use bacnet_encoding::primitives::{decode_application_value, encode_property_value};
+use bacnet_types::enums::{ObjectType, PropertyIdentifier};
+use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
+use kelva_bench_load::plan::LONGEST_RUN;
+use tokio::time::{sleep, timeout};
+
+use super::*;
+use crate::device::{object_id, on_the_wire};
+use crate::link::Quiet;
+use crate::tests::mix_that_changes_every;
+
+const SEED: u32 = 7;
+const LOCALHOST: Ipv4Addr = Ipv4Addr::LOCALHOST;
+/// Longer than anything here takes on a machine that is busy.
+const LONG: Duration = Duration::from_secs(20);
+
+fn settings(mix: Mix, length: Duration) -> Settings {
+    Settings {
+        load: "handful",
+        devices: 3,
+        mix,
+        seed: SEED,
+        length,
+        address: LOCALHOST,
+        answer_within: Duration::from_secs(3),
+        ask_all_within: Duration::from_secs(1),
+    }
+}
+
+/// A client that has nothing to do with the run.
+struct Reader(BACnetClient<Quiet<BipTransport>>);
+
+impl Reader {
+    async fn at(address: Ipv4Addr, answer_within: Duration) -> Self {
+        let mut config = ClientConfig::default();
+        config.requests = config.requests.with_apdu_timeout(answer_within);
+        config.requests = config.requests.with_apdu_retries(0);
+        let start = async |link| BACnetClient::start(config.clone(), link).await;
+        Self(on_a_free_port(address, start).await.unwrap())
+    }
+
+    async fn read(
+        &self,
+        place: Place,
+        object: ObjectIdentifier,
+        property: PropertyIdentifier,
+    ) -> Result<PropertyValue, Error> {
+        let mac = place.mac();
+        let answer = self.0.read_property(&mac[..], object, property, None).await;
+        Ok(decode_application_value(&answer?.property_value, 0)?.0)
+    }
+}
+
+fn device_object(place: Place) -> ObjectIdentifier {
+    ObjectIdentifier::new(ObjectType::DEVICE, place.instance).unwrap()
+}
+
+#[tokio::test]
+async fn a_client_reads_each_device_its_points_and_their_units_as_the_plan_has_them() {
+    let mix = Mix::shipped().unwrap();
+    let settings = settings(mix.clone(), LONGEST_RUN);
+    let (devices, _asker) = start(&settings).await.unwrap();
+    let reader = Reader::at(LOCALHOST, LONG).await;
+    use PropertyIdentifier as Property;
+    for (number, place) in (0_u32..).zip(places_of(&devices)) {
+        assert_eq!(
+            (place.address, place.instance),
+            (LOCALHOST, 10_001 + number)
+        );
+        let device = device_object(place);
+        let name = reader.read(place, device, Property::OBJECT_NAME).await;
+        let expected = format!("Simulated device {}", place.instance);
+        assert_eq!(name.unwrap(), PropertyValue::CharacterString(expected));
+        let plan = Plan::new(&mix, SEED, number);
+        assert_eq!(plan.values().count(), 50);
+        for (class, point, value) in plan.values() {
+            let class_number = class;
+            let class = &mix.classes()[class];
+            let object = object_id(class.object, class_number, point).unwrap();
+            let read = async |property| reader.read(place, object, property).await;
+            let name = PropertyValue::CharacterString(format!("{} {}", class.name, point + 1));
+            assert_eq!(read(Property::OBJECT_NAME).await.unwrap(), name);
+            let value = on_the_wire(value);
+            assert_eq!(read(Property::PRESENT_VALUE).await.unwrap(), value);
+            let units = match class.name.as_str() {
+                "temperatures" => Some(62),
+                "positions" => Some(98),
+                "meters" => Some(19),
+                _ => None,
+            };
+            let units = units.map(PropertyValue::Enumerated);
+            assert_eq!(read(Property::UNITS).await.ok(), units, "{}", class.name);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_subscriber_hears_of_the_first_change_of_a_point() {
+    let mix = mix_that_changes_every(1);
+    let is_position = |change: &kelva_bench_load::plan::Change| change.class == 1;
+    let first = Plan::new(&mix, SEED, 2).find(is_position).unwrap();
+    let settings = settings(mix, first.at);
+    let object = object_id(settings.mix.classes()[1].object, 1, first.point).unwrap();
+    let (devices, asker) = start(&settings).await.unwrap();
+    let place = devices[2].0;
+
+    let reader = Reader::at(LOCALHOST, LONG).await;
+    let mut events = reader.0.cov_notifications();
+    let mac = place.mac();
+    let subscribed = reader.0.subscribe_cov(&mac[..], 1, object, false, None);
+    subscribed.await.unwrap();
+    // The first notification says what the value is. The second one comes with the change.
+    let mut hears = async || {
+        let CovEvent::Object(event) = timeout(LONG, events.recv()).await.unwrap().unwrap() else {
+            panic!("nobody asked for this kind");
+        };
+        let heard = event.notification;
+        assert_eq!(heard.monitored_object_identifier, object);
+        let mut values = heard.list_of_values.iter();
+        let is_value = PropertyIdentifier::PRESENT_VALUE;
+        let value = values
+            .find(|it| it.property_identifier == is_value)
+            .unwrap();
+        decode_application_value(&value.value, 0).unwrap().0
+    };
+    let changed = on_the_wire(first.value);
+    assert_ne!(hears().await, changed);
+    let ended = change(&settings, devices, &asker, pending()).await;
+    assert_eq!(hears().await, changed);
+    assert_eq!(ended.unwrap().0, first.at);
+}
+
+/// 450 changes a second are due on the three devices, so a fraction of a second has many.
+#[tokio::test]
+async fn the_same_seed_and_length_give_the_same_changes_and_none_is_missing() {
+    let settings = settings(mix_that_changes_every(1), Duration::from_millis(400));
+    let mut reports = Vec::new();
+    for _ in 0..2 {
+        reports.push(run(&settings, pending(), |_| Ok(())).await.unwrap());
+    }
+    assert_eq!(reports[0].classes, reports[1].classes);
+    let report = &reports[0];
+    let said = (report.load, report.devices, report.seed, report.seconds);
+    assert_eq!(said, ("handful", 3, SEED, 0.4));
+    let rows = report.classes.iter().zip(settings.mix.classes());
+    for (number, (row, class)) in rows.enumerate() {
+        let of_device = |device| Plan::new(&settings.mix, SEED, device).due_by(settings.length);
+        let due = (0..3).map(|device| of_device(device)[number]).sum::<u64>();
+        assert!(due > 0);
+        assert_eq!((&row.name, row.due, row.made), (&class.name, due, due));
+        assert_eq!(row.points, 3 * u64::from(class.points));
+        assert!((row.configured - row.points as f64 * 0.4).abs() < 1e-9);
+    }
+    let cost = &report.generator;
+    assert!(cost.start_cpu_seconds > 0.0 && cost.run_cpu_seconds > 0.0);
+    assert!(cost.peak_memory_bytes > 1024 * 1024);
+    assert!(report.latest_change_seconds < LONG.as_secs_f64());
+}
+
+/// Asked in turn, a device that died is found while the run goes on. In a run that is shorter than a round it is
+/// found at the end.
+#[tokio::test]
+async fn a_device_that_dies_in_silence_ends_the_run_without_a_report_and_with_its_name() {
+    let hour = Duration::from_secs(3600);
+    for (ask_all_within, length) in [
+        (Duration::from_millis(30), LONGEST_RUN),
+        (hour, Duration::from_millis(100)),
+    ] {
+        let mut settings = settings(mix_that_changes_every(1), length);
+        settings.ask_all_within = ask_all_within;
+        settings.answer_within = Duration::from_millis(300);
+        let (devices, asker) = start(&settings).await.unwrap();
+        let port = devices[1].0.port;
+        devices[1].1.die_in_silence();
+        let ended = change(&settings, devices, &asker, pending());
+        let why = timeout(LONG, ended).await.unwrap().err().unwrap();
+        let expected = format!("device 10002 at 127.0.0.1:{port} does not answer: ");
+        assert!(why.starts_with(&expected), "{why}");
+    }
+}
+
+#[tokio::test]
+async fn a_change_that_a_client_stands_in_the_way_of_ends_the_run() {
+    let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
+    let (devices, asker) = start(&settings).await.unwrap();
+    let place = devices[2].0;
+    let reader = Reader::at(LOCALHOST, LONG).await;
+    let mut yes = Default::default();
+    encode_property_value(&mut yes, &PropertyValue::Boolean(true)).unwrap();
+    let (mac, object) = (
+        place.mac(),
+        object_id(settings.mix.classes()[0].object, 0, 0),
+    );
+    let out = PropertyIdentifier::OUT_OF_SERVICE;
+    let written = reader
+        .0
+        .write_property(&mac[..], object.unwrap(), out, None, yes.to_vec(), None);
+    written.await.unwrap();
+    let ended = change(&settings, devices, &asker, pending());
+    let why = timeout(LONG, ended).await.unwrap().err().unwrap();
+    assert!(why.starts_with(&place.failed("cannot change: ")), "{why}");
+}
+
+fn open_files() -> usize {
+    std::fs::read_dir("/dev/fd").unwrap().count()
+}
+
+/// Waits until no more files are open than `before`. A link that is dropped ends a moment later.
+async fn all_closed(before: usize) {
+    let closed = async {
+        while open_files() > before {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(LONG, closed).await.expect("a device is left");
+}
+
+/// Stops at each point at which the start can be interrupted, one after the other, until a stop comes only after it.
+#[tokio::test]
+async fn a_stop_at_any_moment_of_the_start_leaves_no_device_and_nothing_is_ready() {
+    let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
+    let before = open_files();
+    let mut stops_at = 0;
+    loop {
+        let (mut polls, mut is_ready) = (0, false);
+        let stop = poll_fn(|_| {
+            polls += 1;
+            if polls > stops_at {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        });
+        let ready = |_: &[Place]| {
+            is_ready = true;
+            Ok(())
+        };
+        let ended = timeout(LONG, run(&settings, stop, ready)).await.unwrap();
+        all_closed(before).await;
+        match ended {
+            Ok(_) => break assert!(is_ready),
+            Err(why) => assert_eq!(why, "told to stop before every device had answered"),
+        }
+        assert!(!is_ready, "stopped at {stops_at}");
+        stops_at += 1;
+    }
+    assert!(stops_at > 3, "the start was interrupted {stops_at} times");
+}
+
+#[tokio::test]
+async fn a_stop_in_the_middle_gives_a_report_of_what_was_due_by_then_and_frees_every_port() {
+    let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
+    let before = open_files();
+    let mut places: Vec<Place> = Vec::new();
+    let ready = |all: &[Place]| {
+        places.extend(all);
+        Ok(())
+    };
+    let report = run(&settings, sleep(Duration::from_millis(300)), ready).await;
+    let report = report.unwrap();
+    assert!(report.seconds > 0.0 && report.seconds < LONG.as_secs_f64());
+    assert!(report.classes.iter().all(|it| it.due == it.made));
+    assert!(report.classes.iter().map(|it| it.made).sum::<u64>() > 0);
+    assert_eq!(places.len(), 3);
+    for place in places {
+        UdpSocket::bind((LOCALHOST, place.port)).unwrap();
+    }
+    all_closed(before).await;
+}
+
+#[tokio::test]
+async fn a_run_whose_devices_cannot_start_or_whose_list_cannot_be_written_ends_with_the_reason() {
+    let mut settings = settings(Mix::shipped().unwrap(), LONGEST_RUN);
+    let before = open_files();
+    let ran = run(&settings, pending(), |_| Err("no list".to_owned())).await;
+    assert_eq!(ran, Err("no list".to_owned()));
+    all_closed(before).await;
+    // Kept for documentation (RFC 5737), so no machine has it.
+    settings.address = Ipv4Addr::new(192, 0, 2, 1);
+    let why = run(&settings, pending(), |_| Ok(())).await.unwrap_err();
+    assert!(why.starts_with("device 10001 does not start: "), "{why}");
+}
+
+/// The address from which this machine would send to another one, when it has one beside loopback. Nothing is sent:
+/// to connect a UDP socket only chooses the way.
+fn an_address_beside_loopback() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(own) if !own.is_loopback() => Some(own),
+        _ => None,
+    }
+}
+
+/// The devices answer at the address that they were given and at no other one of this machine, whichever it is. The
+/// requests go to this machine itself and never leave it. This says what an asker sees and not which sockets there
+/// are: the stack would drop such a request too when the socket took it in.
+#[tokio::test]
+async fn devices_answer_at_their_own_address_and_at_no_other_one_of_this_machine() {
+    let Some(other) = an_address_beside_loopback() else {
+        eprintln!("skipped: this machine has no IPv4 address beside loopback");
+        return;
+    };
+    for (own, other) in [(LOCALHOST, other), (other, LOCALHOST)] {
+        let mut settings = settings(Mix::shipped().unwrap(), LONGEST_RUN);
+        settings.address = own;
+        let (devices, _asker) = start(&settings).await.unwrap();
+        for (address, answers) in [(own, true), (other, false)] {
+            let within = if answers {
+                LONG
+            } else {
+                Duration::from_millis(300)
+            };
+            let reader = Reader::at(address, within).await;
+            let place = Place {
+                address,
+                ..devices[0].0
+            };
+            let name = PropertyIdentifier::OBJECT_NAME;
+            let answer = reader.read(place, device_object(place), name).await;
+            assert_eq!(
+                answer.is_ok(),
+                answers,
+                "{own} asked at {address}: {answer:?}"
+            );
+        }
+    }
+}

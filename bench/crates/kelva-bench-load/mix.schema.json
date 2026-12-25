@@ -39,6 +39,12 @@
           "description": "The object type. An accumulator only rises, and the others go up and down.",
           "enum": ["analog-input", "binary-input", "multi-state-input", "accumulator"]
         },
+        "units": {
+          "description": "What an analog-input or an accumulator measures in: the unit by its BACnet name, such as degrees-celsius, percent or kilowatt-hours. Without it the point has no units.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 64
+        },
         "change_every_seconds": {
           "description": "The mean time between two changes of one point.",
           "type": "integer",
@@ -87,13 +93,19 @@
         {
           "if": { "properties": { "object": { "const": "binary-input" } }, "required": ["object"] },
           "then": {
-            "properties": { "low": { "const": 0 }, "high": { "const": 1 }, "change": { "const": 1 } }
+            "properties": {
+              "units": false,
+              "low": { "const": 0 },
+              "high": { "const": 1 },
+              "change": { "const": 1 }
+            }
           }
         },
         {
           "if": { "properties": { "object": { "const": "multi-state-input" } }, "required": ["object"] },
           "then": {
             "properties": {
+              "units": false,
               "low": { "const": 1 },
               "high": { "type": "integer", "minimum": 2, "maximum": 1024 },
               "change": { "const": 1 }

@@ -14,6 +14,9 @@ use crate::mix::{Class, Mix, ObjectKind, Value};
 #[cfg(test)]
 mod tests;
 
+/// The longest run that a plan is for: 31 days, because the longest one that a release asks for has 30.
+pub const LONGEST_RUN: Duration = Duration::from_secs(31 * 86_400);
+
 /// One change of one point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Change {
@@ -83,8 +86,8 @@ impl Plan {
 
     /// How many changes of each class are due from here up to and including `until`, to hold against what was made.
     ///
-    /// It works out every one of them, so `until` is a time that a run reaches. The times end after 584,000 years, and
-    /// from there on this never returns.
+    /// It works out every one of them, so `until` is a time that a run reaches, [`LONGEST_RUN`] at most. The times end
+    /// after 584,000 years, and from there on this never returns.
     pub fn due_by(self, until: Duration) -> Vec<u64> {
         let mut due = vec![0; self.classes.len()];
         for change in self.take_while(|change| change.at <= until) {
