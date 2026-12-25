@@ -31,19 +31,22 @@ pub fn ask(site: &Site, question: &str) -> Vec<String> {
 
 /// Each entry: the start in which it was, what it is, and how the run before ended or why this one does. Those of the fault
 /// rules are not among them, because their events come at any time, and those of the clock are not, because they hang on the machine that runs
-/// the test. What a rule runs with and the zone data have entries of their own, [`RECORDS`].
+/// the test. What the node runs by has entries of its own, [`RECORDS`].
 pub fn journal(site: &Site) -> Vec<String> {
     let entries = "SELECT concat_ws(' ', start, kind, body ->> 'run_before', body ->> 'cause') \
                    FROM base_journal \
                    WHERE kind NOT GLOB 'faults.*' AND kind NOT GLOB 'node.clock.*' \
-                   AND kind NOT GLOB 'runtime.*.stored' AND kind <> 'node.zone_data.changed' \
+                   AND kind NOT GLOB 'runtime.*.stored' AND kind NOT GLOB 'model.*' \
+                   AND kind NOT IN ('node.zone_data.changed', 'node.file_authority.changed') \
                    ORDER BY sequence";
     ask(site, entries)
 }
 
-/// The entries of the zone data and of what a rule runs with, and the start in which each was.
+/// The entries of the zone data, of the site revisions, of what the file alone decides and of what a rule runs with, and the
+/// start in which each was.
 const RECORDS: &str = "SELECT concat_ws(' ', start, kind) FROM base_journal \
-                       WHERE kind GLOB 'runtime.*.stored' OR kind = 'node.zone_data.changed' \
+                       WHERE kind GLOB 'runtime.*.stored' OR kind GLOB 'model.*' \
+                       OR kind IN ('node.zone_data.changed', 'node.file_authority.changed') \
                        ORDER BY sequence";
 
 /// The recorder waits for the store meanwhile, and may do so for longer than a part without which the node cannot go on.
@@ -107,6 +110,9 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
     assert_eq!(journal(&site), expected);
     let of_the_first = [
         "1 node.zone_data.changed",
+        "1 model.draft.opened",
+        "1 model.revision.published",
+        "1 node.file_authority.changed",
         "1 runtime.program.stored",
         "1 runtime.binding.stored",
     ];
@@ -117,6 +123,30 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
         ask(&site, by),
         ask(&site, "SELECT id FROM base_service WHERE code = 'node'")
     );
+}
+
+/// The site revision is stored then, and nothing runs by it yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_right_after_the_file_is_published_is_finished_by_a_start_that_publishes_nothing() {
+    let site = Site::new().await;
+    let mut node = site.launch();
+    node.until_line("the node file has changed the site");
+    kill(&mut node);
+    let mut node = site.launch();
+    node.until_line("the node runs");
+    let of_the_file = "this site revision is in force revision=1 published_by=\"the node file\"";
+    assert_eq!(node.lines_with(of_the_file).len(), 1, "{:#?}", node.log);
+    let changed = node.lines_with("the node file has changed the site");
+    assert_eq!(changed, [""; 0]);
+    kill(&mut node);
+    assert_eq!(revisions_and_open_drafts(&site), ["1 0"]);
+}
+
+/// How many site revisions the store has, and how many drafts that nobody has closed.
+pub fn revisions_and_open_drafts(site: &Site) -> Vec<String> {
+    let counts = "SELECT concat_ws(' ', (SELECT count(*) FROM model_revision), \
+                  (SELECT count(*) FROM model_draft WHERE state = 'open'))";
+    ask(site, counts)
 }
 
 /// Waits until the rule has been clear for a frame more than its last event says.

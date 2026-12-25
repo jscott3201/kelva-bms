@@ -11,6 +11,8 @@ use tokio::sync::watch;
 use super::building::{Building, Folder, Log, boot, untrusted};
 use super::counting::ask;
 use super::made_up_zones::{EARLIER, LATER, MadeUpZones, none};
+use super::site_store::SiteStore;
+use crate::configuration::time_zone_row;
 use crate::node::journal::{Cause, Journal, Stopped};
 use crate::node::zone_data::tell;
 use crate::node::{NotCounted, StartFailed};
@@ -21,11 +23,13 @@ const CHICAGO: &str = "America/Chicago";
 const LATEST: &str = "9999b";
 
 /// The line in the log of each start.
-const LINE: &str = "the site has its time zone";
+pub const LINE: &str = "the site has its time zone";
+
+const KIND: &str = "node.zone_data.changed";
 
 impl Building {
     /// The file of the node says from now on that the site is in this zone.
-    fn is_in(&mut self, zone: &str) {
+    pub fn is_in(&mut self, zone: &str) {
         let site = format!("[site]\ntime_zone = \"{zone}\"\n\n[network]");
         self.edits = vec![("[network]".to_owned(), site)];
     }
@@ -40,24 +44,46 @@ impl Building {
     /// Starts a node and stops it. Gives the entries of the zone data that it has written, and the lines in its log of the
     /// time zone.
     async fn start_and_stop(&self) -> (Vec<Json>, Vec<String>) {
-        let last = "SELECT CAST(ifnull(max(sequence), 0) AS TEXT) FROM base_journal";
-        let before = match self.store().exists() {
-            true => ask(self, last).concat(),
-            false => "0".to_owned(),
-        };
+        let before = self.last_entry();
         let log = Log::new();
         let node = self.start("first").await;
         assert!(node.node.stop().await.is_in_order());
-        (self.zone_entries_after(&before), log.with(LINE))
+        (self.entries_after(&before, KIND), log.with(LINE))
     }
 
-    /// Those with a higher number than this. It reads no other entry, because one before may be damaged.
-    fn zone_entries_after(&self, sequence: &str) -> Vec<Json> {
+    /// Its node was started a hundred times more, and none of the entries of that is about the zone data or the authority of
+    /// the node file.
+    pub fn journals_a_hundred_starts_and_a_thousand_entries(&self) {
+        let store = Store::open(&self.store()).unwrap();
+        for _ in 0..100 {
+            let clock = self.clock.clock();
+            let started = Journal::start(&store, clock, untrusted(), boot("first"), None);
+            let (_, mut journal) = started.unwrap();
+            for _ in 0..10 {
+                let stopped = Stopped::of(Cause::Asked, &[], None);
+                journal
+                    .write(journal.stamps().now(), false, stopped)
+                    .unwrap();
+            }
+        }
+    }
+
+    /// The number of the last entry in the journal, and 0 when there is none.
+    pub fn last_entry(&self) -> String {
+        let last = "SELECT CAST(ifnull(max(sequence), 0) AS TEXT) FROM base_journal";
+        match self.store().exists() {
+            true => ask(self, last).concat(),
+            false => "0".to_owned(),
+        }
+    }
+
+    /// The bodies of the entries of this kind with a higher number than this. It reads no other entry, because one before may
+    /// be damaged.
+    pub fn entries_after(&self, sequence: &str, kind: &str) -> Vec<Json> {
         let bodies = ask(
             self,
             &format!(
-                "SELECT body FROM base_journal WHERE kind = 'node.zone_data.changed' AND sequence > {sequence} \
-             ORDER BY sequence"
+                "SELECT body FROM base_journal WHERE kind = '{kind}' AND sequence > {sequence} ORDER BY sequence"
             ),
         );
         bodies
@@ -66,14 +92,14 @@ impl Building {
             .collect()
     }
 
-    /// Makes the page with the one entry of the zone data one that nobody can read, as a disk does that fails.
-    fn lose_the_page_of_the_entry(&self) {
+    /// Makes the page with the one entry whose body begins with these words one that nobody can read, as a disk does that
+    /// fails.
+    pub fn lose_the_page_of(&self, words: &[u8]) {
         const PAGE: usize = 4096;
         /// What a page with rows of a table begins with. The root of the table has an old copy of the entry in its free space.
         const HAS_ROWS: u8 = 0x0D;
         self.damage("PRAGMA wal_checkpoint(TRUNCATE)");
         let mut file = fs::read(self.store()).unwrap();
-        let words = b"{\"zone\":";
         let has_the_entry = |page: &&mut [u8]| {
             page[0] == HAS_ROWS && page.windows(words.len()).any(|it| it == words)
         };
@@ -97,6 +123,38 @@ fn entry(zone: &str, [source, release, reason]: [&str; 3], before: Option<[&str;
         "zone": zone, "source": source, "release": release, "reason": reason, "before": before,
         "previous_unreadable": false,
     })
+}
+
+/// The operating system has newer rules for the zone of the site, and none for that of the file.
+#[tokio::test(start_paused = true)]
+async fn a_zone_that_a_person_has_set_stays_and_the_node_goes_by_its_zone_data() {
+    let mut building = Building::new().await;
+    building.is_in("Asia/Tokyo");
+    building.start_and_stop().await;
+    let row = json!({ "value": CHICAGO });
+    SiteStore::at(&building.store()).publish_as_a_person(&time_zone_row(), &row);
+    let _copy = building.gets_zones(LATER);
+    let (entries, lines) = building.start_and_stop().await;
+    let now = ["system", LATER, "system_is_newer"];
+    let bundled = bundled();
+    let changed = entry(CHICAGO, now, Some(["bundled", bundled.as_str()]));
+    assert_eq!(entries, [changed]);
+    let words = format!(
+        "INFO {LINE} zone={CHICAGO} source=\"system\" release={LATER} reason=\"system_is_newer\""
+    );
+    assert_eq!(lines, [words]);
+
+    let log = Log::new();
+    let node = building.start("first").await;
+    let says = format!(
+        "WARN the site keeps its time zone, and the one of the node file is not used; if that of the site is right, take \
+         `time_zone` out of the file of_the_file=\"Asia/Tokyo\" of_the_site=\"{CHICAGO}\" why=\"somebody else has set that \
+         of the site\""
+    );
+    assert_eq!(log.with("the site keeps its time zone"), [says]);
+    let is_theirs = "this site revision is in force revision=2 published_by=\"somebody else\"";
+    assert_eq!(log.with(is_theirs).len(), 1);
+    assert!(node.node.stop().await.is_in_order());
 }
 
 /// Another zone, and another reason for the same copy, are no other zone data.
@@ -174,19 +232,7 @@ async fn a_hundred_starts_and_a_thousand_entries_later_the_zone_data_is_held_aga
     building.is_in(CHICAGO);
     let copy = building.gets_zones(LATER);
     assert_eq!(building.start_and_stop().await.0.len(), 1);
-    let store = Store::open(&building.store()).unwrap();
-    for _ in 0..100 {
-        let clock = building.clock.clock();
-        let started = Journal::start(&store, clock, untrusted(), boot("first"), None);
-        let (_, mut journal) = started.unwrap();
-        for _ in 0..10 {
-            let stopped = Stopped::of(Cause::Asked, &[], None);
-            journal
-                .write(journal.stamps().now(), false, stopped)
-                .unwrap();
-        }
-    }
-    drop(store);
+    building.journals_a_hundred_starts_and_a_thousand_entries();
     assert_eq!(building.start_and_stop().await.0, [json!(null); 0]);
     copy.is_of(LATEST);
     let changed = entry(
@@ -195,6 +241,8 @@ async fn a_hundred_starts_and_a_thousand_entries_later_the_zone_data_is_held_aga
         Some(["system", LATER]),
     );
     assert_eq!(building.start_and_stop().await.0, [changed]);
+    // The newest one has a high number by now, and the one with a low number says something else.
+    assert_eq!(building.start_and_stop().await.0, [json!(null); 0]);
 }
 
 /// The newest entry of the zone data is altered, or the disk has lost the page that it is on. Nobody knows what was in use
@@ -215,7 +263,7 @@ async fn a_newest_entry_that_cannot_be_read_is_followed_by_one_new_entry_and_the
             false => building.damage(
                 "UPDATE base_journal SET body = replace(body, '9999a', '9998a') WHERE kind = 'node.zone_data.changed'",
             ),
-            true => building.lose_the_page_of_the_entry(),
+            true => building.lose_the_page_of(b"{\"zone\":"),
         }
         let mut anew = entry(CHICAGO, ["system", LATER, "system_is_newer"], None);
         anew["previous_unreadable"] = json!(true);
@@ -284,7 +332,7 @@ async fn a_start_uses_the_zone_data_of_the_check_whatever_the_operating_system_h
         .await;
     assert!(node.unwrap().node.stop().await.is_in_order());
     let first = entry(CHICAGO, ["system", LATER, "system_is_newer"], None);
-    assert_eq!(building.zone_entries_after("0"), [first]);
+    assert_eq!(building.entries_after("0", KIND), [first]);
     let lines = log.with(LINE);
     assert!(
         lines.len() == 1 && lines[0].contains("release=9999a"),

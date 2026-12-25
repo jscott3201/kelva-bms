@@ -1,5 +1,7 @@
 //! Starts the parts, one after another.
 
+mod site;
+
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
@@ -16,6 +18,7 @@ use kelva_drivers::bacnet::{InvalidSettings, IpPort, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::recorder::Backlog;
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
+use kelva_model::{draft, revision};
 use kelva_points::collection::Collector;
 use kelva_points::command::{Boot, CommandPath, CommandSettings, Commands, LEDGER_SHAPE};
 use kelva_points::point::Point;
@@ -32,7 +35,9 @@ use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tracing::{info, warn};
 
+use self::site::WorkedOut;
 use super::api::ApiService;
+use super::file_authority::{FileAuthority, Unrecorded};
 use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
@@ -42,7 +47,7 @@ use super::timekeeping::{Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
 use crate::configuration::{Configuration, ConfiguredPoint, binding_basis};
-use crate::head::RunsBy;
+use crate::head::NodeFile;
 
 /// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
 pub(super) const LONGEST_STEP: Duration = Duration::from_secs(20);
@@ -57,7 +62,8 @@ const SCAN_THREADS: NonZeroUsize = NonZeroUsize::MIN;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 15] = {
+pub(super) const TABLES: [Shape; 19] = {
+    let ([documents, revisions], [drafts, changes]) = (revision::SHAPES, draft::SHAPES);
     let [
         programs,
         program_revisions,
@@ -73,6 +79,10 @@ pub(super) const TABLES: [Shape; 15] = {
         journal::SUBJECT_SHAPE,
         journal::SERVICE_SHAPE,
         journal::IDENTITY_SHAPE,
+        documents,
+        revisions,
+        drafts,
+        changes,
         EVENTS_SHAPE,
         LEDGER_SHAPE,
         programs,
@@ -92,7 +102,7 @@ const NO_LONGER: [&str; 1] = ["faults_event"];
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.
 pub(super) async fn start<Connect>(
-    configuration: &Configuration,
+    configuration: Configuration,
     outside: Outside<Connect>,
     asked: &watch::Receiver<bool>,
     parts: &mut Parts,
@@ -100,8 +110,6 @@ pub(super) async fn start<Connect>(
 where
     Connect: FnOnce(IpPort, NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
 {
-    // Every part is built from this. A refusal comes before anything is opened.
-    let runs_by = RunsBy::of_the_file(configuration).map_err(StartFailed::NoRow)?;
     let Outside {
         clock,
         timekeeping,
@@ -114,6 +122,8 @@ where
     let supervisor = &parts.supervisor;
     supervisor.add(Part::Store, specs::STORE);
     let file: Arc<Path> = configuration.store().into();
+    // What no site revision says, and the file decides at each start.
+    let unrecorded = Unrecorded::of(&configuration);
 
     go_on(asked)?;
     let path = Arc::clone(&file);
@@ -134,22 +144,43 @@ where
     let another = on_disk(Part::Store, another).await?;
     parts.locks.extend(another.map_err(StartFailed::Lock)?);
 
-    // No other node can have the store now, and nothing of this one uses it yet.
+    // No other node can have the store now, and nothing of this one uses it yet. Whoever comes after this has the site of
+    // the head, and no configuration any more.
+    let site = WorkedOut::of(configuration, &store, asked).await?;
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
-    let zone = runs_by.zone().clone();
+    let zone = site.zone().clone();
     let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot, &zone);
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     let (stamps, recorder_id, began) = (journal.stamps(), journal.recorder(), journal.began());
-    let records = Records::of(&runs_by, &journal);
+    let (node, service) = (journal.node(), journal.service());
+    let node_file = NodeFile {
+        id: journal.node_file(),
+        digest: site.file(),
+        stamps: stamps.clone(),
+        clock: clock.clone(),
+    };
     supervisor.keep(journal);
     let losses = Losses::new(clock.clone());
     let told = losses.clone();
     watch.on_time_lost(move |before, after| told.clock_stepped(before, after));
     supervisor.watches_the_clock(watch);
     info!(start, "this start has its number");
+    // Every part is built from this.
+    let runs_by = site.publish(node_file, &store, &file, asked).await?;
     zone_data::tell(runs_by.zone());
+    let records = Records::of(&runs_by, node, stamps.clone());
+
+    // Nobody can go by them before the journal has them.
+    go_on(asked)?;
+    let (at, to) = (store.clone(), stamps.clone());
+    let recorded = on_disk(Part::Store, move || unrecorded.record(&at, service, &to)).await?;
+    let FileAuthority {
+        level_table,
+        allow_list,
+        commands_per_minute,
+    } = recorded.map_err(StartFailed::FileAuthority)?;
     supervisor.runs(Part::Store);
 
     go_on(asked)?;
@@ -191,8 +222,8 @@ where
 
     go_on(asked)?;
     let settings = CommandSettings {
-        table: configuration.level_table().clone(),
-        allowed: allowed(runs_by.points(), configuration.allow_list()),
+        table: level_table,
+        allowed: allowed(runs_by.points(), &allow_list),
         boot: Boot {
             id: boot.clone(),
             clock: trust.clone(),
@@ -292,6 +323,7 @@ where
 
     go_on(asked)?;
     let footprint = ApiFootprint::default();
+    let command_count = CommandCount::new(commands_per_minute);
     let sources = Sources {
         read,
         collector,
@@ -308,7 +340,6 @@ where
         monitor,
     }];
     // These are the same for every API of this start of the node.
-    let command_count = CommandCount::new(configuration.commands_per_minute());
     let state = move |events, commands, pass| State {
         clock: clock.clone(),
         points: latest.clone(),
@@ -375,10 +406,6 @@ fn allowed(points: &[ConfiguredPoint], allow_list: &[PointId]) -> Vec<Point> {
 /// journal](Journal::start), which says whether the clock is trusted. The zone data of `zone` has an entry in the same
 /// change when it is not that of the newest one. After that it [looks](snapshots::tell_of_the_refused) at what the last
 /// stop has stored of the fault rules.
-///
-/// Every table is looked at before anything is written, so a store with a table of another shape is left as it was. Then
-/// those that are missing are made: a service starts without its table when the store is busy, and whoever reads that
-/// table does not.
 fn count_this_start(
     store: &Store,
     timekeeping: Timekeeping,
@@ -386,10 +413,6 @@ fn count_this_start(
     boot: BootId,
     zone: &TimeZone,
 ) -> Result<(u64, Journal, Watch), StartFailed> {
-    let is_ours = store.refuse_tables(&NO_LONGER);
-    is_ours
-        .and_then(|()| store.check(&TABLES))
-        .map_err(StartFailed::Store)?;
     let mut writer = store.writer(&TABLES).map_err(StartFailed::Store)?;
     let watch = Watch::begin(timekeeping, clock.clone(), &boot, &mut writer);
     let zone_data = ZoneDataChanged::since_the_newest(zone, &mut writer);

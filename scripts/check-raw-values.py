@@ -47,6 +47,7 @@ ALLOWED = {
         "crates/kelva-model/src/draft/table.rs": "the rows of a draft say who opened, changed and discarded it",
         "crates/kelva-model/src/revision.rs": "a publisher that does not fit the row is refused",
         "crates/kelva-model/src/revision/row.rs": "the row of a revision and its digest have the publisher",
+        "crates/kelva-node/src/node/file_authority.rs": "the digest of the level table covers who confirmed it",
         "crates/kelva-points/src/command/ledger/row.rs": "the row of a claim says who wrote and who released",
         "crates/kelva-points/src/command/request.rs": "PersonName has the call under the same name",
         "crates/kelva-runtime/src/record/binding.rs": "the row of a rule's input says who chose its point",

@@ -1,7 +1,8 @@
 //! The time zone of the site, and which zone data the node uses for it.
 //!
-//! The [check of the node file](crate::configuration) has chosen the zone data, and nothing chooses again: an upgrade of
-//! the operating system in between would give the zone by the rules of one release under the name of another.
+//! The start has chosen the zone data when it [worked out](crate::head::work_out) the site: those of the check for the zone of
+//! the node file, and others when the site keeps another zone. Nothing chooses again: an upgrade of the operating system in
+//! between would give the zone by the rules of one release under the name of another.
 //!
 //! `node.zone_data.changed` is in the journal at the first start of a store, and at each start with other zone data than the
 //! newest entry of the kind has. That can move the times of a schedule. Another zone with the same data has no entry, and

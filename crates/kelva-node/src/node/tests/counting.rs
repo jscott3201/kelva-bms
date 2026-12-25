@@ -61,7 +61,7 @@ pub async fn after(does: &str) -> Building {
 }
 
 /// A node that does not get past its store: it says why, sends nothing and leaves the files as they were.
-async fn refused(building: &Building) -> StartFailed {
+pub async fn refused(building: &Building) -> StartFailed {
     let before = files(building);
     let sent = building.link.sent_by_node().len();
     let not_started = building.try_start("first").await.err().unwrap();
@@ -101,6 +101,10 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
         "faults_newest_event",
         "points_claim",
         "base_journal",
+        "model_section_document",
+        "model_revision",
+        "model_draft",
+        "model_draft_change",
         "runtime_program",
         "runtime_program_revision",
         "runtime_program_engine",
@@ -157,7 +161,7 @@ async fn a_node_that_gets_no_number_does_not_run() {
         assert!(words.contains("this start cannot be counted"), "{words}");
     }
 
-    let building = after("UPDATE sqlite_sequence SET seq = 'many'").await;
+    let building = after("UPDATE sqlite_sequence SET seq = 'many' WHERE name = 'base_start'").await;
     let why = refused(&building).await;
     let StartFailed::NotCounted(ChangeError::NotStored(NotCounted::Number(NotRaised::Store(_)))) =
         why

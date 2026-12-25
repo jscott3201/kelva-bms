@@ -57,6 +57,10 @@ async fn a_store_of_another_program_is_named_and_left_as_it_is() {
     let mut node = site.launch();
     let refused = refusal(&mut node);
     assert!(refused.contains("the store cannot be opened"), "{refused}");
+    // Whoever has only written a wrong path must not put a store over that file.
+    let looks_first = ". Look first at `path` in `[store]` of the node file. ";
+    assert!(refused.contains(looks_first), "{refused}");
+    assert!(!refused.contains("a copy of the store"), "{refused}");
     assert_eq!(fs::read(site.store()).unwrap(), before);
 }
 

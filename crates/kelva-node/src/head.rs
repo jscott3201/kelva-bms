@@ -1,7 +1,6 @@
 //! The head of the site at a start: what a start reads of it, and how it makes the head say what the node file does.
 //!
-//! These are the steps of a start on its store, as functions, and none of them is wired into the start yet (AIO-1029). They
-//! come in this order:
+//! These are the steps of a start on its store, as functions. The [start of the node](crate::node) takes them in this order:
 //!
 //! 1. [`read`] reads the whole head. It writes nothing.
 //! 2. [`who_set_the_zone`] asks who has set the time zone of the site, when that decides anything. The start waits for the
@@ -14,8 +13,8 @@
 //! 6. [`WholeDraft::publish`] publishes that draft, when it still is what was worked out.
 //! 7. [`SaidByTheHead`] reads the head once more and makes [`RunsBy`], by which every part of the node runs.
 //!
-//! None of them says anything in the log. [`Published::tell`], [`tell_ignored_zone`], [`tell_altered_drafts`] and
-//! [`tell_who_decided`] do that, after the step.
+//! None of them says anything in the log. [`Published::tell`], [`tell_head`], [`tell_ignored_zone`],
+//! [`tell_altered_drafts`] and [`tell_who_decided`] do that, after the step.
 //!
 //! Each step that writes takes what the one before it gives, so none can be left out. Each fits into the time that a start
 //! has for one step at the disk.
@@ -59,11 +58,15 @@ use kelva_model::section::Section;
 
 use crate::configuration::{At, Configuration, Wanted, time_zone_row};
 
-pub use self::asking::{LONGEST_QUESTION, NobodySays, who_changed, who_set_the_zone};
+pub use self::asking::{LONGEST_QUESTION, NobodySays, ZoneStays, who_changed, who_set_the_zone};
+pub(crate) use self::publishing::LONGEST_WAIT;
 pub use self::publishing::{Cleared, NodeFile, WholeDraft};
 pub use self::refused::NoHead;
+pub(crate) use self::refused::{of_the_journal, of_the_store};
 pub use self::runs_by::{RunsBy, SaidByTheHead, ToRun};
-pub use self::telling::{Published, tell_altered_drafts, tell_ignored_zone, tell_who_decided};
+pub use self::telling::{
+    Published, tell_altered_drafts, tell_head, tell_ignored_zone, tell_who_decided,
+};
 
 /// The tables that the steps use: those of the site revisions and of the drafts, and two of the journal. A start makes the
 /// ones that are missing before the first step.
@@ -108,10 +111,7 @@ pub fn work_out(
         if is_in_the_way && file.site().time_zone().is_none() {
             return NoHead::NoZone(why);
         }
-        let zone_stays = is_in_the_way.then(|| asking::why_the_zone_stays(zone_set));
-        NoHead::NotWanted {
-            zone_stays: zone_stays.flatten(),
-            why,
-        }
+        let zone_stays = is_in_the_way.then(|| ZoneStays::of(zone_set)).flatten();
+        NoHead::NotWanted { why, zone_stays }
     })
 }

@@ -335,7 +335,7 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
         not_accounted: longest,
     };
     let (lines, bytes) = length_of(&readings);
-    assert_eq!(lines, 4 + 5 + 1 + 5 + 2);
+    assert_eq!(lines, 4 + 6 + 1 + 5 + 2);
     let a_day = bytes * (1 + 24 + 1);
     println!("{lines} lines with {bytes} bytes, {a_day} a day");
     assert!(a_day < 100_000, "{a_day}");
