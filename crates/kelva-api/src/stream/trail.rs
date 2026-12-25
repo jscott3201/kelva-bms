@@ -417,7 +417,8 @@ mod tests {
                 "{number}: {next:?}"
             );
         }
-        for number in 154..157 {
+        // The entry of the stop is between them.
+        for number in 155..158 {
             let next = said.recv().await;
             let is_next =
                 matches!(&next, Some(Item::Event { stored, .. }) if stored.sequence == number);
@@ -439,7 +440,7 @@ mod tests {
         let (_desk, mut said) = follow(&api, Start::Unknown, desk(None));
         let readable = said.recv().await;
         assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
-        for number in 204..207 {
+        for number in 205..208 {
             let event = said.recv().await;
             let is_next =
                 matches!(&event, Some(Item::Event { stored, .. }) if stored.sequence == number);

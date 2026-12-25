@@ -15,11 +15,13 @@ use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::{FrameReceiver, QueueStatus};
 
 use super::changes::{Change, Changes};
+use super::ending::NoEntry;
 use super::monitor::{Last, Monitor, WriteError};
 use super::turns::{Number, Turns};
 use super::{MOST_WAITING, Recorder, Stopped};
 use crate::event::{AnswerEvent, Evaluated, Subject};
 use crate::journal::bounded;
+use crate::journal::stopped::SessionEnd;
 use crate::store::{Newest, StoreError};
 
 /// What outlives the thread of a recorder: the end of the queue that the frames come out of, the events that wait for the
@@ -365,6 +367,19 @@ impl Held {
         let next = Box::new(oldest.clone());
         oldest.may_be_stored = true;
         Some(Next::Event(next))
+    }
+
+    /// What there is to say once the session is over, when the queue has dropped so many frames after its last one. Or why
+    /// there is nothing: this is not the end, or nobody knows of which session.
+    pub(super) fn end(&self, dropped: u64) -> Result<SessionEnd, NoEntry> {
+        let session = self.changes.session().ok_or(NoEntry::NoSession)?;
+        if !self.waiting.is_empty() {
+            return Err(NoEntry::EventWaits);
+        }
+        if !self.is_closed {
+            return Err(NoEntry::FramesMayCome);
+        }
+        Ok(self.changes.end(session, dropped))
     }
 
     /// The oldest event, when it is this one. It is another when somebody has given it up meanwhile.

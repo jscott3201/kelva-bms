@@ -10,7 +10,7 @@ use serde_json::{Value as Json, json};
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, advance, sleep, sleep_until, timeout};
 
-use super::going_on::{ids, missed, with_many_events};
+use super::going_on::{events_up_to, ids, missed, with_many_events};
 use super::shown;
 use crate::answer::recording::StoreCause;
 use crate::limits::Limits;
@@ -243,7 +243,8 @@ async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_
     let place = readable.id.unwrap();
     assert!(place.starts_with(&format!("{earlier}.1.")), "{place}");
     let said = of_events(listen(&mut tap, Duration::from_secs(20)).await);
-    let all: Vec<u64> = (earlier + 1..=newest).collect();
+    // The first one is the entry of the stop.
+    let all: Vec<u64> = (earlier + 2..=newest).collect();
     assert!(all.len() > 200);
     assert_eq!(numbers(&said), all);
 }
@@ -287,9 +288,9 @@ async fn one_that_begins_before_the_first_answer_misses_no_event_of_a_recorder_t
                 site.frame_as_is();
             }
         });
-        // The first three are of the start of the node before this one.
-        let mut expected = vec![(4, 2), (5, 2), (6, 2), (7, 2)];
-        expected.extend((1..=replacements).map(|it| (7 + it, 2 + it)));
+        // The first four are of the start of the node before this one, with the entry of its stop.
+        let mut expected = vec![(5, 2), (6, 2), (7, 2), (8, 2)];
+        expected.extend((1..=replacements).map(|it| (8 + it, 2 + it)));
         assert_eq!(told.await, expected);
         assert_eq!(site.status().session, Some(2 + replacements));
     }
@@ -511,10 +512,11 @@ async fn with_much_to_catch_up_on_a_change_comes_as_fast_as_ever_and_no_event_is
     let mut tap = Tap::open(&api, Some("0")).await;
     tap.expect("snapshot").await;
     let began = Instant::now();
+    let all: Vec<u64> = events_up_to(count).collect();
     let mut events = Vec::new();
     let mut number = 0.0;
     let mut changed = None;
-    while events.len() < usize::try_from(count).unwrap() {
+    while events.len() < all.len() {
         let since = changed.get_or_insert_with(|| {
             number += 1.0;
             site.take(COUNTER, Value::Number(number));
@@ -535,7 +537,6 @@ async fn with_much_to_catch_up_on_a_change_comes_as_fast_as_ever_and_no_event_is
         // A client that takes its time with each one.
         sleep(Duration::from_millis(150)).await;
     }
-    let all: Vec<u64> = (1..=count).collect();
     assert_eq!(events, all);
     assert!(began.elapsed() > Duration::from_secs(30));
     assert!(number > 25.0, "{number}");

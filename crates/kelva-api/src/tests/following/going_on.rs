@@ -211,12 +211,18 @@ pub(super) fn with_many_events() -> (Site, u64) {
     (site, count)
 }
 
+/// The numbers of the events of that site up to `last`. The recorder of the other fan was stopped in order after the first
+/// one, and that entry is no event.
+pub(super) fn events_up_to(last: u64) -> impl Iterator<Item = u64> {
+    (1..=last).filter(|number| *number != 2)
+}
+
 #[tokio::test(start_paused = true)]
 async fn many_events_come_page_by_page_and_all_of_them() {
     let (site, count) = with_many_events();
     let mut api = Api::new(&site);
     let mut follower = Follower::open(&mut api, Some("0")).await;
-    let all: Vec<u64> = (1..=count).collect();
+    let all: Vec<u64> = events_up_to(count).collect();
     assert_eq!(missed(&mut follower).await, all);
 }
 
@@ -293,6 +299,28 @@ async fn after_a_restart_the_last_event_of_before_is_not_shown_as_what_led_to_no
     assert_eq!(snapshot["last_events"], json!([]));
     let now = &snapshot["rules"][0]["now"];
     assert_eq!(now["because"]["code"], "no_frame_yet");
+}
+
+/// The recorder has an entry of its own for a stop in order, behind the last event.
+#[tokio::test(start_paused = true)]
+async fn one_that_comes_back_after_a_planned_restart_sees_nothing_of_the_entry_of_the_stop() {
+    let mut site = Site::new();
+    site.until_clear();
+    let before = Api::new(&site).get("/api/v0/events").await.json();
+    let last_id = ids(&mut Api::new(&site)).await.pop().unwrap();
+    let mut site = site.restart();
+    assert_eq!(site.last_entry(), 4);
+    let mut api = Api::new(&site);
+    let after = api.get("/api/v0/events").await.json();
+    for part in ["events", "newest", "more"] {
+        assert_eq!(after[part], before[part], "{part}");
+    }
+    let mut follower = Follower::open(&mut api, Some(&last_id)).await;
+    assert_eq!(missed(&mut follower).await, [] as [u64; 0]);
+    until_gone(&api, follower).await;
+    site.until_clear();
+    let mut follower = Follower::open(&mut api, Some(&last_id)).await;
+    assert_eq!(missed(&mut follower).await, [5, 6, 7]);
 }
 
 /// As when another program holds the store while the node starts. Then nobody knows which session it is, but no event in

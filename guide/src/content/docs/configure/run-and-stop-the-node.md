@@ -295,6 +295,15 @@ No page or API shows the other entries yet.
   thread lost after its last entry: up to a minute of it, or more if that entry says that the thread was still behind.
 - **A fault rule that says something else than before** has an entry, the fault event. It also has two things that the API
   does not show: the time at which the node found the change, and whether the disk took the entry late.
+- **When a fault rule last gave an answer** has an entry at a planned stop, `faults.rule.stopped`. The entry is no fault
+  event, so the API does not show it. It has the time of the last `fault` or `clear`, and since when the rule has said
+  neither. It also counts what happened since the last fault event: the runs that the engine refused, and the runs and
+  events that nobody took down. After the next start, the rule has that time in `last_evaluated_at` until it says `fault` or
+  `clear` again. After a loss of power or a kill there is no such entry. Then `last_evaluated_at` is what the last fault
+  event says, and the rule can have been `clear` for months after that. A planned stop can leave no entry either, for
+  example when the disk is busy. In most cases the [log](#read-the-log) then says why. It has no line about it when the event
+  recorder was [parked](#when-a-part-fails), was waiting for its next start, or did not end in the time that the stop gives
+  it.
 - **The clock was set** by more than 2 seconds: the entry has the direction, how far, and why as far as the node can tell.
   The reason is `first_synchronisation` after a start of the machine, `while_the_node_was_down`, or `clock_set` for every
   other.
@@ -355,6 +364,7 @@ part of the node itself.
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is the number of its entry in the [journal](#what-the-store-keeps-of-each-start-and-stop), `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
 | `a fault event cannot be stored and is given up` | The event is longer than an entry of the journal may be. It is lost, and `answer` is what the rule said. The events after it are stored, and the next one says that one is missing. The check of the configuration file refuses a rule that can have such an event, so this line is a defect of the node. Report it. |
+| `the journal may not say when the fault rule last gave an answer before this stop` | The stop goes on, and the values on the equipment are not affected. `cause` says why the [entry](#what-the-store-keeps-of-each-start-and-stop) is missing, or why nobody knows whether it is there. Most often the rule did not run since the event recorder started, or the disk was busy. Without the entry, `last_evaluated_at` is what the last fault event says after the next start, and it can be older than the truth. |
 | `fault rule` | Whether the rule runs and its events are stored. `frames="none yet"` means that its [first run](#when-a-fault-rule-first-runs) is still to come. `storage="fails"` means that the store does not take the events now. They wait, and `error` says why. It stays so until one of them is stored. When the disk is slow, the node waits up to a minute before it tries again. `storage="ended"` means that nobody stores the events: the event recorder is being replaced, or it is [parked](#when-a-part-fails). `storage="file is gone"` means that the store was moved or deleted. Put it back. When the event recorder has to be started again before that, it is soon parked. Then start the node again once the file is back. |
 | `the store does not have every fault event` | The node stopped, and some fault events are not in the store. `unstored` counts the events, and `frames_lost` how often a rule ran and nobody took down what it said. An event also stays out when the node stops while the event recorder is down. |
 | `nobody knows whether the store has every fault event` | The node stopped and could not count them in time. Some may be missing. |

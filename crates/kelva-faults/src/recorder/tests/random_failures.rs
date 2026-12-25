@@ -64,7 +64,7 @@ struct Case {
     site: Site,
     lock: Connection,
     is_locked: bool,
-    works: (Worker, Sender<()>),
+    works: (Worker, Sender<Told>),
     /// Those that were given up on their way to the store, with what they are about to do there.
     late: Vec<(Worker, Next)>,
     /// The frames that got into the queue, and how many of them a recorder has taken out.

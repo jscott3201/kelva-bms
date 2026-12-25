@@ -138,6 +138,8 @@ mod tests {
     use kelva_base::store::{BUSY_TIMEOUT, SERVICE_LIMIT};
     use kelva_base::supervision::{ROUND, RestartRule, RunsOn};
 
+    use kelva_faults::recorder::STOP_LIMIT;
+
     use super::*;
     use crate::node::entries::LAST_TRY;
 
@@ -213,6 +215,8 @@ mod tests {
         let a_try = BUSY_TIMEOUT + Duration::from_millis(300);
         // The guard gives the change of a service its own time after that.
         assert!(stop_limit(Part::Recorder) - READ > 2 * (a_try + SERVICE_LIMIT));
+        // The recorder says nothing at its end that it has no time left for.
+        assert_eq!(stop_limit(Part::Recorder) - READ, STOP_LIMIT);
         assert!(stop_limit(Part::Journal) > LAST_TRY + 2 * a_try);
         assert_eq!(steps.map(|(part, _)| part), STEPS);
     }
