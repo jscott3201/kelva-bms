@@ -96,19 +96,19 @@ fn cut(length: usize, piece: usize, ends: bool) -> Pieces {
 
 #[tokio::test(start_paused = true)]
 async fn a_body_takes_room_for_what_has_arrived_whatever_it_says_and_however_it_is_cut() {
-    for piece in [1, 7, 100, 5000, most()] {
-        for arrives in [0, 1, 100, 5000, most() / 2 + 1, most() - 1, most()] {
-            for ends in [true, false] {
-                let mut whole = Vec::new();
-                let body = Body::new(cut(arrives, piece, ends));
-                let read = timeout(Duration::from_secs(1), read(body, most(), &mut whole)).await;
-                assert_eq!(read.is_ok_and(|read| read.is_ok()), ends);
-                assert!(whole == bytes(0..arrives), "{arrives} by {piece}");
-                let room = whole.capacity();
-                assert!(
-                    room <= most().min(2 * arrives),
-                    "{room} for {arrives} by {piece}"
-                );
+    for most in [most(), most() - 1000] {
+        for piece in [1, 7, 100, 5000, most] {
+            for arrives in [0, 1, 100, 5000, most / 2 + 1, most - 1, most] {
+                for ends in [true, false] {
+                    let mut whole = Vec::new();
+                    let body = Body::new(cut(arrives, piece, ends));
+                    let read = timeout(Duration::from_secs(1), read(body, most, &mut whole)).await;
+                    assert_eq!(read.is_ok_and(|read| read.is_ok()), ends);
+                    let which = format!("{arrives} of {most} by {piece}");
+                    assert!(whole == bytes(0..arrives), "{which}");
+                    let room = whole.capacity();
+                    assert!(room <= most.min(2 * arrives), "{room} for {which}");
+                }
             }
         }
     }

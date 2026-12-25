@@ -160,7 +160,7 @@ async fn a_body_may_be_this_long_and_no_longer() {
     // It does not say how long it is.
     let piece = format!("1000\r\n{}\r\n", " ".repeat(0x1000));
     let pieces = head("Transfer-Encoding: chunked") + &piece.repeat(1000);
-    assert_eq!(api.send(pieces).await.code(), "body_too_large");
+    assert_eq!(api.send(pieces).await.body, answer.body);
     assert_eq!(building.rows().len(), 1);
 
     // Reading takes no body, and a long one is refused there too.
@@ -218,6 +218,48 @@ async fn a_body_has_this_long_to_arrive() {
     let mut bytes = Vec::new();
     let _ = connection.read_to_end(&mut bytes).await;
     tokio::time::sleep(SECOND).await;
+    assert_eq!(building.rows().len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_and_a_release_wait_as_long_for_a_body_that_never_starts_as_for_one_that_stops() {
+    let (_building, mut node) = Building::with_node().await;
+    let claim = node.set("claim", 21.0).await;
+    let body = turn(true).to_string();
+    let command = String::from_utf8(change(body.as_bytes())).unwrap();
+    let release = format!("{}/release", path_of(&claim));
+    let release = command.replace(&commands_of(point(FAN)), &release);
+    let most = Limits::default().body_time;
+    for request in [command, release] {
+        for missing in [body.len(), 1] {
+            let began = Instant::now();
+            let answer = node.api.send(&request[..request.len() - missing]).await;
+            assert_eq!((answer.status, &*answer.code()), (408, "body_too_slow"));
+            let waited = began.elapsed();
+            let expected = most..most + Duration::from_millis(2);
+            assert!(expected.contains(&waited), "{waited:?}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_caller_whose_body_breaks_off_is_told_that_it_did_not_arrive_whole() {
+    let (building, mut node) = Building::with_node().await;
+    let body = turn(true).to_string();
+    let short = change(body.as_bytes());
+    let chunk = format!("{:x}\r\n{body}\r\n", body.len());
+    for request in [
+        short[..short.len() - 1].to_vec(),
+        (head("Transfer-Encoding: chunked") + &chunk).into_bytes(),
+    ] {
+        let mut connection = node.api.connect(1 << 16);
+        connection.write_all(&request).await.unwrap();
+        connection.shutdown().await.unwrap();
+        let answer = exchange(connection, b"").await;
+        assert_eq!((answer.status, &*answer.code()), (400, "invalid_body"));
+        let detail = &answer.json()["detail"];
+        assert_eq!(*detail, "The body did not arrive whole.");
+    }
     assert_eq!(building.rows().len(), 0);
 }
 
