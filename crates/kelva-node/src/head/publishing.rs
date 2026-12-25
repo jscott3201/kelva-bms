@@ -1,5 +1,6 @@
 //! The steps of a start that write: what earlier starts have left goes, a draft is filled, and it is published.
 
+use std::fmt;
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
@@ -11,11 +12,11 @@ use kelva_model::draft::filling::{Filled, FilledBy, Filler, Filling};
 use kelva_model::draft::{AllDiscarded, By, DraftRef, Source, discard_all_of};
 use kelva_model::plan::Plan;
 use kelva_model::publish::{PublishedBy, Publisher, Request, Subsystems};
-use kelva_model::revision::{Build, Digests};
+use kelva_model::revision::Build;
 use kelva_model::rows::Difference;
 use open_control_library::{ENGINE_PIN, LIBRARY_COMMIT};
 
-use super::{NoHead, TABLES};
+use super::{NoHead, Published, TABLES};
 use crate::node::fresh_id;
 
 /// What each draft of the node file is called. The words of its site revision begin with it too.
@@ -50,14 +51,23 @@ impl NodeFile {
     }
 }
 
-/// A store without an open draft of the node file. Only from here a new one is filled.
-#[derive(Debug)]
+/// A store without an open draft of the node file. Only from here a new one is filled. Its debug form does not show where the
+/// store is.
 #[must_use = "the node file is not published yet"]
 pub struct Cleared {
     file: NodeFile,
     store: Store,
     writer: Writer,
     discarded: AllDiscarded,
+}
+
+impl fmt::Debug for Cleared {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Cleared")
+            .field("file", &self.file.digest)
+            .field("discarded", &self.discarded)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Cleared {
@@ -124,8 +134,7 @@ impl Cleared {
     }
 }
 
-/// The draft that this start has filled, and nobody has published yet.
-#[derive(Debug)]
+/// The draft that this start has filled, and nobody has published yet. Its debug form does not show where the store is.
 #[must_use = "the node file is not published yet"]
 pub struct WholeDraft {
     file: NodeFile,
@@ -134,18 +143,32 @@ pub struct WholeDraft {
     draft: DraftRef,
 }
 
+impl fmt::Debug for WholeDraft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WholeDraft")
+            .field("file", &self.file.digest)
+            .field("draft", &self.draft)
+            .field("changes", &self.difference.rows().len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl WholeDraft {
-    /// Publishes it, and gives the new head.
+    /// Publishes it, and gives the new head with what has changed.
     ///
     /// Nothing of the node runs yet, so nobody is asked whether they can take it. Before that the plan of the draft is held
     /// against what this start has worked out, on the same head. So what somebody else has put into the draft or into the head
     /// since is not published as the node file's.
     ///
+    /// Between that look and the publication somebody else can still publish something. The publisher puts the rows of the file
+    /// on top of it, unless both change the same one. The site is another one then than this start has worked out, with
+    /// another time zone for example, and nothing may run by either.
+    ///
     /// # Errors
     ///
-    /// [`NoHead`]. Nothing is published then, but for a [`NoHead::NotPublished`] that says that nobody knows. The next start
-    /// goes by what is on the disk.
-    pub fn publish(self) -> Result<Digests, NoHead> {
+    /// [`NoHead`]. Nothing is published then, but for [`NoHead::NotAlone`], and for a [`NoHead::NotPublished`] that says that
+    /// nobody knows. The next start goes by what is on the disk.
+    pub fn publish(self) -> Result<Published, NoHead> {
         let NodeFile {
             id,
             digest,
@@ -171,7 +194,12 @@ impl WholeDraft {
             summary: &summary(&self.difference),
             operation: None,
         });
-        Ok(published.map_err(not_published)?.revision)
+        let head = published.map_err(not_published)?.revision;
+        // The number after the head that all of this was worked out on.
+        if head.revision() != self.difference.read_in().unwrap_or(0) + 1 {
+            return Err(NoHead::NotAlone);
+        }
+        Ok(Published::of(head, &self.difference))
     }
 }
 

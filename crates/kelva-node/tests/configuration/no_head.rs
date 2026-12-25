@@ -15,19 +15,62 @@ use crate::fixture::{accepted, edit, good};
 use crate::rows::as_json;
 use crate::starts::Starts;
 
-const DAMAGED: &str =
-    "With any other words the store is damaged or was changed: put back a copy of it";
+/// The ways out that a refusal can name. `ways_out.rs` holds each against what the next start does.
+pub const AGAIN: &str = "Close every other program that has the store open, and start the node again, which begins anew";
+pub const MAKE_ROOM: &str = "Make room on the disk, and start the node again";
+pub const LET_IT_WRITE: &str = "Let the user that runs the node write to the store, to the files beside it and to their folder, and \
+     start the node again. If the file system has become read-only by itself, the disk fails";
+pub const BACK_IN_PLACE: &str = "Put the store and the files beside it back to where they were, and only then start the node again. A \
+     store without the log beside it counts as none: what was stored last is missing, or everything. Where there is none, \
+     the node begins with an empty one. Only if the files are gone for good: ";
+pub const FORMER_FILE: &str = "Only if it says the same again, this node file cannot be published in this store: put back the one with \
+     which the node ran last, or, if nobody has it any more, take back what was changed in it since. If the node ran last \
+     in another version, start that one. If none has ever run with this store, name a new one as `path` in `[store]`";
+pub const IF_IT_COMES_BACK: &str = "Start the node again. If it says the same again, see that the user that runs the node may read and \
+     write the store, the files beside it and their folder. Only if that does not help either, the disk fails or the store \
+     is damaged: ";
+pub const OF_ANOTHER_NODE: &str = "Start the version of the node that has written the store. Only if none has, somebody has changed it: ";
+pub const OF_ANOTHER_PROGRAM: &str = "Look first at `path` in `[store]` of the node file. ";
+pub const NAME_A_ZONE: &str = "Name the time zone of the site in the node file, as `time_zone` in `[site]`, and start the node again. ";
+pub const NO_START_GETS_OUT: &str = "Starting the node again does not help: ";
+const WAYS_OUT: [&str; 10] = [
+    AGAIN,
+    MAKE_ROOM,
+    LET_IT_WRITE,
+    BACK_IN_PLACE,
+    FORMER_FILE,
+    IF_IT_COMES_BACK,
+    OF_ANOTHER_NODE,
+    OF_ANOTHER_PROGRAM,
+    NAME_A_ZONE,
+    NO_START_GETS_OUT,
+];
+/// The last thing that these name. The values on the equipment come before the copy, which does not know of them.
+const WITH_A_COPY: [&str; 4] = [
+    BACK_IN_PLACE,
+    IF_IT_COMES_BACK,
+    OF_ANOTHER_NODE,
+    NO_START_GETS_OUT,
+];
+const THE_COPY: &str = "look first for the values that the node has on the equipment, and release them on the device. Then put back a \
+     copy of the store. Everything since that copy is lost then, also the record of those values. The guide has the steps, \
+     under \"Put back a copy of the store\"";
 
-fn renamed() -> Configuration {
+pub fn renamed() -> Configuration {
     accepted(&edit(&good(), "Operating mode", "Quiet hours"))
 }
 
-/// Asserts that the refusal says this and nothing that a person has written.
+/// Asserts that the refusal says this, names this way out and no other one, and shows nothing that a person has written.
 #[track_caller]
-fn says(refused: &NoHead, begins: &str, to_do: &str) {
+pub fn says(refused: &NoHead, begins: &str, way_out: &str) {
     let (text, debug) = (refused.to_string(), format!("{refused:?}"));
     assert!(text.starts_with(begins), "{text}");
-    assert!(text.contains(to_do), "{text}");
+    let ways = WAYS_OUT.into_iter().filter(|it| text.contains(it));
+    assert_eq!(ways.collect::<Vec<_>>(), [way_out], "{text}");
+    let has_a_copy = WITH_A_COPY.contains(&way_out);
+    assert_eq!(text.contains("a copy"), has_a_copy, "{text}");
+    let with_a_copy = format!("{way_out}{THE_COPY}");
+    assert!(!has_a_copy || text.contains(&with_a_copy), "{text}");
     assert!(!text.replace('\n', "").contains(is_unsafe), "{text:?}");
     let written = good();
     let written = written.lines().filter_map(|line| {
@@ -61,7 +104,7 @@ async fn a_head_that_is_damaged_or_unknown_in_any_section_is_refused_and_nothing
         assert!(matches!(refused, NoHead::NotRead(_)), "{refused:?}");
         // The empty sections are one document, and the first of them is named.
         let begins = "the site configuration in the store cannot be read: the site revision 1 is not as it was published: its section ";
-        says(&refused, begins, DAMAGED);
+        says(&refused, begins, NO_START_GETS_OUT);
         assert_eq!(starts.count(), ["1", "0"]);
 
         // One that another version of the node has published.
@@ -76,15 +119,11 @@ async fn a_head_that_is_damaged_or_unknown_in_any_section_is_refused_and_nothing
         });
         starts.store.put(&sections);
         let refused = starts.start(&file).await.unwrap_err();
-        assert!(matches!(refused, NoHead::NotWanted(_)), "{refused:?}");
+        assert!(matches!(refused, NoHead::NotWanted { .. }), "{refused:?}");
         let begins = "the node cannot run the site that the node file and the store make together, and nothing was changed.";
-        says(
-            &refused,
-            begins,
-            "start the version of the node that wrote it",
-        );
+        says(&refused, begins, OF_ANOTHER_NODE);
         let finding = "\npump \"P1\": there is no such record (no_such_record)\n1 finding";
-        says(&refused, begins, finding);
+        assert!(refused.to_string().ends_with(finding), "{refused}");
         assert_eq!(starts.count(), ["1", "0"]);
     }
 }
@@ -101,11 +140,8 @@ async fn a_store_that_does_not_take_a_step_refuses_the_start_and_the_next_one_fi
         assert_eq!(starts.count(), ["2", "0"]);
     };
 
-    says(
-        &NoHead::NoId,
-        "the operating system gives no random numbers",
-        "Start the node again",
-    );
+    let no_id = NoHead::NoId.to_string();
+    assert!(no_id.contains("Start the node again, and the machine if that does not help"));
     // The opening of the draft, and then its filling.
     for on in ["INSERT ON model_draft", "INSERT ON model_draft_change"] {
         let starts = Starts::after(&old).await;
@@ -114,36 +150,42 @@ async fn a_store_that_does_not_take_a_step_refuses_the_start_and_the_next_one_fi
         starts.by_hand(&fails(on));
         let refused = cleared.fill(difference).unwrap_err();
         let begins = "the store does not take the site of the node file: ";
-        says(&refused, begins, DAMAGED);
+        says(&refused, begins, OF_ANOTHER_NODE);
         finishes(starts, "0").await;
     }
 
     let another_step = "UPDATE model_draft SET revision = 3 WHERE state = 'open'";
     let altered = "UPDATE model_revision SET summary = 'Quiet hours'";
-    for (does, begins, to_do) in [
+    for (does, begins, way_out) in [
         (
             &*fails("INSERT ON model_revision"),
             "the store cannot be opened for the site of the node file: ",
-            DAMAGED,
+            OF_ANOTHER_NODE,
         ),
         (
             another_step,
             "somebody else has changed the site configuration in the store while the node started",
-            "Close every other program that has the store open, and start the node again",
+            AGAIN,
         ),
         (
             altered,
             "the start cannot publish the site of the node file: ",
-            DAMAGED,
+            IF_IT_COMES_BACK,
         ),
     ] {
         let starts = Starts::after(&old).await;
         let filled = starts.filled(&new).await;
         starts.by_hand(does);
-        says(&filled.publish().unwrap_err(), begins, to_do);
+        says(&filled.publish().unwrap_err(), begins, way_out);
         if does != altered {
             finishes(starts, "1").await;
+            continue;
         }
+        // It says that again, and before anything is written.
+        let mut starts = starts;
+        let refused = starts.start(&new).await.unwrap_err();
+        let begins = "the site configuration in the store cannot be read: ";
+        says(&refused, begins, NO_START_GETS_OUT);
     }
 }
 
@@ -164,7 +206,7 @@ async fn more_open_drafts_of_the_node_file_than_there_may_be_refuse_the_start_an
     says(
         &refused,
         "the store has more open drafts of the node file than the starts of a node can leave: there are at most 100 ",
-        "Somebody has changed the store, so put back a copy of it",
+        NO_START_GETS_OUT,
     );
     assert_eq!(starts.count(), ["1", "101"]);
 }
@@ -198,11 +240,10 @@ async fn a_store_that_another_program_keeps_busy_is_refused_sooner_than_any_othe
     assert!(faster < BUSY_TIMEOUT, "{fills:?} {discards:?}");
     assert!(faster > Duration::from_secs(1), "{fills:?} {discards:?}");
     other.execute_batch("ROLLBACK").unwrap();
-    let to_do = "If another program keeps the store busy, close that program.";
     let begins = "the store does not take the site of the node file: ";
-    says(&not_filled, begins, to_do);
+    says(&not_filled, begins, AGAIN);
     let begins = "the drafts that earlier starts have left in the store cannot be discarded: ";
-    says(&not_discarded, begins, to_do);
+    says(&not_discarded, begins, AGAIN);
     assert_eq!(starts.count(), ["1", "0"]);
     starts.start(&file).await.unwrap().unwrap();
 }
