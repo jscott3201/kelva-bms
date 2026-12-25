@@ -1,7 +1,7 @@
 //! What a fault rule said, and what it says now.
 
 use kelva_base::id::EquipmentId;
-use kelva_faults::event::{AnswerEvent, Evaluated, StoredEvent};
+use kelva_faults::event::{AnswerEvent, Evaluated, StoredEvent, StoredState, StoredStateCode};
 use kelva_faults::recorder::{Now, Status, Unknown};
 use kelva_points::sample::Value;
 use kelva_runtime::frame::{
@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use super::point::{FlagsAnswer, QualityAnswer};
 use super::recording::{EventLog, RecordingAnswer};
-use super::{UntrustedText, Utc};
+use super::{UntrustedText, Utc, millis};
 use crate::event_id::EventId;
 
 /// Some events that follow one another, oldest first, and what the rules say now.
@@ -204,6 +204,10 @@ pub(crate) struct RunAnswer {
     /// The first run since the start of the node is 1.
     number: u64,
     began_because: RunCause,
+    /// What became of the state that the rule had at the last stop of the node: whether it went on from that, or why it
+    /// began fresh. The first run in which the program ran has this in each event from then on. It is null before that and
+    /// in every later run.
+    stored_state: Option<StoredStateAnswer>,
     /// The place in its run of the frame that the event is. The first is 0.
     frame: u64,
     /// Whether the program ran and nothing was lost since the frame before it in the same run.
@@ -225,6 +229,45 @@ pub(crate) enum RunCause {
     InputGap,
     Panicked,
     NotContinuous,
+}
+
+/// What became of the state that a rule had at the last stop of the node.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "StoredState")]
+pub(crate) struct StoredStateAnswer {
+    code: StoredStateWord,
+    /// The time from the last run of the rule before the stop to the next moment at which it could go on. A rule that began
+    /// fresh can have run before that, at a moment that came too soon to go on at. Null unless the code is `restored` or
+    /// `gap_too_long`.
+    gap_ms: Option<u64>,
+}
+
+/// Why a rule went on from its last state, or began fresh.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(rename = "StoredStateCode")]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StoredStateWord {
+    /// The rule went on with what it remembered.
+    Restored,
+    /// Every rule of this kind begins fresh, such as one that counts events.
+    ClassStartsFresh,
+    /// The store has none of the rule: it is new here, its equipment has another id, no stop has been in order yet, or the
+    /// last one had nothing of it to store.
+    NoSnapshot,
+    /// What is stored cannot be read, the store did not give it in time, or somebody or something has altered it.
+    Damaged,
+    /// What is stored is from an earlier stop, as after a crash, a loss of power or a start that failed.
+    NotTheLastStop,
+    /// Another version of the engine stored it.
+    OtherEngineVersion,
+    /// The program of the rule, what one of its points stands for or a setting of its inputs has changed since.
+    OtherInstance,
+    /// The engine did not take it, or the rule failed with it before it had run once. The log says how.
+    RefusedByEngine,
+    /// Nobody can tell how long the rule was away, because the clock was not trusted or time may have been lost.
+    GapUnknown,
+    /// It was so long until the rule could go on that it may have missed something.
+    GapTooLong,
 }
 
 /// The program that ran.
@@ -382,6 +425,7 @@ impl FaultEvent {
             run: RunAnswer {
                 number: run.number,
                 began_because: run.cause.into(),
+                stored_state: run.stored_state.map(StoredStateAnswer::from),
                 frame: *frame,
                 continuous: *continuous,
             },
@@ -520,6 +564,26 @@ impl From<RunStart> for RunCause {
             RunStart::InputGap => Self::InputGap,
             RunStart::Panicked => Self::Panicked,
             RunStart::NotContinuous => Self::NotContinuous,
+        }
+    }
+}
+
+impl From<StoredState> for StoredStateAnswer {
+    fn from(StoredState { code, gap }: StoredState) -> Self {
+        Self {
+            code: match code {
+                StoredStateCode::Restored => StoredStateWord::Restored,
+                StoredStateCode::ClassStartsFresh => StoredStateWord::ClassStartsFresh,
+                StoredStateCode::NoSnapshot => StoredStateWord::NoSnapshot,
+                StoredStateCode::Damaged => StoredStateWord::Damaged,
+                StoredStateCode::NotTheLastStop => StoredStateWord::NotTheLastStop,
+                StoredStateCode::OtherEngineVersion => StoredStateWord::OtherEngineVersion,
+                StoredStateCode::OtherInstance => StoredStateWord::OtherInstance,
+                StoredStateCode::RefusedByEngine => StoredStateWord::RefusedByEngine,
+                StoredStateCode::GapUnknown => StoredStateWord::GapUnknown,
+                StoredStateCode::GapTooLong => StoredStateWord::GapTooLong,
+            },
+            gap_ms: gap.map(millis),
         }
     }
 }

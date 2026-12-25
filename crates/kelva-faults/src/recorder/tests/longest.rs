@@ -13,7 +13,10 @@ use kelva_points::sample::Value;
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
 use kelva_runtime::frame::{Frame, HeldInput, HoldCause, InputRecord, Output, RunStart};
+use kelva_runtime::gap::WhyUnknown;
+use kelva_runtime::restart::Decision;
 use kelva_runtime::rule::ProgramIdentity;
+use kelva_runtime::snapshot::Refusal;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
@@ -173,9 +176,22 @@ fn any_case() -> impl Strategy<Value = Case> {
             given.collect::<Vec<_>>(),
             longest_or(is_longest, RunStart::NotContinuous, cause),
         );
-        let numbers = prop::array::uniform9(number());
-        (what_it_says, numbers, time(), time()).prop_map(
-            move |((answer, seen, given, cause), numbers, evaluated, read_at)| {
+        let numbers = prop::array::uniform10(number());
+        // The longest code has no gap, and is shorter than the longest one with a gap.
+        type Decides = Option<fn(Duration) -> Decision>;
+        let decisions: [Decides; 3] = [
+            None,
+            Some(|_| Decision::GapUnknown(WhyUnknown::TimeMayBeLost)),
+            Some(|_| Decision::Refused(Refusal::OtherEngineVersion(String::new()))),
+        ];
+        let too_long: Decides = Some(Decision::GapTooLong);
+        let decided = longest_or(
+            is_longest,
+            too_long,
+            prop::sample::select(decisions.to_vec()),
+        );
+        (what_it_says, numbers, decided, time(), time()).prop_map(
+            move |((answer, seen, given, cause), numbers, decided, evaluated, read_at)| {
                 let [
                     run,
                     number,
@@ -186,6 +202,7 @@ fn any_case() -> impl Strategy<Value = Case> {
                     refused,
                     frames,
                     events,
+                    gap,
                 ] = numbers;
                 let at = |nanos| MonotonicTime::from_origin(Duration::from_nanos(nanos));
                 let mut frame = Frame {
@@ -201,6 +218,8 @@ fn any_case() -> impl Strategy<Value = Case> {
                 };
                 (frame.run.number, frame.run.cause) = (run, cause);
                 frame.run.origin = at(origin);
+                let gap = Duration::from_nanos(gap);
+                frame.run.decided = decided.map(|decides| (&decides(gap)).into());
                 Case {
                     inputs: inputs.clone(),
                     outputs: outputs.clone(),
@@ -263,9 +282,10 @@ proptest! {
 }
 
 /// Else the property would say nothing of a figure that is a little too low. For a rule whose longest name has one letter the
-/// longest event has 35 bytes less than the figure: 16 for the offset of the run, which is shorter than a period and not as
+/// longest event has 44 bytes less than the figure: 16 for the offset of the run, which is shorter than a period and not as
 /// long as a number can be; 16 for the held input, its cause and the longest words, which no answer has beside a message of
-/// the engine; and three for times that end after 292 years. The names here have eight letters at most.
+/// the engine; eight for the longest word of a stored state, which none with a gap has; and four for times that end after 292
+/// years. The names here have eight letters at most.
 #[test]
 fn a_tenth_of_the_cases_are_as_near_to_the_figure_as_the_longest_event_that_there_can_be() {
     let mut runner = TestRunner::deterministic();
@@ -276,5 +296,5 @@ fn a_tenth_of_the_cases_are_as_near_to_the_figure_as_the_longest_event_that_ther
     };
     let mut spare: Vec<_> = (0..200).map(one_case).collect();
     spare.sort_unstable();
-    assert!(spare[20] <= 35 + 7, "{spare:?}");
+    assert!(spare[20] <= 44 + 7, "{spare:?}");
 }

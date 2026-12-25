@@ -16,6 +16,10 @@ const SAID: &str = "SELECT concat_ws(' ', body ->> 'run_cause', (body ->> 'engin
                     body ->> 'answer', body ->> 'reason') \
                     FROM base_journal WHERE kind = 'faults.rule.answered' AND start = 2 ORDER BY sequence";
 
+/// What the events of the second start say became of the stored state, and for how many seconds the rule was away.
+const BECAME: &str = "SELECT concat_ws(' ', body ->> 'stored_state', (body ->> 'stored_state_gap_ns') / 1000000000) \
+                      FROM base_journal WHERE kind = 'faults.rule.answered' AND start = 2 ORDER BY sequence";
+
 /// The time away counts as one period of five seconds, and the first frame has no answer. The rule had judged before, so its
 /// next frame has one.
 fn goes_on(ran_for: u64) -> [String; 2] {
@@ -51,15 +55,17 @@ async fn a_rule_goes_on_from_its_last_state_when_it_missed_nothing_and_starts_fr
     let goes_on: fn(u64) -> [String; 2] = goes_on;
     let of_another_frame: fn(&Building) =
         |it| by_hand(it, "UPDATE runtime_snapshot SET frame_number = 9");
-    // What happens while no node runs, whether the clock is trusted, the run of the machine after that, and what comes.
+    // What happens while no node runs, whether the clock is trusted, the run of the machine after that, what comes, and what
+    // the events say became of the state.
     let cases = [
-        (nothing, false, "first", goes_on, None),
+        (nothing, false, "first", goes_on, "restored 5", None),
         // The one instant at which it could go on is over.
         (
             |it| it.clock.advance(SECOND * 5),
             false,
             "first",
             starts_fresh,
+            "gap_too_long 10",
             None,
         ),
         (
@@ -67,17 +73,19 @@ async fn a_rule_goes_on_from_its_last_state_when_it_missed_nothing_and_starts_fr
             false,
             "first",
             starts_fresh,
+            "gap_too_long 3605",
             None,
         ),
         // The machine started again. Only a clock that is trusted can tell how long that took.
-        (nothing, true, "second", goes_on, None),
-        (nothing, false, "second", starts_fresh, None),
+        (nothing, true, "second", goes_on, "restored 5", None),
+        (nothing, false, "second", starts_fresh, "gap_unknown", None),
         // Time may be lost.
         (
             |it| set_by(&it.clock, 10),
             false,
             "first",
             starts_fresh,
+            "gap_unknown",
             None,
         ),
         (
@@ -85,12 +93,28 @@ async fn a_rule_goes_on_from_its_last_state_when_it_missed_nothing_and_starts_fr
             false,
             "first",
             starts_fresh,
+            "no_snapshot",
             None,
         ),
-        (of_another_frame, false, "first", starts_fresh, None),
-        (of_another_version, false, "first", starts_fresh, Some(one)),
+        (
+            of_another_frame,
+            false,
+            "first",
+            starts_fresh,
+            "damaged",
+            None,
+        ),
+        (
+            of_another_version,
+            false,
+            "first",
+            starts_fresh,
+            "other_engine_version",
+            Some(one),
+        ),
     ];
-    for (number, (happens, is_trusted, boot, said, entry)) in cases.into_iter().enumerate() {
+    for (number, (happens, is_trusted, boot, said, became, entry)) in cases.into_iter().enumerate()
+    {
         let building = Building::new().await;
         building.system.says(is_trusted);
         let building = after_a_stop_in(building).await;
@@ -105,6 +129,7 @@ async fn a_rule_goes_on_from_its_last_state_when_it_missed_nothing_and_starts_fr
         })
         .await;
         assert_eq!(ask(&building, SAID), said, "{number}");
+        assert_eq!(ask(&building, BECAME), [became, became], "{number}");
         assert_eq!(log.with(UNREADABLE), [""; 0], "{number}");
         node.crash().await;
         let node = building.start(boot).await;
@@ -167,6 +192,8 @@ async fn a_rule_goes_on_with_a_new_address_or_name_and_starts_fresh_when_a_point
         .await;
         let said = [starts_fresh, goes_on][usize::from(is_the_same)];
         assert_eq!(ask(&building, SAID), said(ran_for), "{what}");
+        let became = ["other_instance", "restored 5"][usize::from(is_the_same)];
+        assert_eq!(ask(&building, BECAME), [became, became], "{what}");
         node.crash().await;
     }
 }
@@ -216,6 +243,7 @@ async fn a_rule_whose_state_the_disk_does_not_give_starts_fresh_and_the_log_says
     })
     .await;
     assert_eq!(ask(&building, SAID), starts_fresh(0));
+    assert_eq!(ask(&building, BECAME), ["damaged", "damaged"]);
     node.crash().await;
 }
 

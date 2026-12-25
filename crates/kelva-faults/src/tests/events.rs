@@ -35,6 +35,7 @@ pub(crate) fn event(answer: Answer) -> AnswerEvent {
         run: RunRecord {
             number: 2,
             cause: RunStart::InputsBack,
+            stored_state: None,
             offset: Duration::from_millis(2500),
             origin: Duration::from_secs(5),
         },

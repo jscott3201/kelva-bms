@@ -11,10 +11,13 @@ use crate::site::{LONG, Node, PAUSE, Site};
 /// The rule runs each five seconds, and goes on after a gap of at most six and a quarter.
 const AWAY: Duration = Duration::from_secs(7);
 
+const RESTORED: &str = "restored";
+
 /// How often a process on a busy machine may be back too late.
 const TRIES: usize = 5;
 
-/// Waits until the program of the rule has run in this session, and gives why that run began.
+/// Waits until the program of the rule has run in this session, and gives what became of the state from before. Only a rule
+/// that went on from that says so of why its run began.
 fn until_the_rule_has_run(node: &Node, session: usize) -> String {
     let end = Instant::now() + LONG;
     loop {
@@ -24,7 +27,13 @@ fn until_the_rule_has_run(node: &Node, session: usize) -> String {
             event["session"] == session && event["answer"]["reason"]["code"] == "restarted"
         };
         if let Some(event) = page["events"].as_array().unwrap().iter().find(is_first) {
-            return event["run"]["began_because"].as_str().unwrap().to_owned();
+            let (run, became) = (&event["run"], &event["run"]["stored_state"]);
+            let is_restored = became["code"] == RESTORED;
+            assert_eq!(run["began_because"] == RESTORED, is_restored, "{run}");
+            // On time it was away for a period, by the clock and not by the count.
+            let gap = became["gap_ms"].as_u64();
+            assert!(!is_restored || matches!(gap, Some(1..=6250)), "{run}");
+            return became["code"].as_str().unwrap().to_owned();
         }
         assert!(Instant::now() < end, "{page:#}");
         thread::sleep(PAUSE);
@@ -40,11 +49,10 @@ fn stop(mut node: Node) {
 /// name its boots nobody knows how long the rule was away, because the node does not trust the clock there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rule_goes_on_when_the_next_process_is_back_in_time_and_starts_fresh_when_it_is_late() {
-    const RESTORED: &str = "restored";
     let site = Site::new().await;
     let mut session = 1;
     let mut node = site.start();
-    assert_ne!(until_the_rule_has_run(&node, session), RESTORED);
+    assert_eq!(until_the_rule_has_run(&node, session), "no_snapshot");
 
     let names_its_boots = cfg!(target_os = "linux");
     let mut goes_on = false;
@@ -65,6 +73,7 @@ async fn a_rule_goes_on_when_the_next_process_is_back_in_time_and_starts_fresh_w
         thread::sleep(PAUSE);
     }
     let node = site.start();
-    assert_ne!(until_the_rule_has_run(&node, session + 1), RESTORED);
+    let why = ["gap_unknown", "gap_too_long"][usize::from(names_its_boots)];
+    assert_eq!(until_the_rule_has_run(&node, session + 1), why);
     stop(node);
 }

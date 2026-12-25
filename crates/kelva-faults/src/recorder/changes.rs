@@ -10,7 +10,7 @@ use kelva_runtime::frame::{
     Answer, Frame, HeldInput, InputRecord, NotEvaluated, NotRunning, Output, Parked, Run,
 };
 
-use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, Subject};
+use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredState, Subject};
 use crate::journal::{bounded, to_the_microsecond};
 
 /// What an event has instead of its session while nobody knows that. The first session is 1, and the store takes no event
@@ -205,7 +205,8 @@ impl Changes {
             cause,
             offset,
             origin,
-            ..
+            began: _,
+            decided,
         } = frame.run;
         // While the engine refuses its frames each one begins another run. A rule that is loading or parked is in none.
         let run = match answer {
@@ -235,6 +236,7 @@ impl Changes {
             run: RunRecord {
                 number,
                 cause,
+                stored_state: decided.and_then(StoredState::of),
                 offset: offset.as_duration(),
                 origin: since_zero(origin).unwrap_or_default(),
             },

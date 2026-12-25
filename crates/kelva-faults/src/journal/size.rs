@@ -112,6 +112,8 @@ pub(crate) fn longest_event<'a>(
         engine_message: Some(longest_text()),
         run_number: u64::MAX,
         run_cause: Word(Code::longest()),
+        stored_state: Some(Word(Code::longest())),
+        stored_state_gap_ns: Some(u64::MAX),
         run_offset_ms: u64::MAX,
         run_origin_ns: u64::MAX,
         frame_number: u64::MAX,
