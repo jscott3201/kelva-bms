@@ -14,6 +14,7 @@ use tokio::task::spawn_blocking;
 
 use super::check::refused;
 use super::claim::{Claim, Orphans, Outcome, Refusal, Refused, Sent, UnreadableClaim};
+use super::footprint::ClaimsFootprint;
 use super::ledger::{Reader, View, is_same_request};
 use super::level::Level;
 use super::request::{ReleaseRequest, WriteRequest};
@@ -329,6 +330,12 @@ impl Commands {
         };
         let claim = self.view.find(holds_the_key)?;
         is_same_request(&claim, request).then(|| claim.into())
+    }
+
+    /// How much memory the open claims take, for as long as anybody asks.
+    #[must_use]
+    pub fn footprint(&self) -> ClaimsFootprint {
+        self.view.footprint()
     }
 
     /// Every claim that is not over.

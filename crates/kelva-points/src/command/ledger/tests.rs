@@ -116,6 +116,38 @@ fn open(folder: &Folder) -> (Ledger, Vec<Claim>) {
     (ledger, open.into_iter().map(|(claim, _)| claim).collect())
 }
 
+/// A claim that is over counts for as long as the disk does not have that.
+#[test]
+fn the_claims_take_as_much_more_as_there_are_and_as_their_texts_are_longer_and_hold_no_store() {
+    let folder = Folder::new();
+    let (ledger, _) = open(&folder);
+    let view = ledger.view();
+    let takes = view.footprint();
+    assert_eq!(takes.bytes(), 0);
+    view.show(&[claim(1, 1)], true);
+    let one = takes.bytes();
+    assert!(one as usize > 2 * size_of::<Claim>());
+    view.show(&[claim(2, 2), claim(3, 3)], true);
+    assert_eq!(takes.bytes(), 3 * one);
+    let reason = FieldText::new("it is cold in here");
+    let longer = Claim {
+        reason,
+        ..claim(3, 3)
+    };
+    view.show(from_ref(&longer), true);
+    assert_eq!(takes.bytes(), 3 * one + 2 * 8);
+    view.show(&[over(longer.clone())], false);
+    assert_eq!(takes.bytes(), 3 * one + 2 * 8);
+    view.show(&[over(longer)], true);
+    assert_eq!(takes.bytes(), 2 * one);
+
+    let log = folder.0.join("node.db-wal");
+    assert!(log.exists());
+    drop((ledger, view));
+    assert!(!log.exists(), "whoever counts keeps the store open");
+    assert_eq!(takes.bytes(), 0);
+}
+
 /// What `ledger` has of a claim, also of one that is over.
 fn look_up(ledger: &Ledger, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
     ledger.view().reader().unwrap().claim(id)
