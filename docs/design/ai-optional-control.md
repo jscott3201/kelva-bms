@@ -33,12 +33,13 @@ Each capability is complete in the AI off column. The AI on column is the same c
 | Control loops and sequences | Engine runs deterministic sequences every tick | Nothing. AI is never in the loop |
 | Fail-safe and interlocks | Host policy and device-level defaults | Nothing |
 | Fault detection | Rule library runs deterministically and raises faults with playbooks | Root-cause ranking across faults, plain-language explanation |
-| Alarms | Priorities, routing, grouping by equipment, acknowledgment, and a “since you were last here” summary from the journal (AIO-175) | Triage, grouping by likely cause, a daily brief |
+| Alarms | Priorities, routing, grouping by equipment, acknowledgment, and a “since you were last here” summary from the journal (AIO-175) | Triage, grouping by likely cause, a paragraph in the brief, and remarks beside the alarms and cases on Now ([assistant-and-operator.md](assistant-and-operator.md)) |
 | Point mapping and tagging | Discovery wizard, templates, rule-based name matching, bulk edit | Proposed mappings and tags for review |
 | Sequence authoring | Library, block editor or text form, simulation and replay | Draft from a written specification, generated test vectors |
 | Operator questions | Search, semantic query, trend viewer, output trace through the logic | Natural-language questions answered with linked evidence |
 | Setpoints and schedules | Manual edits within limits | Proposed or bounded automatic adjustments |
 | Optimization (reset, demand limiting) | Standard reset and limiting sequences from the library | Supervisory tuning of the parameters those sequences expose |
+| Keeping watch | Alarm rules, subscriptions, follow-up dates, and the briefs at the start and the end of the day | The assistant looks between the briefs, says what is worth a look, and interrupts only for one of four reasons ([assistant-and-operator.md](assistant-and-operator.md)) |
 | Reports | Templated reports and exports | Narrative summaries |
 | Occupant requests | Bounded request actions sent by a tenant app through the API, or by staff on an occupant’s behalf through the same operations (the Occupants tab, [occupant-services.md](occupant-services.md)) | Conversational intake routed to the same bounded actions |
 
@@ -148,3 +149,4 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 3. There is no automatic rollback: on expiry or failure writes are released, and rollback is a person’s act (C9; AIO-31 decision).
 4. Autonomy is set by the grants of AIO-18; the early level defaults here are superseded (C9).
 5. The alarms row gains its AI-off twin of the morning brief: a “since you were last here” summary from the journal, in the operator workspace (gaps review, S14; AIO-175).
+6. The row “Keeping watch” joined on 2026-12-24 (owner, AIO-1253): the assistant comes to the operator within rules, and what it does has a way without it.

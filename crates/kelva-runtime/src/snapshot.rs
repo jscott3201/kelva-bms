@@ -5,8 +5,8 @@
 //! [captured](crate::instance::Instance::capture) once, after its last frame, and that is a [`Snapshot`]. The next start
 //! [looks it up](look_up), and gets a [`Checked`] or a [`Refusal`]. Only a checked one goes into an engine.
 //!
-//! Whether the rule may go on is not decided here. That hangs on the [gap](crate::gap), which is the last check, and on the
-//! kind of the rule. Nothing in the node goes on from a snapshot yet: it stores them, and says how many
+//! Whether the rule may go on is [decided elsewhere](crate::restart). That hangs on the [gap](crate::gap), which is the last
+//! check, and on the kind of the rule. Nothing in the node goes on from a snapshot yet: it stores them, and says how many
 //! [another version](refused_by_version) of the engine wrote.
 //!
 //! # Good for the next start only
@@ -55,7 +55,7 @@ pub use check::{Checked, Refusal, look_up, refused_by_version};
 pub use name::InstanceName;
 
 /// How many values a row has in front of its digest.
-const VALUES: usize = 14;
+const VALUES: usize = 15;
 
 /// The bytes that a number and a digest count for in a change.
 const NUMBER: usize = size_of::<i64>();
@@ -79,6 +79,7 @@ const SNAPSHOTS: Table = Table {
         "boot_ns",
         "at_utc_us",
         "clock_trusted",
+        "silence_left_ns",
         "state",
         "digest",
     ],
@@ -103,6 +104,7 @@ CREATE TABLE runtime_snapshot (
     boot_ns INTEGER NOT NULL CHECK (boot_ns >= 0),
     at_utc_us INTEGER NOT NULL,
     clock_trusted INTEGER NOT NULL CHECK (clock_trusted IN (0, 1)),
+    silence_left_ns INTEGER CHECK (silence_left_ns >= 0),
     state BLOB NOT NULL,
     digest BLOB NOT NULL CHECK (length(digest) = 32)
 ) STRICT",
@@ -116,10 +118,10 @@ CREATE TABLE runtime_snapshot (
 const STORE: &str = "\
 INSERT OR REPLACE INTO runtime_snapshot (
     rule, equipment, program_key, bound, start, engine_version, node_build, frame_number, engine_time_ns,
-    boot, boot_ns, at_utc_us, clock_trusted, state, digest
+    boot, boot_ns, at_utc_us, clock_trusted, silence_left_ns, state, digest
 ) VALUES (
     :rule, :equipment, :program_key, :bound, :start, :engine_version, :node_build, :frame_number, :engine_time_ns,
-    :boot, :boot_ns, :at_utc_us, :clock_trusted, :state, :digest
+    :boot, :boot_ns, :at_utc_us, :clock_trusted, :silence_left_ns, :state, :digest
 )";
 
 /// The parameters of [`STORE`], in the order of the columns.
@@ -137,6 +139,7 @@ const PARAMETERS: [&str; VALUES + 1] = [
     ":boot_ns",
     ":at_utc_us",
     ":clock_trusted",
+    ":silence_left_ns",
     ":state",
     ":digest",
 ];
@@ -159,18 +162,37 @@ pub struct ThisStart {
     pub build: String,
 }
 
+/// The longest silence that a snapshot has left for the inputs. It is the longest age limit that a node file can give a
+/// point, the end of `STALE_AFTER` in `kelva-node`. What is left of a longer one is stored as this, which changes nothing:
+/// the longest gap that a rule goes on after is 375 s.
+const LONGEST_SILENCE: Duration = Duration::from_secs(15 * 60);
+
+/// What a start [holds against its clocks](crate::restart) before a rule goes on from the state after its last frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastFrame {
+    /// When the frame was.
+    pub mark: Mark,
+    /// How long the inputs of the rule may be silent from then on. While a rule runs, an input that may be silent for longer
+    /// than a period has a [check of its own](crate::continuity), and two readings further apart than its age limit start
+    /// the rule fresh. This carries that check over the stop: it is the age limit of the input less the age that the
+    /// frame's reading of it had, and the least of these for several inputs. `None` when no input has such a check, which
+    /// is not the same as nothing left.
+    pub silence_left: Option<Duration>,
+}
+
 /// The state of one instance after its last frame, and what a start has to know of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot([Sql; VALUES]);
 
 impl Snapshot {
     /// The snapshot that `start` writes of the instance `name`. `state` is the engine's after the frame `number` of its run,
-    /// which was told `engine_time`. `mark` says when that frame was.
+    /// which was told `engine_time`, and `last` says when that frame was. More than the [longest silence](LONGEST_SILENCE)
+    /// is stored as that.
     pub(crate) fn of(
         name: &InstanceName,
         start: &ThisStart,
         (number, engine_time): (u64, Duration),
-        mark: &Mark,
+        last: &LastFrame,
         state: Vec<u8>,
     ) -> Self {
         let [rule, equipment, program_key, bound] = name.columns();
@@ -179,7 +201,8 @@ impl Snapshot {
             boot_ns,
             at_utc_us,
             clock_trusted,
-        } = mark.into();
+        } = (&last.mark).into();
+        let silence_left = last.silence_left.map(|left| left.min(LONGEST_SILENCE));
         Self([
             rule,
             equipment,
@@ -194,6 +217,7 @@ impl Snapshot {
             boot_ns.into(),
             at_utc_us.into(),
             clock_trusted.into(),
+            silence_left.map_or(Sql::Null, |left| number_of(left.as_nanos())),
             state.into(),
         ])
     }

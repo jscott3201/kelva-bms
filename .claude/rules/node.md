@@ -44,6 +44,7 @@ lead moves the rules in when the release opens.
   person go at once.
   A part without a restart limit has one entry an hour from its fourth end in an hour on, and so has a service for the
   restarts after a silence at the store, which do not count toward its limit (AIO-1114).
+  At most 8 entries of one part wait for the store; a ninth is refused as by a full queue (AIO-1114).
   The look and a stop never wait for the store.
 - One clock trust state (AIO-83): synchronised with an error of at most 5 s, or so within 7 days in this boot
   with no step over 2 s, or, until the first sync of the boot, set from a battery-backed clock with no step over
@@ -103,6 +104,6 @@ lead moves the rules in when the release opens.
 | v0.12 First release | The rest of the package and of the bundle and restore; the terminal screens at the box | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`terminal-screens.md`](../../docs/design/terminal-screens.md) |
 | v0.12 First release | Signed releases, the early check and the conversion chain | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md), [`configuration-identity.md`](../../docs/design/configuration-identity.md) |
 | v0.13 Link | The site link | [`site-link.md`](../../docs/design/site-link.md) |
-| v0.16 Integrate | Provider sign-in, provider groups and linked accounts | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`remote-administration.md`](../../docs/design/remote-administration.md) |
-| v0.16 Integrate | BACnet/SC and the signing batch; ACME for the listener | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
+| v0.17 Integrate | Provider sign-in, provider groups and linked accounts | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`remote-administration.md`](../../docs/design/remote-administration.md) |
+| v0.17 Integrate | BACnet/SC and the signing batch; ACME for the listener | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
 | After v0.12 | The BACnet/SC integration hub | [`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) |

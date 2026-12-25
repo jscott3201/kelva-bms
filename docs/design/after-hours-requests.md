@@ -2,7 +2,7 @@
 
 Status: the owner answered all four owner questions on 2026-12-21, each as recommended. Design only:
 nothing here is built or measured, and every number is a starting value. Issue AIO-159,
-milestone v0.15 Tenants (moved from v0.8, owner, 2026-12-22). It settles the points that [api-agent-interface.md](api-agent-interface.md),
+milestone v0.16 Tenants (moved from v0.8, owner, 2026-12-22). It settles the points that [api-agent-interface.md](api-agent-interface.md),
 "Kinds of request type", listed as open. What is not marked as the owner's is the design lead's
 call.
 
@@ -286,7 +286,9 @@ cancelled Saturday would run and be billed, and a booked one would never come on
 - **The app asks again.** It hears of the ended requests by event and finds the lost ones by reading
   what it holds. A new call needs a new key for a request that ended `restored`; the key of a lost
   request is free again.
-- The occupant references a restored store holds past 13 months are blanked at that start.
+- The occupant references a restored store holds past 13 months are not shown, and are blanked as soon as
+  the clock can be trusted for it ([occupant-services.md](occupant-services.md), "Blanking waits for a
+  clock that can be trusted").
 
 ## What a request keeps
 

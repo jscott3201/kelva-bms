@@ -39,8 +39,8 @@ project will never write.
 
 | Kind | Form | Where it runs | When |
 | --- | --- | --- | --- |
-| Device profiles and register maps | Data file | Read by the node when it is imported | A public folder from v0.5.1, v0.11.1 as one file between sites, v0.16 in a pack |
-| Sequences, fault rules, equipment templates, naming rules | Data file | Read by the node, promoted or accepted by a person | As each service lands; packs at v0.16 |
+| Device profiles and register maps | Data file | Read by the node when it is imported | A public folder from v0.5.1, v0.11.1 as one file between sites, v0.17 in a pack |
+| Sequences, fault rules, equipment templates, naming rules | Data file | Read by the node, promoted or accepted by a person | As each service lands; packs at v0.17 |
 | Exporters, notifiers, tenant and maintenance apps | API client | Outside the node | From the developer preview, v0.5.1 |
 | Data from an odd system, read only | API client that pushes points to an API-fed network | Outside the node | v0.10 |
 | A driver for a protocol the project will not write | Signed WebAssembly file | The locked runner beside the node | The loader, no date |

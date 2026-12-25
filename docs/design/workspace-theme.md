@@ -89,13 +89,13 @@ These were checked in review and stay true in the build.
 | Phone checkout | [phone-checkout.png](workspace-theme/prototypes/phone-checkout.png) | AIO-254 |
 
 Each screen carries a dashed "Early prototype" strip. Four show a site with AI on; with AI off the
-Proposals and Agents sections, the Stop agents switch and the assistant paragraph go, and nothing
-else changes.
+Agents section, the Stop agents switch and the assistant paragraph go, and nothing else changes. The
+Proposals section stays, for proposals between people.
 
 ## Not drawn yet
 
-- **v0.8 and v0.8.1 forms:** put equipment in maintenance; take a point out of use (AIO-329); log a comfort call
-  (AIO-325).
+- **v0.8 and v0.8.1 forms:** put equipment in maintenance; take a point out of use (AIO-329).
+- **v0.5.2 form:** log a comfort call, at phone width first (AIO-1252).
 - **v0.6 forms:** change a setpoint; set a configured value over a selection, with a plan that shows
   each row before and after; the "changed from commissioned" list and drift report; manual samples in
   the trend and the history; the networks map and the capture viewer.

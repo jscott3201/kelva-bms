@@ -120,7 +120,7 @@ The guide takes it from there, step by step:
 | v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
 | v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
 | v0.5.1 Faults | Fault rules and fault cases, a one-command demo, and a preview for developers |
-| v0.5.2 Install | A package to install beside a building's own system, with a backup and a guide. The node only reads |
+| v0.5.2 Install | A package to install beside a building's own system, with a backup and a guide. The node only reads. Its operator has one list of alarms and faults, and a log for comfort complaints |
 | v0.6 Command | The full write path: overrides, the switch that stops automation, and the audit trail |
 | v0.7 Diagnose | Network probes, surveys and captures, engineering writes, and the `kelva` tool's site commands |
 | v0.7.1 Commission | The commissioning job, readiness and point checkout |
@@ -129,14 +129,15 @@ The guide takes it from there, step by step:
 | v0.9 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person; on-call rotas, web push and the morning brief |
 | v0.10 Sequences | Control sequences in shadow, then active, with rollback |
 | v0.10.1 Engineer | The drawn sequence editor with replay, and the tools around it: compare two versions, test, and roll out unit by unit |
-| v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents |
+| v0.11 Agents | Agent accounts, limits and proposals, the switch that stops agents, and an assistant that puts what it finds in the operator's list and interrupts only for a reason |
 | v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
 | v0.11.2 Harden | Certificates, passkeys, secrets sealed to the computer's security chip, and the audit export |
 | v0.12 First release | Project Haystack reads, signed updates, backups that a later version can open, and the way over for a building on v0.5.2 |
 | v0.13 Link | The site link: reach a building from elsewhere with no inbound port open, through a relay that passes on encrypted traffic. Services that only read come first, then people and agents |
 | v0.14 Savings | Energy savings measured against a weather baseline |
-| v0.15 Tenants | Occupant requests, after-hours use and tenant records |
-| v0.16 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
+| v0.15 Peak | Peak control for one building: the coming peak worked out from the billing meter, a load cut that staff start and end, a limit in kW that Kelva cuts load to stay under, within comfort bounds, and a report of what each cut did |
+| v0.16 Tenants | Occupant requests, after-hours use and tenant records |
+| v0.17 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
 Each version is to be proven against [simulated equipment](docs/design/simulation-bench.md), not in a real
 building. Before v0.12 goes out, it has to pass two runs with a

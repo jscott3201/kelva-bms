@@ -31,7 +31,7 @@ The node has one API: HTTP with JSON, described by an OpenAPI document, with one
 | Where the model runs | Not on the node. The node contains no code that calls a model. An assistant is a separate, optional process that connects as an agent. |
 | Occupant requests | Named request actions (too hot, too cold, after hours) with fixed bounds. A tenant app holds the Invoke right on them. The node keeps no occupant accounts. |
 | Extension model | Four seams: API clients, content packs, drivers and agents. No app code runs inside the node. Commercial products use the public API only. |
-| Haystack as an external interface | An adapter over the same catalog, read-only, on the HTTPS listener from v0.16 Integrate (owner, 2026-12-20, AIO-531). |
+| Haystack as an external interface | An adapter over the same catalog, read-only, on the HTTPS listener from v0.17 Integrate (owner, 2026-12-20, AIO-531). |
 
 ## Decisions this note respects, and its scope
 
@@ -44,9 +44,9 @@ These are settled. The note builds on them and does not reopen them.
 | The level 3 mechanism is open, and so are the assistant’s role runner and all seven of its roles, Front desk included, with a model endpoint the site brings. Predictive and learning optimizers are commercial. | Owner, 2026-12-18; the assistant and its roles 2026-12-19 (AIO-345), confirmed 2026-12-24 | Agent identity, bounds, plan and commit, and the stop switch are all in the open API. |
 | One write path. Rights are Read, Write and Invoke. Dry run returns a plan token. Two stop switches. Emergency level is on site only and never an agent’s. | Command authority (AIO-15) | The API holds no write logic. It calls command authority and returns its four outcomes. |
 | Agents may propose a deployment. Only a named person promotes it. | Sequence deployment (AIO-31) | Promotion is not offered on the agent interface. |
-| Site model changes go through drafts and published revisions. Only people accept a proposed class or relation. | Site model (AIO-9) | Agents write drafts and proposals. Accepting is never an agent operation. Publishing is one only for a draft of the agent's own label and additive changes (owner, 2026-12-19, [configuration-identity.md](configuration-identity.md) question 3). |
+| Site model changes go through drafts and published revisions. Only people accept a proposed class or relation. | Site model (AIO-9) | Agents write drafts and proposals. Accepting is never an agent operation. Publishing is one only for a draft of the agent's own label and additive changes (owner, 2026-12-19, [configuration-identity.md](configuration-identity.md) question 3) and for a shadow run of its own draft (owner, 2026-12-24, [agent-tools.md](agent-tools.md)). |
 | One filter language: the Haystack filter plus a class test. | Site model (AIO-9) | Every list operation takes that filter. |
-| The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | A read-only Haystack and Brick view is served from v0.16 Integrate (AIO-531); a Haystack server that accepts writes stays later. |
+| The node serves a minimal BACnet device in the first release. Haystack is read as a driver. | Driver binding (AIO-8), first release (AIO-20) | A read-only Haystack and Brick view is served from v0.17 Integrate (AIO-531); a Haystack server that accepts writes stays later. |
 | The permission engine is Cedar (decided 2026-12-20, after a trial). | AIO-59 | The API calls one decision function and does not depend on what sits behind it. |
 | No rush to 1.0. Surfaces stay flexible. | Owner, 2026-12-19 | Everything is under `/api/v0` and may change with a changelog entry. The freeze is 1.0. |
 | Web workspace is React 19 with Vite, served from the node. | Owner, 2026-12-18 | The workspace is an API client like any other and uses no private route. |
@@ -286,8 +286,8 @@ A `429` or `503` of this table always means that nothing was carried out. A stre
 | `/.well-known/kelva/keys` | Yes | [site-link.md](site-link.md) | With the site link |
 | `/mcp` | No | Another protocol; every tool in it is an operation | v0.11, AI on |
 | `/.well-known/oauth-protected-resource` and the token endpoint | Yes, with the lockouts of sign-in | OAuth fixes their form | v0.11, AI on |
-| The return address of an identity provider | Yes, once for each sign-in begun here | OpenID Connect fixes its form | v0.16 |
-| The authorization endpoint and its metadata, for sponsored agents ([agent-experience.md](agent-experience.md)) | The metadata only; the endpoint sends a person to sign in first | OAuth fixes their form | v0.16, AI on |
+| The return address of an identity provider | Yes, once for each sign-in begun here | OpenID Connect fixes its form | v0.17 |
+| The authorization endpoint and its metadata, for sponsored agents ([agent-experience.md](agent-experience.md)) | The metadata only; the endpoint sends a person to sign in first | OAuth fixes their form | v0.17, AI on |
 
 `/haystack/` is not in the list: its operations are catalog entries whose form Haystack sets (“Haystack as an external interface”).
 
@@ -395,7 +395,7 @@ The API holds no write logic. Each kind of change has one path, owned by the not
 | Command a point | `commands.plan`, then `commands.commit` with the plan token. Command authority decides. | A person, or an agent at level 3 inside its bounds. |
 | Release a point | One call and no plan: `claims.release` for one claim, or its form for a list of at most 100 claims. It has the line of its own of “How the node serves a request”. “Release every override on this air handler” is such a list. The definition of the action gives the right for this list. | Whoever command authority lets end the claim; an agent only its own, and it proposes the release of another writer's. |
 | Run a named action | `actions.plan`, then `actions.commit`. The action’s definition sets the bounds. It never carries a release. | Any holder of Invoke on that action; an agent only where the action’s definition gives it the commit road ([agent-tools.md](agent-tools.md), “Named actions”). |
-| Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts. A person publishes; an agent at level 4 with the Publish right may publish a draft of its own label and additive changes. |
+| Change the site model | Edit a draft, then publish (AIO-9). | Anyone with the right may edit a draft. Only a person accepts facts. A person publishes; an agent at level 4 with the Publish right may publish a draft of its own label and additive changes. A shadow run that an agent starts changes no site model. |
 | Deploy a sequence or rule | Admit, bind, run in shadow, propose, promote (AIO-31). | Only a named person promotes. |
 | Grants, the level table, a stop switch reset, users, webhooks | Administrator operations with a fresh sign-in. | People only. Never offered to an agent. One exception for people: a person holding Connect own agent makes one sponsored agent for themselves at Observe ([agent-experience.md](agent-experience.md)). |
 
@@ -447,7 +447,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | Property | Rule |
 | --- | --- |
 | Sponsor | Two kinds, by the owner’s decision of 2026-12-19. A sponsored agent has one named person as sponsor; the workspace assistant is always this kind. A standalone agent has no sponsor: an administrator creates it with a fresh sign-in and gives it its own grants. It keeps running when staff change. |
-| Rights | Sponsored: the agent’s grant, cut down to what the sponsor holds now. If the sponsor loses a right or is disabled, the agent loses it on its next call. Standalone: its own grant only, and with the Publish right it publishes only label and additive changes (AIO-17). Every other rule in this table applies to both kinds, and no agent of either kind can hold an administrator operation. |
+| Rights | Sponsored: the agent’s grant, cut down to what the sponsor holds now. If the sponsor loses a right or is disabled, the agent loses it on its next call. For Shadow own draft, which no person holds, the sponsor needs Fault work (a rule) or Publish (a routine) at that place. Standalone: its own grant only, and it publishes only label and additive changes with the Publish right (AIO-17), and a shadow run of its own draft with Shadow own draft ([agent-tools.md](agent-tools.md)). Every other rule in this table applies to both kinds, and no agent of either kind can hold an administrator operation. |
 | Scope | Equipment classes and point roles from the site model, as in the command authority grant. |
 | Autonomy | A level from 0 to 4 per kind of action, set by an administrator. See the table below. |
 | Budgets | A request rate, and the device write budgets command authority enforces. `describe.me` shows what is left. |
@@ -463,7 +463,7 @@ The catalog dispatch calls one function for every operation: principal, operatio
 | 1 | Observe | Read operations inside its scope. Start a replay with the Run replay right, and take back its own proposal or job. |
 | 2 | Propose | Also plan, create proposals, and add marked notes and draft work items. |
 | 3 | Act within bounds | Also commit the changes on the commit road inside its grant’s limits, a command at the Agent level always with a lease; renew and release its own claims; run a probe with the Diagnose right. |
-| 4 | Author | Also write model drafts, submit sequences or rules for verification, and, with the Publish right, publish a draft of its own label and additive changes. Never accept or promote. |
+| 4 | Author | Also write model drafts, submit sequences or rules for verification, and, with the Publish right, publish a draft of its own label and additive changes; with the Shadow own draft right, start a shadow run of a rule or routine it wrote. Never accept or promote. |
 
 ## The agent interface
 
@@ -516,7 +516,7 @@ rusty-bacnet pins `rmcp` to an exact version and takes a release only after it h
 | `kelva_alarms` | Alarms and events | 1 |
 | `kelva_faults` | Faults with the rule, the evidence and the playbook. A case's logic snapshot is `kelva_deployments`' to read, with Read logic | 1 |
 | `kelva_deployments` | Sequences and rules: state, shadow divergence | 1 |
-| `kelva_watch` | Changes since a cursor to points (at most 500), alarms, cases, deployments, device health, and the agent's own claims, proposals and jobs, with a 30-second wait ([agent-tools.md](agent-tools.md)) | 1 |
+| `kelva_watch` | Changes since a cursor to points (at most 500), alarms, cases, deployments, device health, and the agent's own claims, proposals, remarks, look-agains and jobs, with a 30-second wait ([agent-tools.md](agent-tools.md)) | 1 |
 | `kelva_plan` | Dry run of any kind of change the agent may commit or propose | 2 |
 | `kelva_propose` | Hand a plan to a person | 2 |
 | `kelva_commit` | Carry out a plan | 3 |
@@ -527,7 +527,7 @@ More tools, for diagnostics, schedules, energy, reports, drafts, settings, logs,
 
 The four onboarding reads (`kelva_vocabulary` through `kelva_fit_template`) change nothing. `kelva_try_rule` and `kelva_fit_template` return point and device names read from the field, so their results carry those names in the untrusted text envelope (rule 5) (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)).
 
-Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, accepting model facts, publishing anything but a draft of its own label and additive changes, an occupant request of any type, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. The full list is in [agent-tools.md](agent-tools.md), “Not for agents”. Replay against history is the tool `kelva_replay`, on the design in [histories.md](histories.md) (AIO-62).
+Never offered as a tool: tripping or resetting a stop switch (the rights register's never; `kelva_stop_agents` was removed by the agent experience note), promoting a deployment, accepting model facts, publishing anything but a draft of its own label and additive changes or a shadow run of its own draft, an occupant request of any type, approving a proposal, anything about grants, users, tokens, the level table or webhooks, the Emergency level, node update and restore. The full list is in [agent-tools.md](agent-tools.md), “Not for agents”. Replay against history is the tool `kelva_replay`, on the design in [histories.md](histories.md) (AIO-62).
 
 ### The existing MCP servers
 
@@ -611,7 +611,7 @@ Clients are generated from the OpenAPI document. The TypeScript client is the on
 
 ## Haystack as an external interface
 
-Serving Haystack lets analytics tools that already speak it pull a Kelva site’s data without new code. The node serves a read-only Haystack and Brick view of the site on its existing HTTPS listener in v0.16 Integrate (owner decision, 2026-12-20, AIO-531; it replaces the earlier “after the first release”). There is no new port, and the view takes no write. It is an adapter in `kelva-api`: each operation is a catalog entry checked by the same decision function as the native reads. The Haystack operations are listed by `describe.operations` and in the rights description, but not in the OpenAPI document, because their wire format is Haystack’s, not the API’s JSON. No operation of the view has agent exposure: agents read the native API and MCP.
+Serving Haystack lets analytics tools that already speak it pull a Kelva site’s data without new code. The node serves a read-only Haystack and Brick view of the site on its existing HTTPS listener in v0.17 Integrate (owner decision, 2026-12-20, AIO-531; it replaces the earlier “after the first release”). There is no new port, and the view takes no write. It is an adapter in `kelva-api`: each operation is a catalog entry checked by the same decision function as the native reads. The Haystack operations are listed by `describe.operations` and in the rights description, but not in the OpenAPI document, because their wire format is Haystack’s, not the API’s JSON. No operation of the view has agent exposure: agents read the native API and MCP.
 
 **One setting.** One setting in the Integration group turns both views on, as the settings note lists it; it is off by default. While it is off, `/haystack/` and `model.graph` answer 404. Turning it on is a looser change (Administer access, a fresh sign-in and a reason), and the register marks it as widening remote reach, so a remote session cannot turn it on (`setting_remote_cannot_widen`).
 
@@ -620,7 +620,7 @@ Serving Haystack lets analytics tools that already speak it pull a Kelva site’
 - *An application token.* Sent as `Authorization: BEARER authToken=…`, it works on every road the application’s grant allows. On a remote road it is taken only under the grant’s remote flag or an open access window that names the application, inside the remote ceiling (remote administration note, “Remote as a permission”); the 15-minute remote token of that note is a rule for agents and does not apply.
 - *Haystack’s own sign-in.* `HELLO`, then SCRAM with SHA-256, against a Haystack secret on the application. Because SCRAM is a password exchange with no second factor, it is refused on a remote road (the second-factor floor of the remote administration note); there a client uses an application token.
 - *The Haystack secret.* The node makes it: 256 random bits, shown once, rotated or removed by Administer access with a fresh sign-in, each act journalled without the secret. A person never chooses it. The node keeps only salt, iteration count, stored key and server key, encrypted under the data key in the secrets table. Iterations default to 10,000, and never fewer than 4,096 (RFC 7677’s floor); a random secret, not the count, carries the strength. PLAINTEXT, BASIC and SHA-512 are refused.
-- *The exchange.* At most 64 open handshakes on the node and 4 per source; each expires after 30 seconds and is used once. A source is an IPv4 address or an IPv6 /64, here and in the counts below. An unknown name gets a salt and iteration count derived from it by HMAC-SHA-256 under the view's salt key, 256 random bits the node makes when the view is first turned on and keeps under the data key in the secrets table, never exported; so the answer is stable across calls and does not reveal which names exist. The view keeps its own failure counts, built with its SCRAM issue (AIO-770, v0.16). The listener lockout of the API security pass (AIO-155, v0.12) is there before it and may take over the per-source count only, never loosen it; the count per application stays the view's own: 10 failed proofs from one source in 15 minutes refuse SCRAM from that source for 15 minutes, and 5 failed proofs for one application in 15 minutes pause SCRAM for that application for 15 minutes, while its tokens keep working. A refused exchange counts as a failure and is answered like any other. The node tracks at most 4,096 sources; a source leaves the table 15 minutes after its last failure. While the table is full, a SCRAM attempt from a source not in it is refused with 429 and no count is dropped to make room. Both counts and the handshake cap can be tripped by someone else, but they stop SCRAM only: application tokens keep working. Proofs are compared in constant time.
+- *The exchange.* At most 64 open handshakes on the node and 4 per source; each expires after 30 seconds and is used once. A source is an IPv4 address or an IPv6 /64, here and in the counts below. An unknown name gets a salt and iteration count derived from it by HMAC-SHA-256 under the view's salt key, 256 random bits the node makes when the view is first turned on and keeps under the data key in the secrets table, never exported; so the answer is stable across calls and does not reveal which names exist. The view keeps its own failure counts, built with its SCRAM issue (AIO-770, v0.17). The listener lockout of the API security pass (AIO-155, v0.12) is there before it and may take over the per-source count only, never loosen it; the count per application stays the view's own: 10 failed proofs from one source in 15 minutes refuse SCRAM from that source for 15 minutes, and 5 failed proofs for one application in 15 minutes pause SCRAM for that application for 15 minutes, while its tokens keep working. A refused exchange counts as a failure and is answered like any other. The node tracks at most 4,096 sources; a source leaves the table 15 minutes after its last failure. While the table is full, a SCRAM attempt from a source not in it is refused with 429 and no count is dropped to make room. Both counts and the handshake cap can be tripped by someone else, but they stop SCRAM only: application tokens keep working. Proofs are compared in constant time.
 - *The token SCRAM issues.* A token of the application with a one-hour life, accepted only on `/haystack/*` and only on the site network (refused on a remote road, like the exchange that issued it), stored hashed, audited, and listed with the application’s open sessions. `close` revokes a SCRAM-issued token and does nothing to any other.
 
 rusty-haystack’s core crate has the server half of SCRAM and the Zinc and Haystack 4 JSON codecs (read in `rusty-haystack-core` 0.10.1); it keeps no handshake store, so the bounds above are the node’s. The node does not use the crate’s server or app crates (decision of 2026-12-19).
@@ -657,7 +657,7 @@ Never in a row: protocol addresses, proposed or rejected facts, drafts, site typ
 - *When the publish check fails.* If the generated graph of the current revision failed the SHACL check at publish, the view serves the last revision that passed, and says so in a `Kelva-Graph-Stale` header naming both revisions. That revision's file is kept, through later publishes and node updates, until a newer revision passes; the typed tables hold only the current revision, so the file is never rewritten from them. If it is gone, the view answers 503 with a code saying no checked graph is available, rather than serve a graph that failed. The cache directory so holds at most two files, 512 MiB in all. Where no check ran (the graph path switched off on a small box), the header says the graph is unchecked.
 - A SPARQL endpoint is not part of this view; it stays with the graph path (AIO-205), with its own time and row limits.
 
-**What it changes elsewhere.** The listener table and the exposure statement show the view on the HTTPS row while the setting is on (node lifecycle note). The threat model has its own row and its S1, S2 and S3 cases. FS-04 (AIO-26) is these read-only views, at v0.16 Integrate; a Haystack or BACnet server that accepts writes stays later, apart from the Load Control object a person enables (AIO-58).
+**What it changes elsewhere.** The listener table and the exposure statement show the view on the HTTPS row while the setting is on (node lifecycle note). The threat model has its own row and its S1, S2 and S3 cases. FS-04 (AIO-26) is these read-only views, at v0.17 Integrate; a Haystack or BACnet server that accepts writes stays later, apart from the Load Control object a person enables (AIO-58).
 
 ## AI off, AI on, and the build order
 
@@ -683,8 +683,8 @@ The catalog, the error shape, the stream and plan and commit are all needed with
 | v0.10 Sequences | Deployment operations. |
 | v0.10.1 Engineer | Edit operations on a program draft; reading and saving a layout record; replay as a job, with forced inputs only for a caller with Force in replay, and a comparison of two revisions as the same kind of job; the written sequence, the checks and their answers, patterns; the roll out, which no agent starts, confirms or resumes ([engineering-workflows.md](engineering-workflows.md)). |
 | v0.11 Agents | Proposals and their approval (owner, 2026-12-20, alignment review: they arrive with agents and the proposals inbox), agent records and tokens, autonomy levels, the MCP route and first tool set, the assistant as a separate process. |
-| v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener (AIO-155). The read-only Haystack and Brick view lands later, in v0.16 Integrate (AIO-531); a Haystack server that accepts writes stays later. |
-| v0.15 Tenants | Occupant request actions (AIO-159), tenant and after-hours records. |
+| v0.12 First release | Python SDK, limits tuned on the bench, a security pass on the listener (AIO-155). The read-only Haystack and Brick view lands later, in v0.17 Integrate (AIO-531); a Haystack server that accepts writes stays later. |
+| v0.16 Tenants | Occupant request actions (AIO-159), tenant and after-hours records. |
 
 ## What the service notes hand to the API
 
@@ -733,7 +733,7 @@ All eight were answered by the owner on 2026-12-19, on decision cards.
 | 4 | Must every agent have a sponsor? | Recommended: yes, sponsor required. | Decided by the owner, 2026-12-19, against the recommendation: standalone agents are allowed. Sponsored agents remain, capped by the sponsor. |
 | 5 | How do occupants reach request actions? | Through a tenant app’s service identity holding Invoke. No occupant accounts on the node. | Decided by the owner, 2026-12-19, as recommended |
 | 6 | May a commercial product use anything the public API does not offer? | No. Public API only, no private routes, and no third-party code inside the node. | Decided by the owner, 2026-12-19, as recommended |
-| 7 | When does the node serve Haystack? | After the first release, read-only first. | Decided by the owner, 2026-12-19, as recommended; superseded by the owner on 2026-12-20: a read-only Haystack and Brick view in v0.8 Operate (AIO-531), moved to v0.16 Integrate on 2026-12-22 |
+| 7 | When does the node serve Haystack? | After the first release, read-only first. | Decided by the owner, 2026-12-19, as recommended; superseded by the owner on 2026-12-20: a read-only Haystack and Brick view in v0.8 Operate (AIO-531), moved to v0.17 Integrate on 2026-12-22 |
 | 8 | How do people sign in? | Local accounts built in, with a site’s own identity provider as an option. | Decided by the owner, 2026-12-19, as recommended |
 
 ## Amendments after the cross-feature reviews
@@ -744,7 +744,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 2. An approved proposal performs the act the approver chose, as that person, and links the proposal (G8).
 3. The stream and describe operations cite the site revision number and the model section’s digest, never a bare model revision (DF3).
 4. The stream resumes from the node’s one journal in a bottom crate (DF17, decided; AIO-79).
-5. A standalone agent publishes only label and additive changes, inside its own grants (C6; AIO-114).
+5. A standalone agent publishes only label and additive changes, inside its own grants (C6; AIO-114). Since 2026-12-24 also a shadow run of its own draft, under a grant (AIO-157).
 6. One rights register lists every right with its note, default roles and whether an agent may hold it (G4; AIO-113).
 7. The stop switch state the API shows is the state held in the command ledger (plan check; AIO-157, AIO-183).
 8. The Cedar trial (AIO-59) and the rights register (AIO-113) move to v0.2 (plan check). Amended 2026-12-20 (design lead, AIO-548): the trial is done, and the rights register is built with sign-in and the permission check in v0.4 Serve, as the milestones re-cut on 20 December place them; v0.2 Core and v0.3 Collect open no listener.

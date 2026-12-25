@@ -138,7 +138,7 @@ A service that owns a condition posts it with a stable key, and clears it itself
 | --- | --- |
 | Drivers | Network down, device offline, device replaced and awaiting confirmation, duplicate device instance, BMS override state unreadable for two BMS read periods (AIO-19, AIO-147) |
 | Command authority | Claim failed or refused on an active deployment, claim parked after repeated refusals, orphan priority slot found at boot, lease lapsed, either stop switch engaged |
-| Runtime host | Active sequence holding, instance parked with its reason (a second panic, a frame that the engine's clock has no place for, an engine that cannot be made or whose making hung), instances shed under overload, fresh start after a long gap |
+| Runtime host | Active sequence holding, instance parked with its reason (a second panic, a frame that the engine's clock has no place for, an engine that cannot be made or whose making hung), instances shed under overload, fresh start after a long gap. None for an agent run, one that an agent started and nobody has taken over, made live or promoted: its report says it ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”) |
 | Active sequences | Alarm outputs the program declares, with the level it declares |
 | Fault service | A case whose policy says a person must act within a day |
 | Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), a memory limit that is set and not in force, resident memory over the `MemoryHigh` figure (both Medium, AIO-263), node store damaged and journal chain broken (both High, AIO-448), ended access not yet carried over into an older store, so remote access is closed and, where the alarm says so, automation is stopped (High, AIO-1092), nobody left who can administer after going back (High, AIO-1065), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
@@ -482,7 +482,7 @@ Cut in Linear after acceptance. A row that names its issue carries the milestone
 | Acknowledge on device as a device action through command authority (AIO-99) | Points and commands | v0.9 Notify |
 | Orphaned rules in the publish impact, and the Shelve Critical refusal on a publish (AIO-986), with the first release that has alarm rules | Site services | v0.5 Watch |
 | Alarm rules on equipment templates, and bulk rule edits with their plan (AIO-117) | Site model | v0.10 Sequences |
-| Attention list across alarms and fault cases (AIO-100; its screens are AIO-959) | API and agents | v0.8.1 Operate |
+| Attention list across alarms and fault cases (AIO-100; its screens are AIO-959) | API and agents | v0.5.2 Install |
 | Sequence alarm outputs from active deployments | Runtime and sequences | v0.10 Sequences |
 | Chatter, flood and stale handling (AIO-102); it blocks the digests (AIO-432) of the same release | Site services | v0.9 Notify |
 | The attention list grouped during a flood (AIO-987) | Web workspace | v0.9 Notify |

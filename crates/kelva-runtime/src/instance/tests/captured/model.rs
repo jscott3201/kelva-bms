@@ -210,7 +210,14 @@ fn a_capture_is_there_exactly_when_the_next_frame_on_time_goes_on() {
         let captured = captured(&it.instance, &it.table);
         if let Ok(captured) = &captured {
             let (first, number, engine_time) = it.last.unwrap();
-            prop_assert_eq!(captured.mark(), &Mark::of(&node(1).boot, first));
+            let last = captured.last_frame();
+            prop_assert_eq!(&last.mark, &Mark::of(&node(1).boot, first));
+            // The point goes stale after 15 s, and the rule runs every 5.
+            let age = first
+                .moment
+                .monotonic()
+                .checked_duration_since(it.read_at.unwrap());
+            prop_assert_eq!(last.silence_left, Some(SECOND * 15 - age.unwrap()));
             prop_assert_eq!(captured.frame_number(), number);
             prop_assert_eq!(captured.engine_time(), engine_time);
         }
@@ -227,7 +234,7 @@ fn a_capture_is_there_exactly_when_the_next_frame_on_time_goes_on() {
             // A frame was due and did not run. The capture does not know that, and the gap says it.
             let now = it.table.reads();
             let next = run.offset.first_instant(now.moment.monotonic());
-            let mark = captured.mark();
+            let mark = &captured.last_frame().mark;
             let gap = mark.gap_until(next, &node(1).boot, now, LostTime::NOTHING);
             let is_too_long = matches!(gap, Gap::Known(gap) if gap > PERIOD * 5 / 4);
             prop_assert!(is_too_long, "{:?}", gap);

@@ -20,7 +20,9 @@
 //!     entity, content revision and append-only log.
 //! 13. [`snapshot`]: the state of a fault rule from its last frame, for the next start of the node. Its table is of the record
 //!     kind runtime.
-//! 14. [`state_writer`]: the thread that stores the snapshots at an orderly stop. No rule goes on from one yet.
+//! 14. [`state_writer`]: the thread that stores the snapshots at an orderly stop.
+//! 15. [`restart`]: whether a rule goes on from its snapshot when the node is back. Nothing asks that yet, and every rule
+//!     starts fresh.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.
@@ -45,6 +47,7 @@ pub mod losses;
 pub mod offset;
 pub mod period;
 pub mod record;
+pub mod restart;
 mod row;
 pub mod rule;
 pub mod scan;
