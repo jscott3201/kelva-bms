@@ -43,7 +43,7 @@ pub fn stored(building: &Building) -> [String; 4] {
 }
 
 /// How many rows the store has of these.
-fn count(building: &Building, of: &str) -> String {
+pub fn count(building: &Building, of: &str) -> String {
     ask(building, &format!("SELECT count(*) || '' FROM {of}")).concat()
 }
 
@@ -67,7 +67,7 @@ pub fn leave_no_site_revision(building: &Building) {
 
 impl Building {
     /// The file says this from now on, and all the rest as at first.
-    fn says(&mut self, edits: &[(&str, &str)]) {
+    pub fn says(&mut self, edits: &[(&str, &str)]) {
         let edits = edits.iter();
         let edits = edits.map(|(old, new)| ((*old).to_owned(), (*new).to_owned()));
         self.edits = edits.collect();

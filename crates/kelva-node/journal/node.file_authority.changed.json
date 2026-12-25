@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "InForce": {
+      "description": "What decides who may command what. Each digest is the SHA-256 of what the file says, whatever the order or the comments are.",
+      "properties": {
+        "allow_list": {
+          "description": "The digest of the points that may be commanded.",
+          "type": "string"
+        },
+        "commands_per_minute": {
+          "description": "How many commands the API takes in a minute, from all callers together. It is the default when the file names none.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "level_table": {
+          "description": "The digest of the priority of each level, and of who confirmed the table and when, if somebody has.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "allow_list",
+        "level_table",
+        "commands_per_minute"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The node file says something else of the allow list, the level table or the commands per minute than the entry of this kind\nbefore this one, there is none before it, or that one cannot be read. In the last case nothing need have changed.",
+  "properties": {
+    "before": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InForce"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the entry of this kind before this one has. It is null when there is none, and when it cannot be read."
+    },
+    "node_file": {
+      "description": "The digest of the node file, byte for byte.",
+      "type": "string"
+    },
+    "now": {
+      "$ref": "#/$defs/InForce",
+      "description": "What the node goes by from this start on."
+    },
+    "previous_unreadable": {
+      "description": "Whether there is an entry of this kind before this one, and it cannot be read.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "node_file",
+    "now",
+    "before",
+    "previous_unreadable"
+  ],
+  "title": "node.file_authority.changed",
+  "type": "object"
+}

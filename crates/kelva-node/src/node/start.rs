@@ -37,6 +37,7 @@ use tracing::{info, warn};
 
 use self::site::WorkedOut;
 use super::api::ApiService;
+use super::file_authority::{FileAuthority, Unrecorded};
 use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
@@ -122,9 +123,7 @@ where
     supervisor.add(Part::Store, specs::STORE);
     let file: Arc<Path> = configuration.store().into();
     // What no site revision says, and the file decides at each start.
-    let level_table = configuration.level_table().clone();
-    let allow_list = configuration.allow_list().to_vec();
-    let command_count = CommandCount::new(configuration.commands_per_minute());
+    let unrecorded = Unrecorded::of(&configuration);
 
     go_on(asked)?;
     let path = Arc::clone(&file);
@@ -155,7 +154,7 @@ where
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     let (stamps, recorder_id, began) = (journal.stamps(), journal.recorder(), journal.began());
-    let node = journal.node();
+    let (node, service) = (journal.node(), journal.service());
     let node_file = NodeFile {
         id: journal.node_file(),
         digest: site.file(),
@@ -172,6 +171,16 @@ where
     let runs_by = site.publish(node_file, &store, &file, asked).await?;
     zone_data::tell(runs_by.zone());
     let records = Records::of(&runs_by, node, stamps.clone());
+
+    // Nobody can go by them before the journal has them.
+    go_on(asked)?;
+    let (at, to) = (store.clone(), stamps.clone());
+    let recorded = on_disk(Part::Store, move || unrecorded.record(&at, service, &to)).await?;
+    let FileAuthority {
+        level_table,
+        allow_list,
+        commands_per_minute,
+    } = recorded.map_err(StartFailed::FileAuthority)?;
     supervisor.runs(Part::Store);
 
     go_on(asked)?;
@@ -314,6 +323,7 @@ where
 
     go_on(asked)?;
     let footprint = ApiFootprint::default();
+    let command_count = CommandCount::new(commands_per_minute);
     let sources = Sources {
         read,
         collector,

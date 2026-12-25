@@ -40,7 +40,8 @@ node publishes it as the next revision and runs by it. If the file says the same
 or the order of the keys has changed.
 
 No revision has `interface` and `port` of `[network]`, `[level_table]`, `[allow_list]`, `[store]` and `[api]`. For these
-the node goes by the file of this start.
+the node goes by the file of this start. When it changes who may command what, that has an
+[entry of its own](#what-the-store-keeps-of-each-start-and-stop) in the store.
 
 To take a change back, [stop the node](#stop-the-node), put the old file in its place and start the node again. It publishes
 the old site as a new revision. The revisions before stay in the store.
@@ -297,6 +298,12 @@ No page or API shows the other entries yet.
   [ends itself](#when-the-node-ends-itself) for a part, there may be no time for that entry. The log names the part.
 - **A start that publishes a site revision** has two entries: one for the draft that it fills, and one for the revision
   that comes of it. A start with [the same site](#what-a-start-does-with-a-changed-file) has neither.
+- **The configuration file changes who may command what**: the entry tells of another `allow_list`, another `level_table`
+  or another `commands_per_minute` than at the start before. `node_file` is the SHA-256 digest of the file. `now` and
+  `before` have a digest of the list, a digest of the table with who confirmed it and when, and the number. A comment,
+  another order of the points and a default that you write out change none of them. The entry does not have the points
+  themselves or the name of a person, so keep the older files. The first start with a store has such an entry too, with
+  nothing before. If the entry before cannot be read, `previous_unreadable` is `true` and the entry has nothing before.
 - **What a fault rule runs with** has an entry when the store gets it: one for its program, and one for its binding,
   which says what point feeds each input. A start with the same rule and the same points adds none. The entry of a binding
   also says whether the one before could not be read.
@@ -378,6 +385,7 @@ part of the node itself.
 | `the site has its time zone` | `zone` is the [time zone](/configure/write-the-configuration-file/#site) of the site. `source` says where its rules come from: `system` is the operating system, and `bundled` is the copy that is a part of the node. `release` is the version of the rules, and `reason` says [why it is that copy](#why-the-node-uses-that-time-zone-data). |
 | `the site has its time zone, and the zone data of the operating system cannot be used for it` | The node uses its own copy of the rules, and `reason` says why. With `file_missing`, the operating system has newer rules but no file for this zone. Some systems have the old names in a package of their own: on Debian and Ubuntu, install `tzdata-legacy`, or use the new name of the zone. With `file_too_large`, `file_does_not_parse` or `unreadable`, install the time zone data of the operating system again. Restart the node after that. |
 | `the journal cannot say which zone data the node used before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of the zone data is damaged, or another version of the node wrote it, and `error` says which. The start stores a new one. If the disk does not take that either, the [node does not start](#when-the-node-does-not-start). If the record is damaged, look for errors of the disk. |
+| `the journal cannot say which allow list, level table and commands per minute the node went by before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of these three is damaged, or another version of the node wrote it, and `error` says which. The start stores a new one, and goes by the file as always. If the disk does not take the record either, the [node does not start](#when-the-node-does-not-start). If it is damaged, look for errors of the disk. |
 | `the API listens` | `api` is the address of the API. The API answers from this line on. |
 | `the API takes connections again` | The API failed, and another one answers now at `address`. `bound_anew=true` means that the port itself had failed and the node has opened it again. |
 | `the API cannot go on` | The API ends, and `error` says why. The node [starts another one](#when-a-part-fails). |
@@ -719,6 +727,7 @@ The line `the node does not start` gives the cause:
 | `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
 | `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which, and what to do. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the site configuration in the store cannot be read`, `the node cannot run the site`, or any other cause that names the site or a draft | The configuration file cannot become the site revision that the node runs by. The line says what is in the way and what to do. Do it in that order. A copy of the store comes last, because you lose something with it. Such a start releases nothing: if the last run left a value on the equipment, it stays there until a start gets through. |
+| `the start cannot record what the node file says of the allow list, the level table and the commands per minute` | One of these three [has changed](#what-the-store-keeps-of-each-start-and-stop), or the store has no record of them yet, and it does not take one now. The node commands nothing without it. The words after the colon say what is in the way and what to do. Such a start releases nothing: if the last run left a value on the equipment, it stays there until a start gets through. |
 | `this start cannot be counted` | The disk is full or fails, or somebody has changed the store. Read the words after the colon. When it is the disk, make room and start the node again. |
 | `command authority does not start`, `the fault events in the store cannot be opened`, or `the claims in the store cannot be opened for the API` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the store does not take what the fault rule runs with` | The node stores the program and the binding of the rule before the rule runs. The words after the first colon say why it could not. If the disk is full, make room. If another connection keeps the store busy, the node has waited 5 seconds for it: close the program that has the store open. Then start the node again. With any other words the store itself is damaged or was changed, and starting again does not help: [put back a copy of the store](#put-back-a-copy-of-the-store). Without a copy, look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give the node a new `path`. As at any stop, the node has released the values that it held, and `claims_left` counts those that are left. |
