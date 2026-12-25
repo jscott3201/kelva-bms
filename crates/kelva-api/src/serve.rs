@@ -50,7 +50,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// It needs a Tokio runtime with time and I/O, and starts tasks on it. Dropping the future ends all of them
 /// at once, but for a request that blocks its worker. Nothing can end that one, and the log tells of it with its
 /// operation when it is still there five seconds after its time. When the [pass](State::pass) of this start is over, every
-/// connection ends as well, whatever becomes of the future. It reads no file and opens no connection to anywhere.
+/// other connection ends as well, whatever becomes of the future, but for one that this had just taken when it blocked its
+/// worker: that one waits for the end of the block. It reads no file and opens no connection to anywhere.
 ///
 /// # Errors
 ///

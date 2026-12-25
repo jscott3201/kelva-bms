@@ -95,7 +95,7 @@
 //!
 //! The API is never parked, because nobody could see a point or end a command without it. However often it fails, another
 //! one is started after a minute at the latest, on the same socket. That one waits for a disk that hangs. From the moment
-//! when an API ends or is given up, its connections end and what was asked of it orders nothing any more.
+//! when an API ends or is given up, its connections end and it begins no further write. One that has begun goes on.
 //!
 //! # The end of the process at once
 //!

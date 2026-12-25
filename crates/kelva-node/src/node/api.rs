@@ -12,7 +12,8 @@
 //! long as the API has to end its requests, and closes after that also when the task hangs.
 //!
 //! Its connections and streams end with the fence. A task that blocks its worker could end none of them, and whoever
-//! follows a stream would never come to the next API.
+//! follows a stream would never come to the next API. Two end only with the block of a worker: a request that blocks
+//! it, and a connection that the task had just taken when it did.
 //!
 //! # The socket
 //!
@@ -84,7 +85,8 @@ impl Port {
         let mut socket = self.socket.lock().unwrap_or_else(PoisonError::into_inner);
         let is_free = Arc::strong_count(&self.handles) == 1;
         // One that failed is closed here, before its address is bound again. While it cannot be closed yet, it stays
-        // one that failed, whatever the next API ends of.
+        // one that failed, whatever the next API ends of. So one that works again by then is closed as well. That does no
+        // harm: whoever waits in its queue is reset, and asks again.
         let is_closed = is_free && self.has_failed.swap(false, Ordering::AcqRel);
         let kept = socket.take().filter(|_| !is_closed);
         let is_new = kept.is_none();

@@ -49,7 +49,8 @@ pub struct State {
     /// When it closes the fence of the handle, a command is refused and a release goes on.
     pub commands: Commands,
     /// The other side of that fence. When it is closed, every connection and every stream ends at once and without a
-    /// word, also while whatever takes new connections hangs. Its client then asks the next API.
+    /// word, also while whatever takes new connections hangs. Its client then asks the next API. Two end only with
+    /// the block of a worker: a request that blocks it, and a connection that was just taken when whatever takes them did.
     pub pass: Pass,
     /// The run of the boot clock, the same as in the settings of the command path.
     pub boot: BootId,
