@@ -17,6 +17,7 @@ pub mod made_up_zones;
 mod metering;
 mod off_loopback;
 mod order;
+pub mod publishing;
 pub mod recording;
 mod records;
 pub mod releasing;

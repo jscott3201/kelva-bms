@@ -183,10 +183,7 @@ fn site_revision(entry: &Map<String, Value>) -> Option<u64> {
 /// # Errors
 ///
 /// [`StoreError`]. Whatever somebody has altered is [`ChangedBy::NobodyCanSay`].
-pub(crate) fn published_by(
-    moment: &Transaction<'_>,
-    revision: &Digests,
-) -> Result<ChangedBy, StoreError> {
+pub fn published_by(moment: &Transaction<'_>, revision: &Digests) -> Result<ChangedBy, StoreError> {
     let Some(id) = table::of_site_revision(moment, revision.revision())? else {
         return Ok(ChangedBy::NobodyCanSay);
     };

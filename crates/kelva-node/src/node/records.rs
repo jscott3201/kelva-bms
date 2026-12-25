@@ -35,7 +35,7 @@ use kelva_runtime::rule::FaultRule;
 use tracing::field::display;
 use tracing::{error, info};
 
-use super::journal::{Journal, fresh_id};
+use super::journal::fresh_id;
 use crate::head::RunsBy;
 
 /// What a start stores of its rule, and what it takes to store it.
@@ -75,15 +75,15 @@ pub enum NotRecorded {
 }
 
 impl Records {
-    /// Those of the rule in `runs_by`, which the start of `journal` stores.
-    pub(super) fn of(runs_by: &RunsBy, journal: &Journal) -> Self {
+    /// Those of the rule in `runs_by`, which `by`, the node, stores in the start with these stamps.
+    pub(super) fn of(runs_by: &RunsBy, by: Actor, stamps: Stamps) -> Self {
         Self {
             rule: Arc::clone(runs_by.rule()),
             equipment: runs_by.equipment(),
             inputs: runs_by.inputs().to_vec(),
             node_file: runs_by.saved_by(),
-            by: journal.node(),
-            stamps: journal.stamps(),
+            by,
+            stamps,
         }
     }
 

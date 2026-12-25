@@ -3,8 +3,7 @@
 //! A start makes [`RunsBy`] once, before its first part, and builds every part from it. So no part can run by another site
 //! than the others.
 //!
-//! **The node file still says what the site is,** and [`RunsBy::of_the_file`] makes it of that. Once a start publishes the
-//! file (AIO-1029), the head says it, and that way goes. The other one is here already, and a start does not take it yet:
+//! It is the site that the head of the store says, and there is no other way to one:
 //!
 //! 1. [`ToRun::of`] takes the site out of what was worked out before the start was counted.
 //! 2. [`SaidByTheHead::read`] reads the head once more after the publication, and holds every row of it against that site.
@@ -33,6 +32,7 @@ use kelva_base::id::EquipmentId;
 use kelva_base::store::{Store, open_to_read};
 use kelva_base::time_zone::TimeZone;
 use kelva_drivers::bacnet::{IpPort, NetworkSettings};
+use kelva_model::draft::published_by;
 use kelva_model::record::{FAULT_RULE, RULE_INPUT};
 use kelva_model::revision::{ChangedBy, Digests, LastChange};
 use kelva_model::rows::{Difference, RowId, SiteRows};
@@ -42,10 +42,8 @@ use kelva_runtime::record::SHAPES;
 use kelva_runtime::record::binding::{BindingContent, BindingRevision, ChosenInput, Newest};
 use kelva_runtime::rule::FaultRule;
 
-use super::{NoHead, NobodySays, who_changed};
-use crate::configuration::{
-    Configuration, ConfiguredPoint, NoRow, Site, Wanted, row_of_input, rows_of,
-};
+use super::{NoHead, NobodySays, TABLES, who_changed};
+use crate::configuration::{Configuration, ConfiguredPoint, Site, Wanted, row_of_input};
 
 /// The site that the parts of this start run by. Nothing in it changes. Its debug form has no name and no reason that a
 /// person has written.
@@ -62,19 +60,6 @@ pub struct RunsBy {
 }
 
 impl RunsBy {
-    /// The site of the node file.
-    ///
-    /// # Errors
-    ///
-    /// [`NoRow`] when something of the site has no row. A fault rule goes on after a stop only when the rows say that its
-    /// points are bound to the same things, so without them it would start fresh each time. No file that was checked comes
-    /// to this.
-    pub fn of_the_file(configuration: &Configuration) -> Result<Self, NoRow> {
-        let site = configuration.site();
-        let zone = configuration.zone_of_the_check().clone();
-        Ok(Self::of(site, rows_of(site)?, zone, configuration.file()))
-    }
-
     /// This site, with `file` as the one that has decided what feeds the rule. The site has it as the one that has approved
     /// each pass already.
     fn of(site: &Site, rows: SiteRows, zone: TimeZone, file: Digest) -> Self {
@@ -233,6 +218,7 @@ pub struct SaidByTheHead {
     /// By the node file of this start, or by the binding that the store has.
     runs_by: RunsBy,
     head: Digests,
+    published_by: ChangedBy,
     /// Whether the store has a binding that says the same.
     is_stored: bool,
 }
@@ -251,6 +237,8 @@ impl SaidByTheHead {
         let is_the_same = *head.rows() == runs_by.rows;
         let head = head.digests().filter(|_| is_the_same).cloned();
         let head = head.ok_or(NoHead::NotTheSame)?;
+        let whose = store.writer(&TABLES);
+        let whose = whose.and_then(|mut it| it.read(|moment| published_by(moment, &head)));
         let stored = runs_by.stored(path);
         let is_stored = stored.is_some();
         if let Some(BindingRevision {
@@ -266,6 +254,8 @@ impl SaidByTheHead {
         Ok(Self {
             runs_by,
             head,
+            // Nothing hangs on it but a line of the log.
+            published_by: whose.unwrap_or(ChangedBy::NobodyCanSay),
             is_stored,
         })
     }
@@ -274,6 +264,12 @@ impl SaidByTheHead {
     #[must_use]
     pub const fn head(&self) -> &Digests {
         &self.head
+    }
+
+    /// Whose site revision it is. That can be an earlier node file than the one of this start, which says the same.
+    #[must_use]
+    pub const fn published_by(&self) -> ChangedBy {
+        self.published_by
     }
 
     /// Who has changed the rows of the rule and of its inputs last. `None` when that decides nothing, because the store has a

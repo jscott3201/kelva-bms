@@ -176,8 +176,9 @@ async fn a_zone_that_no_node_can_run_by_stays_unless_the_file_has_set_it_and_the
     let took_too_long = Err(NobodySays::TookTooLong);
     let of_the_file = set_by(ChangedBy::NodeFile(file.file()));
     let nobody = "nobody can say who has set that of the site, because what the store has of that change was altered, ";
-    let too_long = "nobody can say who has set that of the site: it takes longer than 10 s to look for it in the site revisions. The next \
-                    start asks again";
+    let too_long = "nobody can say who has set that of the site: it takes longer than 10 s to look for it in the site revisions";
+    let again = "nothing was changed. Start the node again, which asks again who has set the time zone of the site. Only if it says \
+                 the same again: If something";
     let says = [
         (
             &set_by(ChangedBy::SomebodyElse),
@@ -206,6 +207,9 @@ async fn a_zone_that_no_node_can_run_by_stays_unless_the_file_has_set_it_and_the
             let text = refused.to_string();
             let (_, said) = text.split_once(begins).expect(&text);
             assert!(said.starts_with(why), "{said}");
+            // Another start can only help when this one had no answer.
+            assert_eq!(text.contains(again), set.is_err(), "{text}");
+            assert!(!text.contains("asks again") || set.is_err(), "{text}");
         }
         let wanted = work_out(&file, head(), &of_the_file).unwrap();
         assert_eq!(wanted.zone.name().as_str(), "America/Chicago");

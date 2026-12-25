@@ -11,6 +11,8 @@ use tokio::sync::watch;
 use super::building::{Building, Folder, Log, boot, untrusted};
 use super::counting::ask;
 use super::made_up_zones::{EARLIER, LATER, MadeUpZones, none};
+use super::site_store::SiteStore;
+use crate::configuration::time_zone_row;
 use crate::node::journal::{Cause, Journal, Stopped};
 use crate::node::zone_data::tell;
 use crate::node::{NotCounted, StartFailed};
@@ -25,7 +27,7 @@ const LINE: &str = "the site has its time zone";
 
 impl Building {
     /// The file of the node says from now on that the site is in this zone.
-    fn is_in(&mut self, zone: &str) {
+    pub fn is_in(&mut self, zone: &str) {
         let site = format!("[site]\ntime_zone = \"{zone}\"\n\n[network]");
         self.edits = vec![("[network]".to_owned(), site)];
     }
@@ -97,6 +99,38 @@ fn entry(zone: &str, [source, release, reason]: [&str; 3], before: Option<[&str;
         "zone": zone, "source": source, "release": release, "reason": reason, "before": before,
         "previous_unreadable": false,
     })
+}
+
+/// The operating system has newer rules for the zone of the site, and none for that of the file.
+#[tokio::test(start_paused = true)]
+async fn a_zone_that_a_person_has_set_stays_and_the_node_goes_by_its_zone_data() {
+    let mut building = Building::new().await;
+    building.is_in("Asia/Tokyo");
+    building.start_and_stop().await;
+    let row = json!({ "value": CHICAGO });
+    SiteStore::at(&building.store()).publish_as_a_person(&time_zone_row(), &row);
+    let _copy = building.gets_zones(LATER);
+    let (entries, lines) = building.start_and_stop().await;
+    let now = ["system", LATER, "system_is_newer"];
+    let bundled = bundled();
+    let changed = entry(CHICAGO, now, Some(["bundled", bundled.as_str()]));
+    assert_eq!(entries, [changed]);
+    let words = format!(
+        "INFO {LINE} zone={CHICAGO} source=\"system\" release={LATER} reason=\"system_is_newer\""
+    );
+    assert_eq!(lines, [words]);
+
+    let log = Log::new();
+    let node = building.start("first").await;
+    let says = format!(
+        "WARN the site keeps its time zone, and the one of the node file is not used; if that of the site is right, take \
+         `time_zone` out of the file of_the_file=\"Asia/Tokyo\" of_the_site=\"{CHICAGO}\" why=\"somebody else has set that \
+         of the site\""
+    );
+    assert_eq!(log.with("the site keeps its time zone"), [says]);
+    let is_theirs = "this site revision is in force revision=2 published_by=\"somebody else\"";
+    assert_eq!(log.with(is_theirs).len(), 1);
+    assert!(node.node.stop().await.is_in_order());
 }
 
 /// Another zone, and another reason for the same copy, are no other zone data.

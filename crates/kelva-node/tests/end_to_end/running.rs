@@ -3,6 +3,7 @@
 use kelva_base::id::PointId;
 use rustix::process::Signal;
 
+use crate::recording::revisions_and_open_drafts;
 use crate::site::{LONG, Site, id};
 
 /// The smoke test: what a person does first with a new node.
@@ -136,7 +137,8 @@ async fn two_nodes_that_start_together_get_a_port_each_and_answer_as_soon_as_the
     }
 }
 
-/// Each line has a time, and the first one says which version runs from which file.
+/// Each line has a time, and the first one says which version runs from which file. The file names no time zone. That of the
+/// site is said once, and never as a default: it can be another one by now than that of a file without the key.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_log_says_what_the_node_goes_by() {
     let site = Site::new().await;
@@ -152,16 +154,41 @@ async fn the_log_says_what_the_node_goes_by() {
     }
     assert_eq!(
         node.lines_with("a default applies").len(),
-        6,
+        5,
         "{:#?}",
         node.log
     );
+    // This start can still be refused when it says so, and then nothing is released.
+    let of_other_systems = "INFO this system does not name its boots, so a node that runs releases the claims from before its start";
+    let boots = node.lines_with("name its boots");
+    assert_eq!(boots.len(), usize::from(!cfg!(target_os = "linux")));
+    assert!(
+        boots.iter().all(|line| line.ends_with(of_other_systems)),
+        "{boots:?}"
+    );
+    assert_eq!(node.lines_with("Etc/UTC").len(), 1, "{:#?}", node.log);
+    let zone = node.lines_with("the site has its time zone");
+    assert!(
+        zone.len() == 1 && zone[0].contains(" zone=Etc/UTC "),
+        "{zone:?}"
+    );
+    let revision = node.lines_with("this site revision is in force revision=1 ");
+    assert_eq!(revision.len(), 1, "{:#?}", node.log);
+    // Nobody is told that the store runs before the node has a site to run by.
+    let at = |words: &str| {
+        node.log
+            .iter()
+            .position(|line| line.contains(words))
+            .unwrap()
+    };
+    assert!(at("this site revision is in force") < at("part=store before=starting after=running"));
     node.signal(Signal::INT);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert_eq!(node.lines_with("told to stop signal=\"SIGINT\"").len(), 1);
 }
 
-/// Each is killed as soon as it has its number, before it does anything with it.
+/// Each is killed as soon as it has its number, before it does anything with it. So it has published nothing, or nobody knows
+/// how far it came.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_after_a_kill_has_a_number_of_its_own() {
     let site = Site::new().await;
@@ -176,6 +203,7 @@ async fn a_start_after_a_kill_has_a_number_of_its_own() {
     let (status, point) = node.get(&format!("/api/v0/points/{fan}"));
     assert_eq!(status, 200, "{point}");
     assert_eq!(point["last_sample"]["start"], 4, "{point}");
+    assert_eq!(revisions_and_open_drafts(&site), ["1 0"]);
 }
 
 /// The power fails, or somebody kills the process. The value stays on the equipment, and the next node finds it in its

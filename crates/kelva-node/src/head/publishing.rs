@@ -25,7 +25,7 @@ const TITLE: &str = "Node file";
 /// How long each change waits while another program keeps the store busy. To fill a draft takes four of them at most: the
 /// opening, two calls for the largest file, and the look at what is left when the last one did not come through. So a step,
 /// which has 20 s, keeps 8 s of them for the work itself.
-const LONGEST_WAIT: Duration = Duration::from_secs(3);
+pub(crate) const LONGEST_WAIT: Duration = Duration::from_secs(3);
 
 /// The node file as the one who changes the site, at a start that was counted.
 #[derive(Clone, Debug)]

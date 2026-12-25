@@ -30,6 +30,24 @@ left a value on the device the last time, it may [release that value now](#after
 
 The device need not be there when the node starts. The node asks for it again until it answers.
 
+### What a start does with a changed file
+
+The store keeps the site as numbered versions, the site revisions. Each has the network, the device, the points, the
+fault rule and the time zone. The node always runs by the newest one.
+
+At each start the node compares the site in the configuration file with that revision. If the file says something else, the
+node publishes it as the next revision and runs by it. If the file says the same, it publishes nothing, also when a comment
+or the order of the keys has changed.
+
+No revision has `interface` and `port` of `[network]`, `[level_table]`, `[allow_list]`, `[store]` and `[api]`. For these
+the node goes by the file of this start.
+
+To take a change back, [stop the node](#stop-the-node), put the old file in its place and start the node again. It publishes
+the old site as a new revision. The revisions before stay in the store.
+
+The time zone is the exception. If the old file does not name one, the site keeps the zone that came after it. Write the
+former zone into `time_zone` in `[site]` as well. It was `Etc/UTC` if no file had named one before.
+
 ### When a fault rule first runs
 
 A fault rule runs once in each of its periods, such as every 5 seconds or every 5 minutes. After a start its first run
@@ -280,6 +298,8 @@ No page or API shows the other entries yet.
 - **A part of the node that hangs** has an entry when the node notices it, and one when the part goes on. A part that
   ends without being asked, is started again or is parked has one too. Each entry says how many entries before it the disk did not take. When the node
   [ends itself](#when-the-node-ends-itself) for a part, there may be no time for that entry. The log names the part.
+- **A start that publishes a site revision** has two entries: one for the draft that it fills, and one for the revision
+  that comes of it. A start with [the same site](#what-a-start-does-with-a-changed-file) has neither.
 - **What a fault rule runs with** has an entry when the store gets it: one for its program, and one for its binding,
   which says what point feeds each input. A start with the same rule and the same points adds none. The entry of a binding
   also says whether the one before could not be read.
@@ -351,7 +371,14 @@ part of the node itself.
 
 | Line | What it tells |
 | --- | --- |
+| `this system does not name its boots, so a node that runs releases the claims from before its start` | The system is not Linux, or the node may not read `/proc/sys/kernel/random/boot_id`. So the node cannot tell whether the machine has started again, and once it runs it [releases what an earlier start has left](#after-a-loss-of-power). Nothing is released yet when the line comes, and a start that is refused releases nothing. |
 | `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
+| `the node file has changed the site` | The configuration file says something else than the site revision before. The node has [published a new one](#what-a-start-does-with-a-changed-file) and runs by it. `revision` is its number, and `change` says what has changed. There is one line for each thing, and after 100 of them one line counts the rest. The first start with a store has one line for the whole site. If a name or a reason has changed, the line says only that. |
+| `this site revision is in force` | The node runs by the site revision with the number `revision`. With `published_by="the node file"`, `file` is the SHA-256 digest of the configuration file that has published it. On Linux `sha256sum node.toml` prints that of a file, so you can find the right one among older files. It need not be the file of this start: that one can say the same of the site in other words. |
+| `this site revision is in force, and nobody can say who has published it` | The record of who has published the revision is damaged, or somebody has changed it. The site itself is as it was published, and the node runs by it. Do not put back a copy of the store. If nobody has changed the store by hand, look for errors of the disk in the log of the operating system. |
+| `the site keeps its time zone, and the one of the node file is not used` | The two differ, and the node does not know that an earlier configuration file has set `of_the_site`. The node runs, and goes by that one. If it is right, take `time_zone` out of the file. If it is wrong, `why` says [what you can do](#when-the-site-keeps-its-time-zone). |
+| `open drafts of the node file are not as the node has stored them` | A start fills a draft before it publishes a site revision. Earlier starts have left some that were changed after that, and `drafts` counts them. The node uses nothing of them, and the line comes back at every start. You need not do anything about the drafts, and do not put back a copy of the store. If nobody has changed the store by hand, look for errors of the disk in the log of the operating system. |
+| `the store gets the node file of this start as the one that has decided what feeds the fault rule` | The store has a new record of which point feeds each input of the rule, and it names the configuration file that has decided it. `why` says why that is the file of this start and not the one that was first to say it. Both say the same, so nothing is wrong with the rule and you need not do anything. |
 | `the site has its time zone` | `zone` is the [time zone](/configure/write-the-configuration-file/#site) of the site. `source` says where its rules come from: `system` is the operating system, and `bundled` is the copy that is a part of the node. `release` is the version of the rules, and `reason` says [why it is that copy](#why-the-node-uses-that-time-zone-data). |
 | `the site has its time zone, and the zone data of the operating system cannot be used for it` | The node uses its own copy of the rules, and `reason` says why. With `file_missing`, the operating system has newer rules but no file for this zone. Some systems have the old names in a package of their own: on Debian and Ubuntu, install `tzdata-legacy`, or use the new name of the zone. With `file_too_large`, `file_does_not_parse` or `unreadable`, install the time zone data of the operating system again. Restart the node after that. |
 | `the journal cannot say which zone data the node used before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of the zone data is damaged, or another version of the node wrote it, and `error` says which. The start stores a new one. If the disk does not take that either, the [node does not start](#when-the-node-does-not-start). If the record is damaged, look for errors of the disk. |
@@ -384,7 +411,7 @@ part of the node itself.
 | `the store cannot move its log into the database` | The store puts every change into a log file beside it first, and moves it into the database later. The disk did not take that step. No change is lost, and the node tries again after its next change. Until then the log file grows, so look at the disk and the room on it. If `error` ends with `the thread of the checkpoint failed`, the node does not try again before its next start: restart it. |
 | `the store takes long to move its log into the database` | That step has taken more than a minute. The node goes on meanwhile. A disk that slow may be about to fail. |
 | `the store moves its log into the database again` | The step worked again, in `last_s` seconds. |
-| `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `runtime` for the program and the binding of a fault rule and for the last states of the fault rules, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
+| `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `runtime` for the program and the binding of a fault rule and for the last states of the fault rules, `model` for the site revisions, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
 | `a program outside of the node held the store for long` | The node waited `held_s` seconds until it could write to the store. Most often another program has the store open, such as a tool for databases. Close it. If there is no such program, the disk was slow to answer: look for errors of the disk in the log of the operating system, and for other programs that write much to the same disk. |
 | `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node stores the fault events later. If the program keeps the store for more than 5 seconds, the [node does not start](#when-the-node-does-not-start). |
 | `another version of the engine stored the last states of the fault rules, so nobody can use them` | The version of the node has changed since the last stop. `snapshots` counts the states, and `engine_version` is the version that stored them. Nothing is wrong: the rules start fresh and [warm up](#when-a-fault-rule-first-runs). |
@@ -530,6 +557,22 @@ Take those of a day or two, and read them before you send them.
 | `system_is_older` | The copy of the operating system is older. The node uses its own. |
 | `no_release_declared` | The copy of the operating system does not say its release, so it counts as older. The node uses its own, also after an update of the other. |
 | `no_system_files` | The operating system has no time zone files. The node uses its own copy. |
+
+### When the site keeps its time zone
+
+The node replaces the time zone of the site only when it knows that a configuration file has set it. Somebody else may have
+corrected it, and an old file must not undo that. The end of `why` in the line `the site keeps its time zone, and the one of
+the node file is not used` tells you which case it is:
+
+- `The next start asks again`: this start got no answer in time. Close every other program that has the store open, and start
+  the node again.
+- `what the store has of that change was altered, or it was too many changes ago`: no start will ever find out who has set
+  it. The site keeps this time zone, whatever the file says.
+- `somebody else has set that of the site`: the site keeps it as well.
+
+In the last two cases only a new store takes the time zone of the file. The old store has the journal, the fault events and
+the record of the values on the equipment, and the new one does not. [Stop the node](#stop-the-node), see that the log says
+`claims_left=0`, give `[store]` a new `path`, and keep the old file.
 
 ### When a part fails
 
@@ -678,7 +721,8 @@ The line `the node does not start` gives the cause:
 | `it cannot take the port of its API` | Another program has the address. Stop it, or change `address` in `[api]`. |
 | `another node has the store open` | Two nodes cannot share a store. Stop the other one, or give this one a `path` of its own. |
 | `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
-| `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
+| `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which, and what to do. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
+| `the site configuration in the store cannot be read`, `the node cannot run the site`, or any other cause that names the site or a draft | The configuration file cannot become the site revision that the node runs by. The line says what is in the way and what to do. Do it in that order. A copy of the store comes last, because you lose something with it. Such a start releases nothing: if the last run left a value on the equipment, it stays there until a start gets through. |
 | `this start cannot be counted` | The disk is full or fails, or somebody has changed the store. Read the words after the colon. When it is the disk, make room and start the node again. |
 | `command authority does not start`, `the fault events in the store cannot be opened`, or `the claims in the store cannot be opened for the API` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the store does not take what the fault rule runs with` | The node stores the program and the binding of the rule before the rule runs. The words after the first colon say why it could not. If the disk is full, make room. If another connection keeps the store busy, the node has waited 5 seconds for it: close the program that has the store open. Then start the node again. With any other words the store itself is damaged or was changed, and starting again does not help: [put back a copy of the store](#put-back-a-copy-of-the-store). Without a copy, look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give the node a new `path`. As at any stop, the node has released the values that it held, and `claims_left` counts those that are left. |
