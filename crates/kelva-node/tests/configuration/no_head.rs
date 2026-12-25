@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
-use kelva_base::store::StoreError;
+use kelva_base::store::{BUSY_TIMEOUT, StoreError};
 use kelva_base::text::is_unsafe;
 use kelva_model::section::Section;
 use kelva_node::configuration::{Configuration, rows_of};
@@ -177,6 +177,7 @@ async fn a_store_that_another_program_keeps_busy_is_refused_sooner_than_any_othe
     let difference = starts.wanted(&file).await.unwrap().difference;
     let cleared = starts.clear(&file).unwrap();
     let mut any_other = starts.store.store().writer(&TABLES).unwrap();
+    any_other.wait_at_most(BUSY_TIMEOUT.mul_f32(0.9));
     let other = rusqlite::Connection::open(starts.file()).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let clock = Clock::system();
@@ -188,10 +189,10 @@ async fn a_store_that_another_program_keeps_busy_is_refused_sooner_than_any_othe
         let discards = starts.clear(&file).unwrap_err();
         let refused = [fills.join().unwrap(), discards];
         assert!(!waits.is_finished());
+        let waited = clock.now().monotonic().checked_duration_since(began);
+        assert!(waited.unwrap() > Duration::from_secs(1), "{waited:?}");
         refused
     });
-    let waited = clock.now().monotonic().checked_duration_since(began);
-    assert!(waited.unwrap() > Duration::from_secs(1), "{waited:?}");
     other.execute_batch("ROLLBACK").unwrap();
     let to_do = "If another program keeps the store busy, close that program.";
     let begins = "the store does not take the site of the node file: ";

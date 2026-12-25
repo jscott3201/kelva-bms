@@ -30,6 +30,12 @@ fn file(mode: &str, zone: &str) -> String {
     )
 }
 
+/// The same without one of its points.
+fn without_the_note(text: &str) -> String {
+    let begin = text.find("[[points]] # note").unwrap();
+    edit(text, &text[begin..text.find("[rule]").unwrap()], "")
+}
+
 /// A row of a record that no file has, and what it says.
 fn a_role() -> (RowId, Value) {
     let row = RowId {
@@ -86,8 +92,7 @@ async fn another_file_is_one_revision_with_its_rows_and_the_old_file_takes_it_ba
     let (role, rights) = a_role();
     starts.store.publish_as_a_person(&role, &rights);
     let text = file("Mode", "America/Chicago");
-    let begin = text.find("[[points]] # note").unwrap();
-    let new = accepted(&edit(&text, &text[begin..text.find("[rule]").unwrap()], ""));
+    let new = accepted(&without_the_note(&text));
     for (file, says) in [
         (&new, "Node file: 0 new, 1 changed and 1 removed rows"),
         (&old, "Node file: 1 new, 1 changed and 0 removed rows"),
@@ -157,13 +162,14 @@ async fn the_open_drafts_of_the_node_file_go_at_each_start_and_that_of_a_person_
     }
 }
 
-/// Whoever has the store open beside a node that starts. The draft is whole then, and nobody has published it yet.
+/// Whoever has the store open beside a node that starts. The draft is whole then, and nobody has published it yet. It has one
+/// row that is new and one that is another.
 #[tokio::test]
 async fn what_somebody_else_changes_before_the_draft_is_published_is_not_published_as_the_files() {
-    let old = accepted(&good());
+    let old = accepted(&without_the_note(&good()));
     let new = accepted(&file("Mode", "America/Chicago"));
     type Interferes = fn(&mut Starts);
-    let cases: [(&str, u32, Interferes); 5] = [
+    let cases: [(&str, u32, Interferes); 7] = [
         ("a change more", 1, |starts| {
             let open = "SELECT id FROM model_draft WHERE state = 'open'";
             let id = starts.ask(open)[0].parse().unwrap();
@@ -176,6 +182,20 @@ async fn what_somebody_else_changes_before_the_draft_is_published_is_not_publish
         ("another value in the same change", 1, |starts| {
             starts
                 .by_hand("UPDATE model_draft_change SET after = replace(after, 'Mode', 'Fashion')");
+        }),
+        ("a change more, and no step", 1, |starts| {
+            starts.by_hand(
+                "INSERT INTO model_draft_change SELECT draft, 3, at_utc_us, actor, source, reason, 'role', 'night',
+                     read_in, NULL, '{\"rights\":[\"read\"]}', NULL, NULL FROM model_draft_change
+                 WHERE ordinal = 1 AND draft IN (SELECT id FROM model_draft WHERE state = 'open')",
+            );
+        }),
+        ("the same for another row", 1, |starts| {
+            let another = a_point(99).key;
+            starts.by_hand(&format!(
+                "UPDATE model_draft_change SET key = '{another}' WHERE before IS NULL AND after LIKE '%Nöte%'
+                     AND draft IN (SELECT id FROM model_draft WHERE state = 'open')"
+            ));
         }),
         ("another head", 2, |starts| {
             let (role, rights) = a_role();

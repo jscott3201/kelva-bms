@@ -175,19 +175,17 @@ impl WholeDraft {
     }
 }
 
-/// Whether the plan is of this draft as this start has left it, on the head that the difference is held against, and changes
-/// the same rows in the same way.
+/// Whether the plan is of this draft as this start has left it, on the head that the difference is held against, and gives
+/// the same rows the same values.
 fn is_of(plan: &Plan, draft: DraftRef, difference: &Difference) -> bool {
     let head = plan.token.head.map(|head| head.revision);
     let rows = plan.rows.iter().zip(difference.rows());
     plan.token.draft == draft
         && head == difference.read_in()
         && plan.rows.len() == difference.rows().len()
-        && rows.into_iter().all(|(planned, wanted)| {
-            planned.row == wanted.row
-                && planned.before == wanted.before
-                && planned.after == wanted.after
-        })
+        && rows
+            .into_iter()
+            .all(|(planned, wanted)| planned.row == wanted.row && planned.after == wanted.after)
 }
 
 /// What the site revision changes, in one line of a few words. The rows themselves are in the plan and in the log.
