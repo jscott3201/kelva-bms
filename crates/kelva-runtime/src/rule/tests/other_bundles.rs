@@ -20,7 +20,8 @@ use crate::continuity::Grid;
 use crate::frame::{Answer, NotEvaluated};
 use crate::instance::Instance;
 use crate::rule::{
-    FaultRule, Made, ProgramIdentity, ProgramKey, RestartClass, RuleError, Severity, TABLE,
+    FaultRule, Footprint, Made, ProgramIdentity, ProgramKey, RestartClass, RuleError, Severity,
+    TABLE,
 };
 use crate::tests::made_up_rule::read;
 
@@ -47,6 +48,7 @@ pub(crate) fn load_settling_in(id: &str, outputs: &[&str], settling: Duration) -
     let (program, period, _) = program(id);
     let mut engine = Engine::new();
     engine.load_cxf(graph).unwrap();
+    let program = Arc::new(program);
     FaultRule {
         id: id.to_owned(),
         identity: ProgramIdentity::new(graph, &engine.content_id().unwrap()),
@@ -55,7 +57,8 @@ pub(crate) fn load_settling_in(id: &str, outputs: &[&str], settling: Duration) -
         severity: Severity::Warning,
         restart_class: RestartClass::of(TABLE, id, program.key).unwrap(),
         timers: Vec::new(),
-        program: Arc::new(program),
+        footprint: Footprint::of(&program, graph.len() as u64),
+        program,
     }
 }
 
