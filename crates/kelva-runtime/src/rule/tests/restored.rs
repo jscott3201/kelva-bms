@@ -136,6 +136,7 @@ fn a_panic_while_a_state_is_restored_is_a_refusal_and_leaves_no_engine() {
     let rule = made_up_rule::rule();
     let own = made_up_state();
     let faults = &rule.program().faults;
+    let takes = rule.footprint();
     for places in [
         &[Place::Make][..],
         &[Place::Restore],
@@ -145,7 +146,9 @@ fn a_panic_while_a_state_is_restored_is_a_refusal_and_leaves_no_engine() {
         faults.panic_at(places);
         assert_eq!(refused(&rule, checked(own.clone(), 5)), "it panicked");
         assert_eq!(faults.panics_left(), 0, "{places:?}");
+        assert_eq!(takes.held(), (1, 0), "{places:?}");
     }
     faults.refuse_engines(1);
     refused(&rule, checked(own, 5));
+    assert_eq!(takes.held(), (1, 0));
 }

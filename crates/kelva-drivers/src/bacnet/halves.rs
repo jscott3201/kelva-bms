@@ -86,6 +86,10 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
     fn collection(&self, point: PointId) -> Option<CollectionState> {
         self.0.board.collection(point)
     }
+
+    fn memory(&self) -> u64 {
+        self.0.board.memory()
+    }
 }
 
 impl<T: TransportPort + 'static> Reader<T> {

@@ -348,7 +348,8 @@ impl Node {
                 parts.supervisor.is_up();
                 Ok(Self {
                     parts,
-                    metering: Metering::of(meter, &sources.store, clock.clone()),
+                    metering: Metering::of(meter, &sources.store, clock.clone())
+                        .with_memory_of(&sources),
                     health: Told::new(sources, clock),
                     asked,
                     cause: Cause::Asked,

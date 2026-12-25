@@ -18,6 +18,12 @@ test-group = 'fixed-resource'
 filter = 'package(kelva-base) and test(/^time_namespace::/)'
 success-output = 'final'
 
+# This one prints how much memory a real process takes, which only Linux says. So the log of each run on CI has the
+# numbers.
+[[profile.default.overrides]]
+filter = 'package(kelva-node) and binary(end_to_end) and test(/::the_log_says_what_memory_/)'
+success-output = 'final'
+
 [profile.default]
 fail-fast = true
 # Name a slow test while it runs; Tokio's paused clock keeps timing tests fast.

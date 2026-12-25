@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use super::*;
 use crate::boundary::contain;
+use crate::rule::Footprint;
 
 pub const LOADING: Answer = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Loading));
 const PARKED: Answer = Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Parked(
@@ -137,6 +138,31 @@ fn a_first_panic_costs_one_frame_and_a_second_within_the_hour_parks_the_rule() {
     }
 }
 
+#[test]
+fn an_engine_that_is_replaced_after_a_gap_lost_with_a_panic_or_dropped_leaves_no_count_behind() {
+    for place in PLACES {
+        let mut it = Panicking::new();
+        let takes = Footprint::of(&it.instance.rule.program, 0);
+        assert_eq!(takes.held(), (1, 0));
+        it.book.work_off();
+        for run in 1..=3 {
+            assert_eq!(it.frame(HIGH).run.number, run);
+            assert_eq!(takes.held(), (1, 1));
+            it.table.clock.advance(PERIOD);
+        }
+        it.frame_that_panics_at(&[place]);
+        assert_eq!(takes.held(), (1, 0), "{place:?}");
+        it.book.work_off();
+        it.frame(HIGH);
+        assert_eq!(takes.held(), (1, 1), "{place:?}");
+        it.frame_that_panics_at(&[place]);
+        assert_eq!(it.instance.state(), InstanceState::Parked);
+        assert_eq!(takes.held(), (1, 0), "{place:?}");
+        drop(it);
+        assert_eq!(takes.held(), (0, 0), "{place:?}");
+    }
+}
+
 /// Each row: the seconds at which it panics, each with whether that parks it. The clock on the wall is set by a day before
 /// each panic, one way and the other.
 #[test]
@@ -188,6 +214,8 @@ fn an_engine_that_panics_again_when_it_is_dropped_after_a_panic_is_one_panic() {
         faults.panic_at(&[place, Place::Drop]);
         assert_eq!(it.frame(HIGH).answer, LOADING, "{place:?}");
         assert_eq!(faults.panics_left(), 0);
+        let takes = Footprint::of(&it.instance.rule.program, 0);
+        assert_eq!(takes.held(), (1, 0), "{place:?}");
         it.book.work_off();
         assert_eq!(it.frame(HIGH).run.cause, RunStart::Panicked, "{place:?}");
     }
@@ -202,6 +230,8 @@ fn an_engine_whose_outputs_cannot_be_compared_and_that_panics_when_it_is_dropped
     faults.panic_at(&places);
     it.book.work_off();
     assert_eq!(faults.panics_left(), 0);
+    let takes = Footprint::of(&it.instance.rule.program, 0);
+    assert_eq!(takes.held(), (1, 0));
     assert_eq!(it.frame(HIGH).answer, LOADING);
     it.book.work_off();
     assert_eq!(it.frame(HIGH).run.cause, RunStart::Panicked);

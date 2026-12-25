@@ -11,6 +11,7 @@ use std::time::Instant;
 use kelva_base::supervision::Pulse;
 
 use super::*;
+use crate::rule::Footprint;
 use crate::snapshot::tests as snapshots;
 use crate::tests::faults::{DiesAgain, Hanging, Place};
 use crate::tests::made_up_rule::{self, Table};
@@ -269,6 +270,26 @@ fn the_next_loader_leaves_out_every_order_for_a_program_that_hung_one_and_makes_
     // Its own end was in order, and the second one works on.
     assert_eq!((first.loader.stop(), second.has_ended()), (Ok(()), false));
     assert_eq!(second.stop(), Ok(()));
+}
+
+/// The loader hangs with an engine in its hand that no instance ever gets.
+#[test]
+fn an_engine_counts_until_the_loader_that_was_given_up_with_it_lets_go_of_it() {
+    let (book, program) = (OrderBook::default(), program());
+    let takes = Footprint::of(&program, 0);
+    let hangs = program.faults.stop_at(Place::Compare);
+    let ticket = book.orders(&program).order();
+    let first = start(&book);
+    hangs.wait();
+    book.end_turn();
+    let second = start(&book);
+    assert_eq!(comes(&book.orders(&another_revision()).order()), "engine");
+    assert_eq!(takes.held(), (1, 1));
+    drop(hangs);
+    wait_until("the first one ends", || first.has_ended());
+    assert_eq!(takes.held(), (1, 0));
+    assert!(ticket.look().is_none());
+    assert_eq!((first.stop(), second.stop()), (Ok(()), Ok(())));
 }
 
 /// The first one ended in the middle of an order, as after a panic of its own that nobody caught. Whoever begins the next
