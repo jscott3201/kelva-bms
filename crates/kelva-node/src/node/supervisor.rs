@@ -75,7 +75,8 @@
 //! not told of.
 //!
 //! Each look asks [how the clock of the system stands](super::timekeeping) as well, because it comes once a second and
-//! waits for nothing.
+//! waits for nothing. When a scan thread looks at the clock at the stop, it passes that over, and [does not wait for the
+//! thread](SharedWatch) either.
 //!
 //! # When it ends itself
 //!
@@ -106,7 +107,7 @@ use kelva_runtime::scan::Overran;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tracing::field::display;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use self::child::Child;
 use self::ending::Stop;
@@ -119,7 +120,7 @@ use super::codes::codes;
 use super::entries::{Entries, Telling};
 use super::journal::Journal;
 use super::start::is_asked;
-use super::timekeeping::Watch;
+use super::timekeeping::{SharedWatch, Watch};
 use super::untold::Untold;
 use super::{Ended, Part, specs};
 
@@ -472,8 +473,20 @@ impl Supervisor {
     /// now, when there is a [journal](Self::keep).
     pub(super) fn watches_the_clock(&self, clock: Watch) {
         let mut children = lock(&self.children);
-        children.clock = Some(clock);
+        children.clock = Some(SharedWatch::of(clock));
         children.look_at_the_clock();
+    }
+
+    /// Gives what each scan thread does between its last frame and its captures: it looks at the clock that is
+    /// [watched](Self::watches_the_clock), and says whether it could. That waits for nothing of the supervisor but its look
+    /// at the clock, and the supervisor never waits for it.
+    pub(super) fn look_after_the_frames(&self) -> impl Fn() -> bool + Send + Sync + use<> {
+        let clock = lock(&self.children).clock.clone();
+        move || {
+            clock
+                .as_ref()
+                .is_some_and(SharedWatch::look_after_the_frames)
+        }
     }
 
     /// Takes away what stores the entries, for the end of the journal. `None` when there is no journal. No change after
@@ -484,8 +497,12 @@ impl Supervisor {
         let mut children = lock(&self.children);
         children.read_the_scans(now);
         let Children { clock, entries, .. } = &mut *children;
-        if let Some(clock) = clock {
-            clock.look_at_the_end(entries);
+        if let Some(clock) = clock
+            && { clock.try_with(|clock| clock.look_at_the_end(entries)) }.is_none()
+        {
+            warn!(
+                "a look at the clock hangs or has panicked, so the journal may not have what became of the clock since the last one"
+            );
         }
         children.entries.take_if(|entries| entries.has_journal())
     }
@@ -556,7 +573,7 @@ struct Children {
     list: Vec<Child>,
     scans: Vec<Scan>,
     /// What watches the clock, once the store is open.
-    clock: Option<Watch>,
+    clock: Option<SharedWatch>,
     /// When the last look was.
     looked: Option<MonotonicTime>,
     /// How many looks of the stop the thread has made because a second had passed, and not because it was asked to.
@@ -711,10 +728,10 @@ impl Children {
         }
     }
 
-    /// Asks how the clock of the system stands. It never waits.
+    /// Asks how the clock of the system stands. It never waits: when a scan thread asks that now, its answer is as good.
     fn look_at_the_clock(&mut self) {
-        if let Some(clock) = &mut self.clock {
-            clock.look(&mut self.entries);
+        if let Some(clock) = &self.clock {
+            clock.try_with(|clock| clock.look(&mut self.entries));
         }
     }
 
@@ -759,8 +776,8 @@ impl Children {
                 );
             }
         }
-        if let Some(clock) = &mut self.clock {
-            clock.tell_of_the_untold();
+        if let Some(clock) = &self.clock {
+            clock.try_with(Watch::tell_of_the_untold);
         }
     }
 }

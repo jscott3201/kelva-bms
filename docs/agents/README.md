@@ -55,7 +55,9 @@ was learned in and stays out of the repository.
 Up to three slots, filled by milestone from the open issue counts. The milestones are the releases the
 owner set on 2026-12-22, listed under "Milestone names" in [the design index](../design/README.md).
 A release opens only when all its issues are shaped, and design works one release ahead of the build,
-two at most (owner, 2026-12-22).
+two at most (owner, 2026-12-22). No release starts straight after the one before it: after the tag comes a
+deep review of what was built and a check of the plan ahead, and then the owner's go (owner, 2026-12-25).
+Until that go no issue of the next release is made Ready, also when it carries `Shaped`.
 A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
 several crates carries most of a milestone, two slots hold the same specialist on issues in different
 crates.
@@ -216,8 +218,8 @@ How the two keep in step:
   passages it resolved; the build lead reads both sides, and reads by hand what several branches
   number at once and no check holds, such as the prefixes and the acceptance cases of the settings.
 - **`Shaped` in Backlog** means that the text is final, the note it needs is merged, and the issue
-  waits only for the issues that block it. When the last of them merges, whichever lead sees it
-  moves the issue to Ready and takes the label off.
+  waits only for the issues that block it. When the last of them merges and its release is open,
+  whichever lead sees it moves the issue to Ready and takes the label off.
 - **While a design pull request is open,** the issue names it in one line, and that text is the
   intended note.
 - **The scope of an issue does not change under its builder.** A change is a comment with

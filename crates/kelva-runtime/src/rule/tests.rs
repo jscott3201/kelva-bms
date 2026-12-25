@@ -4,7 +4,7 @@
 
 mod counted_starts;
 mod measures;
-mod other_bundles;
+pub(crate) mod other_bundles;
 mod restored;
 
 use serde_json::json;

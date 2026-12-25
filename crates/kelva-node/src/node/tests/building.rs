@@ -100,6 +100,8 @@ pub struct System {
     kernel: Arc<Mutex<Option<KernelClock>>>,
     /// What happens right after the next answer of the kernel.
     then: Arc<Mutex<Option<Then>>>,
+    /// The same for the next answer to a scan thread.
+    then_on_a_scan_thread: Arc<Mutex<Option<Then>>>,
     chips: PathBuf,
 }
 
@@ -111,6 +113,7 @@ impl System {
         Self {
             kernel: Arc::default(),
             then: Arc::default(),
+            then_on_a_scan_thread: Arc::default(),
             chips: folder.0.join("rtc"),
         }
     }
@@ -138,6 +141,12 @@ impl System {
         *self.then.lock().unwrap() = Some(Box::new(then));
     }
 
+    /// Does this right after the next answer of the kernel to a scan thread, on that thread. Such a thread asks once: after
+    /// its last frame.
+    pub fn after_an_answer_to_a_scan_thread(&self, then: impl FnOnce() + Send + 'static) {
+        *self.then_on_a_scan_thread.lock().unwrap() = Some(Box::new(then));
+    }
+
     /// The clock chip `name` has these two texts from now on.
     pub fn chip(&self, name: &str, hctosys: &str, since_epoch: &str) {
         let folder = self.chips.join(name);
@@ -161,9 +170,15 @@ impl System {
     /// What a node asks. Its build is of 1970.
     pub fn timekeeping(&self) -> Timekeeping {
         let (kernel, then) = (Arc::clone(&self.kernel), Arc::clone(&self.then));
+        let on_a_scan_thread = Arc::clone(&self.then_on_a_scan_thread);
         Timekeeping {
             kernel: Box::new(move || {
                 let says = *kernel.lock().unwrap();
+                let name = thread::current().name().map(str::to_owned);
+                let then = match name.is_some_and(|name| name.starts_with("kelva-scan")) {
+                    true => &on_a_scan_thread,
+                    false => &then,
+                };
                 let then = then.lock().unwrap().take();
                 then.into_iter().for_each(|then| then());
                 says.ok_or_else(|| std::io::ErrorKind::Unsupported.into())

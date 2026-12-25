@@ -58,8 +58,7 @@ lead moves the rules in when the release opens.
   be given up at a limit. Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
   only when the whole stop passes its limit (all steps and 10 s, about four minutes). A service fault restarts the service in place; past its limit, or at its second own trip of the
   store guard inside the window, it is parked and the core runs on. Silence at the store counts for the back-off alone.
-  Until AIO-1114 the API's unasked end stops the node in order, and until AIO-1115 the recorder's too. A second thread of
-  one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
+  A second thread of one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
   connection and starts the thread. A start that hangs on the store is no failure and gets no second helper. A
   replacement never calls `Store::open`. The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the

@@ -9,7 +9,7 @@ use crate::tests::made_up_rule::point;
 const A_MOMENT: Duration = Duration::from_millis(1);
 
 /// An instance that starts now and hears of the losses of `table`.
-fn told_instance(table: &Table) -> Instance {
+pub fn told_instance(table: &Table) -> Instance {
     let book = OrderBook::default();
     let instance = Instance::start_due_told(&book, &table.losses, table.bound(), table.now());
     book.work_off();
@@ -17,7 +17,7 @@ fn told_instance(table: &Table) -> Instance {
 }
 
 /// Adds such an instance, and gives its frames too.
-fn add_told(pool: &mut ScanPool, table: &Table, number: u8) -> (InstanceHandle, FrameReceiver) {
+pub fn add_told(pool: &mut ScanPool, table: &Table, number: u8) -> (InstanceHandle, FrameReceiver) {
     let (queue, frames) = frame_queue(some(16));
     let handle = pool.add(equipment(number), told_instance(table), queue);
     (handle.unwrap(), frames)
