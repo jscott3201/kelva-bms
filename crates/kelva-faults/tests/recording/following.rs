@@ -115,7 +115,7 @@ fn a_reader_with_a_number_from_another_file_can_tell() {
 fn the_latest_is_one_for_each_rule_and_equipment() {
     let folder = Folder::new();
     let file = folder.file();
-    // The second one's events are stored between those of the first.
+    // The second one's events are stored between those of the first. Each stop has an entry too, which is no event.
     let mut fan = Fan::new();
     let frames = fan.trip_and_clear();
     record_for(equipment(2), &file, &frames[..9], fan.clock());
@@ -140,9 +140,9 @@ fn the_latest_is_one_for_each_rule_and_equipment() {
     assert_eq!(
         found,
         [
-            (equipment(1), 2, Answer::Clear, 13),
+            (equipment(1), 2, Answer::Clear, 16),
             (equipment(2), 1, Answer::Fault, 4),
-            (equipment(3), 1, Answer::Clear, 10),
+            (equipment(3), 1, Answer::Clear, 12),
         ]
     );
 }

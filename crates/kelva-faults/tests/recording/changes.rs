@@ -269,7 +269,7 @@ fn whatever_a_start_decides_is_in_each_event_of_the_first_run_that_ran_and_in_no
 
         let file = Connection::open(folder.file()).unwrap();
         let say = "SELECT concat_ws(' ', body ->> 'run_number', body ->> 'stored_state', body ->> 'stored_state_gap_ns') \
-                   FROM base_journal ORDER BY sequence";
+                   FROM base_journal WHERE kind = 'faults.rule.answered' ORDER BY sequence";
         let mut say = file.prepare(say).unwrap();
         let said = say.query_map([], |row| row.get(0)).unwrap();
         let said: Vec<String> = said.map(Result::unwrap).collect();

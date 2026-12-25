@@ -14,6 +14,7 @@ mod log;
 mod longest;
 mod random_failures;
 mod replaced;
+mod stopped;
 mod thread_orders;
 mod told;
 mod too_long;
@@ -138,19 +139,20 @@ fn worker(
     recorder: Recorder,
     room: NonZeroUsize,
     clock: Clock,
-) -> (FrameQueue, Worker, Sender<()>) {
+) -> (FrameQueue, Worker, Sender<Told>) {
     let (queue, recorder) = at_a_queue(recorder, room, clock);
     let (worker, tells) = its_worker(recorder);
     (queue, worker, tells)
 }
 
-fn its_worker(recorder: Recorder) -> (Worker, Sender<()>) {
+fn its_worker(recorder: Recorder) -> (Worker, Sender<Told>) {
     let (tells, told) = channel();
     let worker = Worker {
         recorder,
         told,
         heartbeat: Heartbeat::default(),
         storage_fails: false,
+        stops_since: None,
         has_its_last_try: false,
         longest_wait: SHORT,
     };
@@ -170,7 +172,7 @@ fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, R
 }
 
 /// From here on it goes on in a thread of its own.
-fn recording_of(worker: Worker, tells: Sender<()>) -> Recording {
+fn recording_of(worker: Worker, tells: Sender<Told>) -> Recording {
     Recording {
         tells,
         trips: worker.recorder.writer.trips(),

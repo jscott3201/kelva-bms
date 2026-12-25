@@ -97,6 +97,13 @@ fn are_all_there(building: &Building, sessions: u64) {
     assert_eq!(found, (1..=sessions).collect());
 }
 
+/// The sessions of the recorders that have said how things stood at their end.
+fn said_at_the_end(building: &Building) -> Vec<String> {
+    let ends =
+        "SELECT body ->> 'session' || '' FROM base_journal WHERE kind = 'faults.rule.stopped'";
+    ask(building, ends)
+}
+
 /// Every part has ended as it was asked to, and no claim is left. Gives which events are lost.
 async fn ends_well(stopped: &Stopped, building: &Building) -> Lost {
     let steps = &stopped.steps;
@@ -171,6 +178,7 @@ async fn a_recorder_whose_commit_hangs_is_replaced_and_the_next_one_stores_what_
     let lost = ends_well(&running.node.stop().await, &building).await;
     assert_eq!(lost, Lost::default());
     are_all_there(&building, 2);
+    assert_eq!(said_at_the_end(&building), ["2"]);
     assert_eq!(failures(&building), Vec::<Json>::new());
 }
 
@@ -346,6 +354,7 @@ async fn a_recorder_that_panics_is_replaced_three_times_and_parked_after_that_wh
     }
     let _ = ends_well(&running.node.stop().await, &building).await;
     are_all_there(&building, 4);
+    assert_eq!(said_at_the_end(&building), Vec::<String>::new());
     let ended = "ended_unasked";
     let expected = [ended, ended, ended, "too_many_failures"];
     assert_eq!(failures(&building), expected);

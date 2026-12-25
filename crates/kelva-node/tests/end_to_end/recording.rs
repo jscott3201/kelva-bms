@@ -29,13 +29,13 @@ pub fn ask(site: &Site, question: &str) -> Vec<String> {
     answers.map(Result::unwrap).collect()
 }
 
-/// Each entry: the start in which it was, what it is, and how the run before ended or why this one does. The fault events are
-/// not among them, because they come at any time, and those of the clock are not, because they hang on the machine that runs
+/// Each entry: the start in which it was, what it is, and how the run before ended or why this one does. Those of the fault
+/// rules are not among them, because their events come at any time, and those of the clock are not, because they hang on the machine that runs
 /// the test. What a rule runs with and the zone data have entries of their own, [`RECORDS`].
 pub fn journal(site: &Site) -> Vec<String> {
     let entries = "SELECT concat_ws(' ', start, kind, body ->> 'run_before', body ->> 'cause') \
                    FROM base_journal \
-                   WHERE kind <> 'faults.rule.answered' AND kind NOT GLOB 'node.clock.*' \
+                   WHERE kind NOT GLOB 'faults.*' AND kind NOT GLOB 'node.clock.*' \
                    AND kind NOT GLOB 'runtime.*.stored' AND kind <> 'node.zone_data.changed' \
                    ORDER BY sequence";
     ask(site, entries)
@@ -117,6 +117,59 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
         ask(&site, by),
         ask(&site, "SELECT id FROM base_service WHERE code = 'node'")
     );
+}
+
+/// Waits until the rule has been clear for a frame more than its last event says.
+fn until_it_goes_on_being_clear(node: &Node) {
+    let end = Instant::now() + 2 * LONG;
+    loop {
+        let (_, page) = node.get("/api/v0/events?limit=100");
+        let last = page["events"].as_array().and_then(|it| it.last());
+        if let Some(event) = last
+            && event["answer"]["says"] == "clear"
+            && page["rules"][0]["last_evaluated_at"] != event["read_at"]
+        {
+            return;
+        }
+        assert!(Instant::now() < end, "{page:#}");
+        thread::sleep(PAUSE);
+    }
+}
+
+/// Two nodes at the same time, because the rule needs half a minute until it is clear.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_knows_the_last_answer_of_a_rule_exactly_after_a_stop_and_from_its_last_event_after_a_kill()
+ {
+    let sites = [Site::new().await, Site::new().await];
+    let nodes = sites.each_ref().map(Site::start);
+    for ((site, mut node), is_killed) in sites.iter().zip(nodes).zip([false, true]) {
+        until_it_goes_on_being_clear(&node);
+        if is_killed {
+            kill(&mut node);
+        } else {
+            node.signal(Signal::TERM);
+            assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+        }
+        let mut node = site.launch();
+        node.until_line("a fault event is stored");
+        kill(&mut node);
+        let last_answer = |of: &str| {
+            let entries = format!(
+                "SELECT body ->> 'last_evaluated_utc_us' || '' FROM base_journal WHERE kind = 'faults.rule.{of}"
+            );
+            ask(site, &entries)
+        };
+        let event = last_answer("answered' AND start = 1 ORDER BY sequence DESC LIMIT 1");
+        let stop = last_answer("stopped'");
+        let next = last_answer("answered' AND start = 2 ORDER BY sequence LIMIT 1");
+        assert_eq!((event.len(), stop.len()), (1, usize::from(!is_killed)));
+        assert_eq!(next, if is_killed { &event } else { &stop }[..]);
+        // Both have as many digits.
+        assert!(
+            stop.iter().all(|stop| *stop > event[0]),
+            "{event:?} {stop:?}"
+        );
+    }
 }
 
 /// Whoever starts a node can have `TZ` and `TZDIR` set for a program of their own. The reason in the entry tells a node that

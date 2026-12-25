@@ -1,8 +1,9 @@
-//! What this crate writes into the [journal](kelva_base::journal): the events of the rules, and how long the longest one of
-//! a rule can be.
+//! What this crate writes into the [journal](kelva_base::journal): the events of the rules, how long the longest one of a
+//! rule can be, and how things stand with a rule when its recorder stops.
 
 pub(crate) mod code;
 pub(crate) mod size;
+pub(crate) mod stopped;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,12 +20,14 @@ use serde::{Deserialize, Serialize};
 
 use self::code::{Code, Halt, Reason, Said, Word};
 pub use self::size::{EventTooLong, longest_event_fits};
+use self::stopped::RuleStopped;
 use crate::event::{
     AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, StoredState, StoredStateCode, Subject,
 };
 
 journal_kinds! {
     RuleAnswered = "faults.rule.answered";
+    RuleStopped = "faults.rule.stopped";
 }
 
 /// A fault rule said something else of a piece of equipment than in the frame before, or frames of it are lost before

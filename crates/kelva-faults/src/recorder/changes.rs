@@ -11,6 +11,7 @@ use kelva_runtime::frame::{
 };
 
 use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredState, Subject};
+use crate::journal::stopped::SessionEnd;
 use crate::journal::{bounded, to_the_microsecond};
 
 /// What an event has instead of its session while nobody knows that. The first session is 1, and the store takes no event
@@ -158,6 +159,25 @@ impl Changes {
         self.missing
     }
 
+    /// How things stand at the end of `session`, when the queue has dropped so many frames after the last one that is here.
+    pub(super) fn end(&self, session: u64, dropped: u64) -> SessionEnd {
+        SessionEnd {
+            subject: self.subject.clone(),
+            session,
+            evaluated: self.evaluated,
+            refused: self.refused,
+            lost: Lost {
+                frames: self.missing.frames + dropped,
+                events: self.missing.events,
+            },
+        }
+    }
+
+    /// The stamp of what the recorder does now.
+    pub(super) fn stamp(&self) -> Stamp {
+        self.stamps.now()
+    }
+
     pub(super) fn period(&self) -> Duration {
         self.period
     }
@@ -252,7 +272,7 @@ impl Changes {
             refused: 0,
             lost: Lost::default(),
         };
-        let found = self.stamps.now();
+        let found = self.stamp();
         // The last step, so that no panic loses a count.
         event.refused = mem::take(&mut self.refused);
         event.lost = mem::take(&mut self.missing);

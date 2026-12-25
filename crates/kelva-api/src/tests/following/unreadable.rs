@@ -9,7 +9,7 @@ use kelva_faults::store::StoreError;
 use serde_json::{Value as Json, json};
 use tokio::time::sleep;
 
-use super::going_on::{ids, with_many_events};
+use super::going_on::{events_up_to, ids, with_many_events};
 use super::store::{an_hour_later, listen, next_of, numbers, of_events};
 use crate::tests::support::*;
 
@@ -82,7 +82,7 @@ async fn the_last_events_are_there_again_once_they_can_be_read() {
     // Only that of the rule that runs.
     assert_eq!(
         (last[0]["sequence"].as_u64(), last.as_array().unwrap().len()),
-        (Some(4), 1)
+        (Some(5), 1)
     );
 }
 
@@ -127,7 +127,7 @@ async fn when_all_the_newest_events_cannot_be_read_nothing_is_left_out() {
     assert_eq!(last_id.as_deref(), Some("0"));
     let mut follower = Follower::open(&mut api, last_id.as_deref()).await;
     follower.expect("snapshot").await;
-    for number in 1..=count {
+    for number in events_up_to(count) {
         let said = follower.next().await.unwrap();
         let name = if number <= 5 {
             "fault_event"
@@ -265,7 +265,7 @@ async fn a_damaged_part_of_the_file_keeps_no_other_event_from_anybody() {
     // One that reads through it is told which ones are lost to it, and gets every other one.
     let mut follower = Follower::open(&mut api, Some("0")).await;
     follower.expect("snapshot").await;
-    for number in 1..=newest {
+    for number in events_up_to(newest) {
         let said = follower.next().await.unwrap();
         let (name, sequence) = if damaged.contains(&number) {
             ("unreadable_event", &said.data["sequence"])
