@@ -955,7 +955,7 @@
             "type": "array"
           },
           "last_evaluated_at": {
-            "description": "The last time known at which the rule said `fault` or `clear`, with this event counted. Null when none\nis known. After a loss of power or a kill it can be older than the truth.",
+            "description": "The last time known at which the rule said `fault` or `clear`, with this event counted. Null when none\nis known. After a loss of power, a kill or a stop with a busy disk it can be older than the truth.",
             "format": "date-time",
             "type": [
               "string",

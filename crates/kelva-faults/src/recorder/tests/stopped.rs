@@ -191,6 +191,26 @@ fn with_nothing_to_store_a_stop_waits_a_second_for_a_busy_store_and_not_the_five
     assert_eq!(next_start(&site.folder).1.last, Some(last_event));
 }
 
+/// It has the five seconds of every event. Only the entry of the stop has less.
+#[test]
+fn an_event_that_waits_at_the_stop_outlasts_a_store_that_is_busy_for_more_than_a_second() {
+    let mut site = Site::new(ROOM);
+    let recorder = site.backlog.next_turn().open(&site.store).unwrap();
+    let (worker, tells) = its_worker(recorder);
+    site.finds(1);
+    site.scan_ends();
+    let lock = other(&site.folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let frees = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(1_500));
+        lock.execute_batch("ROLLBACK").unwrap();
+    });
+    assert_eq!(stops(worker, &tells), Stopped::default());
+    frees.join().unwrap();
+    site.has_stored_all_in(&[1]);
+    assert_eq!(ends_in(&site.folder).len(), 1);
+}
+
 #[test]
 fn a_slow_disk_has_the_entry_of_a_stop_once_and_the_guard_ends_that() {
     let (log, _guard) = Log::new();
@@ -267,6 +287,22 @@ fn a_stop_before_the_store_has_said_which_session_it_is_leaves_no_entry() {
     lock.execute_batch("ROLLBACK").unwrap();
     assert_eq!(ends_in(&folder), []);
     assert_eq!(reasons(&log), ["the session of the recorder is not known"]);
+}
+
+#[test]
+fn a_recorder_that_is_stopped_before_it_was_told_to_begin_stores_nothing() {
+    let mut site = Site::new(ROOM);
+    site.finds(1);
+    site.scan_ends();
+    let recorder = site.backlog.next_turn().open(&site.store).unwrap();
+    let recording = recorder.start(Heartbeat::default()).unwrap();
+    let unstored = Stopped {
+        unstored: 1,
+        frames_lost: 0,
+    };
+    assert_eq!(recording.stop(), Ok(unstored));
+    assert_eq!(stored(&site.folder), []);
+    assert_eq!(ends_in(&site.folder), []);
 }
 
 /// Nobody asked it to stop, or somebody else goes on with its events. Neither is a stop in order.

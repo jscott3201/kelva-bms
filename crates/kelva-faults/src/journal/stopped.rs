@@ -21,8 +21,8 @@ pub(crate) struct SessionEnd {
 /// The recorder of a fault rule has stopped in order, after the last frame and after every event of the rule. The entry is
 /// about the equipment. It is no event: the rule may have said nothing new since the last one.
 ///
-/// After a crash there is none, and there can be none after a stop in order: when the store was busy or failed, when an event
-/// was not stored, and when the session had no event. Then the last event of the rule says what is known.
+/// After a crash there is none. A stop in order can leave none either, for example when the store was busy or failed, when an
+/// event was not stored, and when the session had no event. Then the last event of the rule says what is known.
 ///
 /// Times that end in `_utc_us` are of the civil clock, in microseconds since 1970. They are labels, because that clock can
 /// be set.

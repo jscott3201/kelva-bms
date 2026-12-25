@@ -520,7 +520,7 @@ impl Worker {
         for wait in waits(self.longest_wait) {
             let told = self.told.recv_timeout(wait);
             self.hears(told.ok());
-            if self.stops_since.is_some() || told == Err(RecvTimeoutError::Disconnected) {
+            if told != Err(RecvTimeoutError::Timeout) {
                 return;
             }
             if !matches!(self.take_next(), Some(Look::Empty | Look::Closed)) {
