@@ -9,11 +9,14 @@ use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 
 use crate::offset::Offset;
+use crate::restart::Decided;
 
 /// The record of one frame: its answer, when it was, and what it ran on.
 ///
 /// There is one for each frame that came due and was looked at, whether the program ran or not. A
-/// frame that was missed has none: the next record counts it in [`skipped`](Self::skipped).
+/// frame that was missed has none: the next record counts it in [`skipped`](Self::skipped). An instant that comes
+/// [too soon](crate::restart) for a program that goes on from a stored state is no frame at all. It has none, and nothing
+/// counts it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
     /// The run of the program that the frame belongs to.
@@ -23,13 +26,16 @@ pub struct Frame {
     /// While an input is held there is no new run yet, and the frames count on in the old one. Those of
     /// an instance that has not run yet count from its first instant.
     pub number: u64,
-    /// The time that the program was told, or would have been if it had run. It counts from
+    /// The time that the program was told, or would have been if it had run. It is zero at
     /// [`Run::origin`] and says nothing about the time of day.
     ///
     /// For a frame that is no more than a quarter of the period late it is exactly `number` periods. A
     /// later one is no observation of its instant, and it is told when it really ran: `number` periods
     /// and [`late_by`](Self::late_by). In a held frame it counts on in the old run, as `number` does,
     /// and no program was told it.
+    ///
+    /// A [restored](RunStart::Restored) run goes on in the time of its state. All of its frames have as many periods more as
+    /// the program had by then, with one for the first of them.
     pub engine_time: Duration,
     /// When the frame was due, on the monotonic clock.
     pub due: MonotonicTime,
@@ -78,29 +84,37 @@ impl Frame {
     }
 }
 
-/// One run of a program, from a fresh state on.
+/// One run of a program, from a fresh state on or from a stored one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Run {
-    /// The first run of an instance is 1. A number higher than in the record before means that the
-    /// program started fresh.
+    /// The first run of an instance is 1. A number higher than in the record before means that another run began: the
+    /// program started fresh, or it went on from a stored state after frames that could not run.
     pub number: u64,
     /// Why the run began.
     pub cause: RunStart,
     /// Where in its period the instance runs. It is the same in every run of an instance, and in every instance
     /// of the same rule on the same equipment. No time of the program has it in it.
     pub offset: Offset,
-    /// When its first frame was due. The time of the program counts from here.
+    /// When its first frame was due. The time of the program counts from here, on from that of its state when it is a
+    /// [restored](RunStart::Restored) one.
     pub origin: MonotonicTime,
     /// The reading of the clock at which it began. The first run begins with its instance, so up to a period
-    /// before [`origin`](Self::origin). Every other one begins in its first frame.
+    /// before [`origin`](Self::origin). Every other one begins in its first frame, and so does a restored one.
     pub began: Moment,
+    /// What the start of the node [decided](crate::restart) about the state that the stop before it had stored. The first run
+    /// with a frame that the engine accepted has it from that frame on. It is `None` before that, and in every later run.
+    /// Nobody decides that yet, so it is `None` in every run (AIO-685).
+    pub decided: Option<Decided>,
 }
 
-/// Why a program began in a fresh state.
+/// Why a run of a program began. In every one but a restored one the program is in a fresh state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunStart {
     /// The instance started.
     Load,
+    /// The instance started after an orderly stop in which it had missed nothing, and the program goes on from the state that
+    /// it had then. No instance begins a run like that yet (AIO-685).
+    Restored,
     /// The inputs passed the gate again after they had not, or for the first time.
     InputsBack,
     /// At least one instant since the last accepted frame has no accepted frame: it was missed, or its
@@ -147,7 +161,7 @@ impl RunStart {
             Self::FrameMissed | Self::FrameLate => 4,
             Self::NotContinuous => 5,
             // An instance that has not run yet lost nothing.
-            Self::Load => 6,
+            Self::Load | Self::Restored => 6,
         }
     }
 }
@@ -174,7 +188,8 @@ pub enum NotEvaluated {
     InputHeld(HeldInput),
     /// The program ran, and since it started fresh it has not run for as long as its delays can take
     /// [together](crate::rule::FaultRule::settling). It may hold back a fault that is there. A frame that
-    /// was too late to count for its instant says this too. The record has the outputs.
+    /// was too late to count for its instant says this too, and so does the first one after a
+    /// [restore](RunStart::Restored), however long the program had run. The record has the outputs.
     Restarted,
     /// The engine refused the frame and changed nothing, or it gave an answer that does not fit the
     /// program: more or fewer values than the program has outputs, or one of another type than its output

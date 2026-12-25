@@ -160,6 +160,35 @@ fn an_instance_that_starts_after_a_loss_lost_nothing_and_knows_when_it_was() {
     assert!(!instance.step_since_frame);
 }
 
+/// Of a stored state, all of this start counts: a step that was told before the instance began, and one that it has heard.
+#[test]
+fn whoever_goes_on_from_before_the_start_may_have_lost_the_time_of_each_step_of_this_start() {
+    let possible = |instance: &Listener| {
+        let LostTime {
+            confirmed,
+            possible,
+        } = instance.lost_time();
+        assert_eq!(confirmed, Duration::ZERO);
+        possible
+    };
+    let (clock, losses) = simulated();
+    let mut before = listener(&losses, [1]);
+    losses.lapsed([point(1)]);
+    assert_eq!(possible(&before), Duration::ZERO);
+    step(&clock, &losses);
+    let after = listener(&losses, [1]);
+    for _ in 0..2 {
+        assert_eq!([&before, &after].map(possible), [LARGEST_STEP; 2]);
+        hears(&mut before);
+    }
+
+    // The same for a step that nobody told of but the instance that found it.
+    let (_, losses) = simulated();
+    let [mut finds, other] = [1, 2].map(|number| listener(&losses, [number]));
+    finds.tell_of_the_step();
+    assert_eq!([&finds, &other].map(possible), [LARGEST_STEP; 2]);
+}
+
 #[test]
 fn a_loss_is_heard_again_after_a_panic_in_the_middle_of_it() {
     let (clock, losses) = simulated();

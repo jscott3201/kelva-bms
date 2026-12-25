@@ -2292,7 +2292,7 @@
         ]
       },
       "Run": {
-        "description": "The run of the program that the event is from. A run begins with nothing remembered.",
+        "description": "The run of the program that the event is from. A run begins with nothing remembered, but for a `restored` one.",
         "properties": {
           "began_because": {
             "$ref": "#/components/schemas/RunCause"
@@ -2335,6 +2335,11 @@
               "panicked",
               "not_continuous"
             ],
+            "type": "string"
+          },
+          {
+            "const": "restored",
+            "description": "The rule had missed nothing in an orderly stop, and goes on with what it remembered.",
             "type": "string"
           },
           {

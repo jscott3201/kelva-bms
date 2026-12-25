@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use super::*;
 use crate::journal::SnapshotsRefused;
 use crate::record::tests::Folder;
+use crate::rule::RestartClass;
 use crate::tests::made_up_rule::{another_revision, binding};
 
 const FILL: u8 = 0xAB;
@@ -274,4 +275,36 @@ fn a_text_that_is_too_long_for_a_version_is_not_even_read_and_the_longest_versio
     insert_of(&folder, 2, WRITTEN_BY, &"9".repeat(64));
     let counted = refused(&folder, WRITTEN_BY + 1).unwrap().unwrap();
     assert_eq!(counted.snapshots, 1);
+}
+
+/// It is not worth a look into the store: there is no table here, and that would be told.
+#[test]
+fn a_start_looks_for_the_snapshot_of_a_rule_only_when_its_class_can_go_on_from_one() {
+    let found = |folder: &Folder, class| {
+        let mut rule = Table::new().bound();
+        rule.restart_class = class;
+        let mut connection = Connection::open(folder.file()).unwrap();
+        let moment = connection.transaction().unwrap();
+        Found::look_for(&moment, &rule, equipment(1), &next_start())
+    };
+    let folder = Folder::new();
+    for class in [RestartClass::Counter, RestartClass::Daily] {
+        let nothing = found(&folder, class).snapshot;
+        assert_eq!(nothing.unwrap_err(), Refusal::NoSnapshot, "{class:?}");
+    }
+    let unreadable = found(&folder, RestartClass::DelayAndWindow).snapshot;
+    assert!(matches!(unreadable, Err(Refusal::Unreadable(_))));
+
+    let folder = Folder::new();
+    store(&folder, [snapshot(&NAME, b"a state")]);
+    let there = found(&folder, RestartClass::DelayAndWindow);
+    assert_eq!(there.snapshot.unwrap().state, b"a state");
+    assert_eq!(there.boot, next_start().boot);
+    let nothing = found(&folder, RestartClass::Counter).snapshot;
+    assert_eq!(nothing.unwrap_err(), Refusal::NoSnapshot);
+
+    // Nobody could look at all, such as when the store stays busy.
+    let found = Found::unreadable(StoreError::Busy, &next_start());
+    assert_eq!(found.snapshot.unwrap_err().code(), "damaged");
+    assert_eq!(found.boot, next_start().boot);
 }

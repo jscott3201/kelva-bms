@@ -52,6 +52,7 @@ use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::id::PointId;
 
 use crate::continuity::{Break, Judged, WentBack};
+use crate::gap::LostTime;
 #[cfg(test)]
 use crate::tests::faults::{Faults, Place};
 
@@ -288,6 +289,27 @@ impl Listener {
         let points = self.inputs.iter().map(|input| &input.point);
         let lapses = points.filter_map(|point| told.lapses.get(point));
         { told.step.iter().chain(lapses) }.any(|loss| loss.number > self.heard)
+    }
+
+    /// What was lost in this start of the node, as far as anybody has told, before the instance began too. Nobody says how
+    /// much a step was that may have been a loss, only that it was more than [`LARGEST_STEP`]. So none is confirmed.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "an instance asks this with the next part of AIO-685"
+        )
+    )]
+    pub(crate) fn lost_time(&self) -> LostTime {
+        let has_stepped = lock(&self.losses.0.told).step.is_some();
+        LostTime {
+            confirmed: Duration::ZERO,
+            possible: if has_stepped {
+                LARGEST_STEP
+            } else {
+                Duration::ZERO
+            },
+        }
     }
 
     /// The step that a tracker found, when no report explains it.

@@ -64,7 +64,7 @@ pub(crate) struct RuleAnswered {
     engine_message: Option<String>,
     /// The run of the program that the frame belongs to. The first run since the rule was loaded is 1.
     run_number: u64,
-    /// Why the program began that run in a fresh state.
+    /// Why the program began that run. In every one but a restored one it is in a fresh state.
     run_cause: Word<RunStart>,
     /// Where in its period the rule runs, in milliseconds.
     run_offset_ms: u64,
@@ -72,7 +72,8 @@ pub(crate) struct RuleAnswered {
     run_origin_ns: u64,
     /// The place of the frame in its run. The first is 0.
     frame_number: u64,
-    /// The time that the program was told, from the start of its run.
+    /// The time that the program was told. It counts from the start of the run, or on from the stored state in a restored
+    /// one.
     engine_time_ns: u64,
     /// When the frame was due, from the first run that the session saw. Compare it inside one session only.
     due_ns: u64,

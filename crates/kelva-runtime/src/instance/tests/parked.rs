@@ -56,6 +56,7 @@ fn an_instance_that_is_parked_from_its_start_orders_no_engine_and_none_of_its_fr
         offset: Offset::of("MADE-UP", equipment, instance.period()),
         origin: instance.next_due(),
         began: now,
+        decided: None,
     };
     drop(started);
     stays_parked(&mut instance, &table, &why, run);

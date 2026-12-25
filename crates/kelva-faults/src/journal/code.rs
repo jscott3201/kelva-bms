@@ -167,6 +167,7 @@ codes!(HoldCause {
 
 codes!(RunStart {
     "load" = (RunStart::Load),
+    "restored" = (RunStart::Restored),
     "inputs_back" = (RunStart::InputsBack),
     "frame_missed" = (RunStart::FrameMissed),
     "frame_late" = (RunStart::FrameLate),

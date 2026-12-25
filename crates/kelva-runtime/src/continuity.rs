@@ -15,7 +15,10 @@
 //! The trackers are the engine's own, from its crate `oce-cadence`, and nothing else in the node answers
 //! that question. This module holds what a host owes them:
 //!
-//! - It gives the engine's times. They are seconds since the run began, and the node reads a boot clock.
+//! - It gives the engine's times. They are seconds since the run began, and the node reads a boot clock. In a run that goes
+//!   on from a stored state they count from where that state was: its first frame comes a period after the last one before
+//!   the stop, however long the node was away. The engine has a last frame then that no tracker of this process was told
+//!   of. So they say of that first frame that it is not continuous, and go on from there.
 //!   A frame has the time of its instant only when the engine finds it nearest to the very instant that
 //!   the node ran it for: a frame that is due at 10 s and runs at 14 s is near the instant at 15 s, and
 //!   is no observation of it.
@@ -102,6 +105,21 @@ impl Grid {
         self.instant(index).saturating_add(late_by)
     }
 
+    /// The number of the instant that comes after a frame that was told this time. `None` when that is the time of no
+    /// instant, or the next one is past the end of the grid.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "an instance asks this with the next part of AIO-685"
+        )
+    )]
+    pub(crate) fn after(self, engine_time: Duration) -> Option<u64> {
+        let next = self.last_due(engine_time).checked_add(1)?;
+        let is_an_instant = self.instant(next - 1) == engine_time;
+        (is_an_instant && self.place(next, Duration::ZERO).is_ok()).then_some(next)
+    }
+
     /// Where a frame lies that ran `late_by` after instant `index`, for which it ran.
     ///
     /// # Errors
@@ -183,8 +201,10 @@ pub(crate) fn longest_silence(
 /// The continuity of the frames of one engine: what every tracker together says.
 #[derive(Debug)]
 pub(crate) struct Continuity {
-    /// When the first frame of the run was due. The times that the trackers are told count from here.
+    /// When the first frame of the run was due.
     origin: MonotonicTime,
+    /// The time that the program is told there. The times that the trackers are told are the program's.
+    from: Duration,
     frames: Tracker,
     /// In the order of the rule's inputs. `None` for one that needs no tracker.
     inputs: Vec<Option<InputTracker>>,
@@ -242,11 +262,13 @@ impl fmt::Display for WentBack {
 }
 
 impl Continuity {
-    /// The trackers for an engine that has run no frame, whose frames are due on `grid`, the first of them at `origin`.
-    /// `gaps` has the [longest silence](longest_silence) of each input, in the order of the rule.
+    /// The trackers for an engine that no tracker belongs to yet, whose frames are due on `grid`, the next of them at
+    /// `origin` on the boot clock and at `from` for the program. That is zero for an engine that has run no frame. `gaps`
+    /// has the [longest silence](longest_silence) of each input, in the order of the rule.
     pub(crate) fn new(
         grid: Grid,
         origin: MonotonicTime,
+        from: Duration,
         gaps: impl IntoIterator<Item = Option<MaxGap>>,
     ) -> Self {
         let input = |gap: MaxGap| InputTracker {
@@ -255,6 +277,7 @@ impl Continuity {
         };
         Self {
             origin,
+            from,
             frames: Tracker::new(grid.cadence),
             inputs: gaps.into_iter().map(|gap| gap.map(input)).collect(),
         }
@@ -292,7 +315,7 @@ impl Continuity {
         // Each is asked, because each has to have a token of this frame.
         for (input, reading) in self.inputs.iter_mut().zip(readings) {
             if let (Some(input), Some(reading)) = (input, reading) {
-                let arrived = seconds_between(self.origin, reading.received);
+                let arrived = seconds_after(self.from, self.origin, reading.received);
                 let arrived = arrived.min(placed.readings_until);
                 let verdict = input.judge(placed.seconds, marks, reading.stamp.sequence, arrived);
                 inputs_go_on &= verdict.is_some_and(|verdict| verdict.continuous);
@@ -407,12 +430,13 @@ impl InputTracker {
     }
 }
 
-/// How many seconds after `origin` it is at `time`. Below zero when that is before it.
-fn seconds_between(origin: MonotonicTime, time: MonotonicTime) -> f64 {
-    let nanos =
-        |time: MonotonicTime| i128::try_from(time.since_origin().as_nanos()).unwrap_or(i128::MAX);
-    // The difference is exact. Only the seconds are rounded.
-    seconds_from_nanos(nanos(time) - nanos(origin))
+/// What the program's time is at `time`, in seconds, when it is `from` at `origin`. Below zero when `time` is that much
+/// earlier.
+fn seconds_after(from: Duration, origin: MonotonicTime, time: MonotonicTime) -> f64 {
+    let nanos = |time: Duration| i128::try_from(time.as_nanos()).unwrap_or(i128::MAX);
+    // The sum is exact, and none of the three is near the end of the type. Only the seconds are rounded.
+    let since = nanos(time.since_origin()) - nanos(origin.since_origin());
+    seconds_from_nanos(nanos(from) + since)
 }
 
 #[cfg(test)]

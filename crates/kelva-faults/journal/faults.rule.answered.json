@@ -135,7 +135,7 @@
       ]
     },
     "engine_time_ns": {
-      "description": "The time that the program was told, from the start of its run.",
+      "description": "The time that the program was told. It counts from the start of the run, or on from the stored state in a restored\none.",
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
@@ -278,9 +278,10 @@
       "type": "string"
     },
     "run_cause": {
-      "description": "Why the program began that run in a fresh state.",
+      "description": "Why the program began that run. In every one but a restored one it is in a fresh state.",
       "enum": [
         "load",
+        "restored",
         "inputs_back",
         "frame_missed",
         "frame_late",

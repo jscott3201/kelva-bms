@@ -337,6 +337,28 @@ fn a_gap_that_no_clock_can_measure_starts_the_rule_fresh() {
     behind.is_unknown(WhyUnknown::ClockReadsEarlier);
 }
 
+/// A later look can find nothing against the state, and it is gone all the same. Only trust in the clock can still come.
+#[test]
+fn every_no_ends_the_state_but_that_of_a_clock_that_is_not_trusted_yet() {
+    for why in WhyUnknown::ALL {
+        let waits = why == WhyUnknown::ClockNotTrustedNow;
+        assert_eq!(
+            Decision::GapUnknown(why).drops_the_state(),
+            !waits,
+            "{why:?}"
+        );
+    }
+    for no in [
+        Decision::ClassStartsFresh,
+        Decision::Refused(Refusal::NoSnapshot),
+        Decision::GapTooLong(HOUR),
+    ] {
+        assert!(no.drops_the_state(), "{no:?}");
+    }
+    let (gap, at) = (seconds(300), STOP.due());
+    assert!(!Decision::Restored { gap, at }.drops_the_state());
+}
+
 /// Everything else is as good as it can be: the same boot, and a gap of a period.
 #[test]
 fn a_rule_that_counts_events_or_judges_a_day_does_not_go_on_and_the_others_do() {

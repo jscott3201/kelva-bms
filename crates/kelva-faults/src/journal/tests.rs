@@ -96,6 +96,7 @@ fn the_stored_words_are_these() {
     ]);
     words(&[
         (RunStart::Load, "load"),
+        (RunStart::Restored, "restored"),
         (RunStart::InputsBack, "inputs_back"),
         (RunStart::FrameMissed, "frame_missed"),
         (RunStart::FrameLate, "frame_late"),
