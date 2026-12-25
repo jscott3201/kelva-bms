@@ -72,7 +72,8 @@ fn records(text: &str) -> Value {
     as_json(&rows_of(accepted(text).site()).unwrap(), |_| true)
 }
 
-/// Every reason of the refusal: the row and the field with the name of the problem, and that there is no difference.
+/// Every reason of the refusal: the row and the field with the name of the problem, and that there is no difference. The last
+/// line of the text counts all of them.
 fn reasons(refused: &NotWanted) -> Vec<String> {
     let text = refused.to_string();
     assert!(!text.replace('\n', "").contains(is_unsafe), "{text:?}");
@@ -95,7 +96,15 @@ fn reasons(refused: &NotWanted) -> Vec<String> {
         };
         format!("{}: no difference", row.record)
     });
-    of_rows.chain(change).collect()
+    let reasons: Vec<_> = of_rows.chain(change).collect();
+    let last = text.lines().next_back().unwrap();
+    let count = last.strip_suffix(if reasons.len() == 1 {
+        " finding"
+    } else {
+        " findings"
+    });
+    assert_eq!(count, Some(&*reasons.len().to_string()), "{text}");
+    reasons
 }
 
 /// Every line of the rule: what the file names, what the head has, who has set that, and then what the site is to have. In
@@ -282,11 +291,48 @@ fn everything_that_is_in_the_way_is_told_at_once_and_each_thing_once() {
         "pump : NotARow",
         "pump : NotARow",
         "role rights: NotARow",
+        // Of both of them, although the value of one is wrong too.
+        "setting : NoSuchSetting",
         "setting : NoSuchSetting",
         "setting value: NoSuchZone",
         "setting value: NotARow",
     ];
     assert_eq!(found, expected);
+}
+
+/// Either can have the name of a person in it, and the debug form of a result is what goes into the log by mistake.
+#[test]
+fn the_debug_form_of_what_comes_out_has_no_name_and_no_reason_of_the_site() {
+    let mut head = records(&good());
+    let texts = head.as_object().unwrap().values().flat_map(|rows| {
+        let rows = rows.as_object().unwrap().values();
+        rows.flat_map(|row| [&row["name"], &row["device_fault_reason"]])
+    });
+    let texts: Vec<_> = texts.filter_map(Value::as_str).collect();
+    let texts: Vec<_> = texts.into_iter().map(str::to_owned).collect();
+    assert_eq!(texts.len(), 7);
+    let is_silent = |it: &dyn std::fmt::Debug| {
+        let shown = format!("{it:?} {it:#?}");
+        assert!(texts.iter().all(|text| !shown.contains(text)), "{shown}");
+        shown
+    };
+    let other = accepted(&edit(&good(), "Operating mode", "Mode"));
+    let wanted = Head::of(&head).wanted(&other).unwrap();
+    let shown = is_silent(&wanted);
+    let says = format!("rows: {}, zone: ZoneName", wanted.rows.len());
+    assert!(
+        shown.contains(&says) && shown.contains("changes: 1"),
+        "{shown}"
+    );
+
+    let name = json!({ "name": texts[0], "device_fault_reason": texts[6] });
+    head["point"]["two\nlines"] = name.clone();
+    head["setting"]["site.owner"] = name.clone();
+    head["role"] = json!({ "night": name });
+    let unknown = [(Section::Model, json!({ "pump": { "P1": name } }))];
+    let refused = Head::with(&head, &unknown).wanted(&other).unwrap_err();
+    assert!(refused.change.is_some() && refused.rows.is_some());
+    let _ = is_silent(&refused);
 }
 
 #[test]

@@ -35,7 +35,7 @@ use kelva_model::rows::{Difference, Fields, HeadRows, NoDifference, RowId, SiteR
 use kelva_model::section::Section;
 use kelva_runtime::author::Author;
 
-use super::finding::{At, Findings, Problem, Refused};
+use super::finding::{At, Findings, Problem, Refused, counted};
 use super::rows::{NoRow, TIME_ZONE, from_rows, rows_of};
 use super::{Configuration, Site};
 
@@ -45,8 +45,7 @@ const OF_THE_FILE: [Record; 5] = [NETWORK, DEVICE, POINT, FAULT_RULE, RULE_INPUT
 /// The sections that say what the node runs. The others can be wrong without that being so.
 const RUN: [Section; 3] = [Section::Drivers, Section::Control, Section::Settings];
 
-/// What the head is to be, so that it says what the node file does.
-#[derive(Debug)]
+/// What the head is to be, so that it says what the node file does. Its debug form does not show what a row says.
 pub struct Wanted {
     /// Every row that the head is to have.
     pub rows: SiteRows,
@@ -60,6 +59,18 @@ pub struct Wanted {
     pub difference: Difference,
     /// The two time zones, when the file names another one than the site keeps.
     pub ignored_zone: Option<IgnoredZone>,
+}
+
+/// Without what the rows and the site say, because this goes into the log: a name and a reason can name a person.
+impl fmt::Debug for Wanted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Wanted")
+            .field("rows", &self.rows.len())
+            .field("zone", self.zone.name())
+            .field("changes", &self.difference.rows().len())
+            .field("ignored_zone", &self.ignored_zone)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A time zone of the file that is not published, because somebody else has set that of the site, or nobody can say who
@@ -106,21 +117,33 @@ impl Wanted {
         let runs = |section| RUN.contains(&section);
         let is_whole = !matches!(difference, Err(NoChange::Row(_)));
         let is_same = matches!(&difference, Ok(it) if it.rows().is_empty());
-        // A plan looks at every row that there is then.
+        // A plan looks at every row that there is then. Otherwise the known rows of what does not run are put aside.
         let is_planned = is_whole && !is_same;
-        let or_unknown = those(&rows, |row, _| section_of(row).is_none_or(runs));
-        let wrong = check::of_rows(if is_planned { &rows } else { &or_unknown });
+        let stays_aside = |row: &RowId, _: &mut _| section_of(row).is_some_and(|it| !runs(it));
+        let mut aside: SiteRows = match is_planned {
+            true => SiteRows::new(),
+            false => rows.extract_if(.., stays_aside).collect(),
+        };
+        let wrong = check::of_rows(&rows);
+        rows.append(&mut aside);
         let findings = Findings::new();
         for it in wrong.first() {
             findings.add(At::Row(it.place.clone()), Problem::NotARow(it.problem));
         }
         findings.left_out(wrong.more());
+        // Whatever else is wrong with one.
+        let is_unknown = |row: &&RowId| row.record == SETTING.name() && row.key != TIME_ZONE;
+        for row in rows.keys().filter(is_unknown) {
+            let (row, field) = (row.clone(), None);
+            findings.add(At::Row(check::Place { row, field }), Problem::NoSuchSetting);
+        }
 
-        // Without the settings that are told above, because of which nobody would look at the others.
+        // Without the settings: those are told above, and because of one nobody would look at the others. A time zone that
+        // is right comes along.
         let of_what_runs = those(&rows, |row, fields| match section_of(row) {
             Some(Section::Settings) => {
-                let alone = SiteRows::from([(row.clone(), fields.clone())]);
-                check::of_rows(&alone).is_empty()
+                let alone = || SiteRows::from([(row.clone(), fields.clone())]);
+                *row == time_zone_row() && check::of_rows(&alone()).is_empty()
             }
             section => section.is_some_and(runs),
         });
@@ -255,12 +278,14 @@ impl fmt::Display for NoChange {
 
 impl fmt::Display for NotWanted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (&self.change, &self.rows) {
-            (Some(change), Some(rows)) => write!(f, "{change}\n{rows}"),
-            (Some(change), None) => change.fmt(f),
-            (None, Some(rows)) => rows.fmt(f),
-            (None, None) => Ok(()),
-        }
+        let change = self.change.iter().map(|it| it as &dyn fmt::Display);
+        let rows = self.rows.iter().flat_map(|it| &it.findings);
+        let rows = rows.map(|it| it as &dyn fmt::Display);
+        counted(
+            f,
+            change.chain(rows),
+            self.rows.as_ref().map_or(0, |it| it.more),
+        )
     }
 }
 
