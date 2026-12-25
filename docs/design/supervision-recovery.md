@@ -431,7 +431,7 @@ itself:
 | A core fault, ending the process from inside; the node's own restart for frozen services, with the same exit code; and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
 | A stop for an update (console request) | Kept and checked at the next start (updater note) |
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
-| A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
+| A stop for a return (console request) | Claims that this build placed since the switch are released, paced; the others are kept (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
 
 For a restore or a rollback the updater goes on only when the node tried to release every claim, which the node's `end`
@@ -559,11 +559,11 @@ rules hold for it:
   tries again.
 - **It needs neither the file nor the head.** What the driver needs to reach the device stands in the store with each open claim, as it
   was at the last write: the network with its settings, the address and the place on the device. When the file cannot even say where
-  the store is, the start takes the place that the service unit names for this one case, `/var/lib/kelva/store/`. Without such a
-  unit it says that it could not look for claims.
+  the store is, the start takes the place that the service unit names for this one case, `/var/lib/kelva/store/`. It never makes a
+  new store there, and a restore that is under way still keeps that store closed. Without such a unit it says that it could not look for claims.
 - **In the health window of an update it releases nothing,** because the updater goes back to the build before, and that build goes
   on with the claims. The node knows the window by the updater's file `/run/kelva-updater/window.json`
-  ([node-updater.md](node-updater.md), "The health window"). A claim that the new build itself has made in the window is then
+  ([node-updater.md](node-updater.md), "The health window"; AIO-271, v0.12, since there is no updater before). A claim that the new build itself has made in the window is then
   treated as after a crash of that build: its value is listed as an orphan. After the window, and at the start that a return
   makes, the start does release: nobody else would.
 
@@ -788,7 +788,7 @@ stated time with claims kept, also when the part holds its lock; that a stop ask
 limits; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
 lock past the guard; an abandoned writer that wakes is refused by its generation;
 a slow commit of a service keeps its answer and trips nothing; a slow change of a core part stops nothing; a stop
-signal releases automation while a planned restart and a console stop keep every claim and a return stop releases only this start's; a restricted start releases before collection starts; a driver
+signal releases automation while a planned restart and a console stop keep every claim and a return stop releases only what the new build placed; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
 on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API

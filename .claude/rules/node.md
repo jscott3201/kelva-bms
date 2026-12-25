@@ -81,7 +81,7 @@ lead moves the rules in when the release opens.
   the node. In a restricted start, record the stop and run the release sweep with only the driver
   write half running, before collection, the scan threads and the services; no start-up grace. The
   unit never gives up restarting. The start log is hostile input to its root reader. From v0.6 a start that is refused for
-  the node file, the head or a taken port releases the claims from before first, but not in an update's health window,
+  the node file, the head, the zone data or a taken port releases the claims from before first, but not in an update's health window,
   which the updater's `/run/kelva-updater/window.json` names (AIO-1264). So the unit has no `ExecStartPre=` check.
 - Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
   while every core child shows progress, or a stop is inside its four minutes.

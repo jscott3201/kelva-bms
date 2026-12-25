@@ -106,8 +106,9 @@ the links in `/usr/bin`; builds are never the package manager's.
   address families limited to Unix sockets, the system-service call filter, and the supplementary groups `kelva`
   (to read the inbox) and `kelva-admin` (to reach the console socket).
 - `kelva-updater-recover.service` runs once at boot, ordered before `kelva-node.service`, and on the failure of any
-  updater unit (`OnFailure=`). It only finishes or undoes file steps that the state record shows in progress, and writes the window's file again; it never
-  starts the node and never waits on it, so it cannot hold up the node's start.
+  updater unit (`OnFailure=`). It only finishes or undoes file steps that the state record shows in progress, and writes the window's file again.
+  At a boot it never starts the node: the service manager does, and the hold is gone with the memory. After a failure it does more
+  (“When the updater itself fails”). It never waits on the node's start, so it cannot hold it up.
 - `kelva-updater-window.service`, ordered after `kelva-node.service`, watches a health window, a return window or a
   restore window. The updater starts it after it starts the node, and `kelva-updater-recover` starts it at boot when
   the record shows a window open. It holds the lock for the window's length. It also starts while a carry-over file is
@@ -266,8 +267,9 @@ kept until the next update is staged, for a rollback.
 updater writes the hold first, so that the service manager does not start the failed build again in the middle of it:
 
 - If the new build is still running, the updater asks it over the console socket to stop for a return. The node
-  releases, paced, every claim it placed since this start (its start counter), keeps the others, and exits.
-- If it crashed or does not stop in time, it cannot release. Its store and history SQLite file are kept, read only, as `failed-<version>/` in each directory
+  releases, paced, every claim that this build placed since the switch, keeps the others, and exits. These are the claims of every start since the last
+  one of another build, since the new build may have been started more than once.
+- If it crashed or does not stop in time, it cannot release. One that does not stop in time is ended before the swap. Its store and history SQLite file are kept, read only, as `failed-<version>/` in each directory
   until the next committed update. The previous build's boot sweep finds the slots that hold a value at the node's
   levels with no claim in its ledger and lists them as orphans, as command authority does, with a High node alarm
   that names the failed build; orphans are never released by themselves.
@@ -527,7 +529,7 @@ is still there. Every step can run twice with the same result: a link
 rename leaves either link whole, and a store or history step looks, in each directory, at which of the live, converted and pre-update files exist
 before it moves one.
 
-`kelva-updater-recover.service` reads the record at boot, before the node starts, and only moves files:
+`kelva-updater-recover.service` reads the record at boot, before the node starts, and only moves files. After a failure of an updater unit it does the same, and what the next paragraph adds:
 
 | Record says | Recovery does |
 | --- | --- |
@@ -539,6 +541,23 @@ before it moves one.
 | return window | Finish any file step; the window unit reopens the window |
 | restoring, rolling back, the swap not begun | Record the act as abandoned; the live store is still the one that ran, and the node starts on it |
 | restoring, rolling back, the swap begun | Finish the swap in each directory and the links; the window unit reopens the window |
+
+**When the updater itself fails** (design lead, 2026-12-25, AIO-546). An updater unit that crashes, is killed or runs into its time
+bound can leave the hold behind, and then neither the service manager nor the console can start the node. A return happens with nobody
+there. So after a failure, without a boot in between, the recover unit does this in order:
+
+1. It ends every step on node data that the failed unit left running.
+2. When the record says stopping or returning, or restoring or rolling back with the swap not begun, the node may still run or be in the
+   middle of its stop. The recover unit asks for the stop of that act and waits for its end as the act does, before it moves a file. A
+   second request for the same stop changes nothing. Without this wait, a start would find a node that still runs, and that node
+   would then end with nobody to start it.
+3. It does what the table says for the record, and writes the window's file where a window is open or about to open.
+4. When the hold is there, or the record says starting or any of the states of point 2, it takes the hold away and starts the node and the
+   window unit, without waiting for either. In every other case it leaves the node as it is, so a node that a person has stopped stays stopped.
+
+When the recover unit fails too, the service manager runs it again, after 1 s at first and then at most 60 s apart, for as long as it
+takes. The window unit has a time bound as the request unit has one: the length of its window and 30 minutes. So no unit that hangs keeps
+the node down for ever.
 
 **The carry-over file at recovery.** In every state recovery has a `kelva` step look for these files, with a limit of 10 s,
 because it runs before the node's start; past it they stay. The step takes away each file whose id is not among those in
