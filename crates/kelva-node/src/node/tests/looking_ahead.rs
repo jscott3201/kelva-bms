@@ -1,6 +1,7 @@
 //! What the check of a node file says of the next start, held against that start.
 
 use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,7 @@ use super::publishing::{HAS_CHANGED, beside_a_hanging_thread, count, leave_no_si
 use super::site_store::SiteStore;
 use crate::configuration::time_zone_row;
 use crate::head::NoHead;
-use crate::look_ahead::{Outlook, Takes, Verdict, is_for, of, takes, verdict};
+use crate::look_ahead::{Outlook, Takes, is_for, of, takes, what_it_means};
 use crate::node::StartFailed;
 
 impl Building {
@@ -223,12 +224,20 @@ fn only_what_a_look_has_found_in_the_store_refuses_a_start_and_not_that_a_look_h
             StartFailed::Store(error.clone()),
             StartFailed::Head(Box::new(of_the_head)),
         ] {
-            let says = verdict(&why, is_damaged);
-            match says {
-                Verdict::Refused => assert!(is_refused, "{why:?}"),
-                Verdict::NotLooked(of) => assert!(!is_refused && *of == error, "{why:?}"),
-                Verdict::Perhaps => panic!("{why:?}"),
-            }
+            let refused = why.to_string();
+            let outlook = what_it_means(Path::new("/node.db"), Err(why), is_damaged);
+            let expected = if is_refused {
+                assert!(matches!(outlook, Outlook::Refused(_)), "{outlook:?}");
+                refused
+            } else {
+                assert!(matches!(outlook, Outlook::NotKnown(_)), "{outlook:?}");
+                format!(
+                    "This check has not looked into the store \"/node.db\": {error}. So it does not say what a start would \
+                     change, and what is in the store can still refuse one. Put that right, and check again before you \
+                     restart the node."
+                )
+            };
+            assert_eq!(outlook.to_string(), expected);
         }
     }
 }
@@ -314,24 +323,16 @@ async fn without_an_answer_to_who_has_set_the_zone_nothing_is_said_for_sure() {
         };
         let file = building.configuration();
         let takes = beside_a_hanging_thread(SECOND, takes(&store, true, &file)).await;
-        match takes {
-            Ok(takes) => {
-                let says = takes.to_string();
-                assert!(
-                    !is_wrong && says.contains("The next start asks again."),
-                    "{says}"
-                );
-            }
-            Err(why) => {
-                assert!(
-                    is_wrong && matches!(verdict(&why, false), Verdict::Perhaps),
-                    "{why}"
-                );
-                assert!(
-                    why.to_string()
-                        .contains("which asks again who has set the time zone")
-                );
-            }
+        let outlook = what_it_means(&building.store(), takes, false);
+        let says = outlook.to_string();
+        if is_wrong {
+            assert!(matches!(outlook, Outlook::NotKnown(_)), "{says}");
+            // Whoever starts the node instead can have a site without one.
+            let advice = "Nobody can say now whether a start is refused. Check again before you restart the node. ";
+            assert!(says.starts_with(advice), "{says}");
+        } else {
+            assert!(matches!(outlook, Outlook::Takes(_)), "{says}");
+            assert!(says.contains("The next start asks again."), "{says}");
         }
     }
 }

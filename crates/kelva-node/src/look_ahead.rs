@@ -17,7 +17,7 @@
 //! | --- | --- |
 //! | rows of the head that the start refuses, a table or a file that is not this node's, a damaged file | [a start is refused](Outlook::Refused) |
 //! | a store that is busy, or that it may not read | [nobody knows](Outlook::NotKnown), and why |
-//! | no answer to who has set the time zone, where the start would be refused without one | the same: the start asks again |
+//! | no answer to who has set the time zone, where the start would be refused without one | [nobody knows](Outlook::NotKnown): the start asks again |
 //! | no store | what the first start publishes, or that its folder is missing |
 //!
 //! **It compares the site and nothing else,** and says so. A start also journals whether the allow list, the level table and
@@ -168,16 +168,7 @@ pub(crate) async fn of(file: &Configuration) -> Outlook {
         Ok(()) => takes(&look, is_there, file).await,
         Err(why) => Err(StartFailed::Store(why)),
     };
-    match taken {
-        Ok(takes) => Outlook::Takes(takes),
-        Err(why) => match verdict(&why, look.has_found_damage()) {
-            Verdict::Refused => Outlook::Refused(why),
-            Verdict::NotLooked(error) => Outlook::NotKnown(not_looked(path, error)),
-            Verdict::Perhaps => {
-                Outlook::NotKnown(format!("Nobody can say whether a start is refused: {why}"))
-            }
-        },
-    }
+    what_it_means(path, taken, look.has_found_damage())
 }
 
 /// The steps of the start itself, with the same functions.
@@ -205,7 +196,7 @@ pub(crate) async fn takes(
 fn not_looked(store: &Path, why: &dyn fmt::Display) -> String {
     format!(
         "This check has not looked into the store {store:?}: {why}. So it does not say what a start would change, and what is \
-         in the store can still refuse one."
+         in the store can still refuse one. Put that right, and check again before you restart the node."
     )
 }
 
@@ -240,32 +231,39 @@ pub(crate) fn is_for(owner: u32, user: u32) -> Result<(), String> {
     ))
 }
 
-/// What the steps of the start say of one that comes, when they have failed for a look.
-pub(crate) enum Verdict<'a> {
-    Refused,
-    /// The look itself has failed, and a start may find the store as it should be.
-    NotLooked(&'a StoreError),
-    Perhaps,
-}
-
-pub(crate) fn verdict(why: &StartFailed, is_damaged: bool) -> Verdict<'_> {
-    let of_the_store = match why {
-        StartFailed::Store(why) => why,
-        StartFailed::Head(why) => match &**why {
-            NoHead::NotRead(HeadNotRead::Unreadable(Unreadable::Store(why))) => why,
-            // The start asks again, and the answer can come in time then.
+/// What the outcome of the steps for a look says of a start that comes. `is_damaged` is whether the look has found the file so.
+pub(crate) fn what_it_means(
+    store: &Path,
+    taken: Result<Takes, StartFailed>,
+    is_damaged: bool,
+) -> Outlook {
+    let why = match taken {
+        Ok(takes) => return Outlook::Takes(takes),
+        Err(why) => why,
+    };
+    let of_the_store = match &why {
+        StartFailed::Store(of) => of,
+        StartFailed::Head(head) => match &**head {
+            NoHead::NotRead(HeadNotRead::Unreadable(Unreadable::Store(of))) => of,
+            // The start asks again. Its advice is to do just that, and that is none for somebody whose node runs.
             NoHead::NotWanted {
                 zone_stays: Some(ZoneStays::NoAnswer(_)),
                 ..
-            } => return Verdict::Perhaps,
-            _ => return Verdict::Refused,
+            } => {
+                return Outlook::NotKnown(format!(
+                    "Nobody can say now whether a start is refused. Check again before you restart the node. A start that \
+                     finds the same says: {why}"
+                ));
+            }
+            _ => return Outlook::Refused(why),
         },
-        // No step here gives any other.
-        _ => return Verdict::Perhaps,
+        // The steps above give no other.
+        _ => return Outlook::Refused(why),
     };
     match of_the_store {
-        StoreError::OtherProgram | StoreError::OtherShape(_) => Verdict::Refused,
-        StoreError::Sqlite(_) if is_damaged => Verdict::Refused,
-        _ => Verdict::NotLooked(of_the_store),
+        StoreError::OtherProgram | StoreError::OtherShape(_) => Outlook::Refused(why),
+        StoreError::Sqlite(_) if is_damaged => Outlook::Refused(why),
+        // The look itself has failed, and a start may find the store as it should be.
+        _ => Outlook::NotKnown(not_looked(store, of_the_store)),
     }
 }
