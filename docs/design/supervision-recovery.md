@@ -539,9 +539,24 @@ write stays on the equipment for the length of the loop:
 
 - the store refuses the start (an error of the store itself still refuses the start, as the configuration note keeps);
 - a driver panics while it starts, before or during the sweep;
-- the sweep itself fails in a way the per-claim catch does not contain.
+- the sweep itself fails in a way the per-claim catch does not contain;
+- until v0.6, the start is refused for the node file or for the head of the site. That is known before the start is counted
+  and before any part runs ([configuration-identity.md](configuration-identity.md), “How a start takes the file”), and every
+  start after it ends in the same way until a person has put the cause right. Until v0.6 Command closes, the node writes to
+  devices on loopback only, so no real equipment holds such a value.
 
-A step that can refuse a start for a reason of its own therefore comes after command authority has taken up the claims
+**From v0.6 a refused start releases first** (design lead, 2026-12-25, AIO-1264). A start that is refused for the node file or for
+the head brings up the driver write half and command authority alone, before it ends with its reason. It releases the claims from
+before as a stop signal does, paced and each one recorded, and what a device did not take the next start tries again. No other part runs, and
+nothing is published. Three rules hold for it:
+
+- It needs neither the file nor the head. What the driver needs to reach the device stands in the store with each open claim, as it
+  was at the last write: the network with its settings, the address and the place on the device.
+- In the health window of an update it releases nothing, because the updater goes back to the build before, and that build goes on
+  with the claims. After the window, and at the start that a return makes, it does release: nobody else would.
+- Where the store itself refuses, nothing is released, as above.
+
+Any other step that can refuse a start for a reason of its own comes after command authority has taken up the claims
 from before. The node saves the program and the binding that it is about to run there, right before the scan threads. A
 store that refuses them ends the start as any late step does: the parts that run stop in order, and the stop releases the
 claims. A stored program that is damaged does not refuse the start: its rule is parked (AIO-282).
@@ -601,7 +616,7 @@ not. A part parked by the supervisor gets a fresh start when the node restarts, 
 | Surface | What it gives |
 | --- | --- |
 | Health points per part (AIO-266) | State, restarts in 24 h, last cause, age of the last heartbeat, queue depth and drops, abandoned threads |
-| Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows (High); a service runtime given up (High, for as long as its threads hang); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three restarts of any kind in an hour, planned ones included); the store lock guard tripped (Medium) |
+| Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows (High); a service runtime given up (High, for as long as its threads hang); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three starts of any kind within an hour, planned ones included); the store lock guard tripped (Medium) |
 | API operations | `parts.list` and `parts.get`; `parts.restart`, `parts.park` and `parts.unpark` for a service; `node.restart`, a planned restart that keeps claims; `node.diagnose`, every part's state and counts for the support bundle |
 | The `kelva` tool and the console screen | The same over the console socket, so a node whose HTTP API is wedged can still be read and steered at the box or over SSH |
 | The workspace | A node page with a row per part, its state and the actions the person may take; a banner while a service is parked |
@@ -743,6 +758,7 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | AIO-543 | Overload signals and `503` on the API | v0.4 Serve |
 | AIO-544 | The parser child process | v0.4 Serve |
 | AIO-541 | Crash records, the start log, the start order and restricted start | v0.6 Command |
+| AIO-1264 | The release of the claims from before when a start is refused | v0.6 Command |
 | AIO-547 | The node heartbeat object | v0.6 Command |
 | AIO-545 | The node page in the workspace | v0.8.1 Operate |
 
