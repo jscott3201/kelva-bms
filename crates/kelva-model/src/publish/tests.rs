@@ -113,7 +113,7 @@ pub(crate) fn past_the_subsystems(publisher: &Publisher, site: &Site) -> Publish
 }
 
 /// One of which every subsystem can take everything.
-fn willing(site: &Site) -> Publisher {
+pub(crate) fn willing(site: &Site) -> Publisher {
     publisher(site, vec![part("points", |_| Ok(()))])
 }
 
