@@ -29,7 +29,7 @@ impl LatestValues {
     /// About how many bytes of memory the points and what is known of them take now. It goes from one point to the next,
     /// as [`read_many`](Self::read_many) does, and holds up a writer no longer than a reader of that point.
     #[must_use]
-    pub fn bytes(&self) -> u64 {
+    pub fn memory(&self) -> u64 {
         let slots = self.0.slots.values();
         let bytes: usize = slots.map(|slot| slot.latest().bytes()).sum();
         bytes.try_into().unwrap_or(u64::MAX)

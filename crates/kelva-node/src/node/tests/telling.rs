@@ -402,6 +402,10 @@ impl<Health: Fn(NetworkHealth) -> NetworkHealth + Send + Sync> ReadHalf for Answ
     fn collection(&self, point: PointId) -> Option<CollectionState> {
         self.read.collection(point)
     }
+
+    fn memory(&self) -> u64 {
+        self.read.memory()
+    }
 }
 
 impl Building {

@@ -100,6 +100,22 @@ pub(in crate::bacnet) fn answer(board: &Board) -> Answer {
     values(board, poll(board), &[])
 }
 
+#[test]
+fn a_board_takes_memory_for_each_point_that_is_watched_and_for_each_exchange_that_is_kept() {
+    let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+    assert_eq!(board.memory(), 0);
+    let updates = board.watch(inputs(1)).unwrap();
+    let one = board.memory();
+    let more = board.watch(inputs(9).split_off(1)).unwrap();
+    assert_eq!(board.memory(), 9 * one);
+    answer(&board);
+    assert_eq!(board.memory(), 9 * one + board.log.memory() as u64);
+    assert!(board.log.memory() > 0);
+    drop((updates, more));
+    board.unwatch(&[inputs(1)[0].point]);
+    assert_eq!(board.memory(), 8 * one + board.log.memory() as u64);
+}
+
 /// All watched points that are due.
 fn due(board: &Board) -> Vec<Target> {
     let round = board.round(Which::All);

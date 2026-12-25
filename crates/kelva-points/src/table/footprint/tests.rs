@@ -40,7 +40,7 @@ fn take(intake: &Intake, value: Result<Value, FieldText>) {
 
 #[test]
 fn a_table_takes_as_much_more_as_it_has_points_and_longer_texts() {
-    let of = |names: &[&str]| table(names).latest_values().bytes();
+    let of = |names: &[&str]| table(names).latest_values().memory();
     let one = of(&["fan"]);
     assert_eq!(of(&[]), 0);
     assert_eq!(of(&["fan"; 100]), 100 * one);
@@ -54,8 +54,8 @@ fn a_table_takes_as_much_more_as_it_has_points_and_longer_texts() {
 fn what_is_known_of_a_point_counts_with_every_text_in_it_for_as_long_as_it_is_kept() {
     let intake = table(&["fan"]);
     let latest = intake.latest_values();
-    let bare = latest.bytes();
-    let more = || latest.bytes() - bare;
+    let bare = latest.memory();
+    let more = || latest.memory() - bare;
     let text = |length: usize| FieldText::new(&"x".repeat(length));
     let counts = SHARED as u64;
     take(&intake, Ok(Value::Text(text(200))));
@@ -79,7 +79,7 @@ fn a_look_that_waits_at_one_point_holds_up_no_writer_of_another() {
     let latest = intake.latest_values();
     let held = intake.0.slots[&id(1)].lock();
     thread::scope(|scope| {
-        let look = scope.spawn(move || latest.bytes());
+        let look = scope.spawn(move || latest.memory());
         thread::sleep(Duration::from_millis(50));
         let (wrote, written) = mpsc::channel();
         let intake = &intake;
