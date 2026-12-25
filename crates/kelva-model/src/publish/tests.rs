@@ -2,6 +2,7 @@
 
 mod difference;
 mod filled;
+mod last_change;
 mod lock_time;
 mod memory;
 mod moving;

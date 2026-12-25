@@ -48,6 +48,7 @@
 //! are made before that, and those that it keeps are [read](Base) before that, because the lock of the change is that of
 //! the whole node store.
 
+pub(crate) mod last_change;
 mod row;
 
 use std::collections::BTreeMap;
@@ -62,6 +63,9 @@ use kelva_base::site_revision::SiteRevisionRef;
 use kelva_base::store::{Shape, StoreError};
 use rusqlite::Transaction;
 
+pub use self::last_change::{
+    ChangedBy, LastChange, MOST_REVISIONS_BACK, MOST_TEXT_BACK, last_changes,
+};
 use self::row::Row;
 pub(crate) use self::row::{document, micros, time_from_micros};
 use crate::document::SectionDocument;

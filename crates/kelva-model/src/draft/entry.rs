@@ -4,17 +4,24 @@ use std::fmt;
 
 use kelva_base::digest::Digest;
 use kelva_base::id::DraftId;
-use kelva_base::journal::{self, Act, Actor, Body, Entry, LONGEST_BODY, Outcome, Stamp, Subject};
+use kelva_base::journal::{
+    self, Act, Actor, Body, Entry, LONGEST_BODY, NoEntry, NodeService, Outcome, Stamp, Subject,
+};
+use kelva_base::store::StoreError;
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Map, Value};
 
-use super::{Draft, DraftRefused, State, digest};
+use super::{Draft, DraftRefused, State, digest, read, table};
 use crate::journal::RevisionPublished;
 use crate::plan::ToPublish;
-use crate::revision::Digests;
+use crate::revision::{ChangedBy, Digests};
 
 /// Where the entry has the number of the site revision.
 const SITE_REVISION: &str = "site_revision";
+
+/// Where it has the digest of the site revision, and that of the node file.
+const DIGEST: &str = "digest";
+const NODE_FILE: &str = "node_file";
 
 /// Who publishes, in the words of the entry. Only the [publisher](crate::publish) makes one, from
 /// [`PublishedBy`](crate::publish::PublishedBy).
@@ -159,6 +166,60 @@ pub(crate) fn expect_never_published(
 
 fn site_revision(entry: &Map<String, Value>) -> Option<u64> {
     entry.get(SITE_REVISION)?.as_u64()
+}
+
+/// Whose the site revision with these digests is, as the entry of its publication says.
+///
+/// The way there is the draft that became the revision. It has to be published as this one, with exactly one such entry,
+/// and that has to name this number and this digest. Whatever else is wrong with the draft does not matter, because the
+/// entry says it. Somebody can have altered the store so that an entry of another draft names this revision too. That
+/// one is not looked for: it would take a walk through the whole journal.
+///
+/// # Errors
+///
+/// [`StoreError`]. Whatever somebody has altered is [`ChangedBy::NobodyCanSay`].
+pub(crate) fn published_by(
+    moment: &Transaction<'_>,
+    revision: &Digests,
+) -> Result<ChangedBy, StoreError> {
+    let Some(id) = table::of_site_revision(moment, revision.revision())? else {
+        return Ok(ChangedBy::NobodyCanSay);
+    };
+    match read(moment, id) {
+        Ok(draft) if draft.state == State::Published(revision.revision()) => {}
+        Err(DraftRefused::Store(error)) => return Err(error),
+        _ => return Ok(ChangedBy::NobodyCanSay),
+    }
+    let why = |error| journal::SHAPE.why(moment, error);
+    let kind = RevisionPublished::KIND.name();
+    let sql = "SELECT sequence FROM base_journal WHERE subject = ?1 AND kind = ?2 LIMIT 2";
+    let mut query = moment.prepare(sql).map_err(why)?;
+    let entries = query.query_map((id.to_string(), kind), |row| row.get(0));
+    let entries: Result<Vec<i64>, _> = entries.map_err(why)?.collect();
+    let entries = entries.map_err(why)?;
+    let [Ok(sequence)] = entries.into_iter().map(u64::try_from).collect::<Vec<_>>()[..] else {
+        return Ok(ChangedBy::NobodyCanSay);
+    };
+    match journal::entry_of_kind(moment, kind, sequence) {
+        Ok(entry) => Ok(says(entry.actor.words().service(), &entry.body, revision)),
+        Err(NoEntry::Store(error)) => Err(error),
+        Err(_) => Ok(ChangedBy::NobodyCanSay),
+    }
+}
+
+/// Whose this revision is by the body of an entry that this part of the node has made, or somebody else for `None`.
+pub(super) fn says(service: Option<NodeService>, body: &str, revision: &Digests) -> ChangedBy {
+    let body: Map<String, Value> = serde_json::from_str(body).unwrap_or_default();
+    let is_it = site_revision(&body) == Some(revision.revision())
+        && body.get(DIGEST).and_then(Value::as_str) == Some(&revision.digest().to_string());
+    let is_the_file = service == Some(NodeService::NodeFile);
+    match body.get(NODE_FILE) {
+        None if is_it && !is_the_file => ChangedBy::SomebodyElse,
+        Some(Value::String(file)) if is_it && is_the_file => file
+            .parse()
+            .map_or(ChangedBy::NobodyCanSay, ChangedBy::NodeFile),
+        _ => ChangedBy::NobodyCanSay,
+    }
 }
 
 /// Holds a draft against the entry of its publication, and names it when they differ. `None` when they do not, and for a

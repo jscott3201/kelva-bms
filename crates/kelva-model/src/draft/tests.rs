@@ -2,6 +2,7 @@
 
 pub(crate) mod all_of_one;
 mod altered;
+mod author;
 mod bounds;
 mod changes;
 mod digest;
