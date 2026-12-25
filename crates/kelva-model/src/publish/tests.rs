@@ -4,6 +4,7 @@ mod filled;
 mod lock_time;
 mod memory;
 mod moving;
+mod node_file;
 mod place;
 mod prepare;
 mod random;

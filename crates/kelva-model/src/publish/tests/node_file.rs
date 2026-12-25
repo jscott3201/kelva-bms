@@ -1,0 +1,199 @@
+//! What a start publishes for the node file, and what it leaves when it is cut off. Nobody else says that they are the file.
+
+use std::collections::BTreeSet;
+
+use kelva_base::journal::{Mark, Name};
+use rusqlite::Connection;
+
+use super::*;
+use crate::draft::filling::Filled;
+use crate::draft::tests::all_of_one::of_the_file;
+use crate::draft::tests::filling::partly;
+use crate::draft::tests::unprepared;
+
+/// The bytes of a page in the log, with what stands before it.
+const FRAME: usize = 4096 + 24;
+
+fn digest() -> Digest {
+    Digest::of(b"the node file")
+}
+
+/// Publishes what this plan names, as this one.
+fn publishes(
+    publisher: &Publisher,
+    plan: &Planned,
+    by: PublishedBy<'_>,
+) -> Result<Published, Refused> {
+    publisher.publish(&Request {
+        plan: plan.plan.token,
+        by,
+        summary: "The node file: 1 row",
+        operation: None,
+    })
+}
+
+/// The system sets the clock while a publication is under way, which is when the node begins to trust it.
+#[test]
+fn a_publication_has_one_time_also_when_the_clock_is_set_between_two_readings() {
+    let year = Duration::from_secs(365 * 86_400);
+    let mut was_set_before = Vec::new();
+    for reading in 1..=4 {
+        let (mut site, draft) = renamed();
+        let publisher = past_the_subsystems(&willing(&site), &site);
+        let planned = publisher.plan(draft).unwrap();
+        let actor = site.by().actor;
+        let clock = site.clock.clone();
+        let set_to = clock.clock().now().civil() + year;
+        site.clock
+            .after_reading(reading, move || clock.set_civil(set_to));
+        assert!(publishes(&publisher, &planned, PublishedBy::Actor(&actor)).is_ok());
+        let sql = "SELECT at_utc_us FROM base_journal WHERE kind = 'model.revision.published'";
+        let journal = Connection::open(site.folder.file()).unwrap();
+        let entry: i64 = journal.query_row(sql, [], |row| row.get(0)).unwrap();
+        let head = site.writer.read(revision::head_record).unwrap().unwrap();
+        let entry = revision::time_from_micros(entry).unwrap();
+        assert_eq!(head.published_at, entry, "{reading}");
+        was_set_before.push(entry == set_to);
+    }
+    // Before the one reading that counts, and after it.
+    assert!(was_set_before.contains(&true) && was_set_before.contains(&false));
+}
+
+#[test]
+fn a_revision_says_which_node_file_has_made_it_exactly_when_the_node_file_has() {
+    let name = || Name::new(NodeService::NodeFile.name()).unwrap();
+    let site = Site::empty();
+    let person = Who::Person {
+        id: id(7),
+        name: name(),
+    };
+    let node = site.by_service(NodeService::Node, 7).actor;
+    let recorder = site.by_service(NodeService::EventRecorder, 7).actor;
+    let others = [
+        site.by().actor,
+        person.into(),
+        Who::PersonAsNamed(name()).into(),
+        node,
+        recorder,
+    ];
+    let file = PublishedBy::NodeFile {
+        id: id(7),
+        digest: digest(),
+    };
+    let others = others.iter().map(|it| (PublishedBy::Actor(it), it.words()));
+    let all = others.chain([(file, site.by_the_file().actor.words())]);
+    for (by, expected) in all {
+        let (mut site, draft) = renamed();
+        let publisher = willing(&site);
+        let planned = publisher.plan(draft).unwrap();
+        assert!(publishes(&publisher, &planned, by).is_ok(), "{by:?}");
+        let (_, _, body) = site.entries().pop().unwrap();
+        let is_the_file = matches!(by, PublishedBy::NodeFile { .. });
+        let which = is_the_file.then(|| Value::from(digest().to_string()));
+        assert_eq!(body.get("node_file"), which.as_ref(), "{by:?}");
+        let sql = "SELECT concat_ws(' ', actor_kind, actor, actor_name) FROM base_journal ORDER BY sequence DESC";
+        let journal = Connection::open(site.folder.file()).unwrap();
+        let actor: String = journal.query_row(sql, [], |row| row.get(0)).unwrap();
+        let name = expected.name.unwrap();
+        let expected = [Some(expected.kind), expected.id];
+        let mut expected: Vec<_> = expected.into_iter().flatten().collect();
+        expected.push(name.reveal_personal().clone());
+        assert_eq!(actor, expected.join(" "));
+        let head = site.writer.read(revision::head_record).unwrap().unwrap();
+        assert_eq!(head.publisher, name);
+    }
+}
+
+#[test]
+fn the_node_file_publishes_nothing_without_saying_which_file_it_is() {
+    let (site, draft) = renamed();
+    let planned = willing(&site).plan(draft).unwrap();
+    let (part, asked) = meanwhile(Vec::new());
+    let publisher = publisher(&site, vec![part]);
+    let before = site.everything();
+    let session = Some(Mark::new("session-4").unwrap());
+    for session in [None, session] {
+        let actor = Actor {
+            session,
+            ..site.by_the_file().actor
+        };
+        let refused = publishes(&publisher, &planned, PublishedBy::Actor(&actor));
+        assert_eq!(refused, Err(Refused::WhichNodeFile));
+    }
+    // No part of the node was even asked.
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(site.everything(), before);
+    let says = "nothing is published: the node file publishes only with the digest of the file";
+    assert_eq!(Refused::WhichNodeFile.to_string(), says);
+}
+
+/// After every page that a start writes for its draft, from before it is opened until it is whole.
+#[test]
+fn a_draft_that_a_start_has_left_is_neither_published_nor_filled_on_by_the_next_one() {
+    let mut site = Site::empty();
+    site.head(None, &json!({}));
+    let theirs = site.open(9);
+    let file = site.by_the_file();
+    let from = site.folder.length_of_log();
+    let filler = site.opens_marked(1, of_the_file(3), &file).unwrap();
+    let filler = partly(site.fills(filler, 1..3));
+    let whole = site.fills(filler, 3..4);
+    assert!(matches!(whole, Ok(Filled::Whole(_))), "{whole:?}");
+    let to = site.folder.length_of_log();
+    let by = PublishedBy::NodeFile {
+        id: id(7),
+        digest: digest(),
+    };
+    let mut left_with = BTreeSet::new();
+    for log in (from..=to).step_by(FRAME) {
+        let mut left = site.on(site.folder.as_after_a_kill(log));
+        let publisher = willing(&left);
+        let found = left.read(id(1)).ok();
+        if let Some(draft) = &found {
+            let here = left.first_page(id(1)).changes.len();
+            left_with.insert(Some((here, draft.filling.is_some())));
+            if let Some(mark) = draft.filling {
+                assert_eq!(mark, of_the_file(3));
+                let planned = publisher.plan(id(1)).unwrap();
+                let refused = publishes(&publisher, &planned, by);
+                let is_not_valid =
+                    matches!(refused, Err(Refused::Plan(PlanRefused::NotValid { .. })));
+                assert!(is_not_valid, "{refused:?}");
+                let more = json!([["point", pt(9), { "name": "Pump" }]]);
+                let refused = unprepared(left.try_change(draft.at, &more));
+                assert_eq!(refused, DraftRefused::BeingFilled(mark));
+            }
+        } else {
+            left_with.insert(None);
+        }
+        let all = left.discard_all_of_the_file().unwrap();
+        assert_eq!(all.discarded, usize::from(found.is_some()));
+        assert_eq!(left.read(theirs.id).unwrap().state, State::Open);
+
+        // The next start fills one of its own.
+        let filler = left.opens_marked(2, of_the_file(1), &file).unwrap();
+        assert!(left.fills(filler, 5..6).is_ok());
+        let planned = publisher.plan(id(2)).unwrap();
+        assert!(publishes(&publisher, &planned, by).is_ok());
+        let only = json!({ "point": { pt(5): { "name": "Fan 5" } } });
+        assert_eq!(head(&mut left).1, documents(&only));
+    }
+    let expected = [None, Some((0, true)), Some((2, true)), Some((3, false))];
+    assert_eq!(left_with, expected.into());
+}
+
+/// The entry of its opening has no revisions that it would reverse, and everybody reads who is at work.
+#[test]
+fn a_draft_that_the_node_file_fills_is_no_rollback_anywhere() {
+    let mut site = Site::empty();
+    site.head(None, &json!({}));
+    let file = site.by_the_file();
+    let _filler = site.opens_marked(1, of_the_file(3), &file).unwrap();
+    let (kind, _, body) = site.entries().pop().unwrap();
+    assert_eq!(kind, "model.draft.opened");
+    assert_eq!(body, json!({ "title": "Roll back" }));
+    let findings = willing(&site).plan(id(1)).unwrap().plan.findings;
+    let says = findings.first()[0].to_string();
+    let expected = "the draft is still being filled by the node file, and 0 of 3 changes are here.";
+    assert!(says.starts_with(expected), "{says}");
+}

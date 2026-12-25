@@ -1,5 +1,6 @@
 //! That a draft keeps what somebody put into it, whatever happens, and takes nothing that it should not.
 
+pub(crate) mod all_of_one;
 mod altered;
 mod bounds;
 mod changes;

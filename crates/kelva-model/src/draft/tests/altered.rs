@@ -2,6 +2,7 @@
 //! so whatever the node cannot have written there is refused, and nothing of it is repeated.
 
 use super::*;
+use crate::draft::filling::FilledBy;
 
 /// A site with a draft that has one change, of `pt_1`, after this was done to its file by hand. No check of a table
 /// stops it.
@@ -118,6 +119,12 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         (mark("'rollback'", ["1", "-2", "3"]), "filling_last"),
         (mark("'rollback'", ["1", "2", "0"]), "filling_changes"),
         (mark("'rollback'", ["1", "2", "60001"]), "filling"),
+        (
+            mark("'node_file'", ["NULL", "NULL", "0"]),
+            "filling_changes",
+        ),
+        (mark("'node_file'", ["NULL", "NULL", "60001"]), "filling"),
+        (mark("'Node file'", ["NULL", "NULL", "3"]), "filling"),
         (long("filling", LONGEST_TEXT + 1), LENGTH),
         (
             format!(
@@ -346,6 +353,40 @@ fn the_store_itself_takes_no_draft_that_contradicts_itself() {
         );
     }
     assert_eq!(site.everything(), before);
+}
+
+/// Every mixture of the four columns. The table takes no other one, and the reader neither when the checks are off.
+#[test]
+fn a_mark_is_that_of_a_rollback_or_of_the_node_file_and_never_a_mixture_of_the_two() {
+    let (mut site, _) = altered("");
+    let [checked, unchecked] = [1, 2].map(|_| Connection::open(site.folder.file()).unwrap());
+    let off = "PRAGMA ignore_check_constraints = ON";
+    unchecked.execute_batch(off).unwrap();
+    let rollback = |first, last| Some(Some(FilledBy::Rollback { first, last }));
+    let numbers = ["NULL", "1", "2"];
+    let numbers = numbers.map(|first| numbers.map(|last| [first, last]));
+    for code in ["NULL", "'rollback'", "'node_file'"] {
+        for [first, last] in numbers.into_iter().flatten() {
+            for changes in ["NULL", "3"] {
+                let expected = match (code, first, last, changes) {
+                    ("NULL", "NULL", "NULL", "NULL") => Some(None),
+                    ("'node_file'", "NULL", "NULL", "3") => Some(Some(FilledBy::NodeFile)),
+                    ("'rollback'", "1", "1", "3") => rollback(1, 1),
+                    ("'rollback'", "1", "2", "3") => rollback(1, 2),
+                    ("'rollback'", "2", "2", "3") => rollback(2, 2),
+                    _ => None,
+                };
+                let sets = mark(code, [first, last, changes]);
+                let does = format!("UPDATE model_draft SET {sets}");
+                let is_taken = checked.execute_batch(&does).is_ok();
+                assert_eq!(is_taken, expected.is_some(), "{sets}");
+                unchecked.execute_batch(&does).unwrap();
+                let found = site.read(id(1)).map(|it| it.filling.map(|mark| mark.by));
+                let refused = DraftRefused::Altered("filling");
+                assert_eq!(found, expected.ok_or(refused), "{sets}");
+            }
+        }
+    }
 }
 
 /// No digest says that somebody has altered it, and every one that fits into the column is a time.
