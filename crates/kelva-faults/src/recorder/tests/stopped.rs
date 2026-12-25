@@ -320,6 +320,19 @@ fn a_recorder_that_is_dropped_or_replaced_leaves_no_entry_and_the_next_one_count
     }
 }
 
+/// As when the step of the recorder in the stop of the node is over. The releases of the claims may have begun by then.
+#[test]
+fn a_recorder_whose_turn_is_ended_in_its_stop_leaves_neither_an_entry_nor_a_line() {
+    let (log, _guard) = Log::new();
+    let mut site = Site::new(ROOM);
+    let (mut worker, tells) = site.next();
+    site.is_clear(&mut worker);
+    site.scan_ends();
+    site.backlog.end_turn();
+    assert_eq!(stops(worker, &tells), Stopped::default());
+    assert_eq!((ends_in(&site.folder), reasons(&log)), (vec![], vec![]));
+}
+
 /// As a commit that the disk has taken, or not, before the power goes.
 #[test]
 fn after_a_commit_of_which_nobody_knows_the_next_start_has_the_entry_with_its_time_or_neither() {
@@ -336,8 +349,8 @@ fn after_a_commit_of_which_nobody_knows_the_next_start_has_the_entry_with_its_ti
             .execute_batch("PRAGMA wal_checkpoint(PASSIVE)")
             .unwrap();
         let [wal, away] = ["node.db-wal", "away"].map(|name| site.folder.path().join(name));
-        let (from, to) = (wal.clone(), away.clone());
-        site.once(At::TheCommit, move || fs::rename(&from, &to).unwrap());
+        let to = away.clone();
+        site.once(At::TheCommit, move || fs::rename(&wal, &to).unwrap());
         assert_eq!(stops(worker, &tells), Stopped::default());
         let unknown = format!("nobody knows whether it is stored: {}", StoreError::Gone);
         assert_eq!(reasons(&log), [unknown]);
