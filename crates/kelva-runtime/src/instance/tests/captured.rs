@@ -28,7 +28,7 @@ fn node(number: u64) -> ThisStart {
 }
 
 /// What the next start gets of the instance when it is captured now.
-fn captured(instance: &Instance, table: &Table) -> Result<Checked, NotCaptured> {
+pub(super) fn captured(instance: &Instance, table: &Table) -> Result<Checked, NotCaptured> {
     let snapshot = instance.capture(&node(1), || table.now())?;
     let offset = instance.program.run.offset;
     let name = InstanceName::with(&instance.rule, instance.equipment, offset);
@@ -54,7 +54,7 @@ fn next(instance: &mut Instance, table: &Table, x: f64) -> Frame {
 }
 
 /// An instance after this many frames, each on time. The next one is due in a period.
-fn after(table: &Table, frames: u64) -> Instance {
+pub(super) fn after(table: &Table, frames: u64) -> Instance {
     let mut instance = start(table);
     frame(&mut instance, table, HIGH);
     for _ in 1..frames {
@@ -261,6 +261,18 @@ fn orders_with_a_state(book: &OrderBook, table: &Table) -> Instance {
     instance
 }
 
+/// One that comes back with that state, a period after the frame that left it.
+fn comes_back(book: &OrderBook, table: &Table) -> Instance {
+    let snapshot = Ok(captured(&after(table, 3), table).unwrap());
+    table.clock.advance(PERIOD);
+    let boot = node(2).boot;
+    let (rule, now, losses) = (table.bound(), table.reads(), &table.losses);
+    let offset = Offset::due_at(now.moment.monotonic(), rule.grid.period());
+    let found = Found { snapshot, boot };
+    let equipment = EquipmentId::mint(std::time::UNIX_EPOCH, [1; 10]).unwrap();
+    Instance::start_with_state(rule, equipment, offset, found, now, book, losses)
+}
+
 /// Nobody has held its state against the clocks.
 #[test]
 fn a_restored_engine_that_the_instance_did_not_ask_for_never_runs() {
@@ -287,7 +299,7 @@ fn why_an_engine_did_not_take_a_state_is_in_the_log_once_whatever_comes_of_the_f
     ];
     for (goes_wrong, after) in rows {
         let (book, table, log) = (OrderBook::default(), Table::new(), Log::new());
-        let mut instance = orders_with_a_state(&book, &table);
+        let mut instance = comes_back(&book, &table);
         goes_wrong(&instance.rule.program.faults);
         book.work_off();
         for _ in 0..2 {

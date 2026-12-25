@@ -5,7 +5,8 @@
 //! true one. So in any doubt the rule starts fresh.
 //!
 //! `decide` is the one place that says which. It reads no clock and no store, so the same question always has the same
-//! answer. Nothing in the node asks it yet: every rule starts fresh (AIO-685).
+//! answer. An instance that is [started from a stored state](crate::instance::Instance::start_from) asks it. The node starts
+//! none like that yet, so every rule starts fresh (AIO-685).
 //!
 //! # The order of the checks
 //!
@@ -108,13 +109,6 @@ impl Decision {
 
     /// Whether the state is gone once a look has said this, [whatever a later one would say](self#it-is-asked-more-than-once).
     /// This is the one place that says which unknown gaps leave the question open.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "an instance asks this with the next part of AIO-685"
-        )
-    )]
     pub(crate) const fn drops_the_state(&self) -> bool {
         match self {
             Self::Restored { .. } => false,
@@ -169,13 +163,6 @@ pub(crate) struct NextFrame<'a> {
 ///
 /// `found` is the last frame of that snapshot, or why there is none. For a class that
 /// [never goes on](RestartClass::may_go_on) it does not matter what it is.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "an instance asks this with the next part of AIO-685"
-    )
-)]
 pub(crate) fn decide(
     class: RestartClass,
     found: Result<&LastFrame, Refusal>,

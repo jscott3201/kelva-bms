@@ -7,7 +7,10 @@ use kelva_base::store::{Done, Prepared, SERVICE_LIMIT, ServiceWriter, Step, Stor
 use rusqlite::Connection;
 
 use super::*;
+use crate::frame::RunStart;
+use crate::instance::Instance;
 use crate::journal::SnapshotsRefused;
+use crate::loader::OrderBook;
 use crate::record::tests::Folder;
 use crate::rule::RestartClass;
 use crate::tests::made_up_rule::{another_revision, binding};
@@ -58,6 +61,40 @@ fn a_stored_snapshot_comes_back_as_it_was_and_every_instance_has_its_own() {
     assert!(found.state == state);
     assert_eq!(look(&folder, 2).unwrap().state, b"another");
     assert_eq!(look(&folder, 3).unwrap_err(), Refusal::NoSnapshot);
+}
+
+/// Nothing but the row is there for the next start. The rule keeps its place among the seconds of a period, which is part of
+/// its name.
+#[test]
+fn an_instance_goes_on_from_the_row_that_it_left_when_it_was_stopped() {
+    const SECOND: Duration = Duration::from_secs(1);
+    let (folder, table, book) = (Folder::new(), Table::new(), OrderBook::default());
+    let losses = &table.losses;
+    let runs = |instance: &mut Instance| {
+        let wait = { instance.next_due() }.checked_duration_since(table.now().monotonic());
+        table.clock.advance(wait.unwrap());
+        table.take(5.0, None);
+        instance.step(|| table.reads(), &table.latest).unwrap()
+    };
+    let mut before = Instance::start(table.bound(), equipment(1), table.now(), &book, losses);
+    book.work_off();
+    let [_, _, last] = [(); 3].map(|()| runs(&mut before));
+    let left = before.capture(&start(WRITTEN_BY), || table.now());
+    store(&folder, left);
+
+    table.clock.advance(SECOND);
+    let rule = table.bound();
+    let found = writer(&folder).read(|moment| {
+        Ok::<_, StoreError>(Found::look_for(moment, &rule, equipment(1), &next_start()))
+    });
+    let (found, now) = (found.unwrap(), table.reads());
+    let mut after = Instance::start_from(rule, equipment(1), found, now, &book, losses);
+    book.work_off();
+    let first = runs(&mut after);
+    assert_eq!(first.run.cause, RunStart::Restored);
+    assert_eq!(first.due, last.due.saturating_add(SECOND * 5));
+    assert_eq!(first.engine_time, last.engine_time + SECOND * 5);
+    assert_eq!(first.run.offset, last.run.offset);
 }
 
 #[test]

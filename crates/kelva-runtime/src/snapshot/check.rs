@@ -36,7 +36,8 @@ const LONGEST_VERSION: usize = 64;
 /// A snapshot that has passed every check but that of the gap, which is for its [last frame](Self::last_frame).
 ///
 /// Only [`look_up`] makes one, and whatever goes on from it takes it. But a start that looks again gets another one of the
-/// same snapshot. That only the first engine of an instance in a start goes on from one is up to the instance.
+/// same snapshot. That only the first engine of an instance in a start goes on from one is up to the
+/// [instance](crate::instance), which passes it on with its first order.
 #[derive(Debug)]
 pub struct Checked {
     last_frame: LastFrame,
@@ -86,6 +87,8 @@ pub enum Refusal {
     OtherInstance,
     /// The engine does not take the state, for this reason.
     RefusedByEngine(String),
+    /// The instance failed in this way before a frame after it was accepted. It has the code of a refusal by the engine.
+    FailedAfterIt(String),
 }
 
 impl Refusal {
@@ -99,7 +102,7 @@ impl Refusal {
             Self::NotTheLastStop(_) => "not_the_last_stop",
             Self::OtherEngineVersion(_) => "other_engine_version",
             Self::OtherInstance => "other_instance",
-            Self::RefusedByEngine(_) => "refused_by_engine",
+            Self::RefusedByEngine(_) | Self::FailedAfterIt(_) => "refused_by_engine",
         }
     }
 }
@@ -121,21 +124,18 @@ impl fmt::Display for Refusal {
             Self::OtherEngineVersion(it) => write!(f, "the snapshot is from the engine {it}"),
             Self::OtherInstance => f.write_str("the snapshot is of another program or binding"),
             Self::RefusedByEngine(why) => write!(f, "the engine refuses the snapshot: {why}"),
+            Self::FailedAfterIt(why) => {
+                write!(f, "no frame after the snapshot was accepted: {why}")
+            }
         }
     }
 }
 
 impl Error for Refusal {}
 
-/// What a start of the node has found of an instance, for that instance to begin with.
+/// What a start of the node has found of an instance, for [that instance](crate::instance::Instance::start_from) to begin
+/// with.
 #[derive(Debug)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "an instance takes these with the next part of AIO-685"
-    )
-)]
 pub struct Found {
     pub(crate) snapshot: Result<Checked, Refusal>,
     /// The run of the boot clock that the start is in.
