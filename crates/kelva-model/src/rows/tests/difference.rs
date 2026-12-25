@@ -7,6 +7,7 @@ use crate::load::{beside_the_fields, weight};
 use crate::plan::tests::size::section as many;
 use crate::plan::tests::{RULES, grant, gt, pt};
 use crate::plan::{PlanRefused, PlannedRow, Rules, plan_of};
+use crate::value::LONGEST_TEXT;
 
 fn head_of(site: &mut Site, sections: &[Section]) -> HeadRows {
     let read = |moment: &Transaction<'_>| HeadRows::read_by(&RULES, moment, sections);
@@ -204,7 +205,7 @@ fn two_rows_are_the_same_when_a_draft_says_so() {
 /// The key and the record, of a row that is wanted and of one that is to go.
 #[test]
 fn a_row_that_no_draft_can_name_has_no_difference_unless_it_stays_as_it_is() {
-    let long = "k".repeat(crate::value::LONGEST_TEXT + 1);
+    let long = "k".repeat(LONGEST_TEXT + 1);
     for (record, key) in [
         ("point", "two\nlines"),
         ("point", ""),
@@ -333,6 +334,14 @@ fn a_refusal_names_the_row_and_the_debug_form_shows_none_of_what_it_says() {
         refused.starts_with(r#"point "pt_1\u{202e}" cannot be changed: "#),
         "{refused}"
     );
+    // Somebody has altered the store, and this goes into the log.
+    let long = "k".repeat(3_000_000);
+    let row = id_of(&long, &long);
+    let why = NotAChange::Key;
+    let refused = NoDifference::Row { row, why }.to_string();
+    let cut = format!(r#""{}... (3000000 bytes)""#, &long[..LONGEST_TEXT]);
+    let named = format!("{cut} {cut} cannot be changed: ");
+    assert!(refused.starts_with(&named), "{refused}");
     let large = NoDifference::TooLarge { by: 1 }.to_string();
     assert_eq!(
         large,
