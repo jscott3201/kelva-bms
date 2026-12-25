@@ -2,7 +2,6 @@
 
 use std::fs;
 
-use kelva_base::id::kind;
 use kelva_base::journal::NodeService;
 
 use super::filling::marked;
@@ -166,7 +165,7 @@ fn a_draft_that_is_altered_stays_and_keeps_no_other_one_from_being_discarded() {
         }
         site.open(4);
         let does = format!("UPDATE model_draft SET {sets} WHERE rowid = 2");
-        by_damage(&site.folder, &does);
+        by_hand(&site.folder, &damage(&does));
         let before = site.everything();
         let found = site.discard_all_of_the_file().unwrap();
         assert_eq!(found, all(2, altered), "{sets}");
@@ -188,7 +187,8 @@ fn a_store_that_nobody_can_read_is_no_altered_draft() {
     site.opens(1, &file);
     let to_5 = "PRAGMA ignore_check_constraints = ON; UPDATE model_draft SET site_revision = 5";
     by_hand(&site.folder, to_5);
-    by_damage(&site.folder, "UPDATE model_draft SET site_revision = NULL");
+    let to_null = damage("UPDATE model_draft SET site_revision = NULL");
+    by_hand(&site.folder, &to_null);
     let folder = site.folder.as_after_a_kill(0);
     assert_eq!(site.discard_all_of_the_file(), Ok(all(1, 0)));
 

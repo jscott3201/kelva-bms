@@ -2,14 +2,15 @@
 
 use std::collections::BTreeSet;
 
-use kelva_base::journal::Name;
+use kelva_base::journal::{Mark, Name};
 use rusqlite::Connection;
 
 use super::*;
 use crate::draft::filling::Filled;
 use crate::draft::tests::all_of_one::of_the_file;
 use crate::draft::tests::filling::partly;
-use crate::draft::tests::unprepared;
+use crate::draft::tests::{lost, unprepared};
+use crate::revision::tests::by_hand;
 
 /// The bytes of a page in the log, with what stands before it.
 const FRAME: usize = 4096 + 24;
@@ -108,9 +109,15 @@ fn the_node_file_publishes_nothing_without_saying_which_file_it_is() {
     let (part, asked) = meanwhile(Vec::new());
     let publisher = publisher(&site, vec![part]);
     let before = site.everything();
-    let actor = site.by_the_file().actor;
-    let refused = publishes(&publisher, &planned, PublishedBy::Actor(&actor));
-    assert_eq!(refused, Err(Refused::WhichNodeFile));
+    let session = Some(Mark::new("session-4").unwrap());
+    for session in [None, session] {
+        let actor = Actor {
+            session,
+            ..site.by_the_file().actor
+        };
+        let refused = publishes(&publisher, &planned, PublishedBy::Actor(&actor));
+        assert_eq!(refused, Err(Refused::WhichNodeFile));
+    }
     // No part of the node was even asked.
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert_eq!(site.everything(), before);
@@ -168,6 +175,36 @@ fn a_draft_that_a_start_has_left_is_neither_published_nor_filled_on_by_the_next_
     }
     let expected = [None, Some((0, true)), Some((2, true)), Some((3, false))];
     assert_eq!(left_with, expected.into());
+}
+
+/// It stays open for good, on rows that the next starts and a person change as well.
+#[test]
+fn a_draft_of_the_node_file_that_its_index_has_lost_is_in_nobodys_way() {
+    let mut site = Site::empty();
+    site.head(None, &json!({}));
+    let file = site.by_the_file();
+    let filler = site.opens_marked(1, of_the_file(3), &file).unwrap();
+    let _left = partly(site.fills(filler, 1..3));
+    by_hand(&site.folder, &lost(1));
+    let publisher = willing(&site);
+    let sees_it = |planned: &Planned| {
+        let others = planned.plan.other_drafts.drafts.first();
+        let others = others.iter().map(|it| (it.draft, it.title.clone()));
+        others.collect::<Vec<_>>() == [(id(1), None)]
+    };
+    for start in 1..3 {
+        let all = site.discard_all_of_the_file().unwrap();
+        assert_eq!((all.discarded, all.altered), (0, 1), "{start}");
+        let filler = site.opens_marked(start + 1, of_the_file(1), &file).unwrap();
+        assert!(site.fills(filler, start..start + 1).is_ok());
+        let planned = publisher.plan(id(start + 1)).unwrap();
+        assert!(sees_it(&planned), "{start}");
+        let published = publishes(&publisher, &planned, by_the_file());
+        assert!(published.is_ok(), "{start}: {published:?}");
+    }
+    let theirs = site.open(9);
+    site.change(theirs, &json!([["point", pt(1), { "name": "Pump" }]]));
+    assert!(sees_it(&publisher.plan(theirs.id).unwrap()));
 }
 
 /// The entry of its opening has no revisions that it would reverse, and everybody reads who is at work.

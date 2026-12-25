@@ -36,7 +36,8 @@ pub struct OtherDrafts {
 pub struct OtherDraft {
     /// Its id.
     pub draft: DraftId,
-    /// Its title. `None` when the draft is altered and cannot be read. Nobody else has to wait for that.
+    /// Its title. `None` when nobody can read the draft: it is altered, or its index has lost it and it is not found by its
+    /// id. Nobody else has to wait for that.
     pub title: Option<String>,
     /// The rows that both change.
     pub rows: Listed<RowId>,
@@ -84,7 +85,7 @@ pub(super) fn find(
         }
         let title = match draft::read(moment, other) {
             Ok(other) => Some(other.title),
-            Err(DraftRefused::Altered(_)) => None,
+            Err(DraftRefused::Altered(_) | DraftRefused::NoSuchDraft(_)) => None,
             Err(refused) => return Err(refused),
         };
         let mut both = Listed::default();

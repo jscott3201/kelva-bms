@@ -779,7 +779,7 @@ pub(crate) fn digest_of_row(text: Option<&str>) -> RowDigest {
 /// What the site revision with this number has made of each of these rows, for those of which a change of its draft counts.
 /// Never more than one of them is in memory.
 ///
-/// `None` when nobody can say so without the sections: the draft is gone, or it is not as it was
+/// `None` when nobody can say so without the sections: the draft is gone or its index has lost it, or it is not as it was
 /// [published](altered_since).
 pub(crate) fn made_in<'a>(
     moment: &Transaction<'_>,
@@ -794,7 +794,7 @@ pub(crate) fn made_in<'a>(
         Some(_) => Ok(None),
     });
     match made {
-        Err(DraftRefused::Altered(_)) => Ok(None),
+        Err(DraftRefused::Altered(_) | DraftRefused::NoSuchDraft(_)) => Ok(None),
         made => made,
     }
 }
