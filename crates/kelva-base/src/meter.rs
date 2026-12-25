@@ -13,7 +13,8 @@
 //! - A writer adds what it writes to a number of its own, [`Written`], at once. No writer waits for that.
 //! - Any other part gives a function. It may wait for the lock of the part, and a part that hangs can hold that for good. So
 //!   each look runs on a thread of its own and has a limit, and one that has not come back gets no second one. Whoever asks
-//!   meanwhile waits for the same look. Of memory it has no answer then, because all of it is to be of one time.
+//!   meanwhile waits for the same look. Of memory it has no answer when the reading that the look began for has given up,
+//!   because all of it is to be of one time.
 //!
 //! # Memory
 //!
@@ -219,6 +220,8 @@ struct Asked {
 #[derive(Default)]
 struct Looks {
     is_out: bool,
+    /// Until when the reading that the last one began for waits for it.
+    awaited_until: Option<Instant>,
     /// How many have come back, and what the last of them has brought. `None` when it has failed.
     back: u64,
     answer: Option<Said>,
@@ -323,8 +326,9 @@ pub struct Readings {
     pub since: SystemTime,
     /// One for each part, in the order in which they were added.
     pub parts: Vec<PartReading>,
-    /// The memory of the process, read right after `parts` had answered. A part whose memory was still being looked at from
-    /// before this has no answer in it, because the old number does not belong beside this total.
+    /// The memory of the process, read right after `parts` had answered. A part whose memory was still being looked at for a
+    /// reading that had given up before this one began has no answer in it, because the old number does not belong beside this
+    /// total.
     pub memory: Memory,
 }
 
@@ -416,7 +420,7 @@ impl Meter {
         // All of them begin before the first one is waited for, and nobody waits for the registry meanwhile.
         let looks = asked
             .into_iter()
-            .map(|asked| asked.and_then(|asked| Some((asked.look()?, asked))));
+            .map(|asked| asked.and_then(|asked| Some((asked.look(now(), until)?, asked))));
         let looks: Vec<_> = looks.collect();
         let answers = looks.into_iter().map(|look| {
             let left = until.saturating_duration_since(now());
@@ -466,9 +470,10 @@ impl Meter {
 }
 
 impl Asked {
-    /// Begins a look on a thread of its own, unless one has not come back. Gives how many had come back before, or nothing
-    /// when that one is about memory: what it brings was true earlier.
-    fn look(self: &Arc<Self>) -> Option<u64> {
+    /// Begins a look on a thread of its own for a reading that waits `until` then, unless one has not come back. Gives how
+    /// many had come back before. Or nothing when the one that is out is about memory and the reading that it began for has
+    /// given up: what it brings was true earlier. A reading that has only joined it makes it no younger.
+    fn look(self: &Arc<Self>, now: Instant, until: Instant) -> Option<u64> {
         /// The look, until it is over: also with a panic, and when there is no thread for it.
         struct Out(Arc<Asked>, Option<Said>);
 
@@ -484,9 +489,11 @@ impl Asked {
 
         let mut looks = self.looks();
         let before = looks.back;
-        if std::mem::replace(&mut looks.is_out, true) {
-            return (!matches!(self.silent, Said::Memory(_))).then_some(before);
+        if looks.is_out {
+            let is_awaited = looks.awaited_until.is_some_and(|until| now < until);
+            return (is_awaited || !matches!(self.silent, Said::Memory(_))).then_some(before);
         }
+        (looks.is_out, looks.awaited_until) = (true, Some(until));
         drop(looks);
         let mut out = Out(Arc::clone(self), None);
         let look = move || out.1 = Some((out.0.ask)());
