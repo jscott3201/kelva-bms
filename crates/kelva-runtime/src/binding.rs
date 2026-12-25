@@ -199,6 +199,12 @@ impl FaultRule {
 }
 
 impl BoundRule {
+    /// The id of the rule in the library, such as `AHU-0039`.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     /// The rule's inputs, in the order of the program: the order of
     /// [`Frame::inputs`](crate::frame::Frame::inputs).
     pub fn inputs(&self) -> impl Iterator<Item = &InputBinding> {

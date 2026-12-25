@@ -38,12 +38,41 @@ can take up to one period. Until then the API says `no_frame_yet` for the rule, 
 The node spreads the rules over the period, so that they do not all run in the same second. Each rule has a fixed place
 in it for each piece of equipment. That place stays the same when you start the node again.
 
-From its first run on the rule says `not_evaluated` while it warms up. So `fault` or `clear` comes later still. The
+From its first run on the rule says `not_evaluated` while it warms up, unless it
+[goes on after a short stop](#when-a-fault-rule-goes-on-after-a-short-stop). So `fault` or `clear` comes later still. The
 reason is `loading` while the node builds what runs the rule. That is seldom longer than the first run. If `loading`
 does not end, look in the log for lines with `part=loader`, and see [When a part fails](#when-a-part-fails).
 
 If an input of the rule has had no usable value 5 minutes after the first run, the reason becomes `unable_to_start`. The
 rule keeps trying.
+
+### When a fault rule goes on after a short stop
+
+A rule remembers how long something has lasted, such as a fan that does not start. After a short stop it goes on with
+what it remembered, and does not warm up again. All of this must be true:
+
+- You [stopped the node](#stop-the-node), and it ended in order. After a crash or a loss of power each rule starts fresh.
+- The last run of the rule before the stop was on time and had a usable value for every input. Otherwise the node keeps
+  nothing of the rule. If you stop the node twice in a row and the rule did not run in between, it starts fresh.
+- The node is back before the next run of the rule is due. A rule that runs every 5 minutes gives you up to 5 minutes, and
+  one that runs every 5 seconds seldom goes on.
+- Every input of the rule has a usable value at that next run, and was not silent for longer than its
+  `stale_after_seconds`.
+- No time was lost. The machine was not paused, and nobody set its clock forward.
+- The node knows how long it was away. If the machine started again in between, the node needs a
+  [trusted clock](#keep-the-clock-right) before the stop and after the start. On systems other than Linux the node never
+  knows it, and each rule starts fresh.
+- The version of the engine, the program of the rule and the settings of its inputs are the same as before the stop. If you
+  edit the configuration file, the rule starts fresh when one of its points has another object, another device or another
+  `stale_after_seconds`, and when the equipment or the network has another `id`. A new address of the device or a new name
+  of a point changes nothing here.
+
+In every other case the rule starts fresh and warms up. After a start of the machine that can happen after a short stop
+too, because each rule is then due at another time than before.
+
+You see it in the [events of the rule](/api/read-points-and-follow-the-stream/#read-the-fault-events): those after the
+start have `restored` in `run.began_because`. The first says `not_evaluated` with the reason `restarted`, because nobody
+watched the time before it. The next run of the rule can say `fault` or `clear` again.
 
 ### When a fault rule is parked
 
@@ -294,8 +323,8 @@ A start whose entry cannot be stored does not run.
 
 A stop also stores the last state of each fault rule, such as how long a delay has run. It replaces what the stop before
 it stored. The node looks at its clock right before that, and stores no state when it finds that time was lost, for example
-because the machine was paused. Nothing uses these states yet: after every start each rule starts fresh and
-[warms up](#when-a-fault-rule-first-runs).
+because the machine was paused. Only the next start can use these states, and only
+[after a short stop](#when-a-fault-rule-goes-on-after-a-short-stop).
 
 If you put the store back from a copy, the next start says how the last run looked in the copy. If the node ran while
 the copy was made, that is "without notice", although the run went on.
@@ -347,8 +376,9 @@ part of the node itself.
 | `a part of the node held the store for long` | One change kept the store for more than two seconds, and others had to wait. `by` is the part of the node whose change it was: `points` for commands and releases, `faults` for fault events, `runtime` for the program and the binding of a fault rule and for the last states of the fault rules, `base` for the [journal](#what-the-store-keeps-of-each-start-and-stop), and `node` for the start of the node, when it makes its tables. `held_s` is for how many seconds it had the store when the line was written. It may have gone on after that. If the line comes again and again, the disk is too slow. |
 | `a program outside of the node held the store for long` | The node waited `held_s` seconds until it could write to the store. Most often another program has the store open, such as a tool for databases. Close it. If there is no such program, the disk was slow to answer: look for errors of the disk in the log of the operating system, and for other programs that write much to the same disk. |
 | `the store is busy, so the fault events wait until it is free` | Another program had the store when the node started. The node stores the fault events later. If the program keeps the store for more than 5 seconds, the [node does not start](#when-the-node-does-not-start). |
-| `another version of the engine stored the last states of the fault rules, so nobody can use them` | The version of the node has changed since the last stop. `snapshots` counts the states, and `engine_version` is the version that stored them. Nothing is wrong. |
+| `another version of the engine stored the last states of the fault rules, so nobody can use them` | The version of the node has changed since the last stop. `snapshots` counts the states, and `engine_version` is the version that stored them. Nothing is wrong: the rules start fresh and [warm up](#when-a-fault-rule-first-runs). |
 | `the journal does not say whether the last states of the fault rules can be used` | The node could not read these states, or the disk did not take the record of them. `cause` says why. The node goes on. |
+| `the last state of a fault rule cannot be read, so the rule starts fresh` | The store does not give what the last stop stored of the rule that `rule` names, and `cause` says why. The rule [warms up](#when-a-fault-rule-first-runs) as after a long stop. If `cause` says that the disk image is malformed, the store is damaged: [put back a copy of the store](#put-back-a-copy-of-the-store). |
 | `the store does not have the last state of every fault rule` | The stop could not store these states. `rules` counts the rules whose state is missing, and `cause` says why. Most often the disk did not take them, or not in time. With `no state writer came to it` the [`state writer`](#when-a-part-fails) was `parked`, waited for its next start, or hung before it took them. The stop goes on, and nothing on the equipment depends on it. |
 | `nobody knows whether the store has the last state of every fault rule` | The `state writer` took these states, and did not say in time what came of them, or the disk did not say it. The store may have them, or may still get them. `rules` counts the rules that this is about, and `cause` says why. The stop goes on, and the next start finds what is there. |
 | `the states of the fault rules from earlier starts were not all deleted` | A stop deletes these states, because nobody can use them. The disk did not take that, or there was no time left for it, and `cause` says why. Nothing is lost, and the next stop deletes them. |

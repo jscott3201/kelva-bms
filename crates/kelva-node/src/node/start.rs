@@ -260,7 +260,8 @@ where
     let told = on_disk(Part::Scan, stored).await?.and_then(Stored::tell);
     let may_run = told.map_err(StartFailed::NotRecorded)?;
 
-    let captures = Captures::of(snapshots::this_start(start, &boot));
+    let this = snapshots::this_start(start, &boot);
+    let captures = Captures::of(this.clone());
     parts.captures = Some(captures.clone());
     snapshots::start(supervisor, store.clone(), captures, clock.clone()).await?;
 
@@ -274,12 +275,13 @@ where
         // In this order, because the thread counts a frame before it tells of it.
         supervisor.reads(thread, move || (meter.take_overran(), meter.overruns()));
     }
-    let start = if may_run {
-        Instance::start
+    let book = &parts.engines;
+    let instance = if may_run {
+        let found = snapshots::look_for(&store, &bound, equipment, this).await?;
+        Instance::start_from(bound, equipment, found, trust.read(&clock), book, &losses)
     } else {
-        Instance::start_parked
+        Instance::start_parked(bound, equipment, clock.now(), book, &losses)
     };
-    let instance = start(bound, equipment, clock.now(), &parts.engines, &losses);
     // Nothing else waits for the thread yet, so this does not wait either.
     let added = scan.add(equipment, instance, queue);
     added.map_err(|died| ended(Part::Scan, died.to_string()))?;

@@ -96,8 +96,9 @@ is a fault, and `reason` says why.
 
 A rule measures how long something lasts, so it starts fresh whenever it may have missed something. It
 then says `not_evaluated` with the reason `restarted` until it has run for long enough. In an event,
-`run.began_because` says why the rule last started. No rule says `restored` in this version: each starts
-fresh with the node.
+`run.began_because` says why the rule last started. After a
+[short stop of the node](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop) a rule can go
+on without a fresh start.
 
 | `began_because` | Meaning |
 | --- | --- |

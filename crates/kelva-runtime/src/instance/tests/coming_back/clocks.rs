@@ -134,8 +134,32 @@ fn an_instant_that_comes_too_soon_after_one_that_was_held_is_left_out_and_ends_n
     let first = back.next().unwrap();
     assert_eq!((first.run.number, first.skipped), (held.run.number + 1, 0));
     assert_eq!(first.run.origin, first.due);
+    // Whoever compares when the two frames were due learns that nothing is lost between them.
+    assert_eq!(first.left_out, 1);
     let restored = (RunStart::Restored, 0, 600.0, "restored", Some(SECOND * 360));
     assert_eq!(says(Some(first)), restored);
+    assert_eq!(back.next().unwrap().left_out, 0);
+}
+
+/// The clock was ahead by more, and the thread did not look at the first of the two.
+#[test]
+fn an_instant_that_nobody_looked_at_before_one_that_is_left_out_counts_as_left_out_too() {
+    let stopped = Stopped::of_five_minutes();
+    let back = stopped.rebooted_after_all(SECOND * 100, |table| trusts(table, false));
+    let mut back = back.loaded();
+    assert_eq!(back.next_on(f64::NAN).unwrap().left_out, 0);
+    set_by(&back.table, -640_000);
+    trusts(&back.table, true);
+    back.table.clock.advance(SECOND * 600);
+    let second = held_up(&mut back.instance, &back.table, HIGH, Duration::ZERO);
+    assert!(second.is_none());
+    // A frame that is held tells of them as well. Its input has passed before.
+    let held = back.next_on(f64::NAN).unwrap();
+    assert!(matches!(
+        held.answer,
+        Answer::NotEvaluated(NotEvaluated::InputHeld(_))
+    ));
+    assert_eq!((held.skipped, held.left_out), (0, 2));
 }
 
 #[test]
