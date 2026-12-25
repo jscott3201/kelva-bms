@@ -12,7 +12,7 @@ use rusqlite::ffi;
 use super::plain_code;
 
 thread_local! {
-    static SAID: Cell<Said> = const { Cell::new(Said { io_errors: 0, full: 0, interrupted: 0 }) };
+    static SAID: Cell<Said> = const { Cell::new(Said { io_errors: 0, full: 0, interrupted: 0, damaged: 0 }) };
 }
 
 /// How many errors of each kind there were on this thread. They are only counted up, so whoever compares two counts is
@@ -22,6 +22,7 @@ pub(super) struct Said {
     io_errors: u64,
     full: u64,
     interrupted: u64,
+    damaged: u64,
 }
 
 impl Said {
@@ -34,6 +35,7 @@ impl Said {
         said.io_errors += u64::from(is_io_error(error));
         said.full += u64::from(is(error, ffi::SQLITE_FULL));
         said.interrupted += u64::from(is(error, ffi::SQLITE_INTERRUPT));
+        said.damaged += u64::from(is(error, ffi::SQLITE_CORRUPT) || is(error, ffi::SQLITE_NOTADB));
         SAID.set(said);
     }
 
@@ -50,6 +52,11 @@ impl Said {
     /// Whether a statement was ended from outside since. Only the [guard](super::guard) does that.
     pub(super) fn was_interrupted(self) -> bool {
         SAID.get().interrupted > self.interrupted
+    }
+
+    /// Whether a file was damaged or no database since.
+    pub(super) fn was_damaged(self) -> bool {
+        SAID.get().damaged > self.damaged
     }
 }
 
