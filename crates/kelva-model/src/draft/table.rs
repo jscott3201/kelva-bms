@@ -5,7 +5,7 @@ use std::collections::btree_map::Entry;
 use std::time::SystemTime;
 
 use kelva_base::id::DraftId;
-use kelva_base::journal::ActorWords;
+use kelva_base::journal::{ActorWords, NodeService};
 use kelva_base::redacted::Personal;
 use kelva_base::store::{Shape, StoreError};
 use rusqlite::types::FromSql;
@@ -26,7 +26,8 @@ use crate::value::{LONGEST_TEXT, is_line};
 
 /// The drafts. The id, the title, the author and the time of the opening are never written over.
 ///
-/// What `filling` begins with is the mark of a draft that is [being filled](super::filling). All of it is there or none.
+/// What `filling` begins with is the mark of a draft that is [being filled](super::filling): what fills it and how many
+/// changes that takes, both or neither. The two numbers of site revisions are there exactly for a rollback.
 const DRAFTS: Shape = Shape {
     name: "model_draft",
     table: "\
@@ -40,15 +41,15 @@ CREATE TABLE model_draft (
     site_revision INTEGER CHECK (site_revision > 0),
     discarded_utc_us INTEGER,
     discarded_by TEXT,
-    filling TEXT CHECK (filling IN ('rollback')),
+    filling TEXT CHECK (filling IN ('rollback', 'node_file')),
     filling_first INTEGER CHECK (filling_first > 0),
     filling_last INTEGER CHECK (filling_last >= filling_first),
     filling_changes INTEGER CHECK (filling_changes > 0),
     CHECK ((site_revision IS NULL) = (state <> 'published')),
     CHECK ((discarded_utc_us IS NULL) = (state <> 'discarded')),
     CHECK ((discarded_by IS NULL) = (state <> 'discarded')),
-    CHECK ((filling_first IS NULL) = (filling IS NULL)),
-    CHECK ((filling_last IS NULL) = (filling IS NULL)),
+    CHECK ((filling_first IS NULL) = (filling IS NOT 'rollback')),
+    CHECK ((filling_last IS NULL) = (filling IS NOT 'rollback')),
     CHECK ((filling_changes IS NULL) = (filling IS NULL)),
     CHECK (filling IS NULL OR state <> 'published')
 ) STRICT",
@@ -136,10 +137,13 @@ pub(super) fn mark(
 ) -> Result<(), StoreError> {
     let update = "\
 UPDATE model_draft SET filling = ?2, filling_first = ?3, filling_last = ?4, filling_changes = ?5 WHERE id = ?1";
-    let FilledBy::Rollback { first, last } = filling.by;
     // No revision has a number that does not fit.
-    let [first, last, changes] = [first, last, filling.changes as u64].map(|it| it as i64);
-    let row = (id.to_string(), filling.by.code(), first, last, changes);
+    let (first, last) = match filling.by {
+        FilledBy::Rollback { first, last } => (Some(first as i64), Some(last as i64)),
+        FilledBy::NodeFile => (None, None),
+    };
+    let (code, changes) = (filling.by.code(), filling.changes as i64);
+    let row = (id.to_string(), code, first, last, changes);
     let done = change.execute(update, row).map(drop);
     done.map_err(|error| DRAFTS.why(change, error))
 }
@@ -158,11 +162,17 @@ WHERE id = ?1 AND filling_changes = ?2 AND ?2 = (SELECT count(*) FROM model_draf
     done.map_err(|error| DRAFTS.why(change, error))
 }
 
-/// A text that is longer than the node writes it is not even read: SQLite knows the length without that.
+/// The last revision of an open draft. The opening gives it the first, and every other step adds a change or takes one back,
+/// for which each has one time.
+const LAST_REVISION: u64 = 1 + 2 * MOST_IN_A_DRAFT as u64;
+
+/// A text that is longer than the node writes it is not even read: SQLite knows the length without that. The id is
+/// compared in the row itself, because what is found by the index has the id that the index says.
 pub(super) fn find(moment: &Transaction<'_>, id: DraftId) -> Result<Option<Draft>, DraftRefused> {
     let fits = "\
-SELECT max(octet_length(title), octet_length(state), ifnull(octet_length(filling), 0)) <= ?2
-    AND max(octet_length(author), ifnull(octet_length(discarded_by), 0)) <= ?3
+SELECT (SELECT it.id FROM model_draft AS it WHERE it.rowid = model_draft.rowid) IS ?1,
+    max(ifnull(octet_length(title), 0), ifnull(octet_length(state), 0), ifnull(octet_length(filling), 0)) <= ?2
+    AND max(ifnull(octet_length(author), 0), ifnull(octet_length(discarded_by), 0)) <= ?3
 FROM model_draft WHERE id = ?1";
     let why = |error| DRAFTS.why(moment, error);
     let bounds = (
@@ -170,11 +180,12 @@ FROM model_draft WHERE id = ?1";
         LONGEST_TEXT as i64,
         ActorWords::LONGEST_STORED as i64,
     );
-    let fits = moment.query_row(fits, bounds, |row| row.get(0)).optional();
-    match fits.map_err(why)? {
+    let fits = moment.query_row(fits, bounds, |row| Ok((row.get(0)?, row.get(1)?)));
+    match fits.optional().map_err(why)? {
         None => return Ok(None),
-        Some(false) => return Err(DraftRefused::Altered("the length of a text")),
-        Some(true) => {}
+        Some((false, _)) => return Err(DraftRefused::Altered("id")),
+        Some((_, false)) => return Err(DraftRefused::Altered("the length of a text")),
+        Some((true, true)) => {}
     }
     let sql = "SELECT * FROM model_draft WHERE id = ?";
     let draft = moment.query_row(sql, [id.to_string()], |row| Ok(draft(row, id)));
@@ -197,6 +208,10 @@ fn draft(row: &Row<'_>, id: DraftId) -> Result<Draft, DraftRefused> {
         _ => return Err(DraftRefused::Altered("state")),
     };
     let revision = number(column(row, "revision")?, "revision")?;
+    // The step that ends a draft gives it one more.
+    if revision > LAST_REVISION + u64::from(state != State::Open) {
+        return Err(DraftRefused::Altered("revision"));
+    }
     let filling = filling(row)?;
     if filling.is_some() && matches!(state, State::Published(_)) {
         return Err(DraftRefused::Altered("filling"));
@@ -220,16 +235,21 @@ fn filling(row: &Row<'_>) -> Result<Option<Filling>, DraftRefused> {
         found.map(|it| number(it, name)).transpose()
     };
     let (first, last) = (number_of("filling_first")?, number_of("filling_last")?);
-    match (code.as_deref(), first, last, number_of("filling_changes")?) {
-        (None, None, None, None) => Ok(None),
-        (Some("rollback"), Some(first), Some(last), Some(changes))
-            if first <= last && changes <= MOST_IN_A_DRAFT as u64 =>
-        {
-            let (by, changes) = (FilledBy::Rollback { first, last }, changes as usize);
-            Ok(Some(Filling { by, changes }))
+    let changes = number_of("filling_changes")?;
+    let by = match (code.as_deref(), first, last) {
+        (None, None, None) if changes.is_none() => return Ok(None),
+        (Some("rollback"), Some(first), Some(last)) if first <= last => {
+            Some(FilledBy::Rollback { first, last })
         }
-        _ => Err(DraftRefused::Altered("filling")),
-    }
+        (Some("node_file"), None, None) => Some(FilledBy::NodeFile),
+        _ => None,
+    };
+    let changes = changes.filter(|changes| *changes <= MOST_IN_A_DRAFT as u64);
+    let mark = by.zip(changes).map(|(by, changes)| Filling {
+        by,
+        changes: changes as usize,
+    });
+    mark.map(Some).ok_or(DraftRefused::Altered("filling"))
 }
 
 /// Whether another draft than this one is the site revision with this number.
@@ -271,19 +291,24 @@ pub(super) fn raise(
     state: State,
     discarded: Option<(&Personal<String>, i64)>,
 ) -> Result<(), StoreError> {
-    let update = "\
-UPDATE model_draft SET state = ?2, site_revision = ?3, discarded_by = ?4, discarded_utc_us = ?5, revision = revision + 1
-WHERE id = ?1";
-    let site_revision = match state {
-        // No revision has a number that does not fit.
-        State::Published(revision) => Some(revision as i64),
-        State::Open | State::Discarded => None,
+    let id = id.to_string();
+    let done = match state {
+        State::Published(revision) => {
+            let update = "\
+UPDATE model_draft SET state = 'published', site_revision = ?2, revision = revision + 1 WHERE id = ?1";
+            // No revision has a number that does not fit.
+            change.execute(update, (id, revision as i64))
+        }
+        // They leave the site revision out, or a draft that its index has lost could not be discarded.
+        State::Open | State::Discarded => {
+            let update = "\
+UPDATE model_draft SET state = ?2, discarded_by = ?3, discarded_utc_us = ?4, revision = revision + 1 WHERE id = ?1";
+            let (who, at_utc_us) = discarded.unzip();
+            let who = who.map(Personal::reveal_personal);
+            change.execute(update, (id, state.code(), who, at_utc_us))
+        }
     };
-    let (who, at_utc_us) = discarded.unzip();
-    let who = who.map(Personal::reveal_personal);
-    let row = (id.to_string(), state.code(), site_revision, who, at_utc_us);
-    let done = change.execute(update, row).map(drop);
-    done.map_err(|error| DRAFTS.why(change, error))
+    done.map(drop).map_err(|error| DRAFTS.why(change, error))
 }
 
 /// How many changes the draft has. It reads none of them, only the index.
@@ -579,6 +604,42 @@ impl Texts {
             Ok((row, drafted))
         })
     }
+}
+
+/// The open drafts that this service has opened, in the order in which they are stored, and at most one more than `most`.
+/// `None` is for one whose altered id does not lead to it: it is no id, nobody finds it, or it is that of another draft.
+///
+/// The author says whose a draft is, by [the service](ActorWords::service) and not by the id that it had then. One whose
+/// author nobody can read is nobody's.
+pub(super) fn open_of(
+    moment: &Transaction<'_>,
+    service: NodeService,
+    most: usize,
+) -> Result<Vec<Option<DraftId>>, StoreError> {
+    // The lengths only bound the memory: a longer text is no id and no author either.
+    let sql = "\
+SELECT CASE WHEN octet_length(id) <= ?1
+        AND rowid = (SELECT it.rowid FROM model_draft AS it WHERE it.id = model_draft.id) THEN id END,
+    CASE WHEN octet_length(author) <= ?2 THEN author END
+FROM model_draft WHERE state = 'open' ORDER BY rowid";
+    let why = |error| DRAFTS.why(moment, error);
+    let mut query = moment.prepare(sql).map_err(why)?;
+    let bounds = (LONGEST_TEXT as i64, ActorWords::LONGEST_STORED as i64);
+    let mut rows = query.query(bounds).map_err(why)?;
+    let mut found = Vec::new();
+    while found.len() <= most
+        && let Some(row) = rows.next().map_err(why)?
+    {
+        let [id, author] = [row.get_ref(0), row.get_ref(1)];
+        let (id, author) = (id.map_err(why)?.as_str(), author.map_err(why)?.as_str());
+        let author = author
+            .ok()
+            .and_then(|author| ActorWords::from_stored(author).ok());
+        if author.and_then(|author| author.service()) == Some(service) {
+            found.push(id.ok().and_then(|id| id.parse().ok()));
+        }
+    }
+    Ok(found)
 }
 
 /// The newest open drafts other than this one, at most `most` of them, and how many there are in all.

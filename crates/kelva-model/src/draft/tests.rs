@@ -1,5 +1,6 @@
 //! That a draft keeps what somebody put into it, whatever happens, and takes nothing that it should not.
 
+pub(crate) mod all_of_one;
 mod altered;
 mod bounds;
 mod changes;
@@ -17,7 +18,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, Clock, SimulatedClock};
-use kelva_base::id::{Id, Kind};
+use kelva_base::id::{Id, Kind, kind};
 use kelva_base::journal::{self, Mark, Name, Stamps, Who};
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 use rusqlite::Connection;
@@ -327,13 +328,34 @@ fn publish_next(change: &Transaction<'_>) -> Digests {
     };
     let publication = revision::Publication {
         base: &base,
-        at: Clock::system().now(),
+        at_utc_us: revision::micros(Clock::system().now().civil()),
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Fan renamed",
         checked_by: &checked_by,
         sections: &[points(&[("pt_1", "Blower"), ("pt_2", "Pump")])],
     };
     revision::publish(change, &publication).unwrap()
+}
+
+/// Does this to the drafts as damage does it: no check and no `NOT NULL` keeps it out, and neither index learns of it.
+fn damage(does: &str) -> String {
+    format!(
+        "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF; PRAGMA writable_schema = ON; \
+         CREATE TEMP TABLE was AS SELECT name, sql FROM sqlite_schema; UPDATE sqlite_schema \
+         SET sql = iif(type = 'index', sql || ' WHERE id IS NULL', replace(sql, ' NOT NULL', '')) \
+         WHERE tbl_name = 'model_draft'; PRAGMA writable_schema = RESET; {does}; PRAGMA writable_schema = ON; \
+         UPDATE sqlite_schema SET sql = was.sql FROM was WHERE was.name = sqlite_schema.name; \
+         PRAGMA wal_checkpoint(TRUNCATE)"
+    )
+}
+
+/// The index of the ids loses the draft number `number`. Its row stays as it is, and so do its changes.
+pub(crate) fn lost(number: u8) -> String {
+    let id = text_id::<kind::Draft>(number);
+    let back = damage(&format!(
+        "UPDATE model_draft SET id = '{id}' WHERE id = 'x'"
+    ));
+    format!("PRAGMA foreign_keys = OFF; UPDATE model_draft SET id = 'x' WHERE id = '{id}'; {back}")
 }
 
 /// Publishes the next revision as `draft`, in the same change.

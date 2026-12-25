@@ -57,6 +57,11 @@ pub(crate) struct RevisionPublished<'a> {
     pub(crate) digest: String,
     /// The revision of the draft that was published.
     pub(crate) draft_revision: u64,
+    /// The digest of the node's settings file, when that file has made the site revision. That of anybody else does not have
+    /// this at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub(crate) node_file: Option<String>,
     /// The parts of the node that have said that they can take the change. It is null when none ran that could be asked.
     pub(crate) prepared: Option<&'a [&'static str]>,
     /// The number of the site revision.

@@ -35,11 +35,13 @@ pub enum NodeService {
     Node,
     /// The part that stores the fault events, by the code that it has as a part.
     EventRecorder,
+    /// The node's settings file, as the author of what it says of the site.
+    NodeFile,
 }
 
 impl NodeService {
     /// Every service. The start of the node gives each of them its id.
-    pub const ALL: [Self; 2] = [Self::Node, Self::EventRecorder];
+    pub const ALL: [Self; 3] = [Self::Node, Self::EventRecorder, Self::NodeFile];
 
     /// Its one spelling in the store.
     #[must_use]
@@ -47,6 +49,7 @@ impl NodeService {
         match self {
             Self::Node => "node",
             Self::EventRecorder => "event_recorder",
+            Self::NodeFile => "node_file",
         }
     }
 
@@ -57,6 +60,7 @@ impl NodeService {
         match self {
             Self::Node => "Node",
             Self::EventRecorder => "Event recorder",
+            Self::NodeFile => "Node file",
         }
     }
 

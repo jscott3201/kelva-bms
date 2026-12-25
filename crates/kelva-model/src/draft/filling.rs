@@ -1,9 +1,9 @@
 //! A draft that takes more than one call, and cannot be published before it is whole.
 //!
-//! What a rollback brings can take some sixty [calls](super::MOST_IN_A_CALL), and each is a change of the node store of
-//! its own. A crash between two of them leaves a part of it, and nobody could tell that from a draft that somebody has
-//! made by hand. So such a draft is opened with a mark, its [`Filling`]: what fills it, and how many changes that takes.
-//! The last call takes the mark away in the same transaction as it adds its changes.
+//! What a rollback or the node file brings can take some sixty [calls](super::MOST_IN_A_CALL), and each is a change of the
+//! node store of its own. A crash between two of them leaves a part of it, and nobody could tell that from a draft that
+//! somebody has made by hand. So such a draft is opened with a mark, its [`Filling`]: what fills it, and how many changes
+//! that takes. The last call takes the mark away in the same transaction as it adds its changes.
 //!
 //! While the mark is there,
 //!
@@ -16,7 +16,8 @@
 //! # Who fills it
 //!
 //! Only the [`Filler`] that has opened it. No other value can be made for a draft that is there, and nothing stores one. So
-//! after a crash nobody goes on with the draft. A person discards it, and what filled it begins again with a new one.
+//! after a crash nobody goes on with the draft. A person discards it, and what filled it begins again with a new one. One of
+//! the node file is discarded by the next start, with [every other](super::discard_all_of) that the file has opened.
 //!
 //! # What it takes
 //!
@@ -63,6 +64,8 @@ pub enum FilledBy {
         /// The number of the last one: the same for one alone, and never a smaller one.
         last: u64,
     },
+    /// The node's settings file, with what it says of the site.
+    NodeFile,
 }
 
 impl FilledBy {
@@ -71,6 +74,7 @@ impl FilledBy {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Rollback { .. } => "rollback",
+            Self::NodeFile => "node_file",
         }
     }
 }
@@ -84,6 +88,7 @@ impl fmt::Display for FilledBy {
             Self::Rollback { first, last } => {
                 write!(f, "a rollback of the site revisions {first} to {last}")
             }
+            Self::NodeFile => f.write_str("the node file"),
         }
     }
 }
@@ -128,8 +133,8 @@ pub struct NotFilled {
 }
 
 impl Filler {
-    /// [Opens](super::open) a draft that is filled from now on. Its entry in the journal names the site revisions that are
-    /// rolled back.
+    /// [Opens](super::open) a draft that is filled from now on. When it is a rollback, its entry in the journal names the
+    /// site revisions that are rolled back.
     ///
     /// `read_in` is the number of the site revision that all rows were read in which come into it, as in
     /// [`add`](super::add), and `None` when there was none.
@@ -187,12 +192,17 @@ impl Filler {
             return Err(DraftRefused::Change { at, why });
         }
         Bound::ChangesInADraft.holds(self.filling.changes)?;
-        let FilledBy::Rollback { first, last } = self.filling.by;
-        // The store has no larger number, and so no revision has one.
-        if first == 0 || last < first || i64::try_from(last).is_err() {
-            return Err(DraftRefused::NotInOrder { first, last });
-        }
-        open_for(self.at.id, title, Some(Reverses { first, last }), by)
+        let reverses = match self.filling.by {
+            // The store has no larger number, and so no revision has one.
+            FilledBy::Rollback { first, last }
+                if first == 0 || last < first || i64::try_from(last).is_err() =>
+            {
+                return Err(DraftRefused::NotInOrder { first, last });
+            }
+            FilledBy::Rollback { first, last } => Some(Reverses { first, last }),
+            FilledBy::NodeFile => None,
+        };
+        open_for(self.at.id, title, reverses, by)
     }
 
     /// Adds `changes`, all of them or none, by the rules of [`add`](super::add), and with the last of them takes the mark

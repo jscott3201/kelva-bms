@@ -268,7 +268,7 @@ fn a_draft_that_was_edited_after_its_plan_is_refused_at_its_publish() {
     };
     let publication = crate::revision::Publication {
         base: &publish.base,
-        at: kelva_base::clock::Clock::system().now(),
+        at_utc_us: crate::revision::micros(kelva_base::clock::Clock::system().now().civil()),
         publisher: &kelva_base::redacted::Personal::new("J. Meyer".to_owned()),
         summary: "Fan renamed",
         checked_by: &checked_by,

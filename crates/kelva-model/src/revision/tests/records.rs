@@ -54,7 +54,7 @@ fn a_debug_form_shows_what_names_a_revision_and_nothing_that_somebody_wrote() {
     let base = base_of(&mut writer, Some(3)).unwrap();
     let publication = Publication {
         base: &base,
-        at: Clock::system().now(),
+        at_utc_us: micros(Clock::system().now().civil()),
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Supply fan renamed",
         checked_by: &checked_by,

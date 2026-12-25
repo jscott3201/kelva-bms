@@ -234,6 +234,18 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
     assert_eq!(ask(&folder, stored), expected);
 }
 
+/// Damage can give it another id, and somebody else can have the same name.
+#[test]
+fn a_part_of_the_node_is_known_by_its_kind_and_its_name_whatever_id_it_has() {
+    for service in NodeService::ALL {
+        let (one, other, name) = (id(1), id(2), Name::new(service.name()).unwrap());
+        let person = Actor::from(Who::Person { id: id(1), name });
+        let parts = [one, other].map(|id| Actor::from(Who::Service { service, id }));
+        assert_eq!(parts.map(|it| it.words().service()), [Some(service); 2]);
+        assert_eq!(person.words().service(), None);
+    }
+}
+
 /// The text of another table is not in the hash of any entry, so whatever the node cannot have written there is refused.
 #[test]
 fn a_stored_actor_that_the_node_cannot_have_written_is_refused() {

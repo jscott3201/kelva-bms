@@ -257,7 +257,8 @@ impl Supervisor {
             let _is_there = is_there;
             let mut answers = None;
             loop {
-                match looks_now.recv_timeout(LOOK) {
+                let asked_to_look = looks_now.recv_timeout(LOOK);
+                match asked_to_look {
                     Ok(()) => {}
                     // The last one had the time of a whole look.
                     Err(RecvTimeoutError::Timeout) => answers = Some(wake.has_run()),
@@ -268,6 +269,11 @@ impl Supervisor {
                 let fault = {
                     let mut children = lock(&watched);
                     children.runtime_answers = answers;
+                    #[cfg(test)]
+                    {
+                        let is_of_its_own = asked_to_look.is_err() && children.stop.is_some();
+                        children.own_looks_at_the_stop += u64::from(is_of_its_own);
+                    }
                     children.round(now, || is_asked(&asked))
                 };
                 if let Some(fault) = fault {
@@ -570,6 +576,9 @@ struct Children {
     clock: Option<SharedWatch>,
     /// When the last look was.
     looked: Option<MonotonicTime>,
+    /// How many looks of the stop the thread has made because a second had passed, and not because it was asked to.
+    #[cfg(test)]
+    own_looks_at_the_stop: u64,
     /// Whether the runtime ran the [wake-up](wake) of the last look that had the time of a whole one after it. `None` before
     /// the first of them.
     runtime_answers: Option<bool>,
