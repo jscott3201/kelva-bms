@@ -45,6 +45,9 @@ the node goes by the file of this start.
 To take a change back, [stop the node](#stop-the-node), put the old file in its place and start the node again. It publishes
 the old site as a new revision. The revisions before stay in the store.
 
+The time zone is the exception. If the old file does not name one, the site keeps the zone that came after it. Write the
+former zone into `time_zone` in `[site]` as well. It was `Etc/UTC` if no file had named one before.
+
 ### When a fault rule first runs
 
 A fault rule runs once in each of its periods, such as every 5 seconds or every 5 minutes. After a start its first run
@@ -368,6 +371,7 @@ part of the node itself.
 
 | Line | What it tells |
 | --- | --- |
+| `this system does not name its boots, so a node that runs releases the claims from before its start` | The system is not Linux, or the node may not read `/proc/sys/kernel/random/boot_id`. So the node cannot tell whether the machine has started again, and once it runs it [releases what an earlier start has left](#after-a-loss-of-power). Nothing is released yet when the line comes, and a start that is refused releases nothing. |
 | `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
 | `the node file has changed the site` | The configuration file says something else than the site revision before. The node has [published a new one](#what-a-start-does-with-a-changed-file) and runs by it. `revision` is its number, and `change` says what has changed. There is one line for each thing, and after 100 of them one line counts the rest. The first start with a store has one line for the whole site. If a name or a reason has changed, the line says only that. |
 | `this site revision is in force` | The node runs by the site revision with the number `revision`. With `published_by="the node file"`, `file` is the SHA-256 digest of the configuration file that has published it. On Linux `sha256sum node.toml` prints that of a file, so you can find the right one among older files. It need not be the file of this start: that one can say the same of the site in other words. |
