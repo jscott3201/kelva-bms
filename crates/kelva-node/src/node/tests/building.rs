@@ -667,17 +667,27 @@ impl Api {
     /// The same, and says when the command ends.
     pub async fn command_that_ends(self, point: PointId, value: Json, ends: Json) -> (u16, Json) {
         static MADE: AtomicU64 = AtomicU64::new(0);
-        let key = MADE.fetch_add(1, Ordering::Relaxed);
+        let key = MADE.fetch_add(1, Ordering::Relaxed).to_string();
         let body = json!({
             "value": value, "level": "operator", "by": "Ada", "reason": "Filter change", "ends": ends,
         });
+        self.command_with_key(&key, point, &body).await.unwrap()
+    }
+
+    /// Sends a command with a key and a body of the test.
+    pub async fn command_with_key(
+        self,
+        key: &str,
+        point: PointId,
+        body: &Json,
+    ) -> io::Result<(u16, Json)> {
         let body = body.to_string();
         let head = format!(
             "POST /api/v0/points/{point}/commands HTTP/1.1\r\nIdempotency-Key: {key}\r\n\
              Content-Type: application/json\r\nContent-Length: {}",
             body.len()
         );
-        self.ask(&head, &body).await.unwrap()
+        self.ask(&head, &body).await
     }
 
     /// Sends one request on a connection of its own.
@@ -688,7 +698,9 @@ impl Api {
         stream.write_all(request.as_bytes()).await?;
         let mut answer = String::new();
         stream.read_to_string(&mut answer).await?;
-        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        // The API can end before it answers.
+        let ended = io::ErrorKind::UnexpectedEof;
+        let (head, body) = answer.split_once("\r\n\r\n").ok_or(ended)?;
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
         Ok((status, serde_json::from_str(body).unwrap()))
     }

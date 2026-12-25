@@ -290,8 +290,7 @@ async fn a_node_that_stops_without_its_store_says_how_many_changes_of_a_part_hav
     let (building, node) = Building::with_node().await;
     let mut node = node.node;
     building.take_store_away();
-    node.parts.api.as_ref().unwrap().task.cut_off();
-    assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
+    lose_for_good(Part::Api, &mut node).await;
     let _ = node.stop().await;
     let told = "INFO the last changes of a part have no entry in the journal part=API count=1";
     assert_eq!(log.with("of a part have no entry"), [told]);

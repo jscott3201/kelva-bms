@@ -1,12 +1,11 @@
 //! How each part of the node is supervised, and why it has the time that it has to stop.
 //!
-//! The recorder, the loader, the state writer and the API are services, and all others are core. All of them but the API are
-//! started again in place when they fail, and [parked](super::supervisor) when they fail too often. The API is not yet, so the
-//! node stops when it ends. That comes with AIO-1114.
+//! The recorder, the loader, the state writer and the API are services, and all others are core. A service is started again
+//! in place when it fails, and [parked](super::supervisor) when it fails too often. The API never is.
 
 use std::time::Duration;
 
-use kelva_base::supervision::{ChildSpec, Class, RestartRule};
+use kelva_base::supervision::{ChildSpec, Class};
 use kelva_runtime::state_writer;
 
 use super::Part;
@@ -33,14 +32,6 @@ const fn core(stop_limit: u64) -> ChildSpec {
 
 const fn service(stop_limit: u64) -> ChildSpec {
     ChildSpec::service(Duration::from_secs(stop_limit))
-}
-
-/// A service that nothing starts again yet.
-const fn service_without_a_restart(stop_limit: u64) -> ChildSpec {
-    ChildSpec {
-        restart_rule: RestartRule::Never,
-        ..service(stop_limit)
-    }
 }
 
 /// Nothing of it runs that could fall silent, so it has no heartbeat. The parts that write to it have one. At the stop
@@ -80,7 +71,14 @@ pub(super) const LOADER: ChildSpec = service(1);
 pub(super) const STATE_WRITER: ChildSpec = ChildSpec::service(state_writer::STOP_LIMIT);
 
 /// It ends by itself within ten seconds: five for the requests that run and five for a disk that hangs.
-pub(super) const API: ChildSpec = service_without_a_restart(12).on_the_runtime();
+///
+/// It is started again however often it fails, because without it nobody could see a point, release an override or trip a
+/// stop switch. Three starts of it may hang before the next one waits until one of them ends.
+pub(super) const API: ChildSpec = ChildSpec {
+    restart_limit: None,
+    hanging_limit: 3,
+    ..service(12).on_the_runtime()
+};
 
 /// The specification of `part`. The entry of the stop has none, because it is no part.
 const fn of(part: Part) -> Option<ChildSpec> {
@@ -162,18 +160,20 @@ mod tests {
 
     /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.
     #[test]
-    fn the_services_are_known_and_only_the_api_is_not_started_again() {
+    fn every_service_is_started_again_and_only_the_api_has_no_limit_for_that() {
         for part in STEPS.into_iter().filter(|part| of(*part).is_some()) {
             let spec = of(part).unwrap();
-            let (class, restart_rule, seconds) = match part {
-                Part::Recorder | Part::Loader | Part::StateWriter => {
-                    (Class::Service, RestartRule::Always, 30)
-                }
-                Part::Api => (Class::Service, RestartRule::Never, 30),
-                _ => (Class::Core, RestartRule::Never, 10),
+            let services = [Part::Recorder, Part::Loader, Part::StateWriter, Part::Api];
+            let (class, restart_rule, seconds) = if services.contains(&part) {
+                (Class::Service, RestartRule::Always, 30)
+            } else {
+                (Class::Core, RestartRule::Never, 10)
             };
             let expected = (class, restart_rule, Duration::from_secs(seconds));
             assert_eq!((spec.class, spec.restart_rule, spec.stall_limit), expected);
+            let is_never_parked = spec.restart_limit.is_none() && spec.class == Class::Service;
+            assert_eq!(is_never_parked, part == Part::Api);
+            assert_eq!(spec.hanging_limit, if is_never_parked { 3 } else { 2 });
         }
         assert!(RECORDER.stop_limit < RECORDER.stall_limit);
     }

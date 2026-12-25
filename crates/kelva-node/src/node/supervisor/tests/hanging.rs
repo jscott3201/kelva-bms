@@ -9,7 +9,6 @@ use kelva_bench_device::Point as Simulated;
 use kelva_faults::recorder::Now;
 use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
 use tokio::runtime::Builder;
-use tokio::select;
 use tokio::sync::watch;
 use tokio::time::sleep;
 
@@ -108,83 +107,6 @@ fn a_task_and_a_thread_that_end_or_panic_or_hang_are_seen_and_go_on_when_the_tes
         child.join().unwrap();
         assert_eq!(supervisor.ended(part), Some(ChildState::Running));
     }
-}
-
-/// The parts that the node goes on without, and that are not started again.
-const SERVICES: [Part; 1] = [Part::Api];
-
-/// Makes `parts` of a node that holds the fan hang at the same time, for as long as the node may leave them alone.
-///
-/// The test looks at the parts as the supervisor does, so that it need not wait for the real seconds between its looks.
-async fn hang_and_run_again(parts: &[Part], fault: Fault) {
-    let (building, node) = Building::with_node().await;
-    node.turn_on_the_fan().await;
-    let mut node = node.node;
-    let children = Arc::clone(&node.parts.supervisor.children);
-    let put_in = |part: &Part| node.parts.supervisor.put_in(*part, fault);
-    let faults: Vec<_> = parts.iter().map(put_in).collect();
-    let are_taken = || faults.iter().all(Injected::is_taken);
-    if fault == Fault::Block {
-        wait_until("the fault is taken", are_taken);
-    } else {
-        until("the faults are taken", are_taken).await;
-    }
-
-    let look_after = |time: Duration| {
-        building.clock.advance(time);
-        lock(&children).look(building.clock.clock().now().monotonic());
-    };
-    // The others get no time to mark between the looks.
-    node.parts.supervisor.judge_only(parts);
-    // The first one finds the mark from before the fault, unless the supervisor has looked meanwhile.
-    for _ in 0..25 {
-        look_after(SECOND);
-    }
-    assert!(are(&children, parts, ChildState::Running));
-    for _ in 0..6 {
-        look_after(SECOND);
-    }
-    assert!(are(&children, parts, ChildState::Stalled));
-    drop(faults);
-    let run_again = until("they run again", || {
-        look_after(Duration::ZERO);
-        are(&children, parts, ChildState::Running)
-    });
-    select! {
-        biased;
-        why = node.until_it_is_to_stop() => panic!("{why:?}, and every part is there"),
-        () = run_again => {}
-    }
-
-    let stopped = node.stop().await;
-    assert!(stopped.is_in_order(), "{:?}", stopped.steps);
-    assert_eq!(building.slot(FAN).await, None);
-    let changes = changes(&building);
-    assert_eq!(changes.len(), parts.len(), "{changes:?}");
-    for change in changes {
-        assert!(parts.iter().any(|part| change["part"] == part.code()));
-        assert_eq!(
-            [&change["before"], &change["after"]],
-            ["running", "stalled"]
-        );
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_node_goes_on_when_its_services_stall_and_they_run_again() {
-    hang_and_run_again(&SERVICES, Fault::Stall).await;
-}
-
-/// Each part has a node of its own, because one that blocks can make the tasks of the other parts wait.
-#[test]
-fn a_node_goes_on_when_a_service_blocks_its_thread_and_it_runs_again() {
-    thread::scope(|scope| {
-        for part in SERVICES {
-            let mut runtime = Builder::new_multi_thread();
-            let runtime = runtime.worker_threads(2).enable_all().build().unwrap();
-            scope.spawn(move || runtime.block_on(hang_and_run_again(&[part], Fault::Block)));
-        }
-    });
 }
 
 /// Stops a node that holds the fan while `part` hangs. The other parts stop in order, and `claims` are left. The next

@@ -91,7 +91,9 @@ impl Kept {
 
 /// Each entry of a part, as the second since `began`, the change, and how many changes were held back.
 pub fn told(folder: &Folder, began: Duration) -> Vec<String> {
-    let bodies = entries(folder).into_iter().map(|(.., body)| body);
+    let changes = entries(folder).into_iter();
+    let changes = changes.filter(|(kind, ..)| kind == "node.part.changed");
+    let bodies = changes.map(|(.., body)| body);
     let store = rusqlite::Connection::open(folder.store()).unwrap();
     let times = "SELECT boot_ns / 1000000000 FROM base_journal WHERE kind = 'node.part.changed' ORDER BY sequence";
     let mut times = store.prepare(times).unwrap();

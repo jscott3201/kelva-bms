@@ -1,12 +1,13 @@
 //! What the operations do. Each one is a function here that takes and gives plain types and knows nothing of
 //! HTTP, so that every other way into the node can call the same one.
 
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::clock::{BootId, Clock, Moment};
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::supervision::Pass;
 use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::{EventReader, PageEnd};
 use kelva_faults::recorder::Monitor;
@@ -21,6 +22,7 @@ use crate::answer::fault::{EventPage, FaultEvent, RuleAnswer};
 use crate::answer::point::{PointAnswer, PointPage};
 use crate::answer::recording::{EventLog, StoreCause, StoreTrouble};
 use crate::changes::Changes;
+use crate::command_count::CommandCount;
 use crate::event_id::EventId;
 use crate::limits::Limits;
 use crate::place::Place;
@@ -46,12 +48,15 @@ pub struct State {
     /// API. Whoever starts the node runs the path, and goes on running it until [`serve`](crate::serve()) has ended.
     /// When it closes the fence of the handle, a command is refused and a release goes on.
     pub commands: Commands,
+    /// The other side of that fence. When it is closed, every connection and every stream ends at once and without a
+    /// word, also while whatever takes new connections hangs. Its client then asks the next API. Two end only with
+    /// the block of a worker: a request that blocks it, and a connection that was just taken when whatever takes them did.
+    pub pass: Pass,
     /// The run of the boot clock, the same as in the settings of the command path.
     pub boot: BootId,
-    /// How many commands the node takes in a minute, from all callers together.
-    /// [`COMMANDS_PER_MINUTE`](crate::COMMANDS_PER_MINUTE) unless the settings of the node say otherwise. A release
-    /// counts for none.
-    pub commands_per_minute: NonZeroU32,
+    /// The commands of the last minute, from all callers together, and how many the node takes. Whoever starts the API
+    /// again gives the next one a clone of the same count. A release counts for none.
+    pub command_count: CommandCount,
 }
 
 /// A fault rule on a piece of equipment, with what says how it stands now. The monitor itself does not say
@@ -88,6 +93,8 @@ pub(crate) struct App {
     pub(crate) streams: Arc<Semaphore>,
     /// What the streams are told, once a second.
     pub(crate) news: News,
+    /// Good for as long as anybody is to be answered.
+    pub(crate) pass: Pass,
     /// True once the node stops.
     pub(crate) stopping: watch::Receiver<bool>,
 }

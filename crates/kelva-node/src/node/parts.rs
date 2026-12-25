@@ -1,11 +1,12 @@
 //! The parts that run, and how they are stopped.
 
+use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::store::Store;
-use kelva_base::supervision::{Fence, Heartbeat};
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{DriverTask, NetworkState, ReadHalf};
 use kelva_faults::recorder::{self, Backlog, Recording};
 use kelva_points::command::{NodeCommands, Writer};
@@ -13,7 +14,6 @@ use kelva_runtime::loader::{Loader, OrderBook};
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::state_writer::Captures;
 use tokio::select;
-use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 use tracing::{error, info};
@@ -53,7 +53,6 @@ pub(super) struct Parts {
     pub(super) engines: OrderBook,
     /// The last states of the fault rules, for the state writer. They outlive it too, and the supervisor has it.
     pub(super) captures: Option<Captures>,
-    pub(super) api: Option<Api>,
     /// The part that ended without being asked, if one did.
     pub(super) ended: Option<Ended>,
 }
@@ -73,14 +72,6 @@ pub(super) struct Authority {
     pub(super) by: Writer,
     /// The one command path. It never ends by itself. `None` until it runs.
     pub(super) path: Option<Task>,
-}
-
-/// The API.
-pub(super) struct Api {
-    pub(super) stop: oneshot::Sender<()>,
-    pub(super) task: Task,
-    /// Keeps this start of it from commanding once it is over.
-    pub(super) fence: Fence,
 }
 
 /// A task of a part. It is cut off when this is dropped, so nothing of a node goes on without it.
@@ -106,6 +97,11 @@ impl Task {
             self.ended = Some(ended.map_err(cause_of).flatten());
         }
         self.ended.clone().unwrap_or(Ok(()))
+    }
+
+    /// Whether it has ended, also when it was cut off. This waits for nothing.
+    pub(super) fn has_ended(&self) -> bool {
+        self.running.is_finished()
     }
 
     /// Ends the task wherever it is.
@@ -140,7 +136,6 @@ impl Parts {
             scan: None,
             engines: OrderBook::default(),
             captures: None,
-            api: None,
             ended: None,
         }
     }
@@ -157,18 +152,8 @@ impl Parts {
             steps: Vec::new(),
         };
         let mut stopped = Stopped::default();
-        if let Some(Api {
-            stop,
-            mut task,
-            fence,
-        }) = self.api
-        {
-            let _ = stop.send(());
-            stopping.step(Part::Api, task.end()).await;
-            // Its requests had that long. What is left of it, or waits in the line of command authority, begins no
-            // write from here on. One that has begun goes on to its end. The releases wait for that, and then decide
-            // the end of its claim as well.
-            fence.close();
+        if let Some(stop) = stopping.supervisor.take(Part::Api) {
+            stopping.step(Part::Api, stop).await;
         }
         if let Some(scan) = self.scan {
             let captures = self.captures.clone();
@@ -479,9 +464,14 @@ pub(super) const ENDED: &str = "it ended by itself";
 
 /// Why a task did not come to its own end.
 pub(super) fn cause_of(error: JoinError) -> String {
-    let Ok(panic) = error.try_into_panic() else {
-        return "it was cut off".to_owned();
-    };
+    match error.try_into_panic() {
+        Ok(panic) => words_of(&*panic),
+        Err(_) => "it was cut off".to_owned(),
+    }
+}
+
+/// Says that something died of a panic that carried this.
+pub(super) fn words_of(panic: &(dyn Any + Send)) -> String {
     let text = panic
         .downcast_ref::<&str>()
         .map(|text| (*text).to_owned())
@@ -500,6 +490,7 @@ mod tests {
     use std::sync::mpsc;
 
     use kelva_base::clock::Clock;
+    use tokio::sync::oneshot;
     use tokio::time::advance;
 
     use super::*;

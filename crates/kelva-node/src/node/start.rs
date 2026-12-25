@@ -5,15 +5,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_api::{State, WatchedRule, serve};
+use kelva_api::{CommandCount, State, WatchedRule};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
-use kelva_base::supervision::{Fence, Heartbeat};
+use kelva_base::supervision::Heartbeat;
 use kelva_base::time_zone::TimeZone;
 use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
 use kelva_drivers::contract::Driver;
-use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::Backlog;
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
 use kelva_points::collection::Collector;
@@ -27,15 +26,16 @@ use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::frame_queue;
 use kelva_runtime::snapshot;
 use kelva_runtime::state_writer::Captures;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tracing::{info, warn};
 
+use super::api::ApiService;
 use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
-use super::parts::{Api, Authority, FaultRecorder, Parts, RunningDriver, Task, cause_of};
+use super::parts::{Authority, FaultRecorder, Parts, RunningDriver, Task, cause_of};
 use super::records::{Records, Stored};
 use super::timekeeping::{Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
@@ -52,9 +52,6 @@ const FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 /// How many threads run the rules. One is enough for the one rule that there is.
 const SCAN_THREADS: NonZeroUsize = NonZeroUsize::MIN;
-
-/// How many connections wait at the port until the API takes them.
-const BACKLOG: u32 = 128;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
@@ -293,47 +290,34 @@ where
         commands: commands.clone(),
         store,
     };
-    let events = on_disk(Part::Api, move || EventReader::open(&file)).await?;
-    let fence = Fence::default();
-    let pass = fence.pass();
-    let of_the_api = on_disk(Part::Api, move || commands.for_part(pass)).await?;
-    let of_the_api = of_the_api.map_err(|error| StartFailed::Claims(Part::Api, error))?;
-    let state = State {
-        clock,
-        points: latest,
-        events: events.map_err(|error| StartFailed::Events(Part::Api, error))?,
+    let rules = vec![WatchedRule {
+        rule: rule.id().to_owned(),
+        equipment,
+        monitor,
+    }];
+    // These are the same for every API of this start of the node.
+    let command_count = CommandCount::new(configuration.commands_per_minute());
+    let state = move |events, commands, pass| State {
+        clock: clock.clone(),
+        points: latest.clone(),
+        events,
         began,
-        rules: vec![WatchedRule {
-            rule: rule.id().to_owned(),
-            equipment,
-            monitor,
-        }],
-        commands: of_the_api,
-        boot,
-        commands_per_minute: configuration.commands_per_minute(),
+        rules: rules.clone(),
+        commands,
+        pass,
+        boot: boot.clone(),
+        command_count: command_count.clone(),
     };
+    // The one that the socket has: the file may leave the port to the operating system.
+    let address = port.local_addr().map_err(StartFailed::Listen)?;
+    let service = ApiService::new(address, file, commands, state);
+    let first = service.clone();
+    let state = on_disk(Part::Api, move || first.open()).await??;
     go_on(asked)?;
-    let listener = port.listen(BACKLOG).map_err(StartFailed::Listen)?;
-    // The one that the socket has: the file may leave the port to the operating system. A program that starts the node
-    // waits for this line, so it comes before the first answer.
-    let address = listener.local_addr().map_err(StartFailed::Listen)?;
-    info!(api = %address, "the API listens");
-    let (stop, stopped) = oneshot::channel();
-    let stopped = async move {
-        // It is told to stop, or nobody can tell it any more.
-        let _ = stopped.await;
-    };
     let heartbeat = supervisor.watch(Part::Api, specs::API);
-    let api = async move {
-        let ended = serve(listener, state, heartbeat, stopped).await;
-        ended.map_err(|error| error.to_string())
-    };
-    parts.api = Some(Api {
-        stop,
-        task: Task::spawn(api),
-        fence,
-    });
-    supervisor.runs(Part::Api);
+    let api = service.first(port, state, heartbeat);
+    let api = api.map_err(StartFailed::Listen)?;
+    supervisor.serves(Part::Api, service, Box::new(api));
     Ok(sources)
 }
 

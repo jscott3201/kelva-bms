@@ -35,10 +35,13 @@ use super::supervisor::Change;
 use super::timekeeping::entries::{self as clock, ClockStepped, ClockTrustChanged, Steps};
 use super::untold::{Message, News, Untold};
 
-/// How many entries wait for the store. A part has one on its way, one more for each time that it fails and has its entry
-/// at once, and one when it is parked. One that is never parked has one in all. A scan thread has one, and the clock has
-/// two, or three at a stop. So there is room for all of them.
+/// How many entries wait for the store. A scan thread has one, the clock has two, or three at a stop, and most parts have
+/// one or two. Only one that fails, and can be parked for it, has [more](MOST_OF_ONE_PART). So there is room for all of them.
 const ROOM: usize = 64;
+
+/// How many entries of one part wait at most. A part that fails every few minutes has one for each failure, and the store
+/// may say nothing for hours. The next one finds no room then, so that the other parts, the scan threads and the clock do.
+const MOST_OF_ONE_PART: usize = 8;
 
 /// How long after the call of the stop a try may still begin. A disk that is only slow takes what waits in that time.
 pub(super) const LAST_TRY: Duration = Duration::from_secs(1);
@@ -168,7 +171,15 @@ impl Entries {
             no_room_before: self.no_room,
             failed_before: self.failed.load(Ordering::Acquire),
         };
-        let (refused, is_full) = match self.queue.try_send(waiting) {
+        let has_its_share = matches!(
+            &waiting.telling,
+            Telling::Part(message) if message.before_it() >= MOST_OF_ONE_PART
+        );
+        let sent = match has_its_share {
+            true => Err(TrySendError::Full(waiting)),
+            false => self.queue.try_send(waiting),
+        };
+        let (refused, is_full) = match sent {
             Ok(()) => {
                 self.no_room = 0;
                 return;
@@ -192,7 +203,7 @@ impl Entries {
         self.no_room += 1;
         let Change { part, after, .. } = message.untold().news;
         if is_full {
-            if message.known_refused() == 0 {
+            if !message.is_known_to_miss_one() {
                 error!(%part, %after, "too many changes wait, and the journal misses this one");
             }
         } else if !self.without_keeper.contains(&part) {

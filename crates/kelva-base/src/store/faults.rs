@@ -2,7 +2,7 @@
 //! hangs, and a service that computes for too long. No statement can do that by itself, and no crate above reaches the
 //! connection of a service.
 //!
-//! A core part has no such places: nothing here holds up a [`Writer`](super::Writer).
+//! A core part has none in its changes: nothing here holds up a [`Writer`](super::Writer) that changes something.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use super::Store;
 
 /// A place in each change of a [service](super::ServiceWriter), one in its start and one in its look for the files, on the
-/// thread of that service.
+/// thread of that service, and one in every reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum At {
     /// The change has the lock of the store, and its [guard](super::ServiceWriter#the-guard) is on. A wait here is one of a
@@ -26,13 +26,16 @@ pub enum At {
     /// The service [looks for the files](super::ServiceWriter::has_its_files) of the store. It holds nothing. A wait here is
     /// a disk that does not say what is at a path.
     TheFiles,
+    /// Somebody, who need be no service, is about to [read](super::Writer::read). It holds nothing of the store. A wait here
+    /// is a disk that does not give what is asked for.
+    TheReading,
 }
 
 type Does = Arc<dyn Fn() + Send + Sync>;
 
 /// What each place does.
 #[derive(Default)]
-pub(super) struct Faults(Mutex<[Option<Does>; 5]>);
+pub(super) struct Faults(Mutex<[Option<Does>; 6]>);
 
 impl fmt::Debug for Faults {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -49,13 +52,13 @@ impl Faults {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, [Option<Does>; 5]> {
+    fn lock(&self) -> MutexGuard<'_, [Option<Does>; 6]> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl Store {
-    /// Has every call of a service do this when it comes to `at`, in the place of what it did there before. The change
+    /// Has everybody do this who comes to `at`, in the place of what it did there before. The change
     /// that raises the generation of a service is none of them.
     pub fn put_in(&self, at: At, does: impl Fn() + Send + Sync + 'static) {
         self.0.faults.lock()[at as usize] = Some(Arc::new(does));

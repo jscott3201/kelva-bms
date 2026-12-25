@@ -48,7 +48,10 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// not that anybody gets an answer: what reads the points and the stores runs beside it.
 ///
 /// It needs a Tokio runtime with time and I/O, and starts tasks on it. Dropping the future ends all of them
-/// at once. It reads no file and opens no connection to anywhere.
+/// at once, but for a request that blocks its worker. Nothing can end that one, and the log tells of it with its
+/// operation when it is still there five seconds after its time. When the [pass](State::pass) of this start is over, every
+/// other connection ends as well, whatever becomes of the future, but for one that this had just taken when it blocked its
+/// worker: that one waits for the end of the block. It reads no file and opens no connection to anywhere.
 ///
 /// # Errors
 ///
@@ -168,15 +171,16 @@ impl Parts {
             began,
             rules,
             commands,
+            pass,
             boot,
-            commands_per_minute,
+            command_count,
         } = state;
         let (stopping, is_stopping) = watch::channel(false);
         let (desk, news) = News::new(Tick::read(&clock, &points, &rules));
         let changes = Changes::new(
             commands,
             boot,
-            commands_per_minute,
+            command_count,
             clock.clone(),
             limits,
             is_stopping.clone(),
@@ -191,6 +195,7 @@ impl Parts {
             limits,
             streams: Arc::new(Semaphore::new(limits.streams)),
             news,
+            pass,
             stopping: is_stopping,
         });
         let front = Arc::new(Front::new(address, &limits, operations, Arc::clone(&app)));

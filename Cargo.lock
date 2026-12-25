@@ -811,6 +811,8 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower-service",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

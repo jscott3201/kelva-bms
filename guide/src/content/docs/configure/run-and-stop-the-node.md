@@ -279,7 +279,8 @@ The clock has at most one entry a minute of each of the two, but for that one at
 changes were held back, and for a clock that was set the sum of them. It also says how many entries the disk did not take.
 
 A part that keeps changing has at most one entry a minute. It has the state that holds then, and how many changes were
-held back. An end without being asked and a park have their entry at once. If the disk does not take an entry, the node writes
+held back. An end without being asked and a park have their entry at once, but for the API: from its fourth failure in an
+hour on it has one entry an hour, until an hour has passed without one. If the disk does not take an entry, the node writes
 another one a minute later, with the state that holds then, until the disk has it. The log has every change, and it
 alone has the start and the ordinary stop of a part.
 
@@ -315,6 +316,10 @@ part of the node itself.
 | `the site has its time zone, and the zone data of the operating system cannot be used for it` | The node uses its own copy of the rules, and `reason` says why. With `file_missing`, the operating system has newer rules but no file for this zone. Some systems have the old names in a package of their own: on Debian and Ubuntu, install `tzdata-legacy`, or use the new name of the zone. With `file_too_large`, `file_does_not_parse` or `unreadable`, install the time zone data of the operating system again. Restart the node after that. |
 | `the journal cannot say which zone data the node used before` | The [record](#what-the-store-keeps-of-each-start-and-stop) of the zone data is damaged, or another version of the node wrote it, and `error` says which. The start stores a new one. If the disk does not take that either, the [node does not start](#when-the-node-does-not-start). If the record is damaged, look for errors of the disk. |
 | `the API listens` | `api` is the address of the API. The API answers from this line on. |
+| `the API takes connections again` | The API failed, and another one answers now at `address`. `bound_anew=true` means that the port itself had failed and the node has opened it again. |
+| `the API cannot go on` | The API ends, and `error` says why. The node [starts another one](#when-a-part-fails). |
+| `a request keeps a worker of the runtime past its deadline` | A request to the API has hung for more than a minute, and nothing can end it. `operation` names what was asked for. The API goes on, but the node has one thread less for its work. It is a defect of the node: report the line. If there are more of them, [stop the node](#stop-the-node) and start it again: it [ends itself](#when-the-node-ends-itself) when no thread is left. |
+| `a request that kept a worker of the runtime has ended, and the worker is free again` | The request came to its end after all. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
 | `a fault event is stored` | A fault rule has a new answer, and the store has it. `event` is the number of its entry in the [journal](#what-the-store-keeps-of-each-start-and-stop), `rule` and `equipment` say what it is about, and `answer` is what the rule says, such as `fault` or `clear`. |
@@ -349,9 +354,12 @@ part of the node itself.
 | `the state of a fault rule was not captured for the next start` | The node could not take the last state of the rule that `rule` names, and `why` says the reason. It is a defect of the node: report the line. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
 | `a part is parked and stays down` | The `loader`, the `state writer` or the event recorder failed too often, or two of its threads hang, or the changes of the event recorder held the store for too long twice. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
-| `a part was not started` | The next start of the `loader`, the `state writer` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
-| `the store holds up the start of a part, and no other start begins before it is free` | `part` is the event recorder or the `state writer`. It is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Without the event recorder no fault event is stored until then. |
-| `a part ended without being asked` | A part of the node failed. `cause` says why, and `before` is the state that the part had. Without the API the node stops in order and ends with 1. Without any other part it [ends itself](#when-the-node-ends-itself). |
+| `a part was not started` | The next start of the API, the `loader`, the `state writer` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
+| `a part fails more often than a service may, and is started again all the same` | The API has failed a fourth time in 10 minutes. The node goes on starting it, and [you can look for the reason](#when-a-part-fails). The line comes once, and again only when the API was well for 10 minutes in between. |
+| `the store holds up the start of a part, and no other start begins before it is free` | `part` is the API, the event recorder or the `state writer`. It is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Without the event recorder no fault event is stored until then. |
+| `a task that was given up does not end, and keeps a worker of the runtime` | The API hung and was given up, and it still holds a thread of the node. Its connections have ended, but a client that connected in the moment when it hung may still wait: let it connect again. The node [starts another API](#when-a-part-fails). As for a request that hangs, the node has one thread less for its work: report the line, and start the node again if there are more of them. |
+| `a task that was given up has ended, and its worker of the runtime is free again` | The old API came to its end after all. It has begun no write since it was given up. |
+| `a part ended without being asked` | A part failed that the node cannot go on without. `cause` says why, and `before` is the state that the part had. The node [ends itself](#when-the-node-ends-itself). |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
 | `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. |
 | `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
@@ -360,7 +368,7 @@ part of the node itself.
 | `a look at the parts came late` | The machine slept, or it was too busy for the node. The look came `late_ms` milliseconds late. No part counts as hanging for that. |
 | `the journal misses a change of a part` | The disk did not take the [record](#what-the-store-keeps-of-each-start-and-stop) that a part hangs, goes on or has ended. The node tries again each minute, with the state that the part has then. There is no further line until the disk takes one. |
 | `the journal has the state of a part again` | The disk took a record of this part after it had refused `refused` of them. `after` is the state that the record has, and `held_back` counts the changes that waited for it. The change to that state does not count when the node wrote its first record at once, as it does for the end of a part. |
-| `too many changes wait, and the journal misses this one` | The disk has not answered for some minutes, and there is no more room for records that wait for it. The node tries again each minute. |
+| `too many changes wait, and the journal misses this one` | The disk has not answered for some time, and eight records of this part wait for it, or there is no more room for any. The next record that the disk takes counts the changes without one. |
 | `nobody stores the changes any more, and the journal misses this one` | The part of the node that writes these records has failed. The journal has none until the next start, also when an earlier line says that the node tries again. Each part has this line once. |
 | `the journal misses the overruns of a scan thread` | The journal has no [record](#what-the-store-keeps-of-each-start-and-stop) of `frames` that a scan thread lost in `runs` times that it fell behind, and `error` says why. The node tries again each minute, and the next record has these frames too. There is no further line until the journal has one. If `error` is `nobody stores the entries any more`, the part of the node that writes these records has failed. The journal has none then until the next start. |
 | `the journal has the overruns of a scan thread again` | The disk took a record of this thread after it had refused `refused` of them. `frames` counts all that the record has. |
@@ -368,7 +376,7 @@ part of the node itself.
 | `the journal has an entry of the clock again` | The disk took such a record after it had refused `refused` of them. |
 | `the journal cannot say how the clock stood before` | The node could not read what the journal has of the clock, and `error` says why. An entry that another version of the node wrote is one reason. It then trusts the clock only once it is synchronised. |
 | `the journal misses the last entries of the parts` | The node stops, and `missing` counts the records that the disk did not take in time and that no later record tells of. |
-| `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, within an hour for a part that the disk [holds up again and again](#what-the-store-keeps-of-each-start-and-stop), or because the disk did not take it. `count` says how many they are. The lines before have them. |
+| `the last changes of a part have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, within an hour for an API that [keeps failing](#what-the-store-keeps-of-each-start-and-stop) or a part that the disk holds up again and again, or because the disk did not take it. `count` says how many they are. The lines before have them. |
 | `the last overruns of a scan thread have no entry in the journal` | The node stopped before the journal had a record of the last `frames` that a scan thread lost: within a minute of the last record, because the disk did not take it, or because the thread did not stop in time. `runs` counts the times that it fell behind, without one that it never told of. If the node could not find out whether the disk had the last record, `frames` has those of that record too. |
 | `the last steps of the clock have no entry in the journal`, `the last changes of the trust in the clock have no entry in the journal` | The node stopped before the disk had a record of them: within a minute of the last one, or because the disk did not take it. `count` says how many they are. The lines before have them. |
 | `the journal may not have the entry of this stop` | The disk did not take the last record of this run. Without it the next start records that this run ended without notice, as after a loss of power, or that its end is not known. The values on the equipment are not affected. |
@@ -435,19 +443,23 @@ asked, the node reports it with an `ERROR` line.
 
 - **The driver, command authority, the collection or a scan thread:** the node cannot go on without it. It
   [ends itself](#when-the-node-ends-itself): at once after an end, and after 10 seconds when the part hangs.
-- **The API:** when it hangs, the node reports it after 30 seconds and goes on. When it ends, the node stops in order.
-- **The `loader`, the `state writer` or the event recorder:** the node starts another one, after 1 second at first. The wait
-  doubles with each failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on all the time and
-  keeps its values.
+- **The API, the `loader`, the `state writer` or the event recorder:** the node starts another one, after 1 second at
+  first. The wait doubles with each failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on
+  all the time and keeps its values.
 
-After its fourth failure in 10 minutes such a part is **parked**: it stays down until you start the node again. It is
-parked as well when two of its threads hang at the same time, whatever they wait for. The event recorder is also parked
-when it holds the store for too long twice in 10 minutes.
+After its fourth failure in 10 minutes the `loader`, the `state writer` or the event recorder is **parked**: it stays down
+until you start the node again. It is parked as well when two of its threads hang at the same time, whatever they wait for.
+The event recorder is also parked when it holds the store for too long twice in 10 minutes.
+
+The API is never parked. While it is down, nobody can see a point, write a value or end a write. The node keeps its port,
+so a request that you send then waits for the next API. A request or a stream that was under way ends without a word, but
+a write that had begun goes on and can still come into force. Send a command again with the same key then: it is never
+written twice. If a client still waits, such as one that connected in the moment when the API hung, let it connect again.
 
 A slow disk is no failure of the event recorder: it stays, waits up to a minute, and tries again. When a single call to the
 disk takes longer than 30 seconds, the node replaces the event recorder or the `state writer` that waits for it. That is none
-of the four failures, but the wait before the next start doubles as after a failure. When the disk hangs while the part is
-being started again, the node waits for the disk and starts no other one.
+of the four failures, but the wait before the next start doubles as after a failure. When the disk hangs while a part is
+being started again, the API among them, the node waits for the disk and starts no other one.
 
 If you have asked for a stop already, the stop goes on without the part that failed, and nothing is started again.
 
@@ -478,10 +490,12 @@ While the event recorder is down, the fault rules go on, but **no fault event is
 rule. The next recorder stores the events that waited. If too many waited, the next event says how much is missing before
 it.
 
-If the API stays `stalled`, or the `loader`, the `state writer` or the event recorder is `parked`:
+If the `loader`, the `state writer` or the event recorder is `parked`, or the API fails again and again:
 
-1. [Stop the node](#stop-the-node) and start it again.
-2. If the part fails again, report it as a defect of the node. Add the lines with its name, such as `part=loader`. For the
+1. For the API, look at `cause` in the line `a part was not started` first. If it names the disk or the port, put that
+   right. The node tries again by itself within a minute.
+2. Otherwise [stop the node](#stop-the-node) and start it again.
+3. If the part fails again, report it as a defect of the node. Add the lines with its name, such as `part=loader`. For the
    `loader`, add the names of the rules that say `loading` or `parked` too.
 
 ### When the node ends itself

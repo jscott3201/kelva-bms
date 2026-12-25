@@ -17,7 +17,7 @@
 //! count for the [limit](super::restart).
 //!
 //! A task that hangs keeps a worker of [the runtime](RunsOn::TheRuntime) and no thread of the part. So it is none of the
-//! threads that hang, and the next run goes on beside it.
+//! threads that hang, and the next run goes on beside it. The log says that a worker is lost, and when it is free again.
 //!
 //! # What comes too late
 //!
@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
 use kelva_base::supervision::{ChildSpec, Heartbeat, Place, RunsOn, Thread};
-use tracing::warn;
+use tracing::{error, info, warn};
 
 use super::restart::{Next, Restarts, has_room};
 use crate::node::Part;
@@ -45,6 +45,12 @@ pub(in crate::node) trait Service: Send {
 
     /// Gives the next start, for the helper. This itself waits for nothing.
     fn start(&mut self, heartbeat: Heartbeat) -> Start;
+
+    /// The API, for a test that looks into it.
+    #[cfg(test)]
+    fn as_the_api(&self) -> Option<&crate::node::api::ApiService> {
+        None
+    }
 }
 
 /// The work of one start. It may take long, and it says when it is at the store.
@@ -147,11 +153,17 @@ impl Starting {
     }
 }
 
+/// How long after its abort a task that is still there counts as one that keeps a worker. It ends at its next await, and
+/// has much less than this to go to one when it does its work in the pieces that every task of the node should have.
+const KEEPS_A_WORKER: Duration = Duration::from_secs(5);
+
 /// What was given up and may still run.
 struct GivenUp {
     what: Left,
     /// How long ago that was.
     since: Duration,
+    /// Whether the log says that it keeps a worker.
+    is_told: bool,
 }
 
 enum Left {
@@ -167,14 +179,28 @@ impl GivenUp {
         }
     }
 
-    /// Aborts it when it had its stop limit to end by itself. A second abort does nothing.
-    fn look(&mut self, passed: Duration, stop_limit: Duration) {
+    /// Aborts it when it had its stop limit to end by itself. A second abort does nothing. Gives whether it is still there.
+    fn look(&mut self, part: Part, spec: &ChildSpec, passed: Duration) -> bool {
         self.since = self.since.saturating_add(passed);
         if let Left::Run(run) = &mut self.what
-            && self.since >= stop_limit
+            && self.since >= spec.stop_limit
         {
             run.abort();
         }
+        if self.has_ended() {
+            if self.is_told {
+                info!(%part, "a task that was given up has ended, and its worker of the runtime is free again");
+            }
+            return false;
+        }
+        let keeps_a_worker = matches!(self.what, Left::Run(_))
+            && spec.runs_on == RunsOn::TheRuntime
+            && self.since >= spec.stop_limit.saturating_add(KEEPS_A_WORKER);
+        if keeps_a_worker && !self.is_told {
+            self.is_told = true;
+            error!(%part, "a task that was given up does not end, and keeps a worker of the runtime");
+        }
+        true
     }
 }
 
@@ -233,11 +259,8 @@ impl Served {
     }
 
     /// Looks what is left of what was given up. One that has ended counts no more.
-    pub(super) fn look_at_the_given_up(&mut self, spec: &ChildSpec, passed: Duration) {
-        self.given_up.retain_mut(|it| {
-            it.look(passed, spec.stop_limit);
-            !it.has_ended()
-        });
+    pub(super) fn look_at_the_given_up(&mut self, part: Part, spec: &ChildSpec, passed: Duration) {
+        self.given_up.retain_mut(|it| it.look(part, spec, passed));
     }
 
     /// The part has failed. Decides what follows, and gives up what there is of it. When the node has to stop, that leaves
@@ -265,11 +288,12 @@ impl Served {
             Left::Run(run)
         });
         let helper = self.starting.take().map(|it| Left::Helper(it.helper));
-        self.given_up.extend(run.or(helper).map(|what| GivenUp {
+        let left = run.or(helper).map(|what| GivenUp {
             what,
             since: Duration::ZERO,
-        }));
-        self.given_up.retain(|left| !left.has_ended());
+            is_told: false,
+        });
+        self.given_up.extend(left.filter(|left| !left.has_ended()));
         next
     }
 
@@ -342,14 +366,25 @@ impl Served {
 
 #[cfg(test)]
 impl Served {
+    pub(super) fn service(&self) -> &dyn Service {
+        &*self.service
+    }
+
+    /// Whether nothing that was given up is left.
+    pub(super) fn is_rid_of_all(&self) -> bool {
+        self.given_up.is_empty()
+    }
+
     /// Whether the helper of the start that goes on has ended, so that what it hands over waits for the next look.
     pub(super) fn has_handed_over(&self) -> bool {
         let starting = self.starting.as_ref();
         starting.is_some_and(|starting| starting.helper.has_ended())
     }
 
-    /// Whether the run says that it is at the store.
+    /// Whether the run says that it is at the store, or the start that goes on does.
     pub(super) fn is_at_the_store(&self) -> bool {
+        let starting = self.starting.as_ref();
         self.run.as_ref().is_some_and(|run| run.is_at_the_store())
+            || starting.is_some_and(|starting| starting.place.is_the_store())
     }
 }

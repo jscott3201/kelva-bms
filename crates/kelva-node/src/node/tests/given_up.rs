@@ -5,21 +5,20 @@ use std::thread;
 use kelva_base::store::StoreError;
 use kelva_base::supervision::faults::Fault;
 use kelva_bench_device::Point as Simulated;
-use kelva_points::command::{Commands, Outcome, Refusal};
+use kelva_points::command::Commands;
 use kelva_points::sample::Value;
 use serde_json::json;
 use tokio::task::yield_now;
-use tokio::time::timeout;
 
 use super::building::{
-    Building, Log, ON, Running, SECOND, fan, left, mode, on_each_line, setpoint, until,
+    Building, ON, Running, SECOND, fan, left, mode, on_each_line, setpoint, until,
 };
 use super::held_locks::count;
 use super::order::STOP;
 use super::recording::last;
 use super::releasing::request;
-use super::watching::{WAYS, take_away};
-use crate::node::{Part, StartFailed, StepEnd, Why};
+use crate::node::api::ApiService;
+use crate::node::{Part, StartFailed, StepEnd};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
@@ -29,21 +28,19 @@ const LATE: usize = 20;
 
 /// How many modes a building here has. A write to each takes a second and a half on the slow device, so all of them take
 /// three times as long as the API has to stop.
-const MODES: u32 = 24;
+pub const MODES: u32 = 24;
 
 impl Running {
     /// The handle that this start of the API has. A task of a test that holds it is a request that hangs on a thread
     /// of its own: neither the end of the API nor an abort reaches it.
-    fn handle_of_the_api(&self) -> Commands {
-        let parts = &self.node.parts;
-        let pass = parts.api.as_ref().unwrap().fence.pass();
-        let commands = &parts.authority.as_ref().unwrap().commands;
-        commands.for_part(pass).unwrap()
+    pub fn handle_of_the_api(&self) -> Commands {
+        let supervisor = &self.node.parts.supervisor;
+        supervisor.looker().api(ApiService::another_handle)
     }
 
     /// Has the node itself write to every mode of `building`, whose device is slow from now on. What is asked for after
     /// that waits in the line until long after the API has stopped or was given up.
-    fn write_every_mode(&self, building: &Building) {
+    pub fn write_every_mode(&self, building: &Building) {
         building.device.answer_after(SECOND / 2);
         for number in 1..=MODES {
             let (key, value) = (format!("mode-{number}"), Value::Multistate(2));
@@ -55,7 +52,7 @@ impl Running {
 impl Building {
     /// Of each refused write, in the order in which they were asked for: its key, the rule, and whether something was
     /// sent.
-    fn refused(&self) -> Vec<String> {
+    pub fn refused(&self) -> Vec<String> {
         let ledger = rusqlite::Connection::open(self.store()).unwrap();
         let rows = "SELECT concat_ws(' ', ifnull(request_key, '-'), outcome_code, write_sent) \
                     FROM points_claim WHERE state = 'refused' ORDER BY sequence";
@@ -73,7 +70,7 @@ impl Building {
 }
 
 /// As [`Building::refused`] has a write of a part that is over.
-const REFUSED: &str = "- part_ended no";
+pub const REFUSED: &str = "- part_ended no";
 
 /// The API stops in order here, and its last command is behind so many others that it does not begin before that.
 #[tokio::test(start_paused = true)]
@@ -169,38 +166,6 @@ async fn what_waits_or_comes_free_of_an_api_that_was_given_up_writes_nothing_dur
     let released = 2 + usize::try_from(MODES).unwrap();
     assert_eq!(building.released(), released);
     assert_eq!(building.ledger().len(), released + refused.len());
-}
-
-/// Nobody has asked for a stop yet, and the claims are still held.
-#[tokio::test(start_paused = true)]
-async fn an_api_that_ended_by_itself_commands_nothing_from_then_on_and_the_node_still_does() {
-    for way in WAYS {
-        let log = Log::new();
-        let (building, mut node) = Building::with_node().await;
-        node.turn_on_the_fan().await;
-        let late = node.handle_of_the_api();
-        let write = |key: &str, degrees| request(key, setpoint(), Value::Number(degrees));
-        let before = late.write(write("before", 21.5)).await;
-        assert_eq!(before.outcome, Outcome::Applied);
-        take_away(Part::Api, way, &building, &mut node.node.parts).await;
-        let why = timeout(3 * SECOND, node.node.until_it_is_to_stop()).await;
-        assert!(matches!(why, Ok(Why::Ended(ended)) if ended.part == Part::Api));
-
-        let refused = late.write(write("late", 25.0)).await;
-        let is_over = |outcome: &Outcome| matches!(outcome, Outcome::Refused(why) if why.rule == Refusal::PartEnded);
-        assert!(is_over(&refused.outcome), "{refused:?}");
-        assert_eq!(building.slot(FAN).await, Some(ON));
-        let own = node.write("own", setpoint(), Value::Number(22.0)).await;
-        assert_eq!(own.outcome, Outcome::Applied);
-
-        let stopped = node.node.stop().await;
-        assert_eq!(left(&stopped), []);
-        assert_eq!(building.refused(), [REFUSED]);
-        assert_eq!(building.slot(SETPOINT).await, None);
-        // What the node has used is in the log after such a stop too.
-        let lines = log.with("INFO ");
-        assert!(lines.last().unwrap().contains("bytes written part="));
-    }
 }
 
 /// Somebody alters the table of the claims after the ledger was opened. The node cannot give the API a handle then, and

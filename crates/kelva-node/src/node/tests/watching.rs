@@ -1,11 +1,10 @@
 //! What makes a node stop that runs. A core part that ends does not: [`failing`](super::failing).
 
 use std::num::NonZeroUsize;
-use std::time::Duration;
 
 use kelva_base::clock::trust::SimulatedTrust;
-use kelva_base::supervision::Heartbeat;
 use kelva_base::supervision::faults::Fault;
+use kelva_base::supervision::{Heartbeat, RestartRule};
 use kelva_bench_device::Point as Simulated;
 use kelva_points::table::Intake;
 use kelva_runtime::frame::Frame;
@@ -15,17 +14,15 @@ use kelva_runtime::losses::Losses;
 use kelva_runtime::scan::ScanPool;
 use kelva_runtime::sink::FrameSink;
 use serde_json::json;
+use tokio::select;
 use tokio::time::timeout;
 
 use super::building::{Building, Log, Running, SECOND, left, until};
 use super::recording::{changes, last};
 use crate::node::parts::Parts;
-use crate::node::{Ended, Part, StepEnd, Stopped, Why};
+use crate::node::{Ended, Node, Part, StepEnd, Why};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
-
-/// How long a part that is gone may stay unnoticed.
-const SOON: Duration = Duration::from_secs(3);
 
 #[tokio::test(start_paused = true)]
 async fn a_node_runs_until_somebody_asks_it_to_stop() {
@@ -54,7 +51,6 @@ pub const WAYS: [Option<Fault>; 2] = [None, Some(Fault::Panic)];
 /// Ends `part` by itself. No mark can do that, so each part has its own means.
 pub fn end(part: Part, building: &Building, parts: &mut Parts) {
     match part {
-        Part::Api => parts.api.as_ref().unwrap().task.cut_off(),
         Part::Commands => {
             let path = &parts.authority.as_ref().unwrap().path;
             path.as_ref().unwrap().cut_off();
@@ -62,7 +58,7 @@ pub fn end(part: Part, building: &Building, parts: &mut Parts) {
         Part::Collection => parts.collection.as_ref().unwrap().cut_off(),
         Part::Driver => end_the_driver(building, parts),
         Part::Scan => end_the_scan_thread(building, parts),
-        Part::Recorder | Part::Loader | Part::StateWriter => {
+        Part::Api | Part::Recorder | Part::Loader | Part::StateWriter => {
             panic!("the {part} is started again")
         }
         Part::Journal | Part::Store => panic!("the {part} is there until the node stops"),
@@ -92,38 +88,47 @@ pub async fn take_away(part: Part, way: Option<Fault>, building: &Building, part
     until("the part is gone", || is_gone(part, parts)).await;
 }
 
-/// Takes `part` away from a node that holds the fan, and stops the node when it notices. Gives the building and how
-/// the stop went.
-async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
+/// Has this service panic in a node that does not start it again, and waits until the node is to stop for that.
+pub async fn lose_for_good(part: Part, node: &mut Node) -> Ended {
+    let looker = node.parts.supervisor.looker();
+    looker.change(part, |spec| spec.restart_rule = RestartRule::Never);
+    let _panic = looker.put_in(part, Fault::Panic);
+    let looks = until("a look finds that it is gone", || {
+        looker.look_now();
+        false
+    });
+    let why = select! {
+        why = node.until_it_is_to_stop() => why,
+        () = looks => unreachable!("it panics after half a minute"),
+    };
+    let Why::Ended(ended) = why else {
+        panic!("{why:?}, and the {part} is gone");
+    };
+    assert_eq!(ended.part, part);
+    ended
+}
+
+/// No service of the node has such a specification today. Another one may.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_loses_a_service_which_nothing_starts_again_stops_and_releases_its_claims() {
+    let part = Part::Api;
     let log = Log::new();
     let (building, node) = Building::with_node().await;
     node.turn_on_the_fan().await;
     let Running { mut node, api, ask } = node;
-    take_away(part, way, &building, &mut node.parts).await;
-
-    let why = timeout(SOON, node.until_it_is_to_stop()).await;
-    let Ok(Why::Ended(ended)) = why else {
-        panic!("{why:?}, and the {part} is gone");
-    };
-    assert_eq!(ended.part, part);
-    let Ended { cause, .. } = ended;
-    // A thread says only that it is gone.
-    let is_quoted = cause.contains("a test wanted this panic");
-    assert_eq!(is_quoted, part == Part::Api && way.is_some(), "{cause}");
+    let Ended { cause, .. } = lose_for_good(part, &mut node).await;
     let told = log.with("ended without being asked");
-    assert_eq!(told.len(), 1, "{told:?}");
-    let words = format!("part={part} before=running cause={cause:?}");
-    assert!(
-        told[0].starts_with("ERROR") && told[0].contains(&words),
-        "{told:?}"
+    let words = format!(
+        "ERROR a part ended without being asked, and the node stops part={part} before=running cause={cause:?}"
     );
+    assert_eq!(told, [words]);
 
     let stopped = node.stop().await;
     assert!(!stopped.is_in_order());
     // Every part is there, and the one that is gone is the only one that did not end as it was asked to.
     let steps = stopped.steps.iter();
     let died: Vec<_> = steps.filter(|(_, end)| *end != StepEnd::InOrder).collect();
-    assert_eq!(died, [&(part, StepEnd::Died(cause.clone()))]);
+    assert_eq!(died, [&(part, StepEnd::Died(cause))]);
     assert_eq!(stopped.steps.len(), 10);
     // The journal has the part, and not what it says of its end.
     let last = last(&building);
@@ -144,17 +149,8 @@ async fn lose(part: Part, way: Option<Fault>) -> (Building, Stopped) {
     assert!(given_up.all(|is_so| *is_so == false), "{last}");
     assert!(!api.is_open().await);
     drop(ask);
-    (building, stopped)
-}
-
-/// Its specification says that it is not started again.
-#[tokio::test(start_paused = true)]
-async fn a_node_that_loses_a_service_stops_and_releases_its_claims() {
-    for way in WAYS {
-        let (building, stopped) = lose(Part::Api, way).await;
-        assert_eq!(left(&stopped), []);
-        assert_eq!(building.slot(FAN).await, None);
-    }
+    assert_eq!(left(&stopped), []);
+    assert_eq!(building.slot(FAN).await, None);
 }
 
 /// The task of another driver takes the place, because a driver's own one is cut off when it is dropped.
