@@ -2,7 +2,6 @@
 
 use bacnet_objects::database::ObjectDatabase;
 use bacnet_transport::loopback::LoopbackTransport;
-use bacnet_types::enums::PropertyIdentifier;
 use kelva_bench_load::plan::LONGEST_RUN;
 use tokio::sync::RwLock;
 use tokio::time::advance;

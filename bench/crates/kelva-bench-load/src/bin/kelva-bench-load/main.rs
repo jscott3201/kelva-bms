@@ -17,9 +17,14 @@
 //!   differ from run to run, because the system chooses them.
 //! - **The rates do not drift,** because each change is due at a time from the beginning. A machine that stands still
 //!   makes what it missed when it goes on, and is not behind afterwards.
-//! - **All devices or no report.** Each device is asked over the wire before the run, about once a minute during it
-//!   and at the end. One that does not answer, or did not make every change that was due, ends the run with an error
-//!   that names it.
+//! - **All devices and all changes, or no report.** Each device is asked over the wire before the run, about once a
+//!   minute during it and at the end, and each value is read back once it was changed. The first device that does not
+//!   answer, or has a point that did not take its change, ends the run with an error that names it. So does one that
+//!   made another number of changes than its plan has, which is counted anew at the end.
+//! - **It ends.** A run goes on until its length is over or a signal comes, and for 31 days at most. A signal while the
+//!   devices still start ends the program without a report.
+//! - **Two runs do not mix their lists.** The second one with the same file for its list is refused before a device
+//!   starts. So is one after a run that was killed, until a person removes the file that it left.
 //! - **The cost is the generator's own.** The process does nothing else, so the system counts a reader or a node beside
 //!   it apart. What cannot be told apart is the time that the devices take to answer it, which is in the generator's.
 //!

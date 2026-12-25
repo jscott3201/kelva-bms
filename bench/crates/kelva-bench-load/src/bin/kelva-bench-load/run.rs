@@ -178,7 +178,7 @@ async fn change(
         let told = told.clone();
         let task = tasks.spawn(async move {
             let made = device.change(begin, told).await;
-            let made = made.map_err(|error| place.failed(format!("cannot change: {error}")))?;
+            let made = made.map_err(|why| place.failed(why))?;
             Ok::<Ended, String>((place, device, made))
         });
         place_of.insert(task.id(), place);

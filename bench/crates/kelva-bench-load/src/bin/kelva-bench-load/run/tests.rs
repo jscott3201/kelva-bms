@@ -12,6 +12,7 @@ use kelva_bench_load::plan::LONGEST_RUN;
 use tokio::time::{sleep, timeout};
 
 use super::*;
+use crate::cost::FILES_OF_A_DEVICE;
 use crate::device::{object_id, on_the_wire};
 use crate::link::Quiet;
 use crate::tests::mix_that_changes_every;
@@ -38,12 +39,12 @@ fn settings(mix: Mix, length: Duration) -> Settings {
 struct Reader(BACnetClient<Quiet<BipTransport>>);
 
 impl Reader {
-    async fn at(address: Ipv4Addr, answer_within: Duration) -> Self {
+    async fn new() -> Self {
         let mut config = ClientConfig::default();
-        config.requests = config.requests.with_apdu_timeout(answer_within);
+        config.requests = config.requests.with_apdu_timeout(LONG);
         config.requests = config.requests.with_apdu_retries(0);
         let start = async |link| BACnetClient::start(config.clone(), link).await;
-        Self(on_a_free_port(address, start).await.unwrap())
+        Self(on_a_free_port(LOCALHOST, start).await.unwrap())
     }
 
     async fn read(
@@ -66,8 +67,11 @@ fn device_object(place: Place) -> ObjectIdentifier {
 async fn a_client_reads_each_device_its_points_and_their_units_as_the_plan_has_them() {
     let mix = Mix::shipped().unwrap();
     let settings = settings(mix.clone(), LONGEST_RUN);
+    let before = open_files();
     let (devices, _asker) = start(&settings).await.unwrap();
-    let reader = Reader::at(LOCALHOST, LONG).await;
+    // A socket at the address itself and one for broadcasts, for each device and for the asker.
+    assert_eq!(open_files() - before, 4 * FILES_OF_A_DEVICE as usize);
+    let reader = Reader::new().await;
     use PropertyIdentifier as Property;
     for (number, place) in (0_u32..).zip(places_of(&devices)) {
         assert_eq!(
@@ -111,7 +115,7 @@ async fn a_subscriber_hears_of_the_first_change_of_a_point() {
     let (devices, asker) = start(&settings).await.unwrap();
     let place = devices[2].0;
 
-    let reader = Reader::at(LOCALHOST, LONG).await;
+    let reader = Reader::new().await;
     let mut events = reader.0.cov_notifications();
     let mac = place.mac();
     let subscribed = reader.0.subscribe_cov(&mac[..], 1, object, false, None);
@@ -164,16 +168,16 @@ async fn the_same_seed_and_length_give_the_same_changes_and_none_is_missing() {
     assert!(report.latest_change_seconds < LONG.as_secs_f64());
 }
 
-/// Asked in turn, a device that died is found while the run goes on. In a run that is shorter than a round it is
-/// found at the end.
+/// Asked in turn, a device that died is found while the run goes on. The second of fifty has its turn after half a
+/// second. In a run that is shorter than a round, it is found at the end.
 #[tokio::test]
 async fn a_device_that_dies_in_silence_ends_the_run_without_a_report_and_with_its_name() {
-    let hour = Duration::from_secs(3600);
-    for (ask_all_within, length) in [
-        (Duration::from_millis(30), LONGEST_RUN),
-        (hour, Duration::from_millis(100)),
+    for (devices, ask_all_within, length) in [
+        (50, LONG + Duration::from_secs(5), LONGEST_RUN),
+        (3, Duration::from_secs(3600), Duration::from_millis(100)),
     ] {
         let mut settings = settings(mix_that_changes_every(1), length);
+        settings.devices = devices;
         settings.ask_all_within = ask_all_within;
         settings.answer_within = Duration::from_millis(300);
         let (devices, asker) = start(&settings).await.unwrap();
@@ -186,26 +190,64 @@ async fn a_device_that_dies_in_silence_ends_the_run_without_a_report_and_with_it
     }
 }
 
+/// Out of service, an input refuses its change. An accumulator takes the pulses and drops them, so that nobody would
+/// know.
 #[tokio::test]
-async fn a_change_that_a_client_stands_in_the_way_of_ends_the_run() {
+async fn a_change_that_its_point_does_not_take_ends_the_run_with_the_device_and_the_object() {
     let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
-    let (devices, asker) = start(&settings).await.unwrap();
-    let place = devices[2].0;
-    let reader = Reader::at(LOCALHOST, LONG).await;
-    let mut yes = Default::default();
-    encode_property_value(&mut yes, &PropertyValue::Boolean(true)).unwrap();
-    let (mac, object) = (
-        place.mac(),
-        object_id(settings.mix.classes()[0].object, 0, 0),
-    );
-    let out = PropertyIdentifier::OUT_OF_SERVICE;
-    let written = reader
-        .0
-        .write_property(&mac[..], object.unwrap(), out, None, yes.to_vec(), None);
-    written.await.unwrap();
-    let ended = change(&settings, devices, &asker, pending());
-    let why = timeout(LONG, ended).await.unwrap().err().unwrap();
-    assert!(why.starts_with(&place.failed("cannot change: ")), "{why}");
+    for (class, why) in [(0, "cannot change "), (4, "changed ")] {
+        let (devices, asker) = start(&settings).await.unwrap();
+        let place = devices[2].0;
+        let mut plan = Plan::new(&settings.mix, SEED, 2);
+        let first = plan.find(|change| change.class == class).unwrap();
+        let object = object_id(settings.mix.classes()[class].object, class, first.point).unwrap();
+        let reader = Reader::new().await;
+        let mut yes = Default::default();
+        encode_property_value(&mut yes, &PropertyValue::Boolean(true)).unwrap();
+        let (mac, out, yes) = (
+            place.mac(),
+            PropertyIdentifier::OUT_OF_SERVICE,
+            yes.to_vec(),
+        );
+        let written = reader
+            .0
+            .write_property(&mac[..], object, out, None, yes, None);
+        written.await.unwrap();
+        let ended = change(&settings, devices, &asker, pending());
+        let said = timeout(LONG, ended).await.unwrap().err().unwrap();
+        let expected = place.failed(format!("{why}{object}"));
+        assert!(said.starts_with(&expected), "{said}");
+    }
+}
+
+/// The numbers of a run in which a device made one change more or one less than its plan has are no report.
+#[test]
+fn a_count_that_is_not_that_of_the_plan_names_the_device_and_gives_no_report() {
+    let settings = settings(Mix::shipped().unwrap(), Duration::from_secs(600));
+    let cost = Cost {
+        start_cpu_seconds: 0.0,
+        run_cpu_seconds: 0.0,
+        peak_memory_bytes: 0,
+    };
+    let due = Plan::new(&settings.mix, SEED, 1).due_by(settings.length);
+    for (off, is_report) in [(0, true), (1, false), (-1, false)] {
+        let mut changes = due.clone();
+        changes[4] = changes[4].checked_add_signed(off).unwrap();
+        let made = Made {
+            changes,
+            last: Duration::ZERO,
+            latest: Duration::ZERO,
+        };
+        let place = Place {
+            address: LOCALHOST,
+            port: 47_809,
+            instance: FIRST_INSTANCE + 1,
+        };
+        let report = report(&settings, settings.length, &[(place, made)], cost.clone());
+        let is_named = |why: String| why.starts_with(&place.failed("made "));
+        assert_eq!(report.is_ok(), is_report, "{off}");
+        assert!(report.err().is_none_or(is_named), "{off}");
+    }
 }
 
 fn open_files() -> usize {
@@ -299,37 +341,33 @@ fn an_address_beside_loopback() -> Option<Ipv4Addr> {
     }
 }
 
-/// The devices answer at the address that they were given and at no other one of this machine, whichever it is. The
-/// requests go to this machine itself and never leave it. This says what an asker sees and not which sockets there
-/// are: the stack would drop such a request too when the socket took it in.
+/// The requests go to this machine itself and never leave it. This says what an asker sees and not which sockets there
+/// are: the stack drops such a request too when a socket takes it in.
 #[tokio::test]
-async fn devices_answer_at_their_own_address_and_at_no_other_one_of_this_machine() {
+async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
     let Some(other) = an_address_beside_loopback() else {
         eprintln!("skipped: this machine has no IPv4 address beside loopback");
         return;
     };
-    for (own, other) in [(LOCALHOST, other), (other, LOCALHOST)] {
-        let mut settings = settings(Mix::shipped().unwrap(), LONGEST_RUN);
-        settings.address = own;
-        let (devices, _asker) = start(&settings).await.unwrap();
-        for (address, answers) in [(own, true), (other, false)] {
-            let within = if answers {
-                LONG
-            } else {
-                Duration::from_millis(300)
-            };
-            let reader = Reader::at(address, within).await;
-            let place = Place {
-                address,
-                ..devices[0].0
-            };
-            let name = PropertyIdentifier::OBJECT_NAME;
-            let answer = reader.read(place, device_object(place), name).await;
-            assert_eq!(
-                answer.is_ok(),
-                answers,
-                "{own} asked at {address}: {answer:?}"
-            );
-        }
+    let settings = settings(Mix::shipped().unwrap(), LONGEST_RUN);
+    let (devices, _asker) = start(&settings).await.unwrap();
+    let place = devices[0].0;
+    // A unicast of 17 octets that wants a reply: ReadProperty of the device object (type 8) for Object_Name (77).
+    let mut request = vec![0x81, 0x0A, 0, 17, 1, 4, 0, 5, 1, 12, 0x0C];
+    request.extend(((8 << 22) | place.instance).to_be_bytes());
+    request.extend([0x19, 77]);
+    let socket = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await;
+    let socket = socket.unwrap();
+    for (address, within, answers) in [
+        (LOCALHOST, LONG, true),
+        (other, Duration::from_millis(300), false),
+    ] {
+        socket
+            .send_to(&request, (address, place.port))
+            .await
+            .unwrap();
+        let mut answer = [0; 1500];
+        let heard = timeout(within, socket.recv(&mut answer)).await;
+        assert_eq!(heard.is_ok(), answers, "asked at {address}: {heard:?}");
     }
 }

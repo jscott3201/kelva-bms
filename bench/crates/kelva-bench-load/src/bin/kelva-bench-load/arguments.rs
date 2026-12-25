@@ -57,11 +57,15 @@ and prints a report as JSON when it ends. Ctrl+C or SIGTERM ends it, and the rep
   --mix <file>      What points a device has and how they change, instead of the built-in mix.
                     The built-in mix was not measured at a site
   --list <file>     Where to write the addresses and instance numbers of the devices, once all of
-                    them answer. The file must not exist, and goes at the end of the run
-                    Default: kelva-bench-load.json
+                    them answer. The file goes at the end of the run. One that is there already,
+                    or <file>.unfinished, refuses the run: another run has it, or one that was
+                    killed left it, and then you can remove it. Default: kelva-bench-load.json
   --address <ipv4>  The address of all devices, one of this machine. Default: 127.0.0.1, where only
                     this machine reaches them. No broadcast is sent from any address
   -h, --help        Print this and exit
+
+A device that no longer answers, or a point that did not take a change, ends the run with the name
+of the device. There is no report then, because a report always has every change that was due.
 
 Exit codes: 0 after a run, 1 when a device or the machine failed or a signal came before every
 device answered (there is no report then), 2 when the command line, the mix or the list was refused.

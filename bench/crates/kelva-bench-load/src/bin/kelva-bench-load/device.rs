@@ -10,7 +10,7 @@ use bacnet_objects::multistate::MultiStateInputObject;
 use bacnet_objects::traits::BACnetObject;
 use bacnet_server::server::{BACnetServer, ServerConfig};
 use bacnet_transport::port::TransportPort;
-use bacnet_types::enums::ObjectType;
+use bacnet_types::enums::{ObjectType, PropertyIdentifier};
 use bacnet_types::error::Error;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_bench_load::mix::{Class, Mix, ObjectKind, Value};
@@ -89,13 +89,12 @@ impl<T: TransportPort + 'static> Device<T> {
     ///
     /// # Errors
     ///
-    /// The first change that the stack refuses, such as one of an input that a client took out of service. An
-    /// accumulator out of service refuses none, and loses its pulses in silence.
+    /// The first change that its point does not take, such as one of a point that a client took out of service.
     pub async fn change(
         &mut self,
         begin: Instant,
         mut end: watch::Receiver<Duration>,
-    ) -> Result<Made, Error> {
+    ) -> Result<Made, String> {
         let mut made = Made {
             changes: vec![0; self.mix.classes().len()],
             last: Duration::ZERO,
@@ -127,16 +126,30 @@ impl<T: TransportPort + 'static> Device<T> {
         Ok(made)
     }
 
-    async fn make(&self, change: Change) -> Result<(), Error> {
+    /// Makes one change, and sees that the point has it.
+    async fn make(&self, change: Change) -> Result<(), String> {
         let class = &self.mix.classes()[change.class];
-        let object = object_id(class.object, change.class, change.point)?;
-        match class.pulses() {
+        let object = object_id(class.object, change.class, change.point);
+        let object = object.map_err(|error| error.to_string())?;
+        let value = on_the_wire(change.value);
+        let made = match class.pulses() {
             Some(pulses) => self.server.add_pulses_local(&object, pulses).await,
             None => {
-                let value = on_the_wire(change.value);
+                let value = value.clone();
                 self.server.set_present_value_local(&object, value).await
             }
+        };
+        made.map_err(|error| format!("cannot change {object}: {error}"))?;
+        // The stack drops the pulses of an accumulator that a client took out of service, and gives no error.
+        let database = self.server.database().read().await;
+        let read =
+            |it: &dyn BACnetObject| it.read_property(PropertyIdentifier::PRESENT_VALUE, None);
+        if database.get(&object).and_then(|it| read(it).ok()) != Some(value) {
+            return Err(format!(
+                "changed {object}, which has another value than it was given"
+            ));
         }
+        Ok(())
     }
 
     /// Stops the device and waits until it has let go of its link.
