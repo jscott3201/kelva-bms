@@ -158,6 +158,14 @@ async fn the_log_says_what_the_node_goes_by() {
         "{:#?}",
         node.log
     );
+    // This start can still be refused when it says so, and then nothing is released.
+    let of_other_systems = "INFO this system does not name its boots, so a node that runs releases the claims from before its start";
+    let boots = node.lines_with("name its boots");
+    assert_eq!(boots.len(), usize::from(!cfg!(target_os = "linux")));
+    assert!(
+        boots.iter().all(|line| line.ends_with(of_other_systems)),
+        "{boots:?}"
+    );
     assert_eq!(node.lines_with("Etc/UTC").len(), 1, "{:#?}", node.log);
     let zone = node.lines_with("the site has its time zone");
     assert!(

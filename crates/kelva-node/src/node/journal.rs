@@ -571,6 +571,7 @@ mod tests {
 
     use super::super::{NotJournaled, NotLocked, NotRecorded, supervisor};
     use super::*;
+    use crate::head::NoHead;
 
     // The words of the fields that have a few only, for the schemas.
     pub(super) fn parts() -> impl Serialize {
@@ -729,6 +730,7 @@ mod tests {
                 StartFailed::FileAuthority(NotJournaled::Store(StoreError::Gone)),
                 Part::Store,
             ),
+            (StartFailed::Head(Box::new(NoHead::NotAlone)), Part::Store),
             (events(Part::Recorder), Part::Recorder),
             (events(Part::Api), Part::Api),
             (

@@ -280,7 +280,10 @@ fn tell_of_the_start(file: &Path, configuration: &Configuration, boot: &Boot) {
     let (store, id) = (configuration.store(), boot.id.as_str());
     info!(version, ?file, ?store, boot = id, "the node starts");
     if !boot.is_of_machine {
-        info!("this system does not name its boots, so claims from before this start are released");
+        // Nothing is released yet, and a start that is refused later releases nothing.
+        info!(
+            "this system does not name its boots, so a node that runs releases the claims from before its start"
+        );
     }
     // Without the key the site keeps the time zone that it has. The log says that one once the store is read.
     let is_of_the_node = |it: &&AppliedDefault| it.place.key != "site.time_zone";

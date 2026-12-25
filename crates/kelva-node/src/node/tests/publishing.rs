@@ -73,6 +73,14 @@ impl Building {
         self.edits = edits.collect();
     }
 
+    /// What is left of a start with this file that was killed before it had published its draft.
+    fn leave_a_draft(&self) {
+        let mut store = SiteStore::at(&self.store());
+        let head = store.head(&Section::ALL);
+        let wanted = Wanted::of(&self.configuration(), head, None).unwrap();
+        let _ = store.plan(&wanted.difference);
+    }
+
     /// Nobody can read the site revisions any more.
     fn damage_the_head(&self) {
         self.set_each_document("document || ' '");
@@ -140,6 +148,45 @@ async fn a_start_publishes_what_the_file_changes_on_the_site_and_nothing_else() 
         assert_eq!(count(&building, "model_draft WHERE state = 'open'"), "0");
         let head = SiteStore::at(&building.store()).head(&Section::ALL);
         assert_eq!(*head.rows(), rows_of(file.site()).unwrap(), "{edits:?}");
+    }
+}
+
+/// The draft and the revision are the node file's, and not of the node or of the one who writes the fault events: what the
+/// file has published it may change again.
+#[tokio::test(start_paused = true)]
+async fn the_entries_of_a_publication_name_the_node_file_as_the_one_who_acts() {
+    let building = Building::new().await;
+    let node = building.start("first").await;
+    assert!(node.node.stop().await.is_in_order());
+    let by = "SELECT concat_ws(' ', kind, code) FROM base_journal LEFT JOIN base_service ON id = actor \
+              WHERE kind GLOB 'model.*' ORDER BY sequence";
+    let expected = [
+        "model.draft.opened node_file",
+        "model.revision.published node_file",
+    ];
+    assert_eq!(ask(&building, by), expected);
+}
+
+/// The guide says how: the file of before did not name the zone, so the site keeps the one that came after it.
+#[tokio::test(start_paused = true)]
+async fn the_former_time_zone_comes_back_only_when_the_file_names_it() {
+    let mut building = Building::new().await;
+    for (zone, revisions, says) in [
+        (None, "1", "Etc/UTC"),
+        (Some("America/Chicago"), "2", "America/Chicago"),
+        (None, "2", "America/Chicago"),
+        (Some("Etc/UTC"), "3", "Etc/UTC"),
+    ] {
+        building.says(&[]);
+        if let Some(zone) = zone {
+            building.is_in(zone);
+        }
+        let log = Log::new();
+        let node = building.start("first").await;
+        assert!(node.node.stop().await.is_in_order());
+        assert_eq!(count(&building, "model_revision"), revisions, "{zone:?}");
+        let line = format!("the site has its time zone zone={says} ");
+        assert_eq!(log.with(&line).len(), 1, "{zone:?}");
     }
 }
 
@@ -230,10 +277,7 @@ async fn a_start_says_that_a_draft_of_an_earlier_one_was_altered_and_runs() {
     let (mut building, node) = Building::with_node().await;
     assert!(node.node.stop().await.is_in_order());
     building.says(&[("Supply fan status", "Proof of the fan")]);
-    let mut store = SiteStore::at(&building.store());
-    let head = store.head(&Section::ALL);
-    let wanted = Wanted::of(&building.configuration(), head, None).unwrap();
-    let _ = store.plan(&wanted.difference);
+    building.leave_a_draft();
     let by_hand = rusqlite::Connection::open(building.store()).unwrap();
     let altered = "UPDATE model_draft SET title = '' WHERE state = 'open'";
     assert_eq!(by_hand.execute(altered, []), Ok(1));
@@ -243,6 +287,44 @@ async fn a_start_says_that_a_draft_of_an_earlier_one_was_altered_and_runs() {
     let says = log.with("WARN open drafts of the node file are not as the node has stored them");
     assert!(says.len() == 1 && says[0].ends_with("drafts=1"), "{says:?}");
     assert_eq!(count(&building, "model_revision"), "2");
+    assert!(node.node.stop().await.is_in_order());
+}
+
+/// The next start has nothing to publish then, and nobody else would ever take that draft away.
+#[tokio::test(start_paused = true)]
+async fn the_draft_of_a_killed_start_goes_also_when_the_file_says_the_same_as_before_again() {
+    let (mut building, node) = Building::with_node().await;
+    assert!(node.node.stop().await.is_in_order());
+    building.says(&[("Supply fan status", "Proof of the fan")]);
+    building.leave_a_draft();
+    let open = "model_draft WHERE state = 'open'";
+    assert_eq!(count(&building, open), "1");
+    building.says(&[]);
+    let node = building.start("first").await;
+    assert_eq!(count(&building, open), "0");
+    assert_eq!(count(&building, "model_revision"), "1");
+    assert!(node.node.stop().await.is_in_order());
+}
+
+/// Whoever asks for a stop then has a node that does nothing more, and the next start does it.
+#[tokio::test(start_paused = true)]
+async fn a_start_that_is_told_to_stop_when_it_is_counted_publishes_nothing() {
+    let building = Building::new().await;
+    let (ask, asked) = watch::channel(false);
+    let stops = ask.clone();
+    let guard = on_each_line(move |line| {
+        if line.contains("this start has its number") {
+            stops.send_replace(true);
+        }
+    });
+    let start = building.start_with("first", building.connect(), ask, asked);
+    let why = start.await.err().unwrap().why;
+    drop(guard);
+    assert!(matches!(why, StartFailed::Asked), "{why:?}");
+    let of_the_site = ["model_revision", "model_draft"].map(|table| count(&building, table));
+    assert_eq!(of_the_site, ["0", "0"]);
+    let node = building.start("first").await;
+    assert_eq!(count(&building, "model_revision"), "1");
     assert!(node.node.stop().await.is_in_order());
 }
 
