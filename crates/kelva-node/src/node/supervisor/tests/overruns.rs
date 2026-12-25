@@ -460,6 +460,9 @@ async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_sto
     let expected = [
         "node.zone_data.changed",
         "node.clock.trust_changed",
+        "model.draft.opened",
+        "model.revision.published",
+        "node.file_authority.changed",
         "runtime.program.stored",
         "runtime.binding.stored",
         "runtime.scan.overran",

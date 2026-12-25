@@ -14,8 +14,8 @@ pub const OF_LINUX: &str = "/proc/sys/kernel/random/boot_id";
 #[derive(Debug, PartialEq, Eq)]
 pub struct Boot {
     pub id: BootId,
-    /// Whether the machine has named it. Otherwise this start has a run of its own, and the claims from before it
-    /// are released. Nothing can tell then how long they may go on.
+    /// Whether the machine has named it. Otherwise this start has a run of its own, and a node that runs releases the
+    /// claims from before it. Nothing can tell then how long they may go on.
     pub is_of_machine: bool,
 }
 

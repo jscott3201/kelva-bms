@@ -24,6 +24,10 @@
 //! `node.zone_data.changed` tells of the [zone data](super::zone_data) that the node uses. It is stored in the change that
 //! counts the start too, when the newest entry of the kind does not have the same.
 //!
+//! `node.file_authority.changed` tells that the node file says something else of the [allow list, the level table or the
+//! commands per minute](super::file_authority). The start stores it once it has published the site, and does not go on without
+//! it.
+//!
 //! `runtime.scan.overran` tells of the frames that a scan thread has lost. The kind is one [of the
 //! runtime](kelva_runtime::journal), and the entry is stored in the same way.
 //!
@@ -34,7 +38,8 @@
 //! None holds a text from outside, with three exceptions, and each has a bound. Why a part ended can quote a device, and that
 //! is in the log.
 //!
-//! - The name of the site's time zone comes from the node file. The zone data has it, and it has 64 characters at most.
+//! - The name of the site's time zone comes from the node file or from the head of the store. The zone data has it, and it
+//!   has 64 characters at most.
 //! - The release of the zone data can come from a file of the operating system: four digits and one or two letters. The one
 //!   before it was read from the store, where anybody can have written it: 16 letters and digits at most.
 //! - The `engine_version` of the refused snapshots was read from the store too. Only one that looks like a version gets into
@@ -60,6 +65,7 @@ use kelva_base::store::{Store, StoreError, Writer};
 use kelva_runtime::rule::engine_version;
 use serde::Serialize;
 
+use super::file_authority::FileAuthorityChanged;
 use super::supervisor::Change;
 use super::timekeeping::entries::{ClockStepped, ClockTrustChanged};
 use super::zone_data::ZoneDataChanged;
@@ -69,6 +75,7 @@ journal_kinds! {
     Started = "node.process.started";
     ClockStepped = "node.clock.stepped";
     ClockTrustChanged = "node.clock.trust_changed";
+    FileAuthorityChanged = "node.file_authority.changed";
     PartChanged = "node.part.changed";
     Stopped = "node.process.stopped";
     ZoneDataChanged = "node.zone_data.changed";
@@ -81,6 +88,7 @@ pub(super) struct Journal {
     stamps: Stamps,
     by: ServiceId,
     recorder: ServiceId,
+    node_file: ServiceId,
     began: u64,
 }
 
@@ -110,18 +118,18 @@ impl Journal {
         let counted = writer.change(|change| {
             let start = start::raise(change)?;
             journal_id(change, journal.ok_or(NotCounted::NoId)?)?;
-            let (mut by, mut recorder) = (None, None);
+            let (mut by, mut recorder, mut node_file) = (None, None, None);
             for (service, fresh) in fresh {
                 let id = service.id(change, fresh.ok_or(NotCounted::NoId)?)?;
                 match service {
                     NodeService::Node => by = Some(id),
                     NodeService::EventRecorder => recorder = Some(id),
-                    // It has its id from here on, and nothing acts as it yet.
-                    NodeService::NodeFile => {}
+                    NodeService::NodeFile => node_file = Some(id),
                 }
             }
             let by = by.ok_or(NotCounted::NoId)?;
             let recorder = recorder.ok_or(NotCounted::NoId)?;
+            let node_file = node_file.ok_or(NotCounted::NoId)?;
             let stamps = Stamps::new(clock, trust, boot, Some(start))?;
             let started = Started {
                 node_version: env!("CARGO_PKG_VERSION"),
@@ -136,14 +144,16 @@ impl Journal {
             if let Some(zone_data) = zone_data {
                 append(change, &entry(stamps.now(), by, zone_data)?)?;
             }
-            Ok((start, stamps, by, recorder, began))
+            Ok((start, stamps, [by, recorder, node_file], began))
         });
-        let (start, stamps, by, recorder, began) = counted.map_err(StartFailed::NotCounted)?;
+        let (start, stamps, [by, recorder, node_file], began) =
+            counted.map_err(StartFailed::NotCounted)?;
         let journal = Self {
             writer,
             stamps,
             by,
             recorder,
+            node_file,
             began,
         };
         Ok((start, journal))
@@ -159,9 +169,19 @@ impl Journal {
         node(self.by)
     }
 
+    /// The same, for an [entry of the node about itself](entry).
+    pub(super) const fn service(&self) -> ServiceId {
+        self.by
+    }
+
     /// The one who writes the entries of the fault events.
     pub(super) fn recorder(&self) -> ServiceId {
         self.recorder
+    }
+
+    /// The one who changes the site for the node file.
+    pub(super) const fn node_file(&self) -> ServiceId {
+        self.node_file
     }
 
     /// The number of the entry with which this start began. Every fault event of this start has a higher one.
@@ -210,7 +230,7 @@ fn node(id: ServiceId) -> Actor {
 }
 
 /// The entry of what the node itself did.
-fn entry(stamp: Stamp, by: ServiceId, body: impl Body) -> Result<Entry, NotAnEntry> {
+pub(super) fn entry(stamp: Stamp, by: ServiceId, body: impl Body) -> Result<Entry, NotAnEntry> {
     Entry::of(Act {
         stamp,
         source: None,
@@ -399,12 +419,13 @@ impl From<&StartFailed> for Cause {
     fn from(why: &StartFailed) -> Self {
         Self::StartFailed(match why {
             StartFailed::Asked => return Self::Asked,
-            // The first two of them come before there is a journal.
+            // The first ones, and most of the last, come before the start has an entry.
             StartFailed::Supervisor(_)
-            | StartFailed::NoRow(_)
             | StartFailed::Lock(_)
             | StartFailed::Store(_)
-            | StartFailed::NotCounted(_) => Part::Store,
+            | StartFailed::NotCounted(_)
+            | StartFailed::Head(_)
+            | StartFailed::FileAuthority(_) => Part::Store,
             StartFailed::Driver(_) => Part::Driver,
             StartFailed::Commands(_) => Part::Commands,
             StartFailed::Point(_) | StartFailed::Watch(_) => Part::Collection,
@@ -548,8 +569,9 @@ mod tests {
     use kelva_runtime::binding::{BindingCause, BindingError};
     use serde_json::json;
 
-    use super::super::{NotLocked, NotRecorded, supervisor};
+    use super::super::{NotJournaled, NotLocked, NotRecorded, supervisor};
     use super::*;
+    use crate::head::NoHead;
 
     // The words of the fields that have a few only, for the schemas.
     pub(super) fn parts() -> impl Serialize {
@@ -704,6 +726,11 @@ mod tests {
             ),
             (StartFailed::Store(StoreError::Gone), Part::Store),
             (StartFailed::NotCounted(not_counted), Part::Store),
+            (
+                StartFailed::FileAuthority(NotJournaled::Store(StoreError::Gone)),
+                Part::Store,
+            ),
+            (StartFailed::Head(Box::new(NoHead::NotAlone)), Part::Store),
             (events(Part::Recorder), Part::Recorder),
             (events(Part::Api), Part::Api),
             (

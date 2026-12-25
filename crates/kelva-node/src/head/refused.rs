@@ -19,6 +19,7 @@ use kelva_model::publish::{NotAPublisher, Refused};
 use kelva_model::revision::{NotPublished, Unreadable};
 use kelva_model::rows::HeadNotRead;
 
+use super::asking::ZoneStays;
 use crate::configuration::NotWanted;
 
 /// Ends an advice with the copy of the store, and with what it costs. The values on the equipment come before it: with the
@@ -78,7 +79,7 @@ pub enum NoHead {
         /// Everything that is in the way.
         why: NotWanted,
         /// Why the time zone of the file does not take the place of that of the site, when that one is in the way.
-        zone_stays: Option<String>,
+        zone_stays: Option<ZoneStays>,
     },
     /// The site keeps its time zone, because the node file names none, and this node cannot run by that one. Something else
     /// can be wrong too. Nothing was changed.
@@ -144,10 +145,19 @@ impl fmt::Display for NoHead {
                 of_the_publication(why),
             ),
             Self::NotWanted { why, zone_stays } => {
+                f.write_str(
+                    "the node cannot run the site that the node file and the store make together, and nothing was changed. ",
+                )?;
+                // The answer can come in time then, and the zone of the file takes the place of its own.
+                if matches!(zone_stays, Some(ZoneStays::NoAnswer(_))) {
+                    f.write_str(
+                        "Start the node again, which asks again who has set the time zone of the site. Only if it says the \
+                         same again: ",
+                    )?;
+                }
                 write!(
                     f,
-                    "the node cannot run the site that the node file and the store make together, and nothing was changed. \
-                     If something that a row names is not there, put it back into the node file. If the store has something \
+                    "If something that a row names is not there, put it back into the node file. If the store has something \
                      that this node does not know, there is another way. {OF_ANOTHER_NODE}. This is wrong:\n{why}"
                 )?;
                 return match zone_stays {
@@ -201,7 +211,7 @@ impl fmt::Display for NoHead {
 }
 
 /// The way out of an error of the store itself, wherever it comes up.
-fn of_the_store(why: &StoreError) -> &'static str {
+pub(crate) fn of_the_store(why: &StoreError) -> &'static str {
     match why {
         StoreError::Busy | StoreError::HeldTooLong(_) => AGAIN,
         StoreError::Full => MAKE_ROOM,
@@ -237,7 +247,7 @@ fn of_a_revision(why: &Unreadable) -> &'static str {
 }
 
 /// Every start writes an entry, so none gets past a journal that takes none.
-fn of_the_journal(why: &NotAppended) -> &'static str {
+pub(crate) fn of_the_journal(why: &NotAppended) -> &'static str {
     match why {
         NotAppended::Store(why) => of_the_store(why),
         NotAppended::NoNumberLeft | NotAppended::LastIsDamaged => NO_START_GETS_OUT,

@@ -175,11 +175,11 @@ have.
 
 ### `[site]`
 
-You can leave out this table. The site then has UTC.
+You can leave out this table. The site then keeps the time zone that it has in the store, and a new site has UTC.
 
 | Field | Meaning | Limits |
 | --- | --- | --- |
-| `time_zone` | The time zone of the site. | An IANA name, such as `America/Chicago`, spelled exactly so. Default: `Etc/UTC` |
+| `time_zone` | The time zone of the site. | An IANA name, such as `America/Chicago`, spelled exactly so. Default: the one that the site has, and `Etc/UTC` for a new site |
 
 The node never takes the time zone that the machine is set to. An old name such as `US/Central` is accepted and
 stays as you wrote it. These name no place and are refused: `right/...`, `posix/...`, `posixrules`,

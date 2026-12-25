@@ -178,7 +178,7 @@ pub async fn start_with_the_loader_at(
     };
     let mut parts = Parts::under(supervisor);
     let configuration = building.configuration();
-    let started = start(&configuration, outside, &asked, &mut parts).await;
+    let started = start(configuration, outside, &asked, &mut parts).await;
     drop(started.unwrap());
     (parts, told.try_recv().unwrap(), ask)
 }

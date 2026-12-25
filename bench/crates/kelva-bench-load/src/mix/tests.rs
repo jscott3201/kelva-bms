@@ -1,7 +1,7 @@
 //! What a mix file may say, held against its schema, and that every change of a value can be seen.
 
+use bacnet_types::enums::EngineeringUnits;
 use proptest::prelude::*;
-
 use serde_json::{Value as Json, json};
 
 use super::{Class, DAY, MOST_BYTES, Mix, ObjectKind, ReadBy, Value};
@@ -189,6 +189,61 @@ fn every_key_is_needed_and_has_one_kind_and_the_same_bounds_in_the_reader_and_th
     }
 }
 
+/// The names that the protocol gives its units, in the one spelling that a file has. Which of them there are, only the
+/// reader can say, and which objects have units the schema says too.
+#[test]
+fn a_point_has_the_unit_that_the_protocol_names_and_only_where_its_object_has_one() {
+    let refusal = |object: &str, units: Json| {
+        let (low, high) = if object == "multi-state-input" {
+            ("1", "2")
+        } else {
+            ("0", "1")
+        };
+        let text = with_values(object, low, high, "1");
+        let text = text.replacen(
+            "\"points\": 2",
+            &format!("\"points\": 2, \"units\": {units}"),
+            1,
+        );
+        let mix = Mix::read(text.as_bytes()).map(|mix| mix.classes()[0].units);
+        (mix.map_err(|it| it.to_string()), takes(&text))
+    };
+    for (known, units) in EngineeringUnits::ALL_NAMED {
+        let name = json!(known.to_ascii_lowercase().replace('_', "-"));
+        assert_eq!(refusal("analog-input", name), (Ok(*units), true));
+    }
+    let percent = EngineeringUnits::PERCENT;
+    assert_eq!(
+        refusal("accumulator", json!("percent")),
+        (Ok(percent), true)
+    );
+    let plain = Mix::read(PLAIN.as_bytes()).unwrap();
+    assert_eq!(plain.classes()[0].units, EngineeringUnits::NO_UNITS);
+
+    let (unknown, long) = (
+        "has to be a unit by its BACnet name, such as degrees-celsius",
+        "a".repeat(65),
+    );
+    let no_text = "has to be a text of at most 64 bytes";
+    let other_object = "is for an analog-input or an accumulator";
+    for (object, units, what, schema_takes) in [
+        ("analog-input", json!("kelvins"), unknown, true),
+        ("analog-input", json!("62"), unknown, false),
+        ("analog-input", json!("DEGREES_CELSIUS"), unknown, false),
+        ("analog-input", json!("Degrees-Celsius"), unknown, false),
+        ("analog-input", json!("degreescelsius"), unknown, true),
+        ("analog-input", json!(""), unknown, false),
+        ("analog-input", json!(62), no_text, false),
+        ("analog-input", json!(null), no_text, false),
+        ("analog-input", json!(long), no_text, false),
+        ("binary-input", json!("percent"), other_object, false),
+        ("multi-state-input", json!("percent"), other_object, false),
+    ] {
+        let said = Err(format!("line 5: \"units\" {what}"));
+        assert_eq!(refusal(object, units), (said, schema_takes));
+    }
+}
+
 /// 0.3 / 0.1 is a hair below 3 in binary. 1.9999998 is close to 2 without being a rounded one, and an accumulator
 /// has no such hair to give.
 #[test]
@@ -349,6 +404,19 @@ fn the_shipped_mix_is_the_first_one_of_the_issue_and_the_schema_takes_it() {
     ];
     assert_eq!(rows, first);
     assert_eq!(mix.classes().iter().map(|it| it.points).sum::<u32>(), 50);
+    let units: Vec<_> = mix.classes().iter().map(|it| it.units.to_raw()).collect();
+    assert_eq!(
+        units,
+        [62, 98, 95, 95, 19],
+        "the numbers that the protocol gives them"
+    );
+    let states: Vec<_> = mix
+        .classes()
+        .iter()
+        .map(|it| (it.states(), it.pulses()))
+        .collect();
+    let none = (None, None);
+    assert_eq!(states, [none, none, none, (Some(4), None), (None, Some(3))]);
     let rate = |it: &Class| f64::from(it.points) / f64::from(it.change_every_seconds);
     let together: f64 = mix.classes().iter().map(rate).sum();
     assert!((together - 0.428).abs() < 0.0005, "{together} a second");
@@ -373,10 +441,11 @@ proptest! {
             "-1", "0", "1", "1.0", "2", "4", "0.5", "1e3", "1024", "1025", "1e9", "2e9", "1e-6", "1e-7", "null",
         ])),
         points in prop::sample::select(vec!["1", "500", "501", "true"]),
+        units in prop::sample::select(vec!["", ", \"units\": \"percent\""]),
     ) {
         let [low, high, change] = values;
         let text = with_values(object, low, high, change);
-        let text = text.replace("\"points\": 2", &format!("\"points\": {points}"));
+        let text = text.replace("\"points\": 2", &format!("\"points\": {points}{units}"));
         match Mix::read(text.as_bytes()) {
             Ok(_) => prop_assert!(takes(&text), "{text}"),
             Err(it) if ONLY_THE_READER_SEES.iter().any(|only| it.what.contains(only)) => {}

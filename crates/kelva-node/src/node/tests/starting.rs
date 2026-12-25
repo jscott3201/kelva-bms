@@ -8,8 +8,10 @@ use std::{fs, thread};
 
 use super::building::{Building, ON, SECOND, fan, on_each_line, setpoint, tables, until};
 use super::counting::{after, ask};
+use super::publishing::stored;
 use super::site_store::SiteStore;
 use crate::configuration::{NoChange, Wanted};
+use crate::head::NoHead;
 use crate::node::{ClaimsNotKnown, NotLocked, Part, StartFailed, StepEnd};
 use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
@@ -25,22 +27,27 @@ use tokio::time::sleep;
 
 /// No file that was checked has such a site. Without its rows the rule would start fresh each time, and nobody would know.
 #[tokio::test(start_paused = true)]
-async fn a_site_with_a_point_that_has_no_row_refuses_the_start_before_anything_is_opened() {
+async fn a_site_with_a_point_that_has_no_row_refuses_the_start_before_it_is_counted() {
     let building = Building::new().await;
     let configuration = building.configuration().with_a_point_without_a_row();
     let (ask, asked) = watch::channel(false);
     let connect = building.connect();
     let started = building.start_from(configuration, "first", connect, ask, asked);
     let not_started = started.await.err().unwrap();
-    assert!(matches!(not_started.why, StartFailed::NoRow(_)));
+    let why = &not_started.why;
+    assert!(
+        matches!(why, StartFailed::Head(why) if matches!(**why, NoHead::NotWanted { .. })),
+        "{why:?}"
+    );
     let words = format!(
-        "the node cannot run its site: point \"{}\": a row cannot say all that the site has here",
+        "This is wrong:\npoint \"{}\": a row cannot say all that the site has here",
         fan()
     );
-    assert_eq!(not_started.to_string(), words);
-    assert_eq!(not_started.stopped.steps, []);
-    let mut files = fs::read_dir(&building.folder.0).unwrap();
-    assert!(files.next().is_none(), "the start has made a file");
+    let says = not_started.to_string();
+    assert!(says.contains(&words), "{says}");
+    let stopped = &not_started.stopped.steps;
+    assert_eq!(*stopped, [(Part::Store, StepEnd::InOrder)]);
+    assert_eq!(stored(&building), ["0"; 4]);
     assert!(building.link.sent_by_node().is_empty());
 }
 
