@@ -22,6 +22,8 @@
 //! - What the thread has to tell of its overruns is in its [`ThreadMeter`] under one. The thread leaves it there when
 //!   nobody has the lock, and otherwise tries again with its next frame. Only when it stops does it wait for it.
 //!
+//! After its last frame it can wait for one thing more, [the look at the clock](#the-stop).
+//!
 //! One frame in a start of the node can wait for a sixth: the first in which an instance finds a step of the clock that
 //! nobody reported. It tells the others, and takes the lock of those who tell of a loss. Whoever has that copies the list
 //! of the losses, and waits for nothing but the lock of the list.
@@ -34,9 +36,17 @@
 //! # The stop
 //!
 //! A frame that runs is finished and delivered, and no other begins. After that each thread
-//! [captures](ScanPool::stop_and_capture) the state of its instances, when the node asks for it. One capture takes a fraction
-//! of a millisecond. It is in the [`Captures`] at once, for a [state writer](crate::state_writer) to store. The thread never
-//! waits for that one. The lock of the captures is like the others above. A panic in a capture costs that one alone.
+//! [captures](ScanPool::stop_and_capture) the state of its instances, when the node asks for it.
+//!
+//! Before the first capture the thread has the node look at the clock. Time can have been lost before the last frame, since
+//! the node looked last, and no frame shows that. Whoever looks tells the [losses](crate::losses), and an instance that has
+//! one to hear of is not captured. What is lost after that frame needs no look: a state has both clocks of its frame, and
+//! the next start holds them against its own. When the look panics, or cannot be made, the thread captures nothing. One
+//! that hangs holds its thread up, and whoever stops the threads waits no longer than it wants to.
+//!
+//! One capture takes a fraction of a millisecond. It is in the [`Captures`] at once, for a [state
+//! writer](crate::state_writer) to store. The thread never waits for that one. The lock of the captures is like the others
+//! above. A panic in a capture costs that one alone.
 //!
 //! # Which thread
 //!
@@ -127,8 +137,22 @@ struct ScanThread {
     requests: Requests,
     running: JoinHandle<()>,
     meter: ThreadMeter,
-    /// Where it puts the state of its instances when it stops. Nobody asks for that while this is empty.
-    captures: Arc<OnceLock<Captures>>,
+    /// What it does when it stops. Nobody asks for the state of its instances while this is empty.
+    at_the_end: Arc<OnceLock<AtTheEnd>>,
+}
+
+/// What a thread does after its last frame, when somebody asks for the state of its instances.
+#[derive(Clone)]
+struct AtTheEnd {
+    /// Looks at the clock, and says whether that could be done.
+    look: Arc<dyn Fn() -> bool + Send + Sync>,
+    captures: Captures,
+}
+
+impl fmt::Debug for AtTheEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AtTheEnd").finish_non_exhaustive()
+    }
 }
 
 /// The pool's end of what it asks of a thread. The thread stops when this is dropped.
@@ -249,13 +273,25 @@ impl ScanPool {
     /// that waits for whoever stores them. What a thread has captured is there also when it dies after that, and when nobody
     /// waits for this any more.
     ///
+    /// Each thread calls `look` once between the two. That looks at the clock, and tells the [losses](crate::losses) of the
+    /// instances when time was lost since the look before it. It gives false when it cannot look. Then, and when it panics,
+    /// the thread captures nothing. Several threads can call it at once.
+    ///
     /// # Errors
     ///
     /// As for [`stop`](Self::stop).
-    pub fn stop_and_capture(self, captures: &Captures) -> Result<(), ScanThreadDied> {
+    pub fn stop_and_capture(
+        self,
+        captures: &Captures,
+        look: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Result<(), ScanThreadDied> {
+        let at_the_end = AtTheEnd {
+            look: Arc::new(look),
+            captures: captures.clone(),
+        };
         for thread in &self.threads {
             // It is empty: this is called once.
-            let _ = thread.captures.set(captures.clone());
+            let _ = thread.at_the_end.set(at_the_end.clone());
         }
         self.stop()
     }
@@ -285,12 +321,12 @@ impl ScanThread {
             Arc::clone(&requests.stops),
             heartbeat,
         );
-        let captures = Arc::new(OnceLock::<Captures>::new());
-        let its_captures = Arc::clone(&captures);
+        let at_the_end = Arc::new(OnceLock::<AtTheEnd>::new());
+        let its_end = Arc::clone(&at_the_end);
         let work = move || {
             let worker = worker.work(|wait| hear(&asked, wait));
-            if let Some(captures) = its_captures.get() {
-                worker.capture(captures);
+            if let Some(AtTheEnd { look, captures }) = its_end.get() {
+                worker.capture(&**look, captures);
             }
         };
         Ok(Self {
@@ -298,7 +334,7 @@ impl ScanThread {
             name,
             requests,
             meter,
-            captures,
+            at_the_end,
         })
     }
 }

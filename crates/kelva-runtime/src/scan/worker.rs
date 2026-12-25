@@ -13,10 +13,12 @@ use kelva_base::clock::trust::ClockTrust;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::supervision::Heartbeat;
 use kelva_points::table::LatestValues;
+use tracing::warn;
 
 use super::meter::ThreadMeter;
 use super::overruns::Overruns;
 use super::placement::Place;
+use crate::boundary::contain;
 use crate::frame::Frame;
 use crate::instance::Instance;
 use crate::period::Period;
@@ -130,8 +132,19 @@ impl Worker {
         self
     }
 
-    /// Captures the state of each instance. No frame may come after it.
-    pub(super) fn capture(&self, captures: &Captures) {
+    /// Has `look` look at the clock, and captures the state of each instance after that. No frame may come after it.
+    ///
+    /// It captures nothing when `look` panics or could not look: time can have been lost before the last frame then, and
+    /// nobody has told the instances.
+    pub(super) fn capture(&self, look: impl FnOnce() -> bool, captures: &Captures) {
+        if contain(look) != Ok(true) {
+            let rules = self.entries.len();
+            warn!(
+                rules,
+                "nobody could look at the clock after the last frames of a scan thread, so its fault rules start fresh the next time"
+            );
+            return;
+        }
         for entry in &self.entries {
             let instance = &entry.instance;
             if let Some(it) = instance.captured(captures.start(), || self.clock.now()) {

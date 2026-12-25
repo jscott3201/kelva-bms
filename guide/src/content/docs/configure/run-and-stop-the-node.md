@@ -149,7 +149,7 @@ releases it, so release it on the device yourself. It still counts at every stop
 
 The last states of the fault rules do not count here. A stop that could not store them ends with 0 all the same when the
 rest was in order, and the log has a [line with `last state`](#read-the-log). It ends with 1 when the `state writer` itself
-hung or failed during the stop.
+hung or failed during the stop, or when the thread that runs the rules hung.
 
 ### How long a stop takes
 
@@ -293,7 +293,8 @@ up in the last hour.
 A start whose entry cannot be stored does not run.
 
 A stop also stores the last state of each fault rule, such as how long a delay has run. It replaces what the stop before
-it stored. Nothing uses these states yet: after every start each rule starts fresh and
+it stored. The node looks at its clock right before that, and stores no state when it finds that time was lost, for example
+because the machine was paused. Nothing uses these states yet: after every start each rule starts fresh and
 [warms up](#when-a-fault-rule-first-runs).
 
 If you put the store back from a copy, the next start says how the last run looked in the copy. If the node ran while
@@ -352,6 +353,8 @@ part of the node itself.
 | `nobody knows whether the store has the last state of every fault rule` | The `state writer` took these states, and did not say in time what came of them, or the disk did not say it. The store may have them, or may still get them. `rules` counts the rules that this is about, and `cause` says why. The stop goes on, and the next start finds what is there. |
 | `the states of the fault rules from earlier starts were not all deleted` | A stop deletes these states, because nobody can use them. The disk did not take that, or there was no time left for it, and `cause` says why. Nothing is lost, and the next stop deletes them. |
 | `the state of a fault rule was not captured for the next start` | The node could not take the last state of the rule that `rule` names, and `why` says the reason. It is a defect of the node: report the line. |
+| `nobody could look at the clock after the last frames of a scan thread, so its fault rules start fresh the next time` | The look at the clock before the last states of the fault rules are stored has failed. So nobody knows whether time was lost, and `rules` counts the rules whose state is not stored. The stop goes on. It is a defect of the node: report the line. |
+| `a look at the clock hangs or has panicked` | It is the same look at the clock. The [journal](#what-the-store-keeps-of-each-start-and-stop) may miss the last change of the clock before the stop. The stop goes on, and the next start finds a step that has no entry. |
 | `a part has changed` | `part` names a part of the node, such as `driver` or `API`. Its state was `before` and is `after`, and [`cause`](#when-a-part-fails) says why. |
 | `a part is parked and stays down` | The `loader`, the `state writer` or the event recorder failed too often, or two of its threads hang, or the changes of the event recorder held the store for too long twice. The node goes on without it. [Start the node again](#when-a-part-fails) to have it back. |
 | `a part was not started` | The next start of the API, the `loader`, the `state writer` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
