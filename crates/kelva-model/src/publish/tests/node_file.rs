@@ -148,7 +148,7 @@ fn refused_for_the_file(site: &Site, draft: DraftId) -> DraftRefused {
     why
 }
 
-/// The name of the node file on a revision says that nobody else has wanted it.
+/// The name of the node file on a revision says that it has opened the draft, and nobody else.
 #[test]
 fn the_node_file_publishes_no_draft_that_somebody_else_has_opened() {
     let named_like_it = |site: &Site| By {
@@ -180,6 +180,28 @@ fn the_node_file_publishes_no_draft_that_somebody_else_has_opened() {
     let publisher = willing(&site);
     let planned = publisher.plan(draft).unwrap();
     assert!(publishes(&publisher, &planned, by_the_file()).is_ok());
+}
+
+/// The head moves while the parts are asked, so all of it is worked out once more. Who has opened the draft is another one by
+/// then too.
+#[test]
+fn who_has_opened_the_draft_is_looked_at_again_when_the_head_has_moved() {
+    let (site, draft) = renamed_by(&Site::by_the_file);
+    let person = site.by().actor.to_stored();
+    let person = person.reveal_personal().to_owned();
+    let (moves, folder) = (super::publishes(&site, fan()), site.folder.file());
+    let (part, asked) = meanwhile(vec![Box::new(move || {
+        moves();
+        let store = Connection::open(folder).unwrap();
+        let sql = "UPDATE model_draft SET author = ?";
+        assert_eq!(store.execute(sql, [person]), Ok(1));
+    })]);
+    let publisher = publisher(&site, vec![part]);
+    let planned = willing(&site).plan(draft).unwrap();
+    let refused = publishes(&publisher, &planned, by_the_file());
+    let why = DraftRefused::NotOfTheFile(NotOfTheFile::OpenedByAnother);
+    assert_eq!(refused, Err(Refused::Draft(why)));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
 
 /// It would bring back what an older file or somebody else has said, with the digest of this file.

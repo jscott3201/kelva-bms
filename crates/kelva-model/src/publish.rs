@@ -149,7 +149,9 @@ pub enum PublishedBy<'a> {
     /// Anybody but the service [`NodeService::NodeFile`], whose publish is refused as [`Refused::WhichNodeFile`] here.
     Actor(&'a Actor),
     /// The node's settings file, at a start. It publishes only a draft that it has opened itself and that is no
-    /// [rollback](crate::rollback): any other one is [refused](DraftRefused::NotOfTheFile).
+    /// [rollback](crate::rollback): any other one is [refused](DraftRefused::NotOfTheFile). Nobody looks here at who has made
+    /// each change in that draft, so the caller compares the [draft](PlanToken::draft) of the plan with the one that they
+    /// have filled.
     NodeFile {
         /// The id that this site [has for the service](NodeService::id).
         id: ServiceId,

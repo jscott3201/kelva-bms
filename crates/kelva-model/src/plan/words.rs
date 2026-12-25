@@ -20,23 +20,27 @@ use crate::value::{KeyType, LONGEST_TEXT, ValueType};
 /// The most rows that have a line of their own. The system journal of a site box takes so many lines in 10 s.
 const MOST_LINES: usize = 100;
 
-/// The most bytes that a line shows of one side of a field. Two values of which one is shown in part only are shown from
-/// [around their first difference](super::compared) on, and that is always within this. Only a list can be longer.
+/// The most bytes that a line shows of one side of a field, and then it says how many it leaves out.
+///
+/// Of two values that are shown [in part](super::compared), at most 100 characters stand before the first difference, so the
+/// line always has that. Before the difference of two shorter ones there can be 200. When those take more bytes than this,
+/// as 160 marks of direction do that are all spelled out, the line does not have the difference itself. A list can be longer
+/// too.
 const LONGEST_SIDE: usize = 1_200;
 
 /// The [texts](ValueType::Text) that a line shows. Any other one can name a person, and so can one that is declared
 /// tomorrow.
-const TOLD: [(&str, &str); 3] = [
-    (FAULT_RULE.name, "program_key"),
-    (RULE_INPUT.name, "input"),
-    (SETTING.name, "value"),
-];
+const TOLD: [(&str, &str); 2] = [(FAULT_RULE.name, "program_key"), (RULE_INPUT.name, "input")];
+
+/// The one setting of which a line shows the value. Any other one has only changed: it can be whom to call, and nobody has
+/// to think of this list when a setting is declared.
+const TIME_ZONE: &str = "site.time_zone";
 
 /// What becomes of these rows, which are in the order of their records and keys. There is no line when there is no row. When
 /// they are the first revision of the site, that is one line, which counts them.
 pub(crate) fn in_words(declared: &[Record], is_first: bool, rows: &[PlannedRow]) -> Vec<String> {
     if is_first && !rows.is_empty() {
-        let rows = counted(rows.iter());
+        let rows = counted(declared, rows.iter());
         return vec![format!("the first site revision, with {rows}")];
     }
     let mut rows: Vec<_> = rows.iter().collect();
@@ -48,7 +52,7 @@ pub(crate) fn in_words(declared: &[Record], is_first: bool, rows: &[PlannedRow])
         lines.push(format!(
             "and {} more: {}",
             rest.len(),
-            counted(rest.iter().copied())
+            counted(declared, rest.iter().copied())
         ));
     }
     lines
@@ -60,11 +64,14 @@ fn strongest(row: &PlannedRow) -> Option<u8> {
     row.classes.iter().map(|class| class as u8).max()
 }
 
-/// How many of the rows each record has.
-fn counted<'a>(rows: impl Iterator<Item = &'a PlannedRow>) -> String {
+/// How many of the rows each record has. The name of one that nobody has declared is not told, because anybody can have
+/// written it.
+fn counted<'a>(declared: &[Record], rows: impl Iterator<Item = &'a PlannedRow>) -> String {
     let mut counts = BTreeMap::new();
     for row in rows {
-        *counts.entry(&*row.row.record).or_insert(0_usize) += 1;
+        let record = record_of(declared, &row.row).map(|record| record.name);
+        let record = record.unwrap_or("records that nobody has declared");
+        *counts.entry(record).or_insert(0_usize) += 1;
     }
     let counts = counts
         .iter()
@@ -98,7 +105,7 @@ fn line(declared: &[Record], row: &PlannedRow) -> String {
     let (mut says, mut not_known) = (Vec::new(), 0);
     for it in row.fields().filter(|it| it.before != it.after) {
         match record.configured(it.name) {
-            Ok((field, _)) => says.push(field_in_words(record, field, &it)),
+            Ok((field, _)) => says.push(field_in_words(record, key, field, &it)),
             Err(_) => not_known += 1,
         }
     }
@@ -110,9 +117,9 @@ fn line(declared: &[Record], row: &PlannedRow) -> String {
     format!("{line}: {}", says.join("; "))
 }
 
-fn field_in_words(record: &Record, field: &Field, it: &PlannedField<'_>) -> String {
+fn field_in_words(record: &Record, key: &str, field: &Field, it: &PlannedField<'_>) -> String {
     let mut values = [it.before, it.after].into_iter().flatten();
-    if !values.all(|value| is_told(record, field, value)) {
+    if !values.all(|value| is_told(record, key, field, value)) {
         return format!("{} changed", field.name);
     }
     let Compared {
@@ -124,9 +131,10 @@ fn field_in_words(record: &Record, field: &Field, it: &PlannedField<'_>) -> Stri
     format!("{} {left} -> {right}{change}", field.name)
 }
 
-/// Whether a line shows this value, which stands in `field`.
-fn is_told(record: &Record, field: &Field, value: &Value) -> bool {
+/// Whether a line shows this value, which stands in `field` of the row with this key.
+fn is_told(record: &Record, key: &str, field: &Field, value: &Value) -> bool {
     match field.value {
+        ValueType::Text if record.name == SETTING.name => key == TIME_ZONE,
         ValueType::Text => TOLD.contains(&(record.name, field.name)),
         ValueType::KeyOf(_) => value.as_str().is_some_and(is_code),
         other => other.of(value).is_ok(),

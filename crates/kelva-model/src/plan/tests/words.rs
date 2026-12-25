@@ -146,17 +146,31 @@ fn no_line_has_the_name_or_the_reason_of_a_person_wherever_it_stands() {
         }
     }
     // These say what something is, and no person fills them. The other texts are only said to have changed.
-    let codes = [
-        ("fault_rule", "program_key"),
-        ("rule_input", "input"),
-        ("setting", "value"),
-    ];
+    let codes = [("fault_rule", "program_key"), ("rule_input", "input")];
     assert_eq!(shown, codes);
     hidden.retain(|it| !codes.contains(it));
     assert_eq!(
         hidden,
-        [("point", "name"), ("rule_input", "device_fault_reason")]
+        [
+            ("point", "name"),
+            ("rule_input", "device_fault_reason"),
+            ("setting", "value")
+        ]
     );
+}
+
+/// Also one that is declared tomorrow. The time zone is the only one so far.
+#[test]
+fn of_a_setting_only_the_time_zone_is_told_and_any_other_one_has_only_changed() {
+    let value = |value: &str| json!({ "value": value });
+    let (one, other) = (value("Etc/UTC"), value("Asia/Tokyo"));
+    for key in ["site.contact", "site.time_zone.by", "time_zone", "site"] {
+        let says = line(&SETTING, key, [&one, &other]);
+        assert_eq!(says, format!("changed setting \"{key}\": value changed"));
+    }
+    let says = line(&SETTING, "site.time_zone", [&one, &other]);
+    let zone = r#"changed setting "site.time_zone": value "Etc/UTC" -> "Asia/Tokyo""#;
+    assert_eq!(says, zone);
 }
 
 #[test]
@@ -171,6 +185,64 @@ fn what_is_not_told_is_said_to_have_changed() {
         one,
         format!("{begins}device changed; lowest changed; 1 field that nobody has declared")
     );
+    let two =
+        point(json!({ "device": text_id::<kind::Device>(1), "lowest": 1, ADA: 1, "by": ADA }));
+    let says = "2 fields that nobody has declared";
+    assert_eq!(two, format!("{begins}{says}"));
+}
+
+/// The one before is somebody's as well, when a start replaces what they have written.
+#[test]
+fn a_value_is_told_only_when_the_one_before_and_the_one_after_may_be() {
+    let grant = crate::record::GRANT;
+    let key = text_id::<kind::Grant>(1);
+    let role = |role: &str| json!({ "role": role });
+    let (theirs, code) = (role(ADA), role("operator"));
+    for both in [[&theirs, &code], [&code, &theirs]] {
+        let says = format!("changed grant \"{key}\": role changed");
+        assert_eq!(line(&grant, &key, both), says);
+    }
+}
+
+/// Of the longest list, which has no bound where it is compared, and of what is shown of a short text.
+#[test]
+fn a_side_that_is_cut_says_how_many_bytes_are_left_out() {
+    let rights = json!({ "rights": (0..200).map(|it| format!("right_{it}")).collect::<Vec<_>>() });
+    let says = line(&ROLE, "operator", [&json!({}), &rights]);
+    let whole = rights["rights"].to_string();
+    let (shown, left_out) = (&whole[..1_200], whole.len() - 1_200);
+    let ends = format!("rights nothing -> {shown}... ({left_out} bytes left out)");
+    assert!(says.ends_with(&ends), "{says}");
+
+    let marks = |last: &str| json!({ "value": "\u{202e}".repeat(160) + last });
+    let says = line(&SETTING, "site.time_zone", [&marks("a"), &marks("b")]);
+    // The quotation marks, the marks with eight bytes each, and the letter.
+    let ends = format!("... ({} bytes left out)", 2 + 160 * 8 + 1 - 1_200);
+    let [left, right] = says.split(" -> ").collect::<Vec<_>>()[..] else {
+        panic!("{says}");
+    };
+    assert!(left.ends_with(&ends) && right.ends_with(&ends), "{says}");
+}
+
+/// Anybody who can write to the store can call a record as they like.
+#[test]
+fn a_record_that_nobody_has_declared_is_counted_without_its_name() {
+    let unknown = |name: &'static str| Record { name, ..SETTING };
+    let row = |name| planned(&unknown(name), "a", [&Value::Null, &json!({})]);
+    let mut rows = vec![row("Ada\nExample"), of_kind(5, 1), row("ada")];
+    let says = "the first site revision, with 1 of point, 2 of records that nobody has declared";
+    assert_eq!(in_words(RECORDS, true, &rows), [says]);
+    assert_eq!(
+        lines(&rows)[1],
+        "a row of a record that nobody has declared"
+    );
+    // They have no class of their own here, so the points come first.
+    rows.iter_mut()
+        .for_each(|it| it.classes = Classes::default());
+    let points = (0..100).map(|it| of_kind(5, it));
+    let lines = lines(&points.chain(rows).collect::<Vec<_>>());
+    let says = "and 3 more: 1 of point, 2 of records that nobody has declared";
+    assert_eq!(lines[100], says);
 }
 
 /// How people reach the node. No record of the node has a field of this class yet.
@@ -328,12 +400,18 @@ fn whatever_stands_in_a_row_its_line_is_one_line_that_ends_and_shows_the_differe
                     .map(|it| (it.name.to_owned(), value.clone()));
                 Value::Object(fields.filter(|(_, value)| !value.is_null()).collect())
             };
-            for key in [key_of(record), before.to_string(), "k".repeat(256)] {
+            let time_zone = "site.time_zone".to_owned();
+            for key in [
+                key_of(record),
+                before.to_string(),
+                "k".repeat(256),
+                time_zone,
+            ] {
                 let says = line(record, &key, [&row(before), &row(after)]);
                 assert!(!says.contains(is_unsafe), "{says}");
                 longest = longest.max(says.len());
-                // The one record with nothing but a text that is shown.
-                if record.name == SETTING.name && before.is_string() {
+                // The one row with nothing but a text that is shown.
+                if record.name == SETTING.name && key == "site.time_zone" && before.is_string() {
                     let (left, right) = says.split_once(" -> ").unwrap();
                     assert!(right.ends_with("y\"") && !left.ends_with("y\""), "{says}");
                 }

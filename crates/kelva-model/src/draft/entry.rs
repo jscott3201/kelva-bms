@@ -223,8 +223,10 @@ fn only_entry(
     }
 }
 
-/// Why the node file may not publish a draft. It publishes what it says itself and nothing else, so that a revision with its
-/// name on it is never what a person wanted, or what an older revision said.
+/// Why the node file may not publish a draft: it publishes only one that it has opened itself and that takes no revision back.
+///
+/// This says who has opened the draft, and not who has made each change in it: as long as it is open, somebody else can add
+/// one. So whoever publishes as the node file also holds the draft and the rows of the plan against what they have filled in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotOfTheFile {
     /// Somebody else has opened it.
