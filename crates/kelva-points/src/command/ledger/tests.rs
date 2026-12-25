@@ -126,18 +126,27 @@ fn the_claims_take_as_much_more_as_there_are_and_as_their_texts_are_longer_and_h
     assert_eq!(takes.bytes(), 0);
     view.show(&[claim(1, 1)], true);
     let one = takes.bytes();
-    assert!(one as usize > 2 * size_of::<Claim>());
+    // The command path has the claim and room for the one before it, and the ledger shows a copy.
+    let sizes = 3 * size_of::<Claim>()..4 * size_of::<Claim>();
+    assert!(sizes.contains(&(one as usize)), "{one}");
     view.show(&[claim(2, 2), claim(3, 3)], true);
     assert_eq!(takes.bytes(), 3 * one);
-    let reason = FieldText::new("it is cold in here");
-    let longer = Claim {
-        reason,
-        ..claim(3, 3)
+    let mut longer = claim(3, 3);
+    let mut takes_more = |change: fn(&mut Claim), more: u64| {
+        let before = takes.bytes();
+        change(&mut longer);
+        view.show(from_ref(&longer), true);
+        assert_eq!(takes.bytes(), before + 2 * more);
     };
-    view.show(from_ref(&longer), true);
-    assert_eq!(takes.bytes(), 3 * one + 2 * 8);
+    takes_more(|it| it.reason = FieldText::new("it is cold in here"), 8);
+    takes_more(|it| it.key = Some(RequestKey::new("key-34").unwrap()), 1);
+    takes_more(|it| it.hold.as_mut().unwrap().place.push_str(" up"), 3);
+    takes_more(|it| it.value = Value::Text(FieldText::new("auto")), 16 + 4);
+    let text = |it: &mut Claim| it.hold.as_mut().unwrap().sent = it.value.clone();
+    takes_more(text, 16 + 4);
+    let before = takes.bytes();
     view.show(&[over(longer.clone())], false);
-    assert_eq!(takes.bytes(), 3 * one + 2 * 8);
+    assert_eq!(takes.bytes(), before);
     view.show(&[over(longer)], true);
     assert_eq!(takes.bytes(), 2 * one);
 

@@ -45,8 +45,9 @@ fn a_table_takes_as_much_more_as_it_has_points_and_longer_texts() {
     assert_eq!(of(&[]), 0);
     assert_eq!(of(&["fan"; 100]), 100 * one);
     assert_eq!(of(&["fan status", "fan"]), 2 * one + 7);
-    // Nobody can hold a point in less than its records.
-    assert!(one as usize > size_of::<Point>() + size_of::<Entry>());
+    // The entry, the point and its name are each shared, which takes two counts.
+    let records = size_of::<(PointId, Slot)>() + size_of::<Entry>() + size_of::<Point>();
+    assert_eq!(one as usize, records + 3 * 2 * 8 + 3);
 }
 
 /// Each row takes the place of the one before it, so nothing of that is left in the number.
@@ -57,7 +58,7 @@ fn what_is_known_of_a_point_counts_with_every_text_in_it_for_as_long_as_it_is_ke
     let bare = latest.memory();
     let more = || latest.memory() - bare;
     let text = |length: usize| FieldText::new(&"x".repeat(length));
-    let counts = SHARED as u64;
+    let counts = 16;
     take(&intake, Ok(Value::Text(text(200))));
     assert_eq!(more(), 200 + counts);
     take(&intake, Ok(Value::Text(text(50))));

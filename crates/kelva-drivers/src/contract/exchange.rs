@@ -419,7 +419,8 @@ mod tests {
             log.record(ended(0));
         }
         let full = log.memory();
-        assert!(full > 100 * size_of::<Exchange>());
+        let records = 100 * size_of::<Exchange>();
+        assert!((records..records * 3 / 2).contains(&full), "{full}");
         log.record(ended(0));
         assert_eq!(log.memory(), full);
         let text = |octets| {
@@ -427,7 +428,7 @@ mod tests {
             log.memory() - full
         };
         let one = text(300);
-        assert!(one >= 300 + size_of::<RawText>());
+        assert!((300 + size_of::<RawText>()..500).contains(&one), "{one}");
         // Its place is there already.
         assert_eq!(text(500), one + 500 + size_of::<RawText>());
         assert_eq!(text(900), one + 600, "the two before it are gone");
