@@ -1,4 +1,4 @@
-//! What keeps a node from starting, and what does not.
+//! What keeps a node from starting, what does not, and what its parts are started with.
 
 use std::path::Path;
 use std::sync::mpsc::channel;
@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{fs, thread};
 
-use super::building::{Building, ON, SECOND, fan, on_each_line, tables, until};
+use super::building::{Building, ON, SECOND, fan, on_each_line, setpoint, tables, until};
 use super::counting::{after, ask};
 use crate::node::{ClaimsNotKnown, NotLocked, Part, StartFailed, StepEnd};
 use kelva_base::store::StoreError;
@@ -14,6 +14,7 @@ use kelva_bench_device::Point as Simulated;
 use kelva_drivers::bacnet::NetworkSettings;
 use kelva_faults::store::StoreError as EventsError;
 use kelva_points::command::{LedgerError, StartRefused};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
@@ -56,6 +57,27 @@ async fn the_driver_is_started_on_the_port_and_with_the_network_of_the_file() {
     let configuration = building.configuration();
     let site = configuration.site();
     assert_eq!((port, &network), (site.port(), site.network()));
+}
+
+/// The device would take the value: the setpoint is on the list in the file of every other test.
+#[tokio::test(start_paused = true)]
+async fn a_point_of_the_site_that_is_not_on_the_allow_list_is_not_commanded() {
+    let mut building = Building::new().await;
+    building.edits = vec![(format!(", \"{}\"]", setpoint()), "]".to_owned())];
+    let node = building.start("first").await;
+    let value =
+        json!({"kind": "number", "number": 21.0, "unit": {"code": "DEG_C", "scale": "absolute"}});
+    let (status, answer) = node.api.command(setpoint(), value).await;
+    assert_eq!(
+        (status, &answer["code"]),
+        (403, &json!("point_not_allowed"))
+    );
+    assert_eq!(
+        building.slot(Simulated::SupplyAirTemperatureSetpoint).await,
+        None
+    );
+    node.turn_on_the_fan().await;
+    assert!(node.node.stop().await.is_in_order());
 }
 
 /// The driver is there by then, because the ledger is opened with its write half. Nothing may have been sent.
