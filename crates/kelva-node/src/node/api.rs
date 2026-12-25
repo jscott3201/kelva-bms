@@ -59,7 +59,7 @@ struct Port {
     address: SocketAddr,
     /// `None` until the first API listens, and while the port of one that failed could not be bound again.
     socket: Mutex<Option<net::TcpListener>>,
-    /// Whether an API has ended since the last start because the socket failed.
+    /// Whether an API has ended because the socket failed, and that is not closed yet.
     has_failed: AtomicBool,
     /// The task of each API has a clone, for as long as it can have a handle to the socket.
     handles: Arc<()>,
@@ -82,10 +82,11 @@ impl Port {
     /// Gives a handle for the next API. This needs the runtime around it.
     fn take(&self) -> io::Result<Taken> {
         let mut socket = self.socket.lock().unwrap_or_else(PoisonError::into_inner);
-        let has_failed = self.has_failed.swap(false, Ordering::AcqRel);
         let is_free = Arc::strong_count(&self.handles) == 1;
-        // One that failed is closed here, before its address is bound again.
-        let kept = socket.take().filter(|_| !(has_failed && is_free));
+        // One that failed is closed here, before its address is bound again. While it cannot be closed yet, it stays
+        // one that failed, whatever the next API ends of.
+        let is_closed = is_free && self.has_failed.swap(false, Ordering::AcqRel);
+        let kept = socket.take().filter(|_| !is_closed);
         let is_new = kept.is_none();
         let kept = match kept {
             Some(kept) => kept,
@@ -160,9 +161,11 @@ impl ApiService {
         let listener = listen(socket)?;
         let kept = self.port.socket.lock();
         *kept.unwrap_or_else(PoisonError::into_inner) = Some(listener);
-        // A program that starts the node waits for this line, so it comes before the first answer.
+        let run = self.run(state, heartbeat, |_| {})?;
+        // A program that starts the node waits for this line, so it comes before the first answer. Nothing of the API can
+        // fail any more.
         info!(api = %self.port.address, "the API listens");
-        self.run(state, heartbeat, |_| {})
+        Ok(run)
     }
 
     /// Makes an API that waits until it is told to begin, and calls `tell` then. `tell` gets whether the port was bound

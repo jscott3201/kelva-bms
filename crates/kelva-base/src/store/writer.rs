@@ -11,6 +11,8 @@ use rusqlite::{
 };
 
 use super::checkpoint::Checkpointer;
+#[cfg(feature = "fault-injection")]
+use super::faults::At;
 use super::files::Files;
 use super::guard::Guard;
 use super::holding::crate_of;
@@ -385,6 +387,8 @@ impl Writer {
         &mut self,
         read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
+        #[cfg(feature = "fault-injection")]
+        self.store.faults().strike(At::TheReading);
         let mut open = self.connection(&self.wait())?;
         let (found, is_sound) = open.read(self.limit, read);
         self.open = is_sound.then_some(open).filter(Open::is_idle);

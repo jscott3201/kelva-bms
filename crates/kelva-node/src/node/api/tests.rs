@@ -10,9 +10,11 @@ use std::net;
 use std::panic::panic_any;
 use std::process::Command;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::MonotonicTime;
+use kelva_base::id::ClaimId;
+use kelva_base::store::faults::At;
 use kelva_base::supervision::ChildState;
 use kelva_base::supervision::faults::{Fault, Injected};
 use kelva_bench_device::Point as Simulated;
@@ -21,11 +23,12 @@ use kelva_points::sample::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::select;
-use tokio::time::{sleep, timeout};
+use tokio::time::{pause, resume, sleep, timeout};
 
 use super::*;
 use crate::node::StepEnd;
 use crate::node::supervisor::Running as _;
+use crate::node::supervisor::tests::recorder::{hangs, until_there_are};
 use crate::node::supervisor::tests::{Looker, end_of_the_supervisor};
 use crate::node::tests::building::{Building, Log, ON, Running, SECOND, fan, left, until};
 use crate::node::tests::releasing::request;
@@ -273,10 +276,12 @@ async fn a_socket_that_failed_is_bound_anew_on_its_address_when_no_api_that_was_
         site.looker.is_rid_of_all(API)
     })
     .await;
-    site.socket_fails().await;
-    // An end for another reason leaves the new one as it is.
-    site.fails().await;
-    site.comes_back().await;
+    // The one that has the failed socket ends for another reason. The next one has a new socket, and the one after that
+    // has the same.
+    for _ in 0..2 {
+        site.fails().await;
+        site.comes_back().await;
+    }
     assert_eq!(site.bound_anew(), [false, false, true, false]);
     site.stops().await;
 }
@@ -346,22 +351,43 @@ async fn an_api_cannot_start_while_the_file_of_the_store_is_gone_and_is_there_wh
     site.stops().await;
 }
 
-/// The disk does not answer whoever opens the store. The file is a pipe here, which nobody writes to. A question of the
-/// API that ended would have hung there as well, and each API that serves could leave one more.
+/// The disk answers neither who reads nor who opens the store: the file is a pipe here, which nobody writes to. Each API
+/// that serves could leave one more question there.
 #[tokio::test(start_paused = true)]
-async fn a_start_on_a_disk_that_hangs_waits_in_its_one_helper_and_no_other_one_begins() {
+async fn a_question_and_the_next_start_wait_for_a_disk_that_hangs_and_an_hour_adds_no_other_one() {
     let site = Site::new().await;
     site.running.turn_on_the_fan().await;
+    let store = site.running.node.parts.store.clone().unwrap();
+    let (disk, questions) = hangs(&store, At::TheReading);
+    let api = site.running.api;
+    // Nobody made this claim, so only the store can tell.
+    let claim = ClaimId::mint(UNIX_EPOCH, [9; 10]).unwrap();
+    let ask = move || {
+        tokio::spawn(async move {
+            let question = format!("GET /api/v0/claims/{claim} HTTP/1.1");
+            api.ask(&question, "").await
+        })
+    };
+    // A paused clock stands still for as long as such a thread runs.
+    resume();
+    let asked = ask();
+    until_there_are(&questions, 1).await;
     site.building.take_store_away();
     let pipe = site.building.store();
     let made = Command::new("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
     site.fails().await;
+    assert!(asked.await.unwrap().is_err());
     site.is_held_up().await;
     let limit = |limit| site.looker.change(API, |spec| spec.stall_limit = limit);
     limit(30 * SECOND);
-    for _ in 0..3600 {
-        assert_eq!(site.look_after(SECOND), ChildState::Starting);
+    let mut later = Vec::new();
+    for _ in 0..60 {
+        later.push(ask());
+        for _ in 0..60 {
+            assert_eq!(site.look_after(SECOND), ChildState::Starting);
+        }
+        sleep(SECOND / 100).await;
     }
     limit(Duration::MAX);
     let begun = "a part has changed part=API before=backing_off after=starting";
@@ -369,13 +395,20 @@ async fn a_start_on_a_disk_that_hangs_waits_in_its_one_helper_and_no_other_one_b
     assert_eq!(site.looker.service(API), (ChildState::Starting, 0));
     let held_up = "WARN the store holds up the start of a part, and no other start begins before it is free part=API";
     assert_eq!(site.log.with("holds up the start"), [held_up]);
+    assert_eq!(questions.load(Ordering::Relaxed), 1);
 
-    // The disk answers, and what it says is of no use.
+    // The disk answers, and what it says to the start is of no use.
+    store.put_in(At::TheReading, || ());
+    drop(disk);
+    pause();
     drop(fs::OpenOptions::new().write(true).open(&pipe).unwrap());
     site.until(ChildState::BackingOff).await;
     fs::remove_file(&pipe).unwrap();
     site.building.bring_store_back();
     site.comes_back().await;
+    for asked in later {
+        assert_eq!(asked.await.unwrap().unwrap().0, 404);
+    }
     site.stops().await;
 }
 

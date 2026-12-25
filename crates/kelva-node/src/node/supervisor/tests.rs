@@ -29,7 +29,7 @@ mod gone;
 pub mod hanging;
 mod keeps_changing;
 mod overruns;
-mod recorder;
+pub mod recorder;
 pub mod replacing;
 mod restarting;
 mod told_later;

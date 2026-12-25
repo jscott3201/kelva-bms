@@ -93,9 +93,9 @@
 //! by itself. A call to the disk that takes longer than the thirty seconds has it replaced as when it hangs elsewhere, and the
 //! wait before the next one doubles, but this is none of the four failures.
 //!
-//! The API is never parked, because nobody could see a point or end a command without it. It comes back however often it
-//! fails, a minute after a failure at the latest when the disk answers, and on the same socket. What was asked of
-//! the one before orders nothing any more from the moment when that ends or is given up.
+//! The API is never parked, because nobody could see a point or end a command without it. However often it fails, another
+//! one is started after a minute at the latest, on the same socket. That one waits for a disk that hangs. From the moment
+//! when an API ends or is given up, its connections end and what was asked of it orders nothing any more.
 //!
 //! # The end of the process at once
 //!
