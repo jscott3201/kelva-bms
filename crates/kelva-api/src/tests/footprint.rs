@@ -1,12 +1,13 @@
 //! What the API says of the memory that it takes.
 
 use std::future::pending;
+use std::time::Duration;
 
 use kelva_base::supervision::Heartbeat;
 use kelva_points::table::Reading;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::net::TcpListener;
-use tokio::task::yield_now;
+use tokio::time::sleep;
 
 use super::support::*;
 use crate::serve;
@@ -14,11 +15,11 @@ use crate::serve;
 /// What every open connection counts for, before it has sent anything.
 const CONNECTION: u64 = 24 * 1024;
 
-/// Lets every task go on that can, and gives what the API takes then.
+/// Waits until no task can go on, and gives what the API takes then. A task that waits for a thread of
+/// `spawn_blocking`, as a stream does for the first reading of the event log, has had its answer by then: the
+/// paused clock does not run on by itself while such a thread works, so the sleep cannot end before.
 async fn bytes(site: &Site) -> u64 {
-    for _ in 0..100 {
-        yield_now().await;
-    }
+    sleep(Duration::from_millis(1)).await;
     site.footprint.bytes()
 }
 
