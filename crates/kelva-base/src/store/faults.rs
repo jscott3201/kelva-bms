@@ -1,11 +1,14 @@
 //! What a test has happen in the middle of a call of a service, so that a crate above this one sees a disk that waits or
 //! hangs, and a service that computes for too long. No statement can do that by itself, and no crate above reaches the
-//! connection of a service.
+//! connection of a service. A thread can be [counted as one that computed](stand_in_computed), which it cannot be sure to
+//! do by itself on a busy machine.
 //!
 //! A core part has none in its changes: nothing here holds up a [`Writer`](super::Writer) that changes something.
 
+use std::cell::Cell;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use super::Store;
 
@@ -29,6 +32,24 @@ pub enum At {
     /// Somebody, who need be no service, is about to [read](super::Writer::read). It holds nothing of the store. A wait here
     /// is a disk that does not give what is asked for.
     TheReading,
+}
+
+thread_local! {
+    /// What tests have added to the processor time of this thread.
+    static STOOD_IN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// Has each [guard](super::ServiceWriter#the-guard) take the calling thread for one that has computed for `time` more than
+/// the system says, from now on. Calls add up. The guard judges [whose doing](super::ServiceWriter#whose-doing-it-was) it
+/// was as it always does, by what the thread has computed from the start of a change until its time was over. So a call
+/// counts for a change that is under way on the calling thread, as at [`At::TheWork`], and for no other one.
+pub fn stand_in_computed(time: Duration) {
+    STOOD_IN.set(STOOD_IN.get().saturating_add(time));
+}
+
+/// What [`stand_in_computed`] has added to this thread.
+pub(super) fn stood_in() -> Duration {
+    STOOD_IN.get()
 }
 
 type Does = Arc<dyn Fn() + Send + Sync>;
