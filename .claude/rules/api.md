@@ -49,6 +49,8 @@ lead moves the rules in when the release opens.
 - A change is JSON of at most 64 KiB. An upload route takes a raw body instead, with a size limit in
   its catalog entry and a required length. An attachment is one operation (`file-store.md`); any other file
   waits in `/var/lib/kelva/incoming/`, and a second operation names its upload id and runs as a job.
+- A route takes a JSON body only through the one reader in `body.rs`, which copies it into one buffer
+  within the limit.
 - From v0.4: HTTP/2 or HTTP/1.1 by ALPN. A limit belongs to a request, never only to a connection, and
   is the same in both; every limit hyper offers is set. An answer or a file must move 256 KiB in 30 s, a
   stream message must be taken whole in 10 s.

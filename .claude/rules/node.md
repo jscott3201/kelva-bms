@@ -83,6 +83,8 @@ lead moves the rules in when the release opens.
   unit never gives up restarting. The start log is hostile input to its root reader.
 - Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
   while every core child shows progress, or a stop is inside its four minutes.
+- Before each step of a start the node asks systemd for that step's limit and 5 s more, in the one function that
+  gives a step its limit. `READY=1` goes out once, when the start is through.
 - The node heartbeat object advances only when the watchdog ping goes out.
 - The API and the log writer are never parked or stopped by a person (`part_not_stoppable`). The log writer: after three abandoned
   threads that hang at one time it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
