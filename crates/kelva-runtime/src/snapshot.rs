@@ -6,8 +6,9 @@
 //! [looks it up](look_up), and gets a [`Checked`] or a [`Refusal`]. Only a checked one goes into an engine.
 //!
 //! Whether the rule may go on is [decided elsewhere](crate::restart). That hangs on the [gap](crate::gap), which is the last
-//! check, and on the kind of the rule. What a start has [found](Found) is for the instance to begin with. Nothing in the node
-//! goes on from a snapshot yet: it stores them, and says how many [another version](refused_by_version) of the engine wrote.
+//! check, and on the kind of the rule. An instance can be [started](crate::instance::Instance::start_from) with what was
+//! [found](Found) of it. The node starts none like that yet: it stores the snapshots, and says how many
+//! [another version](refused_by_version) of the engine wrote.
 //!
 //! # Good for the next start only
 //!
@@ -16,8 +17,9 @@
 //! to be written before the restored engine ran. A copy of the store that somebody puts back brings its counter and its rows
 //! with it. Those pass here once more, and only the gap refuses them.
 //!
-//! Within one start nothing here counts. [`look_up`] gives the same snapshot as often as it is asked. The instance has to
-//! see to it that only its first engine in a start is a restored one: after a hold or a panic the rule starts fresh.
+//! Within one start nothing here counts. [`look_up`] gives the same snapshot as often as it is asked. The
+//! [instance](crate::instance) sees to it that only its first engine in a start is a restored one: after a hold or a panic
+//! the rule starts fresh.
 //!
 //! # The order of the checks
 //!

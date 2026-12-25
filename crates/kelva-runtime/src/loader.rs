@@ -4,10 +4,10 @@
 //! panic it orders another. The [`Loader`] takes one order after the other and hands each engine over, and the instance
 //! finds it in its next frame. An instance has one order open at most, so there are never more than there are instances.
 //!
-//! An order can come with the state that the stop before had stored. The engine then gets that, and the state is gone from
-//! the order, whatever comes of it. When the engine does not take the state, or panics over it, the loader tries a fresh one
-//! in the same turn. The instance gets the reason with whatever comes of that, and logs it. No instance orders with a state
-//! yet (AIO-685).
+//! The first order of an instance can come with the state that the stop before had stored. The engine then gets that. It is
+//! gone from the order with that, whatever comes of it, and no other order has one: so an instance has one such engine in a
+//! start of the node at most, and it is its first. When the engine does not take the state, or panics over it, the loader
+//! tries a fresh one in the same turn. The instance gets the reason with whatever comes of that, and logs it.
 //!
 //! The engines that a scan thread makes itself are those of a rule that starts fresh: one in the frame that finds a gap,
 //! and another in the next one after a late frame ([`crate::instance`], "Runs"). It makes none of a program that hung a

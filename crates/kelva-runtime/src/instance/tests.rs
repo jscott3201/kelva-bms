@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod captured;
+mod coming_back;
 mod first_instant;
 mod loading;
 mod losses;
@@ -285,6 +286,8 @@ proptest! {
         let mut instance = start(&table);
         let mut run = instance.program.run;
         let mut left = Left::Nothing;
+        // The number of the first run with an accepted frame, which says what the start decided.
+        let mut first_run = None;
         for (x, wait, held_up_for) in frames {
             let held_up_for = Duration::from_millis(held_up_for);
             if let Some(frame) = held_up(&mut instance, &table, x, held_up_for) {
@@ -299,7 +302,7 @@ proptest! {
                     Left::Nothing | Left::Accepted { .. } => None,
                 };
                 match cause {
-                    None => prop_assert_eq!(frame.run, run),
+                    None => prop_assert_eq!(Run { decided: run.decided, ..frame.run }, run),
                     Some(cause) => {
                         prop_assert_eq!((frame.run.number, frame.run.cause), (run.number + 1, cause));
                         prop_assert_eq!(frame.number, 0);
@@ -315,6 +318,11 @@ proptest! {
                 };
                 let accepted = matches!(left, Left::Accepted { .. });
                 prop_assert_eq!(frame.continuous, accepted && !late);
+                if accepted {
+                    first_run.get_or_insert(run.number);
+                }
+                let says = (first_run == Some(run.number)).then_some("no_snapshot");
+                prop_assert_eq!(run.decided.map(|it| it.code), says);
             }
             table.clock.advance(Duration::from_millis(wait));
         }
