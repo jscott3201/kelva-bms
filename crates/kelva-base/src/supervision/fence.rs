@@ -3,6 +3,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(feature = "tokio")]
+use tokio::sync::Notify;
+
 /// Keeps one start of a part from what it may do no more once it has ended or was given up.
 ///
 /// Whoever starts a part that commands makes one for each start, gives the part the [`Pass`] and keeps this. An abort
@@ -17,7 +20,12 @@ pub struct Fence(Arc<Closed>);
 
 /// What a fence shares with its passes: whether it was closed.
 #[derive(Debug, Default)]
-struct Closed(AtomicBool);
+struct Closed {
+    is_closed: AtomicBool,
+    /// Wakes those who [wait](Pass::is_over) for that.
+    #[cfg(feature = "tokio")]
+    closes: Notify,
+}
 
 impl Fence {
     /// The side of the part. Every one of them is of the same start.
@@ -30,7 +38,9 @@ impl Fence {
     /// begun with one goes on to its end. This waits for none of that.
     pub fn close(&self) {
         // Whoever hears from here after this, such as through the line of command authority, finds it closed.
-        self.0.0.store(true, Ordering::Release);
+        self.0.is_closed.store(true, Ordering::Release);
+        #[cfg(feature = "tokio")]
+        self.0.closes.notify_waiters();
     }
 }
 
@@ -56,12 +66,32 @@ impl Pass {
     /// Look when the work begins, and not when it was asked for: what waits meanwhile is what a fence is there for.
     #[must_use]
     pub fn is_good(&self) -> bool {
-        !self.0.0.load(Ordering::Acquire)
+        !self.0.is_closed.load(Ordering::Acquire)
+    }
+
+    /// Waits until this is [good](Self::is_good) no more. It is for what the part has open, and for nobody who only wants to
+    /// know whether he may act.
+    ///
+    /// It is there with the feature `tokio`.
+    #[cfg(feature = "tokio")]
+    pub async fn is_over(&self) {
+        // This hears of every close from here on, so none is missed after the look.
+        let closes = self.0.closes.notified();
+        if self.is_good() {
+            closes.await;
+        }
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 mod tests {
+    #[cfg(feature = "tokio")]
+    use std::time::Duration;
+
+    #[cfg(feature = "tokio")]
+    use tokio::time::timeout;
+
     use super::*;
 
     #[test]
@@ -85,5 +115,20 @@ mod tests {
         let pass = fence.pass();
         drop(fence);
         assert!(!pass.is_good());
+    }
+
+    #[cfg(feature = "tokio")]
+    #[tokio::test]
+    async fn everybody_who_waits_for_the_end_of_a_start_hears_of_it_and_whoever_comes_later_waits_for_nothing()
+     {
+        let fence = Fence::default();
+        let (pass, other) = (fence.pass(), fence.pass());
+        let mut waits = tokio::spawn(async move { tokio::join!(pass.is_over(), other.is_over()) });
+        let moment = Duration::from_millis(50);
+        assert!(timeout(moment, &mut waits).await.is_err());
+        let late = fence.pass();
+        fence.close();
+        waits.await.unwrap();
+        late.is_over().await;
     }
 }

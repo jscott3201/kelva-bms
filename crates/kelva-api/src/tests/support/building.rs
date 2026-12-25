@@ -225,6 +225,8 @@ impl Building {
         });
         // The driver hears of the device, and a second later the command path looks at it.
         sleep(2 * SECOND).await;
+        // Nobody closes this one, so a test sees what the API answers when the way of its commands is closed.
+        let fence = Fence::default();
         let state = move |commands: Commands, command_count| State {
             clock: clock.clone(),
             points: points.clone(),
@@ -232,6 +234,7 @@ impl Building {
             began: 0,
             rules: Vec::new(),
             commands,
+            pass: fence.pass(),
             boot: boot.clone(),
             command_count,
         };

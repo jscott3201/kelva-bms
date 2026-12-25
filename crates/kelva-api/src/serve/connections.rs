@@ -11,6 +11,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
+use kelva_base::supervision::Pass;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::{oneshot, watch};
@@ -31,6 +32,7 @@ pub(crate) struct Connections {
     front: Arc<Front>,
     silent: Silent,
     limits: Limits,
+    pass: Pass,
     stopping: watch::Receiver<bool>,
     count: u64,
 }
@@ -76,6 +78,7 @@ impl Connections {
             front,
             silent: Silent::default(),
             limits: app.limits,
+            pass: app.pass.clone(),
             stopping: app.stopping.clone(),
             count: 0,
         }
@@ -116,16 +119,23 @@ impl Connections {
             self.stopping.clone(),
         );
         tokio::spawn(tell_of_a_kept_worker(line.clone(), self.limits, ended));
+        let pass = self.pass.clone();
         let serving = async move {
             let _ends = ends;
             let mut serving = pin!(serving);
-            poll_fn(|context| {
+            let serving = poll_fn(|context| {
                 line.turns();
                 let poll = serving.as_mut().poll(context);
                 line.turns();
                 poll
-            })
-            .await;
+            });
+            tokio::select! {
+                biased;
+                // Nobody else ends it when the API is given up while its loop blocks a worker. A stream ends with its
+                // connection. It may have a last word for a node that stops, and this one does not stop.
+                () = pass.is_over() => {}
+                () = serving => {}
+            }
         };
         self.silent.lock().insert(number, None);
         // Not under the lock: a runtime that ends drops the task right here, and the drop takes the lock.

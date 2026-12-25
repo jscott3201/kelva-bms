@@ -303,6 +303,28 @@ async fn it_says_that_the_node_stops() {
     assert_eq!(began.elapsed(), Duration::ZERO);
 }
 
+/// Whoever would tell the API to stop may hang. When it is told all the same, no stream has a last word, in whatever order the
+/// tasks hear of both: this node does not stop.
+#[tokio::test(start_paused = true)]
+async fn a_stream_and_an_idle_connection_of_an_api_that_is_over_end_at_once_and_without_a_word() {
+    for round in 0..16 {
+        let site = Site::new();
+        let mut api = Api::new(&site);
+        let mut idle = api.connect(512);
+        let mut follower = Follower::open(&mut api, None).await;
+        follower.expect("snapshot").await;
+        let began = Instant::now();
+        if round > 0 {
+            api.stop();
+        }
+        site.fence.close();
+        assert_eq!(follower.next().await, None);
+        let mut said = Vec::new();
+        idle.read_to_end(&mut said).await.unwrap();
+        assert_eq!((said, began.elapsed()), (Vec::new(), Duration::ZERO));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_reader_that_is_too_slow_learns_why_and_holds_nobody_else_up() {
     let site = Site::new();

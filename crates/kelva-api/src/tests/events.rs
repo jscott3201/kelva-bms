@@ -272,7 +272,7 @@ async fn a_rule_that_falls_silent_is_unknown_though_no_event_says_so() {
         })
     );
 
-    let _ = site.end_the_rule();
+    let _parts = site.end_the_rule();
     let page = list(&mut api, "").await;
     assert_eq!(
         page["rules"][0]["now"],

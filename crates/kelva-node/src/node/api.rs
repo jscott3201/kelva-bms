@@ -11,6 +11,9 @@
 //! and that closes the fence too. Both are before the wait for the next start. In a stop the fence stays open for as
 //! long as the API has to end its requests, and closes after that also when the task hangs.
 //!
+//! Its connections and streams end with the fence. A task that blocks its worker could end none of them, and whoever
+//! follows a stream would never come to the next API.
+//!
 //! # The socket
 //!
 //! Each API has a handle to the one socket. So no other program can take the port while none runs, and whoever connects
@@ -35,7 +38,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 
 use kelva_api::{ServeError, State, serve};
-use kelva_base::supervision::{Fence, Heartbeat, let_go};
+use kelva_base::supervision::{Fence, Heartbeat, Pass, let_go};
 use kelva_faults::reader::EventReader;
 use kelva_points::command::{Commands, NodeCommands};
 use tokio::net::{TcpListener, TcpSocket};
@@ -99,7 +102,7 @@ impl Port {
 }
 
 /// Puts together what an API answers from. The reader and the way to the command path are new with each one.
-type MakesState = Arc<dyn Fn(EventReader, Commands) -> State + Send + Sync>;
+type MakesState = Arc<dyn Fn(EventReader, Commands, Pass) -> State + Send + Sync>;
 
 /// What every API of the node is started with. A clone is what one start works with.
 #[derive(Clone)]
@@ -120,7 +123,7 @@ impl ApiService {
         address: SocketAddr,
         file: Arc<Path>,
         commands: NodeCommands,
-        state: impl Fn(EventReader, Commands) -> State + Send + Sync + 'static,
+        state: impl Fn(EventReader, Commands, Pass) -> State + Send + Sync + 'static,
     ) -> Self {
         Self {
             runtime: Handle::current(),
@@ -141,9 +144,10 @@ impl ApiService {
     pub(super) fn open(&self) -> Result<State, StartFailed> {
         let events = EventReader::open(&self.file);
         let events = events.map_err(|error| StartFailed::Events(Part::Api, error))?;
-        let commands = self.commands.for_part(self.fence.pass());
+        let pass = self.fence.pass();
+        let commands = self.commands.for_part(pass.clone());
         let commands = commands.map_err(|error| StartFailed::Claims(Part::Api, error))?;
-        Ok((self.state)(events, commands))
+        Ok((self.state)(events, commands, pass))
     }
 
     /// Listens on `socket` and makes the first API, which answers when it is told to begin.

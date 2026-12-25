@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use kelva_base::clock::{BootId, Clock, Moment};
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::supervision::Pass;
 use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::{EventReader, PageEnd};
 use kelva_faults::recorder::Monitor;
@@ -47,6 +48,9 @@ pub struct State {
     /// API. Whoever starts the node runs the path, and goes on running it until [`serve`](crate::serve()) has ended.
     /// When it closes the fence of the handle, a command is refused and a release goes on.
     pub commands: Commands,
+    /// The other side of that fence. When it is closed, every connection and every stream ends at once and without a
+    /// word, also while whatever takes new connections hangs. Its client then asks the next API.
+    pub pass: Pass,
     /// The run of the boot clock, the same as in the settings of the command path.
     pub boot: BootId,
     /// The commands of the last minute, from all callers together, and how many the node takes. Whoever starts the API
@@ -88,6 +92,8 @@ pub(crate) struct App {
     pub(crate) streams: Arc<Semaphore>,
     /// What the streams are told, once a second.
     pub(crate) news: News,
+    /// Good for as long as anybody is to be answered.
+    pub(crate) pass: Pass,
     /// True once the node stops.
     pub(crate) stopping: watch::Receiver<bool>,
 }

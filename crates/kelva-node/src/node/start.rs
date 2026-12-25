@@ -297,13 +297,14 @@ where
     }];
     // These are the same for every API of this start of the node.
     let command_count = CommandCount::new(configuration.commands_per_minute());
-    let state = move |events, commands| State {
+    let state = move |events, commands, pass| State {
         clock: clock.clone(),
         points: latest.clone(),
         events,
         began,
         rules: rules.clone(),
         commands,
+        pass,
         boot: boot.clone(),
         command_count: command_count.clone(),
     };

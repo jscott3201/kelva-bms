@@ -63,6 +63,22 @@ impl Site {
         blocks
     }
 
+    /// Somebody follows what changes, and has the begin of the answer.
+    fn follows(&self) -> TcpStream {
+        let api = self.running.api.0;
+        let asks = async {
+            let mut client = TcpStream::connect(api).await.unwrap();
+            let request = format!("GET /api/v0/stream HTTP/1.1\r\nHost: {api}\r\n\r\n");
+            client.write_all(request.as_bytes()).await.unwrap();
+            let mut said = [0; 12];
+            client.read_exact(&mut said).await.unwrap();
+            assert_eq!(&said, b"HTTP/1.1 200");
+            client
+        };
+        let asks = async { timeout(20 * SECOND, asks).await.unwrap() };
+        self.runtimes.outside.block_on(asks)
+    }
+
     /// Somebody turns the fan on through the API, for two minutes.
     fn renews(&self) {
         let is_on = json!({"kind": "boolean", "boolean": true});
@@ -121,6 +137,36 @@ fn three_apis_that_keep_a_worker_each_are_replaced_while_a_claim_is_renewed_and_
     }
     assert!(site.looker.is_rid_of_all(API));
     assert!(site.fan_is_on());
+    site.stops();
+}
+
+/// The loop that began them hangs, so it can end none of them. A stream would go on for good.
+#[test]
+fn a_stream_and_an_idle_connection_of_an_api_that_blocks_its_worker_end_and_the_next_one_answers_their_clients()
+ {
+    let site = Site::new(2);
+    let connects = TcpStream::connect(site.running.api.0);
+    let idle = site.runtimes.outside.block_on(connects).unwrap();
+    // The API takes them in their order, so it has the idle one when it answers this one.
+    let follower = site.follows();
+    let blocks = site.loses_a_worker();
+    for (mut client, has_heard) in [(idle, false), (follower, true)] {
+        let mut said = String::new();
+        // One that asks nothing would end by itself ten seconds after its begin.
+        let ends = async { timeout(5 * SECOND, client.read_to_string(&mut said)).await };
+        assert!(site.runtimes.outside.block_on(ends).is_ok());
+        assert_eq!(!said.is_empty(), has_heard);
+        // This node does not stop.
+        assert!(!said.contains("closing"), "{said}");
+    }
+    drop(site.follows());
+    site.renews();
+    assert!(!site.looker.is_rid_of_all(API));
+    drop(blocks);
+    wait_until("it has ended", || {
+        site.look_after(Duration::ZERO);
+        site.looker.is_rid_of_all(API)
+    });
     site.stops();
 }
 
