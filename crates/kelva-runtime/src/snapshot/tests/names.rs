@@ -143,6 +143,28 @@ fn a_rule_that_is_not_told_what_every_point_is_bound_to_goes_on_from_no_state_no
     }
 }
 
+/// Two inputs on two points, of which only the second is bound to another thing.
+#[test]
+fn each_input_has_the_basis_of_its_own_point_and_another_one_of_the_second_is_another_instance() {
+    let mut on_two = Table::new().bound();
+    on_two.inputs.push(on_two.inputs[0].clone());
+    on_two.inputs[1].binding.point = other_point();
+    let with = |second: &str| {
+        let of = |it| if it == other_point() { second } else { "first" };
+        let on_two = on_two.clone();
+        on_two.with_basis(|it| Some(Digest::of(of(it).as_bytes())))
+    };
+    let before = with("second");
+    let own = ["first", "second"].map(|it| Some(Digest::of(it.as_bytes())));
+    assert!(before.inputs.iter().map(|it| it.basis).eq(own));
+    let before = InstanceName::of(&before, equipment(1));
+    for (second, refusal) in [("second", None), ("another", Some(Refusal::OtherInstance))] {
+        let now = InstanceName::of(&with(second), equipment(1));
+        let found = snapshot(&before, b"a state").passes(&now, &next_start());
+        assert_eq!(found.err(), refusal, "{second}");
+    }
+}
+
 /// They change nothing about the state.
 #[test]
 fn another_reason_and_approver_or_the_limits_of_the_point_written_out_is_the_same_instance() {
