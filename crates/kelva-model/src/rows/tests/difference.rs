@@ -95,10 +95,19 @@ fn a_head_that_is_as_it_is_wanted_has_no_difference_and_one_that_is_not_there_ha
         (&of_none.rows()[0].before, of_none.calls().count()),
         (&None, 1)
     );
+    assert_eq!(
+        of_none.in_words(),
+        ["the first site revision, with 1 of point"]
+    );
     site.head(None, &json!({ "point": { pt(1): { "name": "Fan" } } }));
     let found = difference(&mut site, &wanted).unwrap();
     assert_eq!((found.read_in(), found.rows()), (Some(1), &[][..]));
     assert_eq!(found.calls().count(), 0);
+    assert!(found.in_words().is_empty());
+    let other = rows_of(&json!({ "point": { pt(1): { "name": "Pump" } } }));
+    let found = difference(&mut site, &other).unwrap();
+    let says = format!("changed point \"{}\": name changed", pt(1));
+    assert_eq!(found.in_words(), [says]);
 }
 
 /// One row that the head has, and the same one as somebody wants it. Whatever a draft makes of the pair, the difference makes

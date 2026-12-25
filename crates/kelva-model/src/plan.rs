@@ -45,6 +45,7 @@ mod compared;
 mod finding;
 mod others;
 mod shown;
+mod words;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -58,6 +59,7 @@ use serde_json::Value;
 
 pub use self::finding::Finding;
 pub use self::others::{MOST_CHANGES, MOST_DRAFTS, OtherDraft, OtherDrafts};
+pub(crate) use self::words::in_words;
 use crate::canonical::{MAX_BYTES, MAX_VALUES, Reason};
 use crate::check::{Listed, Place, Problem, RowFinding, check, not_checked};
 use crate::document::{DocumentRefused, SectionDocument};

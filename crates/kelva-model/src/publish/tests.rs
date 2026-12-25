@@ -132,9 +132,15 @@ impl Publisher {
 
 /// A site with a point, and a draft that gives it another name.
 fn renamed() -> (Site, DraftId) {
+    renamed_by(&Site::by)
+}
+
+/// The same, in a draft that this one has opened.
+fn renamed_by(who: &dyn Fn(&Site) -> draft::By) -> (Site, DraftId) {
     let mut site = Site::empty();
     site.head(None, &fan());
-    let draft = site.open(1);
+    let by = who(&site);
+    let draft = site.opens(1, &by);
     let draft = site.change(draft, &json!([["point", pt(1), { "name": "Blower" }]]));
     (site, draft.id)
 }

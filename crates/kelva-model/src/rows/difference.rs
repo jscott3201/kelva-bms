@@ -1,7 +1,8 @@
 //! What differs between the rows of the head and those that somebody wants there.
 //!
 //! It is what the [plan](crate::plan) of a draft with these changes shows, for somebody who has the rows and no draft yet. So
-//! whoever tells of the difference before anything is stored uses the words of the plan.
+//! whoever tells of the difference before anything is stored uses the words of the plan. For the log it has
+//! [words of its own](Difference::in_words), which name nobody.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -13,8 +14,8 @@ use super::{Fields, HeadRows, RowId, SiteRows, text_of};
 use crate::canonical::{self, Reason, Refused};
 use crate::draft::{Bound, DraftRefused, LARGEST_CALL, NotAChange, RowChange, in_calls};
 use crate::load::{beside_the_fields, weight};
-use crate::plan::{PlannedRow, Rules, megabytes, more_than, record_of};
-use crate::record::{Classes, shown};
+use crate::plan::{PlannedRow, Rules, in_words, megabytes, more_than, record_of};
+use crate::record::{Classes, RECORDS, shown};
 use crate::revision::Digests;
 use crate::section::Section;
 
@@ -139,6 +140,19 @@ impl Difference {
             call.map(|it| RowChange::to(&it.row, it.after.as_ref()))
                 .collect()
         })
+    }
+
+    /// What it changes, as lines for the log and for whoever only looks at a file: one for each row with its record, its key
+    /// and each field that changes, before and after. The rows with the strongest [class](crate::record::ChangeClass) come
+    /// first, and after 100 of them one more line says how many are left of each record. A new row and one that is removed
+    /// are their record and key, and the first revision of a site is one line with its counts. There is none without a
+    /// difference.
+    ///
+    /// Of a name and of a reason a line says only that they changed, because either can name a person. Nothing in a line is
+    /// unsafe to show, and it has an end whatever the rows say.
+    #[must_use]
+    pub fn in_words(&self) -> Vec<String> {
+        in_words(RECORDS, self.read_in.is_none(), &self.rows)
     }
 }
 
