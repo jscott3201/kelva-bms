@@ -2,6 +2,7 @@
 
 mod answers;
 mod restarts;
+mod shared;
 mod walk;
 mod whole;
 

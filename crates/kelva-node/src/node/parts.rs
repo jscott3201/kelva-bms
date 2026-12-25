@@ -157,9 +157,10 @@ impl Parts {
         }
         if let Some(scan) = self.scan {
             let captures = self.captures.clone();
+            let look = stopping.supervisor.look_after_the_frames();
             let stop = move || {
                 let stopped = match &captures {
-                    Some(captures) => scan.stop_and_capture(captures),
+                    Some(captures) => scan.stop_and_capture(captures, look),
                     None => scan.stop(),
                 };
                 stopped.map_err(|died| died.to_string())
