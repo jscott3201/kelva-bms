@@ -154,14 +154,20 @@ fn between(begin: &str, end: &str) -> &'static str {
     &rest[..rest.find(end).unwrap()]
 }
 
-/// A file with these points, of which the first two feed the rule, and the rest of the good one.
+/// A file with these points, of which the first two feed the rule, and the rest of the good one. The ids of the points rise
+/// from one to the next, or fall: the rows of a site are always in the order of the ids.
 fn file(
     points: &[Made],
     inputs: &[String; 2],
     zone: Option<&str>,
-    is_loopback: bool,
+    [is_loopback, ids_fall]: [bool; 2],
     instance: u32,
 ) -> String {
+    let count = u16::try_from(points.len()).unwrap();
+    let point = |number: u16| match ids_fall {
+        true => id::<kind::Point>(count + 1 - number),
+        false => id::<kind::Point>(number),
+    };
     let device = id::<kind::Device>(1);
     let network = id::<kind::Network>(1);
     let mut text = String::new();
@@ -181,7 +187,7 @@ fn file(
     .unwrap();
     let mut allowed = String::new();
     for (number, it) in (1_u16..).zip(points) {
-        let id = id::<kind::Point>(number);
+        let id = point(number);
         let object = instance - u32::from(number);
         write!(
             text,
@@ -196,7 +202,7 @@ fn file(
     }
     text.push_str(between("[rule]", "[[rule.inputs]]"));
     for (number, (name, lines)) in (1..).zip([COMMAND, STATUS].iter().zip(inputs)) {
-        let point = id::<kind::Point>(number);
+        let point = point(number);
         write!(
             text,
             "[[rule.inputs]]\ninput = \"{name}\"\npoint = \"{point}\"\n{lines}"
@@ -233,10 +239,10 @@ pub fn files() -> impl Strategy<Value = String> {
         others,
         [input(), input()],
         zone,
-        any::<bool>(),
+        any::<[bool; 2]>(),
         instance,
     );
-    parts.prop_map(|(fan, others, inputs, zone, is_loopback, instance)| {
+    parts.prop_map(|(fan, others, inputs, zone, ways, instance)| {
         let fan = fan.map(|(name, stale_after, is_allowed)| Made {
             name,
             stale_after,
@@ -245,7 +251,7 @@ pub fn files() -> impl Strategy<Value = String> {
             values: "kind = \"boolean\"\n".to_owned(),
         });
         let points: Vec<_> = fan.into_iter().chain(others).collect();
-        file(&points, &inputs, zone, is_loopback, instance)
+        file(&points, &inputs, zone, ways, instance)
     })
 }
 
@@ -293,6 +299,6 @@ fn a_name_with_any_character_that_the_file_takes_is_read_back() {
         } else {
             points
         };
-        assert_read_back(&file(&points, &Default::default(), None, false, 1_000));
+        assert_read_back(&file(&points, &Default::default(), None, [false; 2], 1_000));
     }
 }

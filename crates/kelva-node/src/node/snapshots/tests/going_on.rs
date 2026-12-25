@@ -4,12 +4,15 @@ use std::sync::Arc;
 
 use kelva_base::id::kind;
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
+use kelva_model::section::Section;
 use tokio::time::Instant as TokioInstant;
 
 use super::*;
+use crate::configuration::Wanted;
 use crate::node::StartFailed;
 use crate::node::start::LONGEST_STEP;
-use crate::node::tests::building::{DEVICE, id, on_each_line};
+use crate::node::tests::building::{DEVICE, fan, id, on_each_line};
+use crate::node::tests::site_store::SiteStore;
 
 /// What the rule said in the second start: why its run began, how many seconds the program had run, and the answer.
 const SAID: &str = "SELECT concat_ws(' ', body ->> 'run_cause', (body ->> 'engine_time_ns') / 1000000000, \
@@ -196,6 +199,50 @@ async fn a_rule_goes_on_with_a_new_address_or_name_and_starts_fresh_when_a_point
         assert_eq!(ask(&building, BECAME), [became, became], "{what}");
         node.crash().await;
     }
+}
+
+/// The file is still the only one that says what a node runs. A start that took the points from the head would find another
+/// object behind the status and lose the state of the rule, and one that took the device would hear nothing of it.
+#[tokio::test(start_paused = true)]
+async fn a_head_that_says_another_site_than_the_file_changes_nothing_of_a_start_and_stays() {
+    let mut building = after_a_stop().await;
+    let address = |of: String| format!("address = \"{of}\"\n\n[[points]]\nid = \"{}\"", fan());
+    let own = address(building.link.device_address().to_string());
+    let zone = "[site]\ntime_zone = \"Asia/Tokyo\"\n\n[network]";
+    building.edits = [
+        (
+            "binary-input\"\nobject_instance = 1",
+            "binary-input\"\nobject_instance = 2",
+        ),
+        ("Supply fan status", "Proof of the fan"),
+        (&own, &address("127.0.0.9:47808".to_owned())),
+        ("[network]", zone),
+    ]
+    .map(|(old, new)| (old.to_owned(), new.to_owned()))
+    .to_vec();
+    let of_the_head = building.configuration();
+    building.edits.clear();
+    let mut store = SiteStore::at(&building.store());
+    let wanted = Wanted::of(&of_the_head, store.head(&Section::ALL), None).unwrap();
+    let planned = store.plan(&wanted.difference);
+    store.publish(&planned, of_the_head.file());
+    let head = store.head(&Section::ALL);
+    assert_eq!(*head.rows(), wanted.rows);
+
+    let said = goes_on(ran_for(&building));
+    let log = Log::new();
+    let mut node = building.start("first").await;
+    assert_eq!(log.with("Asia/Tokyo"), [""; 0]);
+    until_the_rule_judges(&building, &mut node).await;
+    until("the store has both events", || {
+        ask(&building, SAID).len() == 2
+    })
+    .await;
+    assert_eq!(ask(&building, SAID), said);
+    assert!(node.node.stop().await.is_in_order());
+    let counts = "SELECT concat_ws(' ', (SELECT count(*) FROM runtime_binding), (SELECT count(*) FROM model_draft))";
+    assert_eq!(ask(&building, counts), ["1 1"]);
+    assert_eq!(store.head(&Section::ALL), head);
 }
 
 /// The machine started again with a clock that is an hour ahead, and is right and trusted before the first instant of the rule.

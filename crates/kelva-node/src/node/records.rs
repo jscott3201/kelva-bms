@@ -35,15 +35,15 @@ use kelva_runtime::rule::FaultRule;
 use tracing::field::display;
 use tracing::{error, info};
 
-use super::head::RunsBy;
 use super::journal::{Journal, fresh_id};
+use crate::head::RunsBy;
 
 /// What a start stores of its rule, and what it takes to store it.
 pub(super) struct Records {
     rule: Arc<FaultRule>,
     equipment: EquipmentId,
     inputs: Vec<ChosenInput>,
-    /// The digest of the node file of this start. Whoever wrote the file saves the binding.
+    /// The digest of the node file that [saves the binding](RunsBy::saved_by).
     node_file: Digest,
     /// The node, which does it for them.
     by: Actor,
@@ -75,13 +75,13 @@ pub enum NotRecorded {
 }
 
 impl Records {
-    /// Those of the rule in `runs_by`, which the start of `journal` stores for the node file with this digest.
-    pub(super) fn of(runs_by: &RunsBy, node_file: Digest, journal: &Journal) -> Self {
+    /// Those of the rule in `runs_by`, which the start of `journal` stores.
+    pub(super) fn of(runs_by: &RunsBy, journal: &Journal) -> Self {
         Self {
             rule: Arc::clone(runs_by.rule()),
             equipment: runs_by.equipment(),
             inputs: runs_by.inputs().to_vec(),
-            node_file,
+            node_file: runs_by.saved_by(),
             by: journal.node(),
             stamps: journal.stamps(),
         }

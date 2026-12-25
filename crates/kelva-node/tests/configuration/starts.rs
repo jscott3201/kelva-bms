@@ -1,18 +1,24 @@
 //! Starts of a node on one store, as far as they read the head and publish the file. No node runs.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::kind;
-use kelva_base::journal::Stamps;
-use kelva_base::store::StoreError;
-use kelva_model::revision::Digests;
+use kelva_base::journal::{NodeService, SHAPE, SUBJECT_SHAPE, Stamps, Who};
+use kelva_base::store::{StoreError, open_to_read};
+use kelva_model::revision::{Digests, LastChange};
+use kelva_model::rows::RowId;
 use kelva_node::configuration::{Configuration, Wanted, time_zone_row};
 use kelva_node::head::{
-    Cleared, NoHead, NodeFile, TABLES, WholeDraft, read, who_set_the_zone, work_out,
+    Cleared, NoHead, NobodySays, NodeFile, RunsBy, SaidByTheHead, TABLES, ToRun, WholeDraft, read,
+    who_set_the_zone, work_out,
 };
+use kelva_runtime::record::binding::{BindingContent, Newest, save_if_new};
+use kelva_runtime::record::program::{LibraryRule, take_in};
+use kelva_runtime::record::{By, SHAPES};
 use serde_json::json;
 
 use crate::fixture::{Folder, id};
@@ -24,6 +30,9 @@ pub struct Starts {
     pub clock: SimulatedClock,
     folder: Folder,
 }
+
+/// What was said of who has decided what feeds the rule.
+type Decided = Result<Option<BTreeMap<RowId, LastChange>>, NobodySays>;
 
 impl Starts {
     /// A site without a revision.
@@ -80,17 +89,69 @@ impl Starts {
         work_out(file, head, &zone_set)
     }
 
-    pub fn clear(&self, file: &Configuration) -> Result<Cleared, NoHead> {
-        let clock = self.clock.clock();
+    fn stamps(&self) -> Stamps {
         let trust = SimulatedTrust::untrusted().trust();
         let boot = BootId::new("boot-1").unwrap();
+        Stamps::new(self.clock.clock(), trust, boot, Some(1)).unwrap()
+    }
+
+    pub fn clear(&self, file: &Configuration) -> Result<Cleared, NoHead> {
         let file = NodeFile {
             id: id::<kind::Service>(9),
             digest: file.file(),
-            stamps: Stamps::new(clock.clone(), trust, boot, Some(1)).unwrap(),
-            clock,
+            stamps: self.stamps(),
+            clock: self.clock.clock(),
         };
         Cleared::of(self.store.store(), file)
+    }
+
+    /// The rest of a start that has worked this out, up to the site that the head says.
+    pub fn reads(&self, file: &Configuration, wanted: Wanted) -> Result<SaidByTheHead, NoHead> {
+        let (to_run, difference) = ToRun::of(wanted, file);
+        if let Some(draft) = self.clear(file)?.fill(difference)? {
+            let _ = draft.publish()?;
+        }
+        SaidByTheHead::read(self.store.store(), &self.file(), to_run)
+    }
+
+    pub async fn said_by_the_head(&self, file: &Configuration) -> Result<SaidByTheHead, NoHead> {
+        self.reads(file, self.wanted(file).await?)
+    }
+
+    /// Everything up to the site that the node runs by, with what was said of who has decided it.
+    pub async fn runs_by(&self, file: &Configuration) -> Result<(RunsBy, Decided), NoHead> {
+        let said = self.said_by_the_head(file).await?;
+        let decided = said.who_decided(self.store.store()).await;
+        Ok((said.by(&decided), decided))
+    }
+
+    /// Stores what feeds the rule, as a start does later. Says whether that was new.
+    pub fn stores_the_binding_of(&self, runs_by: &RunsBy) -> bool {
+        let (rule, inputs) = (runs_by.rule(), runs_by.inputs().to_vec());
+        let bundle = open_control_library::bundle(rule.id()).unwrap();
+        let program = LibraryRule::of(bundle, rule.identity()).unwrap();
+        let key = rule.identity().key;
+        let content = BindingContent::new(key, runs_by.equipment(), inputs).unwrap();
+        let shapes = [&SHAPES[..], &[SHAPE, SUBJECT_SHAPE]].concat();
+        let mut writer = self.store.store().writer(&shapes).unwrap();
+        let newest = Newest::read(&mut open_to_read(&self.file(), &SHAPES).unwrap());
+        let (service, stamp) = (NodeService::Node, self.stamps().now());
+        let number = self.ask("SELECT count(*) || '' FROM runtime_binding");
+        let fresh = id(number[0].parse().unwrap());
+        let actor = Who::Service { service, id: id(8) }.into();
+        let by = By { actor, stamp };
+        let stored = writer.change(|change| {
+            take_in(change, &program, id(1), &by)?;
+            save_if_new(
+                change,
+                newest,
+                &content,
+                Some(runs_by.saved_by()),
+                fresh,
+                &by,
+            )
+        });
+        stored.unwrap().is_new
     }
 
     /// A start with something to publish, which ends just before it does so.
@@ -112,6 +173,9 @@ impl Starts {
     pub fn by_hand(&self, sql: &str) {
         let store = rusqlite::Connection::open(self.file()).unwrap();
         store.execute_batch(sql).unwrap();
+        // One that has the name of something wrong would leave a test green that shows nothing.
+        let is_done = !sql.starts_with("UPDATE") || store.changes() > 0;
+        assert!(is_done, "no row was changed: {sql}");
     }
 
     /// How many revisions there are, and how many open drafts.

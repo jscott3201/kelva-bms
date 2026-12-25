@@ -383,6 +383,13 @@ for longer after the third, the console socket (from v0.4) is the only route.
    minutes: without it the service manager would cut off the releases that still work. Each ping of a stop also asks for
    three ping intervals more, 10 s at least (`EXTEND_TIMEOUT_USEC`), whether or not releases make progress, so a unit with
    a short stop limit does not cut them off either (AIO-667).
+   **A start asks for time as well** (design lead, 2026-12-25, AIO-667). Right before each step of a start, the node asks for the
+   limit of that step and 5 s more. The one function that gives a step its limit does it, so a new step cannot be without. Beyond
+   the start limit of the unit, only a request that is still running keeps the start alive. A disk that is slow but works is
+   therefore not cut off in the middle of a start, and nobody can ask for ever: a step that hangs is refused at its own limit, and when
+   the refusal hangs too, no further request goes out and the service manager ends the node. `READY=1` goes out once, when the
+   start is through. A start that is refused or broken off never sends it, and while it stops the parts that run already, it asks
+   as a stop does.
 4. **A service stall never stops the ping.** It restarts or parks the service, or replaces the service runtime.
 5. **A hang of the supervisor's own thread stops the ping, on purpose.** It sends the pings itself, and a look at the clock
    that hangs holds it, and an orderly stop with it. Then no ping goes out and no request for more time, so the service
