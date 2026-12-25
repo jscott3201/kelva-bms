@@ -6,7 +6,8 @@
 //! number stands in `/proc/self/statm`, but in pages, whose size differs from one board to another and cannot be asked for
 //! without `unsafe` or another crate. The kernel adds it up now and then for each thread, so its manual calls it inaccurate
 //! (`proc_pid_status(5)` and `proc_pid_statm(5)`), and it is [estimated](Found::Estimated) here. The exact one, in
-//! `smaps_rollup`, costs a walk over all of the memory.
+//! `smaps_rollup`, costs a walk over all of the memory. What was swapped out is in neither. The parts still say it, so on a
+//! machine that swaps they can [say more](Reason::PartsSayMore) than the total with estimates that are right.
 //!
 //! # What is left out of the sum
 //!

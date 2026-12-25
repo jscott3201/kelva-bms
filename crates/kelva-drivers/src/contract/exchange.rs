@@ -437,6 +437,11 @@ mod tests {
         }
         let places = one - 300 - size_of::<RawText>();
         assert_eq!(log.memory(), full + places, "no text is left");
+        let mut several = ended(10);
+        several.texts = vec![several.texts[0].clone(); 3];
+        log.record(several);
+        let texts = 3 * (size_of::<RawText>() + 10);
+        assert_eq!(log.memory(), full + places + texts);
     }
 
     #[test]

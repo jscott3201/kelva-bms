@@ -64,6 +64,9 @@ async fn each_part_that_there_is_says_what_memory_it_takes_and_what_is_left_of_t
  {
     let log = Log::new();
     let (_building, mut node) = Building::with_node().await;
+    // The first lines come before the command.
+    node.run_for(1).await;
+    node.turn_on_the_fan().await;
     node.run_for(3_601).await;
     node.end().await;
     let lines = memory(&log);
@@ -77,7 +80,11 @@ async fn each_part_that_there_is_says_what_memory_it_takes_and_what_is_left_of_t
     let program = program.footprint().bytes();
     let engines = of(engines);
     assert!(engines[1] > program && program >= engines[2], "{engines:?}");
-    assert!(of(points).iter().all(|bytes| *bytes > 0), "{points:?}");
+    // The command holds until the stop, and its record is longer than that of a point.
+    let points = of(points);
+    assert!(points[0] > 0 && points[2] > 0, "{points:?}");
+    assert!(points[1] > points[0] + 2_000, "{points:?}");
+    assert!(points[1] > points[2] + 2_000, "{points:?}");
     // It has asked its device all the time.
     let driver = of(driver);
     assert!(driver[1] > driver[0] + 100 * 100, "{driver:?}");

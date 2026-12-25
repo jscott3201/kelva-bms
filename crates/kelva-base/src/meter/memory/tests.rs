@@ -1,5 +1,7 @@
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
 
@@ -151,7 +153,7 @@ fn a_part_says_whether_it_estimates_or_knows_its_limit_and_one_that_hangs_has_no
     assert_eq!(read.memory.not_accounted, left);
 
     let (_goes_on, waits) = mpsc::channel::<()>();
-    let waits = std::sync::Mutex::new(waits);
+    let waits = Mutex::new(waits);
     let hangs = move || waits.lock().unwrap().recv().map_or(0, |()| 0);
     meter.add("hangs", Source::estimated(hangs));
     let read = meter.readings(Duration::from_millis(50));
@@ -163,4 +165,44 @@ fn a_part_says_whether_it_estimates_or_knows_its_limit_and_one_that_hangs_has_no
         none @ Reading::Unknown(_) => none,
     };
     assert_eq!(read.memory.not_accounted, left);
+}
+
+/// The slow part has 700 bytes when it is asked, and answers only during the next look. It has 9,000 by then.
+#[test]
+fn an_answer_to_an_earlier_look_is_none_in_this_one_and_nobody_knows_what_is_left() {
+    let meter = a_meter();
+    let (goes_on, waits) = mpsc::channel::<()>();
+    let (holds, waits) = (Arc::new(AtomicU64::new(700)), Mutex::new(waits));
+    let held = Arc::clone(&holds);
+    let slow = move || {
+        let bytes = held.load(Ordering::SeqCst);
+        // Until the other part lets go of its end.
+        let _ = waits.lock().unwrap().recv();
+        bytes
+    };
+    meter.add("slow", Source::estimated(slow));
+    let silent = Said::Memory(unknown(Reason::NoAnswer));
+    let first = meter.readings(Duration::from_millis(50));
+    assert_eq!(first.parts[0].said, silent);
+    holds.store(9_000, Ordering::SeqCst);
+    let goes_on = Mutex::new(Some(goes_on));
+    let lets_go = move || goes_on.lock().unwrap().take().map_or(0, |_| 0);
+    meter.add("lets go", Source::estimated(lets_go));
+    let read = meter.readings(PATIENCE);
+    assert_eq!(read.parts[0].said, silent);
+    assert_eq!(read.parts[1].said, Said::Memory(estimated(0)));
+    let left = match read.memory.total {
+        Reading::Known(..) => unknown(Reason::NoAnswer),
+        none @ Reading::Unknown(_) => none,
+    };
+    assert_eq!(read.memory.not_accounted, left);
+
+    let end = Instant::now() + PATIENCE;
+    let mut said = silent.clone();
+    while said == silent {
+        assert!(Instant::now() < end, "it is never asked again");
+        thread::sleep(Duration::from_millis(1));
+        said = meter.readings(PATIENCE).parts.remove(0).said;
+    }
+    assert_eq!(said, Said::Memory(estimated(9_000)));
 }

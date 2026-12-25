@@ -17,6 +17,7 @@ use kelva_base::supervision::Pulse;
 
 use super::*;
 use crate::frame::{Answer, Frame, NotEvaluated};
+use crate::rule::Footprint;
 use crate::sink::{FrameQueue, FrameReceiver, frame_queue};
 use crate::tests::faults::DiesAgain;
 use crate::tests::made_up_rule::Table;
@@ -355,6 +356,26 @@ fn a_thread_that_dies_closes_the_queue_of_each_of_its_instances_and_each_call_sa
     pass(&pool, &table, &[1]);
     assert_eq!(others.recv_timeout(PATIENCE).unwrap().number, 1);
     assert_eq!(pool.stop(), Err(ScanThreadDied));
+}
+
+/// The thread goes on after a while, or dies of it.
+#[test]
+fn an_engine_counts_for_as_long_as_a_thread_that_was_given_up_in_its_frame_has_it() {
+    for dies in [false, true] {
+        let table = table();
+        let mut pool = threads(1, &table);
+        let bound = table.bound();
+        let takes = Footprint::of(&bound.program, 0);
+        let (sink, held) = holds(dies);
+        let instance = Instance::start_due(bound, table.now());
+        pool.add(equipment(1), instance, sink).unwrap();
+        held.began.recv_timeout(PATIENCE).unwrap();
+        // Whoever gives it up waits for nothing.
+        drop(pool);
+        assert_eq!(takes.held(), (1, 1));
+        drop(held.let_go);
+        wait_until(|| takes.held() == (0, 0));
+    }
 }
 
 #[test]

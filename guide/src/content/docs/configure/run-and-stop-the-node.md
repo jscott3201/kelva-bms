@@ -448,9 +448,9 @@ killed, or that gets a second signal while it stops.
 | `how long the store was held` | `by` is a part of the node, as in `a part of the node held the store for long`. `changes` counts its changes since the start, and `longest_ms` is the time that the longest one kept the others out, in milliseconds. `over_50_ms` counts those that took longer than 50 ms. If that number grows fast, commands of people wait longer. |
 | `the longest waits for the store` | The longest time since the start that a change has waited, in milliseconds: `command_ms` for a command of a person, and `other_ms` for all others. |
 | `memory used` | About how many bytes of memory one `part` takes now, as in the table further down. |
-| `memory of the process` | `total` is how much memory the whole process has in the machine, as Linux says. |
+| `memory of the process` | `total` is how much memory the whole process has in the machine, as Linux says. What Linux has moved to swap is not in it. |
 | `memory that no part explains` | `not_accounted` is what is left of that `total` without the parts whose own number is `estimated`. |
-| `a part does not say what it uses` | The part did not answer within a second, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. |
+| `a part does not say what it uses` | The part did not answer within a second, or it is still busy with the question before, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. |
 | `the log has no last lines about what the node uses` | At the end of a stop nobody could read the numbers within 2 seconds. This run has no last ones. |
 
 | `part` | What the bytes are |
@@ -475,7 +475,7 @@ A word behind each number says how good it is, in `found` or in the number itsel
 | `not_read` | The node could not read what the number comes from. |
 | `no_answer` | A part did not say how much memory it takes, so nobody knows what is left either. |
 | `not_on_this_system` | The node reads the memory of the process only on Linux. |
-| `parts_say_more` | The estimates of the parts are higher together than the whole process, so one of them is wrong. Please [report it](https://github.com/jscott3201/kelva-bms/issues/new/choose). |
+| `parts_say_more` | The estimates of the parts are higher together than the whole process. Either Linux has moved memory of the node to swap, which `total` leaves out, or one of the estimates is too high. If the machine uses no swap, please [report it](#report-the-memory-of-a-node). |
 
 To see how much the node has written between two times, take the difference of `total` in two lines with the same `since`.
 A restart begins again at zero.
@@ -501,8 +501,21 @@ them hold nothing any more.
   until it has its last 10,000 requests, and then stays as it is.
 - **`not_accounted` grows and does not stop** while the parts stay as they are. Something that has no line takes the memory.
 
-In both cases keep the lines of a day or two and [report it](https://github.com/jscott3201/kelva-bms/issues/new/choose) with them. They
-name no point and no person.
+In both cases [report it](#report-the-memory-of-a-node).
+
+#### Report the memory of a node
+
+[A report](https://github.com/jscott3201/kelva-bms/issues/new/choose) is public, so put only the lines about memory into it, and never
+the whole log. These lines name no point and no person. The rest of the log names points, devices and network addresses, and
+has the words that people gave as the reason of a command.
+
+Each of the lines has `INFO memory` in it. If your log is in the file `kelva-node.log`, this prints only them:
+
+```bash
+grep 'INFO memory' kelva-node.log
+```
+
+Take those of a day or two, and read them before you send them.
 
 ### Why the node uses that time zone data
 

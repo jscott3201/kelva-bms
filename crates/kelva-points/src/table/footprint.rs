@@ -10,7 +10,7 @@ use crate::sample::{BadCause, Value};
 use crate::text::FieldText;
 
 /// The two counts that stand before whatever is shared.
-const SHARED: usize = 2 * size_of::<usize>();
+pub(crate) const SHARED: usize = 2 * size_of::<usize>();
 
 /// What a text takes beside the record that has it.
 pub(crate) fn of_text(text: &FieldText) -> usize {
