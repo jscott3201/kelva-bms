@@ -20,7 +20,7 @@ use crate::instance::Instance;
 use crate::offset::Offset;
 use crate::rule::FaultRule;
 use crate::snapshot::{InstanceName, ThisStart};
-use crate::tests::made_up_rule::{MIXED_AIR, mixed_air};
+use crate::tests::made_up_rule::{MIXED_AIR, mixed_air, with_a_basis};
 
 /// Of each input its age limit, and how much of that its reading had left in the last frame.
 type Inputs = [(Duration, Duration); 3];
@@ -58,7 +58,7 @@ fn stopped(period: u64, inputs: Inputs, was_trusted: bool, clock: &SimulatedCloc
     let intake = Intake::new(points, clock.clock(), 1).unwrap();
     let latest = intake.latest_values();
     let bindings = place.map(|input| InputBinding::new(MIXED_AIR[input], point(input)));
-    let rule = RULES[&period].bind(bindings, &latest).unwrap();
+    let rule = with_a_basis(RULES[&period].bind(bindings, &latest).unwrap());
 
     let since_start = || clock.clock().now().monotonic().since_origin();
     let mut oldest_first = place.map(|input| (inputs[input].0 - inputs[input].1, input));

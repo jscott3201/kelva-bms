@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::trust::{Reading, SimulatedTrust};
 use kelva_base::clock::{Moment, SimulatedClock};
+use kelva_base::digest::Digest;
 use kelva_base::id::PointId;
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
@@ -325,7 +326,7 @@ impl Table {
 
     /// The made-up rule on this table.
     pub fn bound(&self) -> BoundRule {
-        rule().bind([binding()], &self.latest).unwrap()
+        with_a_basis(rule().bind([binding()], &self.latest).unwrap())
     }
 
     /// The same, fed by the other point.
@@ -334,15 +335,20 @@ impl Table {
             point: other_point(),
             ..binding()
         };
-        rule().bind([binding], &self.latest).unwrap()
+        with_a_basis(rule().bind([binding], &self.latest).unwrap())
     }
 
     /// The same with frames that are due once in this many seconds.
     pub fn bound_at(&self, seconds: u64) -> BoundRule {
         let vectors = json!({"clock": {"step_s": seconds}}).to_string();
         let rule = load(&graph(), &vectors, CARD, DESCRIPTIONS).unwrap();
-        rule.bind([binding()], &self.latest).unwrap()
+        with_a_basis(rule.bind([binding()], &self.latest).unwrap())
     }
+}
+
+/// The rule, which knows of each point that it is bound to a thing of its own.
+pub fn with_a_basis(rule: BoundRule) -> BoundRule {
+    rule.with_basis(|point| Some(Digest::of(point.to_string().as_bytes())))
 }
 
 /// What a frame reads on this clock, which is trusted.
