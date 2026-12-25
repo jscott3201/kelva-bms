@@ -412,6 +412,30 @@ async fn a_question_and_the_next_start_wait_for_a_disk_that_hangs_and_an_hour_ad
     site.stops().await;
 }
 
+/// Whoever starts the node waits for the line, and would ask for an API that never comes. The address of this one belongs to
+/// the API that runs, and its own socket has failed.
+#[tokio::test(start_paused = true)]
+async fn no_line_says_that_the_api_listens_when_it_cannot_be_made() {
+    let site = Site::new().await;
+    let service = ApiService {
+        port: Arc::new(Port {
+            address: site.running.api.0,
+            socket: Mutex::default(),
+            has_failed: AtomicBool::new(true),
+            handles: Arc::default(),
+        }),
+        ..site.looker.api(ApiService::clone)
+    };
+    let state = service.open().unwrap();
+    let socket = bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let made = service.first(socket, state, Heartbeat::default());
+    assert_eq!(made.err().unwrap().kind(), ErrorKind::AddrInUse);
+    // The one that runs has its own.
+    assert_eq!(site.log.with("the API listens").len(), 1);
+    drop(service);
+    site.stops().await;
+}
+
 /// The supervisor and the stop look at a task that has ended, and neither may be harmed by what is left of its panic.
 #[tokio::test(start_paused = true)]
 async fn what_a_panic_of_an_api_carried_is_gone_with_it_also_when_that_panics_again() {
