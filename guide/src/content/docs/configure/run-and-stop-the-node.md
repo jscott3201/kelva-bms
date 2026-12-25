@@ -58,8 +58,8 @@ what it remembered, and does not warm up again. All of this must be true:
   `stale_after_seconds`.
 - No time was lost. The machine was not paused, and nobody set its clock forward.
 - The node knows how long it was away. If the machine started again in between, the node needs a
-  [trusted clock](#keep-the-clock-right) before the stop and after the start. On systems other than Linux it needs one
-  after every start.
+  [trusted clock](#keep-the-clock-right) before the stop and after the start. On systems other than Linux the node never
+  knows it, and each rule starts fresh.
 - The version of the engine, the program of the rule and the settings of its inputs are the same as before the stop.
 
 In every other case the rule starts fresh and warms up. After a start of the machine that can happen after a short stop
