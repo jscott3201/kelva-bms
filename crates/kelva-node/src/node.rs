@@ -34,7 +34,7 @@
 //! | Step | What it does | Limit |
 //! | --- | --- | --- |
 //! | API | takes nothing new, and lets the requests that run end | 12 s |
-//! | Scan thread | finishes the frame that runs, and [captures](kelva_runtime::scan::ScanPool::stop_and_capture) the last state of each fault rule | 3 s |
+//! | Scan thread | finishes the frame that runs, looks at [the clock](Timekeeping) once more, and [captures](kelva_runtime::scan::ScanPool::stop_and_capture) the last state of each fault rule | 3 s |
 //! | State writer | stores what was captured, for the next start only, and deletes what earlier starts have left of it | 8 s |
 //! | Recorder | stores the events of the frames that wait, and then the node counts what is left | 17 s |
 //! | Command authority | releases every claim that is open, [each slot that is still the node's](claims), and stores that | 184 s |
@@ -57,7 +57,8 @@
 //! closes when the step of the API is over, however that went, and before the next one begins. From then on command
 //! authority refuses what the API has asked for and what had not begun. The releases go through the node's own handle.
 //!
-//! The scan thread waits neither for the disk nor for the state writer. What it has captured is stored also when it was given
+//! The scan thread waits neither for the disk nor for the state writer. When its look at the clock finds that time was lost,
+//! hangs or panics, it captures nothing, and its rules start fresh. What it has captured is stored also when it was given
 //! up after that. What the [state writer](kelva_runtime::state_writer) cannot store in its time is lost, and the log says of
 //! how many rules: they start fresh, and the releases begin.
 //!

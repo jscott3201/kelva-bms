@@ -16,9 +16,10 @@
 //!
 //! # Where it runs
 //!
-//! The first look belongs to the start, before the first entry of it: that has the trust in its stamp. Every other look is
-//! one of the [supervisor's](super::supervisor), on its thread. Asking the kernel does not block. A [chip](chip) can, so
-//! another thread reads it, and only the first look waits for that, for [two seconds](LONGEST_READ) at most.
+//! The first look belongs to the start, before the first entry of it: that has the trust in its stamp. After that the
+//! [supervisor](super::supervisor) looks on its thread, and each scan thread [once more](shared) after its last frame.
+//! Asking the kernel does not block. A [chip](chip) can, so another thread reads it, and only the first look waits for that,
+//! for [two seconds](LONGEST_READ) at most.
 //!
 //! # What is told
 //!
@@ -34,6 +35,7 @@
 mod chip;
 pub(super) mod entries;
 mod judge;
+mod shared;
 
 use std::fmt;
 use std::io;
@@ -49,6 +51,7 @@ use tracing::{info, warn};
 use self::chip::Reader;
 use self::entries::{Change, Recalled, Steps, direction};
 use self::judge::{Chip, Clocks, Facts, Found, Judge, Kernel, Seen};
+pub(super) use self::shared::SharedWatch;
 use super::entries::{Entries, Telling};
 use super::supervisor::pace::Pace;
 
@@ -175,6 +178,8 @@ pub(super) struct Watch {
     first: Option<Found>,
     steps: Pace<Steps>,
     changes: Pace<Change>,
+    /// What is to be stored, until the supervisor takes it. It has the entries.
+    waiting: Vec<Telling>,
     on_time_lost: Option<OnTimeLost>,
 }
 
@@ -215,6 +220,7 @@ impl Watch {
             first: Some(found),
             steps: Pace::default(),
             changes: Pace::default(),
+            waiting: Vec::new(),
             on_time_lost: None,
         }
     }
@@ -227,29 +233,44 @@ impl Watch {
     /// Looks again, and waits for nothing. What is to be stored goes into `entries`, and the first time so does what the
     /// first look has found.
     pub(super) fn look(&mut self, entries: &mut Option<Entries>) {
-        self.look_in(Turn::Later, entries);
+        self.look_in(Turn::Later);
+        self.hand_over(entries);
+    }
+
+    /// The same on a scan thread, which has no entries. What is to be stored waits for the next look that has.
+    fn look_after_the_frames(&mut self) {
+        self.look_in(Turn::Later);
     }
 
     /// Looks for the last time that has an entry. That of the trust does not wait for its minute. There is one when the clock
     /// is synchronised or when the state has no stored entry, and otherwise the next process finds all that it needs.
     pub(super) fn look_at_the_end(&mut self, entries: &mut Option<Entries>) {
-        self.look_in(Turn::Last, entries);
+        self.look_in(Turn::Last);
+        self.hand_over(entries);
     }
 
-    fn look_in(&mut self, turn: Turn, entries: &mut Option<Entries>) {
+    /// Puts what is to be stored into `entries`. Without them it has none, and counts as refused.
+    fn hand_over(&mut self, entries: &mut Option<Entries>) {
+        let waiting = std::mem::take(&mut self.waiting);
+        if let Some(entries) = entries {
+            waiting.into_iter().for_each(|telling| entries.put(telling));
+        }
+    }
+
+    fn look_in(&mut self, turn: Turn) {
         if let Some(first) = self.first.take() {
-            self.tell(&first, Turn::First, entries);
+            self.tell(&first, Turn::First);
         }
         let (found, now) = self.observer.look(Duration::ZERO);
         let last = std::mem::replace(&mut self.last, now);
         if found.step.is_some_and(|(step, _)| step.is_forward) {
             self.time_may_be_lost(last, now);
         }
-        self.tell(&found, turn, entries);
+        self.tell(&found, turn);
     }
 
     /// Everybody who asks has the new answer before anything is written of it.
-    fn tell(&mut self, found: &Found, turn: Turn, entries: &mut Option<Entries>) {
+    fn tell(&mut self, found: &Found, turn: Turn) {
         let Found { step, before, now } = found;
         self.trust.tell(step.map(|(step, _)| step), now.state);
         if let Some((step, reason)) = step {
@@ -282,13 +303,8 @@ impl Watch {
                 is_wanted.then(|| self.changes.once_more(Change::none(*now), at))
             }
         };
-        if let Some(entries) = entries {
-            step.into_iter()
-                .for_each(|step| entries.put(Telling::Steps(step)));
-            change
-                .into_iter()
-                .for_each(|change| entries.put(Telling::Trust(change)));
-        }
+        self.waiting.extend(step.map(Telling::Steps));
+        self.waiting.extend(change.map(Telling::Trust));
     }
 
     /// The time of day went forward. It can be time in which the machine stood still and no clock but that one shows it, so
@@ -302,7 +318,8 @@ impl Watch {
         }
     }
 
-    /// Has `listener` told of each step forward from now on, on the thread of the supervisor. It must not block.
+    /// Has `listener` told of each step forward from now on, on the thread that finds it: that of the supervisor, or a scan
+    /// thread after its last frame. It must not block.
     pub(super) fn on_time_lost(&mut self, listener: impl FnMut(Moment, Moment) + Send + 'static) {
         self.on_time_lost = Some(Box::new(listener));
     }

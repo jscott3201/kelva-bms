@@ -1,5 +1,7 @@
 //! What a node stores of its rule when it stops, and what the next one does with that.
 
+mod last_look;
+
 use std::num::NonZeroUsize;
 use std::pin::pin;
 use std::sync::Mutex;
