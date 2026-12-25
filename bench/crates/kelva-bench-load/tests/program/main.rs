@@ -147,7 +147,9 @@ fn a_signal_ends_a_run_with_a_report_and_more_of_them_do_not_cut_it_off() {
         let mut program = Program::start("", "edge", &folder.list());
         program.says(READY);
         // Again and again until the program is gone, so also while it stops the devices and prints the report.
+        let begin = Instant::now();
         while !program.has_ended() {
+            assert!(begin.elapsed() < LONG, "{name} does not end it");
             program.signal(name);
         }
         let (code, printed, said) = program.ends();

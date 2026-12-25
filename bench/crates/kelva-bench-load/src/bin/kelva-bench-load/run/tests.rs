@@ -8,6 +8,7 @@ use bacnet_client::client::{BACnetClient, ClientConfig, CovEvent};
 use bacnet_encoding::primitives::{decode_application_value, encode_property_value};
 use bacnet_types::enums::{ObjectType, PropertyIdentifier};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
+use kelva_bench_load::mix::ObjectKind;
 use kelva_bench_load::plan::LONGEST_RUN;
 use tokio::time::{sleep, timeout};
 
@@ -33,6 +34,16 @@ fn settings(mix: Mix, length: Duration) -> Settings {
         answer_within: Duration::from_secs(3),
         ask_all_within: Duration::from_secs(1),
     }
+}
+
+/// A run that has to end by itself, long before the time that a test may take.
+async fn ran(
+    settings: &Settings,
+    stop: impl Future<Output = ()>,
+    ready: impl FnOnce(&[Place]) -> Result<(), String>,
+) -> Result<Report, String> {
+    let ended = timeout(LONG, run(settings, stop, ready)).await;
+    ended.expect("the run does not end")
 }
 
 /// A client that has nothing to do with the run.
@@ -101,6 +112,14 @@ async fn a_client_reads_each_device_its_points_and_their_units_as_the_plan_has_t
             };
             let units = units.map(PropertyValue::Enumerated);
             assert_eq!(read(Property::UNITS).await.ok(), units, "{}", class.name);
+            let is_analog = class.object == ObjectKind::AnalogInput;
+            let least = is_analog.then(|| PropertyValue::Real(class.cov_increment()));
+            assert_eq!(
+                read(Property::COV_INCREMENT).await.ok(),
+                least,
+                "{}",
+                class.name
+            );
         }
     }
 }
@@ -147,7 +166,7 @@ async fn the_same_seed_and_length_give_the_same_changes_and_none_is_missing() {
     let settings = settings(mix_that_changes_every(1), Duration::from_millis(400));
     let mut reports = Vec::new();
     for _ in 0..2 {
-        reports.push(run(&settings, pending(), |_| Ok(())).await.unwrap());
+        reports.push(ran(&settings, pending(), |_| Ok(())).await.unwrap());
     }
     assert_eq!(reports[0].classes, reports[1].classes);
     let report = &reports[0];
@@ -220,6 +239,20 @@ async fn a_change_that_its_point_does_not_take_ends_the_run_with_the_device_and_
     }
 }
 
+/// The time begins to count when somebody first waits for the stop, which is after the points began to change.
+#[tokio::test]
+async fn a_stopped_run_ends_when_it_is_stopped_and_makes_no_change_after_it() {
+    let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
+    let (devices, asker) = start(&settings).await.unwrap();
+    let (begin, until_stop) = (Instant::now(), Duration::from_millis(300));
+    let stop = async { sleep(until_stop).await };
+    let ended = timeout(LONG, change(&settings, devices, &asker, stop)).await;
+    let (until, all) = ended.unwrap().ok().unwrap();
+    assert!((until_stop..=begin.elapsed()).contains(&until), "{until:?}");
+    let last = all.iter().map(|(_, _, made)| made.last).max().unwrap();
+    assert!(last > Duration::ZERO && last <= until, "{last:?}");
+}
+
 /// The numbers of a run in which a device made one change more or one less than its plan has are no report.
 #[test]
 fn a_count_that_is_not_that_of_the_plan_names_the_device_and_gives_no_report() {
@@ -284,7 +317,7 @@ async fn a_stop_at_any_moment_of_the_start_leaves_no_device_and_nothing_is_ready
             is_ready = true;
             Ok(())
         };
-        let ended = timeout(LONG, run(&settings, stop, ready)).await.unwrap();
+        let ended = ran(&settings, stop, ready).await;
         all_closed(before).await;
         match ended {
             Ok(_) => break assert!(is_ready),
@@ -305,7 +338,7 @@ async fn a_stop_in_the_middle_gives_a_report_of_what_was_due_by_then_and_frees_e
         places.extend(all);
         Ok(())
     };
-    let report = run(&settings, sleep(Duration::from_millis(300)), ready).await;
+    let report = ran(&settings, sleep(Duration::from_millis(300)), ready).await;
     let report = report.unwrap();
     assert!(report.seconds > 0.0 && report.seconds < LONG.as_secs_f64());
     assert!(report.classes.iter().all(|it| it.due == it.made));
@@ -321,12 +354,12 @@ async fn a_stop_in_the_middle_gives_a_report_of_what_was_due_by_then_and_frees_e
 async fn a_run_whose_devices_cannot_start_or_whose_list_cannot_be_written_ends_with_the_reason() {
     let mut settings = settings(Mix::shipped().unwrap(), LONGEST_RUN);
     let before = open_files();
-    let ran = run(&settings, pending(), |_| Err("no list".to_owned())).await;
-    assert_eq!(ran, Err("no list".to_owned()));
+    let ended = ran(&settings, pending(), |_| Err("no list".to_owned())).await;
+    assert_eq!(ended, Err("no list".to_owned()));
     all_closed(before).await;
     // Kept for documentation (RFC 5737), so no machine has it.
     settings.address = Ipv4Addr::new(192, 0, 2, 1);
-    let why = run(&settings, pending(), |_| Ok(())).await.unwrap_err();
+    let why = ran(&settings, pending(), |_| Ok(())).await.unwrap_err();
     assert!(why.starts_with("device 10001 does not start: "), "{why}");
 }
 

@@ -4,6 +4,8 @@
 use std::hint::black_box;
 use std::time::Instant;
 
+use nix::sys::time::TimeValLike;
+
 use super::*;
 
 #[test]
@@ -26,16 +28,28 @@ fn the_peak_of_memory_comes_from_its_own_line_in_kib_or_there_is_none() {
 #[test]
 fn work_and_memory_of_this_process_show_in_what_the_system_counts() {
     const MIB: u64 = 1024 * 1024;
-    let begin = Instant::now();
+    let parts = || {
+        let used = usage().unwrap();
+        [used.user_time(), used.system_time()]
+            .map(|it| Duration::from_micros(it.num_microseconds() as u64))
+    };
+    let (begin, [user, system]) = (Instant::now(), parts());
     let (time, memory) = (processor_time().unwrap(), peak_memory().unwrap());
     let block = black_box(vec![1_u8; 64 * MIB as usize]);
-    let used = || processor_time().unwrap() - time;
-    while used() < Duration::from_millis(50) && begin.elapsed() < Duration::from_secs(20) {
-        black_box(block[..4096].iter().map(|it| u64::from(*it)).sum::<u64>());
+    let enough = Duration::from_millis(50);
+    // Most of the time of such a question is the kernel's, and the program's own count has to have it too.
+    while parts()[1] - system < enough && begin.elapsed() < Duration::from_secs(20) {
+        black_box(std::fs::metadata("/")).unwrap();
     }
-    assert!(used() >= Duration::from_millis(50), "{:?}", used());
+    let used = processor_time().unwrap() - time;
+    let sum = parts()[0] - user + parts()[1] - system;
+    assert!(
+        sum > enough && used <= sum && sum - used < enough / 5,
+        "{used:?} of {sum:?}"
+    );
     // One thread works, so it cannot have used more time than went by. The other one is the test harness.
-    assert!(used() < begin.elapsed() * 2, "{:?}", used());
+    assert!(used < begin.elapsed() * 2, "{used:?}");
+    drop(block);
     let more = peak_memory().unwrap() - memory;
     assert!((60 * MIB..200 * MIB).contains(&more), "{more} bytes");
 }

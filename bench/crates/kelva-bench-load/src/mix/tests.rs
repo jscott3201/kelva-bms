@@ -230,6 +230,7 @@ fn a_point_has_the_unit_that_the_protocol_names_and_only_where_its_object_has_on
         ("analog-input", json!("kelvins"), unknown, true),
         ("analog-input", json!("62"), unknown, false),
         ("analog-input", json!("DEGREES_CELSIUS"), unknown, false),
+        ("analog-input", json!("Degrees-Celsius"), unknown, false),
         ("analog-input", json!("degreescelsius"), unknown, true),
         ("analog-input", json!(""), unknown, false),
         ("analog-input", json!(62), no_text, false),
