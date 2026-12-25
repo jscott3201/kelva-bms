@@ -69,6 +69,48 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     assert_eq!(node.complaints(), Vec::<&String>::new());
 }
 
+/// It prints the numbers of a real process, for the record of whoever changes them.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_says_what_memory_the_process_and_each_part_of_it_take_or_why_nobody_knows() {
+    let site = Site::new().await;
+    let mut node = site.start();
+    node.turn_on_the_fan();
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+    // At the start and at the end of the stop.
+    let both = |words: &str| -> [String; 2] {
+        let said = node.lines_with(words).into_iter().map(|line| {
+            println!("{line}");
+            let (_, said) = line.split_once(words).unwrap();
+            said.trim_end_matches('"').to_owned()
+        });
+        said.collect::<Vec<_>>().try_into().unwrap()
+    };
+    let estimated = |said: &String| -> u64 {
+        let number = said.strip_suffix(" estimated").unwrap();
+        number.parse().unwrap()
+    };
+    let parts = ["engines", "point_table", "driver", "log_queue"];
+    let parts = parts.map(|part| both(&format!("INFO memory used part=\"{part}\" bytes=\"")));
+    assert_eq!(node.lines_with("memory used").len(), 2 * parts.len());
+    let parts = parts.each_ref().map(|both| both.each_ref().map(estimated));
+    assert!(parts.iter().all(|[start, _]| *start > 0), "{parts:?}");
+    let totals = both("INFO memory of the process total=\"");
+    let lefts = both("INFO memory that no part explains not_accounted=\"");
+    for (at, (total, left)) in totals.iter().zip(&lefts).enumerate() {
+        if cfg!(target_os = "linux") {
+            let sum: u64 = parts.iter().map(|part| part[at]).sum();
+            let total = estimated(total);
+            println!("the parts take {sum} of {total} bytes");
+            assert_eq!(estimated(left) + sum, total);
+            // No node runs in less, and a wrong unit shows.
+            assert!((4 << 20..4 << 30).contains(&total), "{total}");
+        } else {
+            assert_eq!([total, left], ["unknown not_on_this_system"; 2]);
+        }
+    }
+}
+
 /// A program that starts a node learns from the log where its API is. It need not wait for anything after that line, and
 /// two nodes never get in each other's way.
 #[tokio::test(flavor = "multi_thread")]
