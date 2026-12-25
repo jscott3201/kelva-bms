@@ -1,5 +1,6 @@
 //! That nothing is published but what was planned, and only when every subsystem has said that it can take it.
 
+mod difference;
 mod filled;
 mod lock_time;
 mod memory;
@@ -112,7 +113,7 @@ pub(crate) fn past_the_subsystems(publisher: &Publisher, site: &Site) -> Publish
 }
 
 /// One of which every subsystem can take everything.
-fn willing(site: &Site) -> Publisher {
+pub(crate) fn willing(site: &Site) -> Publisher {
     publisher(site, vec![part("points", |_| Ok(()))])
 }
 

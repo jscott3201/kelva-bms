@@ -587,6 +587,38 @@ pub fn discard_all_of(
     Ok(all)
 }
 
+/// How many of the changes with these bytes each call brings, one call after the other. One that is too large for any
+/// call has one of its own, which is refused then.
+pub(crate) fn in_calls(bytes: impl Iterator<Item = usize>) -> Vec<usize> {
+    let mut calls = Vec::new();
+    let mut room = 0;
+    for bytes in bytes {
+        match calls.last_mut() {
+            Some(count) if *count < MOST_IN_A_CALL && bytes <= room => {
+                *count += 1;
+                room -= bytes;
+            }
+            _ => {
+                calls.push(1);
+                room = LARGEST_CALL.saturating_sub(bytes);
+            }
+        }
+    }
+    calls
+}
+
+impl<'a> RowChange<'a> {
+    /// That this row is to be so, or to go for `None`.
+    pub(crate) const fn to(row: &'a RowId, after: Option<&'a Fields>) -> Self {
+        Self {
+            record: row.record.as_str(),
+            key: row.key.as_str(),
+            after,
+            reason: None,
+        }
+    }
+}
+
 impl RowChange<'_> {
     /// The canonical text of the row that is to be there, when a draft can hold this change.
     pub(crate) fn checked(&self, record: &Record) -> Result<Option<String>, NotAChange> {
