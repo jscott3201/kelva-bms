@@ -59,7 +59,7 @@ async fn a_site_with_a_point_that_has_no_row_is_refused_with_all_that_is_wrong_i
     assert!(matches!(refused.change, Some(NoChange::Row(_))));
     let says = refused.to_string();
     let lines: Vec<_> = says.lines().collect();
-    let [point, name, zone, "2 findings"] = lines[..] else {
+    let [point, name, zone, "3 findings"] = lines[..] else {
         panic!("{says}");
     };
     assert!(
