@@ -501,6 +501,10 @@ fn it_reads_no_more_than_it_needs_and_what_is_past_the_limit_is_not_known() {
         (&[changed(4, Person)][..], (2, of_the_role))
     );
 
+    // Nobody has declared it, so there is no section to look into.
+    let (found, left) = site.asks_with(first, &[row("grille", "x")]);
+    assert_eq!((&found[..], used(left)), (&[NOT_KNOWN][..], (0, 0)));
+
     for (revisions, text, known) in [
         (4, whole, [true, true, true]),
         (4, whole - 1, [false, true, true]),
