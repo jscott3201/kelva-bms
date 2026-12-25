@@ -489,7 +489,7 @@ No number about memory is `counted`. Each part works its own out from what it ho
 | `engines` | The programs of the fault rules and the engines that run them, worked out from the length of each program. A rule that keeps a long history of its inputs takes more than this says. |
 | `point_table` | The points with their last values, and the commands that are not over. |
 | `driver` | The points that the driver reads, and its record of the last requests to the devices. |
-| `api` | The connections that are open with the answers that wait on them, and what the API has ready for its streams. An answer that the API is still working out is not in it, and neither are the older values of the points that it keeps for a stream whose program takes nothing. It can be 0 in the first lines, when the API has not begun yet. |
+| `api` | The connections that are open with the answers that wait on them, and what the API has ready for its streams. Three things are not in it: an answer that the API is still working out, the body of a request that is still arriving, which has at most 64 KiB, and the older values of the points that it keeps for a stream whose program takes nothing. It can be 0 in the first lines, when the API has not begun yet. |
 | `log_queue` | Lines of the log that nobody has taken yet, and the room for them. |
 
 The store has no line. The node has up to nine connections to it, and each of them can keep about 2 MB of the database in

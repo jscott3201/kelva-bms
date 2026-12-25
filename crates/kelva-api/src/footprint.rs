@@ -30,8 +30,9 @@ impl ApiFootprint {
     /// About how many bytes the API takes now, with every connection that is open. Zero when no API is there.
     ///
     /// It has the bytes of an answer that wait for their caller, and the message of a stream that waits behind them. Not in
-    /// it are an answer that is being worked out, and an older reading of the points that a stream keeps while its client
-    /// takes nothing. Nobody waits for whoever asks.
+    /// it are an answer that is being worked out, an older reading of the points that a stream keeps while its client takes
+    /// nothing, and a body that arrives. The room for that one ends at `Limits::body_bytes`, and is less than twice as much
+    /// for a moment while it grows. Nobody waits for whoever asks.
     #[must_use]
     pub fn bytes(&self) -> u64 {
         self.0.load(Relaxed)
