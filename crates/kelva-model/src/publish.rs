@@ -146,7 +146,7 @@ pub struct Request<'a> {
 /// Who publishes. Only the node file can say that the node file has made a site revision, and it has to say which file.
 #[derive(Clone, Copy, Debug)]
 pub enum PublishedBy<'a> {
-    /// Anybody but the service [`NodeService::NodeFile`].
+    /// Anybody but the service [`NodeService::NodeFile`], whose publish is refused as [`Refused::WhichNodeFile`] here.
     Actor(&'a Actor),
     /// The node's settings file, at a start.
     NodeFile {

@@ -94,6 +94,8 @@ fn every_open_draft_of_the_node_file_is_discarded_and_none_of_anybody_else() {
         drafts.collect::<Vec<_>>()
     };
     let (before, entries) = (read(&mut site), site.entries().len());
+    site.clock.advance(Duration::from_secs(1));
+    let discarded = Some((file.actor.words(), site.clock.clock().now().civil()));
     assert_eq!(site.discard_all_of_the_file(), Ok(all(4, 0)));
     for ((number, before), (_, after)) in before.into_iter().zip(read(&mut site)) {
         let expected = if number < 5 {
@@ -101,11 +103,10 @@ fn every_open_draft_of_the_node_file_is_discarded_and_none_of_anybody_else() {
                 revision: before.at.revision + 1,
                 ..before.at
             };
-            let discarded = Some((file.actor.words(), after.discarded.clone().unwrap().1));
             Draft {
                 at,
                 state: State::Discarded,
-                discarded,
+                discarded: discarded.clone(),
                 ..before
             }
         } else {
