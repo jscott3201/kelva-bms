@@ -261,7 +261,8 @@ const RULES: &[Rule] = &[
 /// file, and whoever reads the rows of a revision back and builds a part of the node from them.
 ///
 /// A record in the wrong section cannot be seen here, because the section is taken from the declaration of the record.
-/// Whoever makes [`SiteRows`] out of the sections of a head refuses a record that is outside its section first.
+/// Whoever makes [`SiteRows`] out of the sections of a head refuses a record that is outside its section first, as
+/// [`HeadRows`](crate::rows::HeadRows) does.
 #[must_use]
 pub fn of_rows(rows: &SiteRows) -> Listed<RowFinding> {
     let mut sections: BTreeMap<Section, Records> = BTreeMap::new();
