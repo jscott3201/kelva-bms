@@ -62,6 +62,7 @@ mod wanted;
 mod whole_file;
 
 use std::cell::RefCell;
+use std::fmt;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -91,8 +92,7 @@ pub const MAX_POINTS: usize = 256;
 ///
 /// Every id in it is of its kind, every reference in it leads to a point or the device of it, every input of
 /// the rule has one point that fits, and every point of the allow list can be written. Nothing in it changes
-/// while the node runs.
-#[derive(Debug)]
+/// while the node runs. Its debug form has no name and no reason that a person has written.
 pub struct Configuration {
     file: Digest,
     zone_of_the_check: TimeZone,
@@ -194,6 +194,36 @@ impl Configuration {
     #[must_use]
     pub fn defaults(&self) -> &[AppliedDefault] {
         &self.defaults
+    }
+}
+
+impl fmt::Debug for Configuration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Each field stands here, so whoever adds one decides whether it can be shown.
+        let Self {
+            file,
+            zone_of_the_check,
+            zones: _,
+            site,
+            beside_the_rows,
+            level_table,
+            allow_list,
+            store,
+            api,
+            defaults,
+        } = self;
+        f.debug_struct("Configuration")
+            .field("file", file)
+            .field("zone_of_the_check", zone_of_the_check.name())
+            .field("site", site)
+            .field("beside_the_rows", beside_the_rows)
+            // It keeps the name of whoever confirmed it to itself.
+            .field("level_table", level_table)
+            .field("allow_list", allow_list)
+            .field("store", store)
+            .field("api", api)
+            .field("defaults", defaults)
+            .finish_non_exhaustive()
     }
 }
 
