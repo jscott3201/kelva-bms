@@ -1,19 +1,20 @@
 //! What the check of a node file says of the next start, held against that start.
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 
-use kelva_base::store::{Look, ReadTables, Shape, StoreError};
+use kelva_base::store::{InTheWay, Look, ReadTables, Shape, StoreError};
 use kelva_model::revision::Unreadable;
 use kelva_model::section::Section;
 use rusqlite::Transaction;
 use serde_json::json;
 
-use super::building::{Building, Log, SECOND, mode, tables};
-use super::counting::{after, files};
+use super::building::{Building, Folder, Log, SECOND, mode, tables};
+use super::counting::{after, files, refused};
 use super::publishing::{HAS_CHANGED, beside_a_hanging_thread, count, leave_no_site_revision};
 use super::site_store::SiteStore;
 use crate::configuration::time_zone_row;
@@ -179,7 +180,7 @@ async fn a_zone_of_the_file_that_the_site_does_not_take_is_said_with_the_reason(
                     Not of the file: the site keeps its time zone, and the one of the node file is not used; if that of the \
                     site is right, take `time_zone` out of the file. The file names \"America/Chicago\" and the site has \
                     \"Asia/Tokyo\": somebody else has set that of the site.\n\
-                    Only the site was compared. ";
+                    Only the site was read and compared. ";
     assert!(says.starts_with(expected), "{says}");
     assert_eq!(building.starts_as_foretold().await, [""; 0]);
 }
@@ -208,16 +209,16 @@ async fn of_many_changes_the_strongest_is_told_and_the_rest_is_counted() {
 #[test]
 fn only_what_a_look_has_found_in_the_store_refuses_a_start_and_not_that_a_look_has_failed() {
     let other = || StoreError::Sqlite("words".to_owned());
-    for (error, is_damaged, is_refused) in [
-        (StoreError::OtherProgram, false, true),
-        (StoreError::OtherShape("points_claim"), false, true),
-        (other(), true, true),
-        (other(), false, false),
-        (StoreError::Busy, false, false),
-        (StoreError::Full, false, false),
-        (StoreError::ReadOnly, false, false),
-        (StoreError::Gone, false, false),
-        (StoreError::Setting("temp_store"), false, false),
+    for (error, in_the_way, is_refused) in [
+        (StoreError::OtherProgram, None, true),
+        (StoreError::OtherShape("points_claim"), None, true),
+        (other(), Some(InTheWay::Damage), true),
+        (other(), None, false),
+        (StoreError::Busy, None, false),
+        (StoreError::Full, None, false),
+        (StoreError::ReadOnly, None, false),
+        (StoreError::Gone, None, false),
+        (StoreError::Setting("temp_store"), None, false),
     ] {
         let of_the_head = NoHead::NotRead(Unreadable::Store(error.clone()).into());
         for why in [
@@ -225,7 +226,7 @@ fn only_what_a_look_has_found_in_the_store_refuses_a_start_and_not_that_a_look_h
             StartFailed::Head(Box::new(of_the_head)),
         ] {
             let refused = why.to_string();
-            let outlook = what_it_means(Path::new("/node.db"), Err(why), is_damaged);
+            let outlook = what_it_means(Path::new("/node.db"), Err(why), in_the_way);
             let expected = if is_refused {
                 assert!(matches!(outlook, Outlook::Refused(_)), "{outlook:?}");
                 refused
@@ -240,6 +241,121 @@ fn only_what_a_look_has_found_in_the_store_refuses_a_start_and_not_that_a_look_h
             assert_eq!(outlook.to_string(), expected);
         }
     }
+}
+
+/// The start would not refuse it, and that is why nobody may take the answer for a yes. The first reading has found it, and the
+/// file can be back by the second.
+#[tokio::test(start_paused = true)]
+async fn a_log_that_lies_alone_is_told_whatever_else_was_found_and_no_start_is_advised() {
+    let (building, node) = Building::with_node().await;
+    assert!(node.node.stop().await.is_in_order());
+    let store = building.store();
+    for (is_there, begins) in [(true, " is empty, but"), (false, " is not there, but")] {
+        let alone = Some(InTheWay::LogAlone {
+            bytes: 4152,
+            is_there,
+        });
+        let file = building.configuration();
+        for taken in [
+            takes(&Look::at(&store), true, &file).await,
+            Err(StartFailed::Store(StoreError::Gone)),
+        ] {
+            let outlook = what_it_means(&store, taken, alone);
+            assert!(matches!(outlook, Outlook::NotKnown(_)), "{outlook:?}");
+            let expected = format!(
+                "The store {store:?}{begins} the log beside it has 4152 bytes: what was stored last, or all of it. Do not \
+                 start the node. It would begin with an empty store, and what the log has would be lost. Copy the whole \
+                 folder of the store before you do anything else. Never put an older copy of the store beside this log: the two \
+                 would be mixed, and nothing would tell."
+            );
+            assert_eq!(outlook.to_string(), expected);
+        }
+    }
+}
+
+/// The start reads more than the site. It is refused here because its counter is used up, or because the end of the journal is
+/// damaged.
+#[tokio::test(start_paused = true)]
+async fn what_is_wrong_outside_of_the_site_is_not_seen_and_the_check_says_so() {
+    let used_up = format!("UPDATE base_start SET start = {}", i64::MAX);
+    let damaged = "PRAGMA ignore_check_constraints = ON; UPDATE base_journal SET hash = x'00' \
+                   WHERE sequence = (SELECT max(sequence) FROM base_journal)";
+    for does in [&*used_up, damaged] {
+        let building = after(does).await;
+        let why = refused(&building).await;
+        assert!(matches!(why, StartFailed::NotCounted(_)), "{why:?}");
+        let says = building.takes().await.to_string();
+        let but = "If something else in the store is damaged, a start can still be refused.";
+        assert!(
+            says.starts_with("A start would change nothing of the site."),
+            "{says}"
+        );
+        assert!(says.ends_with(but), "{says}");
+    }
+}
+
+/// Another program has had the store without a write-ahead log, and was killed in the middle of a change. The file has a part of
+/// it.
+#[tokio::test(start_paused = true)]
+async fn the_change_of_a_killed_program_is_left_to_the_start_which_takes_it_back() {
+    let building = after("PRAGMA journal_mode = DELETE").await;
+    let store = building.store();
+    let other = rusqlite::Connection::open(&store).unwrap();
+    let begins = "PRAGMA foreign_keys = OFF; PRAGMA cache_size = 2; BEGIN IMMEDIATE; DELETE FROM base_journal;
+                  CREATE TABLE theirs (x TEXT);
+                  WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+                  INSERT INTO theirs SELECT hex(zeroblob(500)) FROM n;";
+    other.execute_batch(begins).unwrap();
+    let left = files(&building);
+    drop(other);
+    for (name, bytes) in &left {
+        fs::write(store.with_file_name(name), bytes).unwrap();
+    }
+    assert!(left["node.db-journal"].len() > 512);
+    let Outlook::NotKnown(why) = building.outlook().await else {
+        panic!("it was looked into");
+    };
+    let expected = format!(
+        "This check has not looked into the store {store:?}: a program was killed in the middle of a change to it, and the \
+         journal of that change is still beside it. The next start takes the change back first. So this check does not say what \
+         a start would change, and what is in the store can still refuse one. Leave the journal where it is: without it the \
+         store is damaged."
+    );
+    assert_eq!(why, expected);
+    let node = building.start("first").await;
+    assert_eq!(count(&building, "model_revision"), "1");
+    assert_eq!(count(&building, "base_start"), "2");
+    assert!(!tables(&store).contains(&"theirs".to_owned()));
+    assert!(node.node.stop().await.is_in_order());
+}
+
+/// A start makes the store at the end of the link, and no folder for it.
+#[tokio::test(start_paused = true)]
+async fn a_link_to_where_no_store_is_yet_is_told_as_the_start_takes_it() {
+    let (building, elsewhere) = (Building::new().await, Folder::new());
+    let folder = elsewhere.store().with_file_name("of the store");
+    let (store, place) = (building.store(), folder.join("node.db"));
+    symlink(&place, &store).unwrap();
+    let Outlook::NotKnown(why) = of(&building.configuration()).await else {
+        panic!("there is no folder");
+    };
+    let begins = format!(
+        "There is no store {store:?} yet, and no folder for it: it is a link to {place:?}. A start does not make the folder and \
+         is refused without it. If that is on a disk that is missing now, the store can be there, so bring the disk back first. "
+    );
+    assert!(why.starts_with(&begins), "{why}");
+    let why = building.try_start("first").await.err().unwrap().why;
+    assert!(matches!(why, StartFailed::Store(_)), "{why:?}");
+
+    fs::create_dir(&folder).unwrap();
+    let Outlook::Takes(takes) = of(&building.configuration()).await else {
+        panic!("the folder is there");
+    };
+    let begins = format!("There is no store {store:?} yet. The first start makes it ");
+    assert!(takes.to_string().starts_with(&begins), "{takes}");
+    let node = building.start("first").await;
+    assert!(node.node.stop().await.is_in_order());
+    assert!(place.is_file());
 }
 
 #[test]
@@ -323,7 +439,7 @@ async fn without_an_answer_to_who_has_set_the_zone_nothing_is_said_for_sure() {
         };
         let file = building.configuration();
         let takes = beside_a_hanging_thread(SECOND, takes(&store, true, &file)).await;
-        let outlook = what_it_means(&building.store(), takes, false);
+        let outlook = what_it_means(&building.store(), takes, None);
         let says = outlook.to_string();
         if is_wrong {
             assert!(matches!(outlook, Outlook::NotKnown(_)), "{says}");

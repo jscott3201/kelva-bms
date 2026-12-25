@@ -38,11 +38,11 @@ end. Every value stays on the equipment then, and nobody ends it in time, so sta
 once. On Linux it goes on with these values. After a restart of the machine, and on every other system,
 it releases them.
 
---check changes nothing and opens no network, so you can run it beside a node that runs. It reads the time
-zone files of the machine and the store that the file names, so run it on the machine that the node is for,
-as the user that runs the node or as root. It ends with 0 when the file is accepted, with 1 when the file is
-refused or a start with it would be, and with 2 when there was no file to check. When it could not look into
-the store, it says so and why, and ends with 0.";
+--check changes nothing that is stored and opens no network, so you can run it beside a node that runs. It
+reads the time zone files of the machine and the store that the file names, so run it on the machine that
+the node is for, as the user that runs the node or as root. It ends with 0 when the file is accepted, with 1
+when the file is refused or a start with it would be, and with 2 when there was no file to check. When it
+could not look into the store, it says so and why, and ends with 0. It reads only the site in the store.";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -103,7 +103,7 @@ fn start(path: &Path) -> Result<bool, (u8, String)> {
     run::run(path, configuration).map_err(|error| (1, error))
 }
 
-/// Checks the file at `path`, and says what a start would do with it. It changes nothing.
+/// Checks the file at `path`, and says what a start would do with it. It changes nothing that is stored.
 fn check(path: &Path) -> Result<String, (u8, String)> {
     let configuration = read(path)?;
     let outlook = look_ahead(&configuration);

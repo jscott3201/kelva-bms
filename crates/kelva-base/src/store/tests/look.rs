@@ -3,6 +3,7 @@
 use std::os::unix::fs::symlink;
 
 use super::*;
+use crate::store::files::LOG_HEADER;
 
 /// The notes that a look finds, and how many letters.
 fn seen(look: &Look) -> Result<(Vec<String>, i64), StoreError> {
@@ -25,7 +26,7 @@ fn a_table_that_is_missing_is_empty_for_a_look_and_is_still_missing_after_it() {
     assert_eq!(look.check(&[LETTERS, NOTES], &["base_old"]), Ok(()));
     assert_eq!(seen(&look), nothing);
     assert!(fs::read_dir(&folder.0).unwrap().next().is_none());
-    // A start that was killed at once has left this.
+    // A start that was killed at once has left an empty file.
     fs::write(folder.file(), "").unwrap();
     assert_eq!(seen(&look), nothing);
     assert_eq!(fs::metadata(folder.file()).unwrap().len(), 0);
@@ -40,7 +41,7 @@ fn a_table_that_is_missing_is_empty_for_a_look_and_is_still_missing_after_it() {
     assert!(folder.files() == before, "the file changed");
     let missing = open_to_read(&folder.file(), &[LETTERS]).map(drop);
     assert_eq!(missing, Err(StoreError::NoTable));
-    assert!(!look.has_found_damage());
+    assert_eq!(look.in_the_way(), None);
     // The next one who writes takes what the look has left beside the file.
     let (_store, mut writer) = open(&folder);
     write(&mut writer, "two").unwrap();
@@ -63,6 +64,132 @@ fn a_look_sees_what_a_killed_node_has_left_in_the_log_and_leaves_it_there() {
     let (_store, mut writer) = open(&left);
     write(&mut writer, "two").unwrap();
     assert_eq!(notes(&left), ["one", "two"]);
+}
+
+/// SQLite deletes a log beside an empty file at the first read, also when it only reads. The writer still has its log open, or
+/// was killed.
+#[test]
+fn a_look_leaves_a_log_that_lies_alone_and_says_that_it_does() {
+    for (is_there, is_running, is_linked) in [
+        (true, true, false),
+        (true, false, false),
+        (true, false, true),
+        (false, true, false),
+        (false, false, false),
+        (false, false, true),
+    ] {
+        let case = format!("there {is_there}, running {is_running}, linked {is_linked}");
+        let folder = Folder::new();
+        let (store, mut writer) = open(&folder);
+        write(&mut writer, "one").unwrap();
+        let left = match is_running {
+            true => &folder,
+            false => &folder.as_after_a_kill(),
+        };
+        let links = Folder::new();
+        let elsewhere = links.0.join("taken away");
+        if is_there {
+            fs::write(left.file(), "").unwrap();
+        } else {
+            fs::rename(left.file(), &elsewhere).unwrap();
+        }
+        let path = if is_linked {
+            // One of them says where it leads from its own folder.
+            symlink("second", links.file()).unwrap();
+            symlink(left.file(), links.0.join("second")).unwrap();
+            links.file()
+        } else {
+            left.file()
+        };
+        let before = left.files();
+        let bytes = fs::metadata(left.log()).unwrap().len();
+        assert!(bytes > LOG_HEADER, "{case}");
+        let look = Look::at(&path);
+        assert_eq!(look.place(), Ok(left.file()), "{case}");
+        assert_eq!(look.check(&[NOTES], &[]), Err(StoreError::Gone), "{case}");
+        let alone = InTheWay::LogAlone { bytes, is_there };
+        assert_eq!(look.in_the_way(), Some(alone), "{case}");
+        seen(&look).unwrap_err();
+        assert!(left.files() == before, "the files changed: {case}");
+
+        // The one that runs has everything in its log, and puts it into the empty file when it ends.
+        if is_there && is_running {
+            write(&mut writer, "two").unwrap();
+            drop((store, writer));
+            assert_eq!(notes(&folder), ["one", "two"], "{case}");
+        }
+        // The very file from beside this log.
+        if !is_there {
+            fs::rename(&elsewhere, left.file()).unwrap();
+            assert_eq!(seen(&look), Ok((words(&["one"]), 0)), "{case}");
+        }
+    }
+}
+
+/// The header is the first that SQLite writes into a log. A look leaves it there all the same.
+#[test]
+fn a_log_with_nothing_but_its_header_is_as_none_and_one_byte_more_is_not() {
+    for is_there in [true, false] {
+        let folder = Folder::new();
+        if is_there {
+            fs::write(folder.file(), "").unwrap();
+        }
+        for (bytes, is_as_none) in [(0, true), (32, true), (33, false)] {
+            let case = format!("there {is_there}, {bytes} bytes");
+            fs::write(folder.log(), vec![7; bytes]).unwrap();
+            let before = folder.files();
+            let look = Look::at(&folder.file());
+            assert_eq!(look.check(&[NOTES], &[]).is_ok(), is_as_none, "{case}");
+            assert_eq!(look.in_the_way().is_none(), is_as_none, "{case}");
+            assert!(folder.files() == before, "the files changed: {case}");
+        }
+    }
+}
+
+/// Nobody can say what is in it then. So it is not as in an empty folder.
+#[test]
+fn a_log_that_cannot_be_looked_at_is_not_taken_for_none() {
+    for is_there in [true, false] {
+        let folder = Folder::new();
+        if is_there {
+            fs::write(folder.file(), "").unwrap();
+        }
+        // It leads to itself.
+        symlink(folder.log(), folder.log()).unwrap();
+        let look = Look::at(&folder.file());
+        let refused = look.check(&[NOTES], &[]);
+        assert!(matches!(refused, Err(StoreError::Sqlite(_))), "{refused:?}");
+        assert_eq!(look.in_the_way(), None);
+        assert_eq!(folder.file().exists(), is_there);
+    }
+}
+
+/// Whoever opens the file to write plays the journal back into it. A start does so.
+#[test]
+fn a_look_does_not_take_back_what_a_killed_program_had_begun() {
+    let folder = Folder::new();
+    let (store, mut writer) = open(&folder);
+    write(&mut writer, "one").unwrap();
+    drop((store, writer));
+    // More than the cache takes, so that a part of it is in the file before the change is stored.
+    let begins = "PRAGMA journal_mode = DELETE; PRAGMA cache_size = 2; BEGIN IMMEDIATE;
+                  WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+                  INSERT INTO base_note SELECT i, hex(zeroblob(500)) || i FROM n;";
+    let killed = other(&folder, begins);
+    let left = folder.as_after_a_kill();
+    drop(killed);
+    let before = left.files();
+    assert!(
+        before
+            .iter()
+            .any(|(name, bytes)| name.ends_with("-journal") && bytes.len() > 512)
+    );
+    let look = Look::at(&left.file());
+    seen(&look).unwrap_err();
+    assert_eq!(look.in_the_way(), Some(InTheWay::Journal));
+    assert!(left.files() == before, "the files changed");
+    drop(open(&left));
+    assert_eq!(notes(&left), ["one"]);
 }
 
 /// Both see one moment, and nobody waits for anybody.
@@ -126,7 +253,7 @@ fn a_look_refuses_what_a_start_refuses_and_with_the_same_error() {
         });
         assert_eq!(looked, started, "{does}");
         assert_eq!(looked.is_err(), is_refused, "{does}");
-        assert!(!look.has_found_damage(), "{does}");
+        assert_eq!(look.in_the_way(), None, "{does}");
     }
 }
 
@@ -138,7 +265,8 @@ fn a_look_tells_a_damaged_file_from_one_that_it_cannot_read() {
     let look = Look::at(&folder.file());
     let again = look.clone();
     look.check(&[NOTES], &[]).unwrap_err();
-    assert!(look.has_found_damage() && again.has_found_damage());
+    assert_eq!(look.in_the_way(), Some(InTheWay::Damage));
+    assert_eq!(again.in_the_way(), look.in_the_way());
 
     let folder = Folder::new();
     let (store, mut writer) = open(&folder);
@@ -152,9 +280,9 @@ fn a_look_tells_a_damaged_file_from_one_that_it_cannot_read() {
     let look = Look::at(&folder.file());
     // The first page has the shapes, and is as it was.
     assert_eq!(look.check(&[NOTES], &[]), Ok(()));
-    assert!(!look.has_found_damage());
+    assert_eq!(look.in_the_way(), None);
     seen(&look).unwrap_err();
-    assert!(look.has_found_damage());
+    assert_eq!(look.in_the_way(), Some(InTheWay::Damage));
 
     for path in [folder.0.clone(), folder.file()] {
         let look = Look::at(&path);
@@ -163,7 +291,7 @@ fn a_look_tells_a_damaged_file_from_one_that_it_cannot_read() {
             Ok::<_, StoreError>(())
         });
         assert!(matches!(refused, Err(StoreError::Sqlite(_))), "{refused:?}");
-        assert!(!look.has_found_damage(), "{path:?}");
+        assert_eq!(look.in_the_way(), None, "{path:?}");
     }
 }
 

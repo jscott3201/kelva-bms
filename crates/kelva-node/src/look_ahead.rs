@@ -9,7 +9,7 @@
 //!
 //! It stores nothing and takes no lock, so it answers beside a node that runs. It only [looks](Look) at the store, and for
 //! that it has to be the user whose file it is, or root. Anybody else could leave a log and an index there that the node may
-//! not write to.
+//! not write to. It does not open a file that is empty, because SQLite would delete the log beside it.
 //!
 //! # What it knows
 //!
@@ -18,11 +18,14 @@
 //! | rows of the head that the start refuses, a table or a file that is not this node's, a damaged file | [a start is refused](Outlook::Refused) |
 //! | a store that is busy, or that it may not read | [nobody knows](Outlook::NotKnown), and why |
 //! | no answer to who has set the time zone, where the start would be refused without one | [nobody knows](Outlook::NotKnown): the start asks again |
+//! | the journal of a program that was killed in the middle of a change | [nobody knows](Outlook::NotKnown): a start takes that change back first |
 //! | no store | what the first start publishes, or that its folder is missing |
+//! | a log beside a store that is empty or not there | [nobody knows](Outlook::NotKnown), and that no node is to start: it would not be refused, and what the log has would be lost |
 //!
-//! **It compares the site and nothing else,** and says so. A start also journals whether the allow list, the level table and
-//! the commands per minute are others than at the last one. That is no change of the site, and nobody may take the answer for
-//! one about them.
+//! **It reads and compares the site and nothing else,** and says so. A start also journals whether the allow list, the level
+//! table and the commands per minute are others than at the last one. That is no change of the site, and nobody may take the
+//! answer for one about them. A start also reads the end of the journal, its own counter and the ledger of the claims, and
+//! can be refused for what is wrong there.
 //!
 //! A restore that was cut off refuses every start as well, and there is none yet. Its record is to be looked for before
 //! anything else here ("The last step of a restore on a stopped node").
@@ -36,10 +39,11 @@ use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use kelva_base::store::{Look, ReadTables, StoreError};
+use kelva_base::store::{InTheWay, Look, ReadTables, StoreError};
 use kelva_base::time_zone::TimeZone;
 use kelva_model::revision::Unreadable;
 use kelva_model::rows::HeadNotRead;
+use rustix::fs::{Access, access};
 use rustix::process::geteuid;
 use tokio::runtime::Builder;
 
@@ -126,8 +130,9 @@ impl fmt::Display for Takes {
         }
         if self.is_there {
             f.write_str(
-                "\nOnly the site was compared. Whether the allow list, the level table, the commands per minute or a setting \
-                 of the node itself is another one than at the last start, this check does not say.",
+                "\nOnly the site was read and compared. Whether the allow list, the level table, the commands per minute or a \
+                 setting of the node itself is another one than at the last start, this check does not say. If something \
+                 else in the store is damaged, a start can still be refused.",
             )?;
         }
         Ok(())
@@ -156,19 +161,19 @@ pub(crate) async fn of(file: &Configuration) -> Outlook {
         Ok(is_there) => is_there,
         Err(why) => return Outlook::NotKnown(not_looked(path, &why)),
     };
-    // The service unit of a node can make it just before the start, so this refuses nothing.
-    if !is_there && !path.parent().is_some_and(Path::is_dir) {
-        return Outlook::NotKnown(format!(
-            "There is no store {path:?} yet, and no folder for it. A start does not make the folder and is refused without it. \
-             With it, the first start makes the store and publishes the site."
-        ));
-    }
     let look = Look::at(path);
+    let place = match look.place() {
+        Ok(place) => place,
+        Err(why) => return Outlook::NotKnown(not_looked(path, &why)),
+    };
+    if !is_there && !place.parent().is_some_and(Path::is_dir) {
+        return Outlook::NotKnown(no_folder(path, &place));
+    }
     let taken = match look.check(&TABLES, &NO_LONGER) {
         Ok(()) => takes(&look, is_there, file).await,
         Err(why) => Err(StartFailed::Store(why)),
     };
-    what_it_means(path, taken, look.has_found_damage())
+    what_it_means(path, taken, look.in_the_way())
 }
 
 /// The steps of the start itself, with the same functions.
@@ -200,6 +205,45 @@ fn not_looked(store: &Path, why: &dyn fmt::Display) -> String {
     )
 }
 
+/// The service unit of a node can make the folder just before the start, so this refuses nothing.
+fn no_folder(store: &Path, place: &Path) -> String {
+    let is_link = fs::symlink_metadata(store).is_ok();
+    let (because, first) = match is_link {
+        // Such a link mostly leads to a disk that is not there now.
+        true => (
+            format!(": it is a link to {place:?}"),
+            "If that is on a disk that is missing now, the store can be there, so bring the disk back first. ",
+        ),
+        false => (String::new(), ""),
+    };
+    format!(
+        "There is no store {store:?} yet, and no folder for it{because}. A start does not make the folder and is refused \
+         without it. {first}With the folder and no store in it, the first start makes the store and publishes the site."
+    )
+}
+
+/// `bytes` is what the log has.
+fn log_alone(store: &Path, bytes: u64, is_there: bool) -> String {
+    let what = match is_there {
+        true => format!("The store {store:?} is empty"),
+        false => format!("The store {store:?} is not there"),
+    };
+    format!(
+        "{what}, but the log beside it has {bytes} bytes: what was stored last, or all of it. Do not start the node. It would \
+         begin with an empty store, and what the log has would be lost. Copy the whole folder of the store before you do \
+         anything else. Never put an older copy of the store beside this log: the two would be mixed, and nothing would tell."
+    )
+}
+
+fn journal(store: &Path) -> String {
+    format!(
+        "This check has not looked into the store {store:?}: a program was killed in the middle of a change to it, and the \
+         journal of that change is still beside it. The next start takes the change back first. So this check does not say \
+         what a start would change, and what is in the store can still refuse one. Leave the journal where it is: without it \
+         the store is damaged."
+    )
+}
+
 /// Whether there is a store at `path`, or why this process may not look at it.
 fn may_look(path: &Path) -> Result<bool, String> {
     let found = match fs::metadata(path) {
@@ -212,7 +256,11 @@ fn may_look(path: &Path) -> Result<bool, String> {
     if !found.is_file() {
         return Err("it is no file".to_owned());
     }
-    is_for(found.uid(), geteuid().as_raw()).map(|()| true)
+    is_for(found.uid(), geteuid().as_raw())?;
+    // Nobody opens one that is empty, so this has to be asked. It is not opened here either: whoever closes a file takes away
+    // the locks that its process has on it.
+    access(path, Access::READ_OK).map_err(|error| error.to_string())?;
+    Ok(true)
 }
 
 /// Whether the user `user` may look at a store that belongs to `owner`.
@@ -231,12 +279,20 @@ pub(crate) fn is_for(owner: u32, user: u32) -> Result<(), String> {
     ))
 }
 
-/// What the outcome of the steps for a look says of a start that comes. `is_damaged` is whether the look has found the file so.
+/// What the outcome of the steps for a look says of a start that comes, and what the look has found in its way.
 pub(crate) fn what_it_means(
     store: &Path,
     taken: Result<Takes, StartFailed>,
-    is_damaged: bool,
+    in_the_way: Option<InTheWay>,
 ) -> Outlook {
+    match in_the_way {
+        // Also when a later reading has found the store as it should be.
+        Some(InTheWay::LogAlone { bytes, is_there }) => {
+            return Outlook::NotKnown(log_alone(store, bytes, is_there));
+        }
+        Some(InTheWay::Journal) => return Outlook::NotKnown(journal(store)),
+        Some(InTheWay::Damage) | None => {}
+    }
     let why = match taken {
         Ok(takes) => return Outlook::Takes(takes),
         Err(why) => why,
@@ -262,7 +318,7 @@ pub(crate) fn what_it_means(
     };
     match of_the_store {
         StoreError::OtherProgram | StoreError::OtherShape(_) => Outlook::Refused(why),
-        StoreError::Sqlite(_) if is_damaged => Outlook::Refused(why),
+        StoreError::Sqlite(_) if in_the_way == Some(InTheWay::Damage) => Outlook::Refused(why),
         // The look itself has failed, and a start may find the store as it should be.
         _ => Outlook::NotKnown(not_looked(store, of_the_store)),
     }

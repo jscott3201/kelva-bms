@@ -5,7 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, TcpListener, UdpSocket};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
 
@@ -192,14 +192,24 @@ fn a_store_of_another_user_is_not_looked_into_and_no_file_is_left_beside_it() {
 #[test]
 fn a_store_that_the_check_cannot_look_into_ends_it_with_0_and_the_reason() {
     let folder = Folder::new();
-    fs::write(folder.at("closed.db"), "").unwrap();
-    let closed = fs::Permissions::from_mode(0o000);
-    fs::set_permissions(folder.at("closed.db"), closed).unwrap();
+    for (closed, bytes) in [("closed.db", "text"), ("empty.db", "")] {
+        fs::write(folder.at(closed), bytes).unwrap();
+        let nobody = fs::Permissions::from_mode(0o000);
+        fs::set_permissions(folder.at(closed), nobody).unwrap();
+    }
     fs::create_dir(folder.at("folder.db")).unwrap();
+    fs::create_dir(folder.at("closed")).unwrap();
+    let nobody = fs::Permissions::from_mode(0o000);
+    fs::set_permissions(folder.at("closed"), nobody).unwrap();
+    symlink("log.db-wal", folder.at("log.db-wal")).unwrap();
     let not_looked = "This check has not looked into the store ";
     for (store, begins, why) in [
-        ("closed.db", not_looked, "unable to open database file"),
+        ("closed.db", not_looked, "Permission denied"),
+        ("empty.db", not_looked, "Permission denied"),
         ("folder.db", not_looked, "it is no file"),
+        // Whether a store is there, or something in its log, nobody can say.
+        ("closed/node.db", not_looked, "Permission denied"),
+        ("log.db", not_looked, "symbolic links"),
         (
             "nowhere/node.db",
             "There is no store ",
@@ -218,7 +228,17 @@ fn a_store_that_the_check_cannot_look_into_ends_it_with_0_and_the_reason() {
         let last = output.lines().last().unwrap();
         assert!(last.starts_with(&format!("{begins}{store:?}")), "{output}");
         assert!(last.contains(why), "{output}");
-        assert_eq!(files(&folder), ["closed.db", "folder.db", "node.toml"]);
+        assert_eq!(
+            files(&folder),
+            [
+                "closed",
+                "closed.db",
+                "empty.db",
+                "folder.db",
+                "log.db-wal",
+                "node.toml"
+            ]
+        );
     }
 }
 
@@ -278,7 +298,10 @@ fn help_and_version_print_on_stdout() {
         assert_eq!(code, 0);
         assert!(output.contains("kelva-node --check <file>"), "{output}");
         assert!(output.contains("kelva-node --config <file>"), "{output}");
-        assert!(output.contains("--check changes nothing"), "{output}");
+        assert!(
+            output.contains("--check changes nothing that is stored"),
+            "{output}"
+        );
     }
 }
 

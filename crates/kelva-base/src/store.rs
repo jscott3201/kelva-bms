@@ -78,7 +78,7 @@ pub use self::checkpoint::Checkpoints;
 use self::files::{FileNumber, Files, number_at, number_of};
 pub use self::guard::Trips;
 pub use self::holding::{Holder, LockTimes, LongHold};
-pub use self::look::{Look, ReadTables};
+pub use self::look::{InTheWay, Look, ReadTables};
 pub use self::prepared::{Done, MOST_BYTES, MOST_STEPS, Prepared, Statement, Step};
 pub use self::queue::LongestWaits;
 use self::queue::{Lane, Queue};

@@ -4,7 +4,7 @@
 //! has to be the node's all the same.
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::os::unix::fs::MetadataExt;
 use std::process::Command;
 
@@ -61,6 +61,62 @@ async fn beside_a_running_node_the_check_answers_and_the_node_goes_on() {
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
     assert!(site.fans_slot_is_empty().await);
     assert!(node.lines_with("ERROR").is_empty(), "{:#?}", node.log);
+}
+
+/// SQLite takes a log beside an empty file for one that belongs to nothing, and deletes it as soon as somebody reads the file.
+/// Here the log has the whole store. The node that runs has it open, and goes on with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_log_beside_a_store_that_is_empty_or_gone_is_still_there_after_the_check() {
+    for (is_there, is_running) in [(true, true), (true, false), (false, true), (false, false)] {
+        let case = format!("there {is_there}, running {is_running}");
+        let site = Site::new().await;
+        let mut node = site.start();
+        if !is_running {
+            node.signal(Signal::KILL);
+            assert_eq!(node.end_within(LONG), None);
+        }
+        if is_there {
+            let store = OpenOptions::new().write(true).open(site.store());
+            store.unwrap().set_len(0).unwrap();
+        } else {
+            fs::remove_file(site.store()).unwrap();
+        }
+        let before = files(&site);
+        let log = &before["node.db-wal"].1;
+        let says = check(&site, NAME, "Proof of the fan");
+        let last = says.lines().last().unwrap();
+        let begins = match is_there {
+            true => format!(
+                "The store {:?} is empty, but the log beside it has ",
+                site.store()
+            ),
+            false => format!(
+                "The store {:?} is not there, but the log beside it has ",
+                site.store()
+            ),
+        };
+        assert!(last.starts_with(&begins), "{case}: {says}");
+        assert!(last.contains(" Do not start the node. "), "{case}: {says}");
+        let mut after = files(&site);
+        if is_running {
+            // It stores more meanwhile, and only behind what there is.
+            assert!(after["node.db-wal"].1.starts_with(log), "{case}");
+            assert_eq!(after.contains_key("node.db"), is_there, "{case}");
+        } else {
+            assert!(
+                last.contains(&format!(" has {} bytes: ", log.len())),
+                "{says}"
+            );
+            after.retain(|name, _| before.contains_key(name));
+            assert!(after == before, "{case}: {:?}", after.keys());
+        }
+        if is_there && is_running {
+            node.turn_on_the_fan();
+            node.signal(Signal::TERM);
+            assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+            assert!(check(&site, NAME, "Proof of the fan").contains(CHANGES));
+        }
+    }
 }
 
 /// The file names no zone any more, and the site keeps the one that it has. A person who reads "UTC" would expect that the start

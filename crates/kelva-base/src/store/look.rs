@@ -10,18 +10,22 @@
 //! connection that only reads too, and after a kill it builds the index anew from the log. The index has nothing that is
 //! stored. Whoever opens the store next takes both as they are.
 //!
+//! **A file without a byte in it is never opened,** and neither is one that is not there. SQLite takes a log beside such a file
+//! for one that belongs to nothing, and deletes it at the first read, on a connection that only reads too. That log can have
+//! everything that was stored. So a look only says that it is [there alone](InTheWay::LogAlone). One that is no longer than
+//! its header has nothing, and is as none.
+//!
 //! **So nobody may look whose files the node cannot write to.** Its own user may, and so may root: SQLite gives what it makes
 //! for root to the owner of the database. Whoever calls this sees to that. SQLite documents it under "Read-Only Databases" in
 //! [Write-Ahead Logging](https://www.sqlite.org/wal.html), and under "Recovery" in
 //! [WAL-mode File Format](https://www.sqlite.org/walformat.html).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use rusqlite::{Connection, OpenFlags, Transaction};
 
-use super::files::{Files, number_of};
+use super::files::{FileNumber, Files, LOG_HEADER, behind_links, found_at, number_in};
 use super::said::Said;
 use super::{Shape, Store, StoreError, connect, has_table, has_tables, is_new, refuse_tables, set};
 
@@ -52,13 +56,32 @@ impl ReadTables for Store {
     }
 }
 
+/// Why a [`Look`] has failed, where the [`StoreError`] does not tell it from what passes by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InTheWay {
+    /// The file is damaged or is no database. That does not pass by itself, and no start gets by it.
+    Damage,
+    /// The write-ahead log lies alone: what was stored last is in it, or all of it, and the database that it belongs to is
+    /// empty or not at its path. **A start that comes now loses what the log has:** SQLite deletes it as soon as somebody reads
+    /// the empty file beside it.
+    LogAlone {
+        /// How long the log is. That is more than its header, or there would be nothing in it.
+        bytes: u64,
+        /// Whether there is a file at the path, which is empty then.
+        is_there: bool,
+    },
+    /// A program was killed in the middle of a change to the file, which had no write-ahead log then, and its journal is still
+    /// there. Whoever opens the file to write takes that change back first, and so a start does. A look cannot.
+    Journal,
+}
+
 /// A look at the store at a path. Each reading opens the file anew and closes it again. Where there is no file, or an empty
-/// one, it finds a store without any table, as the first start does.
+/// one, it finds a store without any table, as the first start does, unless [its log is there](InTheWay::LogAlone). It does
+/// not open an empty one, so it does not notice that nobody may read it.
 #[derive(Clone, Debug)]
 pub struct Look {
     path: PathBuf,
-    /// An error has only the words of SQLite, which do not say whether it was the file.
-    has_found_damage: Arc<AtomicBool>,
+    in_the_way: Arc<OnceLock<InTheWay>>,
 }
 
 impl Look {
@@ -67,7 +90,7 @@ impl Look {
     pub fn at(path: &Path) -> Self {
         Self {
             path: path.to_owned(),
-            has_found_damage: Arc::default(),
+            in_the_way: Arc::default(),
         }
     }
 
@@ -76,7 +99,8 @@ impl Look {
     ///
     /// # Errors
     ///
-    /// What [`Store::open`], [`Store::refuse_tables`] and [`Store::check`] would say of the file, the first of them.
+    /// What [`Store::open`], [`Store::refuse_tables`] and [`Store::check`] would say of the file, the first of them. And
+    /// [`StoreError::Gone`] when its [log is alone](InTheWay::LogAlone), of which those say nothing.
     pub fn check(&self, shapes: &[Shape], no_longer: &[&'static str]) -> Result<(), StoreError> {
         self.read_tables(&[], |moment| {
             refuse_tables(moment, no_longer)?;
@@ -84,17 +108,27 @@ impl Look {
         })
     }
 
-    /// Whether a reading has failed because the file is damaged or is no database. That does not pass by itself, and no start
-    /// gets by it. After any other error of SQLite nobody knows that.
+    /// What the first reading that failed has found in its way. `None` when none has, or when nobody knows more than its error
+    /// says.
     #[must_use]
-    pub fn has_found_damage(&self) -> bool {
-        self.has_found_damage.load(Ordering::Relaxed)
+    pub fn in_the_way(&self) -> Option<InTheWay> {
+        self.in_the_way.get().copied()
+    }
+
+    /// Where the file of the store is, or where a start makes it: at the end of every link that the path is.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Sqlite`] with the words of the operating system when it does not let anybody follow a link.
+    pub fn place(&self) -> Result<PathBuf, StoreError> {
+        Ok(behind_links(&std::path::absolute(&self.path)?)?)
     }
 
     /// `None` beside the connection when the file has no log. A start gives it one.
     fn open(&self) -> Result<(Connection, Option<Files>), StoreError> {
         let path = std::path::absolute(&self.path)?;
-        let Some(database) = number_of(&path)? else {
+        // Right before the connection. Whoever empties the file after this can still lose the log.
+        let Some(database) = self.number_unless_empty(&path)? else {
             return Ok((Connection::open_in_memory()?, None));
         };
         let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -107,6 +141,25 @@ impl Look {
         let files = Files::of(&connection, &path, database)?;
         files.check_log(&connection)?;
         Ok((connection, Some(files)))
+    }
+
+    /// The number of the file at `path`, and `None` when there is none or it is empty. That is an error when the log beside it
+    /// has something, or when nobody can say whether it has.
+    fn number_unless_empty(&self, path: &Path) -> Result<Option<FileNumber>, StoreError> {
+        let found = found_at(path)?;
+        let is_there = found.is_some();
+        if let Some(found) = found.filter(|it| !it.is_file() || it.len() > 0) {
+            return Ok(Some(number_in(&found)));
+        }
+        let mut log = self.place()?.into_os_string();
+        log.push("-wal");
+        let bytes = found_at(log.as_ref())?.map_or(0, |log| log.len());
+        if bytes > LOG_HEADER {
+            let alone = InTheWay::LogAlone { bytes, is_there };
+            self.in_the_way.get_or_init(|| alone);
+            return Err(StoreError::Gone);
+        }
+        Ok(None)
     }
 
     fn read_now<T, E: From<StoreError>>(
@@ -134,7 +187,9 @@ impl ReadTables for Look {
         let before = Said::so_far();
         let found = self.read_now(shapes, read);
         if found.is_err() && before.was_damaged() {
-            self.has_found_damage.store(true, Ordering::Relaxed);
+            self.in_the_way.get_or_init(|| InTheWay::Damage);
+        } else if found.is_err() && before.was_unfinished() {
+            self.in_the_way.get_or_init(|| InTheWay::Journal);
         }
         found
     }

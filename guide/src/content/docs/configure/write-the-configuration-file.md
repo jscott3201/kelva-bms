@@ -29,8 +29,12 @@ The file takes one BACnet/IP device and one fault rule. When the check accepts i
    target/debug/kelva-node --check node.toml
    ```
 
-The check opens no network, sends nothing to a device and changes nothing, so you can run it beside a node
+The check opens no network, sends nothing to a device and changes nothing that is stored, so you can run it beside a node
 that is working. It cannot see whether a device or a point is really there.
+
+Beside the store it can leave two files, whose names end in `-wal` and `-shm`. The first is empty, and the second is only
+an index of it. The next start uses both. Do not delete files with these names yourself: when a node runs or was killed, the
+`-wal` file has what it stored last.
 
 Run the check on the machine that the node runs on, as the user that runs the node or as root. Beside the
 file it reads two things there:
@@ -69,17 +73,36 @@ what the start would do with the site:
 | --- | --- |
 | `A start would change this of the site` | One line follows for each change, as the log of the start will have it. After 100 lines, the rest is counted. Of a name and of a `device_fault_reason` it says only that they changed. |
 | `A start would change nothing of the site` | The site in the store is already as the file has it, and a start publishes nothing. |
-| `There is no store` | The first start makes the store and publishes the site. If its folder is missing, the line says so: make the folder first. |
+| `There is no store` | The first start makes the store and publishes the site. If its folder is missing, the line says so: make the folder first. If the path is a link to a disk that is missing, bring back the disk. |
 | `The store` … `has no site yet` | The first start with this version of the node publishes the site. |
 | `Not of the file: the site keeps its time zone` | The start would not use the `time_zone` of the file. [When the site keeps its time zone](/configure/run-and-stop-the-node/#when-the-site-keeps-its-time-zone) says why. |
-| `This check has not looked into the store` | The line gives the reason. Another user owns the store, or another program keeps it busy. Nobody knows then what a start would change, or whether the store would refuse it. |
+| `This check has not looked into the store` | The line gives the reason. Another user owns the store, another program keeps it busy, or a program was killed while it changed the store. Nobody knows then what a start would change, or whether the store would refuse it. |
+| `The store` … `is empty, but the log beside it has` … `bytes`, or `is not there, but` | **Do not start the node.** Somebody has emptied, moved or deleted the file of the store, and its `-wal` file has what was stored last, or all of it. A start would begin with an empty store and lose what is in the `-wal` file. [What to do](#when-the-store-is-empty-or-gone-and-its-log-is-not) is below. |
 | `Nobody can say now whether a start is refused` | The node cannot use the time zone of the site, and the store did not say in time who has set it. Close every other program that has the store open, and check again before you restart the node. |
 
-**The check compares only the site:** the network, the device, the points, the fault rule and the time zone. It does
-not say whether `[allow_list]`, `[level_table]` or `commands_per_minute` are others than at the last start. The same
+**The check reads and compares only the site:** the network, the device, the points, the fault rule and the time zone. It
+does not say whether `[allow_list]`, `[level_table]` or `commands_per_minute` are others than at the last start. The same
 holds for `interface`, `port`, `path` and `address` of the node itself.
 
-A start can still fail for a reason that the check does not see, such as a full disk or a port that another program has.
+A start can still fail for a reason that the check does not see:
+
+- **Damage elsewhere in the store,** such as in the journal or in the records of the commands. The check does not read them,
+  so it can end with 0 when the store is damaged. [When the store cannot be
+  used](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used) says what to do then.
+- **The machine,** such as a full disk or a port that another program has.
+
+### When the store is empty or gone and its log is not
+
+The check does not open the store then, and leaves both files as they are.
+
+1. Do not start the node.
+2. Copy the whole folder of the store, before anything else.
+3. If somebody has moved the store, put back the file that was taken from beside this very `-wal` file. Then run the check
+   again.
+4. Otherwise [look at what is still on the equipment](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used), and
+   release it on the device. Only then give the node a new `path`.
+
+**Never put an older copy of the store beside this `-wal` file.** The node would mix the two, and nothing would tell you.
 
 ## Confirm the command levels
 

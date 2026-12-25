@@ -1,6 +1,6 @@
 //! Whether a connection still writes to the files that the next one will open.
 
-use std::fs;
+use std::fs::{self, Metadata};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -148,13 +148,47 @@ pub(super) fn pages_of(connection: &Connection) -> Result<(u64, u64), StoreError
 /// It looks and does not open: whoever closes a file takes away every lock that the process has on it,
 /// also those of SQLite.
 pub(super) fn number_of(path: &Path) -> io::Result<Option<FileNumber>> {
+    Ok(found_at(path)?.as_ref().map(number_in))
+}
+
+pub(super) fn number_in(found: &Metadata) -> FileNumber {
+    (found.dev(), found.ino())
+}
+
+/// What the operating system says of the file at `path`, and `None` when none is there. It does not open it either.
+pub(super) fn found_at(path: &Path) -> io::Result<Option<Metadata>> {
     match fs::metadata(path) {
-        Ok(found) => Ok(Some((found.dev(), found.ino()))),
-        Err(error) => match error.kind() {
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Ok(None),
-            _ => Err(error),
-        },
+        Ok(found) => Ok(Some(found)),
+        Err(error) if is_nothing_there(&error) => Ok(None),
+        Err(error) => Err(error),
     }
+}
+
+fn is_nothing_there(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
+/// Where the file of `path` is, or where it is made when it is not there: at the end of every link. SQLite has the log and the
+/// index beside that place.
+pub(super) fn behind_links(path: &Path) -> io::Result<PathBuf> {
+    // So many the operating system follows as well.
+    const MOST_LINKS: u32 = 40;
+    let mut path = path.to_owned();
+    for _ in 0..MOST_LINKS {
+        match fs::read_link(&path) {
+            Ok(to) => path = path.parent().unwrap_or(&path).join(to),
+            // It is no link.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => return Ok(path),
+            Err(error) if is_nothing_there(&error) => return Ok(path),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other(
+        "one link leads to another, and too many of them",
+    ))
 }
 
 /// The number of the file that has to be at `path`.
