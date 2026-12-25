@@ -14,6 +14,8 @@
 //! An entry that cannot be read says nothing of what was in force, so the start writes a new one, as for the
 //! [zone data](super::zone_data), with the one exception that is told there. When it is the store that gives no answer, such as
 //! one that another program keeps busy, nobody knows whether anything is wrong with the entry, and the start is refused.
+//! Nothing here notices that somebody has taken the newest entry out: the start goes by the one before it. The check of the
+//! whole journal finds that (AIO-1117).
 //!
 //! Who confirmed the level table is somebody's name. It is in the [digest](of_the_table) of the table, so that another person is
 //! a change, and nowhere else: not in the entry, in an error or in the log.
@@ -198,7 +200,8 @@ impl Newest {
     }
 
     /// An error of the store stays one, unless it may be about what was read: SQLite tells of a damaged page in words only, and
-    /// so does the journal of a wrong index. If it is the disk itself, the store takes no new entry either.
+    /// so does the journal of a wrong index. When only that page is lost, the store takes the new entry, and the next start goes
+    /// by it. When the disk takes nothing, the entry is not stored, and that refuses the start.
     fn of(found: Result<Option<StoredEntry>, NoEntry>) -> Result<Self, StoreError> {
         match found {
             Ok(None) => Ok(Self::Nothing),

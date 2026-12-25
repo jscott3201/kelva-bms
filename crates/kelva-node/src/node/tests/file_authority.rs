@@ -146,6 +146,24 @@ async fn the_same_said_in_other_words_has_no_entry_and_a_changed_list_no_site_re
     assert_eq!(count(&building, "model_revision"), "2");
 }
 
+/// A start that gave up the search would journal the same list once more, or a change without what was in force before.
+#[tokio::test(start_paused = true)]
+async fn a_hundred_starts_and_a_thousand_entries_later_the_file_is_held_against_the_right_entry() {
+    let mut building = Building::new().await;
+    let [both, only_fan] = lists();
+    let first = building.run_with(&[]).await;
+    building.journals_a_hundred_starts_and_a_thousand_entries();
+    assert_eq!(building.run_with(&[]).await, [json!(null); 0]);
+    let entries = building.run_with(&[(&both, &only_fan)]).await;
+    let expected = building.entry(&entries[0]["now"], Some(&first[0]["now"]));
+    assert_eq!(entries, [expected]);
+    // The newest one has a high number by now, and the one with a low number says something else.
+    assert_eq!(
+        building.run_with(&[(&both, &only_fan)]).await,
+        [json!(null); 0]
+    );
+}
+
 /// The newest entry is altered, or the disk has lost the page that it is on. Nobody knows what was in force then.
 #[tokio::test(start_paused = true)]
 async fn a_newest_entry_that_cannot_be_read_is_followed_by_one_new_entry_and_the_next_start_goes_by_it()

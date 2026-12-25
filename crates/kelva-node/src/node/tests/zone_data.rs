@@ -51,6 +51,23 @@ impl Building {
         (self.entries_after(&before, KIND), log.with(LINE))
     }
 
+    /// Its node was started a hundred times more, and none of the entries of that is about the zone data or the authority of
+    /// the node file.
+    pub fn journals_a_hundred_starts_and_a_thousand_entries(&self) {
+        let store = Store::open(&self.store()).unwrap();
+        for _ in 0..100 {
+            let clock = self.clock.clock();
+            let started = Journal::start(&store, clock, untrusted(), boot("first"), None);
+            let (_, mut journal) = started.unwrap();
+            for _ in 0..10 {
+                let stopped = Stopped::of(Cause::Asked, &[], None);
+                journal
+                    .write(journal.stamps().now(), false, stopped)
+                    .unwrap();
+            }
+        }
+    }
+
     /// The number of the last entry in the journal, and 0 when there is none.
     pub fn last_entry(&self) -> String {
         let last = "SELECT CAST(ifnull(max(sequence), 0) AS TEXT) FROM base_journal";
@@ -215,19 +232,7 @@ async fn a_hundred_starts_and_a_thousand_entries_later_the_zone_data_is_held_aga
     building.is_in(CHICAGO);
     let copy = building.gets_zones(LATER);
     assert_eq!(building.start_and_stop().await.0.len(), 1);
-    let store = Store::open(&building.store()).unwrap();
-    for _ in 0..100 {
-        let clock = building.clock.clock();
-        let started = Journal::start(&store, clock, untrusted(), boot("first"), None);
-        let (_, mut journal) = started.unwrap();
-        for _ in 0..10 {
-            let stopped = Stopped::of(Cause::Asked, &[], None);
-            journal
-                .write(journal.stamps().now(), false, stopped)
-                .unwrap();
-        }
-    }
-    drop(store);
+    building.journals_a_hundred_starts_and_a_thousand_entries();
     assert_eq!(building.start_and_stop().await.0, [json!(null); 0]);
     copy.is_of(LATEST);
     let changed = entry(
@@ -236,6 +241,8 @@ async fn a_hundred_starts_and_a_thousand_entries_later_the_zone_data_is_held_aga
         Some(["system", LATER]),
     );
     assert_eq!(building.start_and_stop().await.0, [changed]);
+    // The newest one has a high number by now, and the one with a low number says something else.
+    assert_eq!(building.start_and_stop().await.0, [json!(null); 0]);
 }
 
 /// The newest entry of the zone data is altered, or the disk has lost the page that it is on. Nobody knows what was in use
