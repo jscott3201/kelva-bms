@@ -263,7 +263,6 @@ pub struct Table {
 
 impl Table {
     pub fn new() -> Self {
-        let clock = SimulatedClock::starting_at(start());
         let points = [point(), other_point()].map(|id| Point {
             id,
             name: FieldText::new("Supply air temperature"),
@@ -274,6 +273,11 @@ impl Table {
             stale_after: Duration::from_secs(15),
             enabled: true,
         });
+        Self::of(points, SimulatedClock::starting_at(start()))
+    }
+
+    /// A table with these points, which has no reading yet, on a clock that may have run before.
+    pub fn of(points: impl IntoIterator<Item = Point>, clock: SimulatedClock) -> Self {
         let intake = Intake::new(points, clock.clock(), 1).unwrap();
         let latest = intake.latest_values();
         let losses = Losses::new(clock.clock());

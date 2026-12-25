@@ -13,6 +13,7 @@ use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
 use serde_json::Value as Json;
 
+use super::other_bundles::load_settling_in;
 use super::*;
 use crate::binding::InputBinding;
 use crate::frame::{Answer, Frame, Output};
@@ -41,31 +42,9 @@ fn ms(millis: i32) -> Duration {
     Duration::from_millis(millis.unsigned_abs().into())
 }
 
-/// The rule, which the engine and the library load and the node does not take. It cannot tell from the blocks of
-/// this program for how long a fresh one holds a fault back, so the test says it: the hour that the program counts
-/// over.
+/// The hour that the program counts over holds back a fault in a fresh one.
 fn rule() -> FaultRule {
-    let bundle = open_control_library::bundle("CHW-0009").unwrap();
-    let outputs = ["yWindowValid"];
-    let (graph, vectors, card) = (bundle.graph(), bundle.vectors(), bundle.card());
-    let class = RestartClass::Counter;
-    let refused = FaultRule::from_parts("CHW-0009", graph, vectors, card, &outputs, class);
-    assert!(matches!(refused, Err(RuleError::NoKnownSpan(_))));
-
-    let mut engine = Engine::new();
-    let (report, _) = engine.load_cxf(graph).unwrap();
-    let prefix = format!("{}.", report.model_id.as_str());
-    let identity = ProgramIdentity::new(graph, &engine.content_id().unwrap());
-    FaultRule {
-        id: "CHW-0009".to_owned(),
-        program: Arc::new(Program::of(engine, identity.key, &prefix, &outputs).unwrap()),
-        identity,
-        grid: Grid::new(period_of(vectors).unwrap()).unwrap(),
-        settling: Duration::from_secs(3600),
-        severity: Severity::Warning,
-        restart_class: class,
-        timers: Vec::new(),
-    }
+    load_settling_in("CHW-0009", &["yWindowValid"], Duration::from_secs(3600))
 }
 
 /// Whether the chiller runs in the scenario after this many seconds.
