@@ -2,12 +2,14 @@
 
 use std::sync::Arc;
 
+use kelva_base::id::kind;
+use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use tokio::time::Instant as TokioInstant;
 
 use super::*;
 use crate::node::StartFailed;
 use crate::node::start::LONGEST_STEP;
-use crate::node::tests::building::on_each_line;
+use crate::node::tests::building::{DEVICE, id, on_each_line};
 
 /// What the rule said in the second start: why its run began, how many seconds the program had run, and the answer.
 const SAID: &str = "SELECT concat_ws(' ', body ->> 'run_cause', (body ->> 'engine_time_ns') / 1000000000, \
@@ -108,6 +110,64 @@ async fn a_rule_goes_on_from_its_last_state_when_it_missed_nothing_and_starts_fr
         let node = building.start(boot).await;
         assert_eq!(refused(&building), Vec::from_iter(entry), "{number}");
         assert!(node.node.stop().await.is_in_order());
+    }
+}
+
+/// Somebody edits the file while the node is stopped, and every point keeps its id. The device has all that the new file asks
+/// for but a binary value, so the rule cannot judge with that.
+#[tokio::test(start_paused = true)]
+async fn a_rule_goes_on_with_a_new_address_or_name_and_starts_fresh_when_a_point_is_bound_to_another_thing()
+ {
+    let network = id::<kind::Network>;
+    let (own, another) = (network(1).to_string(), network(2).to_string());
+    let instance = format!("instance = {DEVICE}\naddress");
+    let object = |object_type, instance| format!("\"{object_type}\"\nobject_instance = {instance}");
+    let status = object("binary-input", 1);
+    let cases = [
+        ("name", "Supply fan status", "Proof of the fan", true),
+        ("address", "", "", true),
+        ("object", &status, &object("binary-input", 2), false),
+        ("type", &status, &object("binary-value", 1), false),
+        ("device", &instance, "instance = 77\naddress", false),
+        ("network", &own, &another, false),
+    ];
+    for (what, old, new, is_the_same) in cases {
+        let mut building = after_a_stop().await;
+        let (ran_for, file) = (ran_for(&building), building.file());
+        if what == "address" {
+            let elsewhere = "127.0.0.3:47808".parse().unwrap();
+            building.link.move_device(elsewhere);
+        } else {
+            building.edits.push((old.to_owned(), new.to_owned()));
+        }
+        assert_ne!(building.file(), file, "{what}");
+        if what == "device" {
+            let (instance, clock) = (77, None);
+            let options = DeviceOptions { instance, clock };
+            let other = SimulatedDevice::start_on(&building.link, options).await;
+            let first = std::mem::replace(&mut building.device, other.unwrap());
+            first.stop().await.unwrap();
+        }
+        let store = Store::open(&building.store()).unwrap();
+        let equipment = building.configuration().equipment();
+        let this = this_start(2, &boot("first"));
+        let found = look_for(&store, &bound(&building), equipment, this).await;
+        let found = format!("{:?}", found.unwrap());
+        let is_other = found.contains("Err(OtherInstance)");
+        let is_good = found.contains("snapshot: Ok(");
+        assert_eq!([is_other, is_good], [!is_the_same, is_the_same], "{found}");
+        if what == "type" {
+            continue;
+        }
+        let mut node = building.start("first").await;
+        until_the_rule_judges(&building, &mut node).await;
+        until("the store has both events", || {
+            ask(&building, SAID).len() == 2
+        })
+        .await;
+        let said = [starts_fresh, goes_on][usize::from(is_the_same)];
+        assert_eq!(ask(&building, SAID), said(ran_for), "{what}");
+        node.crash().await;
     }
 }
 

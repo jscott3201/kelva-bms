@@ -62,7 +62,9 @@ what it remembered, and does not warm up again. All of this must be true:
 - The node knows how long it was away. If the machine started again in between, the node needs a
   [trusted clock](#keep-the-clock-right) before the stop and after the start. On systems other than Linux the node never
   knows it, and each rule starts fresh.
-- The version of the engine, the program of the rule and the settings of its inputs are the same as before the stop.
+- The version of the engine, the program of the rule and the settings of its inputs are the same as before the stop. If you
+  gave a point of the rule another object or another device, the rule starts fresh. A new address of the device or a new
+  name of the point changes nothing here.
 
 In every other case the rule starts fresh and warms up. After a start of the machine that can happen after a short stop
 too, because each rule is then due at another time than before.

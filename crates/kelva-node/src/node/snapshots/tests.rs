@@ -29,6 +29,7 @@ use tokio::task::yield_now;
 use tokio::time::advance;
 
 use super::*;
+use crate::configuration::{binding_basis, rows_of};
 use crate::node::StepEnd;
 use crate::node::tests::building::{
     Building, Folder, Log, ON, Running as Node, SECOND, boot, left, until, untrusted,
@@ -63,7 +64,9 @@ fn bound(building: &Building) -> BoundRule {
     let points = configuration.points().iter().map(|it| it.point.clone());
     let latest = Intake::new(points, clock, 1).unwrap().latest_values();
     let inputs = configuration.inputs().iter().cloned();
-    configuration.rule().bind(inputs, &latest).unwrap()
+    let rows = rows_of(configuration.site()).unwrap();
+    let bound = configuration.rule().bind(inputs, &latest).unwrap();
+    bound.with_basis(|point| binding_basis(&rows, point))
 }
 
 /// An instance that nobody needs, and that is not of this node.
