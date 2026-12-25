@@ -11,7 +11,9 @@ use super::panics::LOADING;
 use super::*;
 use crate::restart::Decided;
 use crate::rule::RestartClass;
-use crate::tests::made_up_rule::{CARD, DESCRIPTIONS, binding, graph, load, start as at_the_start};
+use crate::tests::made_up_rule::{
+    CARD, DESCRIPTIONS, binding, graph, load, start as at_the_start, with_a_basis,
+};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -226,7 +228,7 @@ fn half_an_hour(table: &Table) -> BoundRule {
     let graph = serde_json::from_str(&longer(&graph().to_string())).unwrap();
     let vectors = r#"{"clock": {"step_s": 60}}"#;
     let rule = load(&graph, vectors, &longer(CARD), DESCRIPTIONS).unwrap();
-    rule.bind([binding()], &table.latest).unwrap()
+    with_a_basis(rule.bind([binding()], &table.latest).unwrap())
 }
 
 #[test]

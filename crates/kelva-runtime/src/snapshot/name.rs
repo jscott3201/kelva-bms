@@ -22,6 +22,8 @@ pub struct InstanceName {
     program: ProgramKey,
     /// Of everything that is [bound](digest_of).
     bound: Digest,
+    /// Whether it is known of every point [what it is bound to](BoundRule::with_basis).
+    has_basis: bool,
 }
 
 impl InstanceName {
@@ -39,7 +41,14 @@ impl InstanceName {
             equipment,
             program: rule.program.key,
             bound: digest_of(rule, offset),
+            has_basis: rule.inputs.iter().all(|input| input.basis.is_some()),
         }
+    }
+
+    /// Whether these are its values in a row. While nobody knows what one of its points is bound to, no row is of it, not
+    /// even one that it has written: nobody knew it then either, and it may have been another thing.
+    pub(super) fn is_in(&self, columns: &[Sql; 4]) -> bool {
+        self.has_basis && *columns == self.columns()
     }
 
     /// Its values in a row.
@@ -54,7 +63,7 @@ impl InstanceName {
 }
 
 /// The digest of everything that decides about the state of an instance beside its program: when its frames are due, and
-/// for each input which point feeds it and which readings pass.
+/// for each input which point feeds it, what that is bound to and which readings pass.
 ///
 /// Each of the structs is taken apart without `..`. So a new field in one of them does not compile until somebody has
 /// decided whether another value of it is another instance. A rule has no parameter yet that a site can set.
@@ -76,6 +85,7 @@ fn digest_of(rule: &BoundRule, offset: Offset) -> Digest {
             name,
             kind: _, // It follows from the program.
             binding,
+            basis,
             age_limit,
             range,
             longest_silence: _, // It follows from the age limit and the period.
@@ -106,6 +116,7 @@ fn digest_of(rule: &BoundRule, offset: Offset) -> Digest {
         values.extend([
             word(name),
             word(&point.to_string()),
+            basis.as_ref().map(blob).into(),
             unit.map(|unit| word(unit.unit.code())).into(),
             unit.map(|unit| word(unit.scale.code())).into(),
             nanos(*age_limit),
