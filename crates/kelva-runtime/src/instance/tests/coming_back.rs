@@ -15,8 +15,6 @@ use crate::tests::made_up_rule::{CARD, DESCRIPTIONS, binding, graph, load, start
 
 const SECOND: Duration = Duration::from_secs(1);
 
-const RESTARTED: Answer = Answer::NotEvaluated(NotEvaluated::Restarted);
-
 /// The run of the boot clock that every instance here is stopped in.
 const BOOT: &str = "boot-1";
 

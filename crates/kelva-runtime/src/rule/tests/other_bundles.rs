@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
@@ -13,20 +14,49 @@ use kelva_points::text::FieldText;
 use oce_api::{Engine, ExecutionMode, FrameSlots};
 use serde_json::Value as Json;
 
+use super::measures::program;
 use crate::binding::InputBinding;
+use crate::continuity::Grid;
 use crate::frame::{Answer, NotEvaluated};
 use crate::instance::Instance;
-use crate::rule::{FaultRule, Made, ProgramKey, RestartClass, RuleError, TABLE};
+use crate::rule::{
+    FaultRule, Made, ProgramIdentity, ProgramKey, RestartClass, RuleError, Severity, TABLE,
+};
 use crate::tests::made_up_rule::read;
 
 /// The rule of the library with this id, which no node can load. `outputs` are those beside `yFault`.
-fn load(id: &str, outputs: &[&str]) -> Result<FaultRule, RuleError> {
+pub(crate) fn load(id: &str, outputs: &[&str]) -> Result<FaultRule, RuleError> {
     let bundle = open_control_library::bundle(id).unwrap();
     let refused = FaultRule::load(bundle);
     assert!(matches!(refused, Err(RuleError::NotAdmitted(_))));
     let (graph, vectors, card) = (bundle.graph(), bundle.vectors(), bundle.card());
     let class = RestartClass::of(TABLE, id, ProgramKey::of(graph))?;
     FaultRule::from_parts(id, graph, vectors, card, outputs, class)
+}
+
+/// The same for a rule that the engine and the library load and the node does not take. It cannot tell from the blocks of
+/// the program for how long a fresh one holds a fault back, so the test says it. Of some it cannot read the card either: one
+/// parameter there is for two blocks.
+pub(crate) fn load_settling_in(id: &str, outputs: &[&str], settling: Duration) -> FaultRule {
+    let refused = load(id, outputs);
+    assert!(
+        matches!(refused, Err(RuleError::NoKnownSpan(_) | RuleError::Card(_))),
+        "{id}: {refused:?}"
+    );
+    let graph = open_control_library::bundle(id).unwrap().graph();
+    let (program, period, _) = program(id);
+    let mut engine = Engine::new();
+    engine.load_cxf(graph).unwrap();
+    FaultRule {
+        id: id.to_owned(),
+        identity: ProgramIdentity::new(graph, &engine.content_id().unwrap()),
+        grid: Grid::new(period).unwrap(),
+        settling,
+        severity: Severity::Warning,
+        restart_class: RestartClass::of(TABLE, id, program.key).unwrap(),
+        timers: Vec::new(),
+        program: Arc::new(program),
+    }
 }
 
 /// AHU-0018: a supply fan runs while nobody is in the building and nobody has overridden it. The fault is
@@ -185,7 +215,7 @@ fn at(input: &Json, time: u64) -> f64 {
 }
 
 /// The value of an input at `time`: one value for all of the scenario, or the last change so far.
-pub(super) fn given(input: &Json, time: u64) -> &Json {
+pub(crate) fn given(input: &Json, time: u64) -> &Json {
     match input {
         Json::Array(changes) => {
             let so_far = |change: &&Json| change["t"].as_u64().unwrap() <= time;

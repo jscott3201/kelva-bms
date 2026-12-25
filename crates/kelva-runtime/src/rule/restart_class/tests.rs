@@ -207,6 +207,15 @@ fn each_delay_and_window_rule_with_a_block_that_can_count_has_been_read_for_it()
     );
 }
 
+/// So nothing of a day can be carried over a stop, whatever a node has stored.
+#[test]
+fn no_node_runs_a_daily_rule_yet() {
+    for bundle in rules_of(Daily) {
+        let refused = FaultRule::load(bundle).unwrap_err();
+        assert!(matches!(&refused, RuleError::NotAdmitted(id) if id == bundle.id()));
+    }
+}
+
 #[test]
 fn a_rule_has_the_class_of_the_row_with_its_id_and_its_program() {
     let bundle = bundle("AHU-0039").unwrap();
