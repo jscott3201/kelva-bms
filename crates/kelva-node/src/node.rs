@@ -121,7 +121,6 @@ mod aside;
 pub mod claims;
 mod codes;
 mod entries;
-mod head;
 pub mod health;
 mod journal;
 mod lock;

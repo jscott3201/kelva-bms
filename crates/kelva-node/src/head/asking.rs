@@ -88,6 +88,10 @@ pub async fn who_set_the_zone(
     Ok(answers.get(&row).copied())
 }
 
+/// Why nobody can say who has made a change that is in the store.
+pub(super) const ALTERED: &str =
+    "what the store has of that change was altered, or it was too many changes ago";
+
 /// Why the time zone of the site stays, by what [`who_set_the_zone`] has said. `None` when nobody was asked, and when it is
 /// that of the node file, which takes its place.
 pub(super) fn why_the_zone_stays(set: &Result<Option<LastChange>, NobodySays>) -> Option<String> {
@@ -96,9 +100,9 @@ pub(super) fn why_the_zone_stays(set: &Result<Option<LastChange>, NobodySays>) -
         Ok(Some(LastChange { by, .. })) => match by {
             ChangedBy::NodeFile(_) => return None,
             ChangedBy::SomebodyElse => "somebody else has set that of the site".to_owned(),
-            ChangedBy::NobodyCanSay => "nobody can say who has set that of the site, because what the store has of that change \
-                 was altered, or it was too many changes ago"
-                .to_owned(),
+            ChangedBy::NobodyCanSay => {
+                format!("nobody can say who has set that of the site, because {ALTERED}")
+            }
         },
         Err(why) => {
             format!("nobody can say who has set that of the site: {why}. The next start asks again")

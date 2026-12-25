@@ -95,6 +95,8 @@ pub enum NoHead {
     NotAsWorkedOut,
     /// The draft is not published, or [nobody knows](Refused::NotKnown) whether it is.
     NotPublished(Box<Refused>),
+    /// The head that the node is to run by is another one than this start has worked out or published.
+    NotTheSame,
     /// The draft is published, on a head that somebody else has published after this start had held the two against each
     /// other. So nobody has looked at what the site says now.
     NotAlone,
@@ -177,6 +179,13 @@ impl fmt::Display for NoHead {
                     f,
                     "somebody else has changed the site configuration in the store while the node started, so the site of \
                      the node file is not published. {AGAIN}"
+                );
+            }
+            Self::NotTheSame => {
+                return write!(
+                    f,
+                    "somebody else has changed the site configuration in the store while the node started, so this start has not \
+                     looked at what the site is now. {AGAIN}"
                 );
             }
             Self::NotAlone => {

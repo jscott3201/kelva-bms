@@ -140,6 +140,13 @@ fn key_of(rule: &str, input: &str) -> String {
     format!("{rule}/{input}")
 }
 
+/// The row that says what feeds this input of the rule.
+pub(crate) fn row_of_input(rule: &str, input: &str) -> RowId {
+    let record = RULE_INPUT.name().to_owned();
+    let key = key_of(rule, input);
+    RowId { record, key }
+}
+
 /// The fields of a point, or `None` when they would not say all of it.
 fn point_row(it: &ConfiguredPoint) -> Option<Fields> {
     let ConfiguredPoint { point, source } = it;

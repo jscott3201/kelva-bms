@@ -49,9 +49,9 @@ const RUN: [Section; 3] = [Section::Drivers, Section::Control, Section::Settings
 pub struct Wanted {
     /// Every row that the head is to have.
     pub rows: SiteRows,
-    /// The site that these rows make, which shows that they make one. **Nothing runs by it:** it has this file as the one
-    /// that approved each input that passes a fault, and that was whoever changed the row last. Whoever runs by the head
-    /// makes a site of the head.
+    /// The site that these rows make. **Nothing runs by it before the head has these rows,** which
+    /// [`SaidByTheHead`](crate::head::SaidByTheHead) sees to. It has this file as the one that approved each input that
+    /// passes a fault, and that was whoever changed the row last.
     pub site: Site,
     /// The time zone that this site has, or UTC while it has none, with its zone data.
     pub zone: TimeZone,

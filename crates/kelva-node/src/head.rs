@@ -12,9 +12,10 @@
 //! 5. [`Cleared::fill`] puts the difference into a new draft. When nothing differs there is none, and the start publishes
 //!    nothing.
 //! 6. [`WholeDraft::publish`] publishes that draft, when it still is what was worked out.
+//! 7. [`SaidByTheHead`] reads the head once more and makes [`RunsBy`], by which every part of the node runs.
 //!
-//! None of them says anything in the log. [`Published::tell`], [`tell_ignored_zone`] and [`tell_altered_drafts`] do that,
-//! after the step.
+//! None of them says anything in the log. [`Published::tell`], [`tell_ignored_zone`], [`tell_altered_drafts`] and
+//! [`tell_who_decided`] do that, after the step.
 //!
 //! Each step that writes takes what the one before it gives, so none can be left out. Each fits into the time that a start
 //! has for one step at the disk.
@@ -44,6 +45,7 @@
 mod asking;
 mod publishing;
 mod refused;
+mod runs_by;
 mod telling;
 
 use kelva_base::journal::{SHAPE, SUBJECT_SHAPE};
@@ -60,7 +62,8 @@ use crate::configuration::{At, Configuration, Wanted, time_zone_row};
 pub use self::asking::{LONGEST_QUESTION, NobodySays, who_changed, who_set_the_zone};
 pub use self::publishing::{Cleared, NodeFile, WholeDraft};
 pub use self::refused::NoHead;
-pub use self::telling::{Published, tell_altered_drafts, tell_ignored_zone};
+pub use self::runs_by::{RunsBy, SaidByTheHead, ToRun};
+pub use self::telling::{Published, tell_altered_drafts, tell_ignored_zone, tell_who_decided};
 
 /// The tables that the steps use: those of the site revisions and of the drafts, and two of the journal. A start makes the
 /// ones that are missing before the first step.
