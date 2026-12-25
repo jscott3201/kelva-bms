@@ -45,6 +45,7 @@
 //! file keeps what one box needs to start (configuration and identity note, "The node settings file is kept
 //! small").
 
+mod basis;
 mod document;
 mod file;
 mod finding;
@@ -73,6 +74,7 @@ use kelva_points::point::Point;
 use kelva_runtime::binding::InputBinding;
 use kelva_runtime::rule::FaultRule;
 
+pub use self::basis::binding_basis;
 pub use self::document::MAX_BYTES;
 pub use self::file::{Unreadable, read_file};
 use self::finding::Findings;

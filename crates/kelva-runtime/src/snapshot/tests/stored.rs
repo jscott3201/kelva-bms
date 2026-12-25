@@ -13,7 +13,7 @@ use crate::journal::SnapshotsRefused;
 use crate::loader::OrderBook;
 use crate::record::tests::Folder;
 use crate::rule::RestartClass;
-use crate::tests::made_up_rule::{another_revision, binding};
+use crate::tests::made_up_rule::{another_revision, binding, with_a_basis};
 
 const FILL: u8 = 0xAB;
 
@@ -117,7 +117,7 @@ fn a_snapshot_takes_the_place_of_the_one_before_and_each_value_is_in_the_column_
 fn a_row_of_the_same_rule_and_equipment_with_another_program_is_found_and_refused() {
     let folder = Folder::new();
     let other = another_revision().bind([binding()], &Table::new().latest);
-    let other = InstanceName::of(&other.unwrap(), equipment(1));
+    let other = InstanceName::of(&with_a_basis(other.unwrap()), equipment(1));
     store(&folder, [snapshot(&other, b"a state")]);
     assert_eq!(look(&folder, 1).unwrap_err(), Refusal::OtherInstance);
 }
