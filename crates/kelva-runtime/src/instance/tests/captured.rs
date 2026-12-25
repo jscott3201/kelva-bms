@@ -28,7 +28,7 @@ fn node(number: u64) -> ThisStart {
 }
 
 /// What the next start gets of the instance when it is captured now.
-fn captured(instance: &Instance, table: &Table) -> Result<Checked, NotCaptured> {
+pub(super) fn captured(instance: &Instance, table: &Table) -> Result<Checked, NotCaptured> {
     let snapshot = instance.capture(&node(1), || table.now())?;
     let offset = instance.program.run.offset;
     let name = InstanceName::with(&instance.rule, instance.equipment, offset);
@@ -54,7 +54,7 @@ fn next(instance: &mut Instance, table: &Table, x: f64) -> Frame {
 }
 
 /// An instance after this many frames, each on time. The next one is due in a period.
-fn after(table: &Table, frames: u64) -> Instance {
+pub(super) fn after(table: &Table, frames: u64) -> Instance {
     let mut instance = start(table);
     frame(&mut instance, table, HIGH);
     for _ in 1..frames {

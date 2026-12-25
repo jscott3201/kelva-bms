@@ -107,13 +107,6 @@ impl Grid {
 
     /// The number of the instant that comes after a frame that was told this time. `None` when that is the time of no
     /// instant, or the next one is past the end of the grid.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "an instance asks this with the next part of AIO-685"
-        )
-    )]
     pub(crate) fn after(self, engine_time: Duration) -> Option<u64> {
         let next = self.last_due(engine_time).checked_add(1)?;
         let is_an_instant = self.instant(next - 1) == engine_time;

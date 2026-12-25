@@ -12,6 +12,8 @@ pub(super) struct Running {
     pub(super) run: Run,
     /// The instant of the grid that is frame 0 of the run. It does not move while the run lasts.
     pub(super) first: u64,
+    /// The instant of the program's time that is frame 0. It is 0 unless the run goes on from a stored state.
+    pub(super) from: u64,
     pub(super) continuity: Continuity,
     /// Whether its last frame was late. Then it was its only one, and the next frame begins another run.
     pub(super) is_late: bool,

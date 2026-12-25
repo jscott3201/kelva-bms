@@ -36,7 +36,8 @@ const LONGEST_VERSION: usize = 64;
 /// A snapshot that has passed every check but that of the gap, which is for its [last frame](Self::last_frame).
 ///
 /// Only [`look_up`] makes one, and whatever goes on from it takes it. But a start that looks again gets another one of the
-/// same snapshot. That only the first engine of an instance in a start goes on from one is up to the instance.
+/// same snapshot. That only the first engine of an instance in a start goes on from one is up to the
+/// [instance](crate::instance), which passes it on with its first order.
 #[derive(Debug)]
 pub struct Checked {
     last_frame: LastFrame,
@@ -127,15 +128,9 @@ impl fmt::Display for Refusal {
 
 impl Error for Refusal {}
 
-/// What a start of the node has found of an instance, for that instance to begin with.
+/// What a start of the node has found of an instance, for [that instance](crate::instance::Instance::start_from) to begin
+/// with.
 #[derive(Debug)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "an instance takes these with the next part of AIO-685"
-    )
-)]
 pub struct Found {
     pub(crate) snapshot: Result<Checked, Refusal>,
     /// The run of the boot clock that the start is in.

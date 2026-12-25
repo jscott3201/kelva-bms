@@ -103,7 +103,6 @@ pub struct Run {
     pub began: Moment,
     /// What the start of the node [decided](crate::restart) about the state that the stop before it had stored. The first run
     /// with a frame that the engine accepted has it from that frame on. It is `None` before that, and in every later run.
-    /// Nobody decides that yet, so it is `None` in every run (AIO-685).
     pub decided: Option<Decided>,
 }
 
@@ -113,7 +112,7 @@ pub enum RunStart {
     /// The instance started.
     Load,
     /// The instance started after an orderly stop in which it had missed nothing, and the program goes on from the state that
-    /// it had then. No instance begins a run like that yet (AIO-685).
+    /// it had then.
     Restored,
     /// The inputs passed the gate again after they had not, or for the first time.
     InputsBack,
