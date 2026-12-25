@@ -117,8 +117,11 @@ pub struct RunRecord {
 pub struct StoredState {
     /// Whether the rule went on from it, or why it started fresh.
     pub code: StoredStateCode,
-    /// How long the rule was away: from the last frame that its engine accepted before the stop to the next one. It is there
-    /// for [`Restored`](StoredStateCode::Restored) and for [`GapTooLong`](StoredStateCode::GapTooLong), and for no other.
+    /// The time from the last frame that its engine accepted before the stop to the next one that could go on from that, as
+    /// [`Decision::gap`](kelva_runtime::restart::Decision::gap) has it. An instant that
+    /// [comes too soon](kelva_runtime::restart#an-instant-that-comes-too-soon) is none of those, but a rule that starts fresh
+    /// runs at it. So its first frame can be earlier than this says. It is there for
+    /// [`Restored`](StoredStateCode::Restored) and for [`GapTooLong`](StoredStateCode::GapTooLong), and for no other.
     pub gap: Option<Duration>,
 }
 
@@ -149,9 +152,9 @@ pub enum StoredStateCode {
     ClassStartsFresh,
     /// There was none.
     NoSnapshot,
-    /// It could not be read, or it was not as it had been stored.
+    /// It could not be read, also because the store was busy for too long, or it was not as it had been stored.
     Damaged,
-    /// It was from an earlier stop.
+    /// It was not from the start right before this one. That one crashed, failed, or could not store any.
     NotTheLastStop,
     /// Another version of the engine had stored it.
     OtherEngineVersion,

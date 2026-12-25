@@ -337,7 +337,7 @@
       ]
     },
     "stored_state_gap_ns": {
-      "description": "How long the rule was away, from the last frame that the engine accepted before the stop to the next one. It is there\nfor `restored` and `gap_too_long` and for nothing else.",
+      "description": "The time from the last frame that the engine accepted before the stop to the next one that could go on from that. A rule\nthat starts fresh can run before then, at an instant that came too soon to go on at. It is there for `restored` and\n`gap_too_long` and for nothing else.",
       "format": "uint64",
       "minimum": 0,
       "type": [

@@ -121,20 +121,22 @@ When you [stop the node](/configure/run-and-stop-the-node/#stop-the-node), it st
 the next start, `run.stored_state` in an event says whether the rule went on from that, or why it started fresh. Each
 event has it from the first time that the rule runs until it starts fresh for another cause. In the others it is null.
 
-`gap_ms` in it says how long the rule was away: from the last time that it ran before the stop to the first time after.
-It is null unless the code is `restored` or `gap_too_long`.
+`gap_ms` in it is the time from the last run of the rule before the stop to the next moment at which it could go on. A
+moment that comes much sooner than one period after that last run does not count, because the rule would take it for a
+whole period. A rule that starts fresh runs at that moment all the same, so its first run can be earlier than `gap_ms`
+says. `gap_ms` is null unless the code is `restored` or `gap_too_long`.
 
 | `stored_state.code` | What happened |
 | --- | --- |
 | `restored` | The rule went on with what it remembered. |
-| `no_snapshot` | The store had no state of the rule. The rule is new here, or the last stop [kept nothing of it](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop). |
-| `not_the_last_stop` | The state was from an earlier stop. Since then the node crashed, the machine lost power, or a stop could not store a new one. |
-| `gap_too_long` | The rule was away for so long that it may have missed something. |
-| `gap_unknown` | Nobody can tell how long the rule was away. The machine started again and its clock was not trusted, or time may have been lost. On systems other than Linux it is always so. |
+| `no_snapshot` | The store had no state of the rule. The rule is new here, its equipment has a new `id`, no stop has been in good order yet, or the last one [kept nothing of it](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop). |
+| `not_the_last_stop` | The state was from an earlier stop. Since then the node crashed, the machine lost power, a [start failed](/configure/run-and-stop-the-node/#when-the-node-does-not-start) after the line `this start has its number`, or a stop could not store a new one. |
+| `gap_too_long` | The time in `gap_ms` was so long that the rule may have missed something. After a restart of the machine that can be so after a short stop too: the first moment came too soon to go on at, and the next one too late. |
+| `gap_unknown` | Nobody can tell how long the rule was away. The machine started again and its clock was not trusted, or time may have been lost. On systems other than Linux nobody ever can. A rule has this code there when no other row of this table kept it from going on before. |
 | `other_instance` | The program of the rule, one of its points or a setting of its inputs has [changed](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop) since the stop. |
 | `other_engine_version` | Another version of the node stored the state, with another engine for the rules. |
-| `damaged` | The state could not be read, or it was not as the node had stored it. If you did not alter the store, look for errors of the disk. |
-| `refused_by_engine` | The engine did not take the state, or the rule failed before it had run once with it. The log has the line `a fault rule does not go on from its stored state`, which gives the reason. |
+| `damaged` | The state could not be read, the store did not give it in time, or it was not as the node had stored it. In the first two cases the log has the line [`the last state of a fault rule cannot be read, so the rule starts fresh`](/configure/run-and-stop-the-node/#read-the-log), which gives the reason. If you did not alter the store, look for errors of the disk. |
+| `refused_by_engine` | The engine did not take the state, or the rule failed before it had run once with it. The log has the line [`a fault rule does not go on from its stored state`](/configure/run-and-stop-the-node/#read-the-log), which gives the reason. |
 | `class_starts_fresh` | A rule of this kind always starts fresh, such as one that counts events. |
 
 ### Know what an event does not say

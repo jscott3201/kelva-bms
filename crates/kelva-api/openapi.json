@@ -2572,7 +2572,7 @@
             "$ref": "#/components/schemas/StoredStateCode"
           },
           "gap_ms": {
-            "description": "How long the rule was away, from the last time that it ran before the stop to the next time. Null unless the code is\n`restored` or `gap_too_long`.",
+            "description": "The time from the last run of the rule before the stop to the next moment at which it could go on. A rule that began\nfresh can have run before that, at a moment that came too soon to go on at. Null unless the code is `restored` or\n`gap_too_long`.",
             "format": "uint64",
             "minimum": 0,
             "type": [
@@ -2602,17 +2602,17 @@
           },
           {
             "const": "no_snapshot",
-            "description": "The store has none of the rule: it is new here, or the last stop had nothing of it to store.",
+            "description": "The store has none of the rule: it is new here, its equipment has another id, no stop has been in order yet, or the\nlast one had nothing of it to store.",
             "type": "string"
           },
           {
             "const": "damaged",
-            "description": "What is stored cannot be read, or somebody or something has altered it.",
+            "description": "What is stored cannot be read, the store did not give it in time, or somebody or something has altered it.",
             "type": "string"
           },
           {
             "const": "not_the_last_stop",
-            "description": "What is stored is from an earlier stop than the last, as after a crash or a loss of power.",
+            "description": "What is stored is from an earlier stop, as after a crash, a loss of power or a start that failed.",
             "type": "string"
           },
           {
@@ -2637,7 +2637,7 @@
           },
           {
             "const": "gap_too_long",
-            "description": "The rule was away for so long that it may have missed something.",
+            "description": "It was so long until the rule could go on that it may have missed something.",
             "type": "string"
           }
         ]
