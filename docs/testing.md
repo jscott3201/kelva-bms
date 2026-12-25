@@ -78,6 +78,8 @@ hide: timing, ordering or a shared resource is wrong.
 - **Network.** Loopback only. Field devices in tests are simulated; no test reaches the internet.
   `bench/crates/kelva-bench-device` is the simulated BACnet controller: in memory on the paused
   clock, or on loopback UDP in real time. Pausing the clock over UDP makes a test flaky.
+  `bench/crates/kelva-bench-load` serves hundreds of plain ones whose points change all the time, for runs
+  that measure the node, not for a test of what one device does.
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
