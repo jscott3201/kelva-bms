@@ -4,6 +4,10 @@
 //! step of a start that takes too long ends the start, and the next one would end in the same way: the same file, store and
 //! build would run on one day and not on another. So no question refuses a start. Whoever gets no answer goes on as when
 //! nobody can say.
+//!
+//! **In one case the start ends all the same.** A time zone that this node cannot use is replaced when the file is known to have
+//! set it. Without an answer it stays, and a setting that is wrong [refuses the start](super::work_out). So that refusal says
+//! why nobody could say, and that the next start asks again.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -11,7 +15,7 @@ use std::fmt;
 use std::time::Duration;
 
 use kelva_base::store::{Store, StoreError};
-use kelva_model::revision::{Digests, LastChange, last_changes};
+use kelva_model::revision::{ChangedBy, Digests, LastChange, last_changes};
 use kelva_model::rows::{HeadRows, RowId};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -82,6 +86,25 @@ pub async fn who_set_the_zone(
     }
     let answers = who_changed(store, digests, vec![row.clone()]).await?;
     Ok(answers.get(&row).copied())
+}
+
+/// Why the time zone of the site stays, by what [`who_set_the_zone`] has said. `None` when nobody was asked, and when it is
+/// that of the node file, which takes its place.
+pub(super) fn why_the_zone_stays(set: &Result<Option<LastChange>, NobodySays>) -> Option<String> {
+    let why = match set {
+        Ok(None) => return None,
+        Ok(Some(LastChange { by, .. })) => match by {
+            ChangedBy::NodeFile(_) => return None,
+            ChangedBy::SomebodyElse => "somebody else has set that of the site".to_owned(),
+            ChangedBy::NobodyCanSay => "nobody can say who has set that of the site, because what the store has of that change \
+                 was altered, or it was too many changes ago"
+                .to_owned(),
+        },
+        Err(why) => {
+            format!("nobody can say who has set that of the site: {why}. The next start asks again")
+        }
+    };
+    Some(why)
 }
 
 /// Why a start goes on without an answer.

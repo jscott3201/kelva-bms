@@ -10,7 +10,9 @@ use kelva_base::journal::Stamps;
 use kelva_base::store::StoreError;
 use kelva_model::revision::Digests;
 use kelva_node::configuration::{Configuration, Wanted, time_zone_row};
-use kelva_node::head::{Cleared, NoHead, NodeFile, TABLES, WholeDraft, read, who_set_the_zone};
+use kelva_node::head::{
+    Cleared, NoHead, NodeFile, TABLES, WholeDraft, read, who_set_the_zone, work_out,
+};
 use serde_json::json;
 
 use crate::fixture::{Folder, id};
@@ -74,8 +76,8 @@ impl Starts {
     /// The first steps, which write nothing.
     pub async fn wanted(&self, file: &Configuration) -> Result<Wanted, NoHead> {
         let head = read(self.store.store())?;
-        let changed = who_set_the_zone(self.store.store(), file, &head).await;
-        Ok(Wanted::of(file, head, changed.unwrap())?)
+        let zone_set = who_set_the_zone(self.store.store(), file, &head).await;
+        work_out(file, head, &zone_set)
     }
 
     pub fn clear(&self, file: &Configuration) -> Result<Cleared, NoHead> {

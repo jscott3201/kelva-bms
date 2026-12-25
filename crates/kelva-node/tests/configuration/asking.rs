@@ -6,9 +6,12 @@ use std::time::Duration;
 
 use kelva_base::store::StoreError;
 use kelva_base::store::faults::At;
-use kelva_model::revision::ChangedBy;
-use kelva_node::configuration::{Configuration, Wanted, time_zone_row};
-use kelva_node::head::{LONGEST_QUESTION, NobodySays, read, who_changed, who_set_the_zone};
+use kelva_model::revision::{ChangedBy, LastChange};
+use kelva_model::section::Section;
+use kelva_node::configuration::{Configuration, time_zone_row};
+use kelva_node::head::{
+    LONGEST_QUESTION, NoHead, NobodySays, read, who_changed, who_set_the_zone, work_out,
+};
 use serde_json::json;
 use tokio::select;
 use tokio::sync::oneshot;
@@ -68,9 +71,7 @@ async fn only_a_start_whose_file_names_another_zone_than_the_head_asks_who_has_s
     assert_eq!(asks(&starts, chicago).await, Some(ChangedBy::SomebodyElse));
     // The same zone in a row that is wrong. It is replaced when it is that of the file.
     let row = json!({ "setting": { "site.time_zone": { "value": chicago, "by": "A" } } });
-    starts
-        .store
-        .put(&[(kelva_model::section::Section::Settings, row)]);
+    starts.store.put(&[(Section::Settings, row)]);
     assert_eq!(asks(&starts, chicago).await, Some(ChangedBy::NobodyCanSay));
 }
 
@@ -121,7 +122,7 @@ async fn a_question_that_never_comes_back_is_given_up_and_holds_up_nothing() {
     // Nobody can say who has set it, so it stays, and everything else of the file is published.
     let text = set("[site]", "time_zone", "time_zone = \"America/Denver\"");
     let file = accepted(&text.replace("Operating mode", "Mode"));
-    let wanted = Wanted::of(&file, head, None).unwrap();
+    let wanted = work_out(&file, head, &Err(why)).unwrap();
     let ignored = wanted.ignored_zone.as_ref().unwrap();
     assert_eq!(ignored.of_the_site.as_str(), "America/Chicago");
     let draft = starts.clear(&file).unwrap().fill(wanted.difference);
@@ -158,5 +159,84 @@ async fn a_question_that_fails_or_finds_a_damaged_store_is_no_answer_and_ends_no
     assert_eq!(
         why,
         NobodySays::Store(StoreError::OtherShape("model_draft"))
+    );
+}
+
+/// The one case in which a start without an answer does not go on. A person can only do something about it when they learn
+/// that nobody could say who has set the zone, and why.
+#[tokio::test]
+async fn a_zone_that_no_node_can_run_by_stays_unless_the_file_has_set_it_and_the_refusal_says_why()
+{
+    let file = accepted(&good());
+    let mut starts = Starts::after(&file).await;
+    let set_by = |by| {
+        let site_revision = Some(1);
+        Ok(Some(LastChange { site_revision, by }))
+    };
+    let took_too_long = Err(NobodySays::TookTooLong);
+    let of_the_file = set_by(ChangedBy::NodeFile(file.file()));
+    let nobody = "nobody can say who has set that of the site, because what the store has of that change was altered, ";
+    let too_long = "nobody can say who has set that of the site: it takes longer than 10 s to look for it in the site revisions. The next \
+                    start asks again";
+    let says = [
+        (
+            &set_by(ChangedBy::SomebodyElse),
+            "somebody else has set that of the site",
+        ),
+        (&set_by(ChangedBy::NobodyCanSay), nobody),
+        (&took_too_long, too_long),
+    ];
+    let row = |fields| {
+        (
+            Section::Settings,
+            json!({ "setting": { "site.time_zone": fields } }),
+        )
+    };
+    let settings = [
+        json!({ "value": "America/Nowhere" }),
+        json!({ "value": "Etc/UTC", "by": "A" }),
+    ];
+    for fields in settings {
+        starts.store.put(&[row(fields)]);
+        let head = || read(starts.store.store()).unwrap();
+        for (set, why) in says {
+            let refused = work_out(&file, head(), set).unwrap_err();
+            let begins =
+                "\nThe site keeps its time zone, and the one of the node file is not used: ";
+            let text = refused.to_string();
+            let (_, said) = text.split_once(begins).expect(&text);
+            assert!(said.starts_with(why), "{said}");
+        }
+        let wanted = work_out(&file, head(), &of_the_file).unwrap();
+        assert_eq!(wanted.zone.name().as_str(), "America/Chicago");
+        // Nobody was asked, because the file names none.
+        let refused = work_out(&with_zone(""), head(), &Ok(None)).unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                NoHead::NotWanted {
+                    zone_stays: None,
+                    ..
+                }
+            ),
+            "{refused}"
+        );
+    }
+    // Something else is wrong, and the zone is not.
+    let pump = (Section::Model, json!({ "pump": { "P1": {} } }));
+    starts
+        .store
+        .put(&[row(json!({ "value": "Asia/Tokyo" })), pump]);
+    let refused = work_out(&file, read(starts.store.store()).unwrap(), &took_too_long);
+    let refused = refused.unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            NoHead::NotWanted {
+                zone_stays: None,
+                ..
+            }
+        ),
+        "{refused}"
     );
 }
