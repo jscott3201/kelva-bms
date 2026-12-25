@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::RecvTimeoutError;
 
 use kelva_base::store::faults::At;
 use serde_json::{Value, json};
@@ -50,6 +51,28 @@ fn reasons(log: &Log) -> Vec<String> {
     lines
         .map(|it| it.split_once(" cause=").unwrap().1.to_owned())
         .collect()
+}
+
+/// Does `work`, and counts how often it asks a store that somebody else has locked. The store says for how long the change
+/// that waits has done so, and that begins again with each try. So no try counts twice, however busy the machine is.
+fn tries_at<T>(store: &Store, work: impl FnOnce() -> T) -> (T, usize) {
+    // It is dropped when the work is over, also by a panic.
+    let (goes_on, is_over) = channel::<()>();
+    thread::scope(|scope| {
+        let looks = scope.spawn(move || {
+            let (mut tries, mut before) = (0, None);
+            while is_over.recv_timeout(Duration::from_millis(1)) == Err(RecvTimeoutError::Timeout) {
+                let waits = store.holder().map(|it| it.lasts);
+                let is_new = |waits| before.is_none_or(|before| waits < before);
+                tries += usize::from(waits.is_some_and(is_new));
+                before = waits;
+            }
+            tries
+        });
+        let done = work();
+        drop(goes_on);
+        (done, looks.join().unwrap())
+    })
 }
 
 impl Site {
@@ -166,8 +189,8 @@ fn a_session_without_an_event_leaves_no_entry_and_the_one_after_it_has_its_numbe
 
 /// The releases of the claims wait for this stop.
 #[test]
-fn with_nothing_to_store_a_stop_waits_a_second_for_a_busy_store_and_not_the_five_that_an_event_has()
-{
+fn with_nothing_to_store_a_stop_asks_a_busy_store_once_for_a_second_and_not_for_the_five_of_an_event()
+ {
     let (log, _guard) = Log::new();
     let mut site = Site::new(ROOM);
     let recorder = site.backlog.next_turn().open(&site.store).unwrap();
@@ -178,8 +201,9 @@ fn with_nothing_to_store_a_stop_waits_a_second_for_a_busy_store_and_not_the_five
     let lock = other(&site.folder);
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let began = Instant::now();
-    assert_eq!(stops(worker, &tells), Stopped::default());
+    let (stopped, tries) = tries_at(&site.store, || stops(worker, &tells));
     let took = began.elapsed();
+    assert_eq!((stopped, tries), (Stopped::default(), 1));
     assert!(
         took >= Duration::from_secs(1) && took < BUSY_TIMEOUT,
         "{took:?}"

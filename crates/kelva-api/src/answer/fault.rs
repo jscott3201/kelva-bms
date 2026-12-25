@@ -60,7 +60,9 @@ pub(crate) struct FaultEvent {
     /// before.
     read_at: Utc,
     /// The last time known at which the rule said `fault` or `clear`, with this event counted. Null when none
-    /// is known. After a loss of power, a kill or a stop with a busy disk it can be older than the truth.
+    /// is known. After a start of the node it is what the entry of the stop before in the journal says, until the
+    /// rule says one of them again. When that stop left none, it is what the last event says, and can be older than
+    /// the truth.
     last_evaluated_at: Option<Utc>,
     /// Since when it has not. Null when that is not known, which does not say that it gives answers.
     not_evaluated_since: Option<Utc>,

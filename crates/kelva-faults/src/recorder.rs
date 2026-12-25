@@ -81,7 +81,7 @@
 //!
 //! The last thing that a recorder does when it is [stopped](Recording::stop) is an entry of the journal that is no event. It
 //! says when the rule last gave an answer, and how many frames were refused or are lost since its last event. The next
-//! recorder is told that time exactly, and not only that of the last event.
+//! recorder is told that time, and not only the one in the last event.
 //!
 //! The releases of the claims wait for this stop. So the entry has one try, which waits a second at most for a busy store, and
 //! none when [the time of the stop](STOP_LIMIT) could be over before that has ended. There is none either while an event
@@ -402,8 +402,8 @@ impl Recording {
 
 /// How a recording ended, and what is lost that no event in the file tells of.
 ///
-/// The next start of the node does not know of it, so this is the only place that says so. It is all zero when the
-/// file tells everything.
+/// The next start of the node does not know of it. The [entry of the stop](self#a-stop-in-order) has the same numbers. When
+/// there is none, this is the only place that says so. It is all zero when the events in the file tell everything.
 #[must_use]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stopped {

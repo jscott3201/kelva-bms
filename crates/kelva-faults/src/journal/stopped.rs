@@ -36,8 +36,8 @@ pub(crate) struct RuleStopped {
     /// The session of the recorder that ends here. It is the one in the events before this entry.
     #[cfg_attr(test, schemars(range(min = 1)))]
     session: u64,
-    /// The last frame known to have had an answer, which is a fault or clear. Nothing when the rule never gave one. It can be
-    /// from a session before this one.
+    /// The last frame known to have had an answer, which is a fault or clear. Nothing when none is known. It can be from a
+    /// session before this one.
     last_evaluated_utc_us: Option<i64>,
     /// The first frame after it that is known to have had none.
     not_evaluated_since_utc_us: Option<i64>,
