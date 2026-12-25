@@ -10,7 +10,7 @@
 use std::io::{self, Write};
 use std::panic;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -35,6 +35,10 @@ enum Entry {
 #[derive(Clone, Debug)]
 pub struct Log {
     entries: SyncSender<Entry>,
+    /// How many lines find a place in it.
+    places: usize,
+    /// The bytes of the lines that are not written yet, also of the one that is being written.
+    waiting: Arc<AtomicUsize>,
     lost: Arc<AtomicU64>,
     written: Written,
 }
@@ -85,15 +89,17 @@ impl Log {
 
     fn to(out: impl Write + Send + 'static, lines: usize) -> io::Result<Self> {
         let (entries, receiver) = sync_channel(lines);
-        let lost = Arc::new(AtomicU64::new(0));
+        let (lost, waiting) = (Arc::new(AtomicU64::new(0)), Arc::default());
         let log = Self {
             entries,
+            places: lines,
+            waiting: Arc::clone(&waiting),
             lost: Arc::clone(&lost),
             written: Written::of(Found::Counted),
         };
         let written = log.written();
         let mut out = Counting { out, written };
-        let write = move || write(&receiver, &lost, &mut out);
+        let write = move || write(&receiver, &waiting, &lost, &mut out);
         thread::Builder::new()
             .name("kelva-log".to_owned())
             .spawn(write)?;
@@ -103,6 +109,14 @@ impl Log {
     /// How many bytes of lines have gone out. A line that is lost is none of them.
     pub fn written(&self) -> Written {
         self.written.clone()
+    }
+
+    /// About how many bytes of memory the lines take that wait to be written, with their places. The places are there from
+    /// the start.
+    pub fn memory(&self) -> u64 {
+        let places = self.places * size_of::<Entry>();
+        let bytes = places + self.waiting.load(Ordering::Relaxed);
+        bytes.try_into().unwrap_or(u64::MAX)
     }
 
     /// Waits until every line so far is written, for `limit` at most.
@@ -126,12 +140,13 @@ impl Log {
     }
 }
 
-fn write(entries: &Receiver<Entry>, lost: &AtomicU64, out: &mut impl Write) {
+fn write(entries: &Receiver<Entry>, waiting: &AtomicUsize, lost: &AtomicU64, out: &mut impl Write) {
     for entry in entries {
         // Without anybody who reads there is nobody to tell of an error either.
         match entry {
             Entry::Line(line) => {
                 let _ = out.write_all(&line);
+                waiting.fetch_sub(line.len(), Ordering::Relaxed);
             }
             Entry::Written(tell) => {
                 let _ = tell.send(());
@@ -158,7 +173,10 @@ impl<'a> MakeWriter<'a> for Log {
 /// It gets a whole line at a time, and never waits.
 impl Write for &Log {
     fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        // Before it is sent: the thread of the log may have written it by the time that this goes on.
+        self.waiting.fetch_add(line.len(), Ordering::Relaxed);
         if self.entries.try_send(Entry::Line(line.to_owned())).is_err() {
+            self.waiting.fetch_sub(line.len(), Ordering::Relaxed);
             self.lost.fetch_add(1, Ordering::Relaxed);
         }
         Ok(line.len())
@@ -338,6 +356,25 @@ mod tests {
         // The line about the lost ones counts too.
         assert!((7 * 2 + 1..7 * 100).contains(&bytes), "{bytes}");
         assert_eq!(counted.total(), Reading::Known(bytes, Found::Counted));
+    }
+
+    #[test]
+    fn the_log_takes_its_places_and_the_lines_that_wait_and_none_that_was_written_or_lost() {
+        let (writes, written) = sync_channel(0);
+        let log = Log::to(Slow(writes), 3).unwrap();
+        let empty = log.memory();
+        assert_eq!(empty, 3 * size_of::<Entry>() as u64);
+        (&log).write_all(b"seven b").unwrap();
+        // The thread has it, and nobody takes it from there.
+        assert_eq!(log.memory(), empty + 7);
+        (0..100).for_each(|_| (&log).write_all(b"seven b").unwrap());
+        let waits = (log.memory() - empty) / 7;
+        assert!((3..=4).contains(&waits), "{waits}");
+        let read = thread::spawn(move || written.iter().count());
+        log.finish(Duration::from_secs(10));
+        assert_eq!(log.memory(), empty);
+        drop(log);
+        assert!(read.join().unwrap() >= 4);
     }
 
     #[test]

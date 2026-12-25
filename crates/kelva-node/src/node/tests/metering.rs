@@ -7,9 +7,10 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::meter::{
-    Answer, Found, Meter, PartReading, Reading, Readings, Reason, Said, Source,
+    Answer, Found, Memory, Meter, PartReading, Reading, Readings, Reason, Said, Source,
 };
 use kelva_base::store::{LockTimes, LongestWaits, Store};
+use kelva_runtime::rule::FaultRule;
 use tokio::runtime::Builder;
 use tokio::task::{spawn_blocking, yield_now};
 use tokio::time::{sleep, timeout};
@@ -34,6 +35,61 @@ fn total(line: &str) -> u64 {
         .strip_prefix("total=\"")
         .and_then(|rest| rest.split_once(' '));
     number.unwrap().0.parse().unwrap()
+}
+
+/// Those whose memory has a line. The process adds the queue of its log.
+const HOLDERS: [&str; 3] = ["engines", "point_table", "driver"];
+
+/// What the lines say about the memory of each of [`HOLDERS`], of the process, and of nobody, in their order.
+fn memory(log: &Log) -> [Vec<String>; 5] {
+    let [engines, points, driver] =
+        HOLDERS.map(|part| format!("INFO memory used part=\"{part}\" bytes="));
+    let process = "INFO memory of the process total=".to_owned();
+    let nobody = "INFO memory that no part explains not_accounted=".to_owned();
+    [engines, points, driver, process, nobody].map(|begins| {
+        let lines = log.with(&begins).into_iter();
+        let said = lines.map(|line| line.replace(&begins, "").replace('"', ""));
+        said.collect()
+    })
+}
+
+/// An estimated number of bytes, as [`memory`] has it.
+fn estimated(said: &str) -> u64 {
+    let number = said.strip_suffix(" estimated");
+    number.unwrap_or_else(|| panic!("{said}")).parse().unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_part_that_there_is_says_what_memory_it_takes_and_what_is_left_of_the_process_is_nobodys()
+ {
+    let log = Log::new();
+    let (_building, mut node) = Building::with_node().await;
+    node.run_for(3_601).await;
+    node.end().await;
+    let lines = memory(&log);
+    assert!(lines.iter().all(|lines| lines.len() == 3), "{lines:?}");
+    // Nobody has a line without being one of them.
+    assert_eq!(log.with("memory used").len(), 3 * HOLDERS.len());
+    let [engines, points, driver, ..] = &lines;
+    let of = |lines: &[String]| lines.iter().map(|said| estimated(said)).collect::<Vec<_>>();
+    let program = FaultRule::load(open_control_library::bundle("AHU-0039").unwrap()).unwrap();
+    // An engine runs after an hour, and none after the stop.
+    let program = program.footprint().bytes();
+    let engines = of(engines);
+    assert!(engines[1] > program && program >= engines[2], "{engines:?}");
+    assert!(of(points).iter().all(|bytes| *bytes > 0), "{points:?}");
+    // It has asked its device all the time.
+    let driver = of(driver);
+    assert!(driver[1] > driver[0] + 100 * 100, "{driver:?}");
+    for time in 0..3 {
+        let [parts @ .., total, left] = lines.each_ref().map(|lines| &*lines[time]);
+        if cfg!(target_os = "linux") {
+            let sum: u64 = parts.into_iter().map(estimated).sum();
+            assert_eq!(estimated(left) + sum, estimated(total), "{lines:?}");
+        } else {
+            assert_eq!([total, left], ["unknown not_on_this_system"; 2]);
+        }
+    }
 }
 
 /// The last ones come after the state writer has stored, and after the store has moved its log into the database.
@@ -115,6 +171,11 @@ async fn a_part_that_never_says_what_it_uses_has_a_line_that_says_so_and_holds_u
         }
     };
     node.node.meter().add("hangs", Source::asked(hangs));
+    let hangs = || loop {
+        thread::park();
+    };
+    let meter = node.node.meter();
+    meter.add("takes memory and hangs", Source::estimated(hangs));
     let (tell, told) = mpsc::channel();
     let (told, is_asked) = (Mutex::new(told), Arc::new(AtomicBool::new(false)));
     let asks = Arc::clone(&is_asked);
@@ -139,8 +200,19 @@ async fn a_part_that_never_says_what_it_uses_has_a_line_that_says_so_and_holds_u
     node.end().await;
     assert!(began.elapsed() < Duration::from_secs(10));
     assert_eq!(asked.load(Ordering::SeqCst), 1);
-    let missing = "WARN a part does not say what it uses part=\"hangs\" reason=\"no_answer\"";
-    assert_eq!(log.with("does not say what it uses"), [missing; 2]);
+    let missing = ["hangs", "takes memory and hangs"].map(|part| {
+        format!("WARN a part does not say what it uses part=\"{part}\" reason=\"no_answer\"")
+    });
+    let lines = log.with("does not say what it uses");
+    assert_eq!(lines, [missing.clone(), missing].concat());
+    let [others @ .., _, left] = memory(&log);
+    assert!(others.iter().all(|lines| lines.len() == 2), "{others:?}");
+    let reason = if cfg!(target_os = "linux") {
+        "unknown no_answer"
+    } else {
+        "unknown not_on_this_system"
+    };
+    assert_eq!(left, [reason; 2]);
     assert_eq!(written(&log, "node_store_log").len(), 2);
 }
 
@@ -207,9 +279,9 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
     let (_building, node) = Building::with_node().await;
     let mut readings = node.node.meter().readings(Duration::from_secs(30));
     let longest = Reading::Known(u64::MAX, Found::Estimated);
-    // The log is added by the process.
+    // The log and its queue are added by the process.
     let mut parts: Vec<_> = readings.parts.iter().map(|part| part.name).collect();
-    parts.push("log");
+    parts.extend(["log", "log_queue"]);
     let said = Said::Written {
         total: longest,
         day: longest,
@@ -243,12 +315,17 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
             said: match name {
                 "node_store_lock" => held.clone(),
                 "node_store_queue" => waited.clone(),
+                "engines" | "point_table" | "driver" | "log_queue" => Said::Memory(longest),
                 _ => said.clone(),
             },
         })
         .collect();
+    readings.memory = Memory {
+        total: longest,
+        not_accounted: longest,
+    };
     let (lines, bytes) = length_of(&readings);
-    assert_eq!(lines, 4 + 5 + 1);
+    assert_eq!(lines, 4 + 5 + 1 + 4 + 2);
     let a_day = bytes * (1 + 24 + 1);
     println!("{lines} lines with {bytes} bytes, {a_day} a day");
     assert!(a_day < 100_000, "{a_day}");
@@ -275,16 +352,29 @@ fn length_of(readings: &Readings) -> (usize, usize) {
 #[test]
 fn a_number_that_is_not_known_stands_in_its_line_with_the_reason() {
     let log = Log::new();
-    let parts = vec![PartReading {
-        name: "log",
-        said: Said::Written {
-            total: Reading::Unknown(Reason::NotRead),
-            day: Reading::Known(7, Found::AtMost),
-            part_of: None,
+    let written = Said::Written {
+        total: Reading::Unknown(Reason::NotRead),
+        day: Reading::Known(7, Found::AtMost),
+        part_of: None,
+    };
+    let takes = Said::Memory(Reading::Known(8, Found::AtMost));
+    let hangs = Said::Memory(Reading::Unknown(Reason::NoAnswer));
+    let parts = [("log", written), ("one", takes), ("other", hangs)];
+    let part = |(name, said)| PartReading { name, said };
+    tell(&Readings {
+        since: UNIX_EPOCH + Duration::from_millis(1_800_000_000_999),
+        parts: parts.map(part).into(),
+        memory: Memory {
+            total: Reading::Known(9, Found::Estimated),
+            not_accounted: Reading::Unknown(Reason::PartsSayMore),
         },
-    }];
-    let since = UNIX_EPOCH + Duration::from_millis(1_800_000_000_999);
-    tell(&Readings { since, parts });
-    let line = "INFO bytes written part=\"log\" total=\"unknown not_read\" day=\"7 at_most\" since=\"2027-01-15T08:00:00Z\"";
-    assert_eq!(log.with(""), [line]);
+    });
+    let lines = [
+        "INFO bytes written part=\"log\" total=\"unknown not_read\" day=\"7 at_most\" since=\"2027-01-15T08:00:00Z\"",
+        "INFO memory used part=\"one\" bytes=\"8 at_most\"",
+        "WARN a part does not say what it uses part=\"other\" reason=\"no_answer\"",
+        "INFO memory of the process total=\"9 estimated\"",
+        "INFO memory that no part explains not_accounted=\"unknown parts_say_more\"",
+    ];
+    assert_eq!(log.with(""), lines);
 }

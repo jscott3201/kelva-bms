@@ -1,24 +1,26 @@
 //! The lines of the log about what the node uses itself.
 //!
-//! There is one for each writer, one for each crate that has changed the store, and one for its queue: when the node has
-//! started, once an hour, and at the end of a stop, after the last writer that they are about. A budget run takes the
+//! There is one for each writer, one for each crate that has changed the store, one for its queue, one for the memory of each
+//! part that tells it, and two for the memory of the whole process: when the node has started, once an hour, and at the end of a stop, after the last writer that they are about. A budget run takes the
 //! difference of two of them. A process that ends on a [core fault](super::CoreFault) has no last ones.
 //!
 //! What a part says is read on a thread that can be held up, with a limit, so neither the task that runs the node nor a
 //! stop waits for a part that hangs.
 
 use std::convert::Infallible;
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, utc_text};
-use kelva_base::meter::{Answer, Meter, PartReading, Readings, Said, Source};
+use kelva_base::meter::{Answer, Meter, PartReading, Reading, Readings, Said, Source};
 use kelva_base::store::{INTO_THE_LOG, Store};
+use kelva_runtime::rule::Footprint;
 use kelva_runtime::state_writer;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
 use super::aside::{READ, aside};
-use super::health::{LOOK, Pace};
+use super::health::{LOOK, Pace, Sources};
 
 /// How long the parts have to say what they use, all together.
 const ANSWER: Duration = Duration::from_secs(1);
@@ -47,6 +49,21 @@ impl Metering {
             pace: Pace::by(clock),
             told: None,
         }
+    }
+
+    /// Adds how much memory the parts behind `sources` take. It keeps no part running and does not keep the store open. What
+    /// it keeps is the table of the points and what the driver knows, so the last lines still tell of them.
+    pub(super) fn with_memory_of(self, sources: &Sources) -> Self {
+        let engines = sources.engines.clone();
+        let engines = move || engines.iter().map(Footprint::bytes).sum();
+        self.meter.add("engines", Source::estimated(engines));
+        let (latest, claims) = (sources.latest.clone(), sources.commands.footprint());
+        let points = move || latest.memory().saturating_add(claims.bytes());
+        self.meter.add("point_table", Source::estimated(points));
+        let read = Arc::clone(&sources.read);
+        self.meter
+            .add("driver", Source::estimated(move || read.memory()));
+        self
     }
 
     /// Looks once a second, and has the lines written at the first look and whenever another hour is over. It never comes
@@ -83,7 +100,12 @@ impl Metering {
     }
 }
 
-pub(super) fn tell(Readings { since, parts }: &Readings) {
+pub(super) fn tell(readings: &Readings) {
+    let Readings {
+        since,
+        parts,
+        memory,
+    } = readings;
     // Nobody needs less than a second of it.
     let whole = since.duration_since(UNIX_EPOCH).unwrap_or_default();
     let since = utc_text(UNIX_EPOCH + Duration::from_secs(whole.as_secs()));
@@ -115,12 +137,18 @@ pub(super) fn tell(Readings { since, parts }: &Readings) {
                     command_ms, other_ms, found, "the longest waits for the store"
                 );
             }
-            Said::Answered(Err(reason)) => {
+            Said::Memory(bytes @ Reading::Known(..)) => {
+                info!(part, bytes = bytes.to_string(), "memory used");
+            }
+            Said::Answered(Err(reason)) | Said::Memory(Reading::Unknown(reason)) => {
                 let reason = reason.code();
                 warn!(part, reason, "a part does not say what it uses");
             }
         }
     }
+    info!(total = memory.total.to_string(), "memory of the process");
+    let not_accounted = memory.not_accounted.to_string();
+    info!(not_accounted, "memory that no part explains");
 }
 
 /// In milliseconds, with one digit behind the point.

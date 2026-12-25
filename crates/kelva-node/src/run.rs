@@ -208,6 +208,9 @@ async fn run_to_the_end(
         }
     };
     node.meter().add("log", Source::written(log.written()));
+    let queue = log.clone();
+    let queue = Source::estimated(move || queue.memory());
+    node.meter().add("log_queue", queue);
     info!("the node runs");
     let was_asked = is_asked(&node.until_it_is_to_stop().await);
     Some((was_asked, node.stop().await))

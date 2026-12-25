@@ -293,6 +293,8 @@ where
         collector,
         monitor: monitor.clone(),
         commands: commands.clone(),
+        latest: latest.clone(),
+        engines: vec![rule.footprint()],
         store,
     };
     let rules = vec![WatchedRule {
