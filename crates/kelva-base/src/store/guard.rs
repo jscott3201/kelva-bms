@@ -97,7 +97,14 @@ impl DoingOf {
 )]
 fn computed_so_far() -> Option<Duration> {
     let of_this_thread = DynamicClockId::Known(ClockId::ThreadCPUTime);
-    clock_gettime_dynamic(of_this_thread).ok()?.try_into().ok()
+    let computed: Duration = clock_gettime_dynamic(of_this_thread)
+        .ok()?
+        .try_into()
+        .ok()?;
+    // What a test stands in for, which the guard judges like the rest.
+    #[cfg(feature = "fault-injection")]
+    let computed = computed.saturating_add(super::faults::stood_in());
+    Some(computed)
 }
 
 /// The guard of one writer.

@@ -3,7 +3,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::channel;
 
-use super::super::faults::At;
+use super::super::faults::{At, stand_in_computed};
 use super::guard::{SHORT, notes_with, refused, service};
 use super::*;
 
@@ -28,6 +28,29 @@ fn a_wait_in_the_work_trips_the_guard_and_one_in_the_commit_or_before_the_answer
     }
     assert_eq!(service.trips().of_the_disk(), 1);
     assert_eq!(notes(&folder), ["commit", "answer"]);
+}
+
+/// For a test of a crate above, whose service is to compute for too long also when the machine gives it no time for that.
+#[test]
+fn a_wait_that_is_stood_in_for_as_computed_is_the_services_own_doing_in_that_change_alone() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let mut service = service(&store, SHORT);
+    let trips = |service: &ServiceWriter| {
+        let trips = service.trips();
+        [trips.own(), trips.of_the_disk()]
+    };
+    store.put_in(At::TheWork, || {
+        thread::sleep(SHORT);
+        stand_in_computed(Duration::from_secs(3600));
+    });
+    let too_long = refused(StoreError::HeldTooLong(SHORT));
+    assert_eq!(service.change(&notes_with(&["computed"])), too_long);
+    assert_eq!(trips(&service), [1, 0]);
+    // What this thread was given before says nothing of the next change.
+    store.put_in(At::TheWork, || thread::sleep(SHORT));
+    assert_eq!(service.change(&notes_with(&["waited"])), too_long);
+    assert_eq!(trips(&service), [1, 1]);
 }
 
 /// A core part goes past it, and so does the change that raises the generation of the next writer.
