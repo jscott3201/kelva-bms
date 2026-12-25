@@ -108,6 +108,30 @@ async fn a_rule_goes_on_from_its_last_state_when_it_missed_nothing_and_starts_fr
     }
 }
 
+/// The machine started again with a clock that is an hour ahead, and is right and trusted before the first instant of the rule.
+#[tokio::test(start_paused = true)]
+async fn what_an_untrusted_clock_says_at_the_start_rules_no_state_out() {
+    let building = Building::new().await;
+    building.system.says(true);
+    let building = after_a_stop_in(building).await;
+    let said = goes_on(ran_for(&building));
+    building.system.says(false);
+    set_by(&building.clock, 3600);
+    let mut node = building.start("second").await;
+    set_by(&building.clock, -3600);
+    building.system.says(true);
+    // The node looks once a second.
+    let looker = node.node.parts.supervisor.looker();
+    assert!(looker.look_after(SECOND, &building.clock, &building.exits));
+    until_the_rule_judges(&building, &mut node).await;
+    until("the store has both events", || {
+        ask(&building, SAID).len() == 2
+    })
+    .await;
+    assert_eq!(ask(&building, SAID), said);
+    node.crash().await;
+}
+
 /// The start goes on, and the claims from before are released as ever.
 #[tokio::test(start_paused = true)]
 async fn a_rule_whose_state_the_disk_does_not_give_starts_fresh_and_the_log_says_why() {
