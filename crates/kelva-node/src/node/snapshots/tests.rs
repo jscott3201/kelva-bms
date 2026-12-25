@@ -136,7 +136,7 @@ async fn after_a_stop_in(building: Building) -> Building {
 }
 
 /// The second start is killed. It has used nothing and stored nothing, and the third one does not take the row for that of
-/// the start before it. The device of the fourth is silent.
+/// the start before it, which its events say. The device of the fourth is silent.
 #[tokio::test(start_paused = true)]
 async fn the_store_has_the_state_of_the_last_orderly_stop_and_no_other() {
     let building = after_a_stop().await;
@@ -149,6 +149,9 @@ async fn the_store_has_the_state_of_the_last_orderly_stop_and_no_other() {
     until_the_rule_judges(&building, &mut node).await;
     assert!(node.node.stop().await.is_in_order());
     assert_eq!(rows(&building), ["3 AHU-0039"]);
+    let became = "SELECT DISTINCT body ->> 'stored_state' FROM base_journal \
+                  WHERE kind = 'faults.rule.answered' AND start = 3";
+    assert_eq!(ask(&building, became), ["not_the_last_stop"]);
 
     let mut node = building.start("first").await;
     until_the_rule_judges(&building, &mut node).await;

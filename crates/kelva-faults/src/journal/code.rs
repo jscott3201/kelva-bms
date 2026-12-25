@@ -10,6 +10,8 @@ use kelva_runtime::frame::{HoldCause, RunStart};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::event::StoredStateCode;
+
 /// A type whose cases have a word each.
 pub(crate) trait Code: Copy + 'static {
     /// Every case.
@@ -175,4 +177,17 @@ codes!(RunStart {
     "input_gap" = (RunStart::InputGap),
     "panicked" = (RunStart::Panicked),
     "not_continuous" = (RunStart::NotContinuous),
+});
+
+codes!(StoredStateCode {
+    "restored" = (StoredStateCode::Restored),
+    "class_starts_fresh" = (StoredStateCode::ClassStartsFresh),
+    "no_snapshot" = (StoredStateCode::NoSnapshot),
+    "damaged" = (StoredStateCode::Damaged),
+    "not_the_last_stop" = (StoredStateCode::NotTheLastStop),
+    "other_engine_version" = (StoredStateCode::OtherEngineVersion),
+    "other_instance" = (StoredStateCode::OtherInstance),
+    "refused_by_engine" = (StoredStateCode::RefusedByEngine),
+    "gap_unknown" = (StoredStateCode::GapUnknown),
+    "gap_too_long" = (StoredStateCode::GapTooLong),
 });
