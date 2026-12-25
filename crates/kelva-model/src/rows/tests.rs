@@ -1,5 +1,6 @@
 //! That the rows of a revision are what its documents say, and that the documents of changed rows say the change.
 
+mod difference;
 mod of_a_head;
 
 use kelva_base::store::{Store, Writer};

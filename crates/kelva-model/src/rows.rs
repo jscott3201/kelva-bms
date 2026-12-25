@@ -3,9 +3,11 @@
 //! This is the one place that knows how a section is stored. The [plan](crate::plan) and a [draft](crate::draft) read
 //! rows, and never the document of a section.
 //!
-//! Whoever holds the rows of the head against others, or builds a part of the node from them, [reads](HeadRows) those of
-//! whole sections.
+//! Whoever has rows that did not come out of a draft, such as those that the node file says, reads those [of the
+//! head](HeadRows) and asks for the [difference](Difference). It names each row as a plan does, and it is what a draft of
+//! it is [filled](crate::draft::filling) with.
 
+mod difference;
 mod of_a_head;
 
 use std::collections::BTreeMap;
@@ -14,6 +16,7 @@ use std::collections::btree_map::Entry;
 use rusqlite::Transaction;
 use serde_json::{Map, Value};
 
+pub use self::difference::{Difference, NoDifference};
 pub use self::of_a_head::{HeadNotRead, HeadRows};
 use crate::canonical;
 use crate::document::{DocumentRefused, SectionDocument};
@@ -164,6 +167,13 @@ fn records(document: Value) -> Option<Records> {
         Some((name, rows.collect::<Option<_>>()?))
     };
     object(document)?.into_iter().map(rows).collect()
+}
+
+/// The canonical text of a row that comes out of a revision, and `None` for no row.
+pub(crate) fn text_of(fields: Option<&Fields>) -> Result<Option<String>, canonical::Refused> {
+    // It was read from such a text.
+    let write = |it| canonical::write_row(it, canonical::MAX_BYTES, canonical::DEPTH_OF_A_ROW);
+    fields.map(write).transpose()
 }
 
 /// What `section` says when it has these rows, to be published.

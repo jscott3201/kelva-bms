@@ -8,7 +8,7 @@
 //!    operated.
 //! 3. [`canonical`] and [`document`]: the one text of what a section says, and its digest.
 //! 4. [`revision`]: the numbered revisions, which nothing changes once they are published.
-//! 5. [`rows`]: the same row by row.
+//! 5. [`rows`]: the same row by row, and what differs between the head and what somebody wants there.
 //! 6. [`draft`]: the changes that somebody collects for the next one.
 //! 7. [`check`] and [`plan`]: what would come of a draft, what is wrong with it, and what is published of it.
 //! 8. [`load`]: how much of all this one plan has in memory, and how large a site configuration can be.

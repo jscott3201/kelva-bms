@@ -170,6 +170,15 @@ fn only_what_nobody_can_see_or_what_ends_a_quotation_is_spelled_out() {
 fn only_a_name_that_is_longer_than_any_can_be_is_cut() {
     let longest = "n".repeat(LONGEST_TEXT);
     assert_eq!(cut(&longest), longest);
-    let cut = cut(&format!("{longest}n"));
-    assert_eq!(cut, format!("{longest}... ({} bytes)", LONGEST_TEXT + 1));
+    let once = cut(&format!("{longest}n"));
+    assert_eq!(once, format!("{longest}... ({} bytes)", LONGEST_TEXT + 1));
+    assert_eq!(cut(&once), once);
+    // As long as one that was cut can be, and longer.
+    let ends = format!("{longest}... (18446744073709551615 bytes)");
+    assert_eq!(cut(&ends), ends);
+    let longer = format!("n{ends}");
+    assert_eq!(
+        cut(&longer),
+        format!("{longest}... ({} bytes)", longer.len())
+    );
 }

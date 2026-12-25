@@ -566,7 +566,7 @@ fn changed(
     })
 }
 
-fn record_of<'a>(declared: &'a [Record], row: &RowId) -> Option<&'a Record> {
+pub(crate) fn record_of<'a>(declared: &'a [Record], row: &RowId) -> Option<&'a Record> {
     declared.iter().find(|record| record.name == row.record)
 }
 

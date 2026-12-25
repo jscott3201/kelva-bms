@@ -425,3 +425,29 @@ proptest! {
         prop_assert_eq!(kept, made.collect::<Vec<_>>());
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// A call that is not as large as it could be takes one read of the store and one change more than it needs.
+    #[test]
+    fn calls_bring_every_change_and_are_as_large_as_a_draft_takes_them(
+        changes in prop::collection::vec(prop_oneof![0..300_usize, 1_000..LARGEST_CALL + 2], 0..60),
+        small in 0..2_500_usize,
+    ) {
+        let bytes: Vec<_> = changes.into_iter().chain(std::iter::repeat_n(1, small)).collect();
+        let calls = in_calls(bytes.iter().copied());
+        prop_assert_eq!(calls.iter().sum::<usize>(), bytes.len());
+        let mut rest = &bytes[..];
+        for count in calls {
+            let (call, more) = rest.split_at(count);
+            let size: usize = call.iter().sum();
+            prop_assert!((1..=MOST_IN_A_CALL).contains(&count));
+            // One that no call can take is alone, and the draft refuses it.
+            prop_assert!(size <= LARGEST_CALL || count == 1);
+            let is_full = more.first().is_none_or(|next| size + next > LARGEST_CALL);
+            prop_assert!(is_full || count == MOST_IN_A_CALL);
+            rest = more;
+        }
+    }
+}
