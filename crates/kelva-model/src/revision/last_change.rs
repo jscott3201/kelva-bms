@@ -14,7 +14,6 @@ use kelva_base::store::StoreError;
 use rusqlite::Transaction;
 
 use super::{Digests, Unreadable, document, read_record};
-use crate::canonical::{DEPTH_OF_A_ROW, MAX_BYTES, write_row};
 use crate::draft::{RowDigest, digest_of_row, published_by};
 use crate::plan::{Rules, record_of};
 use crate::rows::{self, Records, RowId};
@@ -275,8 +274,6 @@ impl<'a> Open<'a> {
 /// The digest of a row in these records, and `None` for one that is not there.
 fn digest_in(records: &Records, row: &RowId) -> Result<RowDigest, Stuck> {
     let fields = records.get(&row.record).and_then(|rows| rows.get(&row.key));
-    let text = fields.map(|fields| write_row(fields, MAX_BYTES, DEPTH_OF_A_ROW));
-    // It was read from such a text.
-    let text = text.transpose().map_err(|_| Stuck::Here)?;
+    let text = rows::text_of(fields).map_err(|_| Stuck::Here)?;
     Ok(digest_of_row(text.as_deref()))
 }
