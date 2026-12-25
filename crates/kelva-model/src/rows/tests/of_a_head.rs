@@ -190,26 +190,37 @@ fn a_record_outside_the_section_that_it_is_declared_for_is_refused_by_its_name()
     }
 }
 
+/// Also when two sections have it with the same key. One of the two rows is there then, and it is a finding whichever that
+/// is: the one that says nothing as well.
 #[test]
 fn a_record_that_nobody_has_declared_comes_along_and_is_a_finding() {
-    let row = |is_in, name: &str| many(is_in, "sensor", 1, &json!({ "name": name }).to_string());
-    // Both have the same key, and one of them is there.
-    let mut site = with(&[
-        row(Section::Drivers, "one"),
-        row(Section::Settings, "other"),
-    ]);
-    let read = read(&mut site.writer, &Section::ALL).unwrap();
-    let names: Vec<_> = read.rows().keys().map(|row| &*row.record).collect();
-    assert_eq!(names, ["sensor"]);
-    let findings = check::of_rows(read.rows());
-    let findings = findings
-        .first()
-        .iter()
-        .map(|it| (&*it.place.row.record, it.problem));
-    assert_eq!(
-        findings.collect::<Vec<_>>(),
-        [("sensor", Problem::NoSuchRecord)]
-    );
+    let row = |is_in, says: &str| many(is_in, "sensor", 1, says);
+    let (empty, named) = ("{}", r#"{"name":"Fan"}"#);
+    for [one, other] in [[empty, named], [named, empty], [named, named]] {
+        let mut site = with(&[row(Section::Drivers, one), row(Section::Settings, other)]);
+        for (sections, says) in [
+            (&Section::ALL[..], vec![one, other]),
+            (&[Section::Drivers], vec![one]),
+            (&[Section::Settings], vec![other]),
+        ] {
+            let read = read(&mut site.writer, sections).unwrap();
+            let rows = read.rows().iter();
+            let rows: Vec<_> = rows
+                .map(|(row, it)| (&*row.record, json!(it).to_string()))
+                .collect();
+            let [("sensor", is)] = &rows[..] else {
+                panic!("{rows:?}");
+            };
+            assert!(says.contains(&&**is), "{is}");
+            let findings = check::of_rows(read.rows());
+            let findings = findings.first().iter();
+            let findings = findings.map(|it| (&*it.place.row.record, it.problem));
+            assert_eq!(
+                findings.collect::<Vec<_>>(),
+                [("sensor", Problem::NoSuchRecord)]
+            );
+        }
+    }
 }
 
 /// The rows of all sections count together, and also what each has more for standing by itself.
