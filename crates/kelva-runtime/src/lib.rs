@@ -21,8 +21,8 @@
 //! 13. [`snapshot`]: the state of a fault rule from its last frame, for the next start of the node. Its table is of the record
 //!     kind runtime.
 //! 14. [`state_writer`]: the thread that stores the snapshots at an orderly stop.
-//! 15. [`restart`]: whether a rule goes on from its snapshot when the node is back. An instance that is started with one asks
-//!     that. The node starts none like that yet, so every rule starts fresh.
+//! 15. [`restart`]: whether a rule goes on from its snapshot when the node is back, or starts fresh. An instance that is
+//!     started with one asks that.
 //!
 //! The runtime reads values from the latest-value table and never calls a driver. It writes to no
 //! equipment: a fault rule has no way to.

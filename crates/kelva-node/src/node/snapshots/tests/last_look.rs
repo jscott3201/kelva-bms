@@ -1,8 +1,6 @@
 //! The look at the clock between the last frame of the rule and the capture of its state. Each test here has something
 //! happen in that very look, which is the only one that a scan thread makes.
 
-use kelva_base::clock::SimulatedClock;
-
 use super::*;
 use crate::node::tests::recording::last;
 
@@ -16,13 +14,6 @@ fn steps(building: &Building) -> Vec<String> {
     let steps = "SELECT concat_ws(' ', body ->> 'direction', body ->> 'amount_ms') FROM base_journal \
                  WHERE kind = 'node.clock.stepped' ORDER BY sequence";
     ask(building, steps)
-}
-
-/// The time of day goes on by so many seconds, and the boot clock does not.
-fn set_by(clock: &SimulatedClock, seconds: i64) {
-    let now = clock.clock().now().civil();
-    let by = Duration::from_secs(seconds.unsigned_abs());
-    clock.set_civil(if seconds < 0 { now - by } else { now + by });
 }
 
 /// A building with a claim on the fan, and a node in it whose rule has judged.

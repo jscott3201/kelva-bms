@@ -6,9 +6,8 @@
 //! [looks it up](look_up), and gets a [`Checked`] or a [`Refusal`]. Only a checked one goes into an engine.
 //!
 //! Whether the rule may go on is [decided elsewhere](crate::restart). That hangs on the [gap](crate::gap), which is the last
-//! check, and on the kind of the rule. An instance can be [started](crate::instance::Instance::start_from) with what was
-//! [found](Found) of it. The node starts none like that yet: it stores the snapshots, and says how many
-//! [another version](refused_by_version) of the engine wrote.
+//! check, and on the kind of the rule. The node [starts](crate::instance::Instance::start_from) each instance with what it
+//! [found](Found) of it, and says how many snapshots [another version](refused_by_version) of the engine wrote.
 //!
 //! # Good for the next start only
 //!
@@ -163,10 +162,9 @@ pub struct ThisStart {
     pub build: String,
 }
 
-/// The longest silence that a snapshot has left for the inputs. It is the longest age limit that a node file can give a
-/// point, the end of `STALE_AFTER` in `kelva-node`. What is left of a longer one is stored as this, which changes nothing:
-/// the longest gap that a rule goes on after is 375 s.
-const LONGEST_SILENCE: Duration = Duration::from_secs(15 * 60);
+/// The longest silence that a snapshot has left for the inputs, and the longest age limit that a node file can give a point.
+/// What is left of a longer one is stored as this, which changes nothing: the longest gap that a rule goes on after is 375 s.
+pub const LONGEST_SILENCE: Duration = Duration::from_secs(15 * 60);
 
 /// What a start [holds against its clocks](crate::restart) before a rule goes on from the state after its last frame.
 #[derive(Clone, Debug, PartialEq, Eq)]

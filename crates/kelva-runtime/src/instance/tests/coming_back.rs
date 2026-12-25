@@ -308,7 +308,7 @@ fn an_instant_that_is_left_out_counts_as_missed_neither_when_the_thread_looks_to
         .loaded();
     back.table.clock.advance(SECOND * 301);
     let frame = frame(&mut back.instance, &back.table, HIGH);
-    assert_eq!((frame.skipped, frame.number), (0, 0));
+    assert_eq!((frame.skipped, frame.left_out, frame.number), (0, 1, 0));
     assert_eq!(frame.run.cause, RunStart::Restored);
 }
 

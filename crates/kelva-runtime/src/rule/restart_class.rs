@@ -4,7 +4,7 @@
 //! the library has a row in [`TABLE`] with its class, and a rule without one is refused. A row holds for one program:
 //! its key is that of the source, so a library that changes a program needs a new row.
 //!
-//! No rule goes on from a stored state yet. Today the class decides only whether a rule is loaded.
+//! A start of the node asks for the class [first](crate::restart#the-order-of-the-checks).
 //!
 //! # How a class is found
 //!

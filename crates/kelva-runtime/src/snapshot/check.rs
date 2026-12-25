@@ -163,6 +163,15 @@ impl Found {
         }
     }
 
+    /// Why the store did not give the snapshot, when that is why there is none. The instance starts fresh then.
+    #[must_use]
+    pub const fn store_error(&self) -> Option<&StoreError> {
+        match &self.snapshot {
+            Err(Refusal::Unreadable(why)) => Some(why),
+            _ => None,
+        }
+    }
+
     /// The same when nobody could look, for this reason. The instance starts fresh.
     #[must_use]
     pub fn unreadable(why: StoreError, this: &ThisStart) -> Self {

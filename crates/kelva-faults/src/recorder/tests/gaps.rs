@@ -289,3 +289,21 @@ proptest! {
         }
     }
 }
+
+/// What a rule does that waits for its stored state, when the clock is set right between two instants.
+#[test]
+fn an_instant_that_a_rule_left_out_is_no_lost_frame() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let recorder = recorder(&folder);
+    let lost = |frame| {
+        let change = recorder.held().changes.take(frame).unwrap();
+        change.event.lost.frames
+    };
+    assert_eq!(lost(fan.frame(false, false)), 0);
+    fan.clock.advance(PERIOD);
+    let mut frame = fan.frame(false, false);
+    frame.left_out = std::mem::take(&mut frame.skipped);
+    assert_eq!(frame.left_out, 1);
+    assert_eq!(lost(frame), 0);
+}

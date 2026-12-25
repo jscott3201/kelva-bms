@@ -18,6 +18,7 @@ use kelva_points::point::{Accepts, Kind, PointUnit};
 use kelva_points::text::FieldText;
 use kelva_runtime::author::Author;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
+use kelva_runtime::snapshot::LONGEST_SILENCE;
 
 use super::finding::{At, Findings, Place, Problem};
 use super::level_table;
@@ -30,8 +31,8 @@ use super::section::{Field, Found, Section, is_one_station};
 pub(super) const INSTANCES: RangeInclusive<i64> = 0..=4_194_302;
 
 /// The stale-after of a point, in seconds. The longest is three missed reads at the slowest of the poll classes that the
-/// driver binding note proposes, which is 5 minutes.
-pub(super) const STALE_AFTER: RangeInclusive<i64> = 1..=15 * 60;
+/// driver binding note proposes, which is 5 minutes. A stored state of a fault rule has room for no longer one.
+pub(super) const STALE_AFTER: RangeInclusive<i64> = 1..=LONGEST_SILENCE.as_secs() as i64;
 
 /// The numbers that a state of a point can have.
 pub(super) const STATES: RangeInclusive<i64> = 1..=u32::MAX as i64;
