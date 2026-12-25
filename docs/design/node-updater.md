@@ -71,7 +71,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store), and the carry-over file with its spare and the ends that one build writes for the other ("The carry-over file"); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness and the state of both stop switches, rewritten every 10 s and at once when a switch changes | The node |
-| `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
+| `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, return, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
 | `/run/kelva-updater/window.json` | root, 0644 in the same directory, in memory | Present while a window is open: tells the node which one and until when (“The health window”) | The updater only |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
@@ -262,7 +262,8 @@ so the window protects against failure, not against a node already taken.
 **Commit.** A healthy window is recorded, and the build two versions back is deleted. `previous` and `pre-update/` are
 kept until the next update is staged, for a rollback.
 
-**Return.** An unclean end, a readiness check missed past its grace, or a stale health file ends the window:
+**Return.** An unclean end, a readiness check missed past its grace, or a stale health file ends the window. The
+updater writes the hold first, so that the service manager does not start the failed build again in the middle of it:
 
 - If the new build is still running, the updater asks it over the console socket to stop for a return. The node
   releases, paced, every claim it placed since this start (its start counter), keeps the others, and exits.
