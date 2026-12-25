@@ -1,5 +1,7 @@
 //! What a start does with the drafts that the node file has left: all of them go, and nobody else's.
 
+use std::fs;
+
 use kelva_base::id::kind;
 use kelva_base::journal::NodeService;
 
@@ -177,23 +179,30 @@ fn a_draft_that_is_altered_stays_and_keeps_no_other_one_from_being_discarded() {
         let (after, two) = (site.everything(), [1, 3].map(text_id::<kind::Draft>));
         let changed = before.iter().filter(|row| !after.contains(row));
         let changed = changed.map(|row| two.each_ref().map(|id| row.contains(id)));
-        let changed: Vec<_> = changed.collect();
-        assert_eq!(changed, [[true, false], [false, true]], "{sets}");
+        assert!(changed.eq([[true, false], [false, true]]), "{sets}");
     }
 }
 
-/// Its row is as the node has written it.
+/// No draft is altered here. One index has lost the draft, and then a page of the other one is damaged.
 #[test]
-fn a_draft_that_the_index_of_the_site_revisions_has_lost_is_discarded_as_well() {
+fn an_index_refuses_a_start_only_when_nobody_can_read_it() {
     let mut site = Site::new();
     let file = site.by_the_file();
     site.opens(1, &file);
-    // The index has it with a revision that the row does not have.
-    let to = "UPDATE model_draft SET site_revision =";
-    let off = "PRAGMA ignore_check_constraints = ON";
-    by_hand(&site.folder, &format!("{off}; {to} 5"));
-    by_damage(&site.folder, &format!("{to} NULL"));
+    let to_5 = "PRAGMA ignore_check_constraints = ON; UPDATE model_draft SET site_revision = 5";
+    by_hand(&site.folder, to_5);
+    by_damage(&site.folder, "UPDATE model_draft SET site_revision = NULL");
+    let folder = site.folder.as_after_a_kill(0);
     assert_eq!(site.discard_all_of_the_file(), Ok(all(1, 0)));
+
+    let page = "SELECT 4096 * (rootpage - 1) FROM sqlite_schema WHERE name = 'model_draft_by_id'";
+    let other = Connection::open(folder.file()).unwrap();
+    let page: u32 = other.query_row(page, [], |row| row.get(0)).unwrap();
+    let mut store = fs::read(folder.file()).unwrap();
+    store[page as usize..][..4096].fill(0xEE);
+    fs::write(folder.file(), store).unwrap();
+    let why = refused(site.on(folder).discard_all_of_the_file());
+    assert!(matches!(why, DraftRefused::Store(_)), "{why:?}");
 }
 
 /// Only somebody who writes into the file makes so many.

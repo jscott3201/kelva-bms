@@ -308,8 +308,7 @@ UPDATE model_draft SET state = ?2, discarded_by = ?3, discarded_utc_us = ?4, rev
             change.execute(update, (id, state.code(), who, at_utc_us))
         }
     };
-    let done = done.map(drop);
-    done.map_err(|error| DRAFTS.why(change, error))
+    done.map(drop).map_err(|error| DRAFTS.why(change, error))
 }
 
 /// How many changes the draft has. It reads none of them, only the index.

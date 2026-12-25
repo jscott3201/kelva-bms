@@ -344,7 +344,7 @@ fn by_damage(folder: &Folder, does: &str) {
          CREATE TEMP TABLE was AS SELECT name, sql FROM sqlite_schema; UPDATE sqlite_schema \
          SET sql = iif(type = 'index', sql || ' WHERE id IS NULL', replace(sql, ' NOT NULL', '')) \
          WHERE tbl_name = 'model_draft'; PRAGMA writable_schema = RESET; {does}; PRAGMA writable_schema = ON; \
-         UPDATE sqlite_schema SET sql = was.sql FROM was WHERE was.name = sqlite_schema.name"
+         UPDATE sqlite_schema SET sql = was.sql FROM was WHERE was.name = sqlite_schema.name; PRAGMA wal_checkpoint(TRUNCATE)"
     );
     by_hand(folder, &does);
 }

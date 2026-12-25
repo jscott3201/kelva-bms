@@ -239,11 +239,10 @@ fn each_actor_says_who_it_was_and_how_that_is_known() {
 fn a_part_of_the_node_is_known_by_its_kind_and_its_name_whatever_id_it_has() {
     for service in NodeService::ALL {
         let (one, other, name) = (id(1), id(2), Name::new(service.name()).unwrap());
-        let person = Who::Person { id: id(1), name };
-        let who = [one, other].map(|id| Who::Service { service, id });
-        let found = who.map(|who| Actor::from(who).words().service());
-        assert_eq!(found, [Some(service); 2]);
-        assert_eq!(Actor::from(person).words().service(), None);
+        let person = Actor::from(Who::Person { id: id(1), name });
+        let parts = [one, other].map(|id| Actor::from(Who::Service { service, id }));
+        assert_eq!(parts.map(|it| it.words().service()), [Some(service); 2]);
+        assert_eq!(person.words().service(), None);
     }
 }
 

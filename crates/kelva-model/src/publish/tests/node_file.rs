@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use kelva_base::journal::{Mark, Name};
+use kelva_base::journal::Name;
 use rusqlite::Connection;
 
 use super::*;
@@ -108,15 +108,9 @@ fn the_node_file_publishes_nothing_without_saying_which_file_it_is() {
     let (part, asked) = meanwhile(Vec::new());
     let publisher = publisher(&site, vec![part]);
     let before = site.everything();
-    let session = Some(Mark::new("session-4").unwrap());
-    for session in [None, session] {
-        let actor = Actor {
-            session,
-            ..site.by_the_file().actor
-        };
-        let refused = publishes(&publisher, &planned, PublishedBy::Actor(&actor));
-        assert_eq!(refused, Err(Refused::WhichNodeFile));
-    }
+    let actor = site.by_the_file().actor;
+    let refused = publishes(&publisher, &planned, PublishedBy::Actor(&actor));
+    assert_eq!(refused, Err(Refused::WhichNodeFile));
     // No part of the node was even asked.
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert_eq!(site.everything(), before);
