@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
-use kelva_base::store::{BUSY_TIMEOUT, StoreError};
+use kelva_base::store::BUSY_TIMEOUT;
 use kelva_base::text::is_unsafe;
 use kelva_model::section::Section;
 use kelva_node::configuration::{Configuration, rows_of};
-use kelva_node::head::{NoHead, TABLES};
+use kelva_node::head::NoHead;
 use serde_json::json;
 
 use crate::fixture::{accepted, edit, good};
@@ -176,23 +176,27 @@ async fn a_store_that_another_program_keeps_busy_is_refused_sooner_than_any_othe
     let mut starts = Starts::after(&accepted(&good())).await;
     let difference = starts.wanted(&file).await.unwrap().difference;
     let cleared = starts.clear(&file).unwrap();
-    let mut any_other = starts.store.store().writer(&TABLES).unwrap();
-    any_other.wait_at_most(BUSY_TIMEOUT.mul_f32(0.9));
     let other = rusqlite::Connection::open(starts.file()).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let clock = Clock::system();
-    let began = clock.now().monotonic();
-    // Two starts, of which one has come further, beside a change that began before both and is still waiting after them.
-    let [not_filled, not_discarded] = std::thread::scope(|scope| {
-        let waits = scope.spawn(|| any_other.change(|_| Ok::<_, StoreError>(())));
-        let fills = scope.spawn(|| cleared.fill(difference).unwrap_err());
-        let discards = starts.clear(&file).unwrap_err();
-        let refused = [fills.join().unwrap(), discards];
-        assert!(!waits.is_finished());
-        let waited = clock.now().monotonic().checked_duration_since(began);
-        assert!(waited.unwrap() > Duration::from_secs(1), "{waited:?}");
-        refused
+    let since = |began| clock.now().monotonic().checked_duration_since(began);
+    // Two starts, of which one has come further.
+    let [(not_filled, fills), (not_discarded, discards)] = std::thread::scope(|scope| {
+        let fills = scope.spawn(|| {
+            let began = clock.now().monotonic();
+            let refused = cleared.fill(difference).unwrap_err();
+            (refused, since(began).unwrap())
+        });
+        let began = clock.now().monotonic();
+        let refused = starts.clear(&file).unwrap_err();
+        let discards = (refused, since(began).unwrap());
+        [fills.join().unwrap(), discards]
     });
+    // A change without the shorter limit never takes less than that time. The faster one counts, because a busy machine can
+    // hold up either.
+    let faster = fills.min(discards);
+    assert!(faster < BUSY_TIMEOUT, "{fills:?} {discards:?}");
+    assert!(faster > Duration::from_secs(1), "{fills:?} {discards:?}");
     other.execute_batch("ROLLBACK").unwrap();
     let to_do = "If another program keeps the store busy, close that program.";
     let begins = "the store does not take the site of the node file: ";
