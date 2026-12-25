@@ -1,10 +1,13 @@
 //! The next start hands the rule its state. The rule goes on from that when it missed nothing, and else it starts fresh.
 
+use std::sync::Arc;
+
 use tokio::time::Instant as TokioInstant;
 
 use super::*;
 use crate::node::StartFailed;
 use crate::node::start::LONGEST_STEP;
+use crate::node::tests::building::on_each_line;
 
 /// What the rule said in the second start: why its run began, how many seconds the program had run, and the answer.
 const SAID: &str = "SELECT concat_ws(' ', body ->> 'run_cause', (body ->> 'engine_time_ns') / 1000000000, \
@@ -132,7 +135,6 @@ async fn what_an_untrusted_clock_says_at_the_start_rules_no_state_out() {
     node.crash().await;
 }
 
-/// The start goes on, and the claims from before are released as ever.
 #[tokio::test(start_paused = true)]
 async fn a_rule_whose_state_the_disk_does_not_give_starts_fresh_and_the_log_says_why() {
     let building = after_a_stop().await;
@@ -155,6 +157,74 @@ async fn a_rule_whose_state_the_disk_does_not_give_starts_fresh_and_the_log_says
     .await;
     assert_eq!(ask(&building, SAID), starts_fresh(0));
     node.crash().await;
+}
+
+/// Somebody takes the files of the store away before the start comes to the rule.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_does_not_open_any_more_gives_no_state_and_the_log_says_why() {
+    let building = after_a_stop().await;
+    let store = Store::open(&building.store()).unwrap();
+    building.take_store_away();
+    let (log, bound) = (Log::new(), bound(&building));
+    let this = this_start(2, &boot("first"));
+    let equipment = building.configuration().equipment();
+    let found = look_for(&store, &bound, equipment, this).await.unwrap();
+    assert_eq!(found.store_error(), Some(&StoreError::Gone));
+    let cause = format!("cause={}", StoreError::Gone);
+    assert!(matches!(&log.with(UNREADABLE)[..], [line] if line.ends_with(&cause)));
+}
+
+/// The machine started again, so nothing can tell how long the claim from before may go on. Whoever has it released does
+/// not wait for the rule.
+#[tokio::test(start_paused = true)]
+async fn the_claims_from_before_are_released_while_the_disk_does_not_give_the_state_of_a_rule() {
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    node.crash().await;
+    assert_eq!(building.slot(FAN).await, Some(ON));
+
+    // The node opens this same one. The next that is read after this line is the state of the rule.
+    let store = Store::open(&building.store()).unwrap();
+    let (comes, came) = channel();
+    let (lets_go, held) = channel::<()>();
+    let hangs = Mutex::new(Some((comes, held)));
+    let hangs = Arc::new(move || {
+        let once = hangs.lock().unwrap().take();
+        if let Some((comes, held)) = once {
+            comes.send(()).unwrap();
+            let _ = held.recv();
+        }
+    });
+    let guard = on_each_line(move |line| {
+        if line.contains("part=state writer before=starting after=running") {
+            let hangs = Arc::clone(&hangs);
+            store.put_in(At::TheReading, move || hangs());
+        }
+    });
+    let mut start = pin!(building.try_start("second"));
+    let is_released = async {
+        let mut has_come = false;
+        // A thread that hangs keeps Tokio's clock from going on by itself, and the ledger takes real time.
+        for _ in 0..200 {
+            thread::sleep(SECOND / 100);
+            advance(SECOND / 20).await;
+            has_come |= came.try_recv().is_ok();
+            if has_come && building.slot(FAN).await.is_none() {
+                return true;
+            }
+        }
+        false
+    };
+    let is_released = select! {
+        biased;
+        started = &mut start => panic!("it did not wait for the state: {:?}", started.err()),
+        is_released = is_released => is_released,
+    };
+    assert!(is_released, "{:?}", building.ledger());
+    drop(lets_go);
+    let node = start.await.unwrap();
+    drop(guard);
+    assert!(node.node.stop().await.is_in_order());
 }
 
 /// The disk hangs, and the step of the start has its limit.

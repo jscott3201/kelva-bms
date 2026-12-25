@@ -35,6 +35,8 @@ use crate::node::tests::building::{
 };
 use crate::node::tests::counting::ask;
 
+const FAN: Simulated = Simulated::SupplyFanCommand;
+
 const LOST: &str = "WARN the store does not have the last state of every fault rule rules=1 cause=";
 
 /// Each snapshot in the store: the start that wrote it, and its rule.

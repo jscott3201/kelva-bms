@@ -4,8 +4,6 @@
 use super::*;
 use crate::node::tests::recording::last;
 
-const FAN: Simulated = Simulated::SupplyFanCommand;
-
 /// What the supervisor says at the stop when it cannot look at the clock.
 const PASSED_OVER: &str = "WARN a look at the clock hangs or has panicked";
 

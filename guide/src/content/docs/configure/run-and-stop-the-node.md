@@ -52,6 +52,8 @@ A rule remembers how long something has lasted, such as a fan that does not star
 what it remembered, and does not warm up again. All of this must be true:
 
 - You [stopped the node](#stop-the-node), and it ended in order. After a crash or a loss of power each rule starts fresh.
+- The rule had run since the last start of the node, on time and with a usable value for every input. If you stop the node
+  twice in a row and the rule did not run in between, it starts fresh.
 - The node is back before the next run of the rule is due. A rule that runs every 5 minutes gives you up to 5 minutes, and
   one that runs every 5 seconds seldom goes on.
 - Every input of the rule has a usable value at that next run, and was not silent for longer than its
