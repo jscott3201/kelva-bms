@@ -19,13 +19,13 @@ fn digest() -> Digest {
     Digest::of(b"the node file")
 }
 
-fn by_the_file() -> PublishedBy<'static> {
+pub(super) fn by_the_file() -> PublishedBy<'static> {
     let (id, digest) = (id(7), digest());
     PublishedBy::NodeFile { id, digest }
 }
 
 /// Publishes what this plan names, as this one.
-fn publishes(
+pub(super) fn publishes(
     publisher: &Publisher,
     plan: &Planned,
     by: PublishedBy<'_>,
