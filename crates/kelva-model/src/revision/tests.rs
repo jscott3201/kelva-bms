@@ -1,6 +1,7 @@
 //! The stream of revisions, over files on the disk.
 
 mod altered;
+mod last_change;
 mod lock_time;
 mod publishing;
 mod records;

@@ -144,7 +144,9 @@ fn read(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<Reco
     built(of, &revision::document(moment, of, section)?)
 }
 
-fn built(of: &Digests, document: &SectionDocument) -> Result<Records, Unreadable> {
+/// The rows of a document that the revision with these digests has. Ask how much [memory](SectionDocument::weight) that takes
+/// before.
+pub(crate) fn built(of: &Digests, document: &SectionDocument) -> Result<Records, Unreadable> {
     let records = canonical::read(document.text()).ok().and_then(records);
     // The digest is right, so somebody has worked it out again for something that no node writes.
     records.ok_or(Unreadable::Altered {

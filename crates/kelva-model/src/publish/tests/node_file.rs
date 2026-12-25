@@ -25,7 +25,7 @@ fn by_the_file() -> PublishedBy<'static> {
 }
 
 /// Publishes what this plan names, as this one.
-fn publishes(
+pub(super) fn publishes(
     publisher: &Publisher,
     plan: &Planned,
     by: PublishedBy<'_>,
