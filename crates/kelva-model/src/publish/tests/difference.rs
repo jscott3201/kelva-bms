@@ -132,32 +132,20 @@ struct Ends {
 
 #[test]
 fn a_difference_that_is_published_makes_the_head_what_was_wanted() {
-    let config = ProptestConfig {
-        cases: 64,
-        failure_persistence: None,
-        ..ProptestConfig::default()
-    };
+    const LONG: usize = SAYS - 1;
     let rows = RECORDS.len() * KEYS;
-    let says = || prop::option::of(0..SAYS);
-    let head = prop::option::weighted(0.75, prop::collection::vec(says(), rows));
-    // `None` leaves the row as it is.
-    let wanted = prop_oneof![
-        1 => Just(vec![None; rows]),
-        // More of the long ones than one call has room for.
-        1 => Just(vec![Some(Some(SAYS - 1)); rows]),
-        2 => prop::collection::vec(prop::option::of(says()), rows),
-    ];
-    let sections = prop::sample::select(vec![
-        Section::ALL.to_vec(),
-        vec![Section::Drivers, Section::Model],
-        vec![Section::Access],
-    ]);
     let ends = Ends::default();
-    let run = TestRunner::new(config).run(&(head, wanted, sections), |(head, wanted, sections)| {
-        one_run(head, &wanted, &sections, &ends)
-    });
-    run.unwrap();
-    // So that this does not go quiet one day.
+    // These come to each of the ends in every run.
+    let (all, access) = (&Section::ALL[..], &[Section::Access][..]);
+    for (head, wanted, sections) in [
+        (Some(1), None, all),
+        (Some(1), Some(None), all),
+        (None, Some(Some(LONG)), all),
+        (Some(1), Some(Some(LONG)), access),
+    ] {
+        let head = head.map(|says| vec![Some(says); rows]);
+        one_run(head, &vec![wanted; rows], sections, &ends).unwrap();
+    }
     let Ends {
         nothing,
         removed,
@@ -171,9 +159,32 @@ fn a_difference_that_is_published_makes_the_head_what_was_wanted() {
         several_calls,
         first_revision,
         some_sections,
-    ]
-    .map(Cell::get);
-    assert!(found.iter().all(|count| *count > 0), "{found:?}");
+    ];
+    assert_eq!(found.map(Cell::get), [1, 1, 2, 1, 1]);
+
+    let config = ProptestConfig {
+        cases: 64,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    };
+    let says = || prop::option::of(0..SAYS);
+    let head = prop::option::weighted(0.75, prop::collection::vec(says(), rows));
+    // `None` leaves the row as it is.
+    let wanted = prop_oneof![
+        2 => Just(vec![None; rows]),
+        // More of the long ones than one call has room for.
+        3 => Just(vec![Some(Some(LONG)); rows]),
+        4 => prop::collection::vec(prop::option::of(says()), rows),
+    ];
+    let sections = prop_oneof![
+        3 => Just(all.to_vec()),
+        1 => Just(vec![Section::Drivers, Section::Model]),
+        1 => Just(access.to_vec()),
+    ];
+    let run = TestRunner::new(config).run(&(head, wanted, sections), |(head, wanted, sections)| {
+        one_run(head, &wanted, &sections, &ends)
+    });
+    run.unwrap();
 }
 
 fn one_run(
