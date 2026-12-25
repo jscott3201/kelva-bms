@@ -114,17 +114,28 @@ pub struct Refused {
 
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for finding in &self.findings {
-            writeln!(f, "{finding}")?;
-        }
-        let count = self.findings.len() + self.more;
-        let noun = if count == 1 { "finding" } else { "findings" };
-        write!(f, "{count} {noun}")?;
-        if self.more > 0 {
-            write!(f, ", of which {} are shown", self.findings.len())?;
-        }
-        Ok(())
+        counted(f, &self.findings, self.more)
     }
+}
+
+/// A line for each of these reasons, and one that counts them together with so many `more`.
+pub(super) fn counted<T: fmt::Display>(
+    f: &mut fmt::Formatter<'_>,
+    reasons: impl IntoIterator<Item = T>,
+    more: usize,
+) -> fmt::Result {
+    let mut shown = 0;
+    for reason in reasons {
+        writeln!(f, "{reason}")?;
+        shown += 1;
+    }
+    let count = shown + more;
+    let noun = if count == 1 { "finding" } else { "findings" };
+    write!(f, "{count} {noun}")?;
+    if more > 0 {
+        write!(f, ", of which {shown} are shown")?;
+    }
+    Ok(())
 }
 
 impl Error for Refused {}

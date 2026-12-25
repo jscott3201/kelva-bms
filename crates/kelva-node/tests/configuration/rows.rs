@@ -11,18 +11,24 @@ use kelva_model::record::ChangeClass::{
 };
 use kelva_model::record::Presence::{Needed, Optional};
 use kelva_model::record::{Change, ChangeClass, Field, Presence, RECORDS};
-use kelva_model::rows::{Fields, RowId, SiteRows};
+use kelva_model::revision::LastChange;
+use kelva_model::rows::{RowId, SiteRows};
 use kelva_model::section::Section;
 use kelva_model::value::ValueType::{
     Id, Ipv4, Ipv4WithPort, KeyOf, Number, RegisterName, Text, Whole, Word,
 };
 use kelva_model::value::{KeyType, ValueType};
-use kelva_node::configuration::{Configuration, Refused, Site, from_rows, rows_of};
+use kelva_node::configuration::{
+    Configuration, Refused, Site, Wanted, from_rows, rows_of, time_zone_row,
+};
 use kelva_runtime::author::Author;
 use kelva_runtime::binding::DeviceFault;
 use serde_json::{Value, json};
 
-use crate::fixture::{COMMAND, RULE, STATUS, accepted, edit, good, id, program_key, set, set_in};
+use crate::fixture::{
+    COMMAND, Folder, RULE, STATUS, accepted, edit, good, id, program_key, set, set_in,
+};
+use crate::site_store::SiteStore;
 
 /// The rows of the site that a file says. Asserts that they are read back as this site.
 #[track_caller]
@@ -262,27 +268,21 @@ fn the_records_of_a_site_are_those_of_the_table() {
     }
 }
 
-/// Every row that is not the same here and there, with the names of the fields that differ.
-fn changed(before: &SiteRows, after: &SiteRows) -> Vec<(RowId, Vec<String>)> {
-    let rows: BTreeSet<_> = before.keys().chain(after.keys()).collect();
-    let nothing = Fields::new();
-    let of = |rows: &SiteRows, row| rows.get(row).unwrap_or(&nothing).clone();
-    let changes = rows.into_iter().map(|row| {
-        let (before, after) = (of(before, row), of(after, row));
-        let names: BTreeSet<_> = before.keys().chain(after.keys()).cloned().collect();
-        let names = names.into_iter();
-        let names = names.filter(|name| before.get(name) != after.get(name));
-        (row.clone(), names.collect())
-    });
-    changes
-        .filter(|(_, names): &(_, Vec<_>)| !names.is_empty())
-        .collect()
+/// A store whose head a node has published from this file, and who has changed the time zone in it.
+fn published(folder: &Folder, text: &str) -> (SiteStore, Option<LastChange>) {
+    let mut store = SiteStore::at(&folder.at("node.db"));
+    let file = accepted(text);
+    let wanted = Wanted::of(&file, store.head(&Section::ALL), None).unwrap();
+    let planned = store.plan(&wanted.difference);
+    store.publish(&planned, file.file());
+    let zone_changed = store.last_change(&time_zone_row());
+    (store, zone_changed)
 }
 
 /// Each edit is of one table of the file: the record, its fields that differ then, the table, and the keys with their new
 /// values. A field stands alone but where the file has no other value without a second one.
 #[test]
-fn each_field_that_is_edited_changes_one_row() {
+fn each_field_that_is_edited_is_one_row_of_the_plan_with_the_class_of_the_table() {
     let equipment = format!("{:?}", id::<kind::Equipment>(2).to_string());
     type Edit<'a> = (&'a str, &'a [&'a str], &'a str, &'a [(&'a str, &'a str)]);
     let edits: &[Edit<'_>] = &[
@@ -374,7 +374,8 @@ fn each_field_that_is_edited_changes_one_row() {
             &[("time_zone", "\"America/Denver\"")],
         ),
     ];
-    let before = rows(&good());
+    let folder = Folder::new();
+    let (mut store, zone_changed) = published(&folder, &good());
     for (record, fields, table, keys) in edits {
         let text = keys.iter().fold(good(), |text, (key, value)| {
             let line = if value.is_empty() {
@@ -384,13 +385,21 @@ fn each_field_that_is_edited_changes_one_row() {
             };
             set_in(&text, table, key, &line)
         });
-        let changed = changed(&before, &rows(&text));
-        let changed: Vec<_> = changed
-            .iter()
-            .map(|(row, names)| (&*row.record, &names[..]))
-            .collect();
-        let fields: Vec<_> = fields.iter().map(|it| (*it).to_owned()).collect();
-        assert_eq!(changed, [(*record, &fields[..])], "{keys:?}");
+        rows(&text);
+        let head = store.head(&Section::ALL);
+        let wanted = Wanted::of(&accepted(&text), head, zone_changed).unwrap();
+        let plan = store.plan(&wanted.difference).plan;
+        assert!(plan.findings.is_empty(), "{plan}");
+        let [row] = &plan.rows[..] else {
+            panic!("{plan}");
+        };
+        let names: Vec<_> = row.fields().map(|it| it.name).collect();
+        assert_eq!((&*row.row.record, &names[..]), (*record, *fields));
+        let (.., of_the_table) = TABLE.iter().find(|it| it.0 == *record).unwrap();
+        let classes = of_the_table.iter().filter(|it| fields.contains(&it.0));
+        let classes: BTreeSet<_> = classes.map(|it| it.3.code()).collect();
+        let found: BTreeSet<_> = row.classes.iter().map(ChangeClass::code).collect();
+        assert_eq!(found, classes, "{keys:?}");
     }
     let is_edited = |record: &str, field: &str| {
         edits
@@ -437,7 +446,7 @@ fn moved(block: &str, before: &str) -> String {
 }
 
 #[test]
-fn a_file_that_says_the_same_in_another_way_has_the_same_rows() {
+fn a_file_that_says_the_same_in_another_way_has_the_same_rows_and_changes_nothing() {
     let text = good();
     let status = "[[rule.inputs]] # of status\n";
     let defaults = format!("{status}device_fault = \"hold\"\nout_of_service = \"pass\"\n");
@@ -462,16 +471,20 @@ fn a_file_that_says_the_same_in_another_way_has_the_same_rows() {
         "[[rule.inputs]] # of status",
         "[[rule.inputs]] # of command",
     );
+    let folder = Folder::new();
+    let (mut store, zone_changed) = published(&folder, &text);
     for same in edited.iter().chain([&points, &inputs]) {
-        assert_eq!(changed(&rows(&text), &rows(same)), [], "{same}");
+        assert_eq!(rows(&text), rows(same), "{same}");
+        let head = store.head(&Section::ALL);
+        let wanted = Wanted::of(&accepted(same), head, zone_changed).unwrap();
+        assert_eq!(wanted.difference.rows(), [], "{same}");
     }
 }
 
 /// A file that names no zone does not say that the site has none.
 #[test]
 fn a_zone_that_the_file_does_not_name_has_no_row() {
-    let [record, key] = ["setting", "site.time_zone"].map(str::to_owned);
-    let zone = RowId { record, key };
+    let zone = time_zone_row();
     assert_eq!(rows(&set("[site]", "time_zone", "")).get(&zone), None);
     let named = set("[site]", "time_zone", "time_zone = \"Etc/UTC\"");
     assert_eq!(rows(&named)[&zone]["value"], "Etc/UTC");
