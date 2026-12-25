@@ -152,10 +152,12 @@ Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the
 
 **How a start takes the file** (design lead, 2026-12-25, AIO-1029):
 
-- **Every refusal that can be known comes before the start is counted.** The start checks the rows as a whole and the zone data before it writes anything, so a refused file leaves no start, no draft and no journal entry.
+- **Every refusal that can be known comes before the start is counted.** The start checks the rows as a whole and the zone data before it writes anything, so a refused file leaves no start, no draft and no journal entry. Two refusals come later, because only a store that somebody altered can bring them: too many open drafts of the node file, and a head that would be too large with the file's rows.
+- **Until v0.5.1 the file has the whole tables** `network`, `device`, `point`, `fault_rule` and `rule_input`. A row of these that is not in the file is taken away, whoever made it. Rows of the head in them that do not fit together are put right by the file, because no other edit could start such a site again.
+- **Any other head that is not right refuses the start by name:** a setting that is wrong, a record that this build does not know, in whichever section, and a section that cannot be read whole or has another digest. A plan checks the whole site, so beside such a row no change of the file could be published.
 - **No subsystem is asked, because none runs yet.** That check takes the place of prepare, and every part is then built from the head. `model_applied` stays empty until subsystems take a revision while the node runs, from v0.4.
 - **The difference goes into the log,** one line for each row with its record, its key and each changed field before and after. Of a point's name and of the reason of a pass it says only that they changed, because either can name a person. The strongest class comes first, and after 100 lines the rest is a count for each record. `--check` prints the same, because what a service prints is in the system journal too.
-- **A zone counts as set by a person when nobody can read who set it.** The start leaves it as it is and says so.
+- **A zone counts as set by a person when nobody can read who set it,** or when finding out takes longer than a limit of its own. The start leaves the zone as it is, and says why and that the file's zone was not taken. It is never refused for that.
 
 ### Sections of the site configuration
 
