@@ -62,7 +62,7 @@ pub use self::asking::{LONGEST_QUESTION, NobodySays, ZoneStays, who_changed, who
 pub(crate) use self::publishing::LONGEST_WAIT;
 pub use self::publishing::{Cleared, NodeFile, WholeDraft};
 pub use self::refused::NoHead;
-pub(crate) use self::refused::of_the_store;
+pub(crate) use self::refused::{of_the_journal, of_the_store};
 pub use self::runs_by::{RunsBy, SaidByTheHead, ToRun};
 pub use self::telling::{
     Published, tell_altered_drafts, tell_head, tell_ignored_zone, tell_who_decided,

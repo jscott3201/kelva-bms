@@ -37,14 +37,16 @@ pub fn journal(site: &Site) -> Vec<String> {
                    FROM base_journal \
                    WHERE kind NOT GLOB 'faults.*' AND kind NOT GLOB 'node.clock.*' \
                    AND kind NOT GLOB 'runtime.*.stored' AND kind NOT GLOB 'model.*' \
-                   AND kind <> 'node.zone_data.changed' \
+                   AND kind NOT IN ('node.zone_data.changed', 'node.file_authority.changed') \
                    ORDER BY sequence";
     ask(site, entries)
 }
 
-/// The entries of the zone data, of the site revisions and of what a rule runs with, and the start in which each was.
+/// The entries of the zone data, of the site revisions, of what the file alone decides and of what a rule runs with, and the
+/// start in which each was.
 const RECORDS: &str = "SELECT concat_ws(' ', start, kind) FROM base_journal \
-                       WHERE kind GLOB 'runtime.*.stored' OR kind GLOB 'model.*' OR kind = 'node.zone_data.changed' \
+                       WHERE kind GLOB 'runtime.*.stored' OR kind GLOB 'model.*' \
+                       OR kind IN ('node.zone_data.changed', 'node.file_authority.changed') \
                        ORDER BY sequence";
 
 /// The recorder waits for the store meanwhile, and may do so for longer than a part without which the node cannot go on.
@@ -110,6 +112,7 @@ async fn a_start_after_a_stop_names_it_and_one_after_a_kill_says_that_there_was_
         "1 node.zone_data.changed",
         "1 model.draft.opened",
         "1 model.revision.published",
+        "1 node.file_authority.changed",
         "1 runtime.program.stored",
         "1 runtime.binding.stored",
     ];

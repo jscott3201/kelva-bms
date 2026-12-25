@@ -247,7 +247,7 @@ fn of_a_revision(why: &Unreadable) -> &'static str {
 }
 
 /// Every start writes an entry, so none gets past a journal that takes none.
-fn of_the_journal(why: &NotAppended) -> &'static str {
+pub(crate) fn of_the_journal(why: &NotAppended) -> &'static str {
     match why {
         NotAppended::Store(why) => of_the_store(why),
         NotAppended::NoNumberLeft | NotAppended::LastIsDamaged => NO_START_GETS_OUT,

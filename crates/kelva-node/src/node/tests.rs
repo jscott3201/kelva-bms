@@ -11,6 +11,7 @@ pub mod building;
 pub mod counting;
 pub mod failing;
 mod failing_start;
+mod file_authority;
 pub mod given_up;
 mod held_locks;
 pub mod made_up_zones;
