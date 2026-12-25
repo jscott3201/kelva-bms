@@ -383,7 +383,7 @@ fn eight_entries_of_a_part_wait_while_the_store_says_nothing_and_the_others_and_
     let mut writer = told._store.writer(&TABLES).unwrap();
     let watch = Watch::begin(system.timekeeping(), clock, &boot("first"), &mut writer);
     drop(writer);
-    told.tried.watched.children.clock = Some(watch);
+    told.tried.watched.children.clock = Some(SharedWatch::of(watch));
     told.look_after(Duration::ZERO);
 
     told.is_open = false;
