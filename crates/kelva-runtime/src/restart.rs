@@ -35,11 +35,19 @@
 //! The instant counts here, and not the moment at which a frame runs that is late for it: the frame after it is due a
 //! period after the instant.
 //!
-//! # It is asked twice
+//! # It is asked more than once
 //!
 //! The first time is before there is an engine, for the first instant that comes. The answer is only an offer then. An input
 //! can be late, and the state waits for it. So the question is asked again in each frame until one is accepted, with the
-//! clocks as that frame reads them after it copied its inputs. Nothing of an earlier answer is kept.
+//! clocks as that frame reads them after it copied its inputs.
+//!
+//! An offer holds only for as long as each look repeats it. But a no stands: the state is gone then, and no later look brings
+//! it back. A clock that was ahead shows that time may have been lost, and somebody can set it back before the next look,
+//! which then finds nothing.
+//!
+//! One answer is neither. After a reboot the node is often up before the time service has set the clock. That the clock is
+//! not trusted yet leaves the question open until the first frame that has every input. That frame decides, because a rule
+//! never waits for the clock.
 //!
 //! The design is the runtime host note, `docs/design/runtime-host.md` (AIO-7), "State snapshot and restart" and "Gaps".
 
@@ -97,6 +105,49 @@ impl Decision {
             Self::ClassStartsFresh | Self::Refused(_) | Self::GapUnknown(_) => None,
         }
     }
+
+    /// Whether the state is gone once a look has said this, [whatever a later one would say](self#it-is-asked-more-than-once).
+    /// This is the one place that says which unknown gaps leave the question open.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "an instance asks this with the next part of AIO-685"
+        )
+    )]
+    pub(crate) const fn drops_the_state(&self) -> bool {
+        match self {
+            Self::Restored { .. } => false,
+            Self::ClassStartsFresh | Self::Refused(_) | Self::GapTooLong(_) => true,
+            Self::GapUnknown(why) => match why {
+                // Nothing that a clock says later makes up for these.
+                WhyUnknown::TimeMayBeLost
+                | WhyUnknown::BootClockReadsEarlier
+                | WhyUnknown::ClockReadsEarlier
+                | WhyUnknown::ClockNotTrustedThen
+                | WhyUnknown::ClockNeverTrusted => true,
+                WhyUnknown::ClockNotTrustedNow => false,
+            },
+        }
+    }
+}
+
+/// What a start has decided, as the [first run that it has](crate::frame::Run::decided) carries it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Decided {
+    /// See [`Decision::code`].
+    pub code: &'static str,
+    /// See [`Decision::gap`].
+    pub gap: Option<Duration>,
+}
+
+impl From<&Decision> for Decided {
+    fn from(decision: &Decision) -> Self {
+        Self {
+            code: decision.code(),
+            gap: decision.gap(),
+        }
+    }
 }
 
 /// The frame that would go on from the last one, and what the clocks say when somebody asks.
@@ -122,7 +173,7 @@ pub(crate) struct NextFrame<'a> {
     not(test),
     expect(
         dead_code,
-        reason = "a start asks this with the second part of AIO-685"
+        reason = "an instance asks this with the next part of AIO-685"
     )
 )]
 pub(crate) fn decide(

@@ -51,8 +51,8 @@ pub struct AnswerEvent {
     pub run: RunRecord,
     /// The place of the frame in its run. The first is 0.
     pub frame: u64,
-    /// The time that the program was told, from the start of its run. A replay needs this one. In a frame
-    /// that was held no program was told it.
+    /// The time that the program was told, from the start of its run, or on from its stored state in a
+    /// [restored](RunStart::Restored) one. A replay needs this one. In a frame that was held no program was told it.
     pub engine_time: Duration,
     /// When the frame was due, on the monotonic clock. It counts from the
     /// [origin](RunRecord::origin) of the first run that the session saw, so it can be compared within a
@@ -97,7 +97,7 @@ pub struct Subject {
 pub struct RunRecord {
     /// The first run of an instance is 1.
     pub number: u64,
-    /// Why the program began in a fresh state.
+    /// Why the run began. In every one but a [restored](RunStart::Restored) one the program is in a fresh state.
     pub cause: RunStart,
     /// Where in its period the instance ran: its [offset](kelva_runtime::offset::Offset), in whole milliseconds.
     /// A replay runs the frames at the same one. No other time here has it in it.

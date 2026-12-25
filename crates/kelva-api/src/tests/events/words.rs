@@ -134,6 +134,7 @@ fn every_beginning_of_a_run_has_its_own_word() {
     let mut event = any_event();
     for (cause, word) in [
         (RunStart::Load, "load"),
+        (RunStart::Restored, "restored"),
         (RunStart::InputsBack, "inputs_back"),
         (RunStart::FrameMissed, "frame_missed"),
         (RunStart::FrameLate, "frame_late"),

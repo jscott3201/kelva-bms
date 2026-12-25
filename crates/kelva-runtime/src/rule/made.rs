@@ -127,10 +127,6 @@ impl Program {
     /// # Errors
     ///
     /// [`Refusal::RefusedByEngine`], and it is of no use to try the same snapshot again.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a start takes a snapshot with AIO-685")
-    )]
     pub(crate) fn restore(&self, snapshot: Checked) -> Result<Made, Refusal> {
         const PANICKED: &str = "it panicked";
         let refused = |why: String| Refusal::RefusedByEngine(why);

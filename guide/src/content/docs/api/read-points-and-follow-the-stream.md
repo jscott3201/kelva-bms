@@ -96,11 +96,13 @@ is a fault, and `reason` says why.
 
 A rule measures how long something lasts, so it starts fresh whenever it may have missed something. It
 then says `not_evaluated` with the reason `restarted` until it has run for long enough. In an event,
-`run.began_because` says why the rule last started:
+`run.began_because` says why the rule last started. No rule says `restored` in this version: each starts
+fresh with the node.
 
 | `began_because` | Meaning |
 | --- | --- |
 | `load` | It is the first run since the node started. |
+| `restored` | The node was stopped in good order for so short a time that the rule missed nothing. It goes on with what it remembered. |
 | `inputs_back` | An input had no usable value, and now every input has one. |
 | `input_gap` | The rule had no new reading of an input for longer than the input may be silent, or the node lost its subscription to it. |
 | `clock_step` | The clock of the node jumped forward, as after a virtual machine was paused, or a rule found that time went back. |

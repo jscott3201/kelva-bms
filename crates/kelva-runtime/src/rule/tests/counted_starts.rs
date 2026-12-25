@@ -95,7 +95,10 @@ fn frames(offset_of: impl Fn(u32) -> i32) -> Vec<Frame> {
     let latest = intake.latest_values();
     let bound = rule().bind([InputBinding::new("Run_Status", id)], &latest);
     let equipment = EquipmentId::mint(UNIX_EPOCH, [1; 10]).unwrap();
-    let mut instance = Instance::start_made(bound.unwrap(), equipment, clock.clock().now());
+    let bound = bound.unwrap();
+    // An instance of it knows by this that its count never goes on after a start of the node.
+    assert_eq!(bound.restart_class, RestartClass::Counter);
+    let mut instance = Instance::start_made(bound, equipment, clock.clock().now());
     let first = instance.next_due();
 
     let mut frames = Vec::new();

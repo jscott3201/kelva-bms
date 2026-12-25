@@ -317,6 +317,8 @@ fn of_two_causes_a_run_gives_the_one_that_comes_first_in_the_fixed_order() {
         (hold, RunStart::InputsBack),
     ];
     for (first, (one, cause)) in in_order.into_iter().enumerate() {
+        // A run says that it goes on from a stored state only when nothing else is to be said.
+        assert_eq!(RunStart::Restored.or_before(cause), cause);
         for (other, _) in &in_order[first..] {
             for order in [[one, *other], [*other, one]] {
                 let table = Table::new();

@@ -63,7 +63,8 @@ fn digest_of(rule: &BoundRule, offset: Offset) -> Digest {
         id: _,      // It stands in the name by itself, and so does the program.
         program: _, //
         grid,
-        settling: _, // It follows from the program and the period.
+        settling: _,      // It follows from the program and the period.
+        restart_class: _, // It is of the program.
         inputs,
     } = rule;
     let mut values = vec![

@@ -4,11 +4,14 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
+use kelva_base::clock::BootId;
+use kelva_base::id::EquipmentId;
 use kelva_base::store::{MOST_BYTES, StoreError};
 use rusqlite::types::Value as Sql;
 use rusqlite::{OptionalExtension, Transaction};
 
 use super::{InstanceName, LONGEST_SILENCE, LastFrame, NUMBER, SNAPSHOTS, ThisStart, VALUES};
+use crate::binding::BoundRule;
 use crate::gap::MarkRow;
 use crate::journal::SnapshotsRefused;
 use crate::row::{integer, text_in};
@@ -33,7 +36,7 @@ const LONGEST_VERSION: usize = 64;
 /// A snapshot that has passed every check but that of the gap, which is for its [last frame](Self::last_frame).
 ///
 /// Only [`look_up`] makes one, and whatever goes on from it takes it. But a start that looks again gets another one of the
-/// same snapshot. That only the first engine of an instance in a start goes on from one is up to whoever restores it.
+/// same snapshot. That only the first engine of an instance in a start goes on from one is up to the instance.
 #[derive(Debug)]
 pub struct Checked {
     last_frame: LastFrame,
@@ -123,6 +126,52 @@ impl fmt::Display for Refusal {
 }
 
 impl Error for Refusal {}
+
+/// What a start of the node has found of an instance, for that instance to begin with.
+#[derive(Debug)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "an instance takes these with the next part of AIO-685"
+    )
+)]
+pub struct Found {
+    pub(crate) snapshot: Result<Checked, Refusal>,
+    /// The run of the boot clock that the start is in.
+    pub(crate) boot: BootId,
+}
+
+impl Found {
+    /// [Looks up](look_up) the snapshot of the instance of `rule` on `equipment`, for `this` start. It reads nothing when the
+    /// [class](crate::rule::RestartClass) of the rule always starts fresh.
+    #[must_use]
+    pub fn look_for(
+        moment: &Transaction<'_>,
+        rule: &BoundRule,
+        equipment: EquipmentId,
+        this: &ThisStart,
+    ) -> Self {
+        let snapshot = if rule.restart_class.may_go_on() {
+            look_up(moment, &InstanceName::of(rule, equipment), this)
+        } else {
+            Err(Refusal::NoSnapshot)
+        };
+        Self {
+            snapshot,
+            boot: this.boot.clone(),
+        }
+    }
+
+    /// The same when nobody could look, for this reason. The instance starts fresh.
+    #[must_use]
+    pub fn unreadable(why: StoreError, this: &ThisStart) -> Self {
+        Self {
+            snapshot: Err(why.into()),
+            boot: this.boot.clone(),
+        }
+    }
+}
 
 /// Looks for the snapshot of the instance `name`, for `this` start of the node. It goes through the
 /// [checks](super#the-order-of-the-checks), and what comes out is still to be held against the gap.

@@ -19,7 +19,7 @@ use oce_cadence::MaxGap;
 
 use crate::author::Author;
 use crate::continuity::{Grid, longest_silence};
-use crate::rule::{FaultRule, Port, Program};
+use crate::rule::{FaultRule, Port, Program, RestartClass};
 
 /// One input of a rule and the point that feeds it.
 ///
@@ -101,6 +101,8 @@ pub struct BoundRule {
     pub(crate) grid: Grid,
     /// See [`FaultRule::settling`].
     pub(crate) settling: Duration,
+    /// Whether it may go on after a start of the node.
+    pub(crate) restart_class: RestartClass,
     /// In the order of the program's inputs.
     pub(crate) inputs: Vec<BoundInput>,
 }
@@ -186,6 +188,7 @@ impl FaultRule {
             program: Arc::clone(program),
             grid: self.grid(),
             settling: self.settling(),
+            restart_class: self.restart_class(),
             inputs,
         })
     }

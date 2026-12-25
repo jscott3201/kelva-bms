@@ -10,7 +10,8 @@ use kelva_base::store::MOST_BYTES;
 use kelva_points::sample::Arrival;
 use tracing::error;
 
-use super::{Instance, Running};
+use super::Instance;
+use super::running::Running;
 use crate::binding::BoundInput;
 use crate::boundary::contain;
 use crate::gap::Mark;

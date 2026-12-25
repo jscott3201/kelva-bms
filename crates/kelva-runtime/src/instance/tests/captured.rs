@@ -253,6 +253,21 @@ fn a_restored_engine_that_has_run_no_frame_leaves_nothing() {
     leaves_nothing(&instance, &table, NotCaptured::NoFrame);
 }
 
+/// Nobody has held its state against the clocks.
+#[test]
+fn a_restored_engine_that_the_instance_did_not_ask_for_never_runs() {
+    let table = Table::new();
+    let state = captured(&after(&table, 3), &table).unwrap();
+    let book = OrderBook::default();
+    let mut instance = start_in(&book, &table);
+    instance.ticket = Some(instance.orders.order_with(Some(state)));
+    book.work_off();
+    let first = frame(&mut instance, &table, HIGH);
+    let second = next(&mut instance, &table, HIGH);
+    assert_eq!([&first, &second].map(told), [0.0, 5.0]);
+    assert_eq!(first.run.cause, RunStart::Load);
+}
+
 /// The thread is held up between its look at the clock and the copy of the inputs, and once more before it stops.
 #[test]
 fn the_mark_is_the_first_reading_of_the_last_frame_with_the_trust_of_that_moment() {
