@@ -1,5 +1,6 @@
 //! That nothing is published but what was planned, and only when every subsystem has said that it can take it.
 
+mod difference;
 mod filled;
 mod last_change;
 mod lock_time;

@@ -19,7 +19,7 @@ fn digest() -> Digest {
     Digest::of(b"the node file")
 }
 
-fn by_the_file() -> PublishedBy<'static> {
+pub(super) fn by_the_file() -> PublishedBy<'static> {
     let (id, digest) = (id(7), digest());
     PublishedBy::NodeFile { id, digest }
 }

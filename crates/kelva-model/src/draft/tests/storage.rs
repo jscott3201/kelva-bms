@@ -1,6 +1,9 @@
 //! A restart, a kill, a store that refuses, a file that somebody has altered, and where a person's name goes.
 
 use super::*;
+use crate::plan::tests::pt;
+use crate::publish::tests::willing;
+use crate::publish::{PublishedBy, Request};
 use crate::revision::{Part, Unreadable};
 
 /// What somebody does to a draft, inside a change.
@@ -42,14 +45,25 @@ fn drafted() -> (Site, DraftRef) {
 /// Without the draft the sections say what a revision has made of a row. A store that fails is another matter.
 #[test]
 fn what_a_revision_has_made_of_a_row_is_an_error_only_when_the_store_fails() {
-    let (mut site, draft) = drafted();
-    let published = site.writer.change(|change| publish_as(change, draft));
+    let mut site = Site::empty();
+    let draft = site.open(1);
+    let point = pt(1);
+    let draft = site.change(draft, &json!([["point", point, named("Blower")]]));
+    // It is held against the entry of its publication.
+    let publisher = willing(&site);
+    let published = publisher.publish(&Request {
+        plan: publisher.plan(draft.id).unwrap().plan.token,
+        by: PublishedBy::Actor(&site.by().actor),
+        summary: "Fan renamed",
+        operation: None,
+    });
     assert!(published.is_ok());
     let is_known = |site: &mut Site| {
-        let rows = [("point", "pt_1")].into_iter();
-        let made = |moment: &Transaction<'_>| made_in(moment, 2, rows).map(|it| it.is_some());
+        let rows = [("point", &*point)].into_iter();
+        let made = |moment: &Transaction<'_>| made_in(moment, 1, rows).map(|it| it.is_some());
         site.writer.read(made)
     };
+    assert_eq!(is_known(&mut site), Ok(true));
     by_hand(&site.folder, &lost(1));
     assert_eq!(is_known(&mut site), Ok(false));
     by_hand(&site.folder, "ALTER TABLE model_draft RENAME title TO it");

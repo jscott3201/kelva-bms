@@ -192,9 +192,12 @@ pub(crate) fn name(text: &str) -> String {
     }
 }
 
-/// `text`, cut when it is longer than [`LONGEST_TEXT`], with the number of its bytes behind it then.
+/// `text`, cut when it is longer than [`LONGEST_TEXT`], with the number of its bytes behind it then. One that was cut before
+/// stays as it is.
 pub(crate) fn cut(text: &str) -> String {
-    if text.len() <= LONGEST_TEXT {
+    let longest = LONGEST_TEXT + "... (18446744073709551615 bytes)".len();
+    let was_cut = text.len() <= longest && text.ends_with(" bytes)");
+    if text.len() <= LONGEST_TEXT || was_cut {
         return text.to_owned();
     }
     let start = &text[..text.floor_char_boundary(LONGEST_TEXT)];
