@@ -163,6 +163,7 @@ pub use self::health::Health;
 use self::health::Told;
 use self::journal::Cause;
 pub use self::journal::NotCounted;
+pub(crate) use self::journal::fresh_id;
 pub use self::lock::NotLocked;
 use self::metering::Metering;
 use self::parts::Parts;
