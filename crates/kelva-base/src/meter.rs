@@ -329,6 +329,10 @@ pub struct Readings {
     /// The memory of the process, read right after `parts` had answered. A part whose memory was still being looked at for a
     /// reading that had given up before this one began has no answer in it, because the old number does not belong beside this
     /// total.
+    ///
+    /// Of two readings at the same time, the second can have a number from the look that the first began, from before it began
+    /// itself. So a number is older than this total by less than the limits of both together. The node reads with one second,
+    /// so by less than two. Whoever reads with a longer limit has to think again whether the two still belong together.
     pub memory: Memory,
 }
 

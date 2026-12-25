@@ -230,4 +230,7 @@ fn a_look_at_memory_is_for_whoever_comes_while_the_reading_that_it_began_for_wai
     let said = Said::Memory(estimated(700));
     assert_eq!(slow.answer_after(0, PATIENCE), Some(said));
     assert_eq!(slow.look(at(30), at(40)), Some(1));
+    // A later look is as good for whoever joins it as the first.
+    assert_eq!(slow.look(at(39), at(49)), Some(1));
+    assert_eq!(slow.look(at(40), at(50)), None);
 }
