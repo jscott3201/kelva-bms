@@ -451,10 +451,11 @@ fn place((record, key, field): At<'_>) -> Place {
 }
 
 /// The key is in quotation marks, and so is the name of a record that is no word. Whatever stands in them, nobody takes
-/// it for a part of the sentence.
+/// it for a part of the sentence. Either is cut when no row can have one that is as long.
 impl fmt::Display for RowId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} \"{}\"", name(&self.record), visible(&self.key))
+        let [record, key] = [&self.record, &self.key].map(|it| cut(it));
+        write!(f, "{} \"{}\"", name(&record), visible(&key))
     }
 }
 

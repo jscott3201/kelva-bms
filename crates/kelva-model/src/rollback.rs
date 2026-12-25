@@ -50,8 +50,7 @@ use kelva_base::store::StoreError;
 use rusqlite::Transaction;
 
 use self::since::{Missed, changed_last};
-use crate::canonical::{DEPTH_OF_A_ROW, MAX_BYTES, write_row};
-use crate::draft::{Bound, DraftRefused, LARGEST_CALL, MOST_IN_A_CALL, NotAChange, RowChange};
+use crate::draft::{Bound, DraftRefused, LARGEST_CALL, NotAChange, RowChange, in_calls};
 use crate::load::{beside_the_fields, weight};
 use crate::plan::{Rules, megabytes, more_than};
 use crate::record::shown;
@@ -95,33 +94,13 @@ impl Reverse {
 
     /// The changes that take them back, as many at a time as one call of a draft can bring.
     pub(crate) fn calls(&self) -> impl Iterator<Item = Vec<RowChange<'_>>> {
-        let mut rest = &self.rows[..];
-        std::iter::from_fn(move || {
-            let mut bytes = 0;
-            let fits = rest.iter().take(MOST_IN_A_CALL).take_while(|it| {
-                bytes += it.bytes;
-                bytes <= LARGEST_CALL
-            });
-            let (call, more) = rest.split_at(fits.count());
-            rest = more;
-            let call: Vec<_> = call.iter().map(GoesBack::change).collect();
-            (!call.is_empty()).then_some(call)
+        let mut rows = self.rows.iter();
+        let calls = in_calls(self.rows.iter().map(|it| it.bytes)).into_iter();
+        calls.map(move |count| {
+            let call = rows.by_ref().take(count);
+            call.map(|it| RowChange::to(&it.row, it.after.as_ref()))
+                .collect()
         })
-    }
-}
-
-impl GoesBack {
-    fn change(&self) -> RowChange<'_> {
-        change_to(&self.row, self.after.as_ref())
-    }
-}
-
-const fn change_to<'a>(row: &'a RowId, after: Option<&'a Fields>) -> RowChange<'a> {
-    RowChange {
-        record: row.record.as_str(),
-        key: row.key.as_str(),
-        after,
-        reason: None,
     }
 }
 
@@ -229,7 +208,7 @@ impl Differs {
         let mut declared = rules.declared.iter();
         let record = declared.find(|it| it.name == self.row.record && it.section == section);
         let record = record.ok_or_else(|| NotAChange::NoSuchRecord(shown(&self.row.record)));
-        let checked = record.and_then(|it| change_to(&self.row, self.was.as_ref()).checked(it));
+        let checked = record.and_then(|it| RowChange::to(&self.row, self.was.as_ref()).checked(it));
         let why = match checked {
             // The row that is there now can be longer than one that a draft can bring.
             Ok(_) if self.bytes > LARGEST_CALL => Some(NotAChange::TooLong),
@@ -272,9 +251,7 @@ fn differing(
 }
 
 fn text_of(row: &RowId, fields: Option<&Fields>) -> Result<Option<String>, NotReversed> {
-    // It was read from such a text.
-    let text = fields.map(|it| write_row(it, MAX_BYTES, DEPTH_OF_A_ROW));
-    text.transpose().map_err(|refused| NotReversed::Row {
+    rows::text_of(fields).map_err(|refused| NotReversed::Row {
         row: row.clone(),
         why: NotAChange::Form(refused),
     })
