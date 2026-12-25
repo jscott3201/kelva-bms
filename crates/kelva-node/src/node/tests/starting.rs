@@ -8,11 +8,14 @@ use std::{fs, thread};
 
 use super::building::{Building, ON, SECOND, fan, on_each_line, setpoint, tables, until};
 use super::counting::{after, ask};
+use super::site_store::SiteStore;
+use crate::configuration::{NoChange, Wanted};
 use crate::node::{ClaimsNotKnown, NotLocked, Part, StartFailed, StepEnd};
 use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
 use kelva_drivers::bacnet::NetworkSettings;
 use kelva_faults::store::StoreError as EventsError;
+use kelva_model::section::Section;
 use kelva_points::command::{LedgerError, StartRefused};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -39,6 +42,33 @@ async fn a_site_with_a_point_that_has_no_row_refuses_the_start_before_anything_i
     let mut files = fs::read_dir(&building.folder.0).unwrap();
     assert!(files.next().is_none(), "the start has made a file");
     assert!(building.link.sent_by_node().is_empty());
+}
+
+/// Nobody can say then what the file changes, and that hides nothing of what is wrong in the head.
+#[tokio::test(start_paused = true)]
+async fn a_site_with_a_point_that_has_no_row_is_refused_with_all_that_is_wrong_in_the_head() {
+    let building = Building::new().await;
+    let configuration = building.configuration().with_a_point_without_a_row();
+    let mut store = SiteStore::at(&building.folder.store());
+    let settings = json!({ "setting": {
+        "site.name": { "value": "North wing" },
+        "site.time_zone": { "value": "America/Nowhere" },
+    } });
+    store.put(&[(Section::Settings, settings)]);
+    let refused = Wanted::of(&configuration, store.head(&Section::ALL), None).unwrap_err();
+    assert!(matches!(refused.change, Some(NoChange::Row(_))));
+    let says = refused.to_string();
+    let lines: Vec<_> = says.lines().collect();
+    let [point, name, zone, "2 findings"] = lines[..] else {
+        panic!("{says}");
+    };
+    assert!(
+        point.starts_with(&format!("point \"{}\": ", fan())),
+        "{point}"
+    );
+    assert!(name.starts_with("setting \"site.name\": "), "{name}");
+    let of_the_zone = zone.starts_with("setting \"site.time_zone\", value: ");
+    assert!(of_the_zone && zone.contains("America/Nowhere"), "{zone}");
 }
 
 #[tokio::test(start_paused = true)]
