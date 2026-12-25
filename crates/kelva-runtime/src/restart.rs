@@ -5,8 +5,8 @@
 //! true one. So in any doubt the rule starts fresh.
 //!
 //! `decide` is the one place that says which. It reads no clock and no store, so the same question always has the same
-//! answer. An instance that is [started from a stored state](crate::instance::Instance::start_from) asks it. The node starts
-//! none like that yet, so every rule starts fresh (AIO-685).
+//! answer. An instance that is [started from a stored state](crate::instance::Instance::start_from) asks it, as each one that
+//! the node starts is.
 //!
 //! # The order of the checks
 //!

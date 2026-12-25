@@ -57,7 +57,7 @@ pub const ON: PropertyValue = PropertyValue::Enumerated(1);
 pub const OFF: PropertyValue = PropertyValue::Enumerated(0);
 
 /// The id number `number` of its kind.
-fn id<K: Kind>(number: u8) -> Id<K> {
+pub fn id<K: Kind>(number: u8) -> Id<K> {
     Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
 }
 

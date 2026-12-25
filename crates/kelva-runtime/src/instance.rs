@@ -66,8 +66,8 @@
 //!   has run goes on from where it was, so the frame after it can have an answer. When it is late it is told how late, and
 //!   the next one on time starts fresh as after any late frame.
 //! - **An instant that comes too soon** after the last frame is left out: there is no record of it, it counts as no missed
-//!   one, and the instance starts at the next. It is left out while the loader is at work too, because the state may come.
-//!   When there is no state any more, no instant is.
+//!   one but as [left out](Frame::left_out), and the instance starts at the next. It is left out while the loader is at
+//!   work too, because the state may come. When there is no state any more, no instant is.
 //! - **Only the first engine** of an instance can have the state. Whatever ends its run, or the wait, the next one is
 //!   fresh. That is so after a panic of the instance too, and when the engine refuses the first frame.
 //!
@@ -171,6 +171,8 @@ pub struct Instance {
     first_due: MonotonicTime,
     /// The last instant of the grid that was looked at.
     last_seen: Option<u64>,
+    /// The instants since the last frame that were [left out](self#after-a-start-of-the-node).
+    left_out: u64,
     /// For each input, whether it has passed the gate since the instance started. No panic changes that.
     was_ok: Vec<bool>,
     program: Running,
@@ -301,6 +303,7 @@ impl Instance {
             equipment,
             first_due,
             last_seen: None,
+            left_out: 0,
             was_ok: vec![false; inputs],
             values: Vec::with_capacity(inputs),
             readings: Vec::with_capacity(inputs),
@@ -381,7 +384,11 @@ impl Instance {
             self.inside(looked, |it| {
                 it.take_what_was_handed_over(looked)?;
                 it.look_at_the_clocks(due, last_reading, passed.is_ok());
-                Ok((!it.leaves_out(instant, is_first)).then_some(passed))
+                let leaves_out = it.leaves_out(instant, is_first);
+                if leaves_out {
+                    it.left_out += skipped + 1;
+                }
+                Ok((!leaves_out).then_some(passed))
             })
         });
         let passed = passed.transpose()?;
@@ -392,7 +399,7 @@ impl Instance {
                 let placed = it.place(instant, late_by)?;
                 if goes_on {
                     // Each instant before this one came too soon, whether the thread looked at it or not.
-                    skipped = 0;
+                    it.left_out += mem::take(&mut skipped);
                 } else if is_first {
                     // The first run began with the instance, and goes on here.
                     it.program.engine = match it.program.next.take() {
@@ -484,6 +491,7 @@ impl Instance {
             due,
             read_at,
             skipped,
+            left_out: mem::take(&mut self.left_out),
             answer,
             continuous,
             out_of_service_input: ran_at_all && inputs.iter().any(is_out_of_service),
