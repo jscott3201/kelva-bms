@@ -126,7 +126,7 @@ async fn a_question_that_never_comes_back_is_given_up_and_holds_up_nothing() {
     let ignored = wanted.ignored_zone.as_ref().unwrap();
     assert_eq!(ignored.of_the_site.as_str(), "America/Chicago");
     let draft = starts.clear(&file).unwrap().fill(wanted.difference);
-    draft.unwrap().unwrap().publish().unwrap();
+    let _ = draft.unwrap().unwrap().publish().unwrap();
     assert_eq!(starts.zone().unwrap(), "America/Chicago");
     assert_eq!(starts.count(), ["2", "0"]);
     assert!(!is_back.load(Ordering::Relaxed));
