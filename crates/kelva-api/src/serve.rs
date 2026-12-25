@@ -174,6 +174,7 @@ impl Parts {
             pass,
             boot,
             command_count,
+            footprint,
         } = state;
         let (stopping, is_stopping) = watch::channel(false);
         let (desk, news) = News::new(Tick::read(&clock, &points, &rules));
@@ -185,6 +186,7 @@ impl Parts {
             limits,
             is_stopping.clone(),
         );
+        let taken = footprint.api(points.points().count(), rules.len());
         let app = Arc::new(App {
             clock,
             points,
@@ -197,6 +199,8 @@ impl Parts {
             news,
             pass,
             stopping: is_stopping,
+            _taken: taken,
+            footprint,
         });
         let front = Arc::new(Front::new(address, &limits, operations, Arc::clone(&app)));
         Self {

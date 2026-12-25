@@ -5,6 +5,7 @@
 //! | A row that the node file has changed | INFO | one for each of 100 rows, and one that counts the rest; one alone for the first revision |
 //! | The time zone of the node file is not used | WARN | one |
 //! | Altered drafts stay in the store | WARN | one |
+//! | The record of what feeds the rule names this start's file for somebody else | WARN | one for each of two causes |
 //!
 //! A change is what the file was edited for, and the site revision has all of it, so nobody has to look at it. The other two
 //! are for a person: the site runs by another zone than the file says, or the store is not as the node left it. The first
@@ -17,13 +18,15 @@
 //! The design is the logging note, `docs/design/logging.md` (AIO-796). The register of events that it describes is not there
 //! yet (AIO-798).
 
+use std::collections::BTreeMap;
+
 use kelva_model::draft::AllDiscarded;
-use kelva_model::revision::{Digests, LastChange};
-use kelva_model::rows::Difference;
+use kelva_model::revision::{ChangedBy, Digests, LastChange};
+use kelva_model::rows::{Difference, RowId};
 use tracing::{info, warn};
 
 use super::NobodySays;
-use super::asking::why_the_zone_stays;
+use super::asking::{ALTERED, why_the_zone_stays};
 use crate::configuration::IgnoredZone;
 
 /// The site revision that a start has published, with what it has changed. Only a publication gives one, so the log can say
@@ -89,5 +92,36 @@ pub fn tell_altered_drafts(all: AllDiscarded) {
              and runs as it does without them, so do nothing about them and put back no copy of the store; if nobody has \
              changed the store by hand, look for errors of the disk in the log of the operating system"
         );
+    }
+}
+
+/// Says in the log for how many rows of the rule and its inputs the node file of this start stands in the record for somebody
+/// else, and why. `decided` is what [`who_decided`](super::SaidByTheHead::who_decided) has said.
+pub fn tell_who_decided(decided: &Result<Option<BTreeMap<RowId, LastChange>>, NobodySays>) {
+    let tell = |rows: Option<usize>, why: &str| {
+        warn!(
+            rows,
+            why,
+            "the store gets the node file of this start as the one that has decided what feeds the fault rule; the rule runs \
+             by it all the same, so nobody has to do anything"
+        );
+    };
+    let decided = match decided {
+        Ok(None) => return,
+        Ok(Some(decided)) => decided,
+        Err(why) => return tell(None, &format!("nobody can say who has: {why}")),
+    };
+    let nobody = format!("nobody can say who has, because {ALTERED}");
+    for (by, why) in [
+        (
+            ChangedBy::SomebodyElse,
+            "somebody else has, and the node file says the same",
+        ),
+        (ChangedBy::NobodyCanSay, &nobody),
+    ] {
+        let rows = decided.values().filter(|last| last.by == by).count();
+        if rows > 0 {
+            tell(Some(rows), why);
+        }
     }
 }

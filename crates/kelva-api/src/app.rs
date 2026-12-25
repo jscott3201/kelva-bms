@@ -24,6 +24,7 @@ use crate::answer::recording::{EventLog, StoreCause, StoreTrouble};
 use crate::changes::Changes;
 use crate::command_count::CommandCount;
 use crate::event_id::EventId;
+use crate::footprint::{ApiFootprint, Taken};
 use crate::limits::Limits;
 use crate::place::Place;
 use crate::problem::{Code, Problem};
@@ -57,6 +58,8 @@ pub struct State {
     /// The commands of the last minute, from all callers together, and how many the node takes. Whoever starts the API
     /// again gives the next one a clone of the same count. A release counts for none.
     pub command_count: CommandCount,
+    /// How much memory the API takes. Whoever starts the API again gives the next one a clone of the same count.
+    pub footprint: ApiFootprint,
 }
 
 /// A fault rule on a piece of equipment, with what says how it stands now. The monitor itself does not say
@@ -97,6 +100,9 @@ pub(crate) struct App {
     pub(crate) pass: Pass,
     /// True once the node stops.
     pub(crate) stopping: watch::Receiver<bool>,
+    pub(crate) footprint: ApiFootprint,
+    /// What all of this takes, for as long as anybody has it.
+    pub(crate) _taken: Taken,
 }
 
 /// Which entries of a list are asked for.

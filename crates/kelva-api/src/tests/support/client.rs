@@ -103,6 +103,11 @@ impl Api {
         self.connections.all_ended().await;
     }
 
+    /// Ends every connection now, also one whose task has not begun.
+    pub async fn cut(&mut self) {
+        self.connections.cut().await;
+    }
+
     /// Ends what brings news to the streams, as a panic in it would.
     pub fn kill_the_desk(&self) {
         self.desk.abort();
@@ -416,7 +421,7 @@ impl fmt::Display for Said {
 
 /// A stream without a connection between, to see each thing in the moment in which the stream says it.
 pub struct Tap {
-    words: Receiver<Bytes>,
+    pub words: Receiver<Bytes>,
     waiting: VecDeque<Said>,
 }
 

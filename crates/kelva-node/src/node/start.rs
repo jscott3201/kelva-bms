@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_api::{CommandCount, State, WatchedRule};
+use kelva_api::{ApiFootprint, CommandCount, State, WatchedRule};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::PointId;
 use kelva_base::journal;
@@ -33,7 +33,6 @@ use tokio::time::timeout;
 use tracing::{info, warn};
 
 use super::api::ApiService;
-use super::head::RunsBy;
 use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
@@ -43,6 +42,7 @@ use super::timekeeping::{Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
 use crate::configuration::{Configuration, ConfiguredPoint, binding_basis};
+use crate::head::RunsBy;
 
 /// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
 pub(super) const LONGEST_STEP: Duration = Duration::from_secs(20);
@@ -142,7 +142,7 @@ where
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     let (stamps, recorder_id, began) = (journal.stamps(), journal.recorder(), journal.began());
-    let records = Records::of(&runs_by, configuration.file(), &journal);
+    let records = Records::of(&runs_by, &journal);
     supervisor.keep(journal);
     let losses = Losses::new(clock.clone());
     let told = losses.clone();
@@ -291,6 +291,7 @@ where
     supervisor.runs(Part::Scan);
 
     go_on(asked)?;
+    let footprint = ApiFootprint::default();
     let sources = Sources {
         read,
         collector,
@@ -298,6 +299,7 @@ where
         commands: commands.clone(),
         latest: latest.clone(),
         engines: vec![rule.footprint()],
+        api: footprint.clone(),
         store,
     };
     let rules = vec![WatchedRule {
@@ -317,6 +319,7 @@ where
         pass,
         boot: boot.clone(),
         command_count: command_count.clone(),
+        footprint: footprint.clone(),
     };
     // The one that the socket has: the file may leave the port to the operating system.
     let address = port.local_addr().map_err(StartFailed::Listen)?;

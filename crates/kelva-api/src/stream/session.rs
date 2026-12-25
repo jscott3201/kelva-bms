@@ -181,7 +181,7 @@ impl Session {
             }
             let words = self.next_words(newest.as_deref());
             if !words.is_empty() {
-                room.send(words.into());
+                room.send(self.app.footprint.message(words));
                 continue;
             }
             drop(room);

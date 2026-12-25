@@ -6,8 +6,10 @@ use std::future::{pending, poll_fn};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use axum::body::Bytes;
 use axum::http::Request;
-use hyper::body::Incoming;
+use http_body_util::BodyExt;
+use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -21,6 +23,7 @@ use tracing::{error, info};
 
 use super::patient::{Line, Patient};
 use crate::app::App;
+use crate::footprint::{ApiFootprint, Taken};
 use crate::http::Front;
 use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS};
 use crate::problem::{PROBLEM_JSON, Problem};
@@ -30,6 +33,7 @@ use crate::problem::{PROBLEM_JSON, Problem};
 pub(crate) struct Connections {
     tasks: JoinSet<()>,
     front: Arc<Front>,
+    footprint: ApiFootprint,
     silent: Silent,
     limits: Limits,
     pass: Pass,
@@ -76,6 +80,7 @@ impl Connections {
         Self {
             tasks: JoinSet::new(),
             front,
+            footprint: app.footprint.clone(),
             silent: Silent::default(),
             limits: app.limits,
             pass: app.pass.clone(),
@@ -113,6 +118,7 @@ impl Connections {
         let serving = serve(
             io,
             Arc::clone(&self.front),
+            Arc::new(self.footprint.connection()),
             until_it_speaks,
             line.clone(),
             self.limits,
@@ -166,6 +172,7 @@ impl Connections {
 async fn serve(
     io: impl AsyncRead + AsyncWrite + Unpin,
     front: Arc<Front>,
+    taken: Arc<Taken>,
     until_it_speaks: UntilItSpeaks,
     line: Line,
     limits: Limits,
@@ -175,8 +182,13 @@ async fn serve(
     let service = service_fn(|mut request: Request<Incoming>| {
         until_it_speaks.it_spoke();
         request.extensions_mut().insert(line.clone());
-        let front = Arc::clone(&front);
-        async move { Ok::<_, Infallible>(front.answer(request).await) }
+        let (front, taken) = (Arc::clone(&front), Arc::clone(&taken));
+        async move {
+            let sends =
+                move |piece: &Frame<Bytes>| taken.sends(piece.data_ref().map_or(0, Bytes::len));
+            let answer = front.answer(request).await;
+            Ok::<_, Infallible>(answer.map(|body| body.inspect_frame(sends)))
+        }
     });
     let mut http = http1::Builder::new();
     http.timer(TokioTimer::new())

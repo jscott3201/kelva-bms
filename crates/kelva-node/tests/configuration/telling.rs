@@ -18,13 +18,13 @@ use crate::rows::as_json;
 use crate::starts::Starts;
 
 /// What this thread logs, in the form in which the node writes it.
-struct Log {
+pub struct Log {
     folder: Folder,
     _guard: DefaultGuard,
 }
 
 impl Log {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let folder = Folder::new();
         let file = File::create(folder.at("log")).unwrap();
         let log = tracing_subscriber::fmt()
@@ -37,7 +37,7 @@ impl Log {
     }
 
     /// Every line so far.
-    fn lines(&self) -> Vec<String> {
+    pub fn lines(&self) -> Vec<String> {
         let text = fs::read_to_string(self.folder.at("log")).unwrap();
         text.lines().map(|line| line.trim().to_owned()).collect()
     }
