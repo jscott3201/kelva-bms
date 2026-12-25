@@ -136,11 +136,12 @@ fn the_claims_take_as_much_more_as_there_are_and_as_their_texts_are_longer_and_h
         let before = takes.bytes();
         change(&mut longer);
         view.show(from_ref(&longer), true);
-        assert_eq!(takes.bytes(), before + 2 * more);
+        assert_eq!(takes.bytes(), before + more);
     };
     takes_more(|it| it.reason = FieldText::new("it is cold in here"), 8);
-    takes_more(|it| it.key = Some(RequestKey::new("key-34").unwrap()), 1);
-    takes_more(|it| it.hold.as_mut().unwrap().place.push_str(" up"), 3);
+    // The ledger has these for itself.
+    takes_more(|it| it.key = Some(RequestKey::new("key-34").unwrap()), 2);
+    takes_more(|it| it.hold.as_mut().unwrap().place.push_str(" up"), 2 * 3);
     takes_more(|it| it.value = Value::Text(FieldText::new("auto")), 16 + 4);
     let text = |it: &mut Claim| it.hold.as_mut().unwrap().sent = it.value.clone();
     takes_more(text, 16 + 4);
@@ -199,8 +200,57 @@ fn with_every_text(length: usize, outcome: fn(String) -> Outcome) -> Claim {
     }
 }
 
+/// Where each text of a claim is that has [every one](with_every_text): the ten that count once, and the eight others.
+fn places(claim: &Claim) -> ([*const u8; 10], [*const u8; 8]) {
+    let text = |text: &FieldText| text.as_str().as_ptr();
+    let value = |value: &Value| match value {
+        Value::Text(it) => text(it),
+        other => panic!("{other:?}"),
+    };
+    let slot = |slot: &Option<Slot>| match slot {
+        Some(Slot::Holds(it)) => value(it),
+        other => panic!("{other:?}"),
+    };
+    let answer = |attempt: &Attempt| match &attempt.answer {
+        Some(Answered::Refused(it)) => it.as_ptr(),
+        other => panic!("{other:?}"),
+    };
+    let (Outcome::Refused(Refused { text: why, .. }) | Outcome::Failed(Failed { text: why, .. })) =
+        &claim.outcome
+    else {
+        panic!("{:?}", claim.outcome);
+    };
+    let (write, release) = (&claim.write, &claim.release);
+    let (hold, ending) = (claim.hold.as_ref().unwrap(), claim.ending.as_ref().unwrap());
+    let by = ending.by.as_ref().unwrap();
+    let shared = [
+        claim.writer.name().reveal_personal().as_ptr(),
+        value(&claim.value),
+        text(&claim.reason),
+        value(&hold.sent),
+        by.name().reveal_personal().as_ptr(),
+        text(ending.reason.as_ref().unwrap()),
+        slot(&write.before),
+        slot(&write.after),
+        slot(&release.before),
+        slot(&release.after),
+    ];
+    let cloned = [
+        claim.key.as_ref().unwrap().as_str().as_ptr(),
+        claim.made.boot.as_str().as_ptr(),
+        hold.place.as_ptr(),
+        hold.boot.as_str().as_ptr(),
+        claim.under_way.as_ref().unwrap().boot.as_str().as_ptr(),
+        why.as_ptr(),
+        answer(write),
+        answer(release),
+    ];
+    (shared, cloned)
+}
+
 #[test]
-fn every_text_of_a_claim_counts_the_names_of_people_and_the_answers_of_the_device_too() {
+fn every_text_of_a_claim_counts_and_the_ten_that_the_ledger_shares_with_the_command_path_count_once()
+ {
     let folder = Folder::new();
     let (ledger, _) = open(&folder);
     let view = ledger.view();
@@ -220,11 +270,16 @@ fn every_text_of_a_claim_counts_the_names_of_people_and_the_answers_of_the_devic
     };
     for outcome in [refused as fn(String) -> Outcome, failed] {
         let [short, long] = [10, 60].map(|length| {
-            view.show(&[with_every_text(length, outcome)], true);
+            let held = with_every_text(length, outcome);
+            view.show(from_ref(&held), true);
+            let (shared, own) = places(&held);
+            let (shown, others) = places(&lock(&view.shown).claims[&held.id]);
+            assert_eq!(shared, shown);
+            assert!(own.iter().zip(&others).all(|(own, other)| own != other));
             view.footprint().bytes()
         });
-        // The command path has them and the ledger shows them.
-        assert_eq!(long - short, 2 * 18 * 50);
+        // The command path and the ledger have eight more each.
+        assert_eq!(long - short, (10 + 2 * 8) * 50);
     }
 }
 

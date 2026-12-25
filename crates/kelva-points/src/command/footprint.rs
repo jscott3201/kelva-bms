@@ -1,4 +1,8 @@
 //! About how much memory the claims take that are not over.
+//!
+//! There are two of each: the command path holds the claim, and the ledger shows a clone. A clone shares every
+//! [`FieldText`](crate::text::FieldText), so the name and the reason of a person and a text as a value are there once. It has
+//! the others for itself: the key, the place on the device, the runs of the boot clock, and what refused or failed.
 
 use std::sync::{Mutex, Weak};
 
@@ -32,13 +36,23 @@ impl ClaimsFootprint {
     }
 }
 
-/// The command path holds each claim that is open, and the ledger shows a copy of it.
+/// The command path holds each claim that is open, and the ledger shows a clone of it.
 fn of(claim: &Claim) -> usize {
-    size_of::<Held>() + size_of::<(ClaimId, Claim)>() + 2 * texts_of(claim)
+    let Texts { shared, cloned } = texts_of(claim);
+    size_of::<Held>() + size_of::<(ClaimId, Claim)>() + shared + 2 * cloned
 }
 
-/// What the texts of a claim take beside its record. It names every field, so whoever adds one comes by here.
-fn texts_of(claim: &Claim) -> usize {
+/// What texts take beside the record that has them.
+#[derive(Default)]
+struct Texts {
+    /// Those that a clone of the record has in common with it.
+    shared: usize,
+    /// Those that a clone has for itself.
+    cloned: usize,
+}
+
+/// It names every field, so whoever adds one comes by here.
+fn texts_of(claim: &Claim) -> Texts {
     let Claim {
         id: _,
         key,
@@ -63,12 +77,16 @@ fn texts_of(claim: &Claim) -> usize {
         is_recorded: _,
     } = claim;
     let key = key.as_ref().map_or(0, |key| key.as_str().len());
-    let hold = hold.as_ref().map_or(0, |hold| {
+    let hold = hold.as_ref().map(|hold| {
         let Hold {
             place, sent, boot, ..
         } = hold;
-        place.len() + of_value(sent) + of_run(boot)
+        Texts {
+            shared: of_value(sent),
+            cloned: place.len() + of_run(boot),
+        }
     });
+    let hold = hold.unwrap_or_default();
     let ending = ending.as_ref().map_or(0, |Ending { by, reason, .. }| {
         by.as_ref().map_or(0, of_name) + reason.as_ref().map_or(0, of_text)
     });
@@ -78,12 +96,17 @@ fn texts_of(claim: &Claim) -> usize {
         Outcome::Refused(Refused { text, .. }) | Outcome::Failed(Failed { text, .. }) => text.len(),
         Outcome::Unknown | Outcome::Applied | Outcome::Shadowed { .. } => 0,
     };
-    let asked = key + of_name(writer) + of_value(value) + of_text(reason) + of_run(boot);
-    asked + hold + ending + under_way + outcome + of_attempt(write) + of_attempt(release)
+    let (write, release) = (of_attempt(write), of_attempt(release));
+    let asked = of_name(writer) + of_value(value) + of_text(reason);
+    let runs = of_run(boot) + under_way;
+    Texts {
+        shared: asked + hold.shared + ending + write.shared + release.shared,
+        cloned: key + runs + hold.cloned + outcome + write.cloned + release.cloned,
+    }
 }
 
 /// The answer of the device, and what its slot held.
-fn of_attempt(attempt: &Attempt) -> usize {
+fn of_attempt(attempt: &Attempt) -> Texts {
     let answer = match &attempt.answer {
         Some(Answered::Refused(text)) => text.len(),
         Some(Answered::Accepted | Answered::Nothing) | None => 0,
@@ -93,7 +116,10 @@ fn of_attempt(attempt: &Attempt) -> usize {
         Slot::Holds(value) => of_value(value),
         Slot::Empty | Slot::Unreadable => 0,
     });
-    answer + slots.sum::<usize>()
+    Texts {
+        shared: slots.sum(),
+        cloned: answer,
+    }
 }
 
 fn of_run(boot: &BootId) -> usize {
