@@ -23,22 +23,13 @@ use crate::problem::{Code, Problem};
 /// anything with a list in it, are no `T`.
 pub(crate) async fn json<T: DeserializeOwned>(body: Body, limits: &Limits) -> Result<T, Problem> {
     let longest: Duration = limits.body_time;
-    let body = timeout(longest, body.collect()).await.map_err(|_| {
+    let mut whole = Vec::new();
+    let arrives = read(body, limits.body_bytes, &mut whole);
+    timeout(longest, arrives).await.map_err(|_| {
         let detail = format!("The body must arrive within {} s.", longest.as_secs());
         Problem::new(Code::BodyTooSlow, detail)
-    })?;
-    let body = body.map_err(|error| {
-        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
-        while let Some(this) = cause {
-            if this.is::<LengthLimitError>() {
-                return body_too_large(limits.body_bytes);
-            }
-            cause = this.source();
-        }
-        Problem::new(Code::InvalidBody, "The body did not arrive whole.")
-    })?;
-    let body = body.to_bytes();
-    let body = serde_json::from_slice(&body).and_then(|NoList| serde_json::from_slice(&body));
+    })??;
+    let body = serde_json::from_slice(&whole).and_then(|NoList| serde_json::from_slice(&whole));
     body.map_err(|error| {
         // The words of the parser can repeat what was sent, so only the place is told.
         let detail = format!(
@@ -48,6 +39,39 @@ pub(crate) async fn json<T: DeserializeOwned>(body: Body, limits: &Limits) -> Re
         );
         Problem::new(Code::InvalidBody, detail)
     })
+}
+
+/// Copies a body into `whole`, which is empty and has no room yet.
+///
+/// The room grows with what has arrived, to `most` bytes and no further. While it grows, the smaller one from before is there
+/// too, so for that moment it is less than twice `most`. Each piece is dropped before the next one is asked for.
+///
+/// # Errors
+///
+/// When it has more than `most` bytes, as the door says it too, or does not arrive whole.
+pub(crate) async fn read(mut body: Body, most: usize, whole: &mut Vec<u8>) -> Result<(), Problem> {
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|error| {
+            let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+            while let Some(this) = cause {
+                if this.is::<LengthLimitError>() {
+                    return body_too_large(most);
+                }
+                cause = this.source();
+            }
+            Problem::new(Code::InvalidBody, "The body did not arrive whole.")
+        })?;
+        // Anything else is a trailer, which no operation takes.
+        if let Ok(piece) = frame.into_data() {
+            let length = whole.len() + piece.len();
+            if length > most {
+                return Err(body_too_large(most));
+            }
+            whole.reserve_exact(length.next_power_of_two().min(most) - whole.len());
+            whole.extend_from_slice(&piece);
+        }
+    }
+    Ok(())
 }
 
 /// JSON without a list in it. No operation takes one, and serde would take the parts of an object from a list as
