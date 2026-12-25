@@ -82,20 +82,25 @@ impl History {
         history
     }
 
+    /// The draft is of the one who publishes it.
     fn publishes(&mut self, by: By, changes: &Value) -> Published {
         self.revisions += 1;
-        let draft = self.site.open(self.revisions);
+        let opens = match by {
+            Person => self.site.by(),
+            File(_) => self.site.by_the_file(),
+        };
+        let draft = self.site.opens(self.revisions, &opens);
         self.site.change(draft, changes);
         self.publishes_last(by)
     }
 
-    /// Takes these revisions back. A person has asked for it, and this one publishes it.
-    fn rolls_back(&mut self, by: By, [first, last]: [usize; 2]) -> Published {
+    /// A person takes these revisions back.
+    fn rolls_back(&mut self, [first, last]: [usize; 2]) -> Published {
         self.revisions += 1;
         let (draft, person) = (id(self.revisions), self.site.by().actor);
         let back = roll_back(&self.publisher, &person, draft, first as u64, last as u64);
         assert_eq!(back.unwrap().draft.map(|it| it.id), Some(draft));
-        self.publishes_last(by)
+        self.publishes_last(Person)
     }
 
     fn publishes_last(&self, by: By) -> Published {
@@ -243,7 +248,11 @@ fn only_the_service_of_the_node_file_is_the_node_file() {
     let files = [7, 8].map(|number| (file(number), changed(2, File(1))));
     for (by, expected) in others.chain(files) {
         let mut site = History::of(&[(Person, json!([point(1, "Fan")]))]);
-        let draft = site.site.open(2);
+        let opens = match by {
+            PublishedBy::Actor(_) => site.site.by(),
+            PublishedBy::NodeFile { .. } => site.site.by_the_file(),
+        };
+        let draft = site.site.opens(2, &opens);
         site.site.change(draft, &json!([point(1, "Blower")]));
         let plan = site.publisher.plan(id(2)).unwrap();
         publishes(&site.publisher, &plan, by).unwrap();
@@ -590,8 +599,7 @@ struct Ends {
     gone: Cell<u32>,
     never_there: Cell<u32>,
     without_an_entry: Cell<u32>,
-    rolled_back_by_the_file: Cell<u32>,
-    rolled_back_by_a_person: Cell<u32>,
+    rolled_back: Cell<u32>,
 }
 
 /// Held against every revision, read one by one, and against who has published it.
@@ -622,8 +630,7 @@ fn the_last_change_is_the_one_that_a_walk_through_every_revision_finds() {
         gone,
         never_there,
         without_an_entry,
-        rolled_back_by_the_file,
-        rolled_back_by_a_person,
+        rolled_back,
     } = &ends;
     let found = [
         of_the_file,
@@ -631,8 +638,7 @@ fn the_last_change_is_the_one_that_a_walk_through_every_revision_finds() {
         gone,
         never_there,
         without_an_entry,
-        rolled_back_by_the_file,
-        rolled_back_by_a_person,
+        rolled_back,
     ]
     .map(Cell::get);
     assert!(found.iter().all(|count| *count > 0), "{found:?}");
@@ -674,8 +680,10 @@ fn one_run(
         if then == *was {
             continue;
         }
+        // Only a person takes something back.
+        let by = if back.is_some() { Person } else { *by };
         if let Some(range) = back {
-            site.rolls_back(*by, range);
+            site.rolls_back(range);
         } else {
             let (right, name) = (["read", "command"], ["Fan", "Pump"]);
             let changes = (0..ROWS).filter(|it| then[*it] != was[*it]).map(|number| {
@@ -686,9 +694,9 @@ fn one_run(
                 });
                 json!([record, key, after])
             });
-            site.publishes(*by, &changes.collect());
+            site.publishes(by, &changes.collect());
         }
-        authors.push(*by);
+        authors.push(by);
         rollbacks.push(back.is_some());
         states.push(then);
     }
@@ -720,11 +728,10 @@ fn one_run(
         count(&ends.without_an_entry, last.is_some() && lost == last);
         let is_the_file = matches!(found.by, ChangedBy::NodeFile(_));
         let is_a_person = found.by == ChangedBy::SomebodyElse;
-        let is_back = last.is_some_and(|last| rollbacks[last - 1]);
         count(&ends.of_the_file, is_the_file);
         count(&ends.of_a_person, is_a_person);
-        count(&ends.rolled_back_by_the_file, is_back && is_the_file);
-        count(&ends.rolled_back_by_a_person, is_back && is_a_person);
+        let is_back = last.is_some_and(|last| rollbacks[last - 1]);
+        count(&ends.rolled_back, is_back && is_a_person);
     }
     Ok(())
 }

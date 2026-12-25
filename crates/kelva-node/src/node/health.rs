@@ -20,6 +20,8 @@ use kelva_drivers::contract::{
 use kelva_faults::recorder::{self, Monitor, Now, Unknown};
 use kelva_points::collection::{Collector, Counts};
 use kelva_points::command::{NodeCommands, Orphans};
+use kelva_points::table::LatestValues;
+use kelva_runtime::rule::Footprint;
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 use tracing::{error, info, warn};
@@ -62,12 +64,16 @@ pub struct Ledger {
 /// Asks every part how it is doing. That takes the locks of nearly all of them.
 pub(super) type Ask = Arc<dyn Fn() -> Health + Send + Sync>;
 
-/// Where the health of a node comes from. It also says how a part is doing that has ended.
+/// Where the health of a node comes from, and how much memory its parts take. It also says how a part is doing that has
+/// ended.
 pub(super) struct Sources {
     pub(super) read: Arc<dyn ReadHalf>,
     pub(super) collector: Arc<Collector>,
     pub(super) monitor: Monitor,
     pub(super) commands: NodeCommands,
+    pub(super) latest: LatestValues,
+    /// One for each rule.
+    pub(super) engines: Vec<Footprint>,
     /// It keeps the store open, so whoever stops the node drops this first.
     pub(super) store: Store,
 }

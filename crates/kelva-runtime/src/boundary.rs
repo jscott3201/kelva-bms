@@ -35,8 +35,8 @@ pub(crate) fn contain<T>(work: impl FnOnce() -> T) -> Result<T, Caught> {
     catch_unwind(AssertUnwindSafe(work)).map_err(let_go)
 }
 
-/// Drops what a caught panic carried, also that of a thread that died of one, as [`supervision::let_go`] does.
-pub(crate) fn let_go(carried: Box<dyn Any + Send>) -> Caught {
+/// Drops what a caught panic carried, as [`supervision::let_go`] does.
+fn let_go(carried: Box<dyn Any + Send>) -> Caught {
     supervision::let_go(carried);
     Caught
 }

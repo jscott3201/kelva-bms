@@ -136,6 +136,12 @@ pub trait ReadHalf: Send + Sync {
 
     /// How a point is collected, or `None` when it is not watched. It asks no device.
     fn collection(&self, point: PointId) -> Option<CollectionState>;
+
+    /// About how many bytes of memory the driver holds now for the points that it collects and for its log of
+    /// [exchanges](ExchangePage). It asks no device, and holds up the driver for no longer than [`health`](Self::health).
+    ///
+    /// What is on its way to or from a device is not in it, and neither are the values that wait in a stream.
+    fn memory(&self) -> u64;
 }
 
 /// The half that helps to find a fault. It never writes to a device.

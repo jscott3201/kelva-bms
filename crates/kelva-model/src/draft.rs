@@ -81,8 +81,10 @@ use kelva_base::redacted::Personal;
 use rusqlite::Transaction;
 
 pub(crate) use self::digest::digest;
-pub use self::entry::{NoMatch, NotAsPublished, altered_since};
-pub(crate) use self::entry::{Publishing, expect_never_published, publication, published_by};
+pub use self::entry::{NoMatch, NotAsPublished, NotOfTheFile, altered_since};
+pub(crate) use self::entry::{
+    Publishing, expect_never_published, expect_of_the_file, publication, published_by,
+};
 use self::filling::Filling;
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;

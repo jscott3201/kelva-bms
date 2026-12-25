@@ -148,7 +148,10 @@ pub struct Request<'a> {
 pub enum PublishedBy<'a> {
     /// Anybody but the service [`NodeService::NodeFile`], whose publish is refused as [`Refused::WhichNodeFile`] here.
     Actor(&'a Actor),
-    /// The node's settings file, at a start.
+    /// The node's settings file, at a start. It publishes only a draft that it has opened itself and that is no
+    /// [rollback](crate::rollback): any other one is [refused](DraftRefused::NotOfTheFile). Nobody looks here at who has made
+    /// each change in that draft, so the caller compares the [draft](PlanToken::draft) of the plan with the one that they
+    /// have filled.
     NodeFile {
         /// The id that this site [has for the service](NodeService::id).
         id: ServiceId,
@@ -263,7 +266,12 @@ impl Publisher {
         // For all rounds together.
         let mut left = LONGEST_PREPARE;
         for _ in 0..ROUNDS {
-            let what = store.read(|moment| to_publish_of(&self.rules, moment, &request.plan))?;
+            let what = store.read(|moment| {
+                if by.node_file.is_some() {
+                    draft::expect_of_the_file(moment, request.plan.draft.id)?;
+                }
+                to_publish_of(&self.rules, moment, &request.plan).map_err(Refused::Plan)
+            })?;
             let what = Arc::new(what);
             let answers = self.ask(&what, &mut left);
             if answers.iter().flatten().any(|it| it.answer.is_err()) {
@@ -381,7 +389,7 @@ pub enum Refused {
     NotReady(Vec<Answer>),
     /// The revision cannot be made.
     Revision(NotPublished),
-    /// The draft cannot become it, or there is no entry for it.
+    /// The draft cannot become it, there is no entry for it, or it is none that the node file may publish.
     Draft(DraftRefused),
     /// The service [`NodeService::NodeFile`] publishes only as [`PublishedBy::NodeFile`], which says which file.
     WhichNodeFile,

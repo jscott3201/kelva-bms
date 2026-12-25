@@ -107,6 +107,7 @@
 
 mod check;
 mod claim;
+mod footprint;
 mod handle;
 mod held;
 mod ledger;
@@ -122,6 +123,7 @@ pub use claim::{
     Answered, Attempt, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Orphan, Orphans,
     Outcome, Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
 };
+pub use footprint::ClaimsFootprint;
 pub use handle::{Answer, Commands, LossRefused, NodeCommands, ReleaseRefused};
 pub use ledger::SHAPE as LEDGER_SHAPE;
 pub use level::{Confirmation, Level, LevelTable, TableRefused};

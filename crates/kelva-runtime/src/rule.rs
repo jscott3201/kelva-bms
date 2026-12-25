@@ -6,6 +6,7 @@
 //! [`RestartClass`], which stands in no field of the bundle.
 
 mod card;
+mod footprint;
 mod identity;
 mod made;
 mod restart_class;
@@ -22,6 +23,7 @@ use open_control_library::Bundle;
 use serde::Deserialize;
 
 use self::card::Card;
+pub use self::footprint::Footprint;
 pub use self::identity::{ProgramIdentity, ProgramKey, engine_version};
 pub(crate) use self::made::{Accepted, Made, kind_word, type_word};
 pub use self::restart_class::RestartClass;
@@ -54,6 +56,7 @@ pub struct FaultRule {
     id: String,
     identity: ProgramIdentity,
     program: Arc<Program>,
+    footprint: Footprint,
     grid: Grid,
     settling: Duration,
     severity: Severity,
@@ -75,6 +78,8 @@ pub(crate) struct Program {
     pub(crate) outputs: Vec<Port>,
     /// Where `yFault` is in `outputs`.
     pub(crate) fault: usize,
+    /// It is held once here and once by each engine that was made from this, for whoever [counts](Footprint) them.
+    engines: Arc<()>,
     #[cfg(test)]
     pub(crate) faults: Arc<Faults>,
 }
@@ -182,10 +187,13 @@ impl FaultRule {
         let identity = ProgramIdentity::new(graph, &content_id);
         let program = Program::of(engine, identity.key, &prefix, diagnostics)?;
         let settling = span::of(&topology, &prefix, period)?;
+        let program = Arc::new(program);
+        let text = u64::try_from(graph.len()).unwrap_or(u64::MAX);
         Ok(Self {
             id: id.to_owned(),
             identity,
-            program: Arc::new(program),
+            footprint: Footprint::of(&program, text),
+            program,
             grid,
             settling,
             severity: card.severity,
@@ -251,6 +259,12 @@ impl FaultRule {
         outputs.map(|output| (&*output.name, output.kind))
     }
 
+    /// How much memory the rule's program and all engines of it take, for as long as anybody asks.
+    #[must_use]
+    pub fn footprint(&self) -> Footprint {
+        self.footprint.clone()
+    }
+
     pub(crate) const fn grid(&self) -> Grid {
         self.grid
     }
@@ -307,6 +321,7 @@ impl Program {
             inputs,
             outputs,
             fault,
+            engines: Arc::default(),
             #[cfg(test)]
             faults: Arc::default(),
         })
