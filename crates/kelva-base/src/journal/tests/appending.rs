@@ -444,7 +444,11 @@ fn an_id_of_a_service_that_is_none_is_an_error_and_gets_no_other_in_its_place() 
 #[test]
 fn every_service_has_a_code_and_a_name_of_its_own() {
     let words = NodeService::ALL.map(|it| (it.code(), it.name()));
-    let expected = [("node", "Node"), ("event_recorder", "Event recorder")];
+    let expected = [
+        ("node", "Node"),
+        ("event_recorder", "Event recorder"),
+        ("node_file", "Node file"),
+    ];
     assert_eq!(words, expected);
 }
 

@@ -1,6 +1,7 @@
 //! What somebody has changed since stays as it is, and is named with the revision that changed it last.
 
 use super::*;
+use crate::draft::tests::lost;
 use crate::plan::tests::size::section;
 use crate::revision::tests::by_hand;
 use crate::section::Section;
@@ -147,6 +148,7 @@ fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
         "UPDATE model_draft SET id = 'dr_none' WHERE site_revision = 3".to_owned(),
         "UPDATE model_draft SET id = CAST(x'ff' AS TEXT) WHERE site_revision = 3".to_owned(),
         "DELETE FROM model_draft WHERE site_revision = 3".to_owned(),
+        lost(3),
     ] {
         let mut revisions = changed();
         revisions.push(json!([

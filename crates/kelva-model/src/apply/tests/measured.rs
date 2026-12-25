@@ -49,7 +49,7 @@ fn measure((mut site, draft): (Site, DraftRef), many: usize, hang: bool) {
     let start = clock.now();
     let published = publisher.publish(&Request {
         plan,
-        by: &site.by().actor,
+        by: PublishedBy::Actor(&site.by().actor),
         summary: "Fans renamed",
         operation: None,
     });

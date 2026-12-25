@@ -72,7 +72,7 @@ fn a_plan_waits_until_a_publish_has_ended() {
     let actor = site.by().actor;
     let request = Request {
         plan: planned.plan.token,
-        by: &actor,
+        by: PublishedBy::Actor(&actor),
         summary: "Fans renamed",
         operation: None,
     };
@@ -106,7 +106,7 @@ fn a_publish_goes_before_the_plans_that_wait_and_those_go_in_the_order_of_arriva
     let actor = site.by().actor;
     let request = Request {
         plan: planned.plan.token,
-        by: &actor,
+        by: PublishedBy::Actor(&actor),
         summary: "Fans renamed",
         operation: None,
     };

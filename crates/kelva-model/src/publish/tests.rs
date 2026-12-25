@@ -4,6 +4,7 @@ mod filled;
 mod lock_time;
 mod memory;
 mod moving;
+mod node_file;
 mod place;
 mod prepare;
 mod random;
@@ -120,7 +121,7 @@ impl Publisher {
     fn publishes(&self, site: &Site, plan: &Planned) -> Result<Published, Refused> {
         self.publish(&Request {
             plan: plan.plan.token,
-            by: &site.by().actor,
+            by: PublishedBy::Actor(&site.by().actor),
             summary: "Fans renamed",
             operation: Some("draft.publish"),
         })

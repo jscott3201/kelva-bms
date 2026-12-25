@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use kelva_base::digest::Digest;
 use kelva_base::id::DraftId;
 use kelva_base::journal::{self, Act, Actor, Body, Entry, LONGEST_BODY, Outcome, Stamp, Subject};
 use rusqlite::{OptionalExtension, Transaction};
@@ -15,9 +16,17 @@ use crate::revision::Digests;
 /// Where the entry has the number of the site revision.
 const SITE_REVISION: &str = "site_revision";
 
+/// Who publishes, in the words of the entry. Only the [publisher](crate::publish) makes one, from
+/// [`PublishedBy`](crate::publish::PublishedBy).
+pub(crate) struct Publishing {
+    pub(crate) actor: Actor,
+    /// The digest of the node file, exactly when the actor is that.
+    pub(crate) node_file: Option<Digest>,
+}
+
 /// The one entry of a publication. It says which site revision the draft became, which revision of the draft that was,
-/// the digests of both, how many rows of each class it changed, and which subsystems have said that they can take it.
-/// `prepared` is `None` when nothing of the node ran that could be asked.
+/// the digests of both, how many rows of each class it changed, which subsystems have said that they can take it, and
+/// which node file has made it. `prepared` is `None` when nothing of the node ran that could be asked.
 ///
 /// # Errors
 ///
@@ -26,7 +35,7 @@ pub(crate) fn publication(
     what: &ToPublish,
     revision: &Digests,
     prepared: Option<&[&'static str]>,
-    (actor, operation, stamp): (&Actor, Option<&'static str>, Stamp),
+    (by, operation, stamp): (&Publishing, Option<&'static str>, Stamp),
 ) -> Result<Entry, DraftRefused> {
     let classes = what.classes();
     let classes = classes.iter().map(|(class, count)| (class.code(), count));
@@ -35,6 +44,7 @@ pub(crate) fn publication(
         classes: classes.collect(),
         digest: revision.digest().to_string(),
         draft_revision: what.draft.revision,
+        node_file: by.node_file.map(|digest| digest.to_string()),
         prepared,
         site_revision: revision.revision(),
     };
@@ -42,7 +52,7 @@ pub(crate) fn publication(
         stamp,
         source: None,
         operation,
-        actor: actor.clone(),
+        actor: by.actor.clone(),
         subject: Subject::of(what.draft.id),
         others: Vec::new(),
         outcome: Some(Outcome::Applied),

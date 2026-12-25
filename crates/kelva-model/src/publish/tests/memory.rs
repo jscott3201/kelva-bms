@@ -19,7 +19,7 @@ fn memory_of_a_publish_that_needs_its_second_round() {
     let plan = willing(&site).plan(draft.id).unwrap().plan.token;
     let published = publisher(&site, vec![part]).publish(&Request {
         plan,
-        by: &site.by().actor,
+        by: PublishedBy::Actor(&site.by().actor),
         summary: "Fans renamed",
         operation: None,
     });
