@@ -294,8 +294,10 @@ fn a_stop_that_never_ends_is_ended_at_its_limit_and_the_claims_are_kept() {
             looks += 1;
             assert!(looks <= whole, "nobody ends the stop");
         }
-        // The one thing that is real time here is the second between two looks of its own.
-        assert!(looks + 10 >= whole, "{looks}");
+        // A look counts for a second at most. The thread also looks by itself, when this one has not asked for a second of
+        // real time. The last look, which ends the process, is not among those that this one has counted.
+        let looked = looks + looker.own_looks_at_the_stop() + 1;
+        assert!(looked >= whole, "{looks} {looked}");
         let expected = CoreFault::StopTooLong(Some(Part::Api));
         assert_eq!(building.exits.take(), [expected]);
         assert_eq!(building.ledger(), ["applied - - -"]);
