@@ -35,7 +35,9 @@ impl Difference {
     /// further, whatever it is.
     ///
     /// What a draft or its plan would be refused for because of one of the rows or of how much they are is known here, before
-    /// anything is stored. What is wrong with the site configuration then is for the [check](crate::check::of_rows) to say.
+    /// anything is stored. Only the plan finds that a section would have more than [`MAX_BYTES`](canonical::MAX_BYTES), or that
+    /// the whole head would be too large, and nothing is published then. What is wrong with the site configuration is for the
+    /// [check](crate::check::of_rows) to say.
     ///
     /// It takes the rows of the head, so that nobody has them in memory while the difference is published.
     ///
