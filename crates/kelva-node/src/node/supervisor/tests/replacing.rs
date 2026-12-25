@@ -105,6 +105,18 @@ pub async fn next_answer(monitor: &Monitor, building: &Building) -> Answer {
     said.unwrap()
 }
 
+/// Waits until the rule runs: it has its engine, and each input has passed once. A hang moves the clock of the node on by
+/// more than a reading is good for, so a rule whose first frame comes after one is warming until the device is read again.
+async fn until_the_rule_runs(monitor: &Monitor) {
+    until("the rule runs", || match monitor.status().now {
+        Now::Says { answer, .. } => {
+            !matches!(answer, Answer::NotEvaluated(NotEvaluated::NotRunning(_)))
+        }
+        Now::Unknown(_) => false,
+    })
+    .await;
+}
+
 /// The rule has a frame that comes after this, and has an engine in it.
 pub async fn the_rule_goes_on(monitor: &Monitor, building: &Building) {
     let answer = next_answer(monitor, building).await;
@@ -186,6 +198,7 @@ async fn a_loader_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_par
     let (building, mut running, looker) = a_node().await;
     running.turn_on_the_fan().await;
     let monitor = monitor(&running.node);
+    until_the_rule_runs(&monitor).await;
     let hang = async {
         let first = looker
             .hangs(Part::Loader, &building, ChildState::BackingOff)

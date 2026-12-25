@@ -115,6 +115,11 @@ impl Looker {
         !exits.has_one()
     }
 
+    /// How many looks of the stop the thread has made [by itself](Children::own_looks_at_the_stop).
+    pub fn own_looks_at_the_stop(&self) -> u64 {
+        lock(&self.children).own_looks_at_the_stop
+    }
+
     /// Looks on this thread, where the test has the lines of it in its log. For a node whose own supervisor [has
     /// ended](end_of_the_supervisor), and that can go on.
     pub fn look_here(&self, time: Duration, clock: &SimulatedClock) {

@@ -2,7 +2,6 @@
 //! stays. The test has the supervisor look, as in [`replacing`](super::replacing).
 
 use std::collections::BTreeSet;
-use std::hint::spin_loop;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
@@ -10,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use kelva_base::id::ServiceId;
 use kelva_base::journal::Stamps;
 use kelva_base::store::SERVICE_LIMIT;
-use kelva_base::store::faults::At;
+use kelva_base::store::faults::{At, stand_in_computed};
 use kelva_faults::recorder::{Backlog, Monitor, Now, Stopped as Lost, Unknown};
 use kelva_points::table::Intake;
 use kelva_runtime::instance::Instance;
@@ -395,8 +394,8 @@ async fn a_recorder_that_hangs_is_replaced_and_a_second_one_that_hangs_with_it_p
     assert_eq!(failures(&building), ["too_many_hang"]);
 }
 
-/// On a busy machine its thread may get less than half of the time. Then that is rightly the disk's doing, and the recorder
-/// tries again.
+/// The guard is told that its thread computed all the time. A thread that really does so gets less than half of the time on a
+/// busy machine, which is rightly the disk's doing. That the guard reads what a thread computes, `kelva-base` tests.
 #[tokio::test(start_paused = true)]
 async fn a_recorder_that_computes_while_it_has_the_store_is_replaced_and_parked_by_the_second_time()
 {
@@ -404,10 +403,9 @@ async fn a_recorder_that_computes_while_it_has_the_store_is_replaced_and_parked_
     let store = running.node.parts.store.clone().unwrap();
     let monitor = monitor(&running.node);
     does(&store, At::TheWork, || {
-        let began = Instant::now();
-        while began.elapsed() < TOO_LONG {
-            spin_loop();
-        }
+        thread::sleep(TOO_LONG);
+        // More than any change can have had the store.
+        stand_in_computed(3600 * SECOND);
     });
     for state in [
         ChildState::BackingOff,

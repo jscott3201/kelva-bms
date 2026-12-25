@@ -154,7 +154,13 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
     // over because it was released, and for no other reason.
     let claim = node.turn_on_the_fan();
     assert!(site.fan_is_held().await);
-    assert_eq!(ledger(&site, &claim), "applied 8 boolean:true applied");
+    // The answer can come before the store has the outcome, when the disk is slow or busy just then.
+    let applied = "applied 8 boolean:true applied";
+    let end = Instant::now() + LONG;
+    while ledger(&site, &claim) != applied {
+        assert!(Instant::now() < end, "{}", ledger(&site, &claim));
+        thread::sleep(PAUSE);
+    }
     let (code, released) = node.release(&claim);
     assert_eq!(code, 200, "{released}");
     let end = Instant::now() + LONG;
