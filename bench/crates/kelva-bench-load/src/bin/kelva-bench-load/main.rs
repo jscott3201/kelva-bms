@@ -9,7 +9,7 @@
 //! the points of the mix. Once all of them answer, the program writes where they are to a file, and the points change
 //! until the end. Then it prints a report on standard output: what was due and what was made of each class, and what
 //! the generator itself took of the machine. What a person wants to know meanwhile, such as the seed, goes to standard
-//! error.
+//! error. With `--check` the program reads its devices too, and says what was wrong with them.
 //!
 //! # What can be relied on
 //!
@@ -27,6 +27,32 @@
 //!   starts. So is one after a run that was killed, until a person removes the file that it left.
 //! - **The cost is the generator's own.** The process does nothing else, so the system counts a reader or a node beside
 //!   it apart. What cannot be told apart is the time that the devices take to answer it, which is in the generator's.
+//!   The reader of `--check` has a thread of its own, whose processor time the report gives apart. The most memory is
+//!   that of both.
+//!
+//! # The check
+//!
+//! With `--check` a reader takes the devices from the list and reads them for the whole run, as a node does: each point
+//! once at the beginning and once at the end, each class as often as the mix says, and by a subscription where the mix
+//! has one. It is a mistake when
+//!
+//! - a value, read or told, is not one that the point had at that time by the plan of the seed. The time is not that of
+//!   a clock but what the device had made and begun, so a slow machine does not turn a right value into a wrong one;
+//! - a point was not read at the beginning and at the end, a device does not answer the reader or is not in the list;
+//! - a subscription is refused, or did not tell the last value of its point;
+//! - a class changed more or less often than the mix says, by [`rate::holds`](kelva_bench_load::rate::holds). The
+//!   report says that of each class without `--check` too;
+//! - a change was made more than a second after its time. The machine is too slow for the load then.
+//!
+//! Each mistake is a line on standard error, up to fifty of them, and the exit code is 1. The report comes too.
+//!
+//! What a run without a mistake does not show:
+//!
+//! - whether a node reads the devices right, and whether it keeps up with them. The reader is no node.
+//! - whether a building changes like this. Nobody measured the built-in mix at a site.
+//! - the values that a polled point had between two reads. `seen` in the report is how many changes the reader saw.
+//! - a notification that tells an older value of its point once more, back to the read before the latest renewal of the
+//!   subscription, or one that comes twice.
 //!
 //! # Who reaches the devices
 //!
@@ -70,7 +96,9 @@ mod cost;
 mod device;
 mod link;
 mod list;
+mod reader;
 mod run;
+mod seen;
 #[cfg(test)]
 mod tests;
 
@@ -80,7 +108,8 @@ use run::Settings;
 
 /// The run ended as it should: its length was over, or a signal asked for the end.
 const RAN: u8 = 0;
-/// A device or the machine failed, or the stop came too early, so there is no report.
+/// A device or the machine failed, or the stop came too early, so there is no report. Or there is one, and the check
+/// found a mistake.
 const FAILED: u8 = 1;
 /// The command line, the mix or the list was refused. No device was started.
 const REFUSED: u8 = 2;
@@ -89,18 +118,20 @@ const REFUSED: u8 = 2;
 const ANSWER_WITHIN: Duration = Duration::from_secs(3);
 /// How long it takes to ask each device once.
 const ASK_ALL_WITHIN: Duration = Duration::from_secs(60);
+/// How many mistakes are told one by one. One cause can be behind thousands.
+const MOST_TOLD: usize = 50;
 /// More than a mix may hold, so that its reader sees that a longer file is too long.
 const MOST_READ: u64 = 1024 * 1024;
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let done = match arguments::parse(std::env::args_os().skip(1)) {
-        Ok(Asked::Help) => print(arguments::USAGE),
+        Ok(Asked::Help) => print(arguments::USAGE).map(|()| RAN),
         Ok(Asked::Run(asked)) => serve(asked).await,
         Err(why) => Err((REFUSED, format!("{why}. See kelva-bench-load --help"))),
     };
     match done {
-        Ok(()) => RAN.into(),
+        Ok(code) => code.into(),
         Err((code, why)) => {
             say(&why);
             code.into()
@@ -118,8 +149,8 @@ fn print(text: &str) -> Result<(), (u8, String)> {
     printed.map_err(|error| (FAILED, format!("nothing can be printed: {error}")))
 }
 
-/// Runs what was asked for, or gives the exit code and the reason.
-async fn serve(asked: Arguments) -> Result<(), (u8, String)> {
+/// Runs what was asked for and gives the exit code, with the reason when there is no report.
+async fn serve(asked: Arguments) -> Result<u8, (u8, String)> {
     let refused = |why: String| (REFUSED, why);
     let failed = |why: String| (FAILED, why);
     let mix = mix(asked.mix.as_deref()).map_err(refused)?;
@@ -155,11 +186,19 @@ async fn serve(asked: Arguments) -> Result<(), (u8, String)> {
         let written = list.write(places);
         written.map_err(|error| format!("the list for readers cannot be written: {error}"))?;
         say("every device answers, and the list for readers is written");
-        Ok(())
+        let listed = asked.check.then(|| list.read()).transpose();
+        listed.map_err(|error| format!("the list for readers cannot be read: {error}"))
     };
-    let report = run::run(&settings, stop, ready).await.map_err(failed)?;
+    let (report, mistakes) = run::run(&settings, stop, ready).await.map_err(failed)?;
     let text = serde_json::to_string_pretty(&report).map_err(|error| failed(error.to_string()))?;
-    print(&format!("{text}\n"))
+    print(&format!("{text}\n"))?;
+    for mistake in mistakes.iter().take(MOST_TOLD) {
+        say(mistake);
+    }
+    if mistakes.len() > MOST_TOLD {
+        say(&format!("and {} mistakes more", mistakes.len() - MOST_TOLD));
+    }
+    Ok(if mistakes.is_empty() { RAN } else { FAILED })
 }
 
 /// The mix of the file at `path`, or the one that comes with the crate.

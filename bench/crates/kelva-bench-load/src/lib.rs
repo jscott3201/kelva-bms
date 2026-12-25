@@ -4,6 +4,7 @@
 //!   get it. The crate brings the first mix, `mix.json`: 50 points for each device, which together change 0.428 times a
 //!   second. Nobody measured it at a site, and the file says so.
 //! - [`plan`] works out when each point of a device changes, and to what, from a seed.
+//! - [`rate`] says whether the points of a run changed about as often as the mix has it.
 //!
 //! # What can be relied on
 //!
@@ -19,5 +20,6 @@
 mod json;
 pub mod mix;
 pub mod plan;
+pub mod rate;
 
 pub use json::Mistake;

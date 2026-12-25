@@ -11,18 +11,18 @@ publish.workspace = true
 
 [dependencies]
 bacnet-client.workspace = true
+bacnet-encoding.workspace = true
 bacnet-objects.workspace = true
 bacnet-server.workspace = true
 bacnet-transport.workspace = true
 bacnet-types.workspace = true
 # The only safe calls for what a process used of the machine. The BACnet stack has it already.
-nix = { version = "0.31.4", default-features = false, features = ["resource"] }
+nix = { version = "0.31.4", default-features = false, features = ["resource", "time"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]
-bacnet-encoding.workspace = true
 nix = { version = "0.31.4", default-features = false, features = ["signal"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tokio = { version = "1.54.2", features = ["net", "test-util"] }

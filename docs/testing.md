@@ -79,7 +79,7 @@ hide: timing, ordering or a shared resource is wrong.
   `bench/crates/kelva-bench-device` is the simulated BACnet controller: in memory on the paused
   clock, or on loopback UDP in real time. Pausing the clock over UDP makes a test flaky.
   `bench/crates/kelva-bench-load` serves hundreds of plain ones whose points change all the time, for runs
-  that measure the node, not for a test of what one device does.
+  that measure the node, not for a test of what one device does ("Design loads" below).
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
@@ -242,6 +242,32 @@ To read the table:
   - Code for another system than the one the tests run on. It is neither counted nor listed, so the
     command above says nothing about it. The daily numbers are those of x86_64 Linux.
 - **The bench has rows too,** and is part of the total.
+
+## Design loads
+
+`kelva-bench-load` serves the simulated devices for the runs that measure the node: the 100, 500 or 2,000 of a
+design load in [`performance-budget.md`](design/performance-budget.md). A number that is measured against a load
+is worth only what the load is, so the program can check itself:
+
+```bash
+cargo run --release -p kelva-bench-load -- edge --seconds 3600 --seed 7 --check
+```
+
+With `--check` a reader in the same program reads every device for the whole run. Each value has to be one that the
+plan of the seed has for that moment, and each class has to change as often as the mix says. The exit code is 1 when
+anything was wrong, with a line for each mistake on standard error. The report on standard output comes in both cases.
+
+- **To read the report:** `configured` is what the mix gives on average for that time, `made` what the devices changed
+  and `holds` whether the two agree. `latest_change_seconds` is how far behind its time the latest change was: above 1
+  the machine was too slow for the load, and the run is bad for that reason. `generator` is what the devices took, and
+  `reader` what the reader took. A run beside a build costs more than one on a quiet machine.
+- **What a good run does not show:** that a node reads the devices right or keeps up with them, because the reader is
+  no node. That devices are found by broadcast on many hosts, because all share one address and send no broadcast. That
+  a building changes like this, because nobody measured the mix at a site. The page of the program
+  ([`main.rs`](../bench/crates/kelva-bench-load/src/bin/kelva-bench-load/main.rs)) names the mistakes that the
+  check does not find.
+- **Every day.** The gate's part `loads` runs each load for a minute with a fixed seed ("CI" below). It is not in a whole
+  run of the gate, because it takes four minutes.
 
 ## Planted faults in command code
 
@@ -473,6 +499,9 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   that no other event starts. `CI OK` does not wait for it, but a test that fails in it makes the run
   red. It builds from nothing and keeps no Rust cache: its instrumented build would push the lint and
   test caches out of the repository's 10 GB.
+- **Loads job.** The daily run and a run by hand also check the design loads ("Design loads" above), in a job that no
+  other event starts. It puts the three reports in the run's summary, also when a load failed. `CI OK` does not wait for
+  it, but a load that fails makes the run red. It keeps no Rust cache.
 - **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
   and then its part `clocks` ("Clock reads" above) on 64-bit ARM Linux once a day on `development`, because the
   node ships there and the gate's own runners are x86_64. The second runs when a test failed too, and either
