@@ -106,6 +106,7 @@ fn a_board_takes_memory_for_each_point_that_is_watched_and_for_each_exchange_tha
     assert_eq!(board.memory(), 0);
     let updates = board.watch(inputs(1)).unwrap();
     let one = board.memory();
+    assert!(one > 0);
     let more = board.watch(inputs(9).split_off(1)).unwrap();
     assert_eq!(board.memory(), 9 * one);
     answer(&board);

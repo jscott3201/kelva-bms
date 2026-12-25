@@ -364,12 +364,14 @@ mod tests {
         let log = Log::to(Slow(writes), 3).unwrap();
         let empty = log.memory();
         assert_eq!(empty, 3 * size_of::<Entry>() as u64);
-        (&log).write_all(b"seven b").unwrap();
-        // The thread has it, and nobody takes it from there.
-        assert_eq!(log.memory(), empty + 7);
+        // The thread has one in its hands that nobody takes from there, three find a place, and the other ones are lost.
+        let end = Instant::now() + Duration::from_secs(10);
+        while log.memory() != empty + 4 * 7 {
+            assert!(Instant::now() < end, "{}", log.memory());
+            (&log).write_all(b"seven b").unwrap();
+        }
         (0..100).for_each(|_| (&log).write_all(b"seven b").unwrap());
-        let waits = (log.memory() - empty) / 7;
-        assert!((3..=4).contains(&waits), "{waits}");
+        assert_eq!(log.memory(), empty + 4 * 7);
         let read = thread::spawn(move || written.iter().count());
         log.finish(Duration::from_secs(10));
         assert_eq!(log.memory(), empty);

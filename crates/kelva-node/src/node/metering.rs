@@ -1,8 +1,9 @@
 //! The lines of the log about what the node uses itself.
 //!
-//! There is one for each writer, one for each crate that has changed the store, one for its queue, one for the memory of each
-//! part that tells it, and two for the memory of the whole process: when the node has started, once an hour, and at the end of a stop, after the last writer that they are about. A budget run takes the
-//! difference of two of them. A process that ends on a [core fault](super::CoreFault) has no last ones.
+//! There is one for each writer, one for each crate that has changed the store, one for its queue, one for the memory of
+//! each part that tells it, and two for the memory of the whole process: when the node has started, once an hour, and at
+//! the end of a stop, after the last writer that they are about. A budget run takes the difference of two of them. A
+//! process that ends on a [core fault](super::CoreFault) has no last ones.
 //!
 //! What a part says is read on a thread that can be held up, with a limit, so neither the task that runs the node nor a
 //! stop waits for a part that hangs.

@@ -475,7 +475,7 @@ A word behind each number says how good it is, in `found` or in the number itsel
 | `not_read` | The node could not read what the number comes from. |
 | `no_answer` | A part did not say how much memory it takes, so nobody knows what is left either. |
 | `not_on_this_system` | The node reads the memory of the process only on Linux. |
-| `parts_say_more` | The estimates of the parts are higher together than the whole process, so one of them is wrong. Please [report it](https://github.com/jscott3201/kelva-bms/issues). |
+| `parts_say_more` | The estimates of the parts are higher together than the whole process, so one of them is wrong. Please [report it](https://github.com/jscott3201/kelva-bms/issues/new/choose). |
 
 To see how much the node has written between two times, take the difference of `total` in two lines with the same `since`.
 A restart begins again at zero.
@@ -501,7 +501,7 @@ them hold nothing any more.
   until it has its last 10,000 requests, and then stays as it is.
 - **`not_accounted` grows and does not stop** while the parts stay as they are. Something that has no line takes the memory.
 
-In both cases keep the lines of a day or two and [report it](https://github.com/jscott3201/kelva-bms/issues) with them. They
+In both cases keep the lines of a day or two and [report it](https://github.com/jscott3201/kelva-bms/issues/new/choose) with them. They
 name no point and no person.
 
 ### Why the node uses that time zone data

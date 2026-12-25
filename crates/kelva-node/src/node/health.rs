@@ -64,7 +64,8 @@ pub struct Ledger {
 /// Asks every part how it is doing. That takes the locks of nearly all of them.
 pub(super) type Ask = Arc<dyn Fn() -> Health + Send + Sync>;
 
-/// Where the health of a node comes from, and how much memory its parts take. It also says how a part is doing that has ended.
+/// Where the health of a node comes from, and how much memory its parts take. It also says how a part is doing that has
+/// ended.
 pub(super) struct Sources {
     pub(super) read: Arc<dyn ReadHalf>,
     pub(super) collector: Arc<Collector>,

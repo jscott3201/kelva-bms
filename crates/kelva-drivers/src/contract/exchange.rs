@@ -434,7 +434,8 @@ mod tests {
         for _ in 0..100 {
             log.record(ended(0));
         }
-        assert!(log.memory() - full < 300, "no text is left");
+        let places = one - 300 - size_of::<RawText>();
+        assert_eq!(log.memory(), full + places, "no text is left");
     }
 
     #[test]

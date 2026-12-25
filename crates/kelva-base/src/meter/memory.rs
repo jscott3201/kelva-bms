@@ -47,10 +47,9 @@ fn resident() -> Reading {
     if !cfg!(target_os = "linux") {
         return Reading::Unknown(Reason::NotOnThisSystem);
     }
+    // One that cannot be read says as much as an empty one.
     let status = fs::read_to_string("/proc/self/status");
-    status.map_or(Reading::Unknown(Reason::NotRead), |status| {
-        resident_in(&status)
-    })
+    resident_in(&status.unwrap_or_default())
 }
 
 /// The resident memory in the `status` of a process, where its line is such as `VmRSS: 13484 kB`.
