@@ -242,3 +242,22 @@ async fn a_start_publishes_its_file_also_when_the_clock_has_gone_back_a_year_or_
     }
     assert_eq!(starts.count(), ["4", "0"]);
 }
+
+/// The debug form of a step is what gets into the log by mistake, and the path of the store tells who the user is.
+#[tokio::test]
+async fn the_debug_form_of_a_step_shows_the_file_by_its_digest_and_not_where_the_store_is() {
+    let starts = Starts::after(&accepted(&good())).await;
+    let new = accepted(&file("Mode", "America/Chicago"));
+    let folder = starts.file();
+    let folder = folder.parent().unwrap().to_str().unwrap();
+    let cleared = format!("{:?}", starts.clear(&new).unwrap());
+    let filled = format!("{:?}", starts.filled(&new).await);
+    for (shown, more) in [(cleared, "discarded: 0"), (filled, "changes: 1")] {
+        assert!(
+            !shown.contains(folder) && !shown.contains("Mode"),
+            "{shown}"
+        );
+        let digest = new.file().to_string();
+        assert!(shown.contains(&digest) && shown.contains(more), "{shown}");
+    }
+}
