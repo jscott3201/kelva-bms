@@ -39,6 +39,27 @@ fn drafted() -> (Site, DraftRef) {
     (site, draft)
 }
 
+/// Without the draft the sections say what a revision has made of a row. A store that fails is another matter.
+#[test]
+fn what_a_revision_has_made_of_a_row_is_an_error_only_when_the_store_fails() {
+    let (mut site, draft) = drafted();
+    let published = site.writer.change(|change| publish_as(change, draft));
+    assert!(published.is_ok());
+    let is_known = |site: &mut Site| {
+        let rows = [("point", "pt_1")].into_iter();
+        let made = |moment: &Transaction<'_>| made_in(moment, 2, rows).map(|it| it.is_some());
+        site.writer.read(made)
+    };
+    by_hand(&site.folder, &lost(1));
+    assert_eq!(is_known(&mut site), Ok(false));
+    by_hand(&site.folder, "ALTER TABLE model_draft RENAME title TO it");
+    let refused = is_known(&mut site);
+    assert!(
+        matches!(refused, Err(DraftRefused::Store(_))),
+        "{refused:?}"
+    );
+}
+
 #[test]
 fn a_draft_is_there_as_it_was_after_the_node_starts_again() {
     let (mut site, draft) = drafted();
