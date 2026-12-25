@@ -11,6 +11,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kelva_base::digest::Digest;
 use kelva_base::id::PointId;
 use kelva_points::point::{Accepts, Kind, Point, PointUnit};
 use kelva_points::table::LatestValues;
@@ -113,6 +114,8 @@ pub(crate) struct BoundInput {
     pub(crate) name: Arc<str>,
     pub(crate) kind: Kind,
     pub(crate) binding: InputBinding,
+    /// What the point is bound to. `None` until somebody [says it](BoundRule::with_basis).
+    pub(crate) basis: Option<Digest>,
     /// The age limit that is in force: the binding's own, or the point's.
     pub(crate) age_limit: Duration,
     /// The same for the range. `None` when neither has one.
@@ -178,6 +181,7 @@ impl FaultRule {
                 name: Arc::clone(&port.name),
                 kind: port.kind,
                 binding,
+                basis: None,
                 age_limit,
                 range,
                 longest_silence,
@@ -205,6 +209,20 @@ impl BoundRule {
     /// [`Frame::inputs`](crate::frame::Frame::inputs).
     pub fn inputs(&self) -> impl Iterator<Item = &InputBinding> {
         self.inputs.iter().map(|input| &input.binding)
+    }
+
+    /// The same rule, which knows what each of its points is bound to: the thing that the values come from. `basis` gives
+    /// one digest of that for a point, and nobody here looks into it.
+    ///
+    /// It is part of the [name](crate::snapshot::InstanceName) of the instance, and of no record. So the rule starts fresh
+    /// when one of its points was bound to another thing at the last stop. It always does when `basis` gives `None` for one
+    /// of them, and when nobody calls this.
+    #[must_use]
+    pub fn with_basis(mut self, basis: impl Fn(PointId) -> Option<Digest>) -> Self {
+        for input in &mut self.inputs {
+            input.basis = basis(input.binding.point);
+        }
+        self
     }
 }
 

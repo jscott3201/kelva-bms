@@ -341,7 +341,7 @@ The list is shown to the publisher. Nothing in it is fixed up automatically.
 
 A publish never reaches into a running engine instance. A deployment runs on its own immutable binding revision (AIO-31), which names point ids, not classes. So renaming, re-homing or relabelling cannot change what a running sequence reads.
 
-When a publish does undercut a binding, for example a point reclassified from supply to return air temperature, the binding is marked “needs rebinding”. Rebinding makes a new binding revision, which goes through the normal path: shadow first for a sequence.
+When a publish does undercut a binding, for example a point reclassified from supply to return air temperature, the binding is marked “needs rebinding”. Rebinding makes a new binding revision, which goes through the normal path: shadow first for a sequence. A fault rule starts fresh with it when its point or the point’s device is bound to another thing than when the run began, because the mark goes away and the state would still rest on readings of the old one (design lead, 2026-12-25, AIO-731).
 
 What the affected deployment does in the meantime was decided by the owner on 2026-12-19: fault rules and shadow sequences keep running with their results flagged; for each active sequence the publisher must choose, at publish time, between holding it and letting it run until it is rebound. There is no silent default for a sequence that is commanding equipment.
 

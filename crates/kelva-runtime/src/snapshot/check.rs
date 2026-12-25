@@ -83,7 +83,7 @@ pub enum Refusal {
     NotTheLastStop(i64),
     /// Another version of the engine wrote it, this one.
     OtherEngineVersion(String),
-    /// The rule runs on something else now, or with another program.
+    /// The rule runs on something else now or with another program, or nobody has said what its points are bound to.
     OtherInstance,
     /// The engine does not take the state, for this reason.
     RefusedByEngine(String),
@@ -264,7 +264,7 @@ pub(super) fn judge(
     if written.engine_version != engine_version() {
         return Err(Refusal::OtherEngineVersion(written.engine_version));
     }
-    if written.name != name.columns() {
+    if !name.is_in(&written.name) {
         return Err(Refusal::OtherInstance);
     }
     Ok(written.snapshot)

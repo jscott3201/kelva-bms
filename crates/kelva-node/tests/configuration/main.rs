@@ -8,6 +8,7 @@
 )]
 
 mod accepted;
+mod basis;
 mod command;
 mod fixture;
 mod guide;

@@ -21,7 +21,7 @@ use crate::binding::InputBinding;
 use crate::rule::FaultRule;
 use crate::rule::tests::other_bundles::{given, load, load_settling_in};
 use crate::snapshot::{Checked, InstanceName, ThisStart};
-use crate::tests::made_up_rule::start as at_the_start;
+use crate::tests::made_up_rule::{start as at_the_start, with_a_basis};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -163,7 +163,7 @@ impl<'r> Start<'r> {
         };
         let bindings = inputs.iter().enumerate();
         let bindings = bindings.map(|(at, port)| InputBinding::new(&*port.name, point_of(at)));
-        let bound = rule.bind(bindings, &table.latest).unwrap();
+        let bound = with_a_basis(rule.bind(bindings, &table.latest).unwrap());
         let found = Found {
             snapshot,
             boot: this.boot.clone(),

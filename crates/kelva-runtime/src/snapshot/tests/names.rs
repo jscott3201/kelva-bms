@@ -38,7 +38,7 @@ fn named(rule: &FaultRule, changes: Changes) -> InstanceName {
     });
     let points = Intake::new(points, Table::new().clock.clock(), 1).unwrap();
     let bound = rule.bind([binding], &points.latest_values()).unwrap();
-    InstanceName::of(&bound, equipment(1))
+    InstanceName::of(&made_up::with_a_basis(bound), equipment(1))
 }
 
 fn number(unit: Option<PointUnit>, range: Option<RangeInclusive<f64>>) -> Accepts {
@@ -100,6 +100,18 @@ fn a_difference_in_one_thing_that_is_bound_or_in_the_program_is_another_instance
     other[0].id = "MADE-UP-2".to_owned();
     other[1].inputs[0].name = Arc::from("y");
     names.push(("the rule", bound(&other[0], 1)));
+    let on_another = rule.clone().with_basis(|_| Some(Digest::of(b"another")));
+    names.push(("what the point is bound to", bound(&on_another, 1)));
+    let mut on_two = [rule.clone(), rule.clone()];
+    for (rule, order) in on_two.iter_mut().zip([[0, 1], [1, 0]]) {
+        rule.inputs.push(rule.inputs[0].clone());
+        rule.inputs[1].name = Arc::from("y");
+        for (input, basis) in rule.inputs.iter_mut().zip(order) {
+            input.basis = Some(Digest::of(&[basis]));
+        }
+    }
+    names.push(("a second input", bound(&on_two[0], 1)));
+    names.push(("the other way round", bound(&on_two[1], 1)));
     names.push(("the name of the input", bound(&other[1], 1)));
     let other = Offset::due_at(table.now().monotonic(), rule.grid.period());
     names.push(("the offset", InstanceName::with(&rule, equipment(1), other)));
@@ -109,6 +121,24 @@ fn a_difference_in_one_thing_that_is_bound_or_in_the_program_is_another_instance
             let found = snapshot(name, b"a state").passes(other_name, &next_start());
             let expected = (at != other_at).then_some(Refusal::OtherInstance);
             assert_eq!(found.err(), expected, "{what} and {other}");
+        }
+    }
+}
+
+/// Nobody can say then that it reads the same as before. One input of the two is enough for that.
+#[test]
+fn a_rule_that_is_not_told_what_every_point_is_bound_to_goes_on_from_no_state_not_even_its_own() {
+    let mut told = Table::new().bound();
+    told.inputs.push(told.inputs[0].clone());
+    let mut half = told.clone();
+    half.inputs[1].basis = None;
+    let untold = told.clone().with_basis(|_| None);
+    let names = [told, half, untold].map(|it| InstanceName::of(&it, equipment(1)));
+    for (at, before) in names.iter().enumerate() {
+        for (other_at, now) in names.iter().enumerate() {
+            let found = snapshot(before, b"a state").passes(now, &next_start());
+            let expected = ((at, other_at) != (0, 0)).then_some(Refusal::OtherInstance);
+            assert_eq!(found.err(), expected, "{at} and {other_at}");
         }
     }
 }

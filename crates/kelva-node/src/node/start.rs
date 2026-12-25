@@ -40,7 +40,7 @@ use super::records::{Records, Stored};
 use super::timekeeping::{Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
-use crate::configuration::Configuration;
+use crate::configuration::{Configuration, binding_basis, rows_of};
 
 /// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
 pub(super) const LONGEST_STEP: Duration = Duration::from_secs(20);
@@ -239,6 +239,9 @@ where
     let rule = configuration.rule();
     let bound = rule.bind(configuration.inputs().iter().cloned(), &latest);
     let bound = bound.map_err(StartFailed::Rule)?;
+    // No file that was checked is without a row. If one were, its rule would start fresh each time.
+    let rows = rows_of(configuration.site()).unwrap_or_default();
+    let bound = bound.with_basis(|point| binding_basis(&rows, point));
     let heartbeat = supervisor.watch(Part::Recorder, specs::RECORDER);
     let recording = recorder.start(heartbeat);
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
