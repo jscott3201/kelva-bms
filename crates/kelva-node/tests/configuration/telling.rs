@@ -141,7 +141,8 @@ async fn a_zone_of_the_file_that_is_not_used_is_a_warning_with_both_zones_and_th
     let person = who_set_the_zone(starts.store.store(), &file, &head).await;
     assert_eq!(log.lines(), [""; 0]);
 
-    let nobody = "nobody can say who has set the one of the site";
+    let nobody = "nobody can say who has set that of the site";
+    let asks_again = "The next start asks again";
     let by = |by| {
         Ok(Some(LastChange {
             site_revision: None,
@@ -149,23 +150,28 @@ async fn a_zone_of_the_file_that_is_not_used_is_a_warning_with_both_zones_and_th
         }))
     };
     for (changed, why) in [
+        (person, "somebody else has set that of the site".to_owned()),
+        // It would find the same.
         (
-            person,
-            "somebody else has set the one of the site".to_owned(),
+            by(ChangedBy::NobodyCanSay),
+            format!(
+                "{nobody}, because what the store has of that change was altered, or it was too many changes ago"
+            ),
         ),
-        (by(ChangedBy::NobodyCanSay), nobody.to_owned()),
         (Ok(None), nobody.to_owned()),
         (
             Err(NobodySays::TookTooLong),
-            format!("{nobody}: it takes longer than 10 s to look for it in the site revisions"),
+            format!(
+                "{nobody}: it takes longer than 10 s to look for it in the site revisions. {asks_again}"
+            ),
         ),
         (
             Err(NobodySays::Store(StoreError::Busy)),
-            format!("{nobody}: {}", StoreError::Busy),
+            format!("{nobody}: {}. {asks_again}", StoreError::Busy),
         ),
         (
             Err(NobodySays::Failed),
-            format!("{nobody}: the node failed while it looked for it"),
+            format!("{nobody}: the node failed while it looked for it. {asks_again}"),
         ),
     ] {
         let log = Log::new();
@@ -177,29 +183,37 @@ async fn a_zone_of_the_file_that_is_not_used_is_a_warning_with_both_zones_and_th
     }
 }
 
+/// A start that has nothing else to do and one that publishes both go on beside it, as the line says.
 #[tokio::test]
-async fn altered_drafts_that_stay_are_one_warning_and_discarded_ones_are_none() {
-    let file = accepted(&good());
-    let starts = Starts::new();
-    let _ = starts.filled(&file).await;
-    let log = Log::new();
-    let discarded = starts.clear(&file).unwrap().discarded();
-    assert_eq!(
-        discarded,
-        AllDiscarded {
-            discarded: 1,
-            altered: 0
-        }
+async fn an_altered_draft_that_stays_is_one_warning_at_each_start_and_changes_nothing_else() {
+    let (old, new) = (
+        accepted(&good()),
+        accepted(&edit(&good(), "Operating mode", "Night mode")),
     );
-    tell_altered_drafts(discarded);
+    let mut starts = Starts::after(&old).await;
+    let _ = starts.filled(&new).await;
+    let log = Log::new();
+    let all = |discarded, altered| AllDiscarded { discarded, altered };
+    let tells = |starts: &Starts, expected| {
+        let discarded = starts.clear(&new).unwrap().discarded();
+        assert_eq!(discarded, expected);
+        tell_altered_drafts(discarded);
+    };
+    tells(&starts, all(1, 0));
     assert_eq!(log.lines(), [""; 0]);
 
-    let _ = starts.filled(&file).await;
+    let _ = starts.filled(&new).await;
     starts.by_hand("UPDATE model_draft SET title = '' WHERE state = 'open'");
-    for _ in 0..2 {
-        tell_altered_drafts(starts.clear(&file).unwrap().discarded());
+    // Beside one that a start before has left.
+    let _ = starts.filled(&new).await;
+    for expected in [all(1, 1), all(0, 1)] {
+        tells(&starts, expected);
     }
-    let says = "WARN open drafts of the node file are not as the node has stored them, so they stay and nothing of them is \
-                used; the store is damaged or was changed drafts=1";
+    let says = "WARN open drafts of the node file are not as the node has stored them, so they stay; the node uses nothing of \
+                them and runs as it does without them, so do nothing about them and put back no copy of the store; if nobody \
+                has changed the store by hand, look for errors of the disk in the log of the operating system drafts=1";
     assert_eq!(log.lines(), [says; 2]);
+    assert_eq!(starts.start(&old).await.unwrap(), None);
+    assert_eq!(starts.start(&new).await.unwrap().unwrap().revision(), 2);
+    assert_eq!(starts.count(), ["2", "1"]);
 }

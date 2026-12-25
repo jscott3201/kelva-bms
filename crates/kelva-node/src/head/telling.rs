@@ -7,8 +7,8 @@
 //! | Altered drafts stay in the store | WARN | one |
 //!
 //! A change is what the file was edited for, and the site revision has all of it, so nobody has to look at it. The other two
-//! are for a person: the site runs by another zone than the file says, or the store is not as the node left it. Each comes
-//! back with every start until somebody has put it right.
+//! are for a person: the site runs by another zone than the file says, or the store is not as the node left it. The first
+//! comes back until the two zones are the same, and the second one with every start.
 //!
 //! **No line names a person,** neither by a name nor by a reason: the words of a change
 //! [leave them out](Difference::in_words). And every text is a field in quotation marks, so nothing that stands in the store
@@ -18,11 +18,12 @@
 //! yet (AIO-798).
 
 use kelva_model::draft::AllDiscarded;
-use kelva_model::revision::{ChangedBy, Digests, LastChange};
+use kelva_model::revision::{Digests, LastChange};
 use kelva_model::rows::Difference;
 use tracing::{info, warn};
 
 use super::NobodySays;
+use super::asking::why_the_zone_stays;
 use crate::configuration::IgnoredZone;
 
 /// The site revision that a start has published, with what it has changed. Only a publication gives one, so the log can say
@@ -59,17 +60,11 @@ impl Published {
 }
 
 /// Says in the log that the time zone of the node file is not used, and why. `changed` is what
-/// [`who_set_the_zone`](super::who_set_the_zone) has said.
+/// [`who_set_the_zone`](super::who_set_the_zone) has said. Whoever has just corrected the key learns from it whether the next
+/// start can take it.
 pub fn tell_ignored_zone(ignored: &IgnoredZone, changed: &Result<Option<LastChange>, NobodySays>) {
-    let nobody_can_say = "nobody can say who has set the one of the site";
-    let why = match changed {
-        Ok(Some(LastChange {
-            by: ChangedBy::SomebodyElse,
-            ..
-        })) => "somebody else has set the one of the site".to_owned(),
-        Ok(_) => nobody_can_say.to_owned(),
-        Err(why) => format!("{nobody_can_say}: {why}"),
-    };
+    let why = why_the_zone_stays(changed);
+    let why = why.unwrap_or_else(|| "nobody can say who has set that of the site".to_owned());
     let (of_the_file, of_the_site) = (ignored.of_the_file.as_str(), ignored.of_the_site.as_str());
     warn!(
         of_the_file,
@@ -81,13 +76,18 @@ pub fn tell_ignored_zone(ignored: &IgnoredZone, changed: &Result<Option<LastChan
 }
 
 /// Says in the log that open drafts of the node file could not be [discarded](super::Cleared::of), when there are any.
+///
+/// Nothing runs worse because of one: nobody can add to it or publish it, and each start fills a new one. Only more than
+/// [so many](kelva_model::draft::MOST_OPEN_OF_A_SERVICE) of them refuse a start. So nobody has to do anything about them, and
+/// least of all to put back a copy of the store. What has altered them is another matter.
 pub fn tell_altered_drafts(all: AllDiscarded) {
     let drafts = all.altered;
     if drafts > 0 {
         warn!(
             drafts,
-            "open drafts of the node file are not as the node has stored them, so they stay and nothing of them is used; \
-             the store is damaged or was changed"
+            "open drafts of the node file are not as the node has stored them, so they stay; the node uses nothing of them \
+             and runs as it does without them, so do nothing about them and put back no copy of the store; if nobody has \
+             changed the store by hand, look for errors of the disk in the log of the operating system"
         );
     }
 }

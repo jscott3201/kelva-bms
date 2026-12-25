@@ -157,12 +157,13 @@ async fn a_change_of_somebody_else_while_a_start_publishes_never_becomes_a_site_
         let end = match filled.publish() {
             Ok(head) if starts.zone().unwrap() != tokyo => {
                 // Nobody has published anything meanwhile.
-                assert_eq!(head.revision(), 2);
+                assert_eq!(head.revision().revision(), 2);
                 break;
             }
             // They came right after it, and this start has looked at everything before them.
             Ok(head) => {
-                assert_eq!((head.revision(), &*starts.count()[0]), (2, "3"));
+                assert_eq!(head.revision().revision(), 2);
+                assert_eq!(starts.count()[0], "3");
                 "after it"
             }
             Err(NoHead::NotAsWorkedOut) => "before the look",
