@@ -85,10 +85,12 @@ async fn a_connection_counts_while_it_is_open_and_no_longer_however_it_ends() {
         api.until_all_connections_ended().await;
         assert_eq!(bytes(&site).await, idle, "{path}");
     }
-    // Nobody has polled the second one when it is aborted.
+    // One is aborted in the middle of its answer, and the other before its task has begun.
     let _asks = ask(&mut api, "/api/v0/points").await;
+    let one = bytes(&site).await;
+    assert!(one > idle + CONNECTION);
     let _silent = api.connect(64);
-    assert!(site.footprint.bytes() >= idle + 2 * CONNECTION);
+    assert_eq!(site.footprint.bytes(), one + CONNECTION);
     api.cut().await;
     assert_eq!(bytes(&site).await, idle);
     let _silent = api.connect(64);
