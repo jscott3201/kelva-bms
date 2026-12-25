@@ -91,7 +91,7 @@ impl Node {
     }
 }
 
-fn roll_back(
+pub(super) fn roll_back(
     publisher: &Publisher,
     by: &Actor,
     draft: DraftId,
