@@ -433,11 +433,11 @@ The state of a device or of the network can change many times in a second. It ha
 If nobody takes the lines, the node goes on without them. It never waits for its log. When somebody takes them again, a
 line says how many are lost.
 
-### See what the node writes to the disk
+### See what the node uses
 
-The node measures how many bytes it writes and how long its parts keep the store to themselves. The log has these lines
-when the node has started, once an hour, and at the end of a stop. All of them together take less than 100 KB on a day
-without a restart. Each restart adds up to about 4 KB.
+The node measures how many bytes it writes, how long its parts keep the store to themselves, and how much memory it takes.
+The log has these lines when the node has started, once an hour, and at the end of a stop. All of them together take less
+than 100 KB on a day without a restart. Each restart adds up to about 5 KB.
 
 A node that [ends itself](#when-the-node-ends-itself) with exit code 3 writes no last ones. Neither does one that is
 killed, or that gets a second signal while it stops.
@@ -447,6 +447,9 @@ killed, or that gets a second signal while it stops.
 | `bytes written` | `total` counts from the time in `since`, when the node started. `day` is the last 24 whole hours, without the hour that runs. `part` says whose bytes they are, as in the next table. |
 | `how long the store was held` | `by` is a part of the node, as in `a part of the node held the store for long`. `changes` counts its changes since the start, and `longest_ms` is the time that the longest one kept the others out, in milliseconds. `over_50_ms` counts those that took longer than 50 ms. If that number grows fast, commands of people wait longer. |
 | `the longest waits for the store` | The longest time since the start that a change has waited, in milliseconds: `command_ms` for a command of a person, and `other_ms` for all others. |
+| `memory used` | About how many bytes of memory one `part` takes now, as in the table further down. |
+| `memory of the process` | `total` is how much memory the whole process has in the machine, as Linux says. |
+| `memory that no part explains` | `not_accounted` is what is left of that `total` without the parts whose own number is `estimated`. |
 | `a part does not say what it uses` | The part did not answer within a second, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. |
 | `the log has no last lines about what the node uses` | At the end of a stop nobody could read the numbers within 2 seconds. This run has no last ones. |
 
@@ -464,10 +467,42 @@ A word behind each number says how good it is, in `found` or in the number itsel
 | `counted` | It is what happened. |
 | `estimated` | The node worked it out from something else, and it can be too high or too low. |
 | `at_most` | It cannot be more. It can be much less, because a page that has changed many times is written once. |
-| `unknown` | The node does not know it. With `too_short` it has not run for 24 hours yet. With `not_read` the disk did not let it read what it counts from. |
+| `unknown` | The node does not know it, and says why. |
+
+| Why it is `unknown` | What it means |
+| --- | --- |
+| `too_short` | The node has not run for 24 hours yet. |
+| `not_read` | The node could not read what the number comes from. |
+| `no_answer` | A part did not say how much memory it takes, so nobody knows what is left either. |
+| `not_on_this_system` | The node reads the memory of the process only on Linux. |
+| `parts_say_more` | The estimates of the parts are higher together than the whole process, so one of them is wrong. Please [report it](https://github.com/jscott3201/kelva-bms/issues). |
 
 To see how much the node has written between two times, take the difference of `total` in two lines with the same `since`.
 A restart begins again at zero.
+
+#### Memory
+
+No number about memory is `counted`. Each part works its own out from what it holds:
+
+| `part` | What the memory is for |
+| --- | --- |
+| `engines` | The programs of the fault rules and the engines that run them, worked out from the length of each program. A rule that keeps a long history of its inputs takes more than this says. |
+| `point_table` | The points with their last values, and the commands that are not over. |
+| `driver` | The points that the driver reads, and its record of the last requests to the devices. |
+| `log_queue` | Lines of the log that nobody has taken yet, and the room for them. |
+
+The caches of the store and the API have no line yet. Their memory is in `not_accounted`, and so are the program itself and
+the stacks of its threads. So most of the memory of a small site is in that number.
+
+Compare the hourly lines of one run with each other. The last lines of a stop come after the parts have ended, when many of
+them hold nothing any more.
+
+- **A part grows from hour to hour** although nobody adds points or rules. `driver` does so for many hours after a start,
+  until it has its last 10,000 requests, and then stays as it is.
+- **`not_accounted` grows and does not stop** while the parts stay as they are. Something that has no line takes the memory.
+
+In both cases keep the lines of a day or two and [report it](https://github.com/jscott3201/kelva-bms/issues) with them. They
+name no point and no person.
 
 ### Why the node uses that time zone data
 
