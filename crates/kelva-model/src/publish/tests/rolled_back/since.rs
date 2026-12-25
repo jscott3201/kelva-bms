@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::draft::tests::{leads_to, lost};
+use crate::draft::{digest_of_row, made_in};
 use crate::plan::tests::size::section;
 use crate::revision::tests::by_hand;
 use crate::section::Section;
@@ -170,6 +171,19 @@ fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
         ];
         assert_eq!(left_out, expected, "{alters}");
     }
+}
+
+/// Without that each rollback would read whole sections for it, and only the time would tell.
+#[test]
+fn a_draft_that_is_as_it_was_published_says_what_its_revision_has_made_of_a_row() {
+    let mut node = Node::after(&changed());
+    let [first, other] = [1, 9].map(pt);
+    let rows = [("point", &*first), ("point", &*other)];
+    let writer = &mut node.site.writer;
+    let made = writer.read(|moment| made_in(moment, 2, rows.into_iter()));
+    let blower = digest_of_row(Some(&named("Blower").to_string()));
+    let made: Vec<_> = made.unwrap().unwrap().into_iter().collect();
+    assert_eq!(made, [(("point", &*first), blower)]);
 }
 
 /// The row of the third revision leads to another draft, an open or a published one, that makes of the point what the fourth
