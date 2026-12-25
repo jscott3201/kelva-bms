@@ -41,7 +41,7 @@ file it reads two things there:
 
 | Exit code | Meaning | Printed on |
 | --- | --- | --- |
-| 0 | The file is accepted. The output shows each default that was applied, and what a start would change. | Standard output |
+| 0 | The file is accepted. The output shows each default that was applied, and what a start would change or why the check does not know. | Standard output |
 | 1 | The file is refused, or a start with it would be. For a refused file, each line names one mistake with its line and its key. | Standard error |
 | 2 | There was no file to check, or the command was wrong. | Standard error |
 
@@ -56,8 +56,8 @@ The number is the line of the mistake. For something that is missing, it is the 
 Entries of a list count from 0, so `points[2]` is the third point. Correct everything that is listed
 and check again, because some checks wait for others to pass.
 
-When the file `has no mistake, but a start with it would be refused`, the reason is in the store. The check then
-gives the cause and the advice that the log of the start would have. [When the node does not
+When the file `has no mistake, but a start with it would be refused`, the store cannot be used, or the file does not
+fit what the store has. The check then gives the cause and the advice that the log of the start would have. [When the node does not
 start](/configure/run-and-stop-the-node/#when-the-node-does-not-start) explains them.
 
 ### See what a start would change
@@ -78,6 +78,8 @@ what the start would do with the site:
 **The check compares only the site:** the network, the device, the points, the fault rule and the time zone. It does
 not say whether `[allow_list]`, `[level_table]` or `commands_per_minute` are others than at the last start. The same
 holds for `interface`, `port`, `path` and `address` of the node itself.
+
+A start can still fail for a reason that the check does not see, such as a full disk or a port that another program has.
 
 ## Confirm the command levels
 

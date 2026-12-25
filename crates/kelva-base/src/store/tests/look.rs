@@ -1,5 +1,7 @@
 //! What somebody finds who only looks at a store, and that it stays as it was.
 
+use std::os::unix::fs::symlink;
+
 use super::*;
 
 /// The notes that a look finds, and how many letters.
@@ -162,6 +164,26 @@ fn a_look_tells_a_damaged_file_from_one_that_it_cannot_read() {
         });
         assert!(matches!(refused, Err(StoreError::Sqlite(_))), "{refused:?}");
         assert!(!look.has_found_damage(), "{path:?}");
+    }
+}
+
+/// Root may look at the store of the node, and the folder belongs to the node's user. So a link that this user has put there
+/// must not have root write to a file that is not theirs.
+#[test]
+fn a_look_follows_no_link_in_the_place_of_the_log_or_its_index() {
+    let places: [fn(&Folder) -> PathBuf; 2] = [Folder::log, Folder::index];
+    for place in places {
+        let folder = Folder::new();
+        let (store, mut writer) = open(&folder);
+        write(&mut writer, "one").unwrap();
+        drop((store, writer));
+        let theirs = folder.0.join("of somebody else");
+        fs::write(&theirs, "").unwrap();
+        let link = place(&folder);
+        let _ = fs::remove_file(&link);
+        symlink(&theirs, &link).unwrap();
+        seen(&Look::at(&folder.file())).unwrap_err();
+        assert_eq!(fs::read(&theirs).unwrap(), b"", "{link:?}");
     }
 }
 

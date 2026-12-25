@@ -257,8 +257,8 @@ pub(crate) fn what_it_means(
             }
             _ => return Outlook::Refused(why),
         },
-        // The steps above give no other.
-        _ => return Outlook::Refused(why),
+        // The steps for a look give no other.
+        _ => return Outlook::NotKnown(not_looked(store, &why)),
     };
     match of_the_store {
         StoreError::OtherProgram | StoreError::OtherShape(_) => Outlook::Refused(why),
