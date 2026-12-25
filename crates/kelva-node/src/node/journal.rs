@@ -195,7 +195,7 @@ impl Journal {
 }
 
 /// An id for what this site may have none for yet.
-pub(super) fn fresh_id<K: Kind>(clock: &Clock) -> Option<Id<K>> {
+pub(crate) fn fresh_id<K: Kind>(clock: &Clock) -> Option<Id<K>> {
     let mut random = [0; 10];
     getrandom::fill(&mut random).ok()?;
     // A clock that was never set may be before the first time that an id can hold.

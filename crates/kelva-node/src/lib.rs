@@ -1,6 +1,7 @@
 //! The Kelva site node: the one crate that puts the others together.
 //!
 //! - [`configuration`]: the configuration file and its check.
+//! - [`head`]: the site that the store has, and how a start makes it say what the configuration file does.
 //! - [`node`]: starts the parts of a node from a checked configuration, watches them and stops them.
 //!
 //! The design is the configuration and identity note, `docs/design/configuration-identity.md` (AIO-17),
@@ -17,4 +18,5 @@ compile_error!(
 );
 
 pub mod configuration;
+pub mod head;
 pub mod node;
