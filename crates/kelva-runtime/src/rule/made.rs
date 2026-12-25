@@ -1,7 +1,6 @@
 //! An engine that was made from a program, and whether it is the program's.
 
 use std::ops::{Deref, DerefMut};
-#[cfg(test)]
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,6 +29,8 @@ pub(crate) struct RunEngine {
     /// The last frame that it accepted for its instance. It goes with the engine, so nobody finds that of another run. One
     /// that was [restored](Program::restore) has none until it has run a frame itself.
     pub(crate) accepted: Option<Accepted>,
+    /// That there is this one more. It goes with the engine, also when dropping the engine panics.
+    _counts: Arc<()>,
     #[cfg(test)]
     faults: Arc<Faults>,
 }
@@ -101,6 +102,7 @@ impl Program {
         let engine = RunEngine {
             engine: self.seed.fresh_engine().map_err(NoEngine::Refused)?,
             accepted: None,
+            _counts: Arc::clone(&self.engines),
             #[cfg(test)]
             faults: Arc::clone(&self.faults),
         };

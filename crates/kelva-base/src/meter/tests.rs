@@ -40,7 +40,7 @@ impl Scene {
     fn says(&self) -> [Reading; 2] {
         match self.meter.readings(PATIENCE).parts.remove(0).said {
             Said::Written { total, day, .. } => [total, day],
-            said @ Said::Answered(_) => panic!("{said:?}"),
+            said => panic!("{said:?}"),
         }
     }
 }
@@ -176,7 +176,7 @@ fn only_the_parts_that_were_added_are_there_in_their_order_with_the_time_from_wh
     scene.clock.advance(AN_HOUR);
     let other = Source::part_of("a writer", other);
     scene.meter.add("a part of it", other);
-    let Readings { since, parts } = scene.meter.clone().readings(PATIENCE);
+    let Readings { since, parts, .. } = scene.meter.clone().readings(PATIENCE);
     assert_eq!(since, UNIX_EPOCH + AN_HOUR);
     let names: Vec<_> = parts.iter().map(|part| part.name).collect();
     assert_eq!(names, ["a writer", "a part of it"]);
@@ -198,7 +198,7 @@ fn answers(meter: &Meter) -> Vec<Result<Answer, Reason>> {
     let parts = meter.readings(Duration::from_millis(200)).parts.into_iter();
     let answers = parts.map(|part| match part.said {
         Said::Answered(answer) => answer,
-        said @ Said::Written { .. } => panic!("{said:?}"),
+        said => panic!("{said:?}"),
     });
     answers.collect()
 }

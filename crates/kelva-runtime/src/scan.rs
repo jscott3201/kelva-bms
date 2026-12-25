@@ -31,7 +31,8 @@
 //! # A thread outlives a panic of an instance
 //!
 //! It ends where it began, [in the instance](crate::instance), and the thread and its other instances go on. A panic in
-//! what they share ends the thread: in the list of what is due, in the counts, in a sink.
+//! what they share ends the thread, and nobody else: in the list of what is due, in the counts, in a sink. Its [`Thread`]
+//! lets go of what the panic carried.
 //!
 //! # The stop
 //!
@@ -96,16 +97,14 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, OnceLock, Weak};
-use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
 use kelva_base::clock::trust::ClockTrust;
 use kelva_base::id::EquipmentId;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Died, Heartbeat, Thread};
 use kelva_points::table::LatestValues;
 
-use crate::boundary::{Caught, let_go};
 use crate::instance::{Instance, InstanceState, Shown};
 use crate::sink::FrameSink;
 use crate::state_writer::Captures;
@@ -118,9 +117,9 @@ use worker::{Entry, Heard, REQUESTS, Request, Worker};
 
 /// A fixed number of scan threads, and the instances that they run.
 ///
-/// Dropping this tells the threads to stop and does not wait for them. The sink of an instance is dropped
-/// with its thread, so the receiver of a [`frame_queue`](crate::sink::frame_queue) finds its queue closed,
-/// also when the thread died.
+/// Dropping this tells the threads to stop and does not wait for them. One may have died, or die later: each is a
+/// [`Thread`]. The sink of an instance is dropped with its thread, so the receiver of a
+/// [`frame_queue`](crate::sink::frame_queue) finds its queue closed, also when the thread died.
 #[derive(Debug)]
 pub struct ScanPool {
     clock: Clock,
@@ -135,7 +134,7 @@ pub struct ScanPool {
 struct ScanThread {
     name: String,
     requests: Requests,
-    running: JoinHandle<()>,
+    running: Thread,
     meter: ThreadMeter,
     /// What it does when it stops. Nobody asks for the state of its instances while this is empty.
     at_the_end: Arc<OnceLock<AtTheEnd>>,
@@ -248,9 +247,7 @@ impl ScanPool {
     /// and its instances with it.
     #[must_use]
     pub fn has_ended(&self) -> bool {
-        self.threads
-            .iter()
-            .any(|thread| thread.running.is_finished())
+        self.threads.iter().any(|thread| thread.running.has_ended())
     }
 
     /// Stops the threads and waits for them. A frame that is running is finished and delivered first, and no
@@ -263,10 +260,9 @@ impl ScanPool {
         let threads = self.threads.into_iter();
         // All are told before the first is waited for.
         let running: Vec<_> = threads.map(|thread| thread.running).collect();
-        let end = |thread: JoinHandle<()>| thread.join().map_err(let_go);
-        let ended: Vec<_> = running.into_iter().map(end).collect();
-        let ended: Result<(), Caught> = ended.into_iter().collect();
-        ended.map_err(|Caught| ScanThreadDied)
+        let ended: Vec<_> = running.into_iter().map(Thread::join).collect();
+        let ended: Result<(), Died> = ended.into_iter().collect();
+        ended.map_err(|Died| ScanThreadDied)
     }
 
     /// Does the same, and has each thread put the state of its instances into `captures` after their last frame. Nothing of
@@ -330,7 +326,7 @@ impl ScanThread {
             }
         };
         Ok(Self {
-            running: thread::Builder::new().name(name.clone()).spawn(work)?,
+            running: Thread::spawn(&name, work)?,
             name,
             requests,
             meter,

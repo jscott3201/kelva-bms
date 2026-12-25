@@ -190,7 +190,7 @@ fn meter_of(store: &Store) -> Meter {
 fn written_of(meter: &Meter) -> [Reading; 2] {
     let total = |part: PartReading| match part.said {
         Said::Written { total, .. } => Some(total),
-        Said::Answered(_) => None,
+        Said::Answered(_) | Said::Memory(_) => None,
     };
     let parts = meter.readings(PATIENCE).parts.into_iter();
     let totals: Vec<_> = parts.filter_map(total).collect();
@@ -656,7 +656,7 @@ fn a_store_that_has_closed_still_says_who_held_its_lock_and_how_long_changes_wai
     let parts = meter.readings(PATIENCE).parts.into_iter();
     let answers = parts.filter_map(|part| match part.said {
         Said::Answered(answer) => Some(answer.unwrap()),
-        Said::Written { .. } => None,
+        Said::Written { .. } | Said::Memory(_) => None,
     });
     let expected = [
         Answer::Held(times, Found::Counted),

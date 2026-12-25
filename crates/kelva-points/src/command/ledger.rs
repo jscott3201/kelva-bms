@@ -60,6 +60,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction};
 use self::disk::{Disk, Done};
 pub(super) use self::row::{is_same_request, normal_end, normal_text, to_the_microsecond};
 use super::claim::{Claim, ClaimState, EndCause, Orphan, Orphans, Outcome, UnreadableClaim};
+use super::footprint::ClaimsFootprint;
 use super::request::RequestKey;
 use super::settings::LedgerError;
 use super::told::Told;
@@ -140,7 +141,7 @@ impl Ledger {
         let (open, unreadable) = writer.read(open_claims)?;
         let view = View {
             store: store.clone(),
-            shown: Mutex::default(),
+            shown: Arc::default(),
             unreadable,
         };
         let claims = open.iter().map(|(claim, _)| claim);
@@ -535,15 +536,15 @@ fn failed(error: rusqlite::Error) -> LedgerError {
 pub(super) struct View {
     /// Where the claims are that are not shown any more.
     store: Store,
-    shown: Mutex<Shown>,
+    shown: Arc<Mutex<Shown>>,
     /// What the ledger held at the start. Nothing in the node changes such a row.
     unreadable: Vec<UnreadableClaim>,
 }
 
 #[derive(Debug, Default)]
-struct Shown {
+pub(super) struct Shown {
     /// Every claim that is open, and every one whose newest state is not on the disk.
-    claims: BTreeMap<ClaimId, Claim>,
+    pub(super) claims: BTreeMap<ClaimId, Claim>,
     orphans: BTreeMap<PointId, Vec<Orphan>>,
     /// The points whose slots were not read yet.
     not_read: BTreeSet<PointId>,
@@ -631,10 +632,18 @@ impl View {
         found.cloned()
     }
 
-    fn lock(&self) -> MutexGuard<'_, Shown> {
-        // Every change is one step, so the lists are whole after a panic.
-        self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(super) fn footprint(&self) -> ClaimsFootprint {
+        ClaimsFootprint(Arc::downgrade(&self.shown))
     }
+
+    fn lock(&self) -> MutexGuard<'_, Shown> {
+        lock(&self.shown)
+    }
+}
+
+pub(super) fn lock(shown: &Mutex<Shown>) -> MutexGuard<'_, Shown> {
+    // Every change is one step, so the lists are whole after a panic.
+    shown.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Reads the whole ledger for one handle of command authority.

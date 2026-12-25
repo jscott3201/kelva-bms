@@ -121,6 +121,11 @@ impl PersonName {
     pub fn reveal_personal(&self) -> &str {
         self.0.reveal_personal().as_str()
     }
+
+    /// How many bytes it has.
+    pub(super) fn len(&self) -> usize {
+        self.reveal_personal().len()
+    }
 }
 
 /// A text that is not the name of a person: nothing in it can be seen, it has a control character, or it is

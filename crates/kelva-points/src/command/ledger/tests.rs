@@ -116,6 +116,118 @@ fn open(folder: &Folder) -> (Ledger, Vec<Claim>) {
     (ledger, open.into_iter().map(|(claim, _)| claim).collect())
 }
 
+/// A claim that is over counts for as long as the disk does not have that.
+#[test]
+fn the_claims_take_as_much_more_as_there_are_and_as_their_texts_are_longer_and_hold_no_store() {
+    let folder = Folder::new();
+    let (ledger, _) = open(&folder);
+    let view = ledger.view();
+    let takes = view.footprint();
+    assert_eq!(takes.bytes(), 0);
+    view.show(&[claim(1, 1)], true);
+    let one = takes.bytes();
+    // The command path has the claim and room for the one before it, and the ledger shows a copy.
+    let sizes = 3 * size_of::<Claim>()..4 * size_of::<Claim>();
+    assert!(sizes.contains(&(one as usize)), "{one}");
+    view.show(&[claim(2, 2), claim(3, 3)], true);
+    assert_eq!(takes.bytes(), 3 * one);
+    let mut longer = claim(3, 3);
+    let mut takes_more = |change: fn(&mut Claim), more: u64| {
+        let before = takes.bytes();
+        change(&mut longer);
+        view.show(from_ref(&longer), true);
+        assert_eq!(takes.bytes(), before + 2 * more);
+    };
+    takes_more(|it| it.reason = FieldText::new("it is cold in here"), 8);
+    takes_more(|it| it.key = Some(RequestKey::new("key-34").unwrap()), 1);
+    takes_more(|it| it.hold.as_mut().unwrap().place.push_str(" up"), 3);
+    takes_more(|it| it.value = Value::Text(FieldText::new("auto")), 16 + 4);
+    let text = |it: &mut Claim| it.hold.as_mut().unwrap().sent = it.value.clone();
+    takes_more(text, 16 + 4);
+    let before = takes.bytes();
+    view.show(&[over(longer.clone())], false);
+    assert_eq!(takes.bytes(), before);
+    view.show(&[over(longer)], true);
+    assert_eq!(takes.bytes(), 2 * one);
+
+    let log = folder.0.join("node.db-wal");
+    assert!(log.exists());
+    drop((ledger, view));
+    assert!(!log.exists(), "whoever counts keeps the store open");
+    assert_eq!(takes.bytes(), 0);
+}
+
+/// A claim that is about to end, in which each of the 18 texts that it can have is this long.
+fn with_every_text(length: usize, outcome: fn(String) -> Outcome) -> Claim {
+    let raw = "x".repeat(length);
+    let (text, boot) = (FieldText::new(&raw), BootId::new(&raw).unwrap());
+    let (value, by) = (Value::Text(text.clone()), PersonName::new(&raw).unwrap());
+    let by = Writer::PersonAsNamed(by);
+    let attempt = Attempt {
+        answer: Some(Answered::Refused(raw.clone())),
+        before: Some(Slot::Holds(value.clone())),
+        after: Some(Slot::Holds(value.clone())),
+        ..Attempt::none(Sent::Yes)
+    };
+    let mut claim = claim(1, 1);
+    claim.made.boot = boot.clone();
+    claim.hold = claim.hold.map(|hold| Hold {
+        place: raw.clone(),
+        sent: value.clone(),
+        boot: boot.clone(),
+        ..hold
+    });
+    Claim {
+        key: Some(RequestKey::new(&raw).unwrap()),
+        writer: by.clone(),
+        value,
+        reason: text.clone(),
+        outcome: outcome(raw),
+        state: ClaimState::Ending {
+            is_abandoned: false,
+        },
+        write: attempt.clone(),
+        ending: Some(Ending {
+            cause: EndCause::Released,
+            at: UNIX_EPOCH,
+            by: Some(by),
+            reason: Some(text),
+        }),
+        under_way: Some(UnderWay::begins(boot, at(1))),
+        release: attempt,
+        ..claim
+    }
+}
+
+#[test]
+fn every_text_of_a_claim_counts_the_names_of_people_and_the_answers_of_the_device_too() {
+    let folder = Folder::new();
+    let (ledger, _) = open(&folder);
+    let view = ledger.view();
+    let refused = |text| {
+        Outcome::Refused(Refused {
+            rule: Refusal::NotCommandable,
+            text,
+            try_again_in: None,
+            altered_table: None,
+        })
+    };
+    let failed = |text| {
+        Outcome::Failed(Failed {
+            cause: EndCause::WriteFailed,
+            text,
+        })
+    };
+    for outcome in [refused as fn(String) -> Outcome, failed] {
+        let [short, long] = [10, 60].map(|length| {
+            view.show(&[with_every_text(length, outcome)], true);
+            view.footprint().bytes()
+        });
+        // The command path has them and the ledger shows them.
+        assert_eq!(long - short, 2 * 18 * 50);
+    }
+}
+
 /// What `ledger` has of a claim, also of one that is over.
 fn look_up(ledger: &Ledger, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
     ledger.view().reader().unwrap().claim(id)

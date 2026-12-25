@@ -132,6 +132,8 @@
 //!   a point read early in it may have had a sample with a lower number since.
 //! - A [`Reading`] never changes. Whoever is about to command equipment reads again.
 
+pub(crate) mod footprint;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;

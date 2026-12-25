@@ -373,4 +373,10 @@ impl Board {
     pub(super) fn collection(&self, point: PointId) -> Option<CollectionState> {
         Some(self.state().points.get(&point)?.state)
     }
+
+    pub(super) fn memory(&self) -> u64 {
+        let points = self.state().points.len() * size_of::<(PointId, Watched)>();
+        let bytes = points + self.log.memory();
+        bytes.try_into().unwrap_or(u64::MAX)
+    }
 }
