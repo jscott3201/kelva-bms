@@ -35,7 +35,7 @@ async fn ask(api: &mut Api, path: &str) -> DuplexStream {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_api_counts_its_points_and_those_that_run_beside_each_other_have_one_count_until_they_are_gone()
+async fn an_api_counts_its_points_and_rules_and_two_beside_each_other_have_one_count_until_they_are_gone()
  {
     let takes = |site: &Site| {
         let api = Api::new(site);
@@ -47,8 +47,12 @@ async fn an_api_counts_its_points_and_those_that_run_beside_each_other_have_one_
     let few = takes(&Site::of(points.clone()));
     points.pop();
     let fewer = takes(&Site::of(points));
-    assert!(fewer > 0);
-    assert_eq!(few - fewer, size_of::<Reading>() as u64);
+    let reading = size_of::<Reading>() as u64;
+    // With one rule.
+    assert_eq!(
+        [few, fewer],
+        [7, 6].map(|points| (20 + 2) * 1024 + points * reading)
+    );
 
     let site = Site::new();
     let mut serving = Vec::new();

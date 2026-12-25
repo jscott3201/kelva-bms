@@ -67,7 +67,8 @@ pub(crate) struct Taken {
 
 impl Taken {
     /// The connection sends a piece of so many bytes. The HTTP library copies it into a buffer of its own, which grows with
-    /// the longest piece and shrinks only with the end of the connection.
+    /// the longest piece and stays so until the connection ends. For a stream it reserves up to twice as much, and never
+    /// writes to the rest, so that is not in the count.
     pub(crate) fn sends(&self, bytes: usize) {
         let bytes = bytes as u64;
         let before = self.longest.fetch_max(bytes, Relaxed);
