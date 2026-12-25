@@ -36,7 +36,7 @@ impl Site {
     }
 
     /// Opens the draft number `number`, with what a start would call it.
-    fn opens(&mut self, number: u8, by: &By) -> DraftRef {
+    pub(crate) fn opens(&mut self, number: u8, by: &By) -> DraftRef {
         let step = open(id(number), NAME, by).unwrap();
         self.store(&step).unwrap()
     }
