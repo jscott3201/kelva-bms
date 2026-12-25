@@ -77,6 +77,18 @@
 //! not late. A second try that finds the event stored changes
 //! nothing, so the mark is that of the try that has stored it.
 //!
+//! # A stop in order
+//!
+//! The last thing that a recorder does when it is [stopped](Recording::stop) is an entry of the journal that is no event. It
+//! says when the rule last gave an answer, and how many frames were refused or are lost since its last event. The next
+//! recorder is told that time exactly, and not only that of the last event.
+//!
+//! The releases of the claims wait for this stop. So the entry has one try, which waits a second at most for a busy store, and
+//! none when [the time of the stop](STOP_LIMIT) could be over before that has ended. There is none either while an event
+//! waits, and when the session is not known or has no event. The log says at INFO why. A recorder that was dropped, that has
+//! ended before or whose turn is over leaves neither an entry nor a line. Without an entry the next one knows what the last
+//! event says, as after a crash.
+//!
 //! # A store that is busy at the start
 //!
 //! The writer of the recorder is that of a [service](kelva_base::store::ServiceWriter). When the store does not take its
@@ -94,6 +106,7 @@
 
 mod backlog;
 mod changes;
+mod ending;
 mod locks;
 mod monitor;
 mod turns;
@@ -106,6 +119,7 @@ use std::mem;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::Duration;
 
+use kelva_base::clock::MonotonicTime;
 use kelva_base::store::{ChangeError, Done, Prepared, ServiceWriter, Store, Trips};
 use kelva_base::supervision::{Heartbeat, Place, Thread};
 use tracing::{error, info};
@@ -113,6 +127,7 @@ use tracing::{error, info};
 pub use self::backlog::{Backlog, Turn};
 use self::backlog::{Look, Next};
 use self::changes::Change;
+pub use self::ending::STOP_LIMIT;
 pub use self::monitor::{Monitor, Now, Status, Unknown, WriteError};
 use crate::event::{AnswerEvent, Subject};
 use crate::journal::answer_code;
@@ -186,12 +201,13 @@ impl Recorder {
             told,
             heartbeat,
             storage_fails: false,
+            stops_since: None,
             has_its_last_try: false,
             longest_wait: LONGEST_WAIT,
         };
         let work = move || {
             // Without that nobody wants it any more.
-            if worker.told.recv().is_ok() {
+            if worker.told.recv() == Ok(Told::Begin) {
                 worker.run();
             }
         };
@@ -304,15 +320,22 @@ fn tell(number: Option<u64>, event: &AnswerEvent) {
     info!(event = number, rule, %equipment, answer, "a fault event is stored");
 }
 
+/// What the thread is told. When nobody can tell it anything any more it stops too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    Begin,
+    /// To stop in order. This is when that was asked for.
+    Stop(MonotonicTime),
+}
+
 /// The thread of a [`Recorder`].
 ///
 /// Dropping this tells the thread to stop and does not wait for it. What was in the queue may then be lost
-/// with the process.
+/// with the process, and the journal has [no entry](self#a-stop-in-order) of this stop.
 #[derive(Debug)]
 pub struct Recording {
     thread: Thread,
-    /// The first message lets it begin. It stops when this is dropped.
-    tells: Sender<()>,
+    tells: Sender<Told>,
     trips: Trips,
     place: Place,
     backlog: Backlog,
@@ -322,7 +345,7 @@ impl Recording {
     /// Lets the thread begin. It waits for nothing.
     pub fn begin(&self) {
         // One that is gone is seen as one that has ended.
-        let _ = self.tells.send(());
+        let _ = self.tells.send(Told::Begin);
     }
 
     /// Whether the thread has ended. Before [`stop`](Self::stop) was called, and while its turn goes on, that means that it
@@ -360,12 +383,17 @@ impl Recording {
     /// Stop the scan thread before this, so that its last frame is in the queue.
     ///
     /// When the storage fails it tries once more, also when it has just failed, and gives up. [`Stopped`] says what is
-    /// lost then.
+    /// lost then. When all is stored, the journal gets [one more entry](self#a-stop-in-order).
+    ///
+    /// Wait for [`STOP_LIMIT`] at most.
     ///
     /// # Errors
     ///
     /// [`RecorderDied`] when the thread had died of a panic. What is lost then is [left](Backlog::left).
     pub fn stop(self) -> Result<Stopped, RecorderDied> {
+        let since = self.backlog.0.clock.now().monotonic();
+        // One that has ended hears nothing.
+        let _ = self.tells.send(Told::Stop(since));
         drop(self.tells);
         self.thread.join().map_err(|_| RecorderDied)?;
         Ok(self.backlog.left())
@@ -402,11 +430,13 @@ impl Error for RecorderDied {}
 /// What the thread has.
 struct Worker {
     recorder: Recorder,
-    told: Receiver<()>,
+    told: Receiver<Told>,
     heartbeat: Heartbeat,
     /// Whether the last try to store an event failed. The first try is still to come for one that takes over a full list, so
     /// it gives up none of that before.
     storage_fails: bool,
+    /// When somebody asked for a stop in order.
+    stops_since: Option<MonotonicTime>,
     /// Whether the last try has begun: the first one after the stop that has an event to store. It waits for no pause of
     /// the store.
     has_its_last_try: bool,
@@ -424,7 +454,9 @@ impl Worker {
     fn goes_on(&mut self) -> bool {
         self.heartbeat.mark();
         // First this and then the queue, so that nothing from before the stop is left in it.
-        let is_stopping = self.told.try_recv() == Err(TryRecvError::Disconnected);
+        let told = self.told.try_recv();
+        self.hears(told.ok());
+        let is_stopping = self.stops_since.is_some() || told == Err(TryRecvError::Disconnected);
         let mut look = Look::Took;
         while look == Look::Took {
             let Some(next) = self.take_next() else {
@@ -456,15 +488,24 @@ impl Worker {
                     // It is emptied from now on, and the oldest events are given up for it.
                     return true;
                 }
-                if is_stopping {
-                    return false;
-                }
             }
-            None if is_stopping => return false,
             None => {}
+        }
+        if is_stopping {
+            if let Some(since) = self.stops_since {
+                self.heartbeat.mark();
+                self.recorder.says_how_it_ends(since);
+            }
+            return false;
         }
         self.wait_for_a_frame();
         true
+    }
+
+    fn hears(&mut self, told: Option<Told>) {
+        if let Some(Told::Stop(since)) = told {
+            self.stops_since = Some(since);
+        }
     }
 
     /// Takes the next frame, if one is there. Only when the storage fails does it take more than it can keep. `None` when
@@ -475,9 +516,11 @@ impl Worker {
     }
 
     /// Waits until it has taken a frame, until it is told to stop, or for as long as it may.
-    fn wait_for_a_frame(&self) {
+    fn wait_for_a_frame(&mut self) {
         for wait in waits(self.longest_wait) {
-            if self.told.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
+            let told = self.told.recv_timeout(wait);
+            self.hears(told.ok());
+            if self.stops_since.is_some() || told == Err(RecvTimeoutError::Disconnected) {
                 return;
             }
             if !matches!(self.take_next(), Some(Look::Empty | Look::Closed)) {

@@ -188,7 +188,8 @@ async fn after_a_restart_the_gap_is_not_known_and_the_old_answer_is_not_said_aga
     );
 
     site.frame_as_is();
-    site.wait_for_events(5);
+    // The stop has an entry before it, which is no event.
+    site.wait_for_events(6);
     let page = list(&mut api, "after=4").await;
     let first = &page["events"][0];
     assert_eq!(
@@ -244,7 +245,8 @@ async fn a_rule_that_ran_late_at_the_start_does_not_say_that_nothing_is_missing(
     // The first instants of the new session pass without a frame.
     site.clock.advance(PERIOD * 2);
     site.frame_as_is();
-    site.wait_for_events(4);
+    // The stop has an entry before it, which is no event.
+    site.wait_for_events(5);
     let mut api = Api::new(&site);
     let page = list(&mut api, "after=3").await;
     assert_eq!(

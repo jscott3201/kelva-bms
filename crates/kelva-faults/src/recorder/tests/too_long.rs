@@ -3,6 +3,7 @@
 use std::time::UNIX_EPOCH;
 
 use super::log::Log;
+use super::stopped::{ends_in, stops};
 use super::*;
 
 const RULE: &str = "MADE-UP-0001";
@@ -94,13 +95,15 @@ fn an_event_that_is_too_long_with_none_behind_it_is_told_by_the_next_one_or_by_t
             deliver(&mut queue, each_an_event(&mut fan, 1));
             catch_up(&mut worker);
         }
-        drop((queue, stop));
+        drop(queue);
+        let stopped = stops(worker, &stop);
         let events = stored(&folder);
+        let (_, end) = ends_in(&folder).pop().unwrap();
+        let of_the_end =
+            ["events_lost", "frames_lost", "frames_refused"].map(|it| end[it].as_u64());
         if is_followed {
-            assert_eq!(
-                (events.len(), ends(worker)),
-                (before + 1, Stopped::default())
-            );
+            assert_eq!((events.len(), stopped), (before + 1, Stopped::default()));
+            assert_eq!(of_the_end, [Some(0); 3]);
             let event = &events[before].event;
             let lost = Lost {
                 frames: 2,
@@ -109,11 +112,12 @@ fn an_event_that_is_too_long_with_none_behind_it_is_told_by_the_next_one_or_by_t
             assert_eq!((event.lost, event.refused), (lost, 1));
         } else {
             assert_eq!(events.len(), before);
-            let stopped = Stopped {
+            let lost = Stopped {
                 unstored: 1,
                 frames_lost: 2,
             };
-            assert_eq!(ends(worker), stopped);
+            assert_eq!(stopped, lost);
+            assert_eq!(of_the_end, [Some(1), Some(2), Some(1)]);
         }
     }
 }

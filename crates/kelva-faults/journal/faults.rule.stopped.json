@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The recorder of a fault rule has stopped in order, after the last frame and after every event of the rule. The entry is\nabout the equipment. It is no event: the rule may have said nothing new since the last one.\n\nAfter a crash there is none, and there can be none after a stop in order: when the store was busy or failed, when an event\nwas not stored, and when the session had no event. Then the last event of the rule says what is known.\n\nTimes that end in `_utc_us` are of the civil clock, in microseconds since 1970. They are labels, because that clock can\nbe set.",
+  "properties": {
+    "events_lost": {
+      "description": "How many events after the last one were given up, because the store failed for too long or because they were longer\nthan an entry may be.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frames_lost": {
+      "description": "How many frames came due since the last event and were recorded nowhere. Any of them may have had an answer.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frames_refused": {
+      "description": "How many frames the engine refused since the last event.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "last_evaluated_utc_us": {
+      "description": "The last frame known to have had an answer, which is a fault or clear. Nothing when the rule never gave one. It can be\nfrom a session before this one.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "not_evaluated_since_utc_us": {
+      "description": "The first frame after it that is known to have had none.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "program_key": {
+      "description": "The SHA-256 of the source of the program that ran, in hexadecimal.",
+      "type": "string"
+    },
+    "rule": {
+      "description": "The id of the rule in the library, such as AHU-0039.",
+      "type": "string"
+    },
+    "session": {
+      "description": "The session of the recorder that ends here. It is the one in the events before this entry.",
+      "format": "uint64",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "rule",
+    "program_key",
+    "session",
+    "last_evaluated_utc_us",
+    "not_evaluated_since_utc_us",
+    "frames_refused",
+    "frames_lost",
+    "events_lost"
+  ],
+  "title": "faults.rule.stopped",
+  "type": "object"
+}

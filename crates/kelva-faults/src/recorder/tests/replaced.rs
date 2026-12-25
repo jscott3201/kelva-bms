@@ -41,7 +41,7 @@ impl Site {
     }
 
     /// The next recorder. It ends when the sender is dropped.
-    pub(super) fn next(&self) -> (Worker, Sender<()>) {
+    pub(super) fn next(&self) -> (Worker, Sender<Told>) {
         let mut recorder = self.backlog.next_turn().open(&self.store).unwrap();
         recorder.writer.wait_at_most(SHORT);
         its_worker(recorder)

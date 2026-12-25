@@ -172,7 +172,8 @@ pub enum StoredStateCode {
 pub struct Evaluated {
     /// The last frame known to have had an answer. `None` when none is known.
     ///
-    /// After a restart it comes from the last event, so it can be older than the truth: a rule that was
+    /// After a stop [in order](crate::recorder#a-stop-in-order) it is that of the last frame before that. After any other
+    /// end it comes from the last event, so it can be older than the truth: a rule that was
     /// clear for a month and then lost power shows the day on which it became clear. It is never newer,
     /// but for one case. When the civil clock was set back since that frame, the time here is what the
     /// clock said then, which can be later than any time that it has said since.

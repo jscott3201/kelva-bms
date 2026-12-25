@@ -11,10 +11,10 @@ use super::replaced::Site;
 use super::*;
 
 /// What a change may take here, and not the two seconds of the node.
-const LIMIT: Duration = Duration::from_millis(100);
+pub(super) const LIMIT: Duration = Duration::from_millis(100);
 
 /// The next recorder, whose changes may take no longer than that.
-fn next(site: &Site) -> (Worker, Sender<()>) {
+pub(super) fn next(site: &Site) -> (Worker, Sender<Told>) {
     let (mut worker, tells) = site.next();
     let writer = { &site.store }.service_writer(store::PART, &store::SHAPES, LIMIT);
     worker.recorder.writer = writer.unwrap();
@@ -22,7 +22,7 @@ fn next(site: &Site) -> (Worker, Sender<()>) {
 }
 
 /// From here on the disk takes twice as long as a change may. Gives how many changes it has held up.
-fn is_slow(store: &Store) -> Arc<AtomicU64> {
+pub(super) fn is_slow(store: &Store) -> Arc<AtomicU64> {
     let held_up = Arc::new(AtomicU64::new(0));
     let count = Arc::clone(&held_up);
     store.put_in(At::TheWork, move || {

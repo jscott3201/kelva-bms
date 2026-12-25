@@ -1,16 +1,19 @@
-//! The row that says which event of a rule and equipment is the newest, and the change that stores an event with it.
+//! The row that says which event of a rule and equipment is the newest, the change that stores an event with it, and the one at
+//! the end of a session.
 
 use std::sync::LazyLock;
 
+use kelva_base::id::EquipmentId;
 use kelva_base::id::ServiceId;
 use kelva_base::journal::{
-    Act, Entry, NEXT_NUMBER, NodeService, Stamp, Subject as Journalled, Who,
+    Act, Body, Entry, NEXT_NUMBER, NodeService, NotAnEntry, Stamp, Subject as Journalled, Who,
 };
 use kelva_base::store::{Prepared, Statement, Step};
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use super::{SHAPE, StoreError};
 use crate::event::{AnswerEvent, Evaluated, Subject};
+use crate::journal::stopped::{RuleStopped, SessionEnd};
 use crate::journal::{RuleAnswered, micros, nanos, time_from_micros};
 
 /// The row has the number that the entry gets right after it. Nobody else appends before the change is over.
@@ -56,20 +59,8 @@ pub(crate) fn insertion(
             time(event.evaluated.not_since),
         ),
     ];
-    let entry = Entry::of(Act {
-        stamp: found.clone(),
-        source: None,
-        operation: None,
-        actor: Who::Service {
-            service: NodeService::EventRecorder,
-            id: recorder,
-        }
-        .into(),
-        subject: Journalled::of(event.subject.equipment),
-        others: Vec::new(),
-        outcome: None,
-        body: RuleAnswered::from(event),
-    })?;
+    let body = RuleAnswered::from(event);
+    let entry = entry(recorder, event.subject.equipment, found.clone(), body)?;
     let append = match is_late {
         true => Step::AppendLate(entry),
         false => Step::Append(entry),
@@ -80,6 +71,61 @@ pub(crate) fn insertion(
     )?)
 }
 
+/// The number of the newest event stays, because the entry that goes with this is no event. A session that has none changes no
+/// row.
+const EVALUATED: &str = "\
+    UPDATE faults_newest_event SET
+        last_evaluated_utc_us = :last_evaluated_utc_us, not_evaluated_since_utc_us = :not_evaluated_since_utc_us
+    WHERE rule = :rule AND equipment = :equipment AND session = :session";
+
+/// The change with which `recorder` ends a session in order at `at`: the entry that says so, and in the row when the rule was
+/// last evaluated. It stores both or neither, and neither when the row is not of this session.
+///
+/// It must not be tried again: a second one would store a second entry.
+pub(crate) fn ending(
+    end: &SessionEnd,
+    at: Stamp,
+    recorder: ServiceId,
+) -> Result<Prepared, StoreError> {
+    let Subject {
+        rule, equipment, ..
+    } = &end.subject;
+    let time = |time: Option<_>| time.map(micros).into();
+    let values = vec![
+        (":rule", rule.clone().into()),
+        (":equipment", equipment.to_string().into()),
+        (":session", integer(end.session).into()),
+        (":last_evaluated_utc_us", time(end.evaluated.last)),
+        (":not_evaluated_since_utc_us", time(end.evaluated.not_since)),
+    ];
+    let entry = entry(recorder, *equipment, at, RuleStopped::from(end))?;
+    let row = Statement::new(EVALUATED, values);
+    Ok(Prepared::of(Some(row), vec![Step::Append(entry)])?)
+}
+
+/// What `recorder` has to say of `equipment` by itself.
+fn entry(
+    recorder: ServiceId,
+    equipment: EquipmentId,
+    stamp: Stamp,
+    body: impl Body,
+) -> Result<Entry, NotAnEntry> {
+    Entry::of(Act {
+        stamp,
+        source: None,
+        operation: None,
+        actor: Who::Service {
+            service: NodeService::EventRecorder,
+            id: recorder,
+        }
+        .into(),
+        subject: Journalled::of(equipment),
+        others: Vec::new(),
+        outcome: None,
+        body,
+    })
+}
+
 /// What the file says of the newest event of a rule and equipment.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Newest {
@@ -87,8 +133,8 @@ pub(crate) struct Newest {
     due_ns: i64,
     /// The number of its entry.
     pub(crate) entry: u64,
-    /// When the rule last gave an answer, by that event. A time that cannot be one is left out: it is a label, and it keeps
-    /// nobody from recording.
+    /// When the rule last gave an answer, by that event or by the end of its session. A time that cannot be one is left out:
+    /// it is a label, and it keeps nobody from recording.
     pub(crate) evaluated: Evaluated,
 }
 

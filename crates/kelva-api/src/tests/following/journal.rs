@@ -139,7 +139,8 @@ async fn after_a_restart_without_the_row_a_client_goes_on_and_gets_each_new_even
     assert_eq!(snapshot["last_events"], json!([]));
     site.until_clear();
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
-    assert_eq!(missed(&mut follower).await, [4, 5, 6]);
+    // The first stop has an entry before them. The second one has none, because no frame came before it.
+    assert_eq!(missed(&mut follower).await, [5, 6, 7]);
     let page = api.get("/api/v0/events").await.json();
     let sessions = page["events"].as_array().unwrap().iter();
     assert!(sessions.into_iter().all(|event| event["session"] == 1));

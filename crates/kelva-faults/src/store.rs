@@ -6,6 +6,9 @@
 //! the row are one change of the [node store](kelva_base::store), which says how the file is opened and what happens to a
 //! table of another shape. An event is on the disk, and not only with the operating system, before it counts as stored.
 //!
+//! A recorder that stops in order appends one more entry, `faults.rule.stopped`, which is no event. The same change puts when
+//! the rule was last evaluated into the row, where the next recorder finds it.
+//!
 //! # When somebody alters a part by hand
 //!
 //! - Without its row a rule has no newest event until the next one. The recorder of the next start begins at session 1 again
@@ -34,14 +37,15 @@ use kelva_base::journal::{self, NoEntry, NotAnEntry, NotAppended};
 use kelva_base::store::{self, SERVICE_LIMIT, ServiceWriter, Shape, Store};
 use rusqlite::Connection;
 
-pub(crate) use self::newest::{Newest, insertion};
+pub(crate) use self::newest::{Newest, ending, insertion};
 use crate::journal::bounded;
 
 /// The newest event of each rule and equipment, as SQLite keeps the text of the table.
 ///
 /// - `session` and `due_ns` are those of the event, and `entry` is its number in the journal.
-/// - The last two say when the rule was last evaluated by that event. They are for the first event after a start.
-/// - It is written with an event and never without one.
+/// - The last two say when the rule was last evaluated: by that event, or by the end of its session when that was in order.
+///   They are for the first event after a start.
+/// - It is made with an event and never without one.
 const TABLE: &str = "\
 CREATE TABLE faults_newest_event (
     rule TEXT NOT NULL,

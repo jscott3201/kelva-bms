@@ -5,12 +5,13 @@
 
 use proptest::prelude::*;
 
+use super::stopped::{ends_in, stops};
 use super::*;
 
 const TWO: NonZeroUsize = NonZeroUsize::new(2).unwrap();
 
 /// A rule that is clear and recorded, with room for two frames in its queue.
-fn clear_with_room_for_two(folder: &Folder, fan: &mut Fan) -> (FrameQueue, Worker, Sender<()>) {
+fn clear_with_room_for_two(folder: &Folder, fan: &mut Fan) -> (FrameQueue, Worker, Sender<Told>) {
     let (mut queue, mut worker, stop) = worker(recorder(folder), TWO, fan.clock());
     for frame in fan.until_clear() {
         queue.deliver(frame);
@@ -66,14 +67,15 @@ fn frames_that_are_dropped_at_the_very_end_are_reported_by_the_stop() {
     let mut fan = Fan::new();
     let (mut queue, worker, stop) = clear_with_room_for_two(&folder, &mut fan);
     deliver(&mut queue, a_fault_that_nobody_sees(&mut fan));
-    drop((queue, stop));
+    drop(queue);
     let lost = Stopped {
         unstored: 0,
         frames_lost: 9,
     };
-    assert_eq!(ends(worker), lost);
+    assert_eq!(stops(worker, &stop), lost);
     let events = stored(&folder);
     assert!(events.iter().all(|stored| stored.event.lost.frames == 0));
+    assert_eq!(ends_in(&folder)[0].1["frames_lost"], 9);
 }
 
 #[test]
@@ -266,8 +268,8 @@ proptest! {
         if is_locked {
             lock.execute_batch("ROLLBACK").unwrap();
         }
-        drop((queue, stop));
-        let stopped = ends(worker);
+        drop(queue);
+        let stopped = stops(worker, &stop);
         prop_assert_eq!(stopped.unstored, 0);
         let events: Vec<_> = stored(&folder).into_iter().map(|stored| stored.event).collect();
 
@@ -280,6 +282,10 @@ proptest! {
         }
         let at_the_end = dropped.iter().filter(|&&due| Some(due) > from).count() as u64;
         prop_assert_eq!(stopped.frames_lost, at_the_end);
+        // Without a frame there is no event, and then no entry of the stop.
+        let ends: Vec<_> = ends_in(&folder).into_iter().map(|(_, end)| end["frames_lost"].clone()).collect();
+        let expected = (!events.is_empty()).then_some(at_the_end);
+        prop_assert_eq!(ends, Vec::from_iter(expected));
         // Every frame that was recorded says what the last event up to it says.
         for (due, frame) in &recorded {
             let event = events.iter().rfind(|event| event.due <= *due).unwrap();
