@@ -65,6 +65,16 @@ fn time_of_the_longest_questions() {
     ] {
         measure(what, count, revisions, &|number| points(count, row, number));
     }
+    // Each changes another row, so nearly every one is an answer. None of them has a draft, and to find its author costs
+    // more.
+    measure("many answers", 2_400, 2_400, &|number| {
+        let document = section(Section::Drivers, "point", 2_400, r#"{"a":1}"#);
+        let changed = number as usize + 1;
+        let text = document
+            .text()
+            .replacen(r#"{"a":1}"#, r#"{"a":2}"#, changed);
+        SectionDocument::with(Section::Drivers, text)
+    });
     // Only the first one has the points.
     measure("another section", 256, 10_000, &|number| match number {
         0 => points(256, POINT, 0),

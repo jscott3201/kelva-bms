@@ -52,18 +52,25 @@ pub const MOST_REVISIONS_BACK: u64 = 10_000;
 /// was changed longer ago the answer is that [nobody can say](ChangedBy::NobodyCanSay), and never that it is the node
 /// file's.
 ///
+/// A section can go past the limit by one document, of 8 MiB at most, because it is read before anybody looks at how long
+/// it is.
+///
 /// Measured until the limit was reached, with a release build on macOS, everything in the cache of the system and other
-/// builds running, the longest of three questions:
+/// builds running, the longest of several runs:
 ///
 /// | Every revision changes a section with | Changes | Seconds for all of its rows | For one |
 /// | --- | --- | --- | --- |
-/// | 256 points | 5,888 | 1.6 | 1.0 |
-/// | 5,000 points | 300 | 1.6 | 0.9 |
-/// | 20,000 rows of one short field | 158 | 2.8 | 1.4 |
-/// | 60 rows of 60,000 bytes | 35 | 0.8 | 0.5 |
+/// | 256 points | 5,888 | 1.7 | 1.1 |
+/// | 5,000 points | 300 | 1.8 | 1.1 |
+/// | 20,000 rows of one short field | 158 | 2.8 | 1.6 |
+/// | 2,400 rows of one short field, and always another one | 1,332 | 3.1 | 1.5 |
+/// | 60 rows of 60,000 bytes | 35 | 0.9 | 0.5 |
 ///
-/// A step of a start has 20 seconds, and a small box can take ten times as long as that machine. Points stay below that
-/// also there. As many rows as in the third line, asked for all at once, would not.
+/// So the text is not all that costs: many short rows take longer than a few long ones, and to find the author of a
+/// revision that is an answer takes up to 75 microseconds. A step of a start has 20 seconds, and a small box can take ten
+/// times as long as that machine. There 5,000 points would take about 18 of them, and many short rows more than all. The
+/// node file has 256 points at most. A site with no others takes as long only after thousands of changes, and after 300 a
+/// tenth of a second.
 pub const MOST_TEXT_BACK: usize = 128_000_000;
 
 const NOT_KNOWN: LastChange = LastChange {
@@ -108,7 +115,8 @@ impl Left {
 /// An entry of another draft that names the same revision is not looked for. Somebody who can write to the file can also
 /// write an entry with a right hash, and the [check of the journal](kelva_base::journal::check_chain) finds that, and not
 /// this. In the same way somebody can put another content with right digests in the place of a revision. That is noticed
-/// for the revision that is the answer, because its entry names the digest, and not for the others on the way back.
+/// for the revision that is the answer, because its entry names the digest, and not for the others on the way back. With
+/// one of those replaced, a row that a person has changed can be called the node file's.
 ///
 /// # Errors
 ///

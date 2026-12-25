@@ -10,6 +10,7 @@ use proptest::test_runner::TestRunner;
 use rusqlite::Transaction;
 
 use super::node_file::publishes;
+use super::rolled_back::roll_back;
 use super::*;
 use crate::draft::tests::{leads_to, lost, text_id};
 use crate::draft::{Publishing, publication};
@@ -85,6 +86,19 @@ impl History {
         self.revisions += 1;
         let draft = self.site.open(self.revisions);
         self.site.change(draft, changes);
+        self.publishes_last(by)
+    }
+
+    /// Takes these revisions back. A person has asked for it, and this one publishes it.
+    fn rolls_back(&mut self, by: By, [first, last]: [usize; 2]) -> Published {
+        self.revisions += 1;
+        let (draft, person) = (id(self.revisions), self.site.by().actor);
+        let back = roll_back(&self.publisher, &person, draft, first as u64, last as u64);
+        assert_eq!(back.unwrap().draft.map(|it| it.id), Some(draft));
+        self.publishes_last(by)
+    }
+
+    fn publishes_last(&self, by: By) -> Published {
         let plan = self.publisher.plan(id(self.revisions)).unwrap();
         let person = self.site.by().actor;
         let by = match by {
@@ -551,6 +565,14 @@ type Edit = (usize, usize);
 
 const ROWS: usize = 6;
 
+/// What makes the next revision, when it changes anything.
+#[derive(Clone, Debug)]
+enum Act {
+    Edits(Vec<Edit>),
+    /// Rolls back from one of the revisions to another one, in either order.
+    RollsBack([prop::sample::Index; 2]),
+}
+
 fn row_of(number: usize) -> RowId {
     match number {
         0..3 => row("point", &pt(number as u8)),
@@ -568,6 +590,8 @@ struct Ends {
     gone: Cell<u32>,
     never_there: Cell<u32>,
     without_an_entry: Cell<u32>,
+    rolled_back_by_the_file: Cell<u32>,
+    rolled_back_by_a_person: Cell<u32>,
 }
 
 /// Held against every revision, read one by one, and against who has published it.
@@ -580,7 +604,11 @@ fn the_last_change_is_the_one_that_a_walk_through_every_revision_finds() {
     };
     let by = prop_oneof![Just(Person), (1..4_u8).prop_map(File)];
     let edits = prop::collection::vec((0..ROWS, 0..3_usize), 1..5);
-    let acts = prop::collection::vec((by, edits), 1..9);
+    let act = prop_oneof![
+        2 => edits.prop_map(Act::Edits),
+        1 => any::<[prop::sample::Index; 2]>().prop_map(Act::RollsBack),
+    ];
+    let acts = prop::collection::vec((by, act), 1..12);
     // The revision that has lost its entry.
     let lost = prop::option::of(any::<prop::sample::Index>());
     let ends = Ends::default();
@@ -594,6 +622,8 @@ fn the_last_change_is_the_one_that_a_walk_through_every_revision_finds() {
         gone,
         never_there,
         without_an_entry,
+        rolled_back_by_the_file,
+        rolled_back_by_a_person,
     } = &ends;
     let found = [
         of_the_file,
@@ -601,13 +631,15 @@ fn the_last_change_is_the_one_that_a_walk_through_every_revision_finds() {
         gone,
         never_there,
         without_an_entry,
+        rolled_back_by_the_file,
+        rolled_back_by_a_person,
     ]
     .map(Cell::get);
     assert!(found.iter().all(|count| *count > 0), "{found:?}");
 }
 
 fn one_run(
-    acts: &[(By, Vec<Edit>)],
+    acts: &[(By, Act)],
     lost: Option<prop::sample::Index>,
     ends: &Ends,
 ) -> Result<(), TestCaseError> {
@@ -616,27 +648,49 @@ fn one_run(
     // What each revision has, the one before the first too, and who has published it.
     let mut states = vec![vec![None; ROWS]];
     let mut authors = Vec::new();
-    for (by, edits) in acts {
+    let mut rollbacks = Vec::new();
+    for (by, act) in acts {
         let was = states.last().unwrap();
         let mut then = was.clone();
-        for (row, says) in edits {
-            then[*row] = Some(*says).filter(|says| *says < 2);
+        let mut back = None;
+        match act {
+            Act::Edits(edits) => {
+                for (row, says) in edits {
+                    then[*row] = Some(*says).filter(|says| *says < 2);
+                }
+            }
+            Act::RollsBack(_) if authors.is_empty() => continue,
+            Act::RollsBack(range) => {
+                let mut range = range.map(|it| it.index(authors.len()) + 1);
+                range.sort_unstable();
+                let (before, after) = (&states[range[0] - 1], &states[range[1]]);
+                // A row that was changed since stays.
+                for row in (0..ROWS).filter(|it| was[*it] == after[*it]) {
+                    then[row] = before[row];
+                }
+                back = Some(range);
+            }
         }
-        let (right, name) = (["read", "command"], ["Fan", "Pump"]);
-        let changes = (0..ROWS).filter(|it| then[*it] != was[*it]).map(|number| {
-            let RowId { record, key } = row_of(number);
-            let after = then[number].map(|says| match &*record {
-                "role" => json!({ "rights": [(right[says])] }),
-                _ => json!({ "name": (name[says]) }),
+        if then == *was {
+            continue;
+        }
+        if let Some(range) = back {
+            site.rolls_back(*by, range);
+        } else {
+            let (right, name) = (["read", "command"], ["Fan", "Pump"]);
+            let changes = (0..ROWS).filter(|it| then[*it] != was[*it]).map(|number| {
+                let RowId { record, key } = row_of(number);
+                let after = then[number].map(|says| match &*record {
+                    "role" => json!({ "rights": [(right[says])] }),
+                    _ => json!({ "name": (name[says]) }),
+                });
+                json!([record, key, after])
             });
-            json!([record, key, after])
-        });
-        let changes = changes.collect::<Vec<_>>();
-        if !changes.is_empty() {
-            site.publishes(*by, &json!(changes));
-            authors.push(*by);
-            states.push(then);
+            site.publishes(*by, &changes.collect());
         }
+        authors.push(*by);
+        rollbacks.push(back.is_some());
+        states.push(then);
     }
     if authors.is_empty() {
         return Ok(());
@@ -648,9 +702,11 @@ fn one_run(
             "DELETE FROM base_journal WHERE kind = 'model.revision.published' AND subject = {of}"
         ));
     }
-    let rows: Vec<_> = (0..ROWS).map(row_of).collect();
+    // One of them twice.
+    let rows: Vec<_> = (0..=ROWS).map(|it| row_of(it % ROWS)).collect();
     let head = authors.len();
     for (number, found) in site.asks(&rows).into_iter().enumerate() {
+        let number = number % ROWS;
         let at = |revision: usize| &states[revision][number];
         let last = (1..=head).rev().find(|it| at(*it) != at(it - 1));
         let expected = match last {
@@ -662,11 +718,13 @@ fn one_run(
         count(&ends.never_there, last.is_none());
         count(&ends.gone, last.is_some() && at(head).is_none());
         count(&ends.without_an_entry, last.is_some() && lost == last);
-        count(
-            &ends.of_the_file,
-            matches!(found.by, ChangedBy::NodeFile(_)),
-        );
-        count(&ends.of_a_person, found.by == ChangedBy::SomebodyElse);
+        let is_the_file = matches!(found.by, ChangedBy::NodeFile(_));
+        let is_a_person = found.by == ChangedBy::SomebodyElse;
+        let is_back = last.is_some_and(|last| rollbacks[last - 1]);
+        count(&ends.of_the_file, is_the_file);
+        count(&ends.of_a_person, is_a_person);
+        count(&ends.rolled_back_by_the_file, is_back && is_the_file);
+        count(&ends.rolled_back_by_a_person, is_back && is_a_person);
     }
     Ok(())
 }
