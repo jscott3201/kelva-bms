@@ -6,6 +6,7 @@
 mod captured;
 mod coming_back;
 mod first_instant;
+mod library;
 mod loading;
 mod losses;
 mod marked;
@@ -30,6 +31,8 @@ const PERIOD: Duration = Duration::from_secs(5);
 
 /// `x` for which the made-up rule sees what it looks for.
 const HIGH: f64 = 2.0;
+
+const RESTARTED: Answer = Answer::NotEvaluated(NotEvaluated::Restarted);
 
 /// The shortest time after which a sample is from after a loss.
 const A_MOMENT: Duration = Duration::from_millis(1);

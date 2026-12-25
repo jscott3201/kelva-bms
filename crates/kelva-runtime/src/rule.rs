@@ -433,4 +433,4 @@ impl Error for RuleError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
