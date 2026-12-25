@@ -44,7 +44,7 @@ use tokio::time::sleep;
 use super::{Answer, Api, Folder, backlog, equipment, nowhere, point, rule, start};
 use crate::app::State;
 use crate::limits::Limits;
-use crate::{COMMANDS_PER_MINUTE, CommandCount};
+use crate::{ApiFootprint, COMMANDS_PER_MINUTE, CommandCount};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 
@@ -237,6 +237,7 @@ impl Building {
             pass: fence.pass(),
             boot: boot.clone(),
             command_count,
+            footprint: ApiFootprint::default(),
         };
         let command_count = CommandCount::new(COMMANDS_PER_MINUTE);
         let first = state(Commands::clone(&commands), command_count.clone());

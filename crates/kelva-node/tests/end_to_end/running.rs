@@ -90,11 +90,12 @@ async fn the_log_says_what_memory_the_process_and_each_part_of_it_take_or_why_no
         let number = said.strip_suffix(" estimated").unwrap();
         number.parse().unwrap()
     };
-    let parts = ["engines", "point_table", "driver", "log_queue"];
+    let parts = ["engines", "point_table", "driver", "log_queue", "api"];
     let parts = parts.map(|part| both(&format!("INFO memory used part=\"{part}\" bytes=\"")));
     assert_eq!(node.lines_with("memory used").len(), 2 * parts.len());
     let parts = parts.each_ref().map(|both| both.each_ref().map(estimated));
-    assert!(parts.iter().all(|[start, _]| *start > 0), "{parts:?}");
+    // The API begins in the moment of the first look, so it may have nothing yet.
+    assert!(parts[..4].iter().all(|[start, _]| *start > 0), "{parts:?}");
     let totals = both("INFO memory of the process total=\"");
     let lefts = both("INFO memory that no part explains not_accounted=\"");
     for (at, (total, left)) in totals.iter().zip(&lefts).enumerate() {

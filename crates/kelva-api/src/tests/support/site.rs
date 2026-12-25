@@ -30,7 +30,7 @@ use kelva_runtime::sink::{FrameQueue, FrameReceiver, FrameSink, frame_queue};
 
 use super::{last_entry, nowhere, recorder_id, stamps};
 use crate::app::{State, WatchedRule};
-use crate::{COMMANDS_PER_MINUTE, CommandCount};
+use crate::{ApiFootprint, COMMANDS_PER_MINUTE, CommandCount};
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 pub const RULE: &str = "AHU-0039";
@@ -133,6 +133,8 @@ pub struct Site {
     pub folder: Folder,
     /// Of every API that this serves.
     pub fence: Fence,
+    /// And of every one too.
+    pub footprint: ApiFootprint,
     /// No event of this start of the node was there yet when the journal had this number.
     began: u64,
     instance: Instance,
@@ -181,6 +183,7 @@ impl Site {
             intake,
             folder,
             fence: Fence::default(),
+            footprint: ApiFootprint::default(),
             instance,
             queue,
             backlog,
@@ -206,6 +209,7 @@ impl Site {
             pass: self.fence.pass(),
             boot: nowhere::boot(),
             command_count: CommandCount::new(COMMANDS_PER_MINUTE),
+            footprint: self.footprint.clone(),
         }
     }
 

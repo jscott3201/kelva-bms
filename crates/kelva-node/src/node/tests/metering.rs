@@ -38,15 +38,15 @@ fn total(line: &str) -> u64 {
 }
 
 /// Those whose memory has a line. The process adds the queue of its log.
-const HOLDERS: [&str; 3] = ["engines", "point_table", "driver"];
+const HOLDERS: [&str; 4] = ["engines", "point_table", "driver", "api"];
 
 /// What the lines say about the memory of each of [`HOLDERS`], of the process, and of nobody, in their order.
-fn memory(log: &Log) -> [Vec<String>; 5] {
-    let [engines, points, driver] =
+fn memory(log: &Log) -> [Vec<String>; 6] {
+    let [engines, points, driver, api] =
         HOLDERS.map(|part| format!("INFO memory used part=\"{part}\" bytes="));
     let process = "INFO memory of the process total=".to_owned();
     let nobody = "INFO memory that no part explains not_accounted=".to_owned();
-    [engines, points, driver, process, nobody].map(|begins| {
+    [engines, points, driver, api, process, nobody].map(|begins| {
         let lines = log.with(&begins).into_iter();
         let said = lines.map(|line| line.replace(&begins, "").replace('"', ""));
         said.collect()
@@ -73,7 +73,7 @@ async fn each_part_that_there_is_says_what_memory_it_takes_and_what_is_left_of_t
     assert!(lines.iter().all(|lines| lines.len() == 3), "{lines:?}");
     // Nobody has a line without being one of them.
     assert_eq!(log.with("memory used").len(), 3 * HOLDERS.len());
-    let [engines, points, driver, ..] = &lines;
+    let [engines, points, driver, api, ..] = &lines;
     let of = |lines: &[String]| lines.iter().map(|said| estimated(said)).collect::<Vec<_>>();
     let program = FaultRule::load(open_control_library::bundle("AHU-0039").unwrap()).unwrap();
     // An engine runs after an hour, and none after the stop.
@@ -88,6 +88,9 @@ async fn each_part_that_there_is_says_what_memory_it_takes_and_what_is_left_of_t
     // It has asked its device all the time.
     let driver = of(driver);
     assert!(driver[1] > driver[0] + 100 * 100, "{driver:?}");
+    // It has the same points all the time, and is gone after the stop.
+    let api = of(api);
+    assert!(api[0] > 0 && api == [api[0], api[0], 0], "{api:?}");
     for time in 0..3 {
         let [parts @ .., total, left] = lines.each_ref().map(|lines| &*lines[time]);
         if cfg!(target_os = "linux") {
@@ -322,7 +325,7 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
             said: match name {
                 "node_store_lock" => held.clone(),
                 "node_store_queue" => waited.clone(),
-                "engines" | "point_table" | "driver" | "log_queue" => Said::Memory(longest),
+                "engines" | "point_table" | "driver" | "api" | "log_queue" => Said::Memory(longest),
                 _ => said.clone(),
             },
         })
@@ -332,7 +335,7 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
         not_accounted: longest,
     };
     let (lines, bytes) = length_of(&readings);
-    assert_eq!(lines, 4 + 5 + 1 + 4 + 2);
+    assert_eq!(lines, 4 + 5 + 1 + 5 + 2);
     let a_day = bytes * (1 + 24 + 1);
     println!("{lines} lines with {bytes} bytes, {a_day} a day");
     assert!(a_day < 100_000, "{a_day}");
