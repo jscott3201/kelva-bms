@@ -337,6 +337,18 @@ fn publish_next(change: &Transaction<'_>) -> Digests {
     revision::publish(change, &publication).unwrap()
 }
 
+/// Does this to the drafts as damage does it: no check and no `NOT NULL` keeps it out, and neither index learns of it.
+fn by_damage(folder: &Folder, does: &str) {
+    let does = format!(
+        "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF; PRAGMA writable_schema = ON; \
+         CREATE TEMP TABLE was AS SELECT name, sql FROM sqlite_schema; UPDATE sqlite_schema \
+         SET sql = iif(type = 'index', sql || ' WHERE id IS NULL', replace(sql, ' NOT NULL', '')) \
+         WHERE tbl_name = 'model_draft'; PRAGMA writable_schema = RESET; {does}; PRAGMA writable_schema = ON; \
+         UPDATE sqlite_schema SET sql = was.sql FROM was WHERE was.name = sqlite_schema.name"
+    );
+    by_hand(folder, &does);
+}
+
 /// Publishes the next revision as `draft`, in the same change.
 fn publish_as(change: &Transaction<'_>, draft: DraftRef) -> Result<(), DraftRefused> {
     let digests = publish_next(change);

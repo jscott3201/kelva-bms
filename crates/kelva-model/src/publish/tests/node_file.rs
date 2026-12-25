@@ -18,6 +18,11 @@ fn digest() -> Digest {
     Digest::of(b"the node file")
 }
 
+fn by_the_file() -> PublishedBy<'static> {
+    let (id, digest) = (id(7), digest());
+    PublishedBy::NodeFile { id, digest }
+}
+
 /// Publishes what this plan names, as this one.
 fn publishes(
     publisher: &Publisher,
@@ -63,25 +68,18 @@ fn a_publication_has_one_time_also_when_the_clock_is_set_between_two_readings() 
 fn a_revision_says_which_node_file_has_made_it_exactly_when_the_node_file_has() {
     let name = || Name::new(NodeService::NodeFile.name()).unwrap();
     let site = Site::empty();
-    let person = Who::Person {
-        id: id(7),
-        name: name(),
-    };
+    let person = |id, name| Who::Person { id, name };
     let node = site.by_service(NodeService::Node, 7).actor;
     let recorder = site.by_service(NodeService::EventRecorder, 7).actor;
     let others = [
         site.by().actor,
-        person.into(),
+        person(id(7), name()).into(),
         Who::PersonAsNamed(name()).into(),
         node,
         recorder,
     ];
-    let file = PublishedBy::NodeFile {
-        id: id(7),
-        digest: digest(),
-    };
     let others = others.iter().map(|it| (PublishedBy::Actor(it), it.words()));
-    let all = others.chain([(file, site.by_the_file().actor.words())]);
+    let all = others.chain([(by_the_file(), site.by_the_file().actor.words())]);
     for (by, expected) in all {
         let (mut site, draft) = renamed();
         let publisher = willing(&site);
@@ -95,10 +93,9 @@ fn a_revision_says_which_node_file_has_made_it_exactly_when_the_node_file_has() 
         let journal = Connection::open(site.folder.file()).unwrap();
         let actor: String = journal.query_row(sql, [], |row| row.get(0)).unwrap();
         let name = expected.name.unwrap();
-        let expected = [Some(expected.kind), expected.id];
-        let mut expected: Vec<_> = expected.into_iter().flatten().collect();
-        expected.push(name.reveal_personal().clone());
-        assert_eq!(actor, expected.join(" "));
+        let id = expected.id.map_or_else(String::new, |id| id + " ");
+        let expected = format!("{} {id}{}", expected.kind, name.reveal_personal());
+        assert_eq!(actor, expected);
         let head = site.writer.read(revision::head_record).unwrap().unwrap();
         assert_eq!(head.publisher, name);
     }
@@ -140,10 +137,7 @@ fn a_draft_that_a_start_has_left_is_neither_published_nor_filled_on_by_the_next_
     let whole = site.fills(filler, 3..4);
     assert!(matches!(whole, Ok(Filled::Whole(_))), "{whole:?}");
     let to = site.folder.length_of_log();
-    let by = PublishedBy::NodeFile {
-        id: id(7),
-        digest: digest(),
-    };
+    let by = by_the_file();
     let mut left_with = BTreeSet::new();
     for log in (from..=to).step_by(FRAME) {
         let mut left = site.on(site.folder.as_after_a_kill(log));

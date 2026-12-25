@@ -1,5 +1,6 @@
 //! What a start does with the drafts that the node file has left: all of them go, and nobody else's.
 
+use kelva_base::id::kind;
 use kelva_base::journal::NodeService;
 
 use super::filling::marked;
@@ -45,7 +46,7 @@ impl Site {
     ) -> Result<AllDiscarded, ChangeError<DraftRefused>> {
         let by = self.by_the_file();
         self.writer
-            .change(|change| discard_all_of(change, id(7), &by))
+            .change(|change| discard_all_of(change, NodeService::NodeFile, &by))
     }
 }
 
@@ -57,10 +58,11 @@ const fn all(discarded: usize, altered: usize) -> AllDiscarded {
 fn every_open_draft_of_the_node_file_is_discarded_and_none_of_anybody_else() {
     let mut site = Site::new();
     let file = site.by_the_file();
-    // One that is whole, one with nothing in it, and one with each mark.
+    // One that is whole, one of the time when the file had another id, and one with each mark.
     let whole = site.opens(1, &file);
     site.add(whole, &[point("pt_1", Some(&named("Blower")))]);
-    site.opens(2, &file);
+    let before = site.by_service(NodeService::NodeFile, 8);
+    site.opens(2, &before);
     for (number, mark) in [(3, of_the_file(2)), (4, marked(2))] {
         let _left = site.opens_marked(number, mark, &file).unwrap();
     }
@@ -72,16 +74,12 @@ fn every_open_draft_of_the_node_file_is_discarded_and_none_of_anybody_else() {
     assert!(published.is_ok());
     // All of these look like the node file, and none is.
     let name = || Name::new(NAME).unwrap();
-    let person = Who::Person {
-        id: id(7),
-        name: name(),
-    };
+    let person = |id, name| Who::Person { id, name };
     let others = [
         site.by(),
-        site.by_other(person),
+        site.by_other(person(id(7), name())),
         site.by_other(Who::PersonAsNamed(name())),
-        site.by_service(NodeService::NodeFile, 8),
-        site.by_service(NodeService::Node, 9),
+        site.by_service(NodeService::Node, 7),
     ];
     for (number, by) in (10..).zip(&others) {
         site.opens(number, by);
@@ -89,7 +87,7 @@ fn every_open_draft_of_the_node_file_is_discarded_and_none_of_anybody_else() {
     }
 
     let read = |site: &mut Site| {
-        let numbers = (1..7).chain(10..15).chain(20..25);
+        let numbers = (1..7).chain(10..14).chain(20..24);
         let drafts = numbers.map(|number| (number, site.read(id(number)).unwrap()));
         drafts.collect::<Vec<_>>()
     };
@@ -97,28 +95,19 @@ fn every_open_draft_of_the_node_file_is_discarded_and_none_of_anybody_else() {
     site.clock.advance(Duration::from_secs(1));
     let discarded = Some((file.actor.words(), site.clock.clock().now().civil()));
     assert_eq!(site.discard_all_of_the_file(), Ok(all(4, 0)));
-    for ((number, before), (_, after)) in before.into_iter().zip(read(&mut site)) {
-        let expected = if number < 5 {
-            let at = DraftRef {
-                revision: before.at.revision + 1,
-                ..before.at
-            };
-            Draft {
-                at,
-                state: State::Discarded,
-                discarded: discarded.clone(),
-                ..before
-            }
-        } else {
-            before
-        };
+    for ((number, mut expected), (_, after)) in before.into_iter().zip(read(&mut site)) {
+        if number < 5 {
+            expected.at.revision += 1;
+            expected.state = State::Discarded;
+            expected.discarded = discarded.clone();
+        }
         assert_eq!(after, expected, "{number}");
     }
     let entries = site.entries().split_off(entries).into_iter();
     let entries = entries.map(|(kind, subject, _)| (kind, subject));
     let expected = [1, 2, 3, 4].map(|number| {
-        let draft: DraftId = id(number);
-        ("model.draft.discarded".to_owned(), draft.to_string())
+        let draft = text_id::<kind::Draft>(number);
+        ("model.draft.discarded".to_owned(), draft)
     });
     assert_eq!(entries.collect::<Vec<_>>(), expected);
 
@@ -137,11 +126,9 @@ fn the_drafts_of_the_node_file_are_discarded_together_or_not_at_all() {
     }
     let before = site.everything();
     // The entry of the third one.
-    by_hand(
-        &site.folder,
-        "CREATE TRIGGER refuses AFTER INSERT ON base_journal WHEN NEW.sequence = 6 \
-         BEGIN SELECT RAISE(ABORT, 'no'); END",
-    );
+    let refuses = "CREATE TRIGGER refuses AFTER INSERT ON base_journal WHEN NEW.sequence = 6 \
+                   BEGIN SELECT RAISE(ABORT, 'no'); END";
+    by_hand(&site.folder, refuses);
     assert!(site.discard_all_of_the_file().is_err());
     assert_eq!(site.everything(), before);
     by_hand(&site.folder, "DROP TRIGGER refuses");
@@ -152,8 +139,14 @@ fn the_drafts_of_the_node_file_are_discarded_together_or_not_at_all() {
 #[test]
 fn a_draft_that_is_altered_stays_and_keeps_no_other_one_from_being_discarded() {
     let long = format!("author = '{}'", "A".repeat(2_000));
+    let that_of = [4, 9].map(|number| format!("id = '{}'", text_id::<kind::Draft>(number)));
     for (sets, altered) in [
         ("title = ''", 1),
+        ("title = NULL", 1),
+        ("revision = 9223372036854775807", 1),
+        // That of the person's draft, and that of none.
+        (&*that_of[0], 1),
+        (&*that_of[1], 1),
         ("filling = 'rollback'", 1),
         ("filling_first = 1, filling_last = 1", 1),
         ("filling_changes = 0", 1),
@@ -171,21 +164,36 @@ fn a_draft_that_is_altered_stays_and_keeps_no_other_one_from_being_discarded() {
         for number in 1..4 {
             let _left = site.opens_marked(number, of_the_file(2), &file).unwrap();
         }
-        let which: DraftId = id(2);
-        let does = format!(
-            "PRAGMA ignore_check_constraints = ON; UPDATE model_draft SET {sets} WHERE id = '{which}'"
-        );
-        by_hand(&site.folder, &does);
+        let person = site.by();
+        site.opens(4, &person);
+        let does = format!("UPDATE model_draft SET {sets} WHERE rowid = 2");
+        by_damage(&site.folder, &does);
+        let before = site.everything();
         let found = site.discard_all_of_the_file();
         assert_eq!(found, Ok(all(2, altered)), "{sets}");
-        for number in [1, 3] {
-            let state = site.read(id(number)).unwrap().state;
-            assert_eq!(state, State::Discarded, "{sets}");
-        }
         assert!(site.read(id(2)).is_err(), "{sets}");
-        let entries = site.entries();
-        assert_eq!(entries.len(), 5, "{sets}");
+        assert_eq!(site.entries().len(), 6, "{sets}");
+        // Nothing is written of the altered one, and nothing of the person's.
+        let (after, two) = (site.everything(), [1, 3].map(text_id::<kind::Draft>));
+        let changed = before.iter().filter(|row| !after.contains(row));
+        let changed = changed.map(|row| two.each_ref().map(|id| row.contains(id)));
+        let changed: Vec<_> = changed.collect();
+        assert_eq!(changed, [[true, false], [false, true]], "{sets}");
     }
+}
+
+/// Its row is as the node has written it.
+#[test]
+fn a_draft_that_the_index_of_the_site_revisions_has_lost_is_discarded_as_well() {
+    let mut site = Site::new();
+    let file = site.by_the_file();
+    site.opens(1, &file);
+    // The index has it with a revision that the row does not have.
+    let to = "UPDATE model_draft SET site_revision =";
+    let off = "PRAGMA ignore_check_constraints = ON";
+    by_hand(&site.folder, &format!("{off}; {to} 5"));
+    by_damage(&site.folder, &format!("{to} NULL"));
+    assert_eq!(site.discard_all_of_the_file(), Ok(all(1, 0)));
 }
 
 /// Only somebody who writes into the file makes so many.
@@ -199,8 +207,8 @@ fn more_drafts_of_the_node_file_than_any_start_leaves_are_refused_and_all_stay()
     for number in 1..=most {
         site.opens(number, &file);
     }
-    let found = site.discard_all_of_the_file();
-    assert_eq!(found, Ok(all(MOST_OPEN_OF_A_SERVICE, 0)));
+    let found = site.discard_all_of_the_file().unwrap();
+    assert_eq!(found, all(MOST_OPEN_OF_A_SERVICE, 0));
     for number in 0..=most {
         site.opens(number + most + 1, &file);
     }

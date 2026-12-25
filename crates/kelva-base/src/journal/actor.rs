@@ -249,6 +249,14 @@ impl ActorWords {
         }
     }
 
+    /// The part of the node that it was, by its [name](NodeService::name), which stays for good. The id does not say so: a
+    /// part whose own one is damaged gets another. `None` for everybody else, also for somebody of the same name.
+    #[must_use]
+    pub fn service(&self) -> Option<NodeService> {
+        let name = raw(&self.name).filter(|_| self.kind == NODE_SERVICE);
+        name.and_then(NodeService::called)
+    }
+
     fn stored(&self) -> String {
         // By their names, which is the order of the map in every build.
         let words = [

@@ -1,6 +1,8 @@
 //! A draft that somebody has altered with another program, or of which the disk has lost something. No digest covers it,
 //! so whatever the node cannot have written there is refused, and nothing of it is repeated.
 
+use kelva_base::id::kind::Draft;
+
 use super::*;
 use crate::draft::filling::FilledBy;
 
@@ -15,8 +17,7 @@ fn altered(does: &str) -> (Site, DraftRef) {
         ..point("pt_1", Some(&blower))
     };
     let draft = site.add(draft, &[change]);
-    let does = format!("PRAGMA ignore_check_constraints = ON; {does}");
-    by_hand(&site.folder, &does);
+    by_damage(&site.folder, does);
     (site, draft)
 }
 
@@ -29,6 +30,9 @@ fn person(from: &str, to: &str) -> String {
 }
 
 const LENGTH: &str = "the length of a text";
+
+/// The last revision of an open draft: the opening, and each change made and taken back.
+const LAST: usize = 1 + 2 * MOST_IN_A_DRAFT;
 
 /// The mark of a draft that is being filled, with these in the place of what the node writes.
 fn mark(code: &str, [first, last, changes]: [&str; 3]) -> String {
@@ -94,6 +98,11 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         ("revision = 0".to_owned(), "revision"),
         ("revision = -2".to_owned(), "revision"),
         (format!("revision = {}", i64::MIN), "revision"),
+        (format!("revision = {}", LAST + 1), "revision"),
+        // The index has another one.
+        (format!("id = '{}'", text_id::<Draft>(2)), "id"),
+        ("title = NULL".to_owned(), "title"),
+        ("author = NULL".to_owned(), "author"),
         ("title = ''".to_owned(), "title"),
         ("title = 'Ada' || char(10) || 'Example'".to_owned(), "title"),
         (
@@ -119,12 +128,6 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         (mark("'rollback'", ["1", "-2", "3"]), "filling_last"),
         (mark("'rollback'", ["1", "2", "0"]), "filling_changes"),
         (mark("'rollback'", ["1", "2", "60001"]), "filling"),
-        (
-            mark("'node_file'", ["NULL", "NULL", "0"]),
-            "filling_changes",
-        ),
-        (mark("'node_file'", ["NULL", "NULL", "60001"]), "filling"),
-        (mark("'Node file'", ["NULL", "NULL", "3"]), "filling"),
         (long("filling", LONGEST_TEXT + 1), LENGTH),
         (
             format!(
@@ -153,6 +156,14 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         assert_eq!(site.everything(), before, "{sets}");
         assert!(!format!("{refusal} {refusal:?}").contains("Ada"));
     }
+}
+
+#[test]
+fn a_draft_with_the_last_revision_that_there_can_be_is_read_and_can_be_given_up() {
+    let (mut site, _) = altered(&format!("UPDATE model_draft SET revision = {LAST}"));
+    let at = site.read(id(1)).unwrap().at;
+    site.discard(at);
+    assert_eq!(site.read(id(1)).unwrap().at.revision, LAST as u64 + 1);
 }
 
 #[test]

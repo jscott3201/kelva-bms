@@ -73,8 +73,10 @@ use std::fmt;
 use std::time::SystemTime;
 
 use kelva_base::digest::Digest;
-use kelva_base::id::{DraftId, ServiceId};
-use kelva_base::journal::{Act, Actor, ActorWords, Body, Entry, Outcome, Stamp, Subject, append};
+use kelva_base::id::DraftId;
+use kelva_base::journal::{
+    Act, Actor, ActorWords, Body, Entry, NodeService, Outcome, Stamp, Subject, append,
+};
 use kelva_base::redacted::Personal;
 use rusqlite::Transaction;
 
@@ -546,31 +548,33 @@ pub fn discard(draft: DraftRef, by: &By) -> Result<Prepared, DraftRefused> {
 pub struct AllDiscarded {
     /// How many were discarded. The journal has an entry for each.
     pub discarded: usize,
-    /// How many stay as they are, because they are [altered](DraftRefused::Altered). Nobody can change or publish one of
-    /// them.
+    /// How many stay as they are, because they are [altered](DraftRefused::Altered) or their id leads to no draft or to
+    /// another one. Nobody can change or publish one of them.
     pub altered: usize,
 }
 
-/// Discards every open draft that the part of the node with the id `author` has opened, whole or still being
-/// [filled](filling), inside `change`. That counts once the change is [stored](kelva_base::store::Writer::change), for all
-/// of them or for none.
+/// Discards every open draft that this part of the node has opened, whole or still being [filled](filling), inside
+/// `change`. That counts once the change is [stored](kelva_base::store::Writer::change), for all of them or for none.
 ///
-/// The id says whose a draft is. A draft of anybody else stays as it is, whatever its title, its mark or the name of its
-/// author says, and so does one of which nobody can read who opened it.
+/// [Its author](ActorWords::service) says whose a draft is, whatever id the part had then: it has another one when damage
+/// took the first. A draft of anybody else stays as it is, also of somebody of the same name and whatever its title or its
+/// mark says, and so does one of which nobody can read who opened it.
 ///
 /// # Errors
 ///
 /// Those of [`Prepared::store`], and [`DraftRefused::TooMuch`] when there are more than [`MOST_OPEN_OF_A_SERVICE`]. The
-/// change is to be given up then. A draft that is altered is no error, because it would be one for ever.
+/// change is to be given up then. A draft that is altered is no error, because it would be one for ever, and nothing of it
+/// is written.
 pub fn discard_all_of(
     change: &Transaction<'_>,
-    author: ServiceId,
+    author: NodeService,
     by: &By,
 ) -> Result<AllDiscarded, DraftRefused> {
     let found = table::open_of(change, author, MOST_OPEN_OF_A_SERVICE)?;
     Bound::OpenOfAService.holds(found.len())?;
     let mut all = AllDiscarded::default();
     for id in found {
+        // This looks at the whole row before anything of it is written. A refusal after that is of the store itself.
         match id.map(|id| read(change, id)).transpose() {
             Ok(Some(draft)) => {
                 discard(draft.at, by)?.store(change)?;
