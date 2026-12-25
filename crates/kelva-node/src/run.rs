@@ -183,13 +183,12 @@ async fn run_to_the_end(
             return None;
         }
     };
-    let link = configuration.port();
     let outside = Outside {
         clock,
         timekeeping: Timekeeping::of_the_system(),
         boot: boot.id,
         port,
-        connect: move |settings, clock, heartbeat| bacnet::start(link, settings, clock, heartbeat),
+        connect: bacnet::start,
         exit: {
             let log = log.clone();
             Exit::new(move |_| end_at_once(&log))

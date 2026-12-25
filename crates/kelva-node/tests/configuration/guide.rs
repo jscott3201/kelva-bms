@@ -37,7 +37,8 @@ fn the_sample_in_the_guide_is_accepted_and_lets_the_node_write_nothing() {
     let configuration = accepted(sample(&page));
     assert_eq!(configuration.level_table().confirmation(), None);
     assert_eq!(configuration.allow_list().len(), 1);
-    assert_eq!(configuration.time_zone().name().as_str(), "America/Chicago");
+    let zone = configuration.site().time_zone().unwrap();
+    assert_eq!(zone.as_str(), "America/Chicago");
     // The two defaults of both inputs, so that a person who tries the sample sees them.
     assert_eq!(configuration.defaults().len(), 4);
 }

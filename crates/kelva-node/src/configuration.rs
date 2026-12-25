@@ -62,17 +62,13 @@ use std::cell::RefCell;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use kelva_base::digest::Digest;
-use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::id::PointId;
 use kelva_base::time_zone::{SystemZones, TimeZone};
-use kelva_drivers::bacnet::{IpPort, NetworkSettings};
 use kelva_drivers::contract::PointSource;
 use kelva_points::command::LevelTable;
 use kelva_points::point::Point;
-use kelva_runtime::binding::InputBinding;
-use kelva_runtime::rule::FaultRule;
 
 pub use self::basis::binding_basis;
 pub use self::document::MAX_BYTES;
@@ -95,7 +91,8 @@ pub const MAX_POINTS: usize = 256;
 #[derive(Debug)]
 pub struct Configuration {
     file: Digest,
-    time_zone: TimeZone,
+    zone_of_the_check: TimeZone,
+    zones: SystemZones,
     site: Site,
     beside_the_rows: BesideTheRows,
     level_table: LevelTable,
@@ -130,7 +127,8 @@ impl Configuration {
         self.file
     }
 
-    /// What the file says of the site, which is what its [rows](rows_of) say.
+    /// What the file says of the site, which is what its [rows](rows_of) say. A part of the node does not take its settings
+    /// here.
     #[must_use]
     pub const fn site(&self) -> &Site {
         &self.site
@@ -142,49 +140,19 @@ impl Configuration {
         &self.beside_the_rows
     }
 
-    /// The time zone that the file names, and `Etc/UTC` when it names none. It has the zone data that the check has chosen.
+    /// The time zone that the file names, and `Etc/UTC` when it names none, with the zone data that the check has chosen.
     ///
-    /// The node has one place that says which zone the site has, and only that one asks here.
+    /// Only what makes the one site that the node runs by asks here. The parts of the node ask that.
     #[must_use]
-    pub const fn time_zone(&self) -> &TimeZone {
-        &self.time_zone
+    pub const fn zone_of_the_check(&self) -> &TimeZone {
+        &self.zone_of_the_check
     }
 
-    /// The UDP port of the node on the BACnet/IP network.
+    /// The zone files of the operating system that the check was given. Whoever needs another zone than that of the file
+    /// looks for it in the same ones.
     #[must_use]
-    pub const fn port(&self) -> IpPort {
-        self.site.port()
-    }
-
-    /// The network and its one device, with the limits of the driver. The file sets none of the limits:
-    /// they are the driver's own.
-    #[must_use]
-    pub const fn network(&self) -> &NetworkSettings {
-        self.site.network()
-    }
-
-    /// The points, in the order of the file. Each is collected.
-    #[must_use]
-    pub fn points(&self) -> &[ConfiguredPoint] {
-        self.site.points()
-    }
-
-    /// The fault rule, loaded from the library of this build.
-    #[must_use]
-    pub const fn rule(&self) -> &Arc<FaultRule> {
-        self.site.rule()
-    }
-
-    /// The piece of equipment that the rule watches.
-    #[must_use]
-    pub const fn equipment(&self) -> EquipmentId {
-        self.site.equipment()
-    }
-
-    /// What feeds each input of the rule: each one once, in the order of the file.
-    #[must_use]
-    pub fn inputs(&self) -> &[InputBinding] {
-        self.site.inputs()
+    pub const fn zones(&self) -> &SystemZones {
+        &self.zones
     }
 
     /// The level table, with who confirmed it if somebody has. Without that every write is refused.
@@ -222,6 +190,15 @@ impl Configuration {
     #[must_use]
     pub fn defaults(&self) -> &[AppliedDefault] {
         &self.defaults
+    }
+}
+
+#[cfg(test)]
+impl Configuration {
+    /// The same with a first point that no row says. No file gives that.
+    pub(crate) fn with_a_point_without_a_row(mut self) -> Self {
+        self.site.points[0].point.stale_after += std::time::Duration::from_millis(1);
+        self
     }
 }
 
@@ -283,7 +260,8 @@ fn run(file: &[u8], zones: &SystemZones, findings: &Findings) -> Option<Configur
     let allow_list = beside_the_rows.allow_list.iter().map(|it| it.value);
     Some(Configuration {
         file: digest,
-        time_zone: file.time_zone?.zone,
+        zone_of_the_check: file.time_zone?.zone,
+        zones: zones.clone(),
         site: site?,
         level_table: file.level_table?,
         allow_list: allow_list.collect(),

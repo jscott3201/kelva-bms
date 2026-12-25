@@ -1,6 +1,7 @@
 //! What keeps a node from starting, and what does not.
 
 use std::path::Path;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{fs, thread};
@@ -10,11 +11,52 @@ use super::counting::{after, ask};
 use crate::node::{ClaimsNotKnown, NotLocked, Part, StartFailed, StepEnd};
 use kelva_base::store::StoreError;
 use kelva_bench_device::Point as Simulated;
+use kelva_drivers::bacnet::NetworkSettings;
 use kelva_faults::store::StoreError as EventsError;
 use kelva_points::command::{LedgerError, StartRefused};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::watch;
 use tokio::time::sleep;
+
+/// No file that was checked has such a site. Without its rows the rule would start fresh each time, and nobody would know.
+#[tokio::test(start_paused = true)]
+async fn a_site_with_a_point_that_has_no_row_refuses_the_start_before_anything_is_opened() {
+    let building = Building::new().await;
+    let configuration = building.configuration().with_a_point_without_a_row();
+    let (ask, asked) = watch::channel(false);
+    let connect = building.connect();
+    let started = building.start_from(configuration, "first", connect, ask, asked);
+    let not_started = started.await.err().unwrap();
+    assert!(matches!(not_started.why, StartFailed::NoRow(_)));
+    let words = format!(
+        "the node cannot run its site: point \"{}\": a row cannot say all that the site has here",
+        fan()
+    );
+    assert_eq!(not_started.to_string(), words);
+    assert_eq!(not_started.stopped.steps, []);
+    let mut files = fs::read_dir(&building.folder.0).unwrap();
+    assert!(files.next().is_none(), "the start has made a file");
+    assert!(building.link.sent_by_node().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_driver_is_started_on_the_port_and_with_the_network_of_the_file() {
+    let building = Building::new().await;
+    let connects = building.connect();
+    let (tell, told) = channel();
+    let connect = move |port, settings: NetworkSettings, clock, heartbeat| {
+        tell.send((port, settings.clone())).unwrap();
+        connects(port, settings, clock, heartbeat)
+    };
+    let (ask, asked) = watch::channel(false);
+    let node = building.start_with("first", connect, ask, asked).await;
+    assert!(node.unwrap().node.stop().await.is_in_order());
+    let (port, network) = told.try_recv().unwrap();
+    let configuration = building.configuration();
+    let site = configuration.site();
+    assert_eq!((port, &network), (site.port(), site.network()));
+}
 
 /// The driver is there by then, because the ledger is opened with its write half. Nothing may have been sent.
 ///

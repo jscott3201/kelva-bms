@@ -168,11 +168,11 @@ pub async fn start_with_the_loader_at(
         timekeeping: building.system.timekeeping(),
         boot: boot("first"),
         port: bind("127.0.0.1:0".parse().unwrap()).unwrap(),
-        connect: move |settings, clock, heartbeat| {
+        connect: move |port, settings, clock, heartbeat| {
             let fault = lock(&children).put_in(Part::Loader, fault);
             wait_until("the loader takes the fault", || fault.is_taken());
             tell.send(fault).unwrap();
-            connect(settings, clock, heartbeat)
+            connect(port, settings, clock, heartbeat)
         },
         exit: building.exits.door(),
     };

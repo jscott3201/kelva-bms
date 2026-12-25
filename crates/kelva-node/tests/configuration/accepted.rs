@@ -27,12 +27,13 @@ fn point(number: u16) -> PointId {
 #[test]
 fn every_value_of_the_file_is_in_the_configuration() {
     let configuration = accepted(&good());
+    let site = configuration.site();
 
-    let port = configuration.port();
+    let port = site.port();
     assert_eq!(port.interface, Ipv4Addr::new(192, 0, 2, 10));
     assert_eq!(port.port, 47_808);
     assert_eq!(port.broadcast, Ipv4Addr::new(192, 0, 2, 255));
-    let network = configuration.network();
+    let network = site.network();
     assert_eq!(network.network, id::<kelva_base::id::kind::Network>(1));
     assert_eq!(network.device.id, id::<kelva_base::id::kind::Device>(1));
     assert_eq!(network.device.instance, 1001);
@@ -71,9 +72,9 @@ fn every_value_of_the_file_is_in_the_configuration() {
         ),
         ("Nöte of the site", Accepts::Text, 62),
     ];
-    assert_eq!(configuration.points().len(), expected.len());
+    assert_eq!(site.points().len(), expected.len());
     for (number, (found, (name, accepts, stale_after))) in
-        (1..).zip(configuration.points().iter().zip(expected))
+        (1..).zip(site.points().iter().zip(expected))
     {
         assert_eq!(found.point.id, point(number));
         assert_eq!(found.point.name, FieldText::new(name));
@@ -84,10 +85,10 @@ fn every_value_of_the_file_is_in_the_configuration() {
         assert_eq!(found.source.device, network.device.id);
     }
 
-    assert_eq!(configuration.rule().id(), RULE);
-    assert_eq!(configuration.equipment(), id(1));
-    let [command, status] = configuration.inputs() else {
-        panic!("{:?}", configuration.inputs());
+    assert_eq!(site.rule().id(), RULE);
+    assert_eq!(site.equipment(), id(1));
+    let [command, status] = site.inputs() else {
+        panic!("{:?}", site.inputs());
     };
     assert_eq!((&*command.input, command.point), (COMMAND, point(1)));
     let reason = FieldText::new("The board reports a fault that it does not have");
@@ -116,7 +117,7 @@ fn every_value_of_the_file_is_in_the_configuration() {
 fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed() {
     let text = good();
     let configuration = accepted(&text);
-    let status = &configuration.inputs()[1];
+    let status = &configuration.site().inputs()[1];
     assert_eq!(status.device_fault, DeviceFault::Hold);
     assert_eq!(status.out_of_service, OutOfService::Pass);
     let listed = |text: &str| -> Vec<(usize, String, String)> {
@@ -154,7 +155,7 @@ fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed()
         ),
     );
     assert_eq!(listed(&said), []);
-    assert_eq!(accepted(&said).inputs()[1], *status);
+    assert_eq!(accepted(&said).site().inputs()[1], *status);
 }
 
 /// The setting is not in most files. It is then the number of the API, and listed like every other default.
@@ -190,7 +191,7 @@ fn an_allow_list_may_be_empty() {
 #[test]
 fn two_points_may_have_one_name() {
     let text = set("# mode", "name", "name = \"Supply fan status\"");
-    assert_eq!(accepted(&text).points().len(), 6);
+    assert_eq!(accepted(&text).site().points().len(), 6);
 }
 
 #[test]
@@ -199,7 +200,7 @@ fn loopback_addresses_do_for_a_device_on_the_same_machine() {
         .replace("192.0.2.20:47808", "127.0.0.1:47809")
         .replace("192.0.2.10", "127.0.0.1")
         .replace("192.0.2.255", "127.0.0.1");
-    assert!(accepted(&text).port().interface.is_loopback());
+    assert!(accepted(&text).site().port().interface.is_loopback());
     let text = set("[api]", "address", "address = \"[::1]:443\"");
     assert_eq!(accepted(&text).api(), "[::1]:443".parse().unwrap());
 }
@@ -215,9 +216,12 @@ fn the_port_of_the_api_may_be_left_to_the_operating_system() {
 
 #[test]
 fn the_layout_of_the_file_does_not_matter() {
-    let expected = format!("{:?}", accepted(&good()).points());
+    let expected = format!("{:?}", accepted(&good()).site().points());
     let windows = good().replace('\n', "\r\n");
-    assert_eq!(format!("{:?}", accepted(&windows).points()), expected);
+    assert_eq!(
+        format!("{:?}", accepted(&windows).site().points()),
+        expected
+    );
     let inline = edit(
         &good(),
         "[store]\npath = \"/var/lib/kelva/node.db\"",
@@ -267,7 +271,7 @@ fn every_object_type_has_its_number_and_its_kind() {
         let text = set(point, "object_type", &format!("object_type = {name:?}"));
         let text = set_in(&text, point, "kind", &format!("kind = {kind:?}\n{rest}"));
         let configuration = accepted(&text);
-        let address = configuration.points()[5].source.address;
+        let address = configuration.site().points()[5].source.address;
         let number = u16::try_from(number.to_raw()).unwrap();
         assert_eq!(address, PointAddress::present_value(number, 6), "{name}");
     }
@@ -277,13 +281,11 @@ fn every_object_type_has_its_number_and_its_kind() {
 #[test]
 fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
     let configuration = accepted(&good());
-    let points = configuration.points().iter();
+    let site = configuration.site();
+    let points = site.points().iter();
     let intake = Intake::new(points.map(|it| it.point.clone()), Clock::system(), 1).unwrap();
-    let inputs = configuration.inputs().iter().cloned();
-    configuration
-        .rule()
-        .bind(inputs, &intake.latest_values())
-        .unwrap();
+    let inputs = site.inputs().iter().cloned();
+    site.rule().bind(inputs, &intake.latest_values()).unwrap();
 
     // Nothing drives the runtime, so the driver never gets to open its port.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -292,12 +294,12 @@ fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
         .unwrap();
     let _context = runtime.enter();
     let driver = kelva_drivers::bacnet::start(
-        configuration.port(),
-        configuration.network().clone(),
+        site.port(),
+        site.network().clone(),
         Clock::system(),
         Heartbeat::default(),
     )
     .unwrap();
-    let sources = configuration.points().iter().map(|it| it.source.clone());
+    let sources = site.points().iter().map(|it| it.source.clone());
     driver.read.watch(sources.collect()).unwrap();
 }

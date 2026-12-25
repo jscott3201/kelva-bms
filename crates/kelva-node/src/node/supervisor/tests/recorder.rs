@@ -179,6 +179,7 @@ async fn a_recorder_whose_commit_hangs_is_replaced_and_the_next_one_stores_what_
 async fn the_next_recorder_is_started_and_given_up_while_somebody_holds_the_events() {
     let building = Building::new().await;
     let configuration = building.configuration();
+    let configuration = configuration.site();
     let (rule, equipment) = (configuration.rule(), configuration.equipment());
     let clock = building.clock.clock();
     let points = configuration.points().iter().map(|it| it.point.clone());

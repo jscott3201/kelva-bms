@@ -21,7 +21,7 @@ use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
 use kelva_base::supervision::Heartbeat;
 use kelva_base::time_zone::SystemZones;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
-use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings, start_on};
+use kelva_drivers::bacnet::{InvalidSettings, IpPort, NetworkSettings, start_on};
 use kelva_drivers::contract::Driver;
 use kelva_kernel_clock::KernelClock;
 use serde_json::{Value as Json, json};
@@ -518,13 +518,13 @@ address = "127.0.0.1:8080"
         self.start_with(boot, connect, ask, asked).await
     }
 
-    /// What starts the driver on the link of the building.
+    /// What starts the driver on the link of the building. That one has no UDP port.
     pub fn connect(
         &self,
-    ) -> impl FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings> + use<>
+    ) -> impl FnOnce(IpPort, NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings> + use<>
     {
         let link = self.link.clone();
-        move |settings, clock, heartbeat| {
+        move |_, settings, clock, heartbeat| {
             start_on(settings, clock, heartbeat, move || Ok(link.node_port()))
         }
     }
@@ -537,7 +537,8 @@ address = "127.0.0.1:8080"
         asked: watch::Receiver<bool>,
     ) -> Result<Running, NotStarted>
     where
-        Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
+        Connect:
+            FnOnce(IpPort, NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
         let configuration = self.configuration();
         self.start_from(configuration, name, connect, ask, asked)
@@ -554,7 +555,8 @@ address = "127.0.0.1:8080"
         asked: watch::Receiver<bool>,
     ) -> Result<Running, NotStarted>
     where
-        Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
+        Connect:
+            FnOnce(IpPort, NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
         let port = bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let api = Api(port.local_addr().unwrap());

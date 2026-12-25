@@ -61,11 +61,12 @@ fn set_by(clock: &SimulatedClock, seconds: i64) {
 /// The rule of the building on points that nobody reads.
 fn bound(building: &Building) -> BoundRule {
     let (configuration, clock) = (building.configuration(), building.clock.clock());
-    let points = configuration.points().iter().map(|it| it.point.clone());
+    let site = configuration.site();
+    let points = site.points().iter().map(|it| it.point.clone());
     let latest = Intake::new(points, clock, 1).unwrap().latest_values();
-    let inputs = configuration.inputs().iter().cloned();
-    let rows = rows_of(configuration.site()).unwrap();
-    let bound = configuration.rule().bind(inputs, &latest).unwrap();
+    let inputs = site.inputs().iter().cloned();
+    let rows = rows_of(site).unwrap();
+    let bound = site.rule().bind(inputs, &latest).unwrap();
     bound.with_basis(|point| binding_basis(&rows, point))
 }
 

@@ -20,19 +20,8 @@ use kelva_base::time_zone::{Reason, Source, TimeZone, ZoneData};
 use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
 
-use crate::configuration::Configuration;
-
 /// The longest name of a release that is taken from the journal, in bytes. Those of today have five or six.
 const LONGEST_RELEASE: usize = 16;
-
-/// The time zone of the site, with the zone data that every other zone comes from too. Whoever needs either asks here, and
-/// nobody reads the key of the node file.
-///
-/// It is the zone of the node file, and UTC when that names none. It is never that of the operating system. From AIO-1029 on
-/// it is the zone of the site's head revision, and no start puts that of the file over one that a person has set.
-pub(super) const fn of_the_site(configuration: &Configuration) -> &TimeZone {
-    configuration.time_zone()
-}
 
 /// Says in the log which time zone the site has, and which zone data the node uses. When a file of the operating system is
 /// why it is not that copy, a person can put that right.
