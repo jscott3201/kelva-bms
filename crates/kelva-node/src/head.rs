@@ -6,8 +6,8 @@
 //! 1. [`read`] reads the whole head. It writes nothing.
 //! 2. [`who_set_the_zone`] asks who has set the time zone of the site, when that decides anything. The start waits for the
 //!    answer for [so long](LONGEST_QUESTION) and no longer.
-//! 3. [`Wanted::of`](crate::configuration::Wanted::of) works out the rows that the head is to have, or refuses with
-//!    everything that is in the way. Nothing is stored yet, and only now the start is counted.
+//! 3. [`work_out`] works out the rows that the head is to have, or refuses with everything that is in the way. Nothing is
+//!    stored yet, and only now the start is counted.
 //! 4. [`Cleared::of`] discards every open draft that an earlier start has left, also when nothing differs.
 //! 5. [`Cleared::fill`] puts the difference into a new draft. When nothing differs there is none, and the start publishes
 //!    nothing.
@@ -30,9 +30,10 @@
 //!
 //! # What is refused only after the count
 //!
-//! What the rows say is known before that. Left are the store itself, more [open drafts](MOST_OPEN_OF_A_SERVICE) of the node
-//! file than there may be, and a head that would be [too large](kelva_model::load::HEAVIEST_HEAD). A start leaves one draft
-//! at most, and a node file has 256 points at most, so the last two come only of a store that somebody has changed.
+//! What the rows say is known before that. Left are the store itself, somebody else who changes it while the node starts,
+//! more [open drafts](MOST_OPEN_OF_A_SERVICE) of the node file than there may be, and a head that would be
+//! [too large](kelva_model::load::HEAVIEST_HEAD). A start leaves one draft at most, and a node file has 256 points at most,
+//! so the last two come only of a store that somebody has changed.
 //!
 //! The design is the configuration and identity note, `docs/design/configuration-identity.md` (AIO-17), "The node settings
 //! file is kept small" and "How a running node takes a change".
@@ -46,9 +47,11 @@ use kelva_base::store::{Shape, Store};
 use kelva_model::draft;
 #[cfg(doc)]
 use kelva_model::draft::MOST_OPEN_OF_A_SERVICE;
-use kelva_model::revision;
+use kelva_model::revision::{self, LastChange};
 use kelva_model::rows::HeadRows;
 use kelva_model::section::Section;
+
+use crate::configuration::{At, Configuration, Wanted, time_zone_row};
 
 pub use self::asking::{LONGEST_QUESTION, NobodySays, who_changed, who_set_the_zone};
 pub use self::publishing::{Cleared, NodeFile, WholeDraft};
@@ -76,4 +79,28 @@ pub fn read(store: &Store) -> Result<HeadRows, NoHead> {
         .map_err(|error| NoHead::NotRead(error.into()))?;
     let head = writer.read(|moment| HeadRows::read(moment, &Section::ALL));
     head.map_err(NoHead::NotRead)
+}
+
+/// What the head is to be, by the node file and by what [`who_set_the_zone`] has said of this head.
+///
+/// # Errors
+///
+/// [`NoHead::NotWanted`].
+pub fn work_out(
+    file: &Configuration,
+    head: HeadRows,
+    zone_set: &Result<Option<LastChange>, NobodySays>,
+) -> Result<Wanted, NoHead> {
+    let last_change = zone_set.as_ref().ok().copied().flatten();
+    Wanted::of(file, head, last_change).map_err(|why| {
+        let zone = time_zone_row();
+        let mut findings = why.rows.iter().flat_map(|it| &it.findings);
+        let is_in_the_way =
+            findings.any(|it| matches!(&it.place, At::Row(place) if place.row == zone));
+        let zone_stays = is_in_the_way.then(|| asking::why_the_zone_stays(zone_set));
+        NoHead::NotWanted {
+            zone_stays: zone_stays.flatten(),
+            why,
+        }
+    })
 }
