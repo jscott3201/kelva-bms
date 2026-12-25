@@ -316,7 +316,24 @@ async fn an_input_that_somebody_else_has_decided_or_nobody_knows_who_gets_the_fi
     }
 }
 
-/// Whatever somebody else changes after this start has worked out the site, also where nothing runs by it.
+/// The whole of a binding is saved by the file that has changed any row of it last, so by one that changes no input too.
+#[tokio::test]
+async fn a_file_that_changes_nothing_but_the_equipment_of_the_rule_saves_the_binding_and_has_chosen_no_input()
+ {
+    let [first, other] = [1, 2].map(|number| id::<kind::Equipment>(number).to_string());
+    let first = (accepted(&good()), first);
+    let edited = accepted(&edit(&good(), &first.1, &other));
+    let starts = Starts::after(&first.0).await;
+    let (runs_by, _) = starts.runs_by(&edited).await.unwrap();
+    assert_eq!(runs_by.equipment().to_string(), other);
+    assert_eq!(runs_by.saved_by(), edited.file());
+    for it in runs_by.inputs() {
+        assert_decided_by(it, first.0.file());
+    }
+}
+
+/// Whatever somebody else changes after this start has worked out the site, also where nothing runs by it. A row can be gone,
+/// or all of them.
 #[tokio::test]
 async fn a_node_never_runs_by_a_head_that_is_another_one_than_was_worked_out_or_cannot_be_read() {
     let file = accepted(&good());
@@ -324,6 +341,7 @@ async fn a_node_never_runs_by_a_head_that_is_another_one_than_was_worked_out_or_
     let theirs = [
         (time_zone_row(), json!({ "value": "Asia/Tokyo" })),
         (night, json!({ "rights": ["read"] })),
+        (time_zone_row(), Value::Null),
     ];
     for (row, after) in theirs {
         let mut starts = Starts::after(&file).await;
@@ -333,11 +351,18 @@ async fn a_node_never_runs_by_a_head_that_is_another_one_than_was_worked_out_or_
         assert!(matches!(refused, NoHead::NotTheSame), "{refused}");
         let begins = "somebody else has changed the site configuration in the store while the node started, so ";
         says(&refused, begins, AGAIN);
-        let (runs_by, _) = starts.runs_by(&file).await.unwrap();
-        assert_eq!(runs_by.rows()[&row], *after.as_object().unwrap());
+        if let Some(theirs) = after.as_object() {
+            let (runs_by, _) = starts.runs_by(&file).await.unwrap();
+            assert_eq!(runs_by.rows()[&row], *theirs);
+        }
     }
 
     let starts = Starts::after(&file).await;
+    let wanted = starts.wanted(&file).await.unwrap();
+    assert!(wanted.difference.rows().is_empty());
+    let refused = Starts::new().reads(&file, wanted).unwrap_err();
+    assert!(matches!(refused, NoHead::NotTheSame), "{refused}");
+
     let wanted = starts.wanted(&file).await.unwrap();
     starts.by_hand("UPDATE model_section_document SET document = document || ' '");
     let refused = starts.reads(&file, wanted).unwrap_err();

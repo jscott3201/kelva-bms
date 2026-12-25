@@ -118,7 +118,7 @@ impl RunsBy {
         &self.network
     }
 
-    /// The points, each of which is collected, in the order in which the [`Site`] has them.
+    /// The points, each of which is collected. Nothing may go by their order: it is not that of the node file.
     #[must_use]
     pub fn points(&self) -> &[ConfiguredPoint] {
         &self.points
@@ -136,7 +136,8 @@ impl RunsBy {
         self.equipment
     }
 
-    /// What feeds each input of the rule, and who chose that, in the order in which the [`Site`] has them.
+    /// What feeds each input of the rule, and who chose that. Nothing may go by their order: the rule and the store have one of
+    /// their own.
     #[must_use]
     pub fn inputs(&self) -> &[ChosenInput] {
         &self.inputs
