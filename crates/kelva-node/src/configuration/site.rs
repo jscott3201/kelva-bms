@@ -21,8 +21,8 @@ use super::{ConfiguredPoint, references, whole_file};
 ///
 /// Every id in it is of its kind, every reference leads to something in it, every input of the rule has one point that
 /// fits. [`check`](super::check) makes one of a file and [`from_rows`](super::from_rows) one of the rows of a revision,
-/// and both ask the same checks.
-#[derive(Clone, Debug)]
+/// and both ask the same checks. Its debug form has no name and no reason that a person has written.
+#[derive(Clone)]
 pub struct Site {
     pub(super) port: IpPort,
     pub(super) network: NetworkSettings,
@@ -78,6 +78,32 @@ impl Site {
     #[must_use]
     pub const fn time_zone(&self) -> Option<&ZoneName> {
         self.time_zone.as_ref()
+    }
+}
+
+impl fmt::Debug for Site {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Each field stands here, so whoever adds one decides whether it can be shown.
+        let Self {
+            port,
+            network,
+            points,
+            rule,
+            equipment,
+            inputs,
+            time_zone,
+        } = self;
+        let points: Vec<_> = points.iter().map(|it| it.point.id).collect();
+        let inputs: Vec<_> = inputs.iter().map(|it| (&it.input, it.point)).collect();
+        f.debug_struct("Site")
+            .field("port", port)
+            .field("network", network)
+            .field("points", &points)
+            .field("rule", &rule.id())
+            .field("equipment", equipment)
+            .field("inputs", &inputs)
+            .field("time_zone", time_zone)
+            .finish_non_exhaustive()
     }
 }
 

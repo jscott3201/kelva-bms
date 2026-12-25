@@ -13,6 +13,9 @@
 //!    nothing.
 //! 6. [`WholeDraft::publish`] publishes that draft, when it still is what was worked out.
 //!
+//! None of them says anything in the log. [`Published::tell`], [`tell_ignored_zone`] and [`tell_altered_drafts`] do that,
+//! after the step.
+//!
 //! Each step that writes takes what the one before it gives, so none can be left out. Each fits into the time that a start
 //! has for one step at the disk.
 //!
@@ -41,6 +44,7 @@
 mod asking;
 mod publishing;
 mod refused;
+mod telling;
 
 use kelva_base::journal::{SHAPE, SUBJECT_SHAPE};
 use kelva_base::store::{Shape, Store};
@@ -56,6 +60,7 @@ use crate::configuration::{At, Configuration, Wanted, time_zone_row};
 pub use self::asking::{LONGEST_QUESTION, NobodySays, who_changed, who_set_the_zone};
 pub use self::publishing::{Cleared, NodeFile, WholeDraft};
 pub use self::refused::NoHead;
+pub use self::telling::{Published, tell_altered_drafts, tell_ignored_zone};
 
 /// The tables that the steps use: those of the site revisions and of the drafts, and two of the journal. A start makes the
 /// ones that are missing before the first step.
@@ -85,7 +90,7 @@ pub fn read(store: &Store) -> Result<HeadRows, NoHead> {
 ///
 /// # Errors
 ///
-/// [`NoHead::NotWanted`].
+/// [`NoHead::NoZone`], and [`NoHead::NotWanted`] for anything else that is in the way.
 pub fn work_out(
     file: &Configuration,
     head: HeadRows,
@@ -97,6 +102,9 @@ pub fn work_out(
         let mut findings = why.rows.iter().flat_map(|it| &it.findings);
         let is_in_the_way =
             findings.any(|it| matches!(&it.place, At::Row(place) if place.row == zone));
+        if is_in_the_way && file.site().time_zone().is_none() {
+            return NoHead::NoZone(why);
+        }
         let zone_stays = is_in_the_way.then(|| asking::why_the_zone_stays(zone_set));
         NoHead::NotWanted {
             zone_stays: zone_stays.flatten(),

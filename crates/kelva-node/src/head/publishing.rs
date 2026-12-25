@@ -12,11 +12,11 @@ use kelva_model::draft::filling::{Filled, FilledBy, Filler, Filling};
 use kelva_model::draft::{AllDiscarded, By, DraftRef, Source, discard_all_of};
 use kelva_model::plan::Plan;
 use kelva_model::publish::{PublishedBy, Publisher, Request, Subsystems};
-use kelva_model::revision::{Build, Digests};
+use kelva_model::revision::Build;
 use kelva_model::rows::Difference;
 use open_control_library::{ENGINE_PIN, LIBRARY_COMMIT};
 
-use super::{NoHead, TABLES};
+use super::{NoHead, Published, TABLES};
 use crate::node::fresh_id;
 
 /// What each draft of the node file is called. The words of its site revision begin with it too.
@@ -154,7 +154,7 @@ impl fmt::Debug for WholeDraft {
 }
 
 impl WholeDraft {
-    /// Publishes it, and gives the new head.
+    /// Publishes it, and gives the new head with what has changed.
     ///
     /// Nothing of the node runs yet, so nobody is asked whether they can take it. Before that the plan of the draft is held
     /// against what this start has worked out, on the same head. So what somebody else has put into the draft or into the head
@@ -168,7 +168,7 @@ impl WholeDraft {
     ///
     /// [`NoHead`]. Nothing is published then, but for [`NoHead::NotAlone`], and for a [`NoHead::NotPublished`] that says that
     /// nobody knows. The next start goes by what is on the disk.
-    pub fn publish(self) -> Result<Digests, NoHead> {
+    pub fn publish(self) -> Result<Published, NoHead> {
         let NodeFile {
             id,
             digest,
@@ -199,7 +199,7 @@ impl WholeDraft {
         if head.revision() != self.difference.read_in().unwrap_or(0) + 1 {
             return Err(NoHead::NotAlone);
         }
-        Ok(head)
+        Ok(Published::of(head, &self.difference))
     }
 }
 

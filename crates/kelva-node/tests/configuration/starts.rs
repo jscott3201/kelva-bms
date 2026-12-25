@@ -61,7 +61,7 @@ impl Starts {
         let wanted = self.wanted(file).await?;
         let rows = wanted.rows.clone();
         let published = match self.clear(file)?.fill(wanted.difference)? {
-            Some(draft) => Some(draft.publish()?),
+            Some(draft) => Some(draft.publish()?.revision().clone()),
             None => None,
         };
         // What was worked out before is there, whether something had to be published or not.
