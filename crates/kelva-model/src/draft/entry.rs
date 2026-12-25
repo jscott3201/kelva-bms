@@ -1,18 +1,20 @@
-//! The journal entry of the publication of a draft, and what holds the draft against it.
+//! The journal entries of a draft: that of its publication, with what holds the draft against it, and what that of its
+//! opening says of who opened it and why.
 
 use std::fmt;
 
 use kelva_base::digest::Digest;
 use kelva_base::id::DraftId;
 use kelva_base::journal::{
-    self, Act, Actor, Body, Entry, LONGEST_BODY, NoEntry, NodeService, Outcome, Stamp, Subject,
+    self, Act, Actor, Body, Entry, LONGEST_BODY, NoEntry, NodeService, Outcome, Stamp, StoredEntry,
+    Subject,
 };
 use kelva_base::store::StoreError;
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Map, Value};
 
 use super::{Draft, DraftRefused, State, digest, read, table};
-use crate::journal::RevisionPublished;
+use crate::journal::{DraftOpened, RevisionPublished};
 use crate::plan::ToPublish;
 use crate::revision::{ChangedBy, Digests};
 
@@ -22,6 +24,9 @@ const SITE_REVISION: &str = "site_revision";
 /// Where it has the digest of the site revision, and that of the node file.
 const DIGEST: &str = "digest";
 const NODE_FILE: &str = "node_file";
+
+/// Where the entry of an opening says which site revisions the draft reverses.
+const REVERSES: &str = "reverses";
 
 /// Who publishes, in the words of the entry. Only the [publisher](crate::publish) makes one, from
 /// [`PublishedBy`](crate::publish::PublishedBy).
@@ -190,20 +195,71 @@ pub(crate) fn published_by(
         Err(DraftRefused::Store(error)) => return Err(error),
         _ => return Ok(ChangedBy::NobodyCanSay),
     }
+    let entry = only_entry(moment, id, RevisionPublished::KIND.name())?;
+    Ok(entry.map_or(ChangedBy::NobodyCanSay, |entry| {
+        says(entry.actor.words().service(), &entry.body, revision)
+    }))
+}
+
+/// The one entry of `kind` about this draft. `None` when there is none, when there are more, and when nobody can read it.
+fn only_entry(
+    moment: &Transaction<'_>,
+    draft: DraftId,
+    kind: &str,
+) -> Result<Option<StoredEntry>, StoreError> {
     let why = |error| journal::SHAPE.why(moment, error);
-    let kind = RevisionPublished::KIND.name();
     let sql = "SELECT sequence FROM base_journal WHERE subject = ?1 AND kind = ?2 LIMIT 2";
     let mut query = moment.prepare(sql).map_err(why)?;
-    let entries = query.query_map((id.to_string(), kind), |row| row.get(0));
+    let entries = query.query_map((draft.to_string(), kind), |row| row.get(0));
     let entries: Result<Vec<i64>, _> = entries.map_err(why)?.collect();
     let entries = entries.map_err(why)?;
     let [Ok(sequence)] = entries.into_iter().map(u64::try_from).collect::<Vec<_>>()[..] else {
-        return Ok(ChangedBy::NobodyCanSay);
+        return Ok(None);
     };
     match journal::entry_of_kind(moment, kind, sequence) {
-        Ok(entry) => Ok(says(entry.actor.words().service(), &entry.body, revision)),
+        Ok(entry) => Ok(Some(entry)),
         Err(NoEntry::Store(error)) => Err(error),
-        Err(_) => Ok(ChangedBy::NobodyCanSay),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Why the node file may not publish a draft. It publishes what it says itself and nothing else, so that a revision with its
+/// name on it is never what a person wanted, or what an older revision said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotOfTheFile {
+    /// Somebody else has opened it.
+    OpenedByAnother,
+    /// It was opened to take published revisions back.
+    IsARollback,
+    /// The entry of its opening is missing or altered, is there twice, or is of somebody else than the draft says.
+    NobodyCanSay,
+}
+
+/// Refuses a draft that the node file has not opened, and one that is a rollback.
+///
+/// The draft itself says who has opened it. Whether it was opened as a rollback only the journal says: the mark of
+/// [who fills it](super::filling) goes when it is whole.
+///
+/// # Errors
+///
+/// [`DraftRefused::NotOfTheFile`]. [`DraftRefused::NoSuchDraft`] and [`DraftRefused::Altered`] as for [`read`], so also when
+/// nobody can read who has opened it.
+pub(crate) fn expect_of_the_file(
+    moment: &Transaction<'_>,
+    draft: DraftId,
+) -> Result<(), DraftRefused> {
+    const FILE: Option<NodeService> = Some(NodeService::NodeFile);
+    let refused = |why| Err(DraftRefused::NotOfTheFile(why));
+    if read(moment, draft)?.author.service() != FILE {
+        return refused(NotOfTheFile::OpenedByAnother);
+    }
+    let entry = only_entry(moment, draft, DraftOpened::KIND.name())?;
+    let entry = entry.filter(|entry| entry.actor.words().service() == FILE);
+    let body = entry.and_then(|entry| serde_json::from_str::<Map<_, Value>>(&entry.body).ok());
+    match body.map(|body| body.contains_key(REVERSES)) {
+        Some(false) => Ok(()),
+        Some(true) => refused(NotOfTheFile::IsARollback),
+        None => refused(NotOfTheFile::NobodyCanSay),
     }
 }
 

@@ -2,14 +2,17 @@
 
 use std::collections::BTreeSet;
 
-use kelva_base::journal::{Mark, Name};
+use kelva_base::journal::{Act, Entry, Mark, Name, Outcome, Subject};
 use rusqlite::Connection;
 
+use super::rolled_back::roll_back;
 use super::*;
 use crate::draft::filling::Filled;
 use crate::draft::tests::all_of_one::of_the_file;
 use crate::draft::tests::filling::partly;
 use crate::draft::tests::{lost, unprepared};
+use crate::draft::{By, NotOfTheFile};
+use crate::journal::DraftOpened;
 use crate::revision::tests::by_hand;
 
 /// The bytes of a page in the log, with what stands before it.
@@ -82,12 +85,16 @@ fn a_revision_says_which_node_file_has_made_it_exactly_when_the_node_file_has() 
     let others = others.iter().map(|it| (PublishedBy::Actor(it), it.words()));
     let all = others.chain([(by_the_file(), site.by_the_file().actor.words())]);
     for (by, expected) in all {
-        let (mut site, draft) = renamed();
+        let is_the_file = matches!(by, PublishedBy::NodeFile { .. });
+        let (mut site, draft) = if is_the_file {
+            renamed_by(&Site::by_the_file)
+        } else {
+            renamed()
+        };
         let publisher = willing(&site);
         let planned = publisher.plan(draft).unwrap();
         assert!(publishes(&publisher, &planned, by).is_ok(), "{by:?}");
         let (_, _, body) = site.entries().pop().unwrap();
-        let is_the_file = matches!(by, PublishedBy::NodeFile { .. });
         let which = is_the_file.then(|| Value::from(digest().to_string()));
         assert_eq!(body.get("node_file"), which.as_ref(), "{by:?}");
         let sql = "SELECT concat_ws(' ', actor_kind, actor, actor_name) FROM base_journal ORDER BY sequence DESC";
@@ -123,6 +130,174 @@ fn the_node_file_publishes_nothing_without_saying_which_file_it_is() {
     assert_eq!(site.everything(), before);
     let says = "nothing is published: the node file publishes only with the digest of the file";
     assert_eq!(Refused::WhichNodeFile.to_string(), says);
+}
+
+/// What the node file gets when it publishes this draft, and that it leaves nothing and asks nobody. Anybody else can publish
+/// it then, unless the store has been altered.
+fn refused_for_the_file(site: &Site, draft: DraftId) -> DraftRefused {
+    let planned = willing(site).plan(draft).unwrap();
+    let (part, asked) = meanwhile(Vec::new());
+    let publisher = publisher(site, vec![part]);
+    let before = site.everything();
+    let refused = publishes(&publisher, &planned, by_the_file()).unwrap_err();
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(site.everything(), before);
+    let Refused::Draft(why) = refused else {
+        panic!("{refused}");
+    };
+    why
+}
+
+/// The name of the node file on a revision says that nobody else has wanted it.
+#[test]
+fn the_node_file_publishes_no_draft_that_somebody_else_has_opened() {
+    let named_like_it = |site: &Site| By {
+        actor: Who::Person {
+            id: id(7),
+            name: Name::new(NodeService::NodeFile.name()).unwrap(),
+        }
+        .into(),
+        ..site.by()
+    };
+    let node = |site: &Site| site.by_service(NodeService::Node, 7);
+    let others: [&dyn Fn(&Site) -> By; 3] = [&Site::by, &named_like_it, &node];
+    for who in others {
+        let (mut site, draft) = renamed_by(who);
+        let refused = refused_for_the_file(&site, draft);
+        assert_eq!(
+            refused,
+            DraftRefused::NotOfTheFile(NotOfTheFile::OpenedByAnother)
+        );
+        let says = "nothing is published: the node file publishes only a draft of its own, and this one was opened by somebody else";
+        assert_eq!(Refused::Draft(refused).to_string(), says);
+        let publisher = willing(&site);
+        let planned = publisher.plan(draft).unwrap();
+        assert!(publisher.publishes(&site, &planned).is_ok());
+        assert_eq!(state(&mut site, draft), State::Published(2));
+    }
+    // An id of its own that was damaged is another one by now.
+    let (site, draft) = renamed_by(&|site| site.by_service(NodeService::NodeFile, 8));
+    let publisher = willing(&site);
+    let planned = publisher.plan(draft).unwrap();
+    assert!(publishes(&publisher, &planned, by_the_file()).is_ok());
+}
+
+/// It would bring back what an older file or somebody else has said, with the digest of this file.
+#[test]
+fn the_node_file_publishes_no_rollback_also_when_it_has_opened_it() {
+    let mut site = Site::empty();
+    site.head(None, &fan());
+    site.head(
+        Some(1),
+        &json!({ "point": { pt(1): { "name": "Blower" } } }),
+    );
+    let publisher = willing(&site);
+    for (who, why) in [
+        (site.by_the_file(), NotOfTheFile::IsARollback),
+        (site.by(), NotOfTheFile::OpenedByAnother),
+    ] {
+        let site = site.copy();
+        let publisher = Publisher {
+            store: Mutex::new(writer(site.folder.file())),
+            ..willing(&site)
+        };
+        let back = roll_back(&publisher, &who.actor, id(1), 2, 2).unwrap();
+        assert_eq!(back.draft.map(|it| it.id), Some(id(1)));
+        let refused = refused_for_the_file(&site, id(1));
+        assert_eq!(refused, DraftRefused::NotOfTheFile(why));
+        let planned = publisher.plan(id(1)).unwrap();
+        assert!(publisher.publishes(&site, &planned).is_ok());
+    }
+    drop(publisher);
+    let says = DraftRefused::NotOfTheFile(NotOfTheFile::IsARollback).to_string();
+    assert!(
+        says.ends_with("a draft of its own, and this one takes site revisions back"),
+        "{says}"
+    );
+}
+
+#[test]
+fn a_draft_of_which_nobody_can_say_who_opened_it_and_why_is_none_of_the_node_file() {
+    const ENTRY: &str = "WHERE kind = 'model.draft.opened'";
+    let nobody = || DraftRefused::NotOfTheFile(NotOfTheFile::NobodyCanSay);
+    let another = || DraftRefused::NotOfTheFile(NotOfTheFile::OpenedByAnother);
+    let altered = || DraftRefused::Altered("author");
+    let person = Site::empty().by().actor.to_stored();
+    let person = person.reveal_personal();
+    for (does, expected) in [
+        (format!("DELETE FROM base_journal {ENTRY}"), nobody()),
+        (
+            format!("UPDATE base_journal SET body = '{{}}' {ENTRY}"),
+            nobody(),
+        ),
+        (
+            format!("UPDATE base_journal SET body = CAST(x'ff' AS TEXT) {ENTRY}"),
+            nobody(),
+        ),
+        (
+            format!("UPDATE base_journal SET actor_name = 'J. Meyer' {ENTRY}"),
+            nobody(),
+        ),
+        (
+            format!("UPDATE base_journal SET hash = zeroblob(32) {ENTRY}"),
+            nobody(),
+        ),
+        (
+            format!("UPDATE model_draft SET author = '{person}'"),
+            another(),
+        ),
+        ("UPDATE model_draft SET author = '{}'".to_owned(), altered()),
+        (
+            "UPDATE model_draft SET author = 'node file'".to_owned(),
+            altered(),
+        ),
+        (
+            "UPDATE model_draft SET author = CAST(x'ff' AS TEXT)".to_owned(),
+            altered(),
+        ),
+    ] {
+        let (site, draft) = renamed_by(&Site::by_the_file);
+        let publisher = willing(&site);
+        let planned = publisher.plan(draft).unwrap();
+        let unchecked = "PRAGMA ignore_check_constraints = ON;";
+        by_hand(&site.folder, &format!("{unchecked}{does}"));
+        let before = site.everything();
+        let refused = publishes(&publisher, &planned, by_the_file());
+        assert_eq!(refused, Err(Refused::Draft(expected)), "{does}");
+        assert_eq!(site.everything(), before);
+    }
+
+    // The entry says that a person has opened it, or there are two that say how.
+    let file = Site::empty().by_the_file().actor.to_stored();
+    let file = file.reveal_personal();
+    let (site, draft) = renamed();
+    by_hand(
+        &site.folder,
+        &format!("UPDATE model_draft SET author = '{file}'"),
+    );
+    assert_eq!(refused_for_the_file(&site, draft), nobody());
+    let (mut site, draft) = renamed_by(&Site::by_the_file);
+    let by = site.by_the_file();
+    let entry = Entry::of(Act {
+        stamp: by.stamp,
+        source: None,
+        operation: None,
+        actor: by.actor,
+        subject: Subject::of(draft),
+        others: Vec::new(),
+        outcome: Some(Outcome::Applied),
+        body: DraftOpened {
+            reverses: None,
+            title: "The node file",
+        },
+    });
+    let entry = entry.unwrap();
+    assert!(
+        site.writer
+            .change(|change| journal::append(change, &entry))
+            .is_ok()
+    );
+    assert_eq!(refused_for_the_file(&site, draft), nobody());
 }
 
 /// After every page that a start writes for its draft, from before it is opened until it is whole.

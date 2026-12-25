@@ -10,7 +10,7 @@ use kelva_base::store::StoreError;
 use super::filling::Filling;
 use super::{
     DEEPEST_ROW, LARGEST_CALL, LARGEST_DRAFT, LONGEST_REASON, LONGEST_ROW, MOST_IN_A_CALL,
-    MOST_IN_A_DRAFT, MOST_OPEN_OF_A_SERVICE, NotAsPublished, State,
+    MOST_IN_A_DRAFT, MOST_OPEN_OF_A_SERVICE, NotAsPublished, NotOfTheFile, State,
 };
 use crate::canonical;
 use crate::record::FieldRefused;
@@ -92,6 +92,8 @@ pub enum DraftRefused {
     },
     /// The draft was published, and somebody has set it back in the file. It is published no second time.
     WasPublished(NotAsPublished),
+    /// The node file was to publish the draft, and it is none that the node file has opened to say what it says.
+    NotOfTheFile(NotOfTheFile),
     /// The draft is not as the caller has seen it.
     Moved {
         /// The revision of the draft that the caller gave.
@@ -222,6 +224,16 @@ impl fmt::Display for DraftRefused {
                 "the draft was to have {said} changes when it is whole, and would have {would_be}"
             ),
             Self::WasPublished(altered) => altered.fmt(f),
+            Self::NotOfTheFile(why) => {
+                f.write_str("the node file publishes only a draft of its own, and this one ")?;
+                f.write_str(match why {
+                    NotOfTheFile::OpenedByAnother => "was opened by somebody else",
+                    NotOfTheFile::IsARollback => "takes site revisions back",
+                    NotOfTheFile::NobodyCanSay => {
+                        "has no entry in the node journal that says how it was opened"
+                    }
+                })
+            }
             Self::Moved { given, present } => write!(
                 f,
                 "the draft was changed: this is for its revision {given}, and it has the revision {present}"

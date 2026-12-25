@@ -10,6 +10,7 @@ mod others;
 mod random;
 mod saying;
 pub(crate) mod size;
+mod words;
 
 use kelva_base::id::kind;
 use kelva_base::store::ChangeError;
