@@ -30,6 +30,10 @@ const SECOND: Duration = Duration::from_secs(1);
 type Named = (&'static str, &'static [&'static str], Option<Duration>);
 
 /// Rules that remember what they have seen.
+///
+/// The cards of all but the first ask for no evaluation while `yHistoryOk`, `yOccupiedOk`, `yArmedOk` or `yReheatOk` is
+/// false. The host does not look at such an output yet, so it says clear there, and that is what the twins compare. No site
+/// can run these rules, because the host refuses them.
 const RULES: [Named; 5] = [
     // How long something has lasted.
     ("AHU-0039", &["yFailToStart", "yUnexpectedRun"], None),

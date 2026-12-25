@@ -69,3 +69,37 @@ fn a_value_that_changed_while_the_program_was_away_for_30_s_is_in_the_first_fram
     assert_eq!((second.run, second.number), (first.run, 1));
     assert_eq!((second.answer, second.continuous), (Answer::Clear, true));
 }
+
+/// Each way to come back, and then a loss that ends every other run too: an hour that no clock but the time of day shows, or
+/// a device that was silent for 110 s and may be for 90.
+#[test]
+fn a_run_that_went_on_after_a_stop_ends_when_something_is_missed_after_that() {
+    let rule = rule(STEPS);
+    for way in Back::without_a_loss(period_of(&rule)) {
+        for cause in [RunStart::ClockStep, RunStart::InputGap] {
+            let mut start = Start::first_with(&rule, SECOND * 90);
+            for _ in 0..3 {
+                start.next(&[NEAR]).unwrap();
+            }
+            let mut start = way.of(start);
+            for number in 0..3 {
+                let frame = start.next(&[NEAR]).unwrap();
+                assert_eq!(
+                    (frame.run.cause, frame.number),
+                    (RunStart::Restored, number)
+                );
+            }
+            if cause == RunStart::ClockStep {
+                start.table.lose_an_hour();
+            } else {
+                assert_eq!(waits_and_runs(&mut start).run.cause, RunStart::Restored);
+            }
+            start.passes(start.until_due() - SECOND * 10);
+            start.takes(0, &FAR, Via::Poll);
+            let fresh = waits_and_runs(&mut start);
+            assert_eq!((fresh.run.cause, fresh.number), (cause, 0), "{way:?}");
+            // The value has moved, and the program has nothing to compare it with.
+            assert_eq!((says(&fresh), fresh.answer), ([false; 2], RESTARTED));
+        }
+    }
+}

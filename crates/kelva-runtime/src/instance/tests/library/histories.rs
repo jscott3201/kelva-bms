@@ -1,8 +1,10 @@
 //! Random histories of a rule over many starts of the node, held against a model of its own.
 //!
-//! The model knows the true time, which no clock of a node has: how long it was from one frame to the next, whether the
-//! machine ran or not. Whether a rule goes on in the first frame after a stop follows from that. What each frame says is
-//! asked of an engine that has had every reading of the run and was never stopped.
+//! The model knows the true time: how long it was from one frame to the next, whether the machine ran or not. That is the
+//! time of day here, because nobody sets that clock wrong: it only ever jumps to the right time after a pause. One that is
+//! set back has tests of its own. Whether a rule goes on in the first frame after a stop follows from the true time, and so
+//! does how long an input was silent in a run. What each frame says is asked of an engine that has had every reading of the
+//! run and was never stopped.
 
 use std::cell::Cell;
 use std::time::SystemTime;
@@ -151,7 +153,9 @@ impl<'r> Watched<'r> {
         let mut engine_time = Duration::ZERO;
         if frame.number > 0 || is_first_after_a_stop {
             prop_assert!(last.is_some(), "{:?}", frame);
-            engine_time = last.unwrap().engine_time + self.period();
+            let last = last.unwrap();
+            engine_time = last.engine_time + self.period();
+            self.misses_nothing(&last, is_first_after_a_stop)?;
         } else {
             self.never_stopped = self.start.rule.program().make().unwrap();
         }
@@ -189,6 +193,24 @@ impl<'r> Watched<'r> {
             engine_time,
             is_trusted: self.start.table.reads().is_trusted,
         });
+        Ok(())
+    }
+
+    /// Holds the readings of a frame that goes on from `last` against those of that one. An input that may be silent for
+    /// longer than a period was not silent for longer than it may. A frame in a run gives a quarter of a period more for that,
+    /// and the first one after a stop does not.
+    fn misses_nothing(
+        &self,
+        last: &Last,
+        is_first_after_a_stop: bool,
+    ) -> Result<(), TestCaseError> {
+        let (period, stale_after) = (self.period(), self.start.stale_after);
+        let more = if is_first_after_a_stop { 0 } else { 1 };
+        let readings = self.readings.iter().flatten().zip(&last.readings);
+        for ((_, came), before) in readings.filter(|_| stale_after > period) {
+            let apart = came.duration_since(*before).unwrap();
+            prop_assert!(apart <= stale_after + period / 4 * more, "{:?}", apart);
+        }
         Ok(())
     }
 
@@ -326,7 +348,7 @@ fn each_run_over_many_stops_is_that_of_one_engine_and_goes_on_exactly_when_nothi
         }
         Ok(())
     });
-    // About 190, 270 and 2,000.
+    // About 200, 280 and 1,650. The last lies anywhere between 900 and 2,400.
     let seen = seen.map(Cell::into_inner);
     assert!(seen.iter().all(|count| *count > 50), "{seen:?}");
 }

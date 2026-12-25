@@ -37,8 +37,12 @@ fn an_override_that_was_on_for_20_hours_at_a_stop_is_a_fault_after_five_more() {
     let rule = rule(("AHU-0027", &[], None));
     for way in Back::without_a_loss(period_of(&rule)) {
         let mut start = way.of(on_for_20_hours(&rule));
+        let first = start.table.now().civil() + SECOND;
         let fault = first_fault(&mut start, 5 * HOUR, &RESTARTED);
         assert_eq!(fault, Some(SECOND * 25 * 3600), "{way:?}");
+        // The first frame is five minutes after the 20 hours, by the time of the program.
+        let after = SECOND * (5 * 3600 - 300);
+        assert_eq!(start.table.now().civil(), first + after, "{way:?}");
         assert_eq!(start.instance.program.run.cause, RunStart::Restored);
     }
 }
