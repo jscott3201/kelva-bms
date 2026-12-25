@@ -352,6 +352,16 @@ impl Newest {
     pub const fn found(&self) -> &Found {
         &self.found
     }
+
+    /// It, when it says the same as `content`. [`save_if_new`] saves nothing then, and says what is the same. `None` as well
+    /// when there is none or when it cannot be read.
+    #[must_use]
+    pub fn that_says(&self, content: &BindingContent) -> Option<&BindingRevision> {
+        match &self.found {
+            Found::This(newest) if newest.content.is_same_as(content) => Some(newest),
+            Found::Nothing | Found::This(_) | Found::Unreadable(_) => None,
+        }
+    }
 }
 
 /// The binding that counts after [`save_if_new`].
@@ -406,15 +416,13 @@ pub fn save_if_new(
     if newest.next.is_some() && newest.next != next {
         return Err(Refused::NotTheNewest);
     }
-    let previous_unreadable = match newest.found {
-        Found::This(newest) if newest.content.is_same_as(content) => {
-            return Ok(InForce {
-                id: newest.id,
-                is_new: false,
-            });
-        }
-        found => matches!(found, Found::Unreadable(_)),
-    };
+    if let Some(same) = newest.that_says(content) {
+        return Ok(InForce {
+            id: same.id,
+            is_new: false,
+        });
+    }
+    let previous_unreadable = matches!(newest.found, Found::Unreadable(_));
     let program = revision(change, content.program)?;
     let program = program.ok_or(Refused::NoRevision(content.program))?.program;
     if find(change, "id = ?", &fresh.to_string())?.is_some() {

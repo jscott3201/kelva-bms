@@ -30,6 +30,7 @@ mod refused_references;
 mod refused_rows;
 mod refused_whole;
 mod rows;
+mod runs_by;
 mod simulated;
 #[path = "../../src/node/tests/site_store.rs"]
 mod site_store;

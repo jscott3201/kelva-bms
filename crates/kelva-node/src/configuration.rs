@@ -79,6 +79,7 @@ pub use self::document::MAX_BYTES;
 pub use self::file::{Unreadable, read_file};
 use self::finding::Findings;
 pub use self::finding::{At, Finding, MAX_FINDINGS, Place, Problem, Refused};
+pub(crate) use self::rows::row_of_input;
 pub use self::rows::{NoRow, from_rows, rows_of};
 use self::section::Context;
 pub use self::site::{BesideTheRows, Site};
