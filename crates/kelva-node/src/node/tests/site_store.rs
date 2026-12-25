@@ -9,19 +9,20 @@ use std::time::UNIX_EPOCH;
 use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::digest::Digest;
-use kelva_base::id::{Id, Kind};
-use kelva_base::journal::{self, NodeService, Stamps, Who};
+use kelva_base::id::{DraftId, Id, Kind};
+use kelva_base::journal::{self, Name, NodeService, Stamps, Who};
 use kelva_base::store::{Store, StoreError, Writer};
 use kelva_model::draft::filling::{Filled, FilledBy, Filler, Filling};
-use kelva_model::draft::{self, By, Source};
+use kelva_model::draft::{self, By, DraftRef, RowChange, Source};
 use kelva_model::publish::{Planned, PublishedBy, Publisher, Request, Subsystems};
-use kelva_model::revision::{self, Build, LastChange, last_changes};
+use kelva_model::revision::{self, Build, Digests, LastChange, last_changes};
 use kelva_model::rows::{Difference, HeadRows, RowId};
 use kelva_model::section::Section;
 use rusqlite::Transaction;
 use serde_json::{Value, json};
 
 pub struct SiteStore {
+    store: Store,
     writer: Writer,
     publisher: Publisher,
     stamps: Stamps,
@@ -51,11 +52,16 @@ impl SiteStore {
         let nobody = Subsystems::NothingRuns;
         let publisher = Publisher::new(&store, nobody, clock, stamps.clone(), build).unwrap();
         Self {
+            store,
             writer,
             publisher,
             stamps,
             drafts: 0,
         }
+    }
+
+    pub const fn store(&self) -> &Store {
+        &self.store
     }
 
     /// The rows that the head has in these sections.
@@ -129,6 +135,62 @@ impl SiteStore {
             });
         assert!(matches!(filled, Filled::Whole(_)), "{filled:?}");
         self.publisher.plan(draft).unwrap()
+    }
+
+    /// Drafts this as the row, as a person who gives the draft the name of those of the node file.
+    pub fn draft_of_a_person(&mut self, row: &RowId, after: &Value) -> DraftId {
+        let number = self.head(&[]).digests().map(Digests::revision);
+        self.drafts += 1;
+        let draft = draft::open(id(self.drafts), "Node file", &self.person()).unwrap();
+        let at = self.writer.change(|change| draft.store(change)).unwrap();
+        self.add_as_a_person(at, number, row, after);
+        at.id
+    }
+
+    /// Adds this as the row to a draft, as a person.
+    pub fn add_as_a_person(
+        &mut self,
+        at: DraftRef,
+        read_in: Option<u64>,
+        row: &RowId,
+        after: &Value,
+    ) {
+        let by = self.person();
+        let change = RowChange {
+            record: &row.record,
+            key: &row.key,
+            after: after.as_object(),
+            reason: None,
+        };
+        let added = self.writer.read(|moment| {
+            let workspace = Source::Workspace;
+            draft::add(moment, at, read_in, &[change], workspace, &by)
+        });
+        let added = added.unwrap();
+        self.writer.change(|change| added.store(change)).unwrap();
+    }
+
+    /// Publishes this as the row, as a person does.
+    pub fn publish_as_a_person(&mut self, row: &RowId, after: &Value) {
+        let draft = self.draft_of_a_person(row, after);
+        let planned = self.publisher.plan(draft).unwrap();
+        let published = self.publisher.publish(&Request {
+            plan: planned.plan.token,
+            by: PublishedBy::Actor(&self.person().actor),
+            summary: "Theirs",
+            operation: None,
+        });
+        published.unwrap();
+    }
+
+    fn person(&self) -> By {
+        // It is called like the file, and is not the file.
+        let name = Name::new("Node file").unwrap();
+        By {
+            actor: Who::Person { id: id(1), name }.into(),
+            stamp: self.stamps.now(),
+            operation: None,
+        }
     }
 
     /// Publishes what was planned, as the node file with this digest.

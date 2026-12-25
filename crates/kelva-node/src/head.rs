@@ -1,0 +1,79 @@
+//! The head of the site at a start: what a start reads of it, and how it makes the head say what the node file does.
+//!
+//! These are the steps of a start on its store, as functions, and none of them is wired into the start yet (AIO-1029). They
+//! come in this order:
+//!
+//! 1. [`read`] reads the whole head. It writes nothing.
+//! 2. [`who_set_the_zone`] asks who has set the time zone of the site, when that decides anything. The start waits for the
+//!    answer for [so long](LONGEST_QUESTION) and no longer.
+//! 3. [`Wanted::of`](crate::configuration::Wanted::of) works out the rows that the head is to have, or refuses with
+//!    everything that is in the way. Nothing is stored yet, and only now the start is counted.
+//! 4. [`Cleared::of`] discards every open draft that an earlier start has left, also when nothing differs.
+//! 5. [`Cleared::fill`] puts the difference into a new draft. When nothing differs there is none, and the start publishes
+//!    nothing.
+//! 6. [`WholeDraft::publish`] publishes that draft, when it still is what was worked out.
+//!
+//! Each step that writes takes what the one before it gives, so none can be left out. Each fits into the time that a start
+//! has for one step at the disk.
+//!
+//! # A start that is cut off
+//!
+//! The next start finishes what this one has begun, wherever it ended, and nobody has to do anything:
+//!
+//! | It ends after | The store has | The next start |
+//! | --- | --- | --- |
+//! | the opening of the draft | an open draft with a mark | discards it, and does all of it again |
+//! | the last call of the filling | a whole open draft | the same |
+//! | the publication | the new head | finds no difference and publishes nothing |
+//!
+//! Each of these is one change of the store, and nothing can end in the middle of one.
+//!
+//! # What is refused only after the count
+//!
+//! What the rows say is known before that. Left are the store itself, more [open drafts](MOST_OPEN_OF_A_SERVICE) of the node
+//! file than there may be, and a head that would be [too large](kelva_model::load::HEAVIEST_HEAD). A start leaves one draft
+//! at most, and a node file has 256 points at most, so the last two come only of a store that somebody has changed.
+//!
+//! The design is the configuration and identity note, `docs/design/configuration-identity.md` (AIO-17), "The node settings
+//! file is kept small" and "How a running node takes a change".
+
+mod asking;
+mod publishing;
+mod refused;
+
+use kelva_base::journal::{SHAPE, SUBJECT_SHAPE};
+use kelva_base::store::{Shape, Store};
+use kelva_model::draft;
+#[cfg(doc)]
+use kelva_model::draft::MOST_OPEN_OF_A_SERVICE;
+use kelva_model::revision;
+use kelva_model::rows::HeadRows;
+use kelva_model::section::Section;
+
+pub use self::asking::{LONGEST_QUESTION, NobodySays, who_changed, who_set_the_zone};
+pub use self::publishing::{Cleared, NodeFile, WholeDraft};
+pub use self::refused::NoHead;
+
+/// The tables that the steps use: those of the site revisions and of the drafts, and two of the journal. A start makes the
+/// ones that are missing before the first step.
+pub const TABLES: [Shape; 6] = {
+    let ([documents, revisions], [drafts, changes]) = (revision::SHAPES, draft::SHAPES);
+    [documents, revisions, drafts, changes, SHAPE, SUBJECT_SHAPE]
+};
+
+/// The whole head, or a site without one.
+///
+/// This is the one place that says which sections a start reads, and it is every one. A row of a section that was not read
+/// is noticed by nobody: a time zone that a person has set would count as none, and the site would run in UTC.
+///
+/// # Errors
+///
+/// [`NoHead::NotRead`], also when the damage is in a section of which no part of the node runs: nothing can be published on
+/// such a head.
+pub fn read(store: &Store) -> Result<HeadRows, NoHead> {
+    let mut writer = store
+        .writer(&TABLES)
+        .map_err(|error| NoHead::NotRead(error.into()))?;
+    let head = writer.read(|moment| HeadRows::read(moment, &Section::ALL));
+    head.map_err(NoHead::NotRead)
+}
