@@ -52,8 +52,8 @@ A rule remembers how long something has lasted, such as a fan that does not star
 what it remembered, and does not warm up again. All of this must be true:
 
 - You [stopped the node](#stop-the-node), and it ended in order. After a crash or a loss of power each rule starts fresh.
-- The rule had run since the last start of the node, on time and with a usable value for every input. If you stop the node
-  twice in a row and the rule did not run in between, it starts fresh.
+- The last run of the rule before the stop was on time and had a usable value for every input. Otherwise the node keeps
+  nothing of the rule. If you stop the node twice in a row and the rule did not run in between, it starts fresh.
 - The node is back before the next run of the rule is due. A rule that runs every 5 minutes gives you up to 5 minutes, and
   one that runs every 5 seconds seldom goes on.
 - Every input of the rule has a usable value at that next run, and was not silent for longer than its
@@ -63,8 +63,9 @@ what it remembered, and does not warm up again. All of this must be true:
   [trusted clock](#keep-the-clock-right) before the stop and after the start. On systems other than Linux the node never
   knows it, and each rule starts fresh.
 - The version of the engine, the program of the rule and the settings of its inputs are the same as before the stop. If you
-  gave a point of the rule another object or another device, the rule starts fresh. A new address of the device or a new
-  name of the point changes nothing here.
+  edit the configuration file, the rule starts fresh when one of its points has another object, another device or another
+  `stale_after_seconds`, and when the equipment or the network has another `id`. A new address of the device or a new name
+  of a point changes nothing here.
 
 In every other case the rule starts fresh and warms up. After a start of the machine that can happen after a short stop
 too, because each rule is then due at another time than before.
