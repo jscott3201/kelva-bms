@@ -222,6 +222,33 @@ fn assert_read_back(text: &str) {
     assert_eq!(rows_of(&read).unwrap(), rows);
 }
 
+/// A whole file with a random site in it.
+pub fn files() -> impl Strategy<Value = String> {
+    let of_the_fan = || (words(), 13..=14_u16, any::<bool>());
+    let others = prop_oneof![24 => vec(made(), 0..12), 1 => vec(made(), MAX_POINTS - 2)];
+    let zone = option::of(select(vec!["America/Chicago", "Etc/UTC", "US/Central"]));
+    let instance = prop_oneof![Just(4_194_302_u32), 256..4_194_302_u32];
+    let parts = (
+        [of_the_fan(), of_the_fan()],
+        others,
+        [input(), input()],
+        zone,
+        any::<bool>(),
+        instance,
+    );
+    parts.prop_map(|(fan, others, inputs, zone, is_loopback, instance)| {
+        let fan = fan.map(|(name, stale_after, is_allowed)| Made {
+            name,
+            stale_after,
+            is_allowed,
+            object_type: "binary-value",
+            values: "kind = \"boolean\"\n".to_owned(),
+        });
+        let points: Vec<_> = fan.into_iter().chain(others).collect();
+        file(&points, &inputs, zone, is_loopback, instance)
+    })
+}
+
 proptest! {
     // To make a file with 256 points smaller can take longer than a test may.
     #![proptest_config(ProptestConfig {
@@ -231,21 +258,8 @@ proptest! {
     })]
 
     #[test]
-    fn a_site_is_read_back_from_its_rows_as_the_file_says_it(
-        fan in [(words(), 13..=14_u16, any::<bool>()), (words(), 13..=14_u16, any::<bool>())],
-        others in prop_oneof![24 => vec(made(), 0..12), 1 => vec(made(), MAX_POINTS - 2)],
-        inputs in [input(), input()],
-        zone in option::of(select(vec!["America/Chicago", "Etc/UTC", "US/Central"])),
-        is_loopback in any::<bool>(),
-        instance in prop_oneof![Just(4_194_302_u32), 256..4_194_302_u32],
-    ) {
-        let fan = fan.map(|(name, stale_after, is_allowed)| Made {
-            name, stale_after, is_allowed,
-            object_type: "binary-value",
-            values: "kind = \"boolean\"\n".to_owned(),
-        });
-        let points: Vec<_> = fan.into_iter().chain(others).collect();
-        assert_read_back(&file(&points, &inputs, zone, is_loopback, instance));
+    fn a_site_is_read_back_from_its_rows_as_the_file_says_it(text in files()) {
+        assert_read_back(&text);
     }
 }
 

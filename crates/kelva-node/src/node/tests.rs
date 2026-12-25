@@ -21,6 +21,7 @@ pub mod recording;
 mod records;
 pub mod releasing;
 mod remaining;
+pub mod site_store;
 mod starting;
 pub mod telling;
 pub mod watching;

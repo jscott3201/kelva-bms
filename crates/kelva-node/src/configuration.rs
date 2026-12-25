@@ -36,6 +36,8 @@
 //! site of the rows again. The rows have the second and the third pass of the file, by the same code: a finding names a
 //! row there and a line here.
 //!
+//! [`Wanted`] says what a head becomes when a start publishes the file on it.
+//!
 //! # What it cannot see
 //!
 //! The check knows the file and nothing of the site: whether the device is there, whether a point is the
@@ -56,6 +58,7 @@ mod rows;
 mod schema;
 mod section;
 mod site;
+mod wanted;
 mod whole_file;
 
 use std::cell::RefCell;
@@ -78,6 +81,7 @@ pub use self::finding::{At, Finding, MAX_FINDINGS, Place, Problem, Refused};
 pub use self::rows::{NoRow, from_rows, rows_of};
 use self::section::Context;
 pub use self::site::{BesideTheRows, Site};
+pub use self::wanted::{IgnoredZone, NoChange, NotWanted, Wanted, time_zone_row};
 
 /// The most points that a file may have, and the most entries of every other list in it. It bounds the work
 /// of the check, and is no promise that a device can be read for so many within the poll interval.
