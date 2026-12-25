@@ -305,6 +305,7 @@ fn each_refusal_has_its_code_and_says_what_it_found() {
         Refusal::OtherEngineVersion("0.12.0".to_owned()),
         Refusal::OtherInstance,
         Refusal::RefusedByEngine("a reason".to_owned()),
+        Refusal::FailedAfterIt("a reason".to_owned()),
     ];
     let no_table = StoreError::NoTable;
     let expected = format!(
@@ -315,7 +316,8 @@ damaged: the snapshot is not as it was stored
 not_the_last_stop: the snapshot is from another start, 3
 other_engine_version: the snapshot is from the engine 0.12.0
 other_instance: the snapshot is of another program or binding
-refused_by_engine: the engine refuses the snapshot: a reason"
+refused_by_engine: the engine refuses the snapshot: a reason
+refused_by_engine: no frame after the snapshot was accepted: a reason"
     );
     let said = refusals.map(|refusal| format!("{}: {refusal}", refusal.code()));
     assert_eq!(said.join("\n"), expected);

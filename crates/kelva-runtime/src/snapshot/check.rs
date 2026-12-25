@@ -87,6 +87,8 @@ pub enum Refusal {
     OtherInstance,
     /// The engine does not take the state, for this reason.
     RefusedByEngine(String),
+    /// The instance failed in this way before a frame after it was accepted. It has the code of a refusal by the engine.
+    FailedAfterIt(String),
 }
 
 impl Refusal {
@@ -100,7 +102,7 @@ impl Refusal {
             Self::NotTheLastStop(_) => "not_the_last_stop",
             Self::OtherEngineVersion(_) => "other_engine_version",
             Self::OtherInstance => "other_instance",
-            Self::RefusedByEngine(_) => "refused_by_engine",
+            Self::RefusedByEngine(_) | Self::FailedAfterIt(_) => "refused_by_engine",
         }
     }
 }
@@ -122,6 +124,9 @@ impl fmt::Display for Refusal {
             Self::OtherEngineVersion(it) => write!(f, "the snapshot is from the engine {it}"),
             Self::OtherInstance => f.write_str("the snapshot is of another program or binding"),
             Self::RefusedByEngine(why) => write!(f, "the engine refuses the snapshot: {why}"),
+            Self::FailedAfterIt(why) => {
+                write!(f, "no frame after the snapshot was accepted: {why}")
+            }
         }
     }
 }

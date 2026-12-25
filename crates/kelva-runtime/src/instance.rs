@@ -510,7 +510,7 @@ impl Instance {
     /// is wrong. Gives what the frame says.
     fn has_panicked(&mut self, looked: MonotonicTime) -> NotEvaluated {
         let is_of_the_state = self.has_an_engine_with_its_state();
-        self.gives_up_the_state("the instance panicked before a frame was accepted");
+        self.gives_up_the_state("the instance panicked");
         if !is_of_the_state && self.panics.is_second(looked) {
             return self.park(Parked::Panicked);
         }
@@ -780,7 +780,7 @@ impl Instance {
                 let why = error.to_string();
                 if self.has_an_engine_with_its_state() {
                     self.program.lose(RunStart::FrameMissed);
-                    self.gives_up_the_state(format!("the frame after it was refused: {why}"));
+                    self.gives_up_the_state(format!("the engine refused the first: {why}"));
                 }
                 return Err(NotEvaluated::EngineRefused(why));
             }
@@ -797,9 +797,7 @@ impl Instance {
             Err(misfit) => {
                 self.program.lose(RunStart::FrameMissed);
                 let why = misfit.to_string();
-                self.gives_up_the_state(format!(
-                    "the answer of the frame after it does not fit: {why}"
-                ));
+                self.gives_up_the_state(format!("the answer of the first does not fit: {why}"));
                 return Err(NotEvaluated::EngineRefused(why));
             }
         };

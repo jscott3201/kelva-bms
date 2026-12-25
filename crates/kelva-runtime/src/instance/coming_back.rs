@@ -155,10 +155,12 @@ impl ComingBack {
         }
     }
 
-    /// The engine did not take the state at the loader. The gap comes before that, so the looks go on.
-    fn is_refused(&mut self, why: Refusal) {
-        if let Progress::Waits(offer) = &mut self.progress {
-            offer.drop_the_state(Decision::Refused(why));
+    /// The engine did not take the state at the loader. The gap comes before that, so the looks go on. Gives whether nothing
+    /// had been in the way of the state before.
+    fn is_refused(&mut self, why: Refusal) -> bool {
+        match &mut self.progress {
+            Progress::Waits(offer) => offer.drop_the_state(Decision::Refused(why)),
+            Progress::Runs | Progress::Settled => false,
         }
     }
 
@@ -205,13 +207,11 @@ impl ComingBack {
     /// The instance cannot go on from the state, because of what happened in this frame. Gives whether there was one. When
     /// a look had ruled it out before, that stays the reason.
     fn fails(&mut self, why: Decision) -> bool {
-        if let Progress::Waits(offer) = &mut self.progress {
-            if matches!(offer.state, State::Gone(_)) {
-                return false;
-            }
-            offer.drop_the_state(why.clone());
-        }
-        let had_one = !matches!(self.progress, Progress::Settled);
+        let had_one = match &mut self.progress {
+            Progress::Waits(offer) => offer.drop_the_state(why.clone()),
+            Progress::Runs => true,
+            Progress::Settled => false,
+        };
         if had_one {
             self.progress = Progress::Settled;
             self.decision = why;
@@ -252,11 +252,14 @@ impl Offer {
         }
     }
 
-    fn drop_the_state(&mut self, why: Decision) {
-        if !matches!(self.state, State::Gone(_)) {
+    /// Gives whether there was still one.
+    fn drop_the_state(&mut self, why: Decision) -> bool {
+        let had_one = !matches!(self.state, State::Gone(_));
+        if had_one {
             // A panic in here counts for nobody. The engine has had no frame.
             let _ = drop_inside(mem::replace(&mut self.state, State::Gone(why)));
         }
+        had_one
     }
 }
 
@@ -372,11 +375,11 @@ impl Instance {
         }
     }
 
-    /// The engine did not take the state at the loader, because of this.
+    /// The engine did not take the state at the loader, because of this. When the state was given up before, that is told
+    /// already.
     pub(super) fn has_no_engine_for_its_state(&mut self, why: Refusal) {
-        self.tells_of_a_refusal(&why);
-        if let Some(coming_back) = &mut self.coming_back {
-            coming_back.is_refused(why);
+        if { self.coming_back.as_mut() }.is_some_and(|it| it.is_refused(why.clone())) {
+            self.tells_of_a_refusal(&why);
         }
     }
 
@@ -386,7 +389,7 @@ impl Instance {
 
     /// Gives up the stored state, when there is one, because of what happened in this frame.
     pub(super) fn gives_up_the_state(&mut self, why: impl Into<String>) {
-        let why = Refusal::RefusedByEngine(why.into());
+        let why = Refusal::FailedAfterIt(why.into());
         if { self.coming_back.as_mut() }.is_some_and(|it| it.fails(Decision::Refused(why.clone())))
         {
             self.tells_of_a_refusal(&why);
