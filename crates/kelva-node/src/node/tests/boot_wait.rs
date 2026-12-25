@@ -50,7 +50,7 @@ async fn after_a_loss_of_power(minutes: u32) -> (Building, String) {
 
 impl Building {
     /// How many requests of the node have written to a slot or emptied one.
-    fn writes(&self) -> usize {
+    pub fn writes(&self) -> usize {
         let frames = self.link.sent_by_node().into_iter();
         let writes = frames.filter(|frame| {
             let npdu = decode_npdu(frame.clone()).unwrap();

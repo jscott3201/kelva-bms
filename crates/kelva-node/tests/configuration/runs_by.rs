@@ -1,17 +1,21 @@
 //! What the parts of a node run by when it comes from the head: the same as from the file that the head was published from.
 
+use kelva_base::clock::Clock;
 use kelva_base::digest::Digest;
-use kelva_base::id::kind;
+use kelva_base::id::{EquipmentId, kind};
 use kelva_base::store::StoreError;
 use kelva_base::time_zone::TimeZone;
 use kelva_model::record::{FAULT_RULE, RULE_INPUT, Record};
-use kelva_model::rows::RowId;
-use kelva_node::configuration::{binding_basis, rows_of, time_zone_row};
+use kelva_model::rows::{RowId, SiteRows};
+use kelva_node::configuration::{
+    Configuration, ConfiguredPoint, binding_basis, rows_of, time_zone_row,
+};
 use kelva_node::head::{NoHead, NobodySays, RunsBy, tell_who_decided};
 use kelva_points::table::Intake;
 use kelva_runtime::author::Author;
-use kelva_runtime::binding::DeviceFault;
+use kelva_runtime::binding::{DeviceFault, InputBinding};
 use kelva_runtime::record::binding::ChosenInput;
+use kelva_runtime::rule::FaultRule;
 use kelva_runtime::snapshot::InstanceName;
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
@@ -46,32 +50,31 @@ fn input<'a>(runs_by: &'a RunsBy, name: &str) -> &'a ChosenInput {
 }
 
 /// What the resume of the rule goes by.
-fn instance(runs_by: &RunsBy, starts: &Starts) -> InstanceName {
-    let points = runs_by.points().iter().map(|it| it.point.clone());
-    let intake = Intake::new(points, starts.clock.clock(), 1).unwrap();
-    let inputs = runs_by.inputs().iter().map(|it| it.binding.clone());
-    let bound = runs_by.rule().bind(inputs, &intake.latest_values());
-    let bound = bound
-        .unwrap()
-        .with_basis(|point| binding_basis(runs_by.rows(), point));
-    InstanceName::of(&bound, runs_by.equipment())
+fn instance(
+    rule: &FaultRule,
+    points: &[ConfiguredPoint],
+    inputs: Vec<InputBinding>,
+    equipment: EquipmentId,
+    rows: &SiteRows,
+) -> InstanceName {
+    let points = points.iter().map(|it| it.point.clone());
+    let intake = Intake::new(points, Clock::system(), 1).unwrap();
+    let bound = rule.bind(inputs, &intake.latest_values()).unwrap();
+    let bound = bound.with_basis(|point| binding_basis(rows, point));
+    InstanceName::of(&bound, equipment)
 }
 
-/// Asserts that every part gets the same from both, but for the time zone and who has decided something. What is in the
-/// order of the file in the one is in that of the rows in the other, and nothing goes by either.
+/// Asserts that every part gets from the head what the file says, but for the time zone and who has decided something. What
+/// is in the order of the file in the one is in that of the rows in the other, and nothing goes by either.
 #[track_caller]
-fn assert_the_same_parts(of_the_head: &RunsBy, of_the_file: &RunsBy, starts: &Starts) {
-    let points = |runs_by: &RunsBy| {
-        let mut points = runs_by.points().to_vec();
+fn assert_the_parts_get(head: &RunsBy, file: &Configuration) {
+    let site = file.site();
+    let points = |points: &[ConfiguredPoint]| {
+        let mut points = points.to_vec();
         points.sort_by_key(|it| it.point.id);
         points
     };
-    let inputs = |runs_by: &RunsBy| {
-        let mut inputs: Vec<_> = runs_by
-            .inputs()
-            .iter()
-            .map(|it| it.binding.clone())
-            .collect();
+    let inputs = |mut inputs: Vec<InputBinding>| {
         for it in &mut inputs {
             if let DeviceFault::Pass { approved_by, .. } = &mut it.device_fault {
                 *approved_by = Author::NodeFile(Digest::of(b"whoever it was"));
@@ -80,20 +83,24 @@ fn assert_the_same_parts(of_the_head: &RunsBy, of_the_file: &RunsBy, starts: &St
         inputs.sort_by(|one, other| one.input.cmp(&other.input));
         inputs
     };
-    let [head, file] = [of_the_head, of_the_file];
-    assert_eq!(head.port(), file.port());
-    assert_eq!(head.network(), file.network());
-    assert_eq!(points(head), points(file));
-    assert_eq!(head.rule().id(), file.rule().id());
-    assert_eq!(head.rule().identity(), file.rule().identity());
-    assert_eq!(head.equipment(), file.equipment());
-    assert_eq!(inputs(head), inputs(file));
+    assert_eq!((head.port(), head.network()), (site.port(), site.network()));
+    assert_eq!(points(head.points()), points(site.points()));
+    assert_eq!(head.rule().id(), site.rule().id());
+    assert_eq!(head.rule().identity(), site.rule().identity());
+    assert_eq!(head.equipment(), site.equipment());
+    let of_the_head: Vec<_> = head.inputs().iter().map(|it| it.binding.clone()).collect();
+    assert_eq!(inputs(of_the_head.clone()), inputs(site.inputs().to_vec()));
+    let rows = rows_of(site).unwrap();
     for it in head.points() {
-        let [one, other] = [head, file].map(|side| binding_basis(side.rows(), it.point.id));
+        let [one, other] = [head.rows(), &rows].map(|rows| binding_basis(rows, it.point.id));
         assert!(one.is_some() && one == other);
     }
     // The state of the rule is taken up under this name.
-    assert_eq!(instance(head, starts), instance(file, starts));
+    let (rule, equipment) = (head.rule(), head.equipment());
+    let of_the_head = instance(rule, head.points(), of_the_head, equipment, head.rows());
+    let of_the_file = site.inputs().to_vec();
+    let of_the_file = instance(rule, site.points(), of_the_file, equipment, &rows);
+    assert_eq!(of_the_head, of_the_file);
 }
 
 /// Two starts one after the other, each with a file of its own, on a store that has no binding. Each input is decided by the
@@ -102,14 +109,12 @@ async fn assert_run_by_the_head(first: &str, second: &str) {
     let [first, second] = [first, second].map(accepted);
     let starts = Starts::new();
     let (runs_by, _) = starts.runs_by(&first).await.unwrap();
-    let of_the_file = RunsBy::of_the_file(&first).unwrap();
-    assert_the_same_parts(&runs_by, &of_the_file, &starts);
-    assert_eq!(runs_by.rows(), of_the_file.rows());
-    assert_same_zone(runs_by.zone(), of_the_file.zone());
+    assert_the_parts_get(&runs_by, &first);
+    assert_eq!(*runs_by.rows(), rows_of(first.site()).unwrap());
+    assert_same_zone(runs_by.zone(), first.zone_of_the_check());
 
     let (runs_by, _) = starts.runs_by(&second).await.unwrap();
-    let of_the_file = RunsBy::of_the_file(&second).unwrap();
-    assert_the_same_parts(&runs_by, &of_the_file, &starts);
+    assert_the_parts_get(&runs_by, &second);
     // A file that names no zone leaves the one that is there.
     let of_the_zone = [&second, &first]
         .into_iter()
@@ -176,31 +181,12 @@ fn a_node_that_runs_by_the_head_runs_what_the_file_says_for_every_site_that_a_fi
     run.unwrap();
 }
 
-/// Until a start publishes the file, there is no other way to a site to run by.
-#[test]
-fn a_node_that_runs_by_the_file_gives_every_part_what_the_file_says_and_the_file_has_decided_it() {
-    let file = accepted(&passes("Known"));
-    let (runs_by, site) = (RunsBy::of_the_file(&file).unwrap(), file.site());
-    assert_eq!(runs_by.points(), site.points());
-    let inputs = runs_by.inputs().iter().map(|it| it.binding.clone());
-    assert_eq!(inputs.collect::<Vec<_>>(), site.inputs());
-    assert_eq!(*runs_by.rows(), rows_of(site).unwrap());
-    assert_eq!(
-        (runs_by.port(), runs_by.network()),
-        (site.port(), site.network())
-    );
-    assert_same_zone(runs_by.zone(), file.zone_of_the_check());
-    assert_eq!(runs_by.saved_by(), file.file());
-    assert_decided_by(input(&runs_by, COMMAND), file.file());
-    assert_decided_by(input(&runs_by, STATUS), file.file());
-}
-
 /// A digest that is written in another way would have every site lose the state of its rule with an update. So a red test
 /// here is a question to whoever changed it, and not a digest to put right.
 #[test]
 fn what_a_point_is_bound_to_has_the_digest_that_the_stores_of_the_sites_have() {
-    let runs_by = RunsBy::of_the_file(&accepted(&good())).unwrap();
-    let basis = binding_basis(runs_by.rows(), id(2)).unwrap();
+    let rows = rows_of(accepted(&good()).site()).unwrap();
+    let basis = binding_basis(&rows, id(2)).unwrap();
     assert_eq!(
         basis.to_string(),
         "e778d1e244b49ec50cbc9cab15b8d291b827611389dc8cc9518f5d82d3716b47"
@@ -377,10 +363,7 @@ async fn the_debug_form_of_what_a_node_runs_by_has_no_name_no_reason_and_no_path
     let starts = Starts::after(&file).await;
     let said = starts.said_by_the_head(&file).await.unwrap();
     let point = id::<kind::Point>(1).to_string();
-    let forms = [
-        format!("{said:?}"),
-        format!("{:?}", RunsBy::of_the_file(&file).unwrap()),
-    ];
+    let forms = [format!("{said:?}"), format!("{:?}", said.by(&Ok(None)))];
     for shown in forms {
         assert!(
             !shown.contains(person) && !shown.contains("node.db"),

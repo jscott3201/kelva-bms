@@ -7,7 +7,7 @@
 //!
 //! **In one case the start ends all the same.** A time zone that this node cannot use is replaced when the file is known to have
 //! set it. Without an answer it stays, and a setting that is wrong [refuses the start](super::work_out). So that refusal says
-//! why nobody could say, and that the next start asks again.
+//! why nobody could say, and that another start asks again.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -92,23 +92,42 @@ pub async fn who_set_the_zone(
 pub(super) const ALTERED: &str =
     "what the store has of that change was altered, or it was too many changes ago";
 
-/// Why the time zone of the site stays, by what [`who_set_the_zone`] has said. `None` when nobody was asked, and when it is
-/// that of the node file, which takes its place.
-pub(super) fn why_the_zone_stays(set: &Result<Option<LastChange>, NobodySays>) -> Option<String> {
-    let why = match set {
-        Ok(None) => return None,
-        Ok(Some(LastChange { by, .. })) => match by {
-            ChangedBy::NodeFile(_) => return None,
-            ChangedBy::SomebodyElse => "somebody else has set that of the site".to_owned(),
-            ChangedBy::NobodyCanSay => {
-                format!("nobody can say who has set that of the site, because {ALTERED}")
-            }
-        },
-        Err(why) => {
-            format!("nobody can say who has set that of the site: {why}. The next start asks again")
+/// Why the time zone of the site stays, although the node file names another one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ZoneStays {
+    /// Somebody else than the node file has set it.
+    SomebodyElse,
+    /// Nobody can say who has set it, and no later start will.
+    NobodyCanSay,
+    /// This start got no answer, and the next one asks again.
+    NoAnswer(NobodySays),
+}
+
+impl ZoneStays {
+    /// By what [`who_set_the_zone`] has said. `None` when nobody was asked, and when the zone is that of the node file, which
+    /// takes its place.
+    pub(super) fn of(set: &Result<Option<LastChange>, NobodySays>) -> Option<Self> {
+        match set {
+            Ok(None) => None,
+            Ok(Some(LastChange { by, .. })) => match by {
+                ChangedBy::NodeFile(_) => None,
+                ChangedBy::SomebodyElse => Some(Self::SomebodyElse),
+                ChangedBy::NobodyCanSay => Some(Self::NobodyCanSay),
+            },
+            Err(why) => Some(Self::NoAnswer(why.clone())),
         }
-    };
-    Some(why)
+    }
+}
+
+impl fmt::Display for ZoneStays {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const NOBODY: &str = "nobody can say who has set that of the site";
+        match self {
+            Self::SomebodyElse => f.write_str("somebody else has set that of the site"),
+            Self::NobodyCanSay => write!(f, "{NOBODY}, because {ALTERED}"),
+            Self::NoAnswer(why) => write!(f, "{NOBODY}: {why}"),
+        }
+    }
 }
 
 /// Why a start goes on without an answer.

@@ -10,7 +10,7 @@ use std::time::Duration;
 use kelva_base::clock::Clock;
 use kelva_base::meter::Source;
 use kelva_drivers::bacnet;
-use kelva_node::configuration::Configuration;
+use kelva_node::configuration::{AppliedDefault, Configuration};
 use kelva_node::node::{
     ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, LastLine, Node, Outside, StartFailed, Stopped,
     Timekeeping, Why, bind,
@@ -282,7 +282,9 @@ fn tell_of_the_start(file: &Path, configuration: &Configuration, boot: &Boot) {
     if !boot.is_of_machine {
         info!("this system does not name its boots, so claims from before this start are released");
     }
-    for default in configuration.defaults() {
+    // Without the key the site keeps the time zone that it has. The log says that one once the store is read.
+    let is_of_the_node = |it: &&AppliedDefault| it.place.key != "site.time_zone";
+    for default in configuration.defaults().iter().filter(is_of_the_node) {
         info!(place = default.place.to_string(), value = %default.value, "a default applies");
     }
     if configuration.level_table().confirmation().is_none() {

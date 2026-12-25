@@ -8,10 +8,11 @@ use kelva_model::section::Section;
 use tokio::time::Instant as TokioInstant;
 
 use super::*;
-use crate::configuration::Wanted;
+use crate::configuration::{Wanted, rows_of, time_zone_row};
 use crate::node::StartFailed;
 use crate::node::start::LONGEST_STEP;
 use crate::node::tests::building::{DEVICE, fan, id, on_each_line};
+use crate::node::tests::publishing::leave_no_site_revision;
 use crate::node::tests::site_store::SiteStore;
 
 /// What the rule said in the second start: why its run began, how many seconds the program had run, and the answer.
@@ -201,10 +202,18 @@ async fn a_rule_goes_on_with_a_new_address_or_name_and_starts_fresh_when_a_point
     }
 }
 
-/// The file is still the only one that says what a node runs. A start that took the points from the head would find another
-/// object behind the status and lose the state of the rule, and one that took the device would hear nothing of it.
+/// The build before has stored no site revision, and its rule ran by the file.
 #[tokio::test(start_paused = true)]
-async fn a_head_that_says_another_site_than_the_file_changes_nothing_of_a_start_and_stays() {
+async fn a_rule_goes_on_after_an_update_from_a_build_that_had_no_site_revisions() {
+    let building = after_a_stop().await;
+    leave_no_site_revision(&building);
+    assert_the_rule_goes_on_by_the_file(&building, None).await;
+}
+
+/// A start that ran by the head that it finds would have another object behind the status and lose the state of the rule, and
+/// it would hear nothing of the device. The file names no time zone, so that one stays.
+#[tokio::test(start_paused = true)]
+async fn a_head_that_says_another_site_than_the_file_is_replaced_before_the_rule_goes_on() {
     let mut building = after_a_stop().await;
     let address = |of: String| format!("address = \"{of}\"\n\n[[points]]\nid = \"{}\"", fan());
     let own = address(building.link.device_address().to_string());
@@ -226,23 +235,37 @@ async fn a_head_that_says_another_site_than_the_file_changes_nothing_of_a_start_
     let wanted = Wanted::of(&of_the_head, store.head(&Section::ALL), None).unwrap();
     let planned = store.plan(&wanted.difference);
     store.publish(&planned, of_the_head.file());
-    let head = store.head(&Section::ALL);
-    assert_eq!(*head.rows(), wanted.rows);
+    assert_eq!(*store.head(&Section::ALL).rows(), wanted.rows);
+    assert_the_rule_goes_on_by_the_file(&building, Some("Asia/Tokyo")).await;
+}
 
-    let said = goes_on(ran_for(&building));
+/// Asserts that the next start makes the head say the site of the file and this time zone, and that the rule goes on from its
+/// last state with the binding that the store has.
+async fn assert_the_rule_goes_on_by_the_file(building: &Building, zone: Option<&str>) {
+    let mut expected = rows_of(building.configuration().site()).unwrap();
+    if let Some(zone) = zone {
+        let row = serde_json::json!({ "value": zone });
+        expected.insert(time_zone_row(), row.as_object().unwrap().clone());
+    }
+    let said = goes_on(ran_for(building));
     let log = Log::new();
     let mut node = building.start("first").await;
-    assert_eq!(log.with("Asia/Tokyo"), [""; 0]);
-    until_the_rule_judges(&building, &mut node).await;
+    let of_the_site = format!(
+        "the site has its time zone zone={} ",
+        zone.unwrap_or("Etc/UTC")
+    );
+    assert_eq!(log.with(&of_the_site).len(), 1);
+    until_the_rule_judges(building, &mut node).await;
     until("the store has both events", || {
-        ask(&building, SAID).len() == 2
+        ask(building, SAID).len() == 2
     })
     .await;
-    assert_eq!(ask(&building, SAID), said);
+    assert_eq!(ask(building, SAID), said);
     assert!(node.node.stop().await.is_in_order());
-    let counts = "SELECT concat_ws(' ', (SELECT count(*) FROM runtime_binding), (SELECT count(*) FROM model_draft))";
-    assert_eq!(ask(&building, counts), ["1 1"]);
-    assert_eq!(store.head(&Section::ALL), head);
+    let bindings = "SELECT count(*) || '' FROM runtime_binding";
+    assert_eq!(ask(building, bindings), ["1"]);
+    let head = SiteStore::at(&building.store()).head(&Section::ALL);
+    assert_eq!(*head.rows(), expected);
 }
 
 /// The machine started again with a clock that is an hour ahead, and is right and trusted before the first instant of the rule.

@@ -123,6 +123,7 @@ pub(super) fn digest_over<'a>(what: &str, values: impl IntoIterator<Item = &'a S
         match value {
             Sql::Null => add(1, &[]),
             Sql::Integer(number) => add(2, &number.to_le_bytes()),
+            // To the last bit, so `-0.0` is another value than `0.0`. A site revision has no `-0.0`: what comes from one has `0.0`.
             Sql::Real(number) => add(3, &number.to_bits().to_le_bytes()),
             Sql::Text(text) => add(4, text.as_bytes()),
             Sql::Blob(bytes) => add(5, bytes),

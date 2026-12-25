@@ -5,14 +5,17 @@
 //!
 //! # The order of the start
 //!
-//! Before the first step the start takes the site out of the configuration, as the one value that every part is built from.
-//! When it cannot, nothing is opened.
+//! The site goes from the node file into the store, and every part is built from what the head of the store says then
+//! ([`RunsBy`](crate::head::RunsBy)). The parts get from the file itself only what no site revision has: the port and the
+//! interface, the level table, the allow list, and how many commands a minute the API takes.
 //!
 //! 1. The [store](Part::Store) is locked against a second node and opened. When its path turns out to lead
-//!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
-//!    and the store [counts this start](kelva_base::store::start) and has its [entry in the journal](kelva_base::journal), both
-//!    or neither. When another version of the engine wrote what the last stop has stored of the fault rules, the journal
-//!    says so. Then the recorder of the fault events opens its table.
+//!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be, and the start
+//!    [works out](crate::head::work_out) what the head is to say. So whatever is wrong with the site is known before the store
+//!    [counts this start](kelva_base::store::start) and has its [entry in the journal](kelva_base::journal), both or neither.
+//!    When another version of the engine wrote what the last stop has stored of the fault rules, the journal says so. Then
+//!    the start publishes the site of the file, unless the head says it already, and reads the head again. After that the
+//!    recorder of the fault events opens its table.
 //! 2. The [loader](Part::Loader), which makes the engine of the rule. No later step waits for it: a rule without its
 //!    engine says that it is loading.
 //! 3. The [driver](Part::Driver). It opens its link and asks nothing.
@@ -28,7 +31,20 @@
 //!    anybody gets an answer, because the operating system may have chosen the port.
 //!
 //! A start that fails, or that is told to stop, stops what it had started, in the order below. It looks whether
-//! it is told to between two steps.
+//! it is told to between two steps, and while it waits for the answer to a question.
+//!
+//! **Such a start releases a value that the last run has left only when it came as far as command authority.** One that ends
+//! before that, for example because the head is not right, sends nothing. The value stays on the equipment and its claim in the
+//! ledger, until a start gets through.
+//!
+//! **The first poll of a device comes within 280 seconds and the node runs within 360, or the start has failed.** That is 20
+//! seconds for each step at the disk. Thirteen come before the first poll: to lock the store, to open it and to lock it where
+//! its path leads, the tables, the head, what the head is to say, the count, the drafts of earlier starts, the new draft, its
+//! publication, the head once more, the table of the recorder, and the ledger. Two questions with 10 seconds each come on top,
+//! and without an answer the start goes on: [who has set the time zone](crate::head::who_set_the_zone), and
+//! [who has decided what feeds the rule](crate::head::SaidByTheHead::who_decided). Four steps come after the first poll: what
+//! the start stores of the rule, the first connections of the state writer and of the API, and the last state of the rule.
+//! Whoever starts the node has to give it that long. With a disk that is not busy all of it takes less than a second.
 //!
 //! # The order of the stop
 //!
@@ -171,7 +187,8 @@ pub use self::specs::{LAST_LINES, LAST_WORK};
 use self::supervisor::Supervisor;
 pub use self::supervisor::{CoreFault, Exit};
 pub use self::timekeeping::Timekeeping;
-use crate::configuration::{Configuration, NoRow};
+use crate::configuration::Configuration;
+use crate::head::{NoHead, of_the_store};
 
 /// What a node needs and its configuration does not say.
 #[derive(Debug)]
@@ -343,7 +360,7 @@ impl Node {
             stopped: Box::default(),
         })?;
         let mut parts = Parts::under(supervisor);
-        match start::start(&configuration, outside, &asked, &mut parts).await {
+        match start::start(configuration, outside, &asked, &mut parts).await {
             Ok(sources) => {
                 parts.supervisor.is_up();
                 Ok(Self {
@@ -438,12 +455,12 @@ pub enum StartFailed {
     Asked,
     /// The operating system gave no thread for what watches the parts.
     Supervisor(io::Error),
-    /// Something of the site has no row, so nobody could say whether a fault rule may go on. Nothing was opened.
-    NoRow(NoRow),
     /// The store cannot be locked, or another node has it.
     Lock(NotLocked),
     /// The store cannot be opened, or a table in it is not as this node makes it.
     Store(StoreError),
+    /// The store has no site that this node could run by. When that is because of the site, the start is not counted.
+    Head(Box<NoHead>),
     /// The store has not counted this start or does not have its entry in the journal, or nobody knows whether it has.
     /// Without a number of its own the node does not run. The next start goes on from what is on the disk then.
     NotCounted(ChangeError<NotCounted>),
@@ -481,9 +498,13 @@ impl fmt::Display for StartFailed {
             Self::Supervisor(error) => {
                 write!(f, "there is no thread to watch the parts: {error}")
             }
-            Self::NoRow(error) => write!(f, "the node cannot run its site: {error}"),
             Self::Lock(error) => error.fmt(f),
-            Self::Store(error) => write!(f, "the store cannot be opened: {error}"),
+            Self::Store(error) => write!(
+                f,
+                "the store cannot be opened: {error}. {}",
+                of_the_store(error)
+            ),
+            Self::Head(why) => why.fmt(f),
             Self::NotCounted(error) => write!(f, "this start cannot be counted: {error}"),
             Self::Events(_, error) => {
                 write!(f, "the fault events in the store cannot be opened: {error}")
