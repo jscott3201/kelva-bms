@@ -121,3 +121,15 @@ fn the_key_of_a_row_counts_as_often_as_it_is_there() {
     // The limit was measured with this much for each row.
     assert_eq!(beside_the_fields(""), 512);
 }
+
+/// A node with the six rows that it has after a split has room for eleven.
+#[test]
+fn a_row_by_itself_takes_the_name_of_its_record_and_a_wider_place() {
+    let wider = size_of::<(RowId, Fields)>() - size_of::<(String, Value)>();
+    let long = "n".repeat(100);
+    for name in ["", "point", &long] {
+        let least = AFTER_A_SPLIT * name.len() + IN_A_NODE * wider;
+        assert!(AFTER_A_SPLIT * by_itself(name) >= least, "{name}");
+    }
+    assert_eq!(by_itself("point"), 32 + 2 * wider);
+}

@@ -247,23 +247,24 @@ fn what_is_read_takes_no_more_memory_than_a_plan_may_and_the_refusal_says_by_how
     assert_eq!(refused.to_string(), says);
 }
 
-/// Whoever builds it first and counts then says that it is altered.
+/// Whoever builds it first and counts then says that it is altered. All that the section before it takes counts already.
 #[test]
 fn a_section_that_is_too_large_is_refused_before_anything_is_built_of_it() {
+    let first = many(Section::Model, "point_meaning", 1, r#"{"class":"Fan"}"#);
     let no_rows = SectionDocument::with(Section::Drivers, r#"{"point":[]}"#.to_owned());
-    let mut site = with(&[no_rows]);
+    let most = first.weight() + by_itself("point_meaning") + no_rows.weight();
+    let mut site = with(&[first, no_rows]);
     let mut by = |heaviest_load| {
         let rules = Rules {
             heaviest_load,
             ..RULES
         };
-        read_by(rules, &mut site.writer, &[Section::Drivers]).unwrap_err()
+        read_by(rules, &mut site.writer, &[Section::Model, Section::Drivers]).unwrap_err()
     };
-    let weight = weight(r#"{"point":[]}"#);
-    assert_eq!(by(weight - 1), HeadNotRead::TooLarge { by: 1 });
+    assert_eq!(by(most - 1), HeadNotRead::TooLarge { by: 1 });
     let (revision, part) = (1, Part::Section(Section::Drivers));
     let altered = HeadNotRead::Unreadable(Unreadable::Altered { revision, part });
-    assert_eq!(by(weight), altered);
+    assert_eq!(by(most), altered);
 }
 
 /// Somebody has altered the store so that a name of some kilobytes stands once in the text, and would stand in each row.
