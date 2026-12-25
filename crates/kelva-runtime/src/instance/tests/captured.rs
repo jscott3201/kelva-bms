@@ -253,6 +253,53 @@ fn a_restored_engine_that_has_run_no_frame_leaves_nothing() {
     leaves_nothing(&instance, &table, NotCaptured::NoFrame);
 }
 
+/// An instance that ordered its engine with the state of another one after three frames.
+fn orders_with_a_state(book: &OrderBook, table: &Table) -> Instance {
+    let state = captured(&after(table, 3), table).unwrap();
+    let mut instance = start_in(book, table);
+    instance.ticket = Some(instance.orders.order_with(Some(state)));
+    instance
+}
+
+/// Nobody has held its state against the clocks.
+#[test]
+fn a_restored_engine_that_the_instance_did_not_ask_for_never_runs() {
+    let (book, table) = (OrderBook::default(), Table::new());
+    let mut instance = orders_with_a_state(&book, &table);
+    book.work_off();
+    let first = frame(&mut instance, &table, HIGH);
+    let second = next(&mut instance, &table, HIGH);
+    assert_eq!([&first, &second].map(told), [0.0, 5.0]);
+    assert_eq!(first.run.cause, RunStart::Load);
+}
+
+/// Each row: what goes wrong with the engine for the state and with the fresh one, and what the log says after the refusal.
+#[test]
+fn why_an_engine_did_not_take_a_state_is_in_the_log_once_whatever_comes_of_the_fresh_one() {
+    type Wrong = fn(&crate::tests::faults::Faults);
+    let rows: [(Wrong, Option<&str>); 3] = [
+        (|faults| faults.refuse_engines(1), None),
+        (|faults| faults.refuse_engines(2), Some("is parked")),
+        (
+            |faults| faults.panic_at(&[Place::Make; 2]),
+            Some("has panicked"),
+        ),
+    ];
+    for (goes_wrong, after) in rows {
+        let (book, table, log) = (OrderBook::default(), Table::new(), Log::new());
+        let mut instance = orders_with_a_state(&book, &table);
+        goes_wrong(&instance.rule.program.faults);
+        book.work_off();
+        for _ in 0..2 {
+            next(&mut instance, &table, HIGH);
+        }
+        let lines = log.lines();
+        assert_eq!(lines.len(), 1 + after.iter().count(), "{lines:?}");
+        assert!(lines[0].contains("its stored state rule=\"MADE-UP\" why="));
+        assert!(after.is_none_or(|it| lines[1].contains(it)), "{lines:?}");
+    }
+}
+
 /// The thread is held up between its look at the clock and the copy of the inputs, and once more before it stops.
 #[test]
 fn the_mark_is_the_first_reading_of_the_last_frame_with_the_trust_of_that_moment() {

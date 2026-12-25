@@ -111,18 +111,22 @@ use crate::frame::{
     Answer, Frame, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked,
     Run, RunStart,
 };
-use crate::loader::{Handed, OrderBook, Orders, Ticket};
+use crate::loader::{Fresh, Handed, OrderBook, Orders, Ticket};
 use crate::losses::{Listener, Losses};
 use crate::offset::Offset;
 use crate::period::Period;
 use crate::rule::{Accepted, Made};
+use crate::snapshot::Refusal;
 #[cfg(test)]
 use crate::tests::faults::{LONG_AFTER, Place};
 #[cfg(test)]
 use oce_api::{Engine, FrameSlots};
 
+use self::running::Running;
+
 mod capture;
 mod outputs;
+mod running;
 mod state;
 
 pub use capture::NotCaptured;
@@ -163,23 +167,6 @@ pub struct Instance {
     /// Why the instance is parked, if it is.
     parked: Option<Parked>,
     shown: Shown,
-}
-
-/// One run of the program.
-struct Running {
-    run: Run,
-    /// The instant of the grid that is frame 0 of the run. It does not move while the run lasts.
-    first: u64,
-    continuity: Continuity,
-    /// Whether its last frame was late. Then it was its only one, and the next frame begins another run.
-    is_late: bool,
-    /// Without one there is no state to go on from, and the next frame that runs begins another run.
-    engine: Option<Made>,
-    /// Why the next run begins, while there is no engine.
-    begins: RunStart,
-    /// The engine for the next run, when there is one already: the loader's, or that of a run whose first frame did not
-    /// run. It has run no frame.
-    next: Option<Made>,
 }
 
 impl Instance {
@@ -252,6 +239,7 @@ impl Instance {
                     offset,
                     origin: first_due,
                     began: now,
+                    decided: None,
                 },
                 first: 0,
                 continuity: trackers(&rule, first_due),
@@ -527,14 +515,35 @@ impl Instance {
             return Ok(());
         };
         self.ticket = None;
-        match handed {
-            Handed::Engine(made) => {
+        let fresh = match handed {
+            Handed::Fresh(fresh) => fresh,
+            Handed::InsteadOfRestored(why, fresh) => {
+                // Before anything that comes of the fresh one, which can park the rule.
+                self.tells_of_a_refusal(&why);
+                fresh
+            }
+            // No instance orders one yet. One that came would have a state that nobody has held against the clocks.
+            Handed::Restored(made) => {
+                let _ = drop_inside(made);
+                return Ok(());
+            }
+        };
+        match fresh {
+            Fresh::Engine(made) => {
                 self.program.next = Some(*made);
                 Ok(())
             }
-            Handed::NoEngine(why) => Err(self.park(Parked::EngineNotBuilt(why))),
-            Handed::Panicked => Err(self.has_panicked(looked)),
+            Fresh::NoEngine(why) => Err(self.park(Parked::EngineNotBuilt(why))),
+            Fresh::Panicked => Err(self.has_panicked(looked)),
         }
+    }
+
+    fn tells_of_a_refusal(&self, why: &Refusal) {
+        error!(
+            rule = self.rule.id,
+            %why,
+            "a fault rule does not go on from its stored state"
+        );
     }
 
     fn due(&self, instant: u64) -> MonotonicTime {
@@ -727,6 +736,7 @@ impl Instance {
             offset: program.run.offset,
             origin,
             began: read_at,
+            decided: None,
         };
         program.first = instant;
         program.is_late = false;
@@ -743,62 +753,6 @@ impl Instance {
             Ok(made) => Ok((placed, made)),
             Err(why) => Err(self.park(Parked::EngineNotBuilt(why.to_string()))),
         }
-    }
-}
-
-impl Running {
-    /// Judges the frame that lies there. `readings` is what the gate let through.
-    fn judge(&mut self, placed: &Placed, readings: &[Option<Arrival>]) -> Judged {
-        // No run goes on from a late frame. It can have run past this one's instant, and an engine takes no time before its
-        // last.
-        let goes_on = self.engine.as_ref().filter(|_| !self.is_late);
-        let last = goes_on.and_then(|made| made.engine.last_frame_time());
-        self.continuity.judge(placed, last, readings)
-    }
-
-    /// Drops the engine when the frame that was `judged` may not go on from it, and so has to begin another run. `skipped`
-    /// is how many frames were missed since the last.
-    fn end_after(&mut self, judged: &Judged, skipped: u64) {
-        // The host's own fresh start, because the tracker finds nothing lost after a late frame.
-        if self.is_late && self.engine.is_some() {
-            self.lose(if skipped == 0 {
-                RunStart::FrameLate
-            } else {
-                RunStart::FrameMissed
-            });
-        }
-        // Without an engine nothing goes on, so frames without one and a silence are no loss. A report still is.
-        let lost = if self.engine.is_some() {
-            judged.lost
-        } else {
-            judged.reported
-        };
-        if let Some(lost) = lost {
-            self.lose(lost);
-        }
-    }
-
-    /// Drops the engine, and the state in it. The next run begins because of `cause`, or because of what ended the run
-    /// before that is [given first](RunStart::or_before). An engine that has run no frame has no state yet, and is for
-    /// that run.
-    fn lose(&mut self, cause: RunStart) {
-        let is_fresh = |made: &Made| made.engine.last_frame_time().is_none();
-        self.begins = match self.engine.take() {
-            Some(made) => {
-                if is_fresh(&made) {
-                    self.next = Some(made);
-                }
-                cause
-            }
-            None => self.begins.or_before(cause),
-        };
-    }
-
-    /// Drops every engine, each in a boundary of its own. The next run begins because of `cause`.
-    fn drop_engines(&mut self, cause: RunStart) {
-        self.begins = cause;
-        let _ = drop_inside(self.engine.take());
-        let _ = drop_inside(self.next.take());
     }
 }
 
@@ -894,7 +848,7 @@ fn go_back(rule: &BoundRule, place: Place, continuity: &mut Continuity, made: Op
 /// of its run is due at `origin`.
 fn trackers(rule: &BoundRule, origin: MonotonicTime) -> Continuity {
     let gaps = rule.inputs.iter().map(|input| input.longest_silence);
-    Continuity::new(rule.grid, origin, gaps)
+    Continuity::new(rule.grid, origin, Duration::ZERO, gaps)
 }
 
 /// What a frame that the engine accepted gave.

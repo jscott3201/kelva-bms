@@ -4,6 +4,11 @@
 //! panic it orders another. The [`Loader`] takes one order after the other and hands each engine over, and the instance
 //! finds it in its next frame. An instance has one order open at most, so there are never more than there are instances.
 //!
+//! An order can come with the state that the stop before had stored. The engine then gets that, and the state is gone from
+//! the order, whatever comes of it. When the engine does not take the state, or panics over it, the loader tries a fresh one
+//! in the same turn. The instance gets the reason with whatever comes of that, and logs it. No instance orders with a state
+//! yet (AIO-685).
+//!
 //! The engines that a scan thread makes itself are those of a rule that starts fresh: one in the frame that finds a gap,
 //! and another in the next one after a late frame ([`crate::instance`], "Runs"). It makes none of a program that hung a
 //! loader.
@@ -19,7 +24,9 @@
 //! The book outlives it, so another one goes on with the orders that are left. The supervisor of the node starts it, after
 //! a wait. Before that, as soon as it finds that the loader has ended or hangs, it [ends its turn](OrderBook::end_turn).
 //! When the loader was at an order then, that revision of the program is marked. It hung one loader, or ended it, so it
-//! would do the same to the next one, and to a scan thread too.
+//! would do the same to the next one, and to a scan thread too. When the order had a state, it can be the state that did it,
+//! and nobody can tell the two apart from outside. The program is marked all the same: were it not, a bad program could hang
+//! two loaders, and the second one parks the loader for every rule. The state is not tried again either.
 //!
 //! No engine of a marked program is ever made again, by a loader or on a scan thread. Each instance of it goes on for as
 //! long as it needs no other engine, and is [parked](Parked::EngineBuildStalled) in the frame that needs one. An instance
@@ -33,14 +40,15 @@
 //! A loader [begins](Loader::begin) only when whoever started it says so. One that is started too late, after its turn, is
 //! dropped and was never at an order.
 //!
-//! An order comes with its program read and checked, so the loader is at the program from the moment that it takes the
-//! order. Whatever a loader reads for an order one day, it has to read before that. Otherwise a slow disk would park a
-//! good rule.
+//! An order comes with its program read and checked, and with its state, so the loader is at the program from the moment
+//! that it takes the order. Whatever a loader reads for an order one day, it has to read before that. Otherwise a slow disk
+//! would park a good rule.
 //!
 //! # A panic
 //!
-//! One while an engine is made is caught. The instance is told, and counts it as its own. Any other ends the loader, and
-//! nobody else: its [`Thread`] lets go of what the panic carried.
+//! One while a fresh engine is made is caught. The instance is told, and counts it as its own. One over a state is caught
+//! too. It is a refusal of that state, and counts for nobody. Any other ends the loader, and nobody else: its [`Thread`]
+//! lets go of what the panic carried.
 //!
 //! # A loader that hangs
 //!
@@ -61,6 +69,7 @@ use crate::boundary::{contain, drop_inside};
 #[cfg(doc)]
 use crate::frame::Parked;
 use crate::rule::{Made, Program};
+use crate::snapshot::{Checked, Refusal};
 
 /// The longest wait for an order, after which a loader marks its heartbeat again.
 const LONGEST_WAIT: Duration = Duration::from_secs(1);
@@ -101,11 +110,12 @@ enum Asked {
 
 /// An order for an engine.
 ///
-/// It is gone when something was handed over, when its instance is gone or parked, or when its program is marked. What a
-/// restart needs besides belongs in here (AIO-196).
+/// It is gone when something was handed over, when its instance is gone or parked, or when its program is marked.
 #[derive(Debug)]
 struct Order {
     program: Arc<Program>,
+    /// The state that the engine is to go on from. The engine is a fresh one when there is none.
+    state: Option<Checked>,
     mark: Mark,
     /// It has room for what is handed over, so no loader waits for the instance.
     to: SyncSender<Handed>,
@@ -121,6 +131,16 @@ pub(crate) struct Ticket {
 
 /// What comes of an order.
 pub(crate) enum Handed {
+    /// This came of the fresh engine that was ordered.
+    Fresh(Fresh),
+    /// The engine with the state that came with the order. It has run no frame since.
+    Restored(Box<Made>),
+    /// The engine did not take that state, for this reason. This came of the fresh one that was tried in its place.
+    InsteadOfRestored(Refusal, Fresh),
+}
+
+/// What came of the try to make a fresh engine.
+pub(crate) enum Fresh {
     /// The engine, which has run no frame.
     Engine(Box<Made>),
     /// There is none, and there would be none the next time. The text is the engine's.
@@ -221,15 +241,21 @@ impl Queue {
 }
 
 impl Orders {
-    /// Orders an engine, and does not wait.
+    /// Orders a fresh engine, and does not wait.
     ///
     /// When the book is gone, nothing is ever handed over. That is so once the node stops. Nothing is either when the
     /// program [is marked](Self::is_marked), now or later.
     pub(crate) fn order(&self) -> Ticket {
+        self.order_with(None)
+    }
+
+    /// The same for an engine that goes on from `state`, when there is one.
+    pub(crate) fn order_with(&self, state: Option<Checked>) -> Ticket {
         let (to, handed) = sync_channel(1);
         let open = Arc::new(());
         let order = Order {
             program: Arc::clone(&self.program),
+            state,
             mark: self.mark.clone(),
             to,
             ticket: Arc::downgrade(&open),
@@ -330,11 +356,11 @@ impl Turn {
     }
 
     /// Makes an engine for the order that the loader is at, and hands it over.
-    fn make(&self, order: Order) {
-        let handed = match contain(|| order.program.make()) {
-            Ok(Ok(made)) => Handed::Engine(Box::new(made)),
-            Ok(Err(why)) => Handed::NoEngine(why.to_string()),
-            Err(_) => Handed::Panicked,
+    fn make(&self, mut order: Order) {
+        let handed = match order.state.take().map(|state| order.program.restore(state)) {
+            None => Handed::Fresh(fresh(&order.program)),
+            Some(Ok(made)) => Handed::Restored(Box::new(made)),
+            Some(Err(why)) => Handed::InsteadOfRestored(why, fresh(&order.program)),
         };
         let is_done = self.turns().is_done(self.number, &order.mark);
         let left = if is_done {
@@ -383,6 +409,15 @@ impl Turn {
             begins,
             ends,
         })
+    }
+}
+
+/// Tries to make a fresh engine of `program`.
+fn fresh(program: &Program) -> Fresh {
+    match contain(|| program.make()) {
+        Ok(Ok(made)) => Fresh::Engine(Box::new(made)),
+        Ok(Err(why)) => Fresh::NoEngine(why.to_string()),
+        Err(_) => Fresh::Panicked,
     }
 }
 

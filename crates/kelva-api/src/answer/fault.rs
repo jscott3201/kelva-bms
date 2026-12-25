@@ -197,7 +197,7 @@ pub(crate) enum MissingBefore {
     NotKnown,
 }
 
-/// The run of the program that the event is from. A run begins with nothing remembered.
+/// The run of the program that the event is from. A run begins with nothing remembered, but for a `restored` one.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[schemars(rename = "Run")]
 pub(crate) struct RunAnswer {
@@ -215,6 +215,8 @@ pub(crate) struct RunAnswer {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RunCause {
     Load,
+    /// The rule had missed nothing in an orderly stop, and goes on with what it remembered.
+    Restored,
     InputsBack,
     FrameMissed,
     FrameLate,
@@ -510,6 +512,7 @@ impl From<RunStart> for RunCause {
     fn from(cause: RunStart) -> Self {
         match cause {
             RunStart::Load => Self::Load,
+            RunStart::Restored => Self::Restored,
             RunStart::InputsBack => Self::InputsBack,
             RunStart::FrameMissed => Self::FrameMissed,
             RunStart::FrameLate => Self::FrameLate,
