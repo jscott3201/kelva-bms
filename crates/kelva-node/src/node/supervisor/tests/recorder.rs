@@ -34,7 +34,7 @@ const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
 /// Longer than a change of a service may take.
 const TOO_LONG: Duration = SERVICE_LIMIT.saturating_add(Duration::from_millis(100));
 
-/// Has each change of the recorder do this `at` this place. Gives how many have come there.
+/// Has whoever comes to `at` do this there. Gives how many have come there.
 fn does(store: &Store, at: At, does: impl Fn() + Send + Sync + 'static) -> Arc<AtomicUsize> {
     let count = <Arc<AtomicUsize>>::default();
     let counted = Arc::clone(&count);
@@ -46,7 +46,7 @@ fn does(store: &Store, at: At, does: impl Fn() + Send + Sync + 'static) -> Arc<A
 }
 
 /// The same for one that hangs there until what this gives is dropped.
-fn hangs(store: &Store, at: At) -> (Sender<()>, Arc<AtomicUsize>) {
+pub fn hangs(store: &Store, at: At) -> (Sender<()>, Arc<AtomicUsize>) {
     let (lets_go, held) = channel::<()>();
     let held = Mutex::new(held);
     let count = does(store, at, move || {
@@ -55,7 +55,7 @@ fn hangs(store: &Store, at: At) -> (Sender<()>, Arc<AtomicUsize>) {
     (lets_go, count)
 }
 
-async fn until_there_are(count: &AtomicUsize, expected: usize) {
+pub async fn until_there_are(count: &AtomicUsize, expected: usize) {
     until("they have come there", || {
         count.load(Ordering::Relaxed) >= expected
     })

@@ -3,12 +3,12 @@
 use super::super::keeps_changing::told;
 use super::*;
 use crate::node::entries::tests::{ByHand, last};
+use crate::node::start::TABLES;
+use crate::node::tests::building::System;
+use crate::node::timekeeping::Watch;
 
 /// It has no limit, and may be silent for as long as any service.
-const NEVER_PARKED: ChildSpec = ChildSpec {
-    restart_limit: None,
-    ..SPEC
-};
+const NEVER_PARKED: ChildSpec = specs::API;
 
 const HOUR: u32 = 3600;
 const DAY: u32 = 24 * HOUR;
@@ -130,7 +130,9 @@ impl Told {
         let left = self.log.with("have no entry");
         let left = left.iter().map(|line| line.rsplit_once('=').unwrap().1);
         let left: u64 = left.map(|count| count.parse::<u64>().unwrap()).sum();
-        let changes = u64::try_from(self.log.with(" before=").len()).unwrap();
+        let changes = self.log.with(" before=").into_iter();
+        let changes = changes.filter(|line| line.contains(" part=")).count();
+        let changes = u64::try_from(changes).unwrap();
         assert_eq!(self.by_hand.changes_told + left, changes);
         assert!(left < changes);
         (told(&self.folder, self.began), self.log)
@@ -366,4 +368,68 @@ fn what_the_disk_holds_up_is_no_reason_to_say_that_a_part_fails_too_often() {
     let (_, log) = told.ends();
     assert!(log.with("given_up").len() > 10);
     assert_eq!(log.with("more often"), Vec::<String>::new());
+}
+
+/// It fails every four minutes, which never parks it, and each time it has an entry at once. The ninth finds no room. Then the
+/// store takes one and falls silent again, so the tenth has room.
+#[test]
+fn eight_entries_of_a_part_wait_while_the_store_says_nothing_and_the_others_and_the_clock_have_theirs()
+ {
+    const HOURS: u32 = 4 * HOUR;
+    let mut told = Told::new(SPEC);
+    let system = System::in_folder(&told.folder);
+    system.says(true);
+    let clock = told.tried.watched.clock.clock();
+    let mut writer = told._store.writer(&TABLES).unwrap();
+    let watch = Watch::begin(system.timekeeping(), clock, &boot("first"), &mut writer);
+    drop(writer);
+    told.tried.watched.children.clock = Some(watch);
+    told.look_after(Duration::ZERO);
+
+    told.is_open = false;
+    for time in (240..=HOURS).step_by(240) {
+        told.run(time, Does::Works);
+        if time == 2400 {
+            assert!(told.by_hand.store_next().unwrap().2);
+        }
+        told.run(time, Does::Ends);
+    }
+    let missed =
+        "ERROR too many changes wait, and the journal misses this one part=API after=backing_off";
+    assert_eq!(told.log.with("too many changes"), [missed]);
+
+    // Another part is parked, and somebody sets the clock, which the kernel does not know any more.
+    let Watched { children, clock } = &mut told.tried.watched;
+    children.add(Part::Recorder, specs::RECORDER);
+    let other = children.list.last_mut().unwrap();
+    let parked = other.go(ChildState::Parked, Cause::TooManyFailures);
+    let now = clock.clock().now();
+    other.tell(Some(parked), now.monotonic(), &mut children.entries);
+    system.says(false);
+    clock.set_civil(now.civil() + 600 * SECOND);
+    told.run(HOURS + 30, Does::Works);
+
+    // The clock has one for the step and one for the trust.
+    assert_eq!(told.store(), 8 + 1 + 2);
+    told.is_open = true;
+    told.run(HOURS + 59, Does::Works);
+    let store = rusqlite::Connection::open(told.folder.store()).unwrap();
+    let clock = "SELECT (boot_ns / 1000000000) || (body ->> '$.after.reason') FROM base_journal \
+                 WHERE kind = 'node.clock.trust_changed' ORDER BY sequence DESC LIMIT 1";
+    let clock: String = store.query_row(clock, [], |row| row.get(0)).unwrap();
+    let looked = told.began.as_secs() + u64::from(HOURS);
+    assert_eq!(clock, format!("{looked}stepped"));
+    told.run(HOURS + 60, Does::Works);
+    let (found, _) = told.ends();
+    let expected = [
+        "1920 api backing_off backing_off ended_unasked 2",
+        "2400 api backing_off backing_off ended_unasked 5",
+        "14400 event_recorder starting parked too_many_failures 0",
+        // 50 more ends have found no room, each with the start and the run before it. The last one had an entry of its own.
+        "14460 api backing_off backing_off ended_unasked 149",
+    ];
+    assert_eq!(
+        (found.len(), &found[7..]),
+        (11, &expected.map(str::to_owned)[..])
+    );
 }

@@ -42,9 +42,9 @@ use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::sleep;
 
 use super::{Answer, Api, Folder, backlog, equipment, nowhere, point, rule, start};
-use crate::COMMANDS_PER_MINUTE;
 use crate::app::State;
 use crate::limits::Limits;
+use crate::{COMMANDS_PER_MINUTE, CommandCount};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 
@@ -225,20 +225,25 @@ impl Building {
         });
         // The driver hears of the device, and a second later the command path looks at it.
         sleep(2 * SECOND).await;
-        let state = move |commands: Commands, commands_per_minute| State {
+        // Nobody closes this one, so a test sees what the API answers when the way of its commands is closed.
+        let fence = Fence::default();
+        let state = move |commands: Commands, command_count| State {
             clock: clock.clone(),
             points: points.clone(),
             events: EventReader::open(&file).unwrap(),
             began: 0,
             rules: Vec::new(),
             commands,
+            pass: fence.pass(),
             boot: boot.clone(),
-            commands_per_minute,
+            command_count,
         };
-        let first = state(Commands::clone(&commands), COMMANDS_PER_MINUTE);
+        let command_count = CommandCount::new(COMMANDS_PER_MINUTE);
+        let first = state(Commands::clone(&commands), command_count.clone());
         Node {
             commands,
             api: Api::of(first, Limits::default()),
+            command_count,
             state: Box::new(state),
             path: path.abort_handle(),
             is_hanging,
@@ -354,24 +359,27 @@ fn written_by(frame: &Bytes) -> Option<PropertyValue> {
 pub struct Node {
     pub api: Api,
     pub commands: NodeCommands,
-    state: Box<dyn Fn(Commands, NonZeroU32) -> State>,
+    /// What each API of this node counts with.
+    command_count: CommandCount,
+    state: Box<dyn Fn(Commands, CommandCount) -> State>,
     path: AbortHandle,
     is_hanging: Arc<AtomicBool>,
     driver: Option<DriverTask>,
 }
 
 impl Node {
-    /// Serves anew with other bounds. What was served before goes on.
+    /// Serves anew with other bounds and a count that begins. What was served before goes on.
     pub fn serve_with(&mut self, limits: Limits, commands_per_minute: u32) {
-        let commands_per_minute = NonZeroU32::new(commands_per_minute).unwrap();
-        let state = (self.state)(Commands::clone(&self.commands), commands_per_minute);
+        self.command_count = CommandCount::new(NonZeroU32::new(commands_per_minute).unwrap());
+        let commands = Commands::clone(&self.commands);
+        let state = (self.state)(commands, self.command_count.clone());
         self.api = Api::of(state, limits);
     }
 
     /// Serves anew, as the start of the API that has this fence.
     pub fn serve_for(&mut self, fence: &Fence) {
         let commands = self.commands.for_part(fence.pass()).unwrap();
-        let state = (self.state)(commands, COMMANDS_PER_MINUTE);
+        let state = (self.state)(commands, self.command_count.clone());
         self.api = Api::of(state, Limits::default());
     }
 

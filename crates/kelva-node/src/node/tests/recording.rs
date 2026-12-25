@@ -1,18 +1,16 @@
 //! What the journal has of the starts and the stops of the node.
 
-use std::future::pending;
 use std::num::NonZeroUsize;
 use std::time::UNIX_EPOCH;
 
 use kelva_base::journal::{PageEnd, Reader};
-use kelva_base::supervision::Fence;
+use kelva_base::supervision::faults::Fault;
 use kelva_runtime::rule::engine_version;
 use serde_json::{Value as Json, json};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 
-use super::building::{Building, Log, SECOND, on_each_line};
+use super::building::{Building, Log, SECOND, on_each_line, until};
 use super::counting::{after, ask};
-use crate::node::parts::{Api, Task};
 use crate::node::{Part, StartFailed, StepEnd};
 
 /// The body of the last entry, which is that of a stop.
@@ -171,14 +169,11 @@ async fn a_first_start_with_a_clock_before_1970_has_its_entry_and_its_service() 
     assert_eq!(ask(&building, by), ["2 1"]);
 }
 
-/// A task that never ends takes the place of the API.
 #[tokio::test(start_paused = true)]
 async fn a_part_that_was_given_up_is_named_in_the_last_entry() {
-    let (building, mut node) = Building::with_node().await;
-    let (stop, _never_heard) = oneshot::channel();
-    let task = Task::spawn(pending());
-    let fence = Fence::default();
-    node.node.parts.api = Some(Api { stop, task, fence });
+    let (building, node) = Building::with_node().await;
+    let hangs = node.node.parts.supervisor.put_in(Part::Api, Fault::Stall);
+    until("the API hangs", || hangs.is_taken()).await;
     let stopped = node.node.stop().await;
     assert_eq!(stopped.steps[0], (Part::Api, StepEnd::TookTooLong));
     let last = last(&building);

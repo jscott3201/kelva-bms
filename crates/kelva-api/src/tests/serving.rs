@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Heartbeat, Pulse};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -17,8 +17,10 @@ use crate::serve;
 use crate::serve::{ServeError, Server};
 
 /// The API on a port of its own.
-struct Node {
-    address: SocketAddr,
+pub struct Node {
+    pub address: SocketAddr,
+    /// What a supervisor sees of it.
+    pub pulse: Pulse,
     stop: oneshot::Sender<()>,
     served: JoinHandle<Result<(), ServeError>>,
 }
@@ -28,45 +30,51 @@ impl Node {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
-        let serving = serve(listener, site.state(), Heartbeat::default(), async {
+        let heartbeat = Heartbeat::default();
+        let pulse = heartbeat.pulse();
+        let serving = serve(listener, site.state(), heartbeat, async {
             let _ = stopped.await;
         });
         Self {
             address,
+            pulse,
             stop,
             served: tokio::spawn(serving),
         }
     }
 
-    async fn start_with(site: &Site, limits: Limits) -> Self {
+    pub async fn start_with(site: &Site, limits: Limits) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
         let server = Server::new(listener, site.state(), limits, &operations()).unwrap();
-        let serving = server.run(Heartbeat::default(), async {
+        let heartbeat = Heartbeat::default();
+        let pulse = heartbeat.pulse();
+        let serving = server.run(heartbeat, async {
             let _ = stopped.await;
         });
         Self {
             address,
+            pulse,
             stop,
             served: tokio::spawn(serving),
         }
     }
 
-    async fn get(&self, path: &str) -> Answer {
+    pub async fn get(&self, path: &str) -> Answer {
         let connection = TcpStream::connect(self.address).await.unwrap();
         let host = self.address;
         let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
         exchange(connection, request.as_bytes()).await
     }
 
-    async fn follow(&self) -> Follower<TcpStream> {
+    pub async fn follow(&self) -> Follower<TcpStream> {
         let connection = TcpStream::connect(self.address).await.unwrap();
         Follower::new(connection, &self.address.to_string(), None).await
     }
 
     /// Stops it and waits for the end.
-    async fn stop(self) {
+    pub async fn stop(self) {
         self.stop.send(()).unwrap();
         self.served.await.unwrap().unwrap();
     }

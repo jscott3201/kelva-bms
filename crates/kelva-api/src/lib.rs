@@ -11,8 +11,8 @@
 //! # Serving it
 //!
 //! ```no_run
-//! use kelva_api::{COMMANDS_PER_MINUTE, State, WatchedRule, serve};
-//! # use kelva_base::{clock::{BootId, Clock}, id::EquipmentId, supervision::Heartbeat};
+//! use kelva_api::{COMMANDS_PER_MINUTE, CommandCount, State, WatchedRule, serve};
+//! # use kelva_base::{clock::{BootId, Clock}, id::EquipmentId, supervision::{Fence, Heartbeat}};
 //! # use kelva_faults::{reader::EventReader, recorder::Recording};
 //! # use kelva_points::{command::Commands, table::Intake};
 //! # async fn start(
@@ -25,6 +25,7 @@
 //! #     began: u64,
 //! #     boot: BootId,
 //! #     heartbeat: Heartbeat,
+//! #     fence: &Fence,
 //! #     stop: tokio::sync::oneshot::Receiver<()>,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
 //! let state = State {
@@ -38,8 +39,9 @@
 //!         monitor: recording.monitor(),
 //!     }],
 //!     commands,
+//!     pass: fence.pass(),
 //!     boot,
-//!     commands_per_minute: COMMANDS_PER_MINUTE,
+//!     command_count: CommandCount::new(COMMANDS_PER_MINUTE),
 //! };
 //! let listener = tokio::net::TcpListener::bind("127.0.0.1:8470").await?;
 //! let stop = async {
@@ -76,6 +78,7 @@ mod app;
 mod body;
 pub mod catalog;
 mod changes;
+mod command_count;
 mod door;
 mod event_id;
 mod http;
@@ -88,6 +91,7 @@ mod serve;
 mod stream;
 
 pub use app::{State, WatchedRule};
+pub use command_count::CommandCount;
 pub use limits::COMMANDS_PER_MINUTE;
 pub use problem::Code;
 pub use serve::{ServeError, serve};

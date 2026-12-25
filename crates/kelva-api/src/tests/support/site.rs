@@ -11,7 +11,7 @@ use kelva_base::clock::trust::{Reading, SimulatedTrust};
 use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_base::store::Store;
-use kelva_base::supervision::Heartbeat;
+use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_faults::event::Evaluated;
 use kelva_faults::reader::EventReader;
 use kelva_faults::recorder::{Backlog, Now, Recording, Status};
@@ -29,8 +29,8 @@ use kelva_runtime::rule::FaultRule;
 use kelva_runtime::sink::{FrameQueue, FrameReceiver, FrameSink, frame_queue};
 
 use super::{last_entry, nowhere, recorder_id, stamps};
-use crate::COMMANDS_PER_MINUTE;
 use crate::app::{State, WatchedRule};
+use crate::{COMMANDS_PER_MINUTE, CommandCount};
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 pub const RULE: &str = "AHU-0039";
@@ -131,6 +131,8 @@ pub struct Site {
     pub clock: SimulatedClock,
     pub intake: Intake,
     pub folder: Folder,
+    /// Of every API that this serves.
+    pub fence: Fence,
     /// No event of this start of the node was there yet when the journal had this number.
     began: u64,
     instance: Instance,
@@ -178,6 +180,7 @@ impl Site {
             clock,
             intake,
             folder,
+            fence: Fence::default(),
             instance,
             queue,
             backlog,
@@ -200,8 +203,9 @@ impl Site {
                 monitor: self.recording.monitor(),
             }],
             commands: self.commands.clone(),
+            pass: self.fence.pass(),
             boot: nowhere::boot(),
-            commands_per_minute: COMMANDS_PER_MINUTE,
+            command_count: CommandCount::new(COMMANDS_PER_MINUTE),
         }
     }
 
@@ -383,11 +387,11 @@ impl Site {
         Self::start(clock, intake, folder)
     }
 
-    /// Ends what runs the rule, while the API goes on.
-    pub fn end_the_rule(self) -> (SimulatedClock, Intake, Folder) {
+    /// Ends what runs the rule, while the API goes on for as long as what this gives is there.
+    pub fn end_the_rule(self) -> (SimulatedClock, Intake, Folder, Fence) {
         drop(self.queue);
         assert_eq!(self.recording.stop().unwrap().unstored, 0);
-        (self.clock, self.intake, self.folder)
+        (self.clock, self.intake, self.folder, self.fence)
     }
 }
 

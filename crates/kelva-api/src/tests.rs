@@ -10,6 +10,7 @@ mod door;
 mod events;
 mod following;
 mod guide;
+mod kept_workers;
 mod listening;
 mod points;
 mod schema;

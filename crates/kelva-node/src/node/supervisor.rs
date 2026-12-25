@@ -22,7 +22,8 @@
 //! that holds up a single call for the whole stall limit has the run given up like any other that hangs. That does not count
 //! as [one failure too many](restart), and makes the next back-off longer.
 //!
-//! Nothing happens to another service that is stalled, and when one ends the node stops in order.
+//! The specification can also say that it is never parked, as that of the API does. When a service is not started again at
+//! all, nothing happens to it while it is stalled, and the node stops in order when it ends. No part is like that today.
 //!
 //! # A stop goes before that
 //!

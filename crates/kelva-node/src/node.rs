@@ -73,16 +73,16 @@
 //! again: that one has one entry a minute, or one an hour when it is replaced each time and never parked for it. When the
 //! store does not take an entry, there is another one a minute later.
 //!
-//! The recorder, the loader or the state writer is given up then, and another one takes its place. Nothing more happens to
-//! the API. Every other part is a core part, and the node cannot go on without it: the process [ends at once](CoreFault).
+//! These four are services: one that hangs is given up then, and another one takes its place. Every other part is a core
+//! part, and the node cannot go on without it: the process [ends at once](CoreFault).
 //!
 //! The same thread watches [the clock](Timekeeping): whether its time of day can be trusted, and whether somebody has set
 //! it. The answer is one for the whole node, and the journal has each change of it.
 //!
 //! # A part that ends by itself
 //!
-//! When a core part ends without being asked, the process ends as for one that hangs. The recorder, the loader and the state
-//! writer are started again in place, after a wait that doubles from one second. When one of them fails a fourth time in ten
+//! When a core part ends without being asked, the process ends as for one that hangs. A service is started again in place,
+//! after a wait that doubles from one second. When the recorder, the loader or the state writer fails a fourth time in ten
 //! minutes, or two of its threads hang, it is parked: it stays down until the node is started again. The node and every rule
 //! that has its engine go on.
 //!
@@ -93,9 +93,9 @@
 //! by itself. A call to the disk that takes longer than the thirty seconds has it replaced as when it hangs elsewhere, and the
 //! wait before the next one doubles, but this is none of the four failures.
 //!
-//! The API is not started again. When it ends, [`Node::until_it_is_to_stop`] tells of it, and then the node has to be
-//! stopped like any other time. What is left of it would show old values. Its fence is closed as soon as the node learns
-//! that it has ended.
+//! The API is never parked, because nobody could see a point or end a command without it. However often it fails, another
+//! one is started after a minute at the latest, on the same socket. That one waits for a disk that hangs. From the moment
+//! when an API ends or is given up, its connections end and it begins no further write. One that has begun goes on.
 //!
 //! # The end of the process at once
 //!
@@ -112,6 +112,7 @@
 //! `docs/design/command-authority.md` (AIO-15). What the journal has of a start and a stop is in the data schema note,
 //! `docs/design/data-and-service-patterns.md` (AIO-446).
 
+mod api;
 mod aside;
 pub mod claims;
 mod codes;
@@ -351,8 +352,8 @@ impl Node {
         }
     }
 
-    /// Waits until the node is to stop: somebody asks for it, or the API ends without being asked.
-    /// [Stop](Self::stop) it then in either case. It does not come back when the node cannot go on, because the process
+    /// Waits until the node is to stop: somebody asks for it, or a service ends that nothing starts again. None is like that
+    /// today. [Stop](Self::stop) it then in either case. It does not come back when the node cannot go on, because the process
     /// [ends](CoreFault) then.
     ///
     /// The log says how the parts are doing while this runs.

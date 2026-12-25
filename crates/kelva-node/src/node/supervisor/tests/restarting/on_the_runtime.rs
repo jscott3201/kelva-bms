@@ -5,12 +5,10 @@ use kelva_base::supervision::RunsOn;
 
 use super::*;
 
-/// Three of its starts may hang, and it is never parked.
+/// Three of its starts may hang, and it is never parked. It has less time to end, so that the tests are shorter.
 const TASK: ChildSpec = ChildSpec {
-    restart_limit: None,
-    hanging_limit: 3,
     stop_limit: SECOND.saturating_mul(3),
-    ..SPEC.on_the_runtime()
+    ..specs::API
 };
 
 impl Tried {
@@ -136,7 +134,8 @@ fn a_start_is_given_up_when_a_stop_begins_also_while_the_runtime_is_silent() {
 
 /// Each of them keeps a worker. One comes back in the end, and nothing is left of it.
 #[test]
-fn tasks_that_hang_keep_no_start_away_and_each_is_forgotten_when_it_has_ended() {
+fn tasks_that_hang_keep_no_start_away_and_each_is_told_and_forgotten_when_it_has_ended() {
+    let log = Log::new();
     let mut tried = Tried::new(TASK);
     for seconds in [1, 2, 4, 8] {
         tried.falls_silent();
@@ -150,12 +149,38 @@ fn tasks_that_hang_keep_no_start_away_and_each_is_forgotten_when_it_has_ended() 
         assert_eq!(tried.look_after(SECOND), ChildState::Running);
     }
     assert!((0..4).all(|at| !is_gone(&tried, at)));
+    let told = |words| log.with(words).len();
+    let (lost, free) = ("keeps a worker", "is free again");
+    assert_eq!((told(lost), told(free)), (4, 0));
     tried.run(2).has_ended.store(true, Ordering::Relaxed);
     tried.look_after(Duration::ZERO);
     assert_eq!(
         [0, 1, 2, 3].map(|at| is_gone(&tried, at)),
         [false, false, true, false]
     );
+    assert_eq!((told(lost), told(free)), (4, 1));
+}
+
+/// It has five seconds for that after its abort. A thread has a line for no part of this.
+#[test]
+fn a_task_that_ends_soon_after_its_abort_and_a_thread_that_hangs_are_no_lost_workers() {
+    let log = Log::new();
+    let mut tried = Tried::new(TASK);
+    let task = tried.newest();
+    tried.falls_silent();
+    for _ in 0..7 {
+        tried.look_after(SECOND);
+    }
+    task.has_ended.store(true, Ordering::Relaxed);
+    tried.look_after(SECOND);
+
+    let mut tried = Tried::new(SPEC);
+    tried.falls_silent();
+    for _ in 0..60 {
+        tried.newest().heartbeat.mark();
+        tried.look_after(SECOND);
+    }
+    assert_eq!(log.with("worker"), [""; 0]);
 }
 
 /// Its failures alone park it, although it has no room for a single thread that hangs.

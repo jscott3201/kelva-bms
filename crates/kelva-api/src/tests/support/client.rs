@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::response::Response;
@@ -220,7 +220,8 @@ pub fn without_chunks(mut bytes: &[u8]) -> Vec<u8> {
     whole
 }
 
-/// The operations of the node, and one that reads and one that changes something, which both panic.
+/// The operations of the node, one that reads and one that changes something, which both panic, and one that blocks its
+/// thread for as long as a test holds [`BLOCKS`].
 pub fn operations() -> Vec<Operation> {
     let mut all = OPERATIONS.to_vec();
     for (method, effect) in [(Method::Get, Effect::Read), (Method::Post, Effect::Change)] {
@@ -234,11 +235,26 @@ pub fn operations() -> Vec<Operation> {
             ..OPERATIONS[0]
         });
     }
+    all.push(Operation {
+        name: "tests.block",
+        path: "/api/v0/tests/block",
+        parameters: &[],
+        route: |method| on(method, blocks),
+        ..OPERATIONS[0]
+    });
     all
 }
 
 async fn panics() -> Response {
     panic!("this is what the test is about")
+}
+
+/// Only one test holds it.
+pub static BLOCKS: Mutex<()> = Mutex::new(());
+
+async fn blocks() -> Response {
+    drop(BLOCKS.lock());
+    Response::default()
 }
 
 /// A stream as a client reads it.

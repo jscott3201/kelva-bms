@@ -7,27 +7,30 @@ use std::time::Instant;
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::store::Store;
+use kelva_base::supervision::RestartRule;
 use kelva_base::supervision::faults::{Fault, Injected};
 use kelva_bench_device::Point as Simulated;
 use serde_json::{Value as Json, json};
 
 use super::*;
 use crate::node::Why;
+use crate::node::api::ApiService;
 use crate::node::journal;
 use crate::node::parts::{Parts, RunningDriver};
 use crate::node::tests::building::{
     Building, Exits, Folder, Log, Running, SECOND, boot, until, untrusted,
 };
 use crate::node::tests::recording::{changes, runs_before};
+use crate::node::tests::watching::lose_for_good;
 
-mod blocked_workers;
+pub mod blocked_workers;
 mod ending;
 mod gone;
 pub mod hanging;
 mod keeps_changing;
 mod overruns;
-mod recorder;
-mod replacing;
+pub mod recorder;
+pub mod replacing;
 mod restarting;
 mod told_later;
 
@@ -110,6 +113,51 @@ impl Looker {
             thread::sleep(SECOND / 10_000);
         }
         !exits.has_one()
+    }
+
+    /// Looks on this thread, where the test has the lines of it in its log. For a node whose own supervisor [has
+    /// ended](end_of_the_supervisor), and that can go on.
+    pub fn look_here(&self, time: Duration, clock: &SimulatedClock) {
+        clock.advance(time);
+        let mut children = lock(&self.children);
+        // Nobody sends the runtime a wake-up any more.
+        children.runtime_answers = None;
+        let fault = children.round(clock.clock().now().monotonic(), || false);
+        assert_eq!(fault, None);
+    }
+
+    /// Whether `part` has ended, also when no look has found that yet.
+    pub fn has_ended(&self, part: Part) -> bool {
+        lock(&self.children).child(part).has_ended_unasked()
+    }
+
+    /// Whether the run of `part`, or its start, says that it is at the store.
+    pub fn is_at_the_store(&self, part: Part) -> bool {
+        let children = lock(&self.children);
+        children
+            .child(part)
+            .served
+            .as_ref()
+            .unwrap()
+            .is_at_the_store()
+    }
+
+    /// Whether nothing is left of what was given up of `part`.
+    pub fn is_rid_of_all(&self, part: Part) -> bool {
+        let children = lock(&self.children);
+        children
+            .child(part)
+            .served
+            .as_ref()
+            .unwrap()
+            .is_rid_of_all()
+    }
+
+    /// Asks what starts the API again.
+    pub fn api<T>(&self, ask: impl FnOnce(&ApiService) -> T) -> T {
+        let children = lock(&self.children);
+        let served = children.child(Part::Api).served.as_ref().unwrap();
+        ask(served.service().as_the_api().unwrap())
     }
 }
 
@@ -347,7 +395,7 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
 }
 
 /// It ends when it hears that nobody has it any more. A panic would end it as well.
-fn end_of_the_supervisor(parts: &mut Parts) -> impl Future<Output = ()> + use<> {
+pub fn end_of_the_supervisor(parts: &mut Parts) -> impl Future<Output = ()> + use<> {
     parts.supervisor.now = channel().0;
     parts.supervisor.end()
 }
@@ -363,12 +411,12 @@ async fn a_node_tells_of_a_stalled_part_that_ends_with_that_state() {
         let mut children = lock(&children);
         let mut all = children.list.iter_mut();
         let child = all.find(|child| child.part == Part::Api).unwrap();
+        child.spec.restart_rule = RestartRule::Never;
         child.spec.stall_limit = Duration::ZERO;
         child.state == ChildState::Stalled
     })
     .await;
-    node.parts.api.as_ref().unwrap().task.cut_off();
-    assert!(matches!(node.until_it_is_to_stop().await, Why::Ended(_)));
+    lose_for_good(Part::Api, &mut node).await;
     let told = log.with("ended without being asked");
     let words = "part=API before=stalled cause=";
     assert!(told.len() == 1 && told[0].contains(words), "{told:?}");
@@ -421,7 +469,7 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     parts.scan.take().unwrap().stop().unwrap();
     let mut gone = vec![Part::Recorder, Part::Scan];
     only_these_are_silent(parts, &gone).await;
-    for service in [Part::Loader, Part::StateWriter] {
+    for service in [Part::Loader, Part::StateWriter, Part::Api] {
         parts.supervisor.take(service).unwrap().await.unwrap();
         gone.push(service);
         only_these_are_silent(parts, &gone).await;
@@ -431,11 +479,6 @@ async fn each_part_marks_the_heartbeat_that_the_supervisor_has_for_it() {
     path.cut_off();
     let _ = path.end().await;
     gone.push(Part::Commands);
-    only_these_are_silent(parts, &gone).await;
-    let api = &mut parts.api.as_mut().unwrap().task;
-    api.cut_off();
-    let _ = api.end().await;
-    gone.push(Part::Api);
     only_these_are_silent(parts, &gone).await;
     let collection = parts.collection.as_mut().unwrap();
     collection.cut_off();

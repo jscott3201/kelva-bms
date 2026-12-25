@@ -5,7 +5,8 @@
 //!
 //! - **So many commands in a minute.** The ledger keeps every request for good, also a refused one. A program
 //!   that asks without end would fill the disk, and then nobody could write. What is over the limit is refused
-//!   without asking the ledger.
+//!   without asking the ledger. The [count](CommandCount) is of all callers, and an API that is started again goes on
+//!   with it.
 //! - **One command at a time.** Commands wait for their turn here and not in the command path. So one whose
 //!   caller is gone by then is never carried out, and the answer to a release waits for few of them at the device.
 //! - **A few commands that wait.** Each holds a connection. If all could wait, no connection would be left for a
@@ -23,9 +24,7 @@
 //! A caller that hangs up takes nothing back that the command path has. One that still waits here for its turn
 //! does, and so does one that waits when the node stops: the ledger never hears of it.
 
-use std::collections::VecDeque;
-use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_base::clock::{BootId, Clock, MonotonicTime};
@@ -38,6 +37,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio::time::{sleep, timeout};
 
 use crate::answer::claim::ClaimAnswer;
+use crate::command_count::CommandCount;
 use crate::limits::Limits;
 use crate::problem::{Code, Key, Problem};
 
@@ -57,8 +57,8 @@ pub(crate) struct Changes {
     /// The run of the boot clock, which the ends of the claims are told by.
     boot: BootId,
     clock: Clock,
-    /// The commands that the command path was given in the last minute.
-    count: Mutex<Count>,
+    /// The commands that the command path was given in the last minute, by this API and by those before it.
+    count: CommandCount,
     /// The places of the commands that wait for their turn.
     places: Semaphore,
     /// The turn of the one command that the command path has.
@@ -74,7 +74,7 @@ impl Changes {
     pub(crate) fn new(
         commands: Commands,
         boot: BootId,
-        commands_per_minute: NonZeroU32,
+        count: CommandCount,
         clock: Clock,
         limits: Limits,
         stopping: watch::Receiver<bool>,
@@ -83,10 +83,7 @@ impl Changes {
             commands,
             boot,
             clock,
-            count: Mutex::new(Count {
-                most: usize::try_from(commands_per_minute.get()).unwrap_or(usize::MAX),
-                taken: VecDeque::new(),
-            }),
+            count,
             places: Semaphore::new(limits.waiting_commands),
             turn: Arc::new(Semaphore::new(1)),
             reading: Arc::new(Semaphore::new(1)),
@@ -107,7 +104,7 @@ impl Changes {
         if !is_stopping && let Some(answer) = self.commands.repeat_of_open(&request) {
             return self.tell(answer, self.clock.now().monotonic());
         }
-        self.has_room(Count::wait)?;
+        self.has_room(CommandCount::wait)?;
         let Ok(place) = self.places.try_acquire() else {
             return Err(not_asked("Too many commands wait already"));
         };
@@ -125,7 +122,7 @@ impl Changes {
         };
         drop(place);
         // Others had their turn since.
-        self.has_room(Count::take)?;
+        self.has_room(CommandCount::take)?;
         let asked = self.clock.now().monotonic();
         // It is taken here. From now on nothing that this caller does changes what becomes of it.
         let answer = self.commands.write(request);
@@ -263,17 +260,14 @@ impl Changes {
     /// When it has to wait at all.
     fn has_room(
         &self,
-        ask: impl FnOnce(&mut Count, MonotonicTime) -> Option<Duration>,
+        ask: impl FnOnce(&CommandCount, MonotonicTime) -> Option<Duration>,
     ) -> Result<(), Problem> {
-        let now = self.clock.now().monotonic();
-        // Nothing under the lock can panic halfway.
-        let mut count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(wait) = ask(&mut count, now) else {
+        let Some(wait) = ask(&self.count, self.clock.now().monotonic()) else {
             return Ok(());
         };
         let why = format!(
             "The node takes {} commands in a minute, from all callers together",
-            count.most
+            self.count.most()
         );
         Err(Problem::too_many_commands(&why, wait))
     }
@@ -355,34 +349,6 @@ impl Changes {
     }
 }
 
-/// The commands of the last minute.
-#[derive(Debug)]
-struct Count {
-    most: usize,
-    /// When each was handed on, the oldest first.
-    taken: VecDeque<MonotonicTime>,
-}
-
-impl Count {
-    /// How long the next one has to wait at `now`. `None` when it need not.
-    fn wait(&mut self, now: MonotonicTime) -> Option<Duration> {
-        let left = |taken: &MonotonicTime| taken.saturating_add(MINUTE).checked_duration_since(now);
-        let is_past = |taken: &mut MonotonicTime| left(taken).is_none_or(|left| left.is_zero());
-        while self.taken.pop_front_if(is_past).is_some() {}
-        let is_full = self.taken.len() >= self.most;
-        self.taken.front().and_then(left).filter(|_| is_full)
-    }
-
-    /// The same, and counts it when it need not wait.
-    fn take(&mut self, now: MonotonicTime) -> Option<Duration> {
-        let wait = self.wait(now);
-        if wait.is_none() {
-            self.taken.push_back(now);
-        }
-        wait
-    }
-}
-
 /// A command that did not get its turn. The next one may.
 fn not_asked(why: &str) -> Problem {
     Problem::too_many_commands(why, Duration::ZERO)
@@ -391,37 +357,4 @@ fn not_asked(why: &str) -> Problem {
 /// Whether the end of a claim is decided, or behind it.
 fn has_an_end(claim: &Claim) -> bool {
     matches!(claim.state, ClaimState::Ending { .. } | ClaimState::Over(_))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_minute_has_more_commands_than_it_may_wherever_it_begins() {
-        let at = |seconds: u64| MonotonicTime::from_origin(Duration::from_secs(seconds));
-        let mut count = Count {
-            most: 3,
-            taken: VecDeque::new(),
-        };
-        for (now, wait) in [
-            (0, None),
-            (20, None),
-            (50, None),
-            (59, Some(1)),
-            (60, None),
-            (61, Some(19)),
-            (79, Some(1)),
-            (80, None),
-            (80, Some(30)),
-            (110, None),
-            (1000, None),
-        ] {
-            let expected = wait.map(Duration::from_secs);
-            assert_eq!(count.wait(at(now)), expected, "{now}");
-            assert_eq!(count.take(at(now)), expected, "{now}");
-            assert!(count.taken.len() <= 3);
-        }
-        assert_eq!(count.taken.len(), 1);
-    }
 }

@@ -13,15 +13,15 @@ publish.workspace = true
 # The clock a test or the bench steps. A crate of the node enables it in [dev-dependencies] only.
 simulated-clock = []
 # The faults that a test puts into a part of the node. A crate of the node enables it in [dev-dependencies] only.
-fault-injection = ["tokio", "tokio/rt", "tokio/sync"]
+fault-injection = ["tokio", "tokio/rt"]
 # The check of the schemas of what a crate writes into the journal. A crate enables it in [dev-dependencies] only.
 journal-schemas = ["store"]
 # The node store and the journal in it. A crate that keeps something there enables this; the command line tool
 # does not.
 store = ["dep:rusqlite", "dep:serde", "dep:serde_json"]
-# The wait of a part that marks its heartbeat meanwhile. A part that runs on Tokio enables this; the command line
-# tool does not.
-tokio = ["dep:tokio"]
+# The wait of a part that marks its heartbeat meanwhile, and the wait for the end of a start. A part that runs on Tokio
+# enables this; the command line tool does not.
+tokio = ["dep:tokio", "tokio/sync"]
 # The site's time zone, and the copy of the zone data that is bundled with the node. A crate that works out local
 # time enables this; the command line tool does not, so that it does not carry the copy.
 time-zone = ["dep:jiff", "dep:jiff-tzdb"]

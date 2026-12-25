@@ -149,10 +149,17 @@ impl<N: News> Message<N> {
         self.own.after(refused_of(&self.earlier))
     }
 
-    /// How many entries of what this one is to tell were known to be refused when it was made. One that was on its way
-    /// then is none of them.
-    pub(super) const fn known_refused(&self) -> u64 {
-        self.own.refused
+    /// How many of the entries before it are still on their way.
+    pub(super) fn before_it(&self) -> usize {
+        let earlier = self.earlier.iter();
+        earlier.filter(|sent| sent.is_on_its_way()).count()
+    }
+
+    /// Whether an entry of what this one is to tell is known to be refused. One that is on its way is not.
+    pub(super) fn is_known_to_miss_one(&self) -> bool {
+        let since_the_stored = self.earlier.iter().rev();
+        let mut since_the_stored = since_the_stored.take_while(|sent| !*sent.is_stored.borrow());
+        self.own.refused > 0 || since_the_stored.any(|sent| !sent.is_on_its_way())
     }
 
     /// Says that the store has it.
