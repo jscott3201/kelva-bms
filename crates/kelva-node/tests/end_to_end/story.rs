@@ -62,13 +62,14 @@ fn timeline(page: &Json) -> Vec<String> {
         .collect()
 }
 
-/// Warming, restarted and clear. A fan that does not start, and a restart of the node while it does not: the fault is
-/// there again after the warm-up. The fan proves. The device is lost and comes back. The device says that the fan
-/// status is in fault, and then no more.
+/// Warming, restarted and clear. A fan that does not start, and a restart of the node while it does not: the rule goes on
+/// from where it was, and says the fault again in its second frame. The fan proves. The device is lost and comes back. The
+/// device says that the fan status is in fault, and then no more. The node is away for longer than a period, and the rule
+/// starts fresh.
 ///
 /// Every frame is on time, so each run of the program begins because the node started or the inputs came back, and the
-/// story is told the same way every time, to the second. Only the first frame of a node is due as it starts, and says that
-/// the rule is loading when the loader has not made the engine by then.
+/// story is told the same way every time, to the second. Only the first frame of the first node is due as it starts, and
+/// says that the rule is loading when the loader has not made the engine by then.
 #[tokio::test(start_paused = true)]
 async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_way_every_time() {
     let mut building = Building::new().await;
@@ -87,7 +88,11 @@ async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_w
     let stopped = building.stop().await;
     assert!(stopped.is_in_order(), "{stopped:#?}");
     drop(stopped);
-    building.start("first").await;
+    // The next instant of the rule is five seconds after its last frame. The device has answered by then.
+    building.clock.advance(Duration::from_secs(1));
+    let wait = building.start_between_frames("first").await;
+    assert_eq!(wait, Duration::from_secs(4));
+    building.until_the_first_frame().await;
     building.until_it_says("fault", is_fault).await;
 
     building.device.release_fan_status().await.unwrap();
@@ -109,6 +114,15 @@ async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_w
         .until_it_says("input held: device fault", device_fault)
         .await;
     building.device.answer_truly();
+    building.until_it_says("clear", is_clear).await;
+
+    let stopped = building.stop().await;
+    assert!(stopped.is_in_order(), "{stopped:#?}");
+    drop(stopped);
+    building.clock.advance(Duration::from_secs(6));
+    let wait = building.start_between_frames("first").await;
+    assert_eq!(wait, Duration::from_secs(4));
+    building.until_the_first_frame().await;
     let cleared = building.until_it_says("clear", is_clear).await;
 
     let page = building.until_the_last_event_is(cleared, "clear").await;
@@ -125,26 +139,29 @@ async fn a_fan_that_fails_to_start_and_a_device_that_is_lost_are_told_the_same_w
         "14:30:20 1.2 inputs_back: clear; missing before: nothing",
         // The fan is commanded on, and does not prove.
         "14:30:40 1.2 inputs_back: fault; missing before: nothing",
-        // The node restarts while the fan does not prove. The clock stood while it did. v0.1 keeps no snapshot
-        // (kelva-runtime's crate doc), so the program starts fresh. By the fault-detection note (Outages), a restart
-        // after an orderly stop with no reading missed goes on from its snapshot: change these lines when snapshots land.
-        "14:30:40 2.1 load: not_evaluated warming Fan_On_Off_Status__Supply_Fan never_read; missing before: not_known",
-        "14:30:45 2.2 inputs_back: not_evaluated restarted; missing before: nothing",
-        "14:31:00 2.2 inputs_back: fault; missing before: nothing",
+        // The node restarts while the fan does not prove, and is back before the next instant of the rule. So the rule
+        // missed nothing and goes on from its last state (the fault-detection note, "Outages"). Its first frame has no
+        // answer, because nobody watched the time before it.
+        "14:30:45 2.1 restored: not_evaluated restarted; missing before: not_known",
+        "14:30:50 2.1 restored: fault; missing before: nothing",
         // The fan proves.
-        "14:31:05 2.2 inputs_back: clear; missing before: nothing",
+        "14:30:55 2.1 restored: clear; missing before: nothing",
         // The device is lost. Its values are stale 14 seconds after its last answer, before the driver counts it as lost
-        // at the end of the third read that it misses.
-        "14:31:20 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan stale; missing before: nothing",
-        "14:31:25 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan down; missing before: nothing",
+        // at the end of the third read that it misses. In the first run of a session such an event looks like one that can
+        // be the first, so the API does not say that nothing is missing before it.
+        "14:31:05 2.1 restored: not_evaluated input_held Fan_On_Off_Status__Supply_Fan stale; missing before: not_known",
+        "14:31:10 2.1 restored: not_evaluated input_held Fan_On_Off_Status__Supply_Fan down; missing before: not_known",
         // It answers again.
-        "14:31:30 2.3 inputs_back: not_evaluated restarted; missing before: nothing",
-        "14:31:45 2.3 inputs_back: clear; missing before: nothing",
+        "14:31:15 2.2 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:31:30 2.2 inputs_back: clear; missing before: nothing",
         // The device says that the fan status is in fault.
-        "14:31:50 2.3 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan device_fault; missing before: nothing",
+        "14:31:35 2.2 inputs_back: not_evaluated input_held Fan_On_Off_Status__Supply_Fan device_fault; missing before: nothing",
         // It no longer does.
-        "14:31:55 2.4 inputs_back: not_evaluated restarted; missing before: nothing",
-        "14:32:10 2.4 inputs_back: clear; missing before: nothing",
+        "14:31:40 2.3 inputs_back: not_evaluated restarted; missing before: nothing",
+        "14:31:55 2.3 inputs_back: clear; missing before: nothing",
+        // The node is away while an instant of the rule passes. So the rule starts fresh.
+        "14:32:05 3.1 load: not_evaluated restarted; missing before: not_known",
+        "14:32:20 3.1 load: clear; missing before: nothing",
     ];
     let first = "warming Fan_On_Off_Status__Supply_Fan never_read;";
     let told = timeline(&page).into_iter();

@@ -1,5 +1,6 @@
 //! What a node stores of its rule when it stops, and what the next one does with that.
 
+mod going_on;
 mod last_look;
 
 use std::num::NonZeroUsize;
@@ -9,6 +10,7 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use kelva_base::clock::SimulatedClock;
 use kelva_base::digest::Digest;
 use kelva_base::id::EquipmentId;
 use kelva_base::store::faults::At;
@@ -27,14 +29,14 @@ use tokio::task::yield_now;
 use tokio::time::advance;
 
 use super::*;
+use crate::configuration::{binding_basis, rows_of};
 use crate::node::StepEnd;
 use crate::node::tests::building::{
     Building, Folder, Log, ON, Running as Node, SECOND, boot, left, until, untrusted,
 };
 use crate::node::tests::counting::ask;
 
-/// The rule judges in the fourth frame of a run and not before, and has one each five seconds.
-const WARM_UP: Duration = Duration::from_secs(15);
+const FAN: Simulated = Simulated::SupplyFanCommand;
 
 const LOST: &str = "WARN the store does not have the last state of every fault rule rules=1 cause=";
 
@@ -49,15 +51,27 @@ pub fn by_hand(building: &Building, does: &str) {
     store.execute_batch(does).unwrap();
 }
 
-/// An instance that nobody needs, and that is not of this node.
-fn a_spare(building: &Building) -> Instance {
+/// The time of day goes on by so many seconds, and the boot clock does not.
+fn set_by(clock: &SimulatedClock, seconds: i64) {
+    let now = clock.clock().now().civil();
+    let by = Duration::from_secs(seconds.unsigned_abs());
+    clock.set_civil(if seconds < 0 { now - by } else { now + by });
+}
+
+/// The rule of the building on points that nobody reads.
+fn bound(building: &Building) -> BoundRule {
     let (configuration, clock) = (building.configuration(), building.clock.clock());
     let points = configuration.points().iter().map(|it| it.point.clone());
-    let latest = Intake::new(points, clock.clone(), 1)
-        .unwrap()
-        .latest_values();
+    let latest = Intake::new(points, clock, 1).unwrap().latest_values();
     let inputs = configuration.inputs().iter().cloned();
+    let rows = rows_of(configuration.site()).unwrap();
     let bound = configuration.rule().bind(inputs, &latest).unwrap();
+    bound.with_basis(|point| binding_basis(&rows, point))
+}
+
+/// An instance that nobody needs, and that is not of this node.
+fn a_spare(building: &Building) -> Instance {
+    let (bound, clock) = (bound(building), building.clock.clock());
     let losses = Losses::new(clock.clone());
     let book = OrderBook::default();
     Instance::start(bound, spare_equipment(), clock.now(), &book, &losses)
@@ -109,7 +123,11 @@ pub async fn until_the_rule_judges(building: &Building, node: &mut Node) {
 
 /// A building whose first node was stopped after its rule had judged.
 pub async fn after_a_stop() -> Building {
-    let (building, mut node) = Building::with_node().await;
+    after_a_stop_in(Building::new().await).await
+}
+
+async fn after_a_stop_in(building: Building) -> Building {
+    let mut node = building.start("first").await;
     until_the_rule_judges(&building, &mut node).await;
     assert!(rows(&building).is_empty());
     assert!(node.node.stop().await.is_in_order());
@@ -170,37 +188,6 @@ fn of_another_version(building: &Building) {
     let digest = Digest::of(&sealed);
     let seal = "UPDATE runtime_snapshot SET digest = ?";
     assert_eq!(store.execute(seal, [digest.as_bytes()]), Ok(1));
-}
-
-/// With a snapshot that it could use, with none, and with one of another version.
-#[tokio::test(start_paused = true)]
-async fn a_rule_starts_fresh_whatever_is_stored_and_another_version_is_one_entry_of_one_start() {
-    let refused = |building: &Building| {
-        let entries = "SELECT concat_ws(' ', start, actor_name, subject_kind, body) FROM base_journal \
-                       WHERE kind = 'runtime.snapshots.refused'";
-        ask(building, entries)
-    };
-    let nothing: fn(&Building) = |_| ();
-    let one = r#"2 Node node_service {"engine_version":"0.12.0","snapshots":1}"#;
-    for (does, entries) in [
-        (nothing, vec![]),
-        (|it| by_hand(it, "DELETE FROM runtime_snapshot"), vec![]),
-        (of_another_version, vec![one]),
-    ] {
-        let building = after_a_stop().await;
-        does(&building);
-        let began = building.clock.clock().now().monotonic();
-        let mut node = building.start("first").await;
-        assert_eq!(refused(&building), entries);
-        until_the_rule_judges(&building, &mut node).await;
-        let now = building.clock.clock().now().monotonic();
-        let took = now.checked_duration_since(began).unwrap();
-        assert!(took >= WARM_UP, "{took:?}");
-        node.crash().await;
-        let node = building.start("first").await;
-        assert_eq!(refused(&building), entries);
-        assert!(node.node.stop().await.is_in_order());
-    }
 }
 
 /// The journal takes nothing, or nobody can read the snapshots.

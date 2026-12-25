@@ -2,8 +2,8 @@
 //!
 //! - As a process of its own, on loopback UDP, in real time: the signals, the exit codes, the log on stderr, and what
 //!   one process leaves for the next ([`site`]). [`slice`] walks the thin slice from the device to the API and back,
-//!   in [`core_fault`] a part fails without which the node cannot go on, in [`restarted_api`] the API comes back, and in
-//!   [`overrunning`] a scan thread loses frames.
+//!   in [`core_fault`] a part fails without which the node cannot go on, in [`restarted_api`] the API comes back, in
+//!   [`going_on`] the rule goes on in the next process, and in [`overrunning`] a scan thread loses frames.
 //! - In this process, on a simulated clock and a link in memory ([`building`]): [`story`] tells the whole story of
 //!   one fan, the same way every time.
 //! - Started as root, the node refuses ([`as_root`]). A test that runs as root starts every other node as another user
@@ -26,6 +26,7 @@ mod building;
 mod core_fault;
 mod ending;
 mod failure_outlasts_delay;
+mod going_on;
 #[path = "../../src/node/tests/made_up_zones.rs"]
 mod made_up_zones;
 #[path = "../node_user/mod.rs"]

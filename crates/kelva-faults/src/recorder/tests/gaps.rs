@@ -289,3 +289,24 @@ proptest! {
         }
     }
 }
+
+/// What a rule does that waits for its stored state, when the clock is set right between two instants. The frame after that
+/// can be dropped as well.
+#[test]
+fn an_instant_that_a_rule_left_out_is_no_lost_frame_and_one_that_was_dropped_beside_it_is() {
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let recorder = recorder(&folder);
+    let lost = |frame| {
+        let change = recorder.held().changes.take(frame).unwrap();
+        change.event.lost.frames
+    };
+    assert_eq!(lost(fan.frame(false, false)), 0);
+    for dropped in [0, 1] {
+        fan.clock.advance(PERIOD * (1 + dropped));
+        let mut frame = fan.frame(false, false);
+        assert_eq!(frame.skipped, 1 + u64::from(dropped));
+        (frame.left_out, frame.skipped) = (1, 0);
+        assert_eq!(lost(frame), u64::from(dropped));
+    }
+}

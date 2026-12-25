@@ -1,14 +1,16 @@
 //! What the node does with the last states of its fault rules: the [state writer](kelva_runtime::state_writer) stores them
-//! at an orderly stop, and the next start says how many of them another version of the engine wrote. No rule goes on from
-//! one yet.
+//! at an orderly stop. The next start says how many of them another version of the engine wrote, and hands each rule its own.
+//! Whether the rule goes on from that is [decided there](kelva_runtime::restart).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kelva_base::clock::{BootId, Clock};
+use kelva_base::id::EquipmentId;
 use kelva_base::store::{Store, StoreError};
 use kelva_base::supervision::{Heartbeat, Place};
-use kelva_runtime::snapshot::{ThisStart, refused_by_version};
+use kelva_runtime::binding::BoundRule;
+use kelva_runtime::snapshot::{Found, SHAPE, ThisStart, refused_by_version};
 use kelva_runtime::state_writer::{Captures, Lost, StateWriter, Writing};
 use tracing::{info, warn};
 
@@ -52,6 +54,40 @@ pub(super) fn tell_of_the_refused(journal: &mut Journal, this: &ThisStart) {
             "the journal does not say whether the last states of the fault rules can be used"
         );
     }
+}
+
+/// Reads what the stop before `this` start has stored of `rule` on `equipment`. When the store does not give it, the rule
+/// starts fresh, and the log says why.
+///
+/// # Errors
+///
+/// When the disk does not answer in the time of a step.
+pub(super) async fn look_for(
+    store: &Store,
+    rule: &BoundRule,
+    equipment: EquipmentId,
+    this: ThisStart,
+) -> Result<Found, StartFailed> {
+    let (store, bound) = (store.clone(), rule.clone());
+    let look = move || {
+        let writer = store.writer(&[SHAPE]);
+        let found = writer.and_then(|mut writer| {
+            writer.read(|moment| {
+                Ok::<_, StoreError>(Found::look_for(moment, &bound, equipment, &this))
+            })
+        });
+        found.unwrap_or_else(|why| Found::unreadable(why, &this))
+    };
+    let found = on_disk(Part::Scan, look).await?;
+    if let Some(cause) = found.store_error() {
+        warn!(
+            rule = rule.id(),
+            %equipment,
+            %cause,
+            "the last state of a fault rule cannot be read, so the rule starts fresh"
+        );
+    }
+    Ok(found)
 }
 
 /// Says how many of the states that this start has captured are not in the store, or that nobody knows it. The next start

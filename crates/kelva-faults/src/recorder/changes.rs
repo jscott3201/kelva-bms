@@ -263,7 +263,8 @@ impl Changes {
         })
     }
 
-    /// How many instants between the last frame and this one nobody has told of.
+    /// How many instants between the last frame and this one nobody has told of. The frame tells of those that were missed,
+    /// and of those that the rule left out.
     ///
     /// The count of the queue itself cannot say where the dropped frames were: when a frame comes out of a
     /// full queue, those that were dropped are from after it. A queue never drops its first frame.
@@ -274,7 +275,8 @@ impl Changes {
         let between = frame.due.checked_duration_since(last_due);
         let periods = between.unwrap_or_default().as_nanos() / self.period.as_nanos();
         let periods = u64::try_from(periods).unwrap_or(u64::MAX);
-        periods.saturating_sub(1).saturating_sub(frame.skipped)
+        let told = frame.skipped.saturating_add(frame.left_out);
+        periods.saturating_sub(1).saturating_sub(told)
     }
 }
 

@@ -15,8 +15,8 @@ use crate::restart::Decided;
 ///
 /// There is one for each frame that came due and was looked at, whether the program ran or not. A
 /// frame that was missed has none: the next record counts it in [`skipped`](Self::skipped). An instant that comes
-/// [too soon](crate::restart) for a program that goes on from a stored state is no frame at all. It has none, and nothing
-/// counts it.
+/// [too soon](crate::restart) for a program that goes on from a stored state is no frame at all. It has none and is not
+/// missed, and the next record counts it in [`left_out`](Self::left_out).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
     /// The run of the program that the frame belongs to.
@@ -47,6 +47,9 @@ pub struct Frame {
     /// How many frames came due and were missed since the last that was looked at. They are never made
     /// up for.
     pub skipped: u64,
+    /// How many instants since the last frame, or since the start, came too soon for a stored state. So whoever compares when
+    /// two frames were due does not take them for missed.
+    pub left_out: u64,
     /// The answer.
     pub answer: Answer,
     /// Whether the program ran and nothing was lost since the frame before it in the same run. It is what

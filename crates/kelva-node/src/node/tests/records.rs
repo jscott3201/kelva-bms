@@ -91,7 +91,7 @@ impl Building {
     }
 
     /// Makes the first page of this table one that nobody can read, as a disk does that fails.
-    fn break_table(&self, name: &str) {
+    pub fn break_table(&self, name: &str) {
         let store = Connection::open(self.store()).unwrap();
         let checkpoint = "PRAGMA wal_checkpoint(TRUNCATE)";
         store.query_row(checkpoint, [], |_| Ok(())).unwrap();
