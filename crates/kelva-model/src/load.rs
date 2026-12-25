@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::canonical::MAX_DEPTH;
 use crate::draft::{LARGEST_CALL, MOST_IN_A_CALL};
+use crate::rows::{Fields, RowId};
 
 /// The most bytes that a plan or a publish loads: the head and the changes of the draft together, and for a publish on a
 /// head that moved also the sections of the older head that the draft touches, where they are other ones.
@@ -68,6 +69,14 @@ const KEYS: usize = 3;
 /// [`HEAVIEST_CALL`] has room for them.
 pub(crate) const fn beside_the_fields(key: &str) -> usize {
     ROW + KEYS * allocated(key.len())
+}
+
+/// What a row takes more in [`SiteRows`](crate::rows::SiteRows) than in its section: the name of its record, which stands
+/// there once for all of its rows, and a wider place. A node of a map that has just been split is half empty, so the place
+/// counts twice.
+pub(crate) const fn by_itself(record: &str) -> usize {
+    let wider = size_of::<(RowId, Fields)>() - size_of::<(String, Value)>();
+    allocated(record.len()) + 2 * wider
 }
 
 /// The bytes of a value in a list.

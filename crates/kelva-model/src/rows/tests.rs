@@ -1,5 +1,7 @@
 //! That the rows of a revision are what its documents say, and that the documents of changed rows say the change.
 
+mod of_a_head;
+
 use kelva_base::store::{Store, Writer};
 use serde_json::json;
 
@@ -7,6 +9,18 @@ use super::*;
 use crate::draft::tests::fields;
 use crate::revision::tests::{Folder, by_hand, publish_on};
 use crate::tests::declared;
+
+/// The rows of these records, each by its own name.
+pub(crate) fn rows_of(records: &Value) -> SiteRows {
+    let mut all = SiteRows::new();
+    for (record, rows) in super::records(records.clone()).unwrap() {
+        for (key, row) in rows {
+            let record = record.clone();
+            all.insert(RowId { record, key }, row);
+        }
+    }
+    all
+}
 
 /// A document of a section with the records of the tests.
 fn section(section: Section, says: &Value) -> SectionDocument {

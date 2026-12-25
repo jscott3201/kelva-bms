@@ -75,8 +75,9 @@ pub(crate) struct RuleAnswered {
     /// it, and else why it started fresh. The first run in which the engine accepted a frame has it from that frame on. No
     /// later run has it.
     stored_state: Option<Word<StoredStateCode>>,
-    /// How long the rule was away, from the last frame that the engine accepted before the stop to the next one. It is there
-    /// for `restored` and `gap_too_long` and for nothing else.
+    /// The time from the last frame that the engine accepted before the stop to the next one that could go on from that. A rule
+    /// that starts fresh can run before then, at an instant that came too soon to go on at. It is there for `restored` and
+    /// `gap_too_long` and for nothing else.
     stored_state_gap_ns: Option<u64>,
     /// Where in its period the rule runs, in milliseconds.
     run_offset_ms: u64,

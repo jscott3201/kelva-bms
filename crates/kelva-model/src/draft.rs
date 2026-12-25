@@ -779,8 +779,8 @@ pub(crate) fn digest_of_row(text: Option<&str>) -> RowDigest {
 /// What the site revision with this number has made of each of these rows, for those of which a change of its draft counts.
 /// Never more than one of them is in memory.
 ///
-/// `None` when nobody can say so without the sections: the draft is gone or its index has lost it, or it is not as it was
-/// [published](altered_since).
+/// `None` when nobody can say so without the sections: the draft is gone or its index has lost it, its row leads to a draft
+/// that is not this site revision, or it is not as it was [published](altered_since).
 pub(crate) fn made_in<'a>(
     moment: &Transaction<'_>,
     site_revision: u64,
@@ -789,9 +789,12 @@ pub(crate) fn made_in<'a>(
     let Some(id) = table::of_site_revision(moment, site_revision)? else {
         return Ok(None);
     };
-    let made = read(moment, id).and_then(|draft| match altered_since(moment, &draft)? {
-        None => table::made(moment, id, rows, |made| digest_of_row(made.row.as_deref())).map(Some),
-        Some(_) => Ok(None),
+    let made = read(moment, id).and_then(|draft| {
+        let is_it = draft.state == State::Published(site_revision);
+        if !is_it || altered_since(moment, &draft)?.is_some() {
+            return Ok(None);
+        }
+        table::made(moment, id, rows, |made| digest_of_row(made.row.as_deref())).map(Some)
     });
     match made {
         Err(DraftRefused::Altered(_) | DraftRefused::NoSuchDraft(_)) => Ok(None),

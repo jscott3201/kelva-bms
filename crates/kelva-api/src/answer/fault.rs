@@ -236,8 +236,9 @@ pub(crate) enum RunCause {
 #[schemars(rename = "StoredState")]
 pub(crate) struct StoredStateAnswer {
     code: StoredStateWord,
-    /// How long the rule was away, from the last time that it ran before the stop to the next time. Null unless the code is
-    /// `restored` or `gap_too_long`.
+    /// The time from the last run of the rule before the stop to the next moment at which it could go on. A rule that began
+    /// fresh can have run before that, at a moment that came too soon to go on at. Null unless the code is `restored` or
+    /// `gap_too_long`.
     gap_ms: Option<u64>,
 }
 
@@ -250,11 +251,12 @@ pub(crate) enum StoredStateWord {
     Restored,
     /// Every rule of this kind begins fresh, such as one that counts events.
     ClassStartsFresh,
-    /// The store has none of the rule: it is new here, or the last stop had nothing of it to store.
+    /// The store has none of the rule: it is new here, its equipment has another id, no stop has been in order yet, or the
+    /// last one had nothing of it to store.
     NoSnapshot,
-    /// What is stored cannot be read, or somebody or something has altered it.
+    /// What is stored cannot be read, the store did not give it in time, or somebody or something has altered it.
     Damaged,
-    /// What is stored is from an earlier stop than the last, as after a crash or a loss of power.
+    /// What is stored is from an earlier stop, as after a crash, a loss of power or a start that failed.
     NotTheLastStop,
     /// Another version of the engine stored it.
     OtherEngineVersion,
@@ -264,7 +266,7 @@ pub(crate) enum StoredStateWord {
     RefusedByEngine,
     /// Nobody can tell how long the rule was away, because the clock was not trusted or time may have been lost.
     GapUnknown,
-    /// The rule was away for so long that it may have missed something.
+    /// It was so long until the rule could go on that it may have missed something.
     GapTooLong,
 }
 

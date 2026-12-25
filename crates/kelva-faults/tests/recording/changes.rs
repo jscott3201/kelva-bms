@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use kelva_base::clock::MonotonicTime;
 use kelva_base::store::StoreError;
-use kelva_faults::event::StoredStateCode;
+use kelva_faults::event::{AnswerEvent, StoredStateCode};
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
@@ -283,6 +283,23 @@ fn whatever_a_start_decides_is_in_each_event_of_the_first_run_that_ran_and_in_no
         let second = Some(decision.gap());
         assert_eq!(gaps, [None, second, second, second, second, None]);
     }
+}
+
+/// The rule says the same on both sides of the lost frame, and nothing is new in the event but that.
+#[test]
+fn an_event_that_only_tells_of_a_lost_frame_says_what_the_start_decided_too() {
+    let mut fan = Fan::new();
+    let mut frames = fan.until_clear();
+    let _lost = fan.frame(false, false);
+    frames.push(fan.frame(false, false));
+    let events = events_of(&frames, fan.clock());
+    let [.., clear, gap] = &events[..] else {
+        panic!("{events:?}");
+    };
+    let says = |event: &AnswerEvent| (event.answer.clone(), event.run.number);
+    assert_eq!((says(gap), gap.lost.frames), (says(clear), 1));
+    assert!(clear.run.stored_state.is_some());
+    assert_eq!(gap.run.stored_state, clear.run.stored_state);
 }
 
 /// Its first event is of the frame that it gets first, which is long after the one in which the run began.
