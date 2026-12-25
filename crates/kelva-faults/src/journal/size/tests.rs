@@ -15,7 +15,7 @@ use proptest::prelude::*;
 use serde_json::Value as Json;
 
 use super::*;
-use crate::event::AnswerEvent;
+use crate::event::{AnswerEvent, StoredState, StoredStateCode};
 use crate::store::{StoreError, insertion, open_to_record};
 use crate::tests::events::{event, found, read_after};
 use crate::tests::fan::{Fan, Folder, recorder_id, rule};
@@ -211,6 +211,7 @@ fn event_with_the_most(names: &[&str], outputs: &[(&str, Kind)]) -> AnswerEvent 
     (event.lost.frames, event.lost.events) = (u64::MAX, u64::MAX);
     event.run.number = u64::MAX;
     event.run.cause = RunStart::NotContinuous;
+    event.run.stored_state = StoredState::new(StoredStateCode::GapTooLong, Some(most()));
     event.run.offset = Duration::from_millis(u64::MAX);
     (event.run.origin, event.engine_time, event.due) = (most(), most(), most());
     event.continuous = false;
@@ -246,8 +247,8 @@ fn the_longest_event_is_hardly_longer_than_one_that_can_be() {
     let (program, rule) = (&event.subject.program, &event.subject.rule);
     let longest = longest_event(rule, program, names.into_iter(), outputs.into_iter());
     let slack = length(&longest).checked_sub(length_of(&event)).unwrap();
-    // The word of the halt, the held input and its cause, in quotation marks and not `null`; and times and numbers with a
-    // few digits less.
+    // The word of the halt, the held input and its cause, in quotation marks and not `null`; a longer word for the stored
+    // state, which has no gap; and times and numbers with a few digits less.
     assert!(slack < 120, "{slack}");
 }
 
@@ -293,7 +294,7 @@ fn the_largest_rule_of_the_library_fits_with_a_fifth_to_spare() {
         .unwrap();
     assert!(longest <= LONGEST_BODY / 5 * 4, "{id}: {longest}");
     // So that a longer one is seen where the library moves on or the body grows.
-    assert_eq!((id, longest, count), ("FPB-0006", 5_189, 9));
+    assert_eq!((id, longest, count), ("FPB-0006", 5_270, 9));
 }
 
 /// No rule that can be loaded is so large, so the longest event is made up.
@@ -375,6 +376,7 @@ fn an_event_that_is_as_long_as_may_be_is_stored_and_one_with_a_byte_more_is_not(
         event.session = 1;
         event.due = Duration::from_nanos(i64::MAX.unsigned_abs());
         (event.run.origin, event.engine_time) = (event.due, event.due);
+        event.run.stored_state.as_mut().unwrap().gap = Some(event.due);
         let room = LONGEST_BODY - length_of(&event);
         event.subject.program.content_id += &"x".repeat(room);
         assert_eq!(length_of(&event), LONGEST_BODY);

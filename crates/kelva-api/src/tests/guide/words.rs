@@ -180,7 +180,7 @@ pub fn unknown_words(page: &Page) -> Vec<String> {
 }
 
 /// The tables that have every word of their field, wherever they stand.
-const WHOLE: [&str; 2] = ["quality", "event_log.is"];
+const WHOLE: [&str; 3] = ["quality", "event_log.is", "stored_state.code"];
 
 /// What is wrong in the tables that explain words.
 pub fn wrong_tables(page: &Page) -> Vec<String> {

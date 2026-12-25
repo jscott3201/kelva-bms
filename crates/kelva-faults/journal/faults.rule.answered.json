@@ -315,6 +315,35 @@
       "format": "uint64",
       "minimum": 1,
       "type": "integer"
+    },
+    "stored_state": {
+      "description": "What the start of the node made of the state that the stop before it had stored: `restored` when the rule went on from\nit, and else why it started fresh. The first run in which the engine accepted a frame has it from that frame on. No\nlater run has it.",
+      "enum": [
+        "restored",
+        "class_starts_fresh",
+        "no_snapshot",
+        "damaged",
+        "not_the_last_stop",
+        "other_engine_version",
+        "other_instance",
+        "refused_by_engine",
+        "gap_unknown",
+        "gap_too_long",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stored_state_gap_ns": {
+      "description": "How long the rule was away, from the last frame that the engine accepted before the stop to the next one. It is there\nfor `restored` and `gap_too_long` and for nothing else.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     }
   },
   "required": [
@@ -331,6 +360,8 @@
     "engine_message",
     "run_number",
     "run_cause",
+    "stored_state",
+    "stored_state_gap_ns",
     "run_offset_ms",
     "run_origin_ns",
     "frame_number",

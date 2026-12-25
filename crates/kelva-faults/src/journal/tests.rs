@@ -10,6 +10,12 @@ use super::*;
 use crate::tests::events::{by_hand, event, every_answer, read_after};
 use crate::tests::fan::{Folder, held, recorder_id};
 
+/// What a start can decide with this code. A gap has a length where one counts.
+fn stored_state(code: StoredStateCode) -> StoredState {
+    let gap = Some(Duration::from_nanos(6_250_000_001));
+    StoredState::new(code, gap).unwrap_or_else(|| StoredState::new(code, None).unwrap())
+}
+
 /// The events as they are in a file that was closed and opened again.
 fn there_and_back(events: &[AnswerEvent]) -> Vec<AnswerEvent> {
     let folder = Folder::new();
@@ -28,8 +34,13 @@ fn every_answer_comes_back_as_it_was() {
 }
 
 #[test]
-fn every_start_of_a_run_and_every_quality_comes_back_as_it_was() {
+fn every_start_of_a_run_and_of_the_node_and_every_quality_comes_back_as_it_was() {
     let mut events = Vec::new();
+    for &code in StoredStateCode::ALL {
+        let mut event = event(Answer::Clear);
+        event.run.stored_state = Some(stored_state(code));
+        events.push(event);
+    }
     for &cause in RunStart::ALL {
         let mut event = event(Answer::Clear);
         event.run.cause = cause;
@@ -63,6 +74,7 @@ fn a_word_stands_for_one_case_and_another_word_for_none() {
     check::<Quality>();
     check::<HoldCause>();
     check::<RunStart>();
+    check::<StoredStateCode>();
     check::<Said>();
     check::<Reason>();
     check::<Halt>();
@@ -104,6 +116,18 @@ fn the_stored_words_are_these() {
         (RunStart::InputGap, "input_gap"),
         (RunStart::Panicked, "panicked"),
         (RunStart::NotContinuous, "not_continuous"),
+    ]);
+    words(&[
+        (StoredStateCode::Restored, "restored"),
+        (StoredStateCode::ClassStartsFresh, "class_starts_fresh"),
+        (StoredStateCode::NoSnapshot, "no_snapshot"),
+        (StoredStateCode::Damaged, "damaged"),
+        (StoredStateCode::NotTheLastStop, "not_the_last_stop"),
+        (StoredStateCode::OtherEngineVersion, "other_engine_version"),
+        (StoredStateCode::OtherInstance, "other_instance"),
+        (StoredStateCode::RefusedByEngine, "refused_by_engine"),
+        (StoredStateCode::GapUnknown, "gap_unknown"),
+        (StoredStateCode::GapTooLong, "gap_too_long"),
     ]);
 }
 
@@ -187,6 +211,7 @@ prop_compose! {
     pub(super) fn any_event()(
         answer in prop::sample::select(every_answer(HoldCause::ALL)),
         cause in prop::sample::select(RunStart::ALL),
+        stored_state in prop::option::of(prop::sample::select(StoredStateCode::ALL)),
         [session, number, frame, refused, frames, events] in prop::array::uniform6(any::<u64>()),
         offset in any::<u64>().prop_map(Duration::from_millis),
         // As much as the store has a number for.
@@ -201,7 +226,7 @@ prop_compose! {
     ) -> AnswerEvent {
         AnswerEvent {
             session: session.max(1),
-            run: RunRecord { number, cause, offset, origin },
+            run: RunRecord { number, cause, stored_state: stored_state.map(self::stored_state), offset, origin },
             frame,
             engine_time,
             due,
@@ -249,6 +274,7 @@ proptest! {
 fn entry() -> StoredEntry {
     let mut event = event(held("x", HoldCause::Stale));
     event.due = Duration::from_secs(40);
+    event.run.stored_state = StoredState::new(StoredStateCode::Restored, Some(event.due / 8));
     event.inputs = vec![number_input(21.5)];
     event.outputs = vec![Output {
         name: "yFault".into(),
@@ -309,6 +335,23 @@ fn a_body_that_says_two_things_or_nothing_is_an_error_and_never_an_answer() {
         // One more than an integer of the store holds, which the row of state has for it.
         to(":40000000000", ":9223372036854775808"),
         to(r#""run_cause":"inputs_back""#, r#""run_cause":"other""#),
+        // One that a later build has, and a gap where none counts or none where it does.
+        to(r#""stored_state":"restored""#, r#""stored_state":"other""#),
+        to(
+            r#""stored_state":"restored""#,
+            r#""stored_state":"no_snapshot""#,
+        ),
+        to(r#""stored_state":"restored""#, r#""stored_state":null"#),
+        to(r#""stored_state":"restored","#, ""),
+        to(
+            r#""stored_state_gap_ns":5000000000"#,
+            r#""stored_state_gap_ns":null"#,
+        ),
+        to(r#""stored_state_gap_ns":5000000000,"#, ""),
+        to(
+            r#""stored_state_gap_ns":5000000000"#,
+            r#""stored_state_gap_ns":9223372036854775808"#,
+        ),
         to(r#""continuous":true"#, r#""continuous":1"#),
         to(r#""program_key":""#, r#""program_key":"0"#),
         to(r#""value":"number:21.5""#, r#""value":"number:21.50""#),

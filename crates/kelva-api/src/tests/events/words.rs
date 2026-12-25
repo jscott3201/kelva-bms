@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use kelva_faults::event::{Evaluated, StoredEvent};
+use kelva_faults::event::{Evaluated, StoredEvent, StoredState, StoredStateCode};
 use kelva_faults::recorder::{Now, Status, Unknown, WriteError};
 use kelva_faults::store::StoreError;
 use kelva_points::sample::{DeviceFlags, Value};
@@ -146,6 +146,61 @@ fn every_beginning_of_a_run_has_its_own_word() {
         event.event.run.cause = cause;
         assert_eq!(shown(&event)["run"]["began_because"], word);
     }
+}
+
+/// A gap is never shown shorter than it was.
+#[test]
+fn everything_that_can_become_of_a_stored_state_has_its_own_word_and_a_gap_only_where_one_counts() {
+    let mut event = any_event();
+    let gap = Some(PERIOD + Duration::from_nanos(1));
+    for (code, gap, word, gap_ms) in [
+        (StoredStateCode::Restored, gap, "restored", json!(5001)),
+        (
+            StoredStateCode::ClassStartsFresh,
+            None,
+            "class_starts_fresh",
+            Json::Null,
+        ),
+        (StoredStateCode::NoSnapshot, None, "no_snapshot", Json::Null),
+        (StoredStateCode::Damaged, None, "damaged", Json::Null),
+        (
+            StoredStateCode::NotTheLastStop,
+            None,
+            "not_the_last_stop",
+            Json::Null,
+        ),
+        (
+            StoredStateCode::OtherEngineVersion,
+            None,
+            "other_engine_version",
+            Json::Null,
+        ),
+        (
+            StoredStateCode::OtherInstance,
+            None,
+            "other_instance",
+            Json::Null,
+        ),
+        (
+            StoredStateCode::RefusedByEngine,
+            None,
+            "refused_by_engine",
+            Json::Null,
+        ),
+        (StoredStateCode::GapUnknown, None, "gap_unknown", Json::Null),
+        (
+            StoredStateCode::GapTooLong,
+            gap,
+            "gap_too_long",
+            json!(5001),
+        ),
+    ] {
+        event.event.run.stored_state = Some(StoredState { code, gap });
+        let expected = json!({"code": word, "gap_ms": gap_ms});
+        assert_eq!(shown(&event)["run"]["stored_state"], expected);
+    }
+    event.event.run.stored_state = None;
+    assert_eq!(shown(&event)["run"]["stored_state"], Json::Null);
 }
 
 #[test]

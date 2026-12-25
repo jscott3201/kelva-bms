@@ -4,7 +4,10 @@ use std::time::{Duration, SystemTime};
 
 use kelva_base::id::EquipmentId;
 use kelva_runtime::frame::{Answer, InputRecord, Output, RunStart};
+use kelva_runtime::restart::Decided;
 use kelva_runtime::rule::ProgramIdentity;
+
+use crate::journal::code::Code;
 
 /// An event as it is stored, with its place among all events.
 #[derive(Clone, Debug, PartialEq)]
@@ -99,11 +102,67 @@ pub struct RunRecord {
     pub number: u64,
     /// Why the run began. In every one but a [restored](RunStart::Restored) one the program is in a fresh state.
     pub cause: RunStart,
+    /// What the start of the node made of the state that the stop before it had stored. Every event of the first run with a
+    /// frame that the engine accepted has it, from that frame on. It is `None` before that, and in every later run.
+    pub stored_state: Option<StoredState>,
     /// Where in its period the instance ran: its [offset](kelva_runtime::offset::Offset), in whole milliseconds.
     /// A replay runs the frames at the same one. No other time here has it in it.
     pub offset: Duration,
     /// When its first frame was due, on the same count as [`AnswerEvent::due`].
     pub origin: Duration,
+}
+
+/// What a start of the node [decided](kelva_runtime::restart) about the state that the stop before it had stored of a rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredState {
+    /// Whether the rule went on from it, or why it started fresh.
+    pub code: StoredStateCode,
+    /// How long the rule was away: from the last frame that its engine accepted before the stop to the next one. It is there
+    /// for [`Restored`](StoredStateCode::Restored) and for [`GapTooLong`](StoredStateCode::GapTooLong), and for no other.
+    pub gap: Option<Duration>,
+}
+
+impl StoredState {
+    /// `None` when no start decides this: a gap where none counts, or none where it does.
+    pub(crate) fn new(code: StoredStateCode, gap: Option<Duration>) -> Option<Self> {
+        let is_measured = matches!(
+            code,
+            StoredStateCode::Restored | StoredStateCode::GapTooLong
+        );
+        (is_measured == gap.is_some()).then_some(Self { code, gap })
+    }
+
+    /// The same for what the runtime says. It is `None` for a code that has no case here, and a test sees to it that there is
+    /// none.
+    pub(crate) fn of(decided: Decided) -> Option<Self> {
+        Self::new(StoredStateCode::from_code(decided.code)?, decided.gap)
+    }
+}
+
+/// Why a rule went on from its stored state, or started fresh. The first that applies is given, in the
+/// [order](kelva_runtime::restart#the-order-of-the-checks) of the checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoredStateCode {
+    /// The rule went on from it.
+    Restored,
+    /// Every rule of its class starts fresh, such as one that counts events.
+    ClassStartsFresh,
+    /// There was none.
+    NoSnapshot,
+    /// It could not be read, or it was not as it had been stored.
+    Damaged,
+    /// It was from an earlier stop.
+    NotTheLastStop,
+    /// Another version of the engine had stored it.
+    OtherEngineVersion,
+    /// It was of another program, or of a rule that was bound to something else or in another way.
+    OtherInstance,
+    /// The engine did not take it, or the instance failed before it had an accepted frame with it. The log says how.
+    RefusedByEngine,
+    /// Nobody could tell how long the gap was.
+    GapUnknown,
+    /// The gap was so long that a reading may have been missed in it.
+    GapTooLong,
 }
 
 /// When a rule last gave an answer, which is fault or clear and never not evaluated.

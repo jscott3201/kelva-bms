@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use self::code::{Code, Halt, Reason, Said, Word};
 pub use self::size::{EventTooLong, longest_event_fits};
-use crate::event::{AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, Subject};
+use crate::event::{
+    AnswerEvent, Evaluated, Lost, RunRecord, StoredEvent, StoredState, StoredStateCode, Subject,
+};
 
 journal_kinds! {
     RuleAnswered = "faults.rule.answered";
@@ -66,6 +68,13 @@ pub(crate) struct RuleAnswered {
     run_number: u64,
     /// Why the program began that run. In every one but a restored one it is in a fresh state.
     run_cause: Word<RunStart>,
+    /// What the start of the node made of the state that the stop before it had stored: `restored` when the rule went on from
+    /// it, and else why it started fresh. The first run in which the engine accepted a frame has it from that frame on. No
+    /// later run has it.
+    stored_state: Option<Word<StoredStateCode>>,
+    /// How long the rule was away, from the last frame that the engine accepted before the stop to the next one. It is there
+    /// for `restored` and `gap_too_long` and for nothing else.
+    stored_state_gap_ns: Option<u64>,
     /// Where in its period the rule runs, in milliseconds.
     run_offset_ms: u64,
     /// When the first frame of the run was due, counted like `due_ns`.
@@ -231,6 +240,8 @@ impl From<&AnswerEvent> for RuleAnswered {
             engine_message: because.message.map(str::to_owned),
             run_number: run.number,
             run_cause: Word(run.cause),
+            stored_state: run.stored_state.map(|state| Word(state.code)),
+            stored_state_gap_ns: run.stored_state.and_then(|state| state.gap).map(nanos),
             run_offset_ms: u64::try_from(run.offset.as_millis()).unwrap_or(u64::MAX),
             run_origin_ns: nanos(run.origin),
             frame_number: *frame,
@@ -269,6 +280,7 @@ impl RuleAnswered {
             run: RunRecord {
                 number: self.run_number,
                 cause: self.run_cause.0,
+                stored_state: self.stored_state()?,
                 offset: Duration::from_millis(self.run_offset_ms),
                 origin: Duration::from_nanos(self.run_origin_ns),
             },
@@ -291,6 +303,15 @@ impl RuleAnswered {
             outputs: { self.outputs.into_iter().map(OutputGiven::output) }
                 .collect::<Option<_>>()?,
         })
+    }
+
+    /// The same for what the start of the node decided, which may be missing.
+    fn stored_state(&self) -> Option<Option<StoredState>> {
+        let Some(Word(code)) = self.stored_state else {
+            return Some(None);
+        };
+        let gap = self.stored_state_gap_ns.map(Duration::from_nanos);
+        StoredState::new(code, gap).map(Some)
     }
 
     /// `None` when something is missing that the answer needs.

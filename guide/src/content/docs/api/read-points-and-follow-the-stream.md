@@ -115,6 +115,30 @@ on without a fresh start.
 After a lost subscription or a jump of the clock the rule first waits for a new reading. Until then it says
 `input_held` with the cause `stale`, also when the point itself is still `ok`.
 
+### See what a rule made of its last state
+
+When you [stop the node](/configure/run-and-stop-the-node/#stop-the-node), it stores the last state of its rules. After
+the next start, `run.stored_state` in an event says whether the rule went on from that, or why it started fresh. Each
+event has it from the first time that the rule runs until it starts fresh for another cause. In the others it is null.
+
+`gap_ms` in it says how long the rule was away: from the last time that it ran before the stop to the first time after.
+It is null unless the code is `restored` or `gap_too_long`.
+
+| `stored_state.code` | What happened |
+| --- | --- |
+| `restored` | The rule went on with what it remembered. |
+| `no_snapshot` | The store had no state of the rule. The rule is new here, or the last stop [kept nothing of it](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop). |
+| `not_the_last_stop` | The state was from an earlier stop. Since then the node crashed, the machine lost power, or a stop could not store a new one. |
+| `gap_too_long` | The rule was away for so long that it may have missed something. |
+| `gap_unknown` | Nobody can tell how long the rule was away. The machine started again and its clock was not trusted, or time may have been lost. On systems other than Linux it is always so. |
+| `other_instance` | The program of the rule, one of its points or a setting of its inputs has [changed](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop) since the stop. |
+| `other_engine_version` | Another version of the node stored the state, with another engine for the rules. |
+| `damaged` | The state could not be read, or it was not as the node had stored it. If you did not alter the store, look for errors of the disk. |
+| `refused_by_engine` | The engine did not take the state, or the rule failed before it had run once with it. The log has the line `a fault rule does not go on from its stored state`, which gives the reason. |
+| `class_starts_fresh` | A rule of this kind always starts fresh, such as one that counts events. |
+
+### Know what an event does not say
+
 An event says what a rule said then. For what it says now, read `rules` in the same answer. There `now`
 can be `unknown`, for example after a restart or when the rule no longer runs.
 

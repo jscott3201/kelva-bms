@@ -2,16 +2,22 @@
 
 use std::time::Duration;
 
+use kelva_base::clock::MonotonicTime;
+use kelva_base::store::StoreError;
+use kelva_faults::event::StoredStateCode;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
 use kelva_runtime::frame::{Answer, HoldCause, InputRecord, Output, RunStart};
+use kelva_runtime::gap::WhyUnknown;
+use kelva_runtime::restart::Decision;
+use kelva_runtime::snapshot::Refusal;
 use rusqlite::Connection;
 
 use crate::fan::{
     COMMAND, Fan, Folder, PERIOD, RESTARTED, STATUS, equipment, held, rule, start, warming,
 };
-use crate::support::{answers, events_of, record};
+use crate::support::{answers, events_of, record, stored};
 
 const FAULT: DeviceFlags = DeviceFlags {
     in_alarm: false,
@@ -203,6 +209,103 @@ fn a_fresh_run_while_the_rule_is_still_restarted_is_an_event_with_its_cause() {
     assert!(events.iter().all(|event| event.lost.frames == 0));
 }
 
+/// Every decision that a start can make about a stored state.
+fn every_decision() -> Vec<Decision> {
+    // One that the runtime learns does not compile here before somebody has added it below.
+    let _ = |decision: &Decision| match decision {
+        Decision::Restored { .. }
+        | Decision::ClassStartsFresh
+        | Decision::GapUnknown(_)
+        | Decision::GapTooLong(_)
+        | Decision::Refused(
+            Refusal::NoSnapshot
+            | Refusal::Unreadable(_)
+            | Refusal::TooLong(_)
+            | Refusal::Altered
+            | Refusal::NotTheLastStop(_)
+            | Refusal::OtherEngineVersion(_)
+            | Refusal::OtherInstance
+            | Refusal::RefusedByEngine(_)
+            | Refusal::FailedAfterIt(_),
+        ) => (),
+    };
+    let at = MonotonicTime::from_origin(Duration::ZERO);
+    let gap = PERIOD + Duration::from_nanos(1);
+    let refusals = [
+        Refusal::NoSnapshot,
+        Refusal::Unreadable(StoreError::Busy),
+        Refusal::TooLong(1),
+        Refusal::Altered,
+        Refusal::NotTheLastStop(3),
+        Refusal::OtherEngineVersion("0.12.0".to_owned()),
+        Refusal::OtherInstance,
+        Refusal::RefusedByEngine("no".to_owned()),
+        Refusal::FailedAfterIt("no".to_owned()),
+    ];
+    let mut all = vec![
+        Decision::Restored { gap, at },
+        Decision::ClassStartsFresh,
+        Decision::GapTooLong(PERIOD * 700),
+    ];
+    all.extend(WhyUnknown::ALL.map(Decision::GapUnknown));
+    all.extend(refusals.map(Decision::Refused));
+    all
+}
+
+/// The run that has it goes on over several events, and whoever reads only the last of them finds it there. The rule had to
+/// wait for its inputs before that run, and misses a frame after it.
+#[test]
+fn whatever_a_start_decides_is_in_each_event_of_the_first_run_that_ran_and_in_no_other() {
+    let mut fan = Fan::new();
+    let mut frames = fan.trip_and_clear();
+    fan.clock.advance(PERIOD);
+    frames.push(fan.frame(true, true));
+    for decision in every_decision() {
+        for decided in frames.iter_mut().filter_map(|it| it.run.decided.as_mut()) {
+            *decided = (&decision).into();
+        }
+        let folder = Folder::new();
+        record(&folder.file(), &frames, fan.clock());
+
+        let file = Connection::open(folder.file()).unwrap();
+        let say = "SELECT concat_ws(' ', body ->> 'run_number', body ->> 'stored_state', body ->> 'stored_state_gap_ns') \
+                   FROM base_journal ORDER BY sequence";
+        let mut say = file.prepare(say).unwrap();
+        let said = say.query_map([], |row| row.get(0)).unwrap();
+        let said: Vec<String> = said.map(Result::unwrap).collect();
+        let gap = decision.gap().map(|gap| format!(" {}", gap.as_nanos()));
+        let second = format!("2 {}{}", decision.code(), gap.unwrap_or_default());
+        assert_eq!(said, ["1", &second, &second, &second, &second, "3"]);
+
+        let read = stored(&folder.file());
+        let states = read.iter().map(|it| it.event.run.stored_state);
+        let gaps: Vec<_> = states.map(|it| it.map(|it| it.gap)).collect();
+        let second = Some(decision.gap());
+        assert_eq!(gaps, [None, second, second, second, second, None]);
+    }
+}
+
+/// Its first event is of the frame that it gets first, which is long after the one in which the run began.
+#[test]
+fn a_recorder_that_takes_over_within_the_run_says_what_the_start_decided_too() {
+    let mut fan = Fan::new();
+    let frames = fan.trip_and_clear();
+    let folder = Folder::new();
+    let (before, after) = frames.split_at(frames.len() - 1);
+    record(&folder.file(), before, fan.clock());
+    let events = stored(&folder.file()).len();
+    record(&folder.file(), after, fan.clock());
+
+    let read = stored(&folder.file());
+    let [first] = &read[events..] else {
+        panic!("{read:?}");
+    };
+    assert_eq!((first.event.run.number, first.event.session), (2, 2));
+    assert!(first.event.frame > 1);
+    let decided = first.event.run.stored_state.unwrap();
+    assert_eq!(decided.code, StoredStateCode::NoSnapshot);
+}
+
 #[test]
 fn a_fault_found_on_a_value_that_is_out_of_service_keeps_the_mark() {
     let mut fan = Fan::new();
@@ -311,6 +414,8 @@ fn a_fault_is_stored_as_this_entry() {
 "engine_message":null,
 "run_number":2,
 "run_cause":"inputs_back",
+"stored_state":"no_snapshot",
+"stored_state_gap_ns":null,
 "run_offset_ms":1813,
 "run_origin_ns":5000000000,
 "frame_number":7,

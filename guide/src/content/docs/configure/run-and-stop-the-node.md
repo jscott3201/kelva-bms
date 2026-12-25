@@ -72,7 +72,8 @@ too, because each rule is then due at another time than before.
 
 You see it in the [events of the rule](/api/read-points-and-follow-the-stream/#read-the-fault-events): those after the
 start have `restored` in `run.began_because`. The first says `not_evaluated` with the reason `restarted`, because nobody
-watched the time before it. The next run of the rule can say `fault` or `clear` again.
+watched the time before it. The next run of the rule can say `fault` or `clear` again. When the rule started fresh
+instead, `run.stored_state` in the same events [says why](/api/read-points-and-follow-the-stream/#see-what-a-rule-made-of-its-last-state).
 
 ### When a fault rule is parked
 
