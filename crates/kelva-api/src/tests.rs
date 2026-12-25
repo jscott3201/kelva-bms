@@ -10,6 +10,7 @@ mod document;
 mod door;
 mod events;
 mod following;
+mod footprint;
 mod guide;
 mod kept_workers;
 mod listening;

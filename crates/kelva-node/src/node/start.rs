@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_api::{CommandCount, State, WatchedRule};
+use kelva_api::{ApiFootprint, CommandCount, State, WatchedRule};
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::PointId;
 use kelva_base::journal;
@@ -291,6 +291,7 @@ where
     supervisor.runs(Part::Scan);
 
     go_on(asked)?;
+    let footprint = ApiFootprint::default();
     let sources = Sources {
         read,
         collector,
@@ -298,6 +299,7 @@ where
         commands: commands.clone(),
         latest: latest.clone(),
         engines: vec![rule.footprint()],
+        api: footprint.clone(),
         store,
     };
     let rules = vec![WatchedRule {
@@ -317,6 +319,7 @@ where
         pass,
         boot: boot.clone(),
         command_count: command_count.clone(),
+        footprint: footprint.clone(),
     };
     // The one that the socket has: the file may leave the port to the operating system.
     let address = port.local_addr().map_err(StartFailed::Listen)?;

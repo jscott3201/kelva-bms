@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
 
-use super::super::{Meter, Source};
+use super::super::{Kind, Meter, Source};
 use super::*;
 use crate::clock::SimulatedClock;
 
@@ -205,4 +205,32 @@ fn an_answer_to_an_earlier_look_is_none_in_this_one_and_nobody_knows_what_is_lef
         said = meter.readings(PATIENCE).parts.remove(0).said;
     }
     assert_eq!(said, Said::Memory(estimated(9_000)));
+}
+
+/// It is told the times, so no wait decides who comes when.
+#[test]
+fn a_look_at_memory_is_for_whoever_comes_while_the_reading_that_it_began_for_waits_and_for_nobody_later()
+ {
+    let (goes_on, waits) = mpsc::channel::<()>();
+    let waits = Mutex::new(waits);
+    let Source(Kind::Asked(slow)) =
+        Source::estimated(move || waits.lock().unwrap().recv().map_or(0, |()| 700))
+    else {
+        panic!("it is asked");
+    };
+    let began = Instant::now();
+    let at = |seconds| began + Duration::from_secs(seconds);
+    assert_eq!(slow.look(at(0), at(10)), Some(0));
+    assert_eq!(slow.look(at(9), at(19)), Some(0));
+    // The one that has joined waits still, and the look is as old as before.
+    assert_eq!(slow.look(at(10), at(20)), None);
+    // Nor does whoever has joined it wait for good.
+    assert_eq!(slow.answer_after(0, Duration::from_millis(50)), None);
+    goes_on.send(()).unwrap();
+    let said = Said::Memory(estimated(700));
+    assert_eq!(slow.answer_after(0, PATIENCE), Some(said));
+    assert_eq!(slow.look(at(30), at(40)), Some(1));
+    // A later look is as good for whoever joins it as the first.
+    assert_eq!(slow.look(at(39), at(49)), Some(1));
+    assert_eq!(slow.look(at(40), at(50)), None);
 }

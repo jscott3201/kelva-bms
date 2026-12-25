@@ -238,10 +238,11 @@ fn a_part_that_never_answers_holds_up_no_other_and_is_not_asked_again_until_it_h
 }
 
 /// The second part shows that both have asked the first one, because they are asked in this order. Whoever waits by then is
-/// to be woken. In a round where one of them does not wait yet that shows nothing, so there are several rounds.
+/// to be woken. In a round where one of them does not wait yet that shows nothing, so there are several rounds. Every other
+/// one is about memory.
 #[test]
 fn whoever_reads_while_another_one_does_has_the_answer_of_the_same_look_as_soon_as_it_is_there() {
-    for _ in 0..20 {
+    for round in 0..20 {
         let meter = Meter::new(SimulatedClock::starting_at(UNIX_EPOCH).clock());
         let asked: [Arc<AtomicUsize>; 2] = Default::default();
         let (goes, may_go) = mpsc::channel::<()>();
@@ -249,11 +250,24 @@ fn whoever_reads_while_another_one_does_has_the_answer_of_the_same_look_as_soon_
         let slow = move || {
             counts.fetch_add(1, Ordering::SeqCst);
             may_go.lock().unwrap().recv().unwrap();
-            waits(1)
+        };
+        let (slow, said) = if round % 2 == 0 {
+            let slow = move || {
+                slow();
+                waits(1)
+            };
+            (Source::asked(slow), Said::Answered(Ok(waits(1))))
+        } else {
+            let slow = move || {
+                slow();
+                1
+            };
+            let said = Reading::Known(1, Found::Estimated);
+            (Source::estimated(slow), Said::Memory(said))
         };
         let counts = Arc::clone(&asked[1]);
         let at_once = move || waits(counts.fetch_add(1, Ordering::SeqCst) as u64);
-        meter.add("slow", Source::asked(slow));
+        meter.add("slow", slow);
         meter.add("at once", Source::asked(at_once));
         let began = Instant::now();
         thread::scope(|scope| {
@@ -266,7 +280,7 @@ fn whoever_reads_while_another_one_does_has_the_answer_of_the_same_look_as_soon_
             });
             goes.send(()).unwrap();
             for read in reads {
-                assert_eq!(read.join().unwrap(), Said::Answered(Ok(waits(1))));
+                assert_eq!(read.join().unwrap(), said);
             }
         });
         assert_eq!(asked[0].load(Ordering::SeqCst), 1);

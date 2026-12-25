@@ -64,6 +64,9 @@ impl Metering {
         let read = Arc::clone(&sources.read);
         self.meter
             .add("driver", Source::estimated(move || read.memory()));
+        let api = sources.api.clone();
+        self.meter
+            .add("api", Source::estimated(move || api.bytes()));
         self
     }
 
