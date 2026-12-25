@@ -22,7 +22,7 @@ use super::{ConfiguredPoint, references, whole_file};
 /// Every id in it is of its kind, every reference leads to something in it, every input of the rule has one point that
 /// fits. [`check`](super::check) makes one of a file and [`from_rows`](super::from_rows) one of the rows of a revision,
 /// and both ask the same checks.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Site {
     pub(super) port: IpPort,
     pub(super) network: NetworkSettings,

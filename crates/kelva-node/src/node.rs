@@ -5,6 +5,9 @@
 //!
 //! # The order of the start
 //!
+//! Before the first step the start takes the site out of the configuration, as the one value that every part is built from.
+//! When it cannot, nothing is opened.
+//!
 //! 1. The [store](Part::Store) is locked against a second node and opened. When its path turns out to lead
 //!    elsewhere then, it is locked there too. Every table that the node uses is compared with what it should be,
 //!    and the store [counts this start](kelva_base::store::start) and has its [entry in the journal](kelva_base::journal), both
@@ -118,6 +121,7 @@ mod aside;
 pub mod claims;
 mod codes;
 mod entries;
+mod head;
 pub mod health;
 mod journal;
 mod lock;
@@ -142,7 +146,7 @@ use kelva_base::clock::{BootId, Clock};
 use kelva_base::meter::Meter;
 use kelva_base::store::{ChangeError, StoreError};
 use kelva_base::supervision::Heartbeat;
-use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
+use kelva_drivers::bacnet::{InvalidSettings, IpPort, NetworkSettings};
 use kelva_drivers::contract::{Driver, WatchRefused};
 use kelva_faults::recorder;
 use kelva_points::command::StartRefused;
@@ -167,7 +171,7 @@ pub use self::specs::{LAST_LINES, LAST_WORK};
 use self::supervisor::Supervisor;
 pub use self::supervisor::{CoreFault, Exit};
 pub use self::timekeeping::Timekeeping;
-use crate::configuration::Configuration;
+use crate::configuration::{Configuration, NoRow};
 
 /// What a node needs and its configuration does not say.
 #[derive(Debug)]
@@ -180,7 +184,7 @@ pub struct Outside<Connect> {
     pub boot: BootId,
     /// The [port of the API](bind), which nobody can connect to yet.
     pub port: TcpSocket,
-    /// Starts the driver of the network, which marks the heartbeat that it gets. It is called once.
+    /// Starts the driver of the network on a UDP port of the node. It marks the heartbeat that it gets. It is called once.
     pub connect: Connect,
     /// Ends the process when the node cannot go on.
     pub exit: Exit,
@@ -327,7 +331,8 @@ impl Node {
         mut asked: watch::Receiver<bool>,
     ) -> Result<Self, NotStarted>
     where
-        Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
+        Connect:
+            FnOnce(IpPort, NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
     {
         let clock = outside.clock.clone();
         let meter = Meter::new(clock.clone());
@@ -433,6 +438,8 @@ pub enum StartFailed {
     Asked,
     /// The operating system gave no thread for what watches the parts.
     Supervisor(io::Error),
+    /// Something of the site has no row, so nobody could say whether a fault rule may go on. Nothing was opened.
+    NoRow(NoRow),
     /// The store cannot be locked, or another node has it.
     Lock(NotLocked),
     /// The store cannot be opened, or a table in it is not as this node makes it.
@@ -474,6 +481,7 @@ impl fmt::Display for StartFailed {
             Self::Supervisor(error) => {
                 write!(f, "there is no thread to watch the parts: {error}")
             }
+            Self::NoRow(error) => write!(f, "the node cannot run its site: {error}"),
             Self::Lock(error) => error.fmt(f),
             Self::Store(error) => write!(f, "the store cannot be opened: {error}"),
             Self::NotCounted(error) => write!(f, "this start cannot be counted: {error}"),

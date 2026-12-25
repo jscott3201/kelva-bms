@@ -139,14 +139,14 @@ fn summary(configuration: &Configuration) -> String {
     if configuration.defaults().is_empty() {
         text.push_str(" none");
     }
-    let limits = configuration.network().limits;
+    let limits = configuration.site().network().limits;
     let _ = write!(
         text,
         "\nFixed in this build: the node asks for every point each {} s, an answer may take {} s, and the \
          rule runs each {} s.",
         limits.poll_interval.as_secs_f64(),
         limits.request_timeout.as_secs_f64(),
-        configuration.rule().period().seconds(),
+        configuration.site().rule().period().seconds(),
     );
     text
 }

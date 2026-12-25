@@ -174,7 +174,7 @@ async fn a_rule_goes_on_with_a_new_address_or_name_and_starts_fresh_when_a_point
             first.stop().await.unwrap();
         }
         let store = Store::open(&building.store()).unwrap();
-        let equipment = building.configuration().equipment();
+        let equipment = building.configuration().site().equipment();
         let this = this_start(2, &boot("first"));
         let found = look_for(&store, &bound(&building), equipment, this).await;
         let found = format!("{:?}", found.unwrap());
@@ -255,7 +255,7 @@ async fn a_store_that_does_not_open_any_more_gives_no_state_and_the_log_says_why
     building.take_store_away();
     let (log, bound) = (Log::new(), bound(&building));
     let this = this_start(2, &boot("first"));
-    let equipment = building.configuration().equipment();
+    let equipment = building.configuration().site().equipment();
     let found = look_for(&store, &bound, equipment, this).await.unwrap();
     assert_eq!(found.store_error(), Some(&StoreError::Gone));
     let cause = format!("cause={}", StoreError::Gone);
@@ -328,7 +328,7 @@ async fn a_disk_that_does_not_say_what_it_has_of_a_rule_fails_the_start_after_th
     let bound = bound(&building);
     let began = TokioInstant::now();
     let this = this_start(2, &boot("first"));
-    let equipment = building.configuration().equipment();
+    let equipment = building.configuration().site().equipment();
     let look = look_for(&store, &bound, equipment, this);
     let mut look = pin!(look);
     // A thread that hangs keeps Tokio's clock from going on by itself.

@@ -16,10 +16,11 @@ use crate::made_up_zones::none;
 
 /// Every reference in what the check took leads to something, as a second look at it finds.
 fn assert_sound(configuration: &Configuration) {
-    let device = configuration.network().device.id;
+    let site = configuration.site();
+    let device = site.network().device.id;
     let mut points = BTreeSet::new();
     let mut addresses = BTreeSet::new();
-    for it in configuration.points() {
+    for it in site.points() {
         assert!(points.insert(it.point.id), "an id is there twice");
         assert_eq!(it.source.point, it.point.id);
         assert_eq!(it.source.device, device);
@@ -32,13 +33,13 @@ fn assert_sound(configuration: &Configuration) {
             points.contains(point),
             "a command to a point that is not there"
         );
-        let mut points = configuration.points().iter();
+        let mut points = site.points().iter();
         let it = points.find(|it| it.point.id == *point).unwrap();
         let is_text = matches!(it.point.accepts, Accepts::Text);
         assert!(!is_text, "a text is on the allow list");
         assert!(allowed.insert(point), "a point is twice on the allow list");
     }
-    let zone = configuration.time_zone();
+    let zone = configuration.zone_of_the_check();
     assert!(zone.data().zone(zone.name()).is_ok(), "{zone:?}");
     assert!(configuration.api().ip().is_loopback());
     assert!(configuration.store().is_absolute());
@@ -46,21 +47,20 @@ fn assert_sound(configuration: &Configuration) {
     assert!(slots.is_sorted_by(|strong, weak| strong < weak));
     assert!((1..=600).contains(&configuration.commands_per_minute().get()));
 
-    let records = configuration.points().iter().map(|it| it.point.clone());
+    let records = site.points().iter().map(|it| it.point.clone());
     let table = Intake::new(records, Clock::system(), 1)
         .unwrap()
         .latest_values();
-    let rule = configuration.rule();
-    rule.bind(configuration.inputs().iter().cloned(), &table)
-        .unwrap();
+    let rule = site.rule();
+    rule.bind(site.inputs().iter().cloned(), &table).unwrap();
     let delay = rule
         .timers()
         .iter()
         .map(|timer| timer.length)
         .min()
         .unwrap();
-    for input in configuration.inputs() {
-        let mut records = configuration.points().iter().map(|it| &it.point);
+    for input in site.inputs() {
+        let mut records = site.points().iter().map(|it| &it.point);
         let point = records.find(|point| point.id == input.point).unwrap();
         assert!(
             point.stale_after < delay,

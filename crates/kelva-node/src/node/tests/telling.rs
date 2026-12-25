@@ -419,8 +419,8 @@ impl Building {
     ) -> Running {
         let connect = self.connect();
         let (from, told) = (Arc::clone(from), Arc::clone(told));
-        let connect = move |settings, clock: Clock, heartbeat| {
-            let mut driver = connect(settings, clock.clone(), heartbeat)?;
+        let connect = move |port, settings, clock: Clock, heartbeat| {
+            let mut driver = connect(port, settings, clock.clone(), heartbeat)?;
             driver.read = answered(driver.read, move |mut health| {
                 let Some(from) = *from.lock().unwrap() else {
                     return health;
@@ -575,7 +575,7 @@ async fn a_link_that_does_not_open_has_a_line_and_the_node_runs() {
     let building = Building::new().await;
     let link = building.link.clone();
     let tries = AtomicU32::new(0);
-    let connect = move |settings, clock, heartbeat| {
+    let connect = move |_, settings, clock, heartbeat| {
         start_on(settings, clock, heartbeat, move || {
             if tries.fetch_add(1, Ordering::Relaxed) < 2 {
                 return Err(io::Error::from(io::ErrorKind::AddrNotAvailable).into());

@@ -399,8 +399,9 @@ impl From<&StartFailed> for Cause {
     fn from(why: &StartFailed) -> Self {
         Self::StartFailed(match why {
             StartFailed::Asked => return Self::Asked,
-            // The first of them comes before there is a journal.
+            // The first two of them come before there is a journal.
             StartFailed::Supervisor(_)
+            | StartFailed::NoRow(_)
             | StartFailed::Lock(_)
             | StartFailed::Store(_)
             | StartFailed::NotCounted(_) => Part::Store,

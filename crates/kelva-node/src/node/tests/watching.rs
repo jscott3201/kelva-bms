@@ -155,8 +155,10 @@ async fn a_node_that_loses_a_service_which_nothing_starts_again_stops_and_releas
 
 /// The task of another driver takes the place, because a driver's own one is cut off when it is dropped.
 fn end_the_driver(building: &Building, parts: &mut Parts) {
-    let settings = building.configuration().network().clone();
-    let other = building.connect()(settings, building.clock.clock(), Heartbeat::default()).unwrap();
+    let configuration = building.configuration();
+    let (port, settings) = (configuration.site().port(), configuration.site().network());
+    let clock = building.clock.clock();
+    let other = building.connect()(port, settings.clone(), clock, Heartbeat::default()).unwrap();
     parts.driver.as_mut().unwrap().task = other.task;
 }
 
@@ -189,14 +191,14 @@ impl FrameSink for Broken {
 
 fn end_the_scan_thread(building: &Building, parts: &mut Parts) {
     let configuration = building.configuration();
-    let points = configuration.points().iter().map(|it| it.point.clone());
+    let site = configuration.site();
+    let points = site.points().iter().map(|it| it.point.clone());
     let clock = building.clock.clock();
     let table = Intake::new(points, clock.clone(), 1).unwrap();
     let latest = table.latest_values();
-    let bound = { configuration.rule() }
-        .bind(configuration.inputs().iter().cloned(), &latest)
-        .unwrap();
-    let equipment = configuration.equipment();
+    let inputs = site.inputs().iter().cloned();
+    let bound = site.rule().bind(inputs, &latest).unwrap();
+    let equipment = site.equipment();
     let losses = Losses::new(clock.clone());
     let engines = OrderBook::default();
     let instance = Instance::start(bound, equipment, clock.now(), &engines, &losses);

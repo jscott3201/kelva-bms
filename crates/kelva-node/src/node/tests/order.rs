@@ -155,12 +155,12 @@ async fn nobody_can_connect_to_the_api_before_everything_behind_it_is_up() {
         timekeeping: building.system.timekeeping(),
         boot: super::building::boot("first"),
         port,
-        connect: move |settings, clock, heartbeat| {
+        connect: move |port, settings, clock, heartbeat| {
             // Some systems refuse at once, and some let whoever comes too early wait.
             let wait = std::time::Duration::from_millis(100);
             let is_open = TcpStream::connect_timeout(&address, wait).is_ok();
             tell.send(is_open).unwrap();
-            connect(settings, clock, heartbeat)
+            connect(port, settings, clock, heartbeat)
         },
         exit: building.exits.door(),
     };
@@ -225,9 +225,9 @@ async fn a_stop_during_the_start_stops_what_was_started() {
     // While the driver is started: it ends, and the store is closed.
     let (ask, asked) = watch::channel(false);
     let (connect, teller) = (building.connect(), ask.clone());
-    let connect = move |settings, clock, heartbeat| {
+    let connect = move |port, settings, clock, heartbeat| {
         teller.send_replace(true);
-        connect(settings, clock, heartbeat)
+        connect(port, settings, clock, heartbeat)
     };
     let node = building.start_with("first", connect, ask, asked);
     let not_started = node.await.err().unwrap();

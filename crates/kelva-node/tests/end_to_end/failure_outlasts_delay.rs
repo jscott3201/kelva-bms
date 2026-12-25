@@ -24,7 +24,7 @@ fn rule() -> Arc<FaultRule> {
     let file =
         std::fs::read(&path).unwrap_or_else(|error| panic!("{FILE} cannot be read: {error}"));
     let configuration = check(&file, &none()).unwrap_or_else(|refused| panic!("{refused}"));
-    Arc::clone(configuration.rule())
+    Arc::clone(configuration.site().rule())
 }
 
 /// The delay that the failure must outlast before the rule can report it: the longer of the rule's settling time

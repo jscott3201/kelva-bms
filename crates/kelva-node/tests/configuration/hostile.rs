@@ -207,7 +207,7 @@ stale_after_seconds = 60
 fn a_list_has_a_limit_and_a_file_with_the_most_points_fits() {
     let text = with_points(MAX_POINTS);
     assert!(text.len() < MAX_BYTES * 2 / 3, "{}", text.len());
-    assert_eq!(accepted(&text).points().len(), MAX_POINTS);
+    assert_eq!(accepted(&text).site().points().len(), MAX_POINTS);
     let text = with_points(MAX_POINTS + 1);
     assert_found(&text, &[("[[points]] # command", "points", "TooMany")]);
 

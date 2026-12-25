@@ -172,9 +172,10 @@ async fn a_first_start_stores_program_revision_and_binding_of_the_file_as_the_no
     assert_eq!(ask(&building, by), ["node_service Node 1 first 1"]);
 
     let configuration = building.configuration();
+    let site = configuration.site();
     let file = Digest::of(building.file().as_bytes()).to_string();
-    let key = configuration.rule().identity().key;
-    let expected = [format!("{} {file} AHU-0039", configuration.equipment())];
+    let key = site.rule().identity().key;
+    let expected = [format!("{} {file} AHU-0039", site.equipment())];
     let binding = "SELECT concat_ws(' ', equipment, lower(hex(saved_by_file)), bundle_id) FROM runtime_binding \
                    JOIN runtime_program_revision USING (program_key) JOIN runtime_program ON runtime_program.id = program";
     assert_eq!(ask(&building, binding), expected);
@@ -234,7 +235,7 @@ async fn a_store_that_refuses_the_binding_refuses_the_start_and_leaves_no_record
         "{NO_PROGRAM} UPDATE runtime_binding SET number = {highest}"
     ));
 
-    let period = Duration::from_secs(building.configuration().rule().period().seconds());
+    let period = Duration::from_secs(building.configuration().site().rule().period().seconds());
     let (store, clock) = (building.store(), building.clock.clone());
     let guard = on_each_line(move |line| {
         if line.contains(RECORDER_RUNS) {
