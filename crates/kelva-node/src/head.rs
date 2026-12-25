@@ -90,7 +90,7 @@ pub fn read(store: &Store) -> Result<HeadRows, NoHead> {
 ///
 /// # Errors
 ///
-/// [`NoHead::NotWanted`].
+/// [`NoHead::NoZone`], and [`NoHead::NotWanted`] for anything else that is in the way.
 pub fn work_out(
     file: &Configuration,
     head: HeadRows,
@@ -102,6 +102,9 @@ pub fn work_out(
         let mut findings = why.rows.iter().flat_map(|it| &it.findings);
         let is_in_the_way =
             findings.any(|it| matches!(&it.place, At::Row(place) if place.row == zone));
+        if is_in_the_way && file.site().time_zone().is_none() {
+            return NoHead::NoZone(why);
+        }
         let zone_stays = is_in_the_way.then(|| asking::why_the_zone_stays(zone_set));
         NoHead::NotWanted {
             zone_stays: zone_stays.flatten(),

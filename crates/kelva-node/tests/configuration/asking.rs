@@ -20,7 +20,7 @@ use tokio::time::advance;
 use crate::fixture::{accepted, good, set};
 use crate::starts::Starts;
 
-fn with_zone(zone: &str) -> Configuration {
+pub fn with_zone(zone: &str) -> Configuration {
     let line = match zone {
         "" => String::new(),
         zone => format!("time_zone = {zone:?}"),
@@ -211,6 +211,16 @@ async fn a_zone_that_no_node_can_run_by_stays_unless_the_file_has_set_it_and_the
         assert_eq!(wanted.zone.name().as_str(), "America/Chicago");
         // Nobody was asked, because the file names none.
         let refused = work_out(&with_zone(""), head(), &Ok(None)).unwrap_err();
+        assert!(matches!(refused, NoHead::NoZone(_)), "{refused}");
+    }
+    // Something else is wrong, and the zone is not.
+    let pump = (Section::Model, json!({ "pump": { "P1": {} } }));
+    starts
+        .store
+        .put(&[row(json!({ "value": "Asia/Tokyo" })), pump]);
+    for (file, set) in [(&file, &took_too_long), (&with_zone(""), &Ok(None))] {
+        let head = read(starts.store.store()).unwrap();
+        let refused = work_out(file, head, set).unwrap_err();
         assert!(
             matches!(
                 refused,
@@ -222,21 +232,4 @@ async fn a_zone_that_no_node_can_run_by_stays_unless_the_file_has_set_it_and_the
             "{refused}"
         );
     }
-    // Something else is wrong, and the zone is not.
-    let pump = (Section::Model, json!({ "pump": { "P1": {} } }));
-    starts
-        .store
-        .put(&[row(json!({ "value": "Asia/Tokyo" })), pump]);
-    let refused = work_out(&file, read(starts.store.store()).unwrap(), &took_too_long);
-    let refused = refused.unwrap_err();
-    assert!(
-        matches!(
-            refused,
-            NoHead::NotWanted {
-                zone_stays: None,
-                ..
-            }
-        ),
-        "{refused}"
-    );
 }
