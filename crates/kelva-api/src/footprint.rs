@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use axum::body::Bytes;
 use kelva_points::table::Reading;
 
 /// The routes, the channels and the handles of one API.
@@ -28,9 +29,9 @@ pub struct ApiFootprint(Arc<AtomicU64>);
 impl ApiFootprint {
     /// About how many bytes the API takes now, with every connection that is open. Zero when no API is there.
     ///
-    /// It has the bytes of an answer that wait for their caller. Not in it are an answer that is being worked out, a body
-    /// that arrives, and an older reading of the points that a stream keeps while its client takes nothing. Nobody waits
-    /// for whoever asks.
+    /// It has the bytes of an answer that wait for their caller, and the message of a stream that waits behind them. Not in
+    /// it are an answer that is being worked out, and an older reading of the points that a stream keeps while its client
+    /// takes nothing. Nobody waits for whoever asks.
     #[must_use]
     pub fn bytes(&self) -> u64 {
         self.0.load(Relaxed)
@@ -45,6 +46,12 @@ impl ApiFootprint {
         self.take(CONNECTION)
     }
 
+    /// A message of a stream. It counts until the connection has taken it.
+    pub(crate) fn message(&self, words: Vec<u8>) -> Bytes {
+        let taken = self.take(words.len());
+        Bytes::from_owner(Message(words, taken))
+    }
+
     fn take(&self, bytes: usize) -> Taken {
         let fixed = bytes as u64;
         self.0.fetch_add(fixed, Relaxed);
@@ -53,6 +60,14 @@ impl ApiFootprint {
             fixed,
             longest: AtomicU64::default(),
         }
+    }
+}
+
+struct Message(Vec<u8>, #[expect(dead_code, reason = "it counts")] Taken);
+
+impl AsRef<[u8]> for Message {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
     }
 }
 

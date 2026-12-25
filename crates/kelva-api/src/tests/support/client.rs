@@ -421,7 +421,7 @@ impl fmt::Display for Said {
 
 /// A stream without a connection between, to see each thing in the moment in which the stream says it.
 pub struct Tap {
-    words: Receiver<Bytes>,
+    pub words: Receiver<Bytes>,
     waiting: VecDeque<Said>,
 }
 

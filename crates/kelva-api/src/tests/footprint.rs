@@ -116,6 +116,32 @@ async fn an_answer_counts_with_its_length_until_the_caller_has_all_of_it_and_is_
     assert_eq!(length, waits.to_string());
     assert_eq!(answer.json()["points"].as_array().unwrap().len(), 7);
     assert_eq!(bytes(&site).await, idle);
+
+    // The router puts the length into its answers. This one comes from before it.
+    let refused = "GET /api/v0/points HTTP/1.1\r\nHost: elsewhere\r\n\r\n";
+    let refused = api.send(refused).await;
+    assert_eq!(refused.code(), "foreign_host");
+    let length = refused.header("content-length").unwrap();
+    assert_eq!(length, refused.body.len().to_string());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_of_a_stream_counts_until_the_connection_has_taken_it() {
+    let site = Site::new();
+    let api = Api::new(&site);
+    let idle = bytes(&site).await;
+    let mut stream = Tap::open(&api, None).await;
+    let waits = bytes(&site).await - idle;
+    let snapshot = stream.words.recv().await.unwrap();
+    assert_eq!(snapshot.len() as u64, waits);
+    assert_eq!(bytes(&site).await, idle + waits);
+    drop(snapshot);
+    assert_eq!(bytes(&site).await, idle);
+    // And when the stream ends before anybody has taken it.
+    let stream = Tap::open(&api, None).await;
+    assert_eq!(bytes(&site).await, idle + waits);
+    drop(stream);
+    assert_eq!(bytes(&site).await, idle);
 }
 
 /// The buffer of the connection has grown with the snapshot, and stays as it is.
