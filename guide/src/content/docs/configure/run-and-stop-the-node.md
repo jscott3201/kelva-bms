@@ -357,7 +357,7 @@ part of the node itself.
 | `a part was not started` | The next start of the API, the `loader`, the `state writer` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
 | `a part fails more often than a service may, and is started again all the same` | The API has failed a fourth time in 10 minutes. The node goes on starting it, and [you can look for the reason](#when-a-part-fails). The line comes once, and again only when the API was well for 10 minutes in between. |
 | `the store holds up the start of a part, and no other start begins before it is free` | `part` is the API, the event recorder or the `state writer`. It is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Without the event recorder no fault event is stored until then. |
-| `a task that was given up does not end, and keeps a worker of the runtime` | The API hung and was replaced, and the old one still holds a thread of the node. The new API answers. As for a request that hangs, the node has one thread less for its work: report the line, and start the node again if there are more of them. |
+| `a task that was given up does not end, and keeps a worker of the runtime` | The API hung and was given up, and it still holds a thread of the node. Its connections have ended, and the node [starts another one](#when-a-part-fails). As for a request that hangs, the node has one thread less for its work: report the line, and start the node again if there are more of them. |
 | `a task that was given up has ended, and its worker of the runtime is free again` | The old API came to its end after all. It writes nothing any more. |
 | `a part ended without being asked` | A part failed that the node cannot go on without. `cause` says why, and `before` is the state that the part had. The node [ends itself](#when-the-node-ends-itself). |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `runtime_answers=false` means that not only this part hung: the node could not run any other work either. |
@@ -452,8 +452,8 @@ until you start the node again. It is parked as well when two of its threads han
 The event recorder is also parked when it holds the store for too long twice in 10 minutes.
 
 The API is never parked. While it is down, nobody can see a point, write a value or end a write. The node keeps its port,
-so a request that you send then waits, and the next API answers it. A request or a stream that was under way ends without
-a word. Send a command again with the same key then: it is never written twice.
+so a request that you send then waits for the next API. Every connection to the one before ends, and a request or a stream
+that was under way ends without a word. Send a command again with the same key then: it is never written twice.
 
 A slow disk is no failure of the event recorder: it stays, waits up to a minute, and tries again. When a single call to the
 disk takes longer than 30 seconds, the node replaces the event recorder or the `state writer` that waits for it. That is none
@@ -492,7 +492,7 @@ it.
 If the `loader`, the `state writer` or the event recorder is `parked`, or the API fails again and again:
 
 1. For the API, look at `cause` in the line `a part was not started` first. If it names the disk or the port, put that
-   right. The API comes back by itself within a minute.
+   right. The node tries again by itself within a minute.
 2. Otherwise [stop the node](#stop-the-node) and start it again.
 3. If the part fails again, report it as a defect of the node. Add the lines with its name, such as `part=loader`. For the
    `loader`, add the names of the rules that say `loading` or `parked` too.
