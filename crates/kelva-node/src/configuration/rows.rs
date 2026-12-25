@@ -34,7 +34,7 @@ use super::site::{BesideTheRows, Site, checked};
 use super::{ConfiguredPoint, MAX_POINTS, Refused, answer};
 
 /// The setting that names the time zone of the site.
-const TIME_ZONE: &str = "site.time_zone";
+pub(super) const TIME_ZONE: &str = "site.time_zone";
 
 /// Every record that says something of a site. A row of another one is refused, so that a record which is new here cannot be
 /// passed over in silence.
