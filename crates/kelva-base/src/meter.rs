@@ -1,4 +1,5 @@
-//! What the node uses itself: the bytes that it writes, and what its parts say when they are asked.
+//! What the node uses itself: the bytes that it writes, the memory that it takes, and what its parts say when they are
+//! asked.
 //!
 //! [`Meter`] is the one registry of it. A part [adds itself](Meter::add) with a name and with how it is read, and nothing
 //! here names a part. So the log, the health of the node and a budget run read the same numbers, and a part that does not
@@ -14,6 +15,12 @@
 //!   each look runs on a thread of its own and has a limit, and one that has not come back gets no second one. Whoever asks
 //!   meanwhile waits for the same look.
 //!
+//! # Memory
+//!
+//! A part works out how much it takes from what it holds, or from its limits. Nobody can count that to the byte, so there is
+//! no way to add one that says [`Found::Counted`]. Beside the parts each reading has the [memory](Memory) of the whole
+//! process, and what is left of it without them.
+//!
 //! # The figure a day
 //!
 //! It is that of the last 24 whole hours, by the boot clock, counted from when the meter was made. Until there are as many
@@ -28,12 +35,15 @@
 //!
 //! The design is the performance budget note, `docs/design/performance-budget.md` (AIO-393).
 
+mod memory;
+
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+pub use self::memory::Memory;
 use crate::clock::{Clock, Moment};
 use crate::store::{LockTimes, LongestWaits};
 
@@ -72,8 +82,12 @@ pub enum Reason {
     TooShort,
     /// The part was asked and did not answer in time, or it has not answered since an earlier look.
     NoAnswer,
-    /// The part could not read what it counts from, and so it has missed some.
+    /// What the number comes from could not be read, so a count has missed some.
     NotRead,
+    /// The operating system does not say it in a way that the node knows. It does on Linux.
+    NotOnThisSystem,
+    /// The parts together say more than the whole. An estimate among them is too high.
+    PartsSayMore,
 }
 
 impl Reason {
@@ -84,6 +98,8 @@ impl Reason {
             Self::TooShort => "too_short",
             Self::NoAnswer => "no_answer",
             Self::NotRead => "not_read",
+            Self::NotOnThisSystem => "not_on_this_system",
+            Self::PartsSayMore => "parts_say_more",
         }
     }
 }
@@ -191,7 +207,9 @@ enum Kind {
 }
 
 struct Asked {
-    ask: Box<dyn Fn() -> Answer + Send + Sync>,
+    ask: Box<dyn Fn() -> Said + Send + Sync>,
+    /// What is known of the part when it does not answer.
+    silent: Said,
     looks: Mutex<Looks>,
     is_back: Condvar,
 }
@@ -202,7 +220,7 @@ struct Looks {
     is_out: bool,
     /// How many have come back, and what the last of them has brought. `None` when it has failed.
     back: u64,
-    answer: Option<Answer>,
+    answer: Option<Said>,
 }
 
 impl Source {
@@ -230,8 +248,33 @@ impl Source {
     /// close before the node ends.
     #[must_use]
     pub fn asked(ask: impl Fn() -> Answer + Send + Sync + 'static) -> Self {
+        let silent = Said::Answered(Err(Reason::NoAnswer));
+        Self::by(move || Said::Answered(Ok(ask())), silent)
+    }
+
+    /// The memory of a part that works out from what it holds how many bytes that takes. `ask` is called as in
+    /// [`asked`](Self::asked), and what holds there holds here. It may take a lock of the part for as long as a count takes.
+    #[must_use]
+    pub fn estimated(ask: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
+        Self::memory(Found::Estimated, ask)
+    }
+
+    /// The same for a part that knows only its limits, and how many bytes it can take with them. It is not in what the
+    /// parts [say together](Memory::not_accounted).
+    #[must_use]
+    pub fn at_most(ask: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
+        Self::memory(Found::AtMost, ask)
+    }
+
+    fn memory(found: Found, ask: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
+        let silent = Said::Memory(Reading::Unknown(Reason::NoAnswer));
+        Self::by(move || Said::Memory(Reading::Known(ask(), found)), silent)
+    }
+
+    fn by(ask: impl Fn() -> Said + Send + Sync + 'static, silent: Said) -> Self {
         Self(Kind::Asked(Arc::new(Asked {
             ask: Box::new(ask),
+            silent,
             looks: Mutex::default(),
             is_back: Condvar::new(),
         })))
@@ -279,6 +322,9 @@ pub struct Readings {
     pub since: SystemTime,
     /// One for each part, in the order in which they were added.
     pub parts: Vec<PartReading>,
+    /// The memory of the process, read right after `parts` had answered. A part whose look was still out from before this
+    /// one answered with that look.
+    pub memory: Memory,
 }
 
 /// What one part uses.
@@ -304,6 +350,8 @@ pub enum Said {
     },
     /// What it says, or why it says nothing.
     Answered(Result<Answer, Reason>),
+    /// How many bytes of memory it takes now, never [counted](Found::Counted).
+    Memory(Reading),
 }
 
 /// The registry of what the node uses. A clone is the same one.
@@ -376,7 +424,7 @@ impl Meter {
         let answers: Vec<_> = answers.collect();
         // Only now, so that a number of bytes is no older than the lines that tell of it. A part that was added meanwhile
         // comes the next time.
-        let parts = self.with(|parts| {
+        let parts: Vec<_> = self.with(|parts| {
             self.see(parts);
             let read = parts.iter().zip(answers);
             let read = read.map(|((name, source), answer)| PartReading {
@@ -387,6 +435,7 @@ impl Meter {
         });
         Readings {
             since: self.0.since.civil(),
+            memory: Memory::beside(&parts),
             parts,
         }
     }
@@ -419,7 +468,7 @@ impl Asked {
     /// Begins a look on a thread of its own, unless one has not come back. Gives how many had come back before.
     fn look(self: &Arc<Self>) -> u64 {
         /// The look, until it is over: also with a panic, and when there is no thread for it.
-        struct Out(Arc<Asked>, Option<Answer>);
+        struct Out(Arc<Asked>, Option<Said>);
 
         impl Drop for Out {
             fn drop(&mut self) {
@@ -445,7 +494,7 @@ impl Asked {
     }
 
     /// What the part has said since as many looks as `before` had come back. Waits for it for `limit` at most.
-    fn answer_after(&self, before: u64, limit: Duration) -> Option<Answer> {
+    fn answer_after(&self, before: u64, limit: Duration) -> Option<Said> {
         let is_out = |looks: &mut Looks| looks.back == before;
         let waited = self.is_back.wait_timeout_while(self.looks(), limit, is_out);
         let (looks, waited) = waited.unwrap_or_else(PoisonError::into_inner);
@@ -460,7 +509,7 @@ impl Asked {
 }
 
 impl Source {
-    fn said(&self, answer: Option<Answer>) -> Said {
+    fn said(&self, answer: Option<Said>) -> Said {
         match &self.0 {
             Kind::Written {
                 written,
@@ -471,7 +520,7 @@ impl Source {
                 day: written.reading(hours.day()),
                 part_of: *part_of,
             },
-            Kind::Asked(_) => Said::Answered(answer.ok_or(Reason::NoAnswer)),
+            Kind::Asked(asked) => answer.unwrap_or_else(|| asked.silent.clone()),
         }
     }
 }
