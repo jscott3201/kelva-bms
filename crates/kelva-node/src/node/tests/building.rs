@@ -50,6 +50,9 @@ const OPERATOR: usize = 8;
 /// The clock of the node moves in steps of this length, along with that of the tests.
 const STEP: Duration = Duration::from_millis(50);
 
+/// How long [`until`] waits at most.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
 pub const ON: PropertyValue = PropertyValue::Enumerated(1);
 pub const OFF: PropertyValue = PropertyValue::Enumerated(0);
 
@@ -186,17 +189,17 @@ impl System {
     }
 }
 
-/// Waits for something that a thread of the node does. Such a thread waits in real time, so this does too: for half a
-/// minute at most.
+/// Waits for something that a thread of the node does. Such a thread waits in real time, so this does too: for one minute
+/// of real time at most, also on a runtime whose clock is paused. That is half of the time after which a test is killed
+/// with no message.
 pub async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
-    for _ in 0..30_000 {
-        if is_so() {
-            return;
-        }
+    let began = std::time::Instant::now();
+    while !is_so() {
+        let waited = began.elapsed();
+        assert!(waited < LONGEST_WAIT, "not within one minute: {what}");
         thread::sleep(Duration::from_millis(1));
         sleep(STEP).await;
     }
-    panic!("not within half a minute: {what}");
 }
 
 /// Runs the task of a node until it takes the exit of the process itself, which cuts it off there.
@@ -648,20 +651,31 @@ impl Running {
         panic!("the node has read nothing for a minute");
     }
 
-    /// Commands the fan, which succeeds, and gives the id of the claim.
+    /// Waits until the store has how every claim stands. A command is answered when its outcome is known, and when the disk
+    /// is slow or busy just then, its row is `pending` for some time after that. A test that reads the ledger, or takes the
+    /// store or the node away, would find that.
+    pub async fn until_the_store_has_the_claims(&self) {
+        let commands = &self.node.parts.authority.as_ref().unwrap().commands;
+        let has_them = || commands.unrecorded_claims().is_empty();
+        until("the store has how every claim stands", has_them).await;
+    }
+
+    /// Commands the fan, which succeeds, waits until the store has that and gives the id of the claim.
     pub async fn turn_on_the_fan(&self) -> String {
         let value = json!({"kind": "boolean", "boolean": true});
         let (status, claim) = self.api.command(fan(), value).await;
         assert_eq!(status, 200, "{claim}");
+        self.until_the_store_has_the_claims().await;
         claim["id"].as_str().unwrap().to_owned()
     }
 
-    /// Commands the setpoint, which succeeds.
+    /// Commands the setpoint, which succeeds, and waits until the store has that.
     pub async fn set(&self, degrees: f64) {
         let unit = json!({"code": "DEG_C", "scale": "absolute"});
         let value = json!({"kind": "number", "number": degrees, "unit": unit});
         let (status, claim) = self.api.command(setpoint(), value).await;
         assert_eq!(status, 200, "{claim}");
+        self.until_the_store_has_the_claims().await;
     }
 }
 
@@ -679,7 +693,8 @@ impl Api {
         self.command_that_ends(point, value, Json::Null).await
     }
 
-    /// The same, and says when the command ends.
+    /// The same, and says when the command ends. Neither of the two waits for the store. A test that reads the ledger next
+    /// has to wait, with [`Running::until_the_store_has_the_claims`].
     pub async fn command_that_ends(self, point: PointId, value: Json, ends: Json) -> (u16, Json) {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let key = MADE.fetch_add(1, Ordering::Relaxed).to_string();

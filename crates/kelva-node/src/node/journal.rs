@@ -116,6 +116,8 @@ impl Journal {
                 match service {
                     NodeService::Node => by = Some(id),
                     NodeService::EventRecorder => recorder = Some(id),
+                    // It has its id from here on, and nothing acts as it yet.
+                    NodeService::NodeFile => {}
                 }
             }
             let by = by.ok_or(NotCounted::NoId)?;

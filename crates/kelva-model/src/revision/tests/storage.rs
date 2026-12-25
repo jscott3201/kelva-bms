@@ -31,7 +31,7 @@ fn a_kill_leaves_the_old_head_or_the_new_one_and_it_is_whole() {
         let base = base_of(&mut writer, Some(3)).unwrap();
         let publication = Publication {
             base: &base,
-            at: Clock::system().now(),
+            at_utc_us: micros(Clock::system().now().civil()),
             publisher: &Personal::new("J. Meyer".to_owned()),
             summary: "Another fan",
             checked_by: &checked_by,
@@ -78,7 +78,7 @@ fn a_disk_without_room_leaves_the_head_as_it_was() {
     let base = base_of(&mut writer, Some(3)).unwrap();
     let publication = Publication {
         base: &base,
-        at: Clock::system().now(),
+        at_utc_us: micros(Clock::system().now().civil()),
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Many points",
         checked_by: &checked_by,
@@ -106,10 +106,9 @@ fn a_disk_without_room_leaves_the_head_as_it_was() {
 fn is_of(revision: &Revision, publication: &Publication<'_>) -> bool {
     let mut sections = publication.sections.iter();
     let same = |it: &SectionDocument| revision.document(it.section()).digest() == it.digest();
-    let after = publication.at.civil().duration_since(revision.published_at);
     revision.publisher == *publication.publisher
         && revision.summary == publication.summary
-        && after.is_ok_and(|after| after < Duration::from_micros(1))
+        && Some(revision.published_at) == time_from_micros(publication.at_utc_us)
         && sections.all(same)
 }
 
@@ -126,7 +125,7 @@ fn a_publication_of_which_nobody_knows_is_found_out_by_its_revision() {
         let base = base_of(&mut writer, Some(3)).unwrap();
         let publication = Publication {
             base: &base,
-            at: clock.clock().now(),
+            at_utc_us: micros(clock.clock().now().civil()),
             publisher: &Personal::new("J. Meyer".to_owned()),
             summary: "A grant",
             checked_by: &checked_by,
@@ -149,8 +148,11 @@ fn a_publication_of_which_nobody_knows_is_found_out_by_its_revision() {
         let mut writer = super::writer(&left);
         if another {
             clock.advance(Duration::from_micros(1));
-            let at = clock.clock().now();
-            let theirs = Publication { at, ..publication };
+            let at_utc_us = micros(clock.clock().now().civil());
+            let theirs = Publication {
+                at_utc_us,
+                ..publication
+            };
             assert!(writer.change(|change| publish(change, &theirs)).is_ok());
         }
         let again = writer.change(|change| publish(change, &publication));

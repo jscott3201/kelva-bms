@@ -27,13 +27,14 @@ fn measure(name: &str, site: &Site, draft: DraftId) {
         sizes = what.sections.iter().map(|it| it.text().len()).collect();
         let request = Request {
             plan: planned.plan.token,
-            by: &copy.by().actor,
+            by: PublishedBy::Actor(&copy.by().actor),
             summary: "Fans renamed",
             operation: None,
         };
+        let by = request.by.publishing().unwrap();
         let clock = Clock::system();
         let start = clock.now();
-        let written = publisher.write(&mut store, &request, &what, None);
+        let written = publisher.write(&mut store, &request, &by, &what, None);
         times.push(since(&clock, start));
         assert!(written.unwrap().is_some());
     }

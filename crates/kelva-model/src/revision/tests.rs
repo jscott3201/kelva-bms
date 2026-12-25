@@ -135,7 +135,7 @@ pub(crate) fn publish_on(
     let (checked_by, base) = (build(), base_of(writer, base)?);
     let publication = Publication {
         base: &base,
-        at: Clock::system().now(),
+        at_utc_us: micros(Clock::system().now().civil()),
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Supply fan renamed",
         checked_by: &checked_by,

@@ -24,17 +24,20 @@ impl Site {
         number: u8,
         changes: usize,
     ) -> Result<Filler, NotFilled> {
+        let by = self.by();
+        self.opens_marked(number, marked(changes), &by)
+    }
+
+    /// The same with this mark, as this one.
+    pub(crate) fn opens_marked(
+        &mut self,
+        number: u8,
+        mark: Filling,
+        by: &By,
+    ) -> Result<Filler, NotFilled> {
         let head = self.writer.read(revision::head_record).unwrap();
         let read_in = head.map(|head| head.digests.revision());
-        let (by, mark) = (self.by(), marked(changes));
-        let filler = Filler::open(
-            &mut self.writer,
-            id(number),
-            "Roll back",
-            mark,
-            read_in,
-            &by,
-        );
+        let filler = Filler::open(&mut self.writer, id(number), "Roll back", mark, read_in, by);
         filler.map(|it| Filler {
             declared: ALL,
             ..it

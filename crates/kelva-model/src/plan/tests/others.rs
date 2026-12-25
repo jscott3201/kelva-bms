@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::draft::MOST_IN_A_DRAFT;
+use crate::draft::tests::lost;
 use crate::revision::tests::by_hand;
 
 /// A site with two points, and a draft that renames the first one.
@@ -107,7 +108,8 @@ fn another_draft_on_another_record_with_the_same_key_is_not_named() {
     );
 }
 
-/// Somebody has altered it, or the disk has. Nobody could plan anything on its rows until it is mended.
+/// Somebody has altered it, or the disk has, or its index has lost it. Nobody could plan anything on its rows until it is
+/// mended.
 #[test]
 fn a_draft_that_is_altered_does_not_keep_others_from_their_plan() {
     let long = "x".repeat(300);
@@ -119,34 +121,32 @@ fn a_draft_that_is_altered_does_not_keep_others_from_their_plan() {
     let of = format!("WHERE id = '{}'", text_id::<kind::Draft>(2));
     for (does, found) in [
         (
-            format!("model_draft SET title = '' {of}"),
+            format!("UPDATE model_draft SET title = '' {of}"),
             Some((blank.clone(), [1, 2].as_slice())),
         ),
         (
-            format!("model_draft SET author = 'x' {of}"),
+            format!("UPDATE model_draft SET author = 'x' {of}"),
             Some((blank, &[1, 2])),
         ),
+        (lost(2), Some((None, &[1, 2]))),
         // The row is another one then, and nobody knows which.
         (
-            format!("model_draft_change SET key = '{long}' {on}"),
+            format!("UPDATE model_draft_change SET key = '{long}' {on}"),
             Some((title.clone(), &[2])),
         ),
         (
-            format!("model_draft_change SET key = CAST(x'ff' AS TEXT) {on}"),
+            format!("UPDATE model_draft_change SET key = CAST(x'ff' AS TEXT) {on}"),
             Some((title, &[2])),
         ),
         // Nobody can name it.
-        (format!("model_draft SET id = 'x' {of}"), None),
+        (format!("UPDATE model_draft SET id = 'x' {of}"), None),
     ] {
         let (mut site, mine) = renamed();
         let mine = site.change(mine, &json!([["point", pt(2), { "name": "Pump" }]]));
         let theirs = site.open(2);
         let two = json!([["point", pt(1), { "name": "A" }], ["point", pt(2), { "name": "B" }]]);
         site.change(theirs, &two);
-        by_hand(
-            &site.folder,
-            &format!("PRAGMA foreign_keys = OFF; UPDATE {does}"),
-        );
+        by_hand(&site.folder, &format!("PRAGMA foreign_keys = OFF; {does}"));
         let others = site.plan(mine).other_drafts;
         let expected = found.map(|(title, rows)| OtherDraft {
             title,

@@ -2,6 +2,7 @@
 //! so whatever the node cannot have written there is refused, and nothing of it is repeated.
 
 use super::*;
+use crate::draft::filling::FilledBy;
 
 /// A site with a draft that has one change, of `pt_1`, after this was done to its file by hand. No check of a table
 /// stops it.
@@ -14,8 +15,7 @@ fn altered(does: &str) -> (Site, DraftRef) {
         ..point("pt_1", Some(&blower))
     };
     let draft = site.add(draft, &[change]);
-    let does = format!("PRAGMA ignore_check_constraints = ON; {does}");
-    by_hand(&site.folder, &does);
+    by_hand(&site.folder, &damage(does));
     (site, draft)
 }
 
@@ -28,6 +28,9 @@ fn person(from: &str, to: &str) -> String {
 }
 
 const LENGTH: &str = "the length of a text";
+
+/// The last revision of an open draft: the opening, and each change made and taken back.
+const LAST: usize = 1 + 2 * MOST_IN_A_DRAFT;
 
 /// The mark of a draft that is being filled, with these in the place of what the node writes.
 fn mark(code: &str, [first, last, changes]: [&str; 3]) -> String {
@@ -93,6 +96,23 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         ("revision = 0".to_owned(), "revision"),
         ("revision = -2".to_owned(), "revision"),
         (format!("revision = {}", i64::MIN), "revision"),
+        (format!("revision = {}", i64::MAX), "revision"),
+        (format!("revision = {}", LAST + 1), "revision"),
+        (
+            format!("{ended}, {}, revision = {}", by(PERSON, PERSON), LAST + 2),
+            "revision",
+        ),
+        (
+            format!(
+                "state = 'published', site_revision = 1, revision = {}",
+                LAST + 2
+            ),
+            "revision",
+        ),
+        // The index has another one.
+        (format!("id = '{}'", text_id::<kind::Draft>(2)), "id"),
+        ("title = NULL".to_owned(), "title"),
+        ("author = NULL".to_owned(), "author"),
         ("title = ''".to_owned(), "title"),
         ("title = 'Ada' || char(10) || 'Example'".to_owned(), "title"),
         (
@@ -118,6 +138,12 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         (mark("'rollback'", ["1", "-2", "3"]), "filling_last"),
         (mark("'rollback'", ["1", "2", "0"]), "filling_changes"),
         (mark("'rollback'", ["1", "2", "60001"]), "filling"),
+        (
+            mark("'node_file'", ["NULL", "NULL", "0"]),
+            "filling_changes",
+        ),
+        (mark("'node_file'", ["NULL", "NULL", "60001"]), "filling"),
+        (mark("'Node file'", ["NULL", "NULL", "3"]), "filling"),
         (long("filling", LONGEST_TEXT + 1), LENGTH),
         (
             format!(
@@ -145,6 +171,29 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         assert_eq!(refused(done), refusal, "{sets}");
         assert_eq!(site.everything(), before, "{sets}");
         assert!(!format!("{refusal} {refusal:?}").contains("Ada"));
+    }
+}
+
+#[test]
+fn a_draft_with_the_last_revision_that_there_can_be_is_read_before_and_after_its_end() {
+    let ends: [fn(&mut Site, DraftRef); 2] = [
+        |site, at| {
+            site.discard(at);
+        },
+        |site, at| {
+            let published = site.writer.change(|change| publish_as(change, at));
+            assert!(published.is_ok());
+        },
+    ];
+    for (ends, state) in ends
+        .into_iter()
+        .zip([State::Discarded, State::Published(2)])
+    {
+        let (mut site, _) = altered(&format!("UPDATE model_draft SET revision = {LAST}"));
+        let at = site.read(id(1)).unwrap().at;
+        ends(&mut site, at);
+        let found = site.read(id(1)).unwrap();
+        assert_eq!((found.at.revision, found.state), (LAST as u64 + 1, state));
     }
 }
 
@@ -346,6 +395,40 @@ fn the_store_itself_takes_no_draft_that_contradicts_itself() {
         );
     }
     assert_eq!(site.everything(), before);
+}
+
+/// Every mixture of the four columns. The table takes no other one, and the reader neither when the checks are off.
+#[test]
+fn a_mark_is_that_of_a_rollback_or_of_the_node_file_and_never_a_mixture_of_the_two() {
+    let (mut site, _) = altered("");
+    let [checked, unchecked] = [1, 2].map(|_| Connection::open(site.folder.file()).unwrap());
+    let off = "PRAGMA ignore_check_constraints = ON";
+    unchecked.execute_batch(off).unwrap();
+    let rollback = |first, last| Some(Some(FilledBy::Rollback { first, last }));
+    let numbers = ["NULL", "1", "2"];
+    let numbers = numbers.map(|first| numbers.map(|last| [first, last]));
+    for code in ["NULL", "'rollback'", "'node_file'"] {
+        for [first, last] in numbers.into_iter().flatten() {
+            for changes in ["NULL", "3"] {
+                let expected = match (code, first, last, changes) {
+                    ("NULL", "NULL", "NULL", "NULL") => Some(None),
+                    ("'node_file'", "NULL", "NULL", "3") => Some(Some(FilledBy::NodeFile)),
+                    ("'rollback'", "1", "1", "3") => rollback(1, 1),
+                    ("'rollback'", "1", "2", "3") => rollback(1, 2),
+                    ("'rollback'", "2", "2", "3") => rollback(2, 2),
+                    _ => None,
+                };
+                let sets = mark(code, [first, last, changes]);
+                let does = format!("UPDATE model_draft SET {sets}");
+                let is_taken = checked.execute_batch(&does).is_ok();
+                assert_eq!(is_taken, expected.is_some(), "{sets}");
+                unchecked.execute_batch(&does).unwrap();
+                let found = site.read(id(1)).map(|it| it.filling.map(|mark| mark.by));
+                let refused = DraftRefused::Altered("filling");
+                assert_eq!(found, expected.ok_or(refused), "{sets}");
+            }
+        }
+    }
 }
 
 /// No digest says that somebody has altered it, and every one that fits into the column is a time.

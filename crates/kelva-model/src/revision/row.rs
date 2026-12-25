@@ -164,7 +164,7 @@ impl Row {
         }
         let mut row = Self {
             number,
-            published_utc_us: micros(publication.at.civil()),
+            published_utc_us: publication.at_utc_us,
             publisher: publication.publisher.clone(),
             summary: publication.summary.to_owned(),
             node_version: publication.checked_by.node_version.clone(),

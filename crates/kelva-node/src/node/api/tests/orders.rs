@@ -20,9 +20,11 @@ fn order_late(late: &Commands) -> impl Future<Output = Answer> + use<> {
     late.write(request("late", setpoint(), Value::Number(25.0)))
 }
 
-/// Nothing is in front of it, so it is refused at once.
+/// Nothing is in front of it, so it is refused at once. Waits until the store has that, which can be after the answer.
 async fn is_refused(late: &Commands) {
     part_is_over(order_late(late)).await;
+    let has_it = || late.unrecorded_claims().is_empty();
+    until("the store has the refusal", has_it).await;
 }
 
 async fn part_is_over(answer: impl Future<Output = Answer>) {

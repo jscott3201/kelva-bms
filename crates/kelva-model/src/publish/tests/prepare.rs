@@ -59,7 +59,7 @@ fn all_subsystems_are_asked_at_the_same_time() {
         let publish = scope.spawn(|| {
             publisher.publish(&Request {
                 plan: planned.plan.token,
-                by: &actor,
+                by: PublishedBy::Actor(&actor),
                 summary: "Fans renamed",
                 operation: None,
             })

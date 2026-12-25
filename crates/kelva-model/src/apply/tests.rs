@@ -22,7 +22,7 @@ use crate::plan::ToPublish;
 use crate::plan::tests::{documents, pt};
 use crate::publish::tests::stored::nobody_knows;
 use crate::publish::tests::{past_the_subsystems, publisher};
-use crate::publish::{LONGEST_PREPARE, Published, Refused, Request, Subsystem};
+use crate::publish::{LONGEST_PREPARE, Published, PublishedBy, Refused, Request, Subsystem};
 use crate::record::{GRANT, Record};
 use crate::revision::tests::{by_hand, publish_on};
 use crate::section::Section;
@@ -394,7 +394,7 @@ fn publish(publisher: &Publisher, site: &mut Site) -> Result<Published, Refused>
     let planned = publisher.plan(draft)?;
     publisher.publish(&Request {
         plan: planned.plan.token,
-        by: &site.by().actor,
+        by: PublishedBy::Actor(&site.by().actor),
         summary: "Fan renamed",
         operation: None,
     })

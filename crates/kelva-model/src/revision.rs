@@ -56,7 +56,6 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use kelva_base::clock::Moment;
 use kelva_base::digest::Digest;
 use kelva_base::redacted::Personal;
 use kelva_base::site_revision::SiteRevisionRef;
@@ -95,8 +94,9 @@ pub struct Build {
 pub(crate) struct Publication<'a> {
     /// The head that this was made and checked against.
     pub base: &'a Base,
-    /// When it is published.
-    pub at: Moment,
+    /// When it is published: the time of day that the [stamp](kelva_base::journal::Stamp::at_utc_us) of the publication
+    /// has, in microseconds since 1970.
+    pub at_utc_us: i64,
     /// Who publishes it. Nobody checks here whether they may.
     ///
     /// This and the summary are one line of at most [`MAX_WORDS`] bytes. Whoever takes them from a person cleans
@@ -124,7 +124,7 @@ impl fmt::Debug for Publication<'_> {
         let sections = self.sections.iter().map(SectionDocument::section);
         f.debug_struct("Publication")
             .field("base", &self.base.digests)
-            .field("at", &self.at)
+            .field("at_utc_us", &self.at_utc_us)
             .field("checked_by", &self.checked_by)
             .field("sections", &sections.collect::<Vec<_>>())
             .finish_non_exhaustive()
