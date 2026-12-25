@@ -72,6 +72,7 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness and the state of both stop switches, rewritten every 10 s and at once when a switch changes | The node |
 | `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, restore or rollback has the node stopped; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
+| `/run/kelva-updater/window.json` | root, 0644 in the same directory, in memory | Present while a window is open: tells the node which one and until when (“The health window”) | The updater only |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
 **Why builds are under `/var/lib`.** The package manager owns `/usr` and would not know these files, so builds that
@@ -105,7 +106,7 @@ the links in `/usr/bin`; builds are never the package manager's.
   address families limited to Unix sockets, the system-service call filter, and the supplementary groups `kelva`
   (to read the inbox) and `kelva-admin` (to reach the console socket).
 - `kelva-updater-recover.service` runs once at boot, ordered before `kelva-node.service`, and on the failure of any
-  updater unit (`OnFailure=`). It only finishes or undoes file steps that the state record shows in progress; it never
+  updater unit (`OnFailure=`). It only finishes or undoes file steps that the state record shows in progress, and writes the window's file again; it never
   starts the node and never waits on it, so it cannot hold up the node's start.
 - `kelva-updater-window.service`, ordered after `kelva-node.service`, watches a health window, a return window or a
   restore window. The updater starts it after it starts the node, and `kelva-updater-recover` starts it at boot when
@@ -240,6 +241,20 @@ The updater itself never opens the store: every step on node data runs as `kelva
   clock trusted, the state of both stop switches (written at once when one changes), each driver network back to its pre-update link state, each deployment back to its state or the one
   requalification gave it, and the store's published head revision (read before a switch's stop). A file older than
   60 seconds counts as unhealthy.
+
+**How the node knows of a window** (design lead, 2026-12-25, AIO-546). The updater writes `/run/kelva-updater/window.json` before it
+takes the hold away and starts a build, and the window unit writes it again when it opens the window. It has the kind (`health`, `return`,
+`restore` or `rollback`), the version of the build that is watched, the id of the boot, and the end of the window on the boot clock in
+seconds. The updater takes it away at a commit, and in a return only when the hold is in place, so no start falls between the two. After a reboot the directory is empty, so
+`kelva-updater-recover` writes the file before the node starts, whenever it leaves the record with a window open or about to open.
+
+The node reads at most 4 KiB with a strict parser. A window is open for it when the version and the boot are its own and the end has not
+come, so a file that a dead updater left behind ends by itself. Two things ask for it, both for the kind `health` only:
+
+- **Publishing is paused** while it is open, but for the closed list below. A file that is there and cannot be read counts as open.
+- **A start that is refused releases nothing** while it is open ([supervision-recovery.md](supervision-recovery.md), “Loops that never
+  reach the sweep”). A file that cannot be read counts as none, because a value that stays on equipment with nobody behind it is worse
+  than a release too many.
 
 The node reports its own readiness, so a node that lies can keep itself installed; it could do the same by behaving,
 so the window protects against failure, not against a node already taken.

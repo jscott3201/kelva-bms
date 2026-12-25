@@ -545,18 +545,32 @@ write stays on the equipment for the length of the loop:
   start after it ends in the same way until a person has put the cause right. Until v0.6 Command closes, the node writes to
   devices on loopback only, so no real equipment holds such a value.
 
-**From v0.6 a refused start releases first** (design lead, 2026-12-25, AIO-1264). A start that is refused for the node file or for
-the head brings up the driver write half and command authority alone, before it ends with its reason. It releases the claims from
-before as a stop signal does, paced and each one recorded, and what a device did not take the next start tries again. No other part runs, and
-nothing is published. Three rules hold for it:
+**From v0.6 a refused start releases first** (design lead, 2026-12-25, AIO-1264). It holds for every refusal that comes before
+command authority has taken up the claims, but for one of the store itself: the node file, the head, the zone data, or a port of
+the API that is taken. When the ledger has open claims, the start counts itself, brings up the driver write half and command authority
+alone, releases the claims, and then ends with its reason. Its journal entries have its start number, like those of any other
+start. Without open claims it leaves no number and no entry. Nothing is published, and no rule, sequence or service runs. These
+rules hold for it:
 
-- It needs neither the file nor the head. What the driver needs to reach the device stands in the store with each open claim, as it
-  was at the last write: the network with its settings, the address and the place on the device.
-- In the health window of an update it releases nothing, because the updater goes back to the build before, and that build goes on
-  with the claims. After the window, and at the start that a return makes, it does release: nobody else would.
-- Where the store itself refuses, nothing is released, as above.
+- **It releases what a stop signal releases,** so people's overrides too, listed and released. The restricted start keeps those,
+  because that node goes on running and can end them.
+- **It is the sweep of the restricted start:** one network at a time, a hosted BACnet/SC hub brought up for its own network, and
+  the same marks for a claim whose release panicked and for a network that hung. What a device did not take, the next start
+  tries again.
+- **It needs neither the file nor the head.** What the driver needs to reach the device stands in the store with each open claim, as it
+  was at the last write: the network with its settings, the address and the place on the device. When the file cannot even say where
+  the store is, the start takes the place that the service unit names for this one case, `/var/lib/kelva/store/`. Without such a
+  unit it says that it could not look for claims.
+- **In the health window of an update it releases nothing,** because the updater goes back to the build before, and that build goes
+  on with the claims. The node knows the window by the updater's file `/run/kelva-updater/window.json`
+  ([node-updater.md](node-updater.md), "The health window"). A claim that the new build itself has made in the window is then
+  treated as after a crash of that build: its value is listed as an orphan. After the window, and at the start that a return
+  makes, the start does release: nobody else would.
 
-Any other step that can refuse a start for a reason of its own comes after command authority has taken up the claims
+From v0.6 on, the service unit therefore must not check the file or the site before the node starts
+([configuration-identity.md](configuration-identity.md), "The node settings file is kept small").
+
+A step after that which can refuse a start for a reason of its own comes after command authority has taken up the claims
 from before. The node saves the program and the binding that it is about to run there, right before the scan threads. A
 store that refuses them ends the start as any late step does: the parts that run stop in order, and the stop releases the
 claims. A stored program that is damaged does not refuse the start: its rule is parked (AIO-282).
