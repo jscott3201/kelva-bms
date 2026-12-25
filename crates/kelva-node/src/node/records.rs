@@ -26,8 +26,6 @@ use kelva_base::digest::Digest;
 use kelva_base::id::EquipmentId;
 use kelva_base::journal::{Actor, NotAppended, SHAPE, SUBJECT_SHAPE, Stamps};
 use kelva_base::store::{ChangeError, Store, StoreError, open_to_read};
-use kelva_runtime::author::Author;
-use kelva_runtime::binding::InputBinding;
 use kelva_runtime::record::binding::{
     BindingContent, ChosenInput, Found, InForce, Newest, NotABinding, save_if_new,
 };
@@ -37,15 +35,15 @@ use kelva_runtime::rule::FaultRule;
 use tracing::field::display;
 use tracing::{error, info};
 
+use super::head::RunsBy;
 use super::journal::{Journal, fresh_id};
-use crate::configuration::Configuration;
 
 /// What a start stores of its rule, and what it takes to store it.
 pub(super) struct Records {
     rule: Arc<FaultRule>,
     equipment: EquipmentId,
-    inputs: Vec<InputBinding>,
-    /// The digest of the node file. Whoever wrote the file chose each point and saves the binding.
+    inputs: Vec<ChosenInput>,
+    /// The digest of the node file of this start. Whoever wrote the file saves the binding.
     node_file: Digest,
     /// The node, which does it for them.
     by: Actor,
@@ -77,13 +75,13 @@ pub enum NotRecorded {
 }
 
 impl Records {
-    /// Those of the rule in `configuration`, which the start of `journal` stores.
-    pub(super) fn of(configuration: &Configuration, journal: &Journal) -> Self {
+    /// Those of the rule in `runs_by`, which the start of `journal` stores for the node file with this digest.
+    pub(super) fn of(runs_by: &RunsBy, node_file: Digest, journal: &Journal) -> Self {
         Self {
-            rule: Arc::clone(configuration.rule()),
-            equipment: configuration.equipment(),
-            inputs: configuration.inputs().to_vec(),
-            node_file: configuration.file(),
+            rule: Arc::clone(runs_by.rule()),
+            equipment: runs_by.equipment(),
+            inputs: runs_by.inputs().to_vec(),
+            node_file,
             by: journal.node(),
             stamps: journal.stamps(),
         }
@@ -107,12 +105,7 @@ impl Records {
         let bundle = bundle.ok_or_else(|| NotRecorded::NoRule(self.rule.id().to_owned()))?;
         let rule = LibraryRule::of(bundle, identity);
         let rule = rule.map_err(|why| NotRecorded::Change(ChangeError::NotStored(why)))?;
-        let chosen_by = Author::NodeFile(self.node_file);
-        let inputs = self.inputs.into_iter().map(|binding| ChosenInput {
-            binding,
-            chosen_by: chosen_by.clone(),
-        });
-        let content = BindingContent::new(identity.key, self.equipment, inputs)?;
+        let content = BindingContent::new(identity.key, self.equipment, self.inputs)?;
         let program = fresh_id(clock).ok_or(NotRecorded::NoId)?;
         let binding = fresh_id(clock).ok_or(NotRecorded::NoId)?;
 

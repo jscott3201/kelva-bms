@@ -87,9 +87,9 @@ async fn a_stop_before_the_ledger_is_open_says_that_nobody_knows_what_is_left() 
     let building = Building::after_a_crash().await;
     let (ask, asked) = watch::channel(false);
     let (connect, teller) = (building.connect(), ask.clone());
-    let connect = move |settings, clock, heartbeat| {
+    let connect = move |port, settings, clock, heartbeat| {
         teller.send_replace(true);
-        connect(settings, clock, heartbeat)
+        connect(port, settings, clock, heartbeat)
     };
     let node = building.start_with("second", connect, ask, asked);
     let NotStarted { why, stopped } = node.await.err().unwrap();
@@ -115,9 +115,9 @@ async fn the_claims_in_the_ledger_are_listed_when_the_command_path_never_ran() {
     let building = Building::after_a_crash().await;
     let (ask, asked) = watch::channel(false);
     let connect = building.connect();
-    let connect = move |mut settings: NetworkSettings, clock, heartbeat| {
+    let connect = move |port, mut settings: NetworkSettings, clock, heartbeat| {
         settings.device.id = Id::mint(UNIX_EPOCH, [9; 10]).unwrap();
-        connect(settings, clock, heartbeat)
+        connect(port, settings, clock, heartbeat)
     };
     let node = building.start_with("second", connect, ask, asked);
     let NotStarted { why, stopped } = node.await.err().unwrap();

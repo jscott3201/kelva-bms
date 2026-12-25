@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use kelva_api::{CommandCount, State, WatchedRule};
 use kelva_base::clock::{BootId, Clock};
+use kelva_base::id::PointId;
 use kelva_base::journal;
 use kelva_base::store::{Shape, Store, WRITER_SHAPE, start as start_counter};
 use kelva_base::supervision::Heartbeat;
 use kelva_base::time_zone::TimeZone;
-use kelva_drivers::bacnet::{InvalidSettings, NetworkSettings};
+use kelva_drivers::bacnet::{InvalidSettings, IpPort, NetworkSettings};
 use kelva_drivers::contract::Driver;
 use kelva_faults::recorder::Backlog;
 use kelva_faults::store::{SHAPE as EVENTS_SHAPE, StoreError as EventsError};
@@ -32,6 +33,7 @@ use tokio::time::timeout;
 use tracing::{info, warn};
 
 use super::api::ApiService;
+use super::head::RunsBy;
 use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
@@ -40,7 +42,7 @@ use super::records::{Records, Stored};
 use super::timekeeping::{Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
-use crate::configuration::{Configuration, binding_basis, rows_of};
+use crate::configuration::{Configuration, ConfiguredPoint, binding_basis};
 
 /// How long one step at the disk may take. Another process can keep the store busy for five seconds at a time.
 pub(super) const LONGEST_STEP: Duration = Duration::from_secs(20);
@@ -96,8 +98,10 @@ pub(super) async fn start<Connect>(
     parts: &mut Parts,
 ) -> Result<Sources, StartFailed>
 where
-    Connect: FnOnce(NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
+    Connect: FnOnce(IpPort, NetworkSettings, Clock, Heartbeat) -> Result<Driver, InvalidSettings>,
 {
+    // Every part is built from this. A refusal comes before anything is opened.
+    let runs_by = RunsBy::of_the_file(configuration).map_err(StartFailed::NoRow)?;
     let Outside {
         clock,
         timekeeping,
@@ -133,26 +137,26 @@ where
     // No other node can have the store now, and nothing of this one uses it yet.
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
-    let zone = zone_data::of_the_site(configuration).clone();
+    let zone = runs_by.zone().clone();
     let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot, &zone);
     let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
     let trust = watch.trust();
     let (stamps, recorder_id, began) = (journal.stamps(), journal.recorder(), journal.began());
-    let records = Records::of(configuration, &journal);
+    let records = Records::of(&runs_by, configuration.file(), &journal);
     supervisor.keep(journal);
     let losses = Losses::new(clock.clone());
     let told = losses.clone();
     watch.on_time_lost(move |before, after| told.clock_stepped(before, after));
     supervisor.watches_the_clock(watch);
     info!(start, "this start has its number");
-    zone_data::tell(zone_data::of_the_site(configuration));
+    zone_data::tell(runs_by.zone());
     supervisor.runs(Part::Store);
 
     go_on(asked)?;
-    let (rule, equipment) = (Arc::clone(configuration.rule()), configuration.equipment());
+    let (rule, equipment) = (runs_by.rule(), runs_by.equipment());
     let events = store.clone();
     let (queue, frames) = frame_queue(FRAMES);
-    let backlog = Backlog::of(&rule, equipment, stamps, recorder_id, frames, clock.clone());
+    let backlog = Backlog::of(rule, equipment, stamps, recorder_id, frames, clock.clone());
     let turn = backlog.next_turn();
     let recorder = on_disk(Part::Recorder, move || turn.open(&events)).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
@@ -173,7 +177,8 @@ where
 
     go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Driver, specs::DRIVER);
-    let driver = connect(configuration.network().clone(), clock.clone(), heartbeat);
+    let network = runs_by.network().clone();
+    let driver = connect(runs_by.port(), network, clock.clone(), heartbeat);
     let driver = driver.map_err(StartFailed::Driver)?;
     let Driver {
         read, write, task, ..
@@ -187,7 +192,7 @@ where
     go_on(asked)?;
     let settings = CommandSettings {
         table: configuration.level_table().clone(),
-        allowed: allowed(configuration),
+        allowed: allowed(runs_by.points(), configuration.allow_list()),
         boot: Boot {
             id: boot.clone(),
             clock: trust.clone(),
@@ -216,11 +221,11 @@ where
     });
 
     // The driver reads from here on, and the command path may ask it for what the ledger holds from before.
-    let points = configuration.points().iter().map(|it| it.point.clone());
+    let points = runs_by.points().iter().map(|it| it.point.clone());
     let intake = Intake::new(points, clock.clone(), start);
     let intake = intake.map_err(StartFailed::Point)?;
     let latest = intake.latest_values();
-    let sources = configuration.points().iter().map(|it| it.source.clone());
+    let sources = runs_by.points().iter().map(|it| it.source.clone());
     let updates = read.watch(sources.collect());
     let mut updates = updates.map_err(StartFailed::Watch)?;
     let heartbeat = supervisor.watch(Part::Collection, specs::COLLECTION);
@@ -236,12 +241,10 @@ where
     supervisor.runs(Part::Commands);
 
     go_on(asked)?;
-    let rule = configuration.rule();
-    let bound = rule.bind(configuration.inputs().iter().cloned(), &latest);
+    let inputs = runs_by.inputs().iter().map(|it| it.binding.clone());
+    let bound = rule.bind(inputs, &latest);
     let bound = bound.map_err(StartFailed::Rule)?;
-    // No file that was checked is without a row. If one were, its rule would start fresh each time.
-    let rows = rows_of(configuration.site()).unwrap_or_default();
-    let bound = bound.with_basis(|point| binding_basis(&rows, point));
+    let bound = bound.with_basis(|point| binding_basis(runs_by.rows(), point));
     let heartbeat = supervisor.watch(Part::Recorder, specs::RECORDER);
     let recording = recorder.start(heartbeat);
     let recording = recording.map_err(|error| StartFailed::Thread(Part::Recorder, error))?;
@@ -356,10 +359,10 @@ pub(super) async fn on_disk<T: Send + 'static>(
     }
 }
 
-/// The points that may be commanded.
-fn allowed(configuration: &Configuration) -> Vec<Point> {
-    let points = configuration.points().iter().map(|it| &it.point);
-    let allowed = points.filter(|point| configuration.allow_list().contains(&point.id));
+/// Those of `points` that may be commanded.
+fn allowed(points: &[ConfiguredPoint], allow_list: &[PointId]) -> Vec<Point> {
+    let points = points.iter().map(|it| &it.point);
+    let allowed = points.filter(|point| allow_list.contains(&point.id));
     allowed.cloned().collect()
 }
 

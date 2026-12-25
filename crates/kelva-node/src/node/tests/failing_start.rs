@@ -100,8 +100,8 @@ async fn a_command_authority_that_panics_in_the_start_ends_the_process_and_the_c
     node.crash().await;
     let (ask, asked) = watch::channel(false);
     let connects = building.connect();
-    let connect = move |settings, clock, heartbeat| {
-        let driver = connects(settings, clock, heartbeat)?;
+    let connect = move |port, settings, clock, heartbeat| {
+        let driver = connects(port, settings, clock, heartbeat)?;
         Ok(Driver {
             write: Box::new(Broken),
             ..driver

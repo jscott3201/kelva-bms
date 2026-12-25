@@ -1,6 +1,6 @@
 //! The site's time zone: which names the file may have, and what the check says of the others.
 
-use kelva_base::time_zone::{Reason, Source, SystemZones, ZoneName};
+use kelva_base::time_zone::{Reason, Source, SystemZones, ZoneName, choose};
 use kelva_node::configuration::{Configuration, Problem, check};
 
 use crate::fixture::{
@@ -31,7 +31,7 @@ fn problem_of(zone: &str, zones: &SystemZones) -> Problem {
 
 /// The name, the copy that the rules come from, and why it is that one.
 fn chosen(configuration: &Configuration) -> (&str, Source, Reason) {
-    let zone = configuration.time_zone();
+    let zone = configuration.zone_of_the_check();
     let data = zone.data();
     (zone.name().as_str(), data.source(), data.reason())
 }
@@ -141,7 +141,10 @@ fn a_name_that_the_zone_data_has_is_kept_as_written_with_the_data_it_was_found_i
     let newer = check(good().as_bytes(), &copy.zones()).unwrap();
     let expected = ("America/Chicago", Source::System, Reason::SystemIsNewer);
     assert_eq!(chosen(&newer), expected);
-    assert_eq!(newer.time_zone().data().release().as_str(), LATER);
+    assert_eq!(newer.zone_of_the_check().data().release().as_str(), LATER);
+    // Another zone is looked for in the same files.
+    let again = choose(newer.site().time_zone().unwrap(), newer.zones()).unwrap();
+    assert_eq!(again.data().release().as_str(), LATER);
 }
 
 #[test]
