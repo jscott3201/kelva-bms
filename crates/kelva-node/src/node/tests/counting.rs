@@ -273,6 +273,30 @@ async fn each_service_has_an_id_from_the_first_start_on_which_a_copy_of_the_stor
     }
 }
 
+/// The node before had one service less.
+#[tokio::test(start_paused = true)]
+async fn a_service_that_an_earlier_build_did_not_know_gets_its_id_at_the_next_start_and_the_others_keep_theirs()
+ {
+    let rows = "SELECT code || ' ' || id FROM base_service ORDER BY code";
+    let building = after("DELETE FROM base_service WHERE code = 'node_file'").await;
+    let before = ask(&building, rows);
+    assert_eq!(before.len(), 2, "{before:?}");
+    let mut found = Vec::new();
+    for _ in 0..2 {
+        let node = building.start("second").await;
+        assert!(node.node.stop().await.is_in_order());
+        let now = ask(&building, rows);
+        let [recorder, node, file] = &now[..] else {
+            panic!("{now:?}");
+        };
+        assert_eq!([recorder, node], [&before[0], &before[1]]);
+        assert!(file.starts_with("node_file sv_"), "{file}");
+        found.push(now);
+    }
+    // The start after it gives none a second time.
+    assert_eq!(found[0], found[1]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_id_of_a_service_that_is_none_refuses_the_start_whichever_service_has_it() {
     for service in NodeService::ALL {

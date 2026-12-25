@@ -107,7 +107,7 @@ fn a_revision_says_who_published_it_when_and_what_checked_it() {
         let base = base_of(&mut writer, base).unwrap();
         let publication = Publication {
             base: &base,
-            at: clock.now(),
+            at_utc_us: micros(clock.now().civil()),
             publisher: &Personal::new("Jürgen \"J\" O'Neil".to_owned()),
             summary: "🔧 \\ two\u{200d}",
             checked_by: &checked_by,
@@ -136,7 +136,7 @@ fn the_head_is_the_last_one_published_also_when_the_clock_was_set_back() {
         let base = base_of(&mut writer, base).unwrap();
         let publication = Publication {
             base: &base,
-            at: clock.clock().now(),
+            at_utc_us: micros(clock.clock().now().civil()),
             publisher: &Personal::new("J. Meyer".to_owned()),
             summary: "A grant",
             checked_by: &checked_by,
@@ -265,7 +265,7 @@ fn what_is_stored_with_a_revision_is_there_with_it_or_neither_is() {
     let base = base_of(&mut writer, Some(3)).unwrap();
     let publication = Publication {
         base: &base,
-        at: Clock::system().now(),
+        at_utc_us: micros(Clock::system().now().civil()),
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "A grant",
         checked_by: &checked_by,
@@ -301,7 +301,7 @@ fn publish_words(
     let base = base_of(writer, base)?;
     let publication = Publication {
         base: &base,
-        at: Clock::system().now(),
+        at_utc_us: micros(Clock::system().now().civil()),
         publisher: &Personal::new(publisher.to_owned()),
         summary,
         checked_by: &checked_by,
@@ -420,7 +420,7 @@ fn publish_nothing_on(
 ) -> Result<Digests, ChangeError<NotPublished>> {
     let publication = Publication {
         base,
-        at: Clock::system().now(),
+        at_utc_us: micros(Clock::system().now().civil()),
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Nothing",
         checked_by: &build(),

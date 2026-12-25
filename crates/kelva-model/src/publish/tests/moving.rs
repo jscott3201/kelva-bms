@@ -129,7 +129,7 @@ fn a_subsystem_that_has_no_room_on_the_head_that_moved_refuses_the_publish() {
     let publishes: Does = Box::new(move || {
         let request = Request {
             plan: theirs.plan.token,
-            by: &actor,
+            by: PublishedBy::Actor(&actor),
             summary: "Fans renamed",
             operation: Some("draft.publish"),
         };

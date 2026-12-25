@@ -36,6 +36,10 @@
       "minimum": 0,
       "type": "integer"
     },
+    "node_file": {
+      "description": "The digest of the node's settings file, when that file has made the site revision. That of anybody else does not have\nthis at all.",
+      "type": "string"
+    },
     "prepared": {
       "description": "The parts of the node that have said that they can take the change. It is null when none ran that could be asked.",
       "items": {

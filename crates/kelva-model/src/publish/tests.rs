@@ -120,7 +120,7 @@ impl Publisher {
     fn publishes(&self, site: &Site, plan: &Planned) -> Result<Published, Refused> {
         self.publish(&Request {
             plan: plan.plan.token,
-            by: &site.by().actor,
+            by: PublishedBy::Actor(&site.by().actor),
             summary: "Fans renamed",
             operation: Some("draft.publish"),
         })

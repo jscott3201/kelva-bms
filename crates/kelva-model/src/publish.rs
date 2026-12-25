@@ -53,8 +53,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
-use kelva_base::id::DraftId;
-use kelva_base::journal::{self, Actor, NotAppended, Stamps};
+use kelva_base::digest::Digest;
+use kelva_base::id::{DraftId, ServiceId};
+use kelva_base::journal::{self, Actor, NodeService, NotAppended, Stamps, Who};
 use kelva_base::redacted::Personal;
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
 
@@ -64,7 +65,7 @@ pub use self::prepare::{Answer, NotReady, Subsystem, Subsystems};
 pub(crate) use self::prepare::{Asked, Starts, Work, cleaned, start};
 pub use self::roll_back::{NotRolledBack, RollBack, RolledBack};
 use crate::apply::Told;
-use crate::draft::{self, DraftRefused};
+use crate::draft::{self, DraftRefused, Publishing};
 use crate::plan::{Plan, PlanRefused, PlanToken, Rules, ToPublish, plan_of, to_publish_of};
 use crate::revision::{self, Build, Digests, NotPublished, Publication, Unreadable};
 use crate::value::is_word;
@@ -134,12 +135,47 @@ pub struct Request<'a> {
     pub plan: PlanToken,
     /// Who. Nobody checks here whether they may. What the draft does is decided by the
     /// [classes](PlanToken::classes) of the plan, and nothing is published in other ones.
-    pub by: &'a Actor,
+    pub by: PublishedBy<'a>,
     /// What it changes, in their words: one line of at most [`MAX_WORDS`](revision::MAX_WORDS) bytes. Whoever takes it
     /// from a person cleans it first.
     pub summary: &'a str,
     /// The name of the API's operation when a call caused it.
     pub operation: Option<&'static str>,
+}
+
+/// Who publishes. Only the node file can say that the node file has made a site revision, and it has to say which file.
+#[derive(Clone, Copy, Debug)]
+pub enum PublishedBy<'a> {
+    /// Anybody but the service [`NodeService::NodeFile`].
+    Actor(&'a Actor),
+    /// The node's settings file, at a start.
+    NodeFile {
+        /// The id that this site [has for the service](NodeService::id).
+        id: ServiceId,
+        /// The digest of the bytes of the file.
+        digest: Digest,
+    },
+}
+
+impl PublishedBy<'_> {
+    fn publishing(self) -> Result<Publishing, Refused> {
+        const FILE: NodeService = NodeService::NodeFile;
+        match self {
+            Self::NodeFile { id, digest } => Ok(Publishing {
+                actor: Who::Service { service: FILE, id }.into(),
+                node_file: Some(digest),
+            }),
+            // Or the entry would say that the node file has published, and not which one.
+            Self::Actor(Actor {
+                who: Who::Service { service: FILE, .. },
+                ..
+            }) => Err(Refused::WhichNodeFile),
+            Self::Actor(actor) => Ok(Publishing {
+                actor: actor.clone(),
+                node_file: None,
+            }),
+        }
+    }
 }
 
 /// What was published. Whoever [applies](crate::apply) it has heard of it, and nobody has waited for them.
@@ -221,6 +257,7 @@ impl Publisher {
     ///
     /// [`Refused`]. Nothing is published then, but for [`Refused::NotKnown`], of which nobody knows.
     pub fn publish(&self, request: &Request<'_>) -> Result<Published, Refused> {
+        let by = request.by.publishing()?;
         let _held = self.place.take(Turn::Publish, &self.clock)?;
         let mut store = self.store();
         // For all rounds together.
@@ -234,7 +271,9 @@ impl Publisher {
             }
             let names = |all: Vec<Answer>| all.into_iter().map(|it| it.subsystem).collect();
             let prepared: Option<Vec<_>> = answers.map(names);
-            if let Some(revision) = self.write(&mut store, request, &what, prepared.as_deref())? {
+            if let Some(revision) =
+                self.write(&mut store, request, &by, &what, prepared.as_deref())?
+            {
                 return Ok(Published {
                     revision,
                     what,
@@ -250,20 +289,23 @@ impl Publisher {
         &self,
         store: &mut Writer,
         request: &Request<'_>,
+        by: &Publishing,
         what: &ToPublish,
         prepared: Option<&[&'static str]>,
     ) -> Result<Option<Digests>, Refused> {
-        let words = request.by.words();
+        // One act has one time, whatever happens to the clock meanwhile.
+        let stamp = self.stamps.now();
+        let words = by.actor.words();
         let publisher = words.name.unwrap_or(Personal::new(words.kind));
         let publication = Publication {
             base: &what.base,
-            at: self.clock.now(),
+            at_utc_us: stamp.at_utc_us(),
             publisher: &publisher,
             summary: request.summary,
             checked_by: &self.build,
             sections: &what.sections,
         };
-        let by = (request.by, request.operation, self.stamps.now());
+        let by = (by, request.operation, stamp);
         let revision = revision::digests_of(&publication)?;
         let entry = draft::publication(what, &revision, prepared, by)?;
         let stored = store.change(|change| {
@@ -341,6 +383,8 @@ pub enum Refused {
     Revision(NotPublished),
     /// The draft cannot become it, or there is no entry for it.
     Draft(DraftRefused),
+    /// The service [`NodeService::NodeFile`] publishes only as [`PublishedBy::NodeFile`], which says which file.
+    WhichNodeFile,
     /// The journal does not take the entry.
     Journal(NotAppended),
     /// Nobody knows whether it is stored. Ask for it again.
@@ -425,6 +469,9 @@ impl fmt::Display for Refused {
                 }
             }
             Self::Draft(refused) => write!(f, "nothing is published: {refused}"),
+            Self::WhichNodeFile => f.write_str(
+                "nothing is published: the node file publishes only with the digest of the file",
+            ),
             Self::Journal(refused) => write!(f, "nothing is published: {refused}"),
             Self::NotKnown(error) => {
                 write!(f, "nobody knows whether it is published: {error}")

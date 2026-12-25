@@ -327,7 +327,7 @@ fn publish_next(change: &Transaction<'_>) -> Digests {
     };
     let publication = revision::Publication {
         base: &base,
-        at: Clock::system().now(),
+        at_utc_us: revision::micros(Clock::system().now().civil()),
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Fan renamed",
         checked_by: &checked_by,

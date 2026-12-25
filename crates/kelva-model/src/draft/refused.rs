@@ -10,7 +10,7 @@ use kelva_base::store::StoreError;
 use super::filling::Filling;
 use super::{
     DEEPEST_ROW, LARGEST_CALL, LARGEST_DRAFT, LONGEST_REASON, LONGEST_ROW, MOST_IN_A_CALL,
-    MOST_IN_A_DRAFT, NotAsPublished, State,
+    MOST_IN_A_DRAFT, MOST_OPEN_OF_A_SERVICE, NotAsPublished, State,
 };
 use crate::canonical;
 use crate::record::FieldRefused;
@@ -29,6 +29,8 @@ pub enum Bound {
     ChangesInADraft,
     /// The bytes in one draft: [`LARGEST_DRAFT`].
     BytesInADraft,
+    /// The open drafts of one part of the node: [`MOST_OPEN_OF_A_SERVICE`].
+    OpenOfAService,
 }
 
 impl Bound {
@@ -40,6 +42,7 @@ impl Bound {
             Self::BytesInACall => LARGEST_CALL,
             Self::ChangesInADraft => MOST_IN_A_DRAFT,
             Self::BytesInADraft => LARGEST_DRAFT,
+            Self::OpenOfAService => MOST_OPEN_OF_A_SERVICE,
         }
     }
 
@@ -183,6 +186,7 @@ impl fmt::Display for Bound {
             Self::BytesInACall => write!(f, "{most} bytes of keys, reasons and rows in one call"),
             Self::ChangesInADraft => write!(f, "{most} changes in one draft"),
             Self::BytesInADraft => write!(f, "{most} bytes of keys, reasons and rows in one draft"),
+            Self::OpenOfAService => write!(f, "{most} open drafts of one part of the node"),
         }
     }
 }

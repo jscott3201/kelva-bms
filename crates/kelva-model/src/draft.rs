@@ -42,6 +42,9 @@
 //! Whatever brings more than [one call](MOST_IN_A_CALL) takes fills a draft that is [opened for that](filling), and nobody
 //! else changes it until it is whole. Everybody can discard it.
 //!
+//! The node file opens drafts too, and nobody goes on with one that a start before has left. So a start
+//! [discards them all](discard_all_of) before it opens its own.
+//!
 //! # When nobody knows whether a step is stored
 //!
 //! After a [`NotKnown`](kelva_base::store::ChangeError::NotKnown) the same step can be tried again. It is refused when
@@ -70,14 +73,14 @@ use std::fmt;
 use std::time::SystemTime;
 
 use kelva_base::digest::Digest;
-use kelva_base::id::DraftId;
+use kelva_base::id::{DraftId, ServiceId};
 use kelva_base::journal::{Act, Actor, ActorWords, Body, Entry, Outcome, Stamp, Subject, append};
 use kelva_base::redacted::Personal;
 use rusqlite::Transaction;
 
 pub(crate) use self::digest::digest;
 pub use self::entry::{NoMatch, NotAsPublished, altered_since};
-pub(crate) use self::entry::{expect_never_published, publication};
+pub(crate) use self::entry::{Publishing, expect_never_published, publication};
 use self::filling::Filling;
 pub use self::refused::{Bound, DraftRefused, NotAChange};
 pub use self::table::SHAPES;
@@ -123,6 +126,11 @@ pub const LONGEST_REASON: usize = 1024;
 
 /// The most changes that [`changes`] gives at a time: what one call can bring.
 pub const LONGEST_PAGE: usize = 1_000;
+
+/// The most open drafts that [`discard_all_of`] discards. The node file is the one part of the node that opens drafts as
+/// itself. Every start discards them all before it opens the next, and a start opens one, so there is one at most. More than
+/// this are there only when somebody has written them into the file.
+pub const MOST_OPEN_OF_A_SERVICE: usize = 100;
 
 /// A draft, and its revision that somebody has seen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -530,6 +538,49 @@ pub fn discard(draft: DraftRef, by: &By) -> Result<Prepared, DraftRefused> {
     let on = draft.revision;
     let body = DraftDiscarded { revision: on };
     Prepared::journaled(draft.id, Step::Discard { on }, by, body)
+}
+
+/// What became of the open drafts of a part of the node.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[must_use = "whoever asked says that drafts are altered"]
+pub struct AllDiscarded {
+    /// How many were discarded. The journal has an entry for each.
+    pub discarded: usize,
+    /// How many stay as they are, because they are [altered](DraftRefused::Altered). Nobody can change or publish one of
+    /// them.
+    pub altered: usize,
+}
+
+/// Discards every open draft that the part of the node with the id `author` has opened, whole or still being
+/// [filled](filling), inside `change`. That counts once the change is [stored](kelva_base::store::Writer::change), for all
+/// of them or for none.
+///
+/// The id says whose a draft is. A draft of anybody else stays as it is, whatever its title, its mark or the name of its
+/// author says, and so does one of which nobody can read who opened it.
+///
+/// # Errors
+///
+/// Those of [`Prepared::store`], and [`DraftRefused::TooMuch`] when there are more than [`MOST_OPEN_OF_A_SERVICE`]. The
+/// change is to be given up then. A draft that is altered is no error, because it would be one for ever.
+pub fn discard_all_of(
+    change: &Transaction<'_>,
+    author: ServiceId,
+    by: &By,
+) -> Result<AllDiscarded, DraftRefused> {
+    let found = table::open_of(change, author, MOST_OPEN_OF_A_SERVICE)?;
+    Bound::OpenOfAService.holds(found.len())?;
+    let mut all = AllDiscarded::default();
+    for id in found {
+        match id.map(|id| read(change, id)).transpose() {
+            Ok(Some(draft)) => {
+                discard(draft.at, by)?.store(change)?;
+                all.discarded += 1;
+            }
+            Ok(None) | Err(DraftRefused::Altered(_)) => all.altered += 1,
+            Err(refused) => return Err(refused),
+        }
+    }
+    Ok(all)
 }
 
 impl RowChange<'_> {
