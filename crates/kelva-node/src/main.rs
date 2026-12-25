@@ -17,12 +17,13 @@ use std::io::{self, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 
-use kelva_base::time_zone::SystemZones;
+use kelva_base::time_zone::{SystemZones, ZoneName};
 use kelva_node::configuration::{self, Configuration};
+use kelva_node::look_ahead::{Outlook, look_ahead};
 
 const USAGE: &str = "Usage:
   kelva-node --config <file>  Run the node that a configuration file describes
-  kelva-node --check <file>   Check a configuration file and say everything that is wrong with it
+  kelva-node --check <file>   Check a configuration file, and say what a start with it would change
   kelva-node --help
   kelva-node --version
 
@@ -37,9 +38,11 @@ end. Every value stays on the equipment then, and nobody ends it in time, so sta
 once. On Linux it goes on with these values. After a restart of the machine, and on every other system,
 it releases them.
 
---check opens no store and no network. It reads the time zone files of the machine on which it runs, so
-run it on the machine that the node is for. It ends with 0 when the file is accepted, with 1 when it is
-refused, and with 2 when there was no file to check.";
+--check changes nothing and opens no network, so you can run it beside a node that runs. It reads the time
+zone files of the machine and the store that the file names, so run it on the machine that the node is for,
+as the user that runs the node or as root. It ends with 0 when the file is accepted, with 1 when the file is
+refused or a start with it would be, and with 2 when there was no file to check. When it could not look into
+the store, it says so and why, and ends with 0.";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -100,12 +103,18 @@ fn start(path: &Path) -> Result<bool, (u8, String)> {
     run::run(path, configuration).map_err(|error| (1, error))
 }
 
-/// Checks the file at `path`, and opens nothing but the file and the zone files of this machine.
+/// Checks the file at `path`, and says what a start would do with it. It changes nothing.
 fn check(path: &Path) -> Result<String, (u8, String)> {
     let configuration = read(path)?;
+    let outlook = look_ahead(&configuration);
+    if let Outlook::Refused(why) = &outlook {
+        let error =
+            format!("{path:?} has no mistake, but a start with it would be refused.\n{why}");
+        return Err((1, error));
+    }
     Ok(format!(
-        "{path:?} is accepted.\n{}",
-        summary(&configuration)
+        "{path:?} is accepted.\n{}\n{outlook}",
+        summary(&configuration, &outlook)
     ))
 }
 
@@ -123,20 +132,29 @@ fn read(path: &Path) -> Result<Configuration, (u8, String)> {
 }
 
 /// What a person has to know of a file that is accepted.
-fn summary(configuration: &Configuration) -> String {
+fn summary(configuration: &Configuration, outlook: &Outlook) -> String {
     let mut text = match configuration.level_table().confirmation() {
-        // Not by whom: what a command of a service prints is in the system journal.
+        // Not by whom: what the check prints can end up in a log.
         Some(_) => "The level table is confirmed.".to_owned(),
         None => "The level table is NOT CONFIRMED. The node may start, and every write will be \
                  refused."
             .to_owned(),
     };
     text.push_str("\nDefaults applied, because the file does not set them:");
+    let mut is_none = true;
     for default in configuration.defaults() {
+        let unless = match outlook {
+            _ if default.place.key != "site.time_zone" => "",
+            Outlook::Takes(takes) if *takes.zone().name() == ZoneName::utc() => "",
+            // The site has its zone from the store, so no default applies.
+            Outlook::Takes(_) => continue,
+            _ => ", unless the store has one",
+        };
+        is_none = false;
         // Writing to a string cannot fail.
-        let _ = write!(text, "\n  {} = {}", default.place, default.value);
+        let _ = write!(text, "\n  {} = {}{unless}", default.place, default.value);
     }
-    if configuration.defaults().is_empty() {
+    if is_none {
         text.push_str(" none");
     }
     let limits = configuration.site().network().limits;

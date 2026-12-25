@@ -1,0 +1,337 @@
+//! What the check of a node file says of the next start, held against that start.
+
+use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+
+use kelva_base::store::{Look, ReadTables, Shape, StoreError};
+use kelva_model::revision::Unreadable;
+use kelva_model::section::Section;
+use rusqlite::Transaction;
+use serde_json::json;
+
+use super::building::{Building, Log, SECOND, mode, tables};
+use super::counting::{after, files};
+use super::publishing::{HAS_CHANGED, beside_a_hanging_thread, count, leave_no_site_revision};
+use super::site_store::SiteStore;
+use crate::configuration::time_zone_row;
+use crate::head::NoHead;
+use crate::look_ahead::{Outlook, Takes, Verdict, is_for, of, takes, verdict};
+use crate::node::StartFailed;
+
+impl Building {
+    /// What the check says now. It changes nothing: SQLite may make an empty log and the index of one, and that is all.
+    async fn outlook(&self) -> Outlook {
+        let stored = || {
+            let mut files = files(self);
+            files.retain(|name, bytes| {
+                !name.ends_with("-shm") && !(name.ends_with("-wal") && bytes.is_empty())
+            });
+            files
+        };
+        let before = stored();
+        let outlook = of(&self.configuration()).await;
+        assert!(stored() == before, "the files changed");
+        outlook
+    }
+
+    async fn takes(&self) -> Takes {
+        match self.outlook().await {
+            Outlook::Takes(takes) => takes,
+            other => panic!("{other}"),
+        }
+    }
+
+    /// Starts a node with the file of now and stops it. Gives the lines of its log about what it has changed, and holds that
+    /// the check has said just these before.
+    async fn starts_as_foretold(&self) -> Vec<String> {
+        let takes = self.takes().await;
+        let log = Log::new();
+        let node = self.start("first").await;
+        assert!(node.node.stop().await.is_in_order());
+        let revision = count(self, "model_revision");
+        let foretold = takes
+            .changes()
+            .iter()
+            .map(|change| format!("INFO {HAS_CHANGED} revision={revision} change={change:?}"));
+        assert_eq!(log.with(HAS_CHANGED), foretold.collect::<Vec<_>>());
+        let zone = format!("the site has its time zone zone={} ", takes.zone().name());
+        assert_eq!(log.with(&zone).len(), 1, "{zone}");
+        takes.changes().to_vec()
+    }
+}
+
+/// Lines that hold what a person has written would end up in a log.
+#[tokio::test(start_paused = true)]
+async fn a_start_changes_what_the_check_has_said_and_nothing_else() {
+    let mut building = Building::with_modes(1).await;
+    building.modes = 0;
+    let first = building.starts_as_foretold().await;
+    let counts = "the first site revision, with 1 of device, 1 of fault_rule, 1 of network, 3 of point, 2 of rule_input";
+    assert_eq!(first, [counts]);
+    assert_eq!(building.starts_as_foretold().await, [""; 0]);
+
+    building.modes = 1;
+    let status = "input = \"Fan_On_Off_Status__Supply_Fan\"";
+    let passes =
+        format!("{status}\ndevice_fault = \"pass\"\ndevice_fault_reason = \"Ada Example says so\"");
+    building.says(&[
+        ("Supply fan status", "Proof for Ada Example"),
+        ("range = [10, 30]", "range = [10, 31]"),
+        ("port = 47808", "port = 47809"),
+        (status, &passes),
+    ]);
+    let lines = building.starts_as_foretold().await;
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    // The strongest class first.
+    assert!(lines[0].starts_with("changed rule_input"), "{lines:?}");
+    let says = |words: &str| lines.iter().any(|line| line.contains(words));
+    assert!(
+        says("device_fault_reason") && says("name changed"),
+        "{lines:?}"
+    );
+    assert!(says(&format!("new point \"{}\"", mode(1))), "{lines:?}");
+    assert!(!says("Ada") && !says("Supply fan"), "{lines:?}");
+
+    building.is_in("America/Chicago");
+    let lines = building.starts_as_foretold().await;
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    // The file does not name the zone any more, and the site keeps it.
+    building.says(&[("[network]", "# As it was.\n[network]")]);
+    assert_eq!(building.starts_as_foretold().await, [""; 0]);
+    let takes = building.takes().await;
+    assert_eq!(takes.zone().name().as_str(), "America/Chicago");
+}
+
+/// The build before has left no site revisions.
+#[tokio::test(start_paused = true)]
+async fn the_check_makes_no_table_that_the_store_does_not_have() {
+    let (building, node) = Building::with_node().await;
+    assert!(node.node.stop().await.is_in_order());
+    leave_no_site_revision(&building);
+    let before = tables(&building.store());
+    let says = building.takes().await.to_string();
+    let store = building.store();
+    let begins =
+        format!("The store {store:?} has no site yet. The first start publishes it:\n  the first");
+    assert!(says.starts_with(&begins), "{says}");
+    assert_eq!(tables(&store), before);
+    assert_eq!(building.starts_as_foretold().await.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_check_refuses_what_the_start_refuses_and_in_its_words() {
+    let another = Building::new().await;
+    let other = rusqlite::Connection::open(another.store()).unwrap();
+    other.execute_batch("CREATE TABLE recipe (x)").unwrap();
+    drop(other);
+    let letter = Building::new().await;
+    fs::write(letter.store(), "a letter that somebody wrote ".repeat(100)).unwrap();
+    let altered = after("UPDATE model_section_document SET document = document || ' '").await;
+    let lost = after("").await;
+    lost.break_table("model_section_document");
+    let with_row = async |section, row| {
+        let building = after("").await;
+        SiteStore::at(&building.store()).put(&[(section, row)]);
+        building
+    };
+    let nowhere = json!({ "setting": { "site.time_zone": { "value": "America/Nowhere" } } });
+    let cases = [
+        ("another program", another),
+        ("no database", letter),
+        (
+            "a table of the build before",
+            after("CREATE TABLE faults_event (x)").await,
+        ),
+        (
+            "another shape",
+            after("ALTER TABLE points_claim ADD COLUMN more TEXT").await,
+        ),
+        ("an altered section", altered),
+        ("a lost page", lost),
+        (
+            "an unknown record",
+            with_row(Section::Model, json!({ "pump": { "P1": {} } })).await,
+        ),
+        (
+            "a zone that nobody knows",
+            with_row(Section::Settings, nowhere).await,
+        ),
+    ];
+    for (what, building) in cases {
+        let outlook = building.outlook().await;
+        assert!(matches!(outlook, Outlook::Refused(_)), "{what}: {outlook}");
+        let not_started = building.try_start("first").await.err().unwrap();
+        assert_eq!(outlook.to_string(), not_started.to_string(), "{what}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_zone_of_the_file_that_the_site_does_not_take_is_said_with_the_reason() {
+    let mut building = after("").await;
+    let row = json!({ "value": "Asia/Tokyo" });
+    SiteStore::at(&building.store()).publish_as_a_person(&time_zone_row(), &row);
+    building.is_in("America/Chicago");
+    let says = building.takes().await.to_string();
+    let expected = "A start would change nothing of the site. Its revision 2 says the same.\n\
+                    Not of the file: the site keeps its time zone, and the one of the node file is not used; if that of the \
+                    site is right, take `time_zone` out of the file. The file names \"America/Chicago\" and the site has \
+                    \"Asia/Tokyo\": somebody else has set that of the site.\n\
+                    Only the site was compared. ";
+    assert!(says.starts_with(expected), "{says}");
+    assert_eq!(building.starts_as_foretold().await, [""; 0]);
+}
+
+/// The issue asks for it: whoever reads the first hundred lines has to see what is commanded in another way.
+#[tokio::test(start_paused = true)]
+async fn of_many_changes_the_strongest_is_told_and_the_rest_is_counted() {
+    let mut building = Building::with_modes(105).await;
+    building.starts_as_foretold().await;
+    let names = (1..=105).map(|number| {
+        let name = |word| format!("name = \"{word} {number}\"\n");
+        (name("Operating mode"), name("Mode"))
+    });
+    let mut edits: Vec<_> = names.collect();
+    let status = "input = \"Fan_On_Off_Status__Supply_Fan\"";
+    let passes = format!("{status}\nout_of_service = \"hold\"");
+    edits.push((status.to_owned(), passes));
+    building.edits = edits;
+    let lines = building.starts_as_foretold().await;
+    assert_eq!(lines.len(), 101);
+    assert!(lines[0].starts_with("changed rule_input"), "{}", lines[0]);
+    assert!(lines[100].contains("6 of point"), "{}", lines[100]);
+}
+
+/// A check that says "refused" of a store that is only busy would keep a person from a restart that is right.
+#[test]
+fn only_what_a_look_has_found_in_the_store_refuses_a_start_and_not_that_a_look_has_failed() {
+    let other = || StoreError::Sqlite("words".to_owned());
+    for (error, is_damaged, is_refused) in [
+        (StoreError::OtherProgram, false, true),
+        (StoreError::OtherShape("points_claim"), false, true),
+        (other(), true, true),
+        (other(), false, false),
+        (StoreError::Busy, false, false),
+        (StoreError::Full, false, false),
+        (StoreError::ReadOnly, false, false),
+        (StoreError::Gone, false, false),
+        (StoreError::Setting("temp_store"), false, false),
+    ] {
+        let of_the_head = NoHead::NotRead(Unreadable::Store(error.clone()).into());
+        for why in [
+            StartFailed::Store(error.clone()),
+            StartFailed::Head(Box::new(of_the_head)),
+        ] {
+            let says = verdict(&why, is_damaged);
+            match says {
+                Verdict::Refused => assert!(is_refused, "{why:?}"),
+                Verdict::NotLooked(of) => assert!(!is_refused && *of == error, "{why:?}"),
+                Verdict::Perhaps => panic!("{why:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_user_whose_store_it_is_and_root_may_look() {
+    for (owner, user, may) in [
+        (1000, 1000, true),
+        (1000, 0, true),
+        (0, 0, true),
+        (1000, 1001, false),
+        (0, 1000, false),
+    ] {
+        assert_eq!(is_for(owner, user).is_ok(), may, "{owner} {user}");
+    }
+    let says = is_for(1000, 1001).unwrap_err();
+    assert!(
+        says.starts_with("it belongs to user 1000, and this is user 1001, "),
+        "{says}"
+    );
+    assert!(
+        says.ends_with("; run the check as user 1000 or as root"),
+        "{says}"
+    );
+}
+
+/// Another program that keeps the file to itself, as one does that copies it.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_does_not_answer_is_not_looked_into_and_refuses_nothing() {
+    let building = after("").await;
+    let other = rusqlite::Connection::open(building.store()).unwrap();
+    let keeps = "PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; CREATE TABLE theirs (x); COMMIT";
+    other.execute_batch(keeps).unwrap();
+    let outlook = of(&building.configuration()).await;
+    let Outlook::NotKnown(why) = outlook else {
+        panic!("{outlook}");
+    };
+    let store = building.store();
+    let begins = format!(
+        "This check has not looked into the store {store:?}: another connection keeps the node store busy. So it does not say"
+    );
+    assert!(why.starts_with(&begins), "{why}");
+}
+
+/// A store whose second reading, that of who has set the zone, does not come back before this ends.
+#[derive(Clone)]
+struct Hangs {
+    store: Look,
+    readings: Arc<AtomicUsize>,
+    until: Arc<Mutex<Receiver<()>>>,
+}
+
+impl ReadTables for Hangs {
+    fn read_tables<T, E: From<StoreError>>(
+        &self,
+        shapes: &[Shape],
+        read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        if self.readings.fetch_add(1, Ordering::SeqCst) == 1 {
+            let _ = self.until.lock().unwrap().recv();
+        }
+        self.store.read_tables(shapes, read)
+    }
+}
+
+/// The next start asks again and can have the answer. So nobody knows whether it is refused.
+#[tokio::test(start_paused = true)]
+async fn without_an_answer_to_who_has_set_the_zone_nothing_is_said_for_sure() {
+    let mut building = Building::new().await;
+    building.is_in("America/Chicago");
+    building.starts_as_foretold().await;
+    building.is_in("America/Denver");
+    let nowhere = json!({ "setting": { "site.time_zone": { "value": "America/Nowhere" } } });
+    for is_wrong in [false, true] {
+        if is_wrong {
+            SiteStore::at(&building.store()).put(&[(Section::Settings, nowhere.clone())]);
+        }
+        let (_lets_go, until) = channel();
+        let store = Hangs {
+            store: Look::at(&building.store()),
+            readings: Arc::default(),
+            until: Arc::new(Mutex::new(until)),
+        };
+        let file = building.configuration();
+        let takes = beside_a_hanging_thread(SECOND, takes(&store, true, &file)).await;
+        match takes {
+            Ok(takes) => {
+                let says = takes.to_string();
+                assert!(
+                    !is_wrong && says.contains("The next start asks again."),
+                    "{says}"
+                );
+            }
+            Err(why) => {
+                assert!(
+                    is_wrong && matches!(verdict(&why, false), Verdict::Perhaps),
+                    "{why}"
+                );
+                assert!(
+                    why.to_string()
+                        .contains("which asks again who has set the time zone")
+                );
+            }
+        }
+    }
+}

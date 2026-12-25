@@ -29,16 +29,20 @@ The file takes one BACnet/IP device and one fault rule. When the check accepts i
    target/debug/kelva-node --check node.toml
    ```
 
-The check opens no network, sends nothing to a device and makes no store, so you can run it on a site that
-is working. It cannot see whether a device or a point is really there.
+The check opens no network, sends nothing to a device and changes nothing, so you can run it beside a node
+that is working. It cannot see whether a device or a point is really there.
 
-Run the check on the machine that the node runs on. Beside the file it reads the time zone files of the
-machine, and another machine can have other ones. A time zone that is accepted there may be refused here.
+Run the check on the machine that the node runs on, as the user that runs the node or as root. Beside the
+file it reads two things there:
+
+- **The time zone files of the machine.** Another machine can have other ones. A time zone that is accepted
+  there may be refused here.
+- **The store that `path` names,** to say [what a start would change](#see-what-a-start-would-change).
 
 | Exit code | Meaning | Printed on |
 | --- | --- | --- |
-| 0 | The file is accepted. The output shows each default that was applied. | Standard output |
-| 1 | The file is refused. Each line names one mistake, with its line and its key. | Standard error |
+| 0 | The file is accepted. The output shows each default that was applied, and what a start would change. | Standard output |
+| 1 | The file is refused, or a start with it would be. For a refused file, each line names one mistake with its line and its key. | Standard error |
 | 2 | There was no file to check, or the command was wrong. | Standard error |
 
 A refused file prints lines such as these:
@@ -51,6 +55,29 @@ line 12, device.instance: it is missing, and it has no default
 The number is the line of the mistake. For something that is missing, it is the line of its table.
 Entries of a list count from 0, so `points[2]` is the third point. Correct everything that is listed
 and check again, because some checks wait for others to pass.
+
+When the file `has no mistake, but a start with it would be refused`, the reason is in the store. The check then
+gives the cause and the advice that the log of the start would have. [When the node does not
+start](/configure/run-and-stop-the-node/#when-the-node-does-not-start) explains them.
+
+### See what a start would change
+
+After you have edited the file of a node, check it before you restart the node. The last lines of the output say
+what the start would do with the site:
+
+| Line | What it means |
+| --- | --- |
+| `A start would change this of the site` | One line follows for each change, as the log of the start will have it. After 100 lines, the rest is counted. Of a name and of a `device_fault_reason` it says only that they changed. |
+| `A start would change nothing of the site` | The node already runs by the site that this file describes. |
+| `There is no store` | The first start makes the store and publishes the site. If its folder is missing, the line says so: make the folder first. |
+| `The store` … `has no site yet` | The first start with this version of the node publishes the site. |
+| `Not of the file: the site keeps its time zone` | The start would not use the `time_zone` of the file. [When the site keeps its time zone](/configure/run-and-stop-the-node/#when-the-site-keeps-its-time-zone) says why. |
+| `This check has not looked into the store` | The line gives the reason. Another user owns the store, or another program keeps it busy. Nobody knows then what a start would change, or whether the store would refuse it. |
+| `Nobody can say whether a start is refused` | The node cannot use the time zone of the site, and the store did not say in time who has set it. Close every other program that has the store open, and check again. |
+
+**The check compares only the site:** the network, the device, the points, the fault rule and the time zone. It does
+not say whether `[allow_list]`, `[level_table]` or `commands_per_minute` are others than at the last start. The same
+holds for `interface`, `port`, `path` and `address` of the node itself.
 
 ## Confirm the command levels
 

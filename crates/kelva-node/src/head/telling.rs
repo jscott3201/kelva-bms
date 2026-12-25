@@ -90,23 +90,36 @@ pub fn tell_head(said: &SaidByTheHead) {
     );
 }
 
+/// What it means that the time zone of the node file is not used, and what a person does about it.
+const ZONE_STAYS: &str = "the site keeps its time zone, and the one of the node file is not used; if that of the site is right, take \
+     `time_zone` out of the file";
+
 /// Says in the log that the time zone of the node file is not used, and why. `changed` is what
 /// [`who_set_the_zone`](super::who_set_the_zone) has said. Whoever has just corrected the key learns from it whether the next
 /// start can take it.
 pub fn tell_ignored_zone(ignored: &IgnoredZone, changed: &Result<Option<LastChange>, NobodySays>) {
-    let why = match ZoneStays::of(changed) {
+    let (of_the_file, of_the_site) = (ignored.of_the_file.as_str(), ignored.of_the_site.as_str());
+    let why = why_ignored(changed);
+    warn!(of_the_file, of_the_site, why, "{ZONE_STAYS}");
+}
+
+/// The same in one line, for whoever asks before a start.
+#[must_use]
+pub fn ignored_zone_in_words(
+    ignored: &IgnoredZone,
+    changed: &Result<Option<LastChange>, NobodySays>,
+) -> String {
+    let (of_the_file, of_the_site) = (ignored.of_the_file.as_str(), ignored.of_the_site.as_str());
+    let why = why_ignored(changed);
+    format!("{ZONE_STAYS}. The file names {of_the_file:?} and the site has {of_the_site:?}: {why}")
+}
+
+fn why_ignored(changed: &Result<Option<LastChange>, NobodySays>) -> String {
+    match ZoneStays::of(changed) {
         Some(why @ ZoneStays::NoAnswer(_)) => format!("{why}. The next start asks again"),
         Some(why) => why.to_string(),
         None => "nobody can say who has set that of the site".to_owned(),
-    };
-    let (of_the_file, of_the_site) = (ignored.of_the_file.as_str(), ignored.of_the_site.as_str());
-    warn!(
-        of_the_file,
-        of_the_site,
-        why,
-        "the site keeps its time zone, and the one of the node file is not used; if that of the site is right, take \
-         `time_zone` out of the file"
-    );
+    }
 }
 
 /// Says in the log that open drafts of the node file could not be [discarded](super::Cleared::of), when there are any.
