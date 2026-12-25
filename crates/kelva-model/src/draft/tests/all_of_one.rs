@@ -107,10 +107,8 @@ fn every_open_draft_of_the_node_file_is_discarded_and_none_of_anybody_else() {
     }
     let entries = site.entries().split_off(entries).into_iter();
     let entries = entries.map(|(kind, subject, _)| (kind, subject));
-    let expected = [1, 2, 3, 4].map(|number| {
-        let draft = text_id::<kind::Draft>(number);
-        ("model.draft.discarded".to_owned(), draft)
-    });
+    let ids = [1, 2, 3, 4].map(text_id::<kind::Draft>);
+    let expected = ids.map(|draft| ("model.draft.discarded".to_owned(), draft));
     assert_eq!(entries.collect::<Vec<_>>(), expected);
 
     // The start after that finds nothing to do.
@@ -141,14 +139,14 @@ fn the_drafts_of_the_node_file_are_discarded_together_or_not_at_all() {
 #[test]
 fn a_draft_that_is_altered_stays_and_keeps_no_other_one_from_being_discarded() {
     let long = format!("author = '{}'", "A".repeat(2_000));
-    let that_of = [4, 9].map(|number| format!("id = '{}'", text_id::<kind::Draft>(number)));
+    let [that_of_the_person, that_of_none] =
+        [4, 9].map(|number| format!("id = '{}'", text_id::<kind::Draft>(number)));
     for (sets, altered) in [
         ("title = ''", 1),
         ("title = NULL", 1),
         ("revision = 9223372036854775807", 1),
-        // That of the person's draft, and that of none.
-        (&*that_of[0], 1),
-        (&*that_of[1], 1),
+        (&*that_of_the_person, 1),
+        (&*that_of_none, 1),
         ("filling = 'rollback'", 1),
         ("filling_first = 1, filling_last = 1", 1),
         ("filling_changes = 0", 1),
@@ -166,26 +164,25 @@ fn a_draft_that_is_altered_stays_and_keeps_no_other_one_from_being_discarded() {
         for number in 1..4 {
             let _left = site.opens_marked(number, of_the_file(2), &file).unwrap();
         }
-        let person = site.by();
-        site.opens(4, &person);
+        site.open(4);
         let does = format!("UPDATE model_draft SET {sets} WHERE rowid = 2");
         by_damage(&site.folder, &does);
         let before = site.everything();
-        let found = site.discard_all_of_the_file();
-        assert_eq!(found, Ok(all(2, altered)), "{sets}");
+        let found = site.discard_all_of_the_file().unwrap();
+        assert_eq!(found, all(2, altered), "{sets}");
         assert!(site.read(id(2)).is_err(), "{sets}");
         assert_eq!(site.entries().len(), 6, "{sets}");
         // Nothing is written of the altered one, and nothing of the person's.
         let (after, two) = (site.everything(), [1, 3].map(text_id::<kind::Draft>));
-        let changed = before.iter().filter(|row| !after.contains(row));
-        let changed = changed.map(|row| two.each_ref().map(|id| row.contains(id)));
-        assert!(changed.eq([[true, false], [false, true]]), "{sets}");
+        let mut changed = before.iter().filter(|row| !after.contains(row));
+        assert!(two.iter().all(|id| changed.next().unwrap().contains(id)));
+        assert_eq!(changed.next(), None, "{sets}");
     }
 }
 
-/// No draft is altered here. One index has lost the draft, and then a page of the other one is damaged.
+/// No draft is altered here. The first index has only lost one, and what cannot be read after that is not the draft's fault.
 #[test]
-fn an_index_refuses_a_start_only_when_nobody_can_read_it() {
+fn a_store_that_nobody_can_read_is_no_altered_draft() {
     let mut site = Site::new();
     let file = site.by_the_file();
     site.opens(1, &file);
@@ -195,14 +192,20 @@ fn an_index_refuses_a_start_only_when_nobody_can_read_it() {
     let folder = site.folder.as_after_a_kill(0);
     assert_eq!(site.discard_all_of_the_file(), Ok(all(1, 0)));
 
+    // Only the reader of a draft asks for its title.
+    site.opens(2, &file);
+    by_hand(&site.folder, "ALTER TABLE model_draft RENAME title TO it");
+    let no_title = refused(site.discard_all_of_the_file());
     let page = "SELECT 4096 * (rootpage - 1) FROM sqlite_schema WHERE name = 'model_draft_by_id'";
     let other = Connection::open(folder.file()).unwrap();
     let page: u32 = other.query_row(page, [], |row| row.get(0)).unwrap();
     let mut store = fs::read(folder.file()).unwrap();
     store[page as usize..][..4096].fill(0xEE);
     fs::write(folder.file(), store).unwrap();
-    let why = refused(site.on(folder).discard_all_of_the_file());
-    assert!(matches!(why, DraftRefused::Store(_)), "{why:?}");
+    let no_page = refused(site.on(folder).discard_all_of_the_file());
+    for why in [no_title, no_page] {
+        assert!(matches!(why, DraftRefused::Store(_)), "{why:?}");
+    }
 }
 
 /// Only somebody who writes into the file makes so many.

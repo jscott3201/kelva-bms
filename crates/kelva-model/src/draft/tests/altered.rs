@@ -99,7 +99,6 @@ fn a_draft_that_is_altered_can_be_neither_read_nor_changed() {
         ("revision = -2".to_owned(), "revision"),
         (format!("revision = {}", i64::MIN), "revision"),
         (format!("revision = {}", LAST + 1), "revision"),
-        // The index has another one.
         (format!("id = '{}'", text_id::<Draft>(2)), "id"),
         ("title = NULL".to_owned(), "title"),
         ("author = NULL".to_owned(), "author"),

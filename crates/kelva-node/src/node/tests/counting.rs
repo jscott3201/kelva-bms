@@ -286,11 +286,8 @@ async fn a_service_that_an_earlier_build_did_not_know_gets_its_id_at_the_next_st
         let node = building.start("second").await;
         assert!(node.node.stop().await.is_in_order());
         let now = ask(&building, rows);
-        let [recorder, node, file] = &now[..] else {
-            panic!("{now:?}");
-        };
-        assert_eq!([recorder, node], [&before[0], &before[1]]);
-        assert!(file.starts_with("node_file sv_"), "{file}");
+        assert_eq!(now[..2], before);
+        assert!(now[2].starts_with("node_file sv_"), "{now:?}");
         found.push(now);
     }
     // The start after it gives none a second time.
