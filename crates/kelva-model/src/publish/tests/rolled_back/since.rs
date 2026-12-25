@@ -1,7 +1,7 @@
 //! What somebody has changed since stays as it is, and is named with the revision that changed it last.
 
 use super::*;
-use crate::draft::tests::lost;
+use crate::draft::tests::{leads_to, lost};
 use crate::plan::tests::size::section;
 use crate::revision::tests::by_hand;
 use crate::section::Section;
@@ -169,6 +169,21 @@ fn a_draft_that_somebody_has_altered_does_not_hide_the_last_change_of_a_row() {
             left("role", "operator", 4),
         ];
         assert_eq!(left_out, expected, "{alters}");
+    }
+}
+
+/// The row of the third revision leads to another draft, an open or a published one, that makes of the point what the fourth
+/// revision has made of it. So the point ends as the head has it, and only the state of that draft tells.
+#[test]
+fn a_draft_whose_row_leads_to_another_one_does_not_hide_the_last_change_of_a_row() {
+    for other in [4, 5] {
+        let mut node = Node::after(&[changed(), vec![json!([point(1, "Fan 3")])]].concat());
+        let last = json!([point(1, "Fan 4")]);
+        let _open = node.drafts(&last);
+        node.publishes(&last);
+        by_hand(&node.site.folder, &leads_to(3, other));
+        let left_out = node.rolls_back(2, 2).unwrap().left_out;
+        assert_eq!(left_out, [left("point", &pt(1), 4)], "{other}");
     }
 }
 

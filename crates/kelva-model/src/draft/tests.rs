@@ -358,6 +358,15 @@ pub(crate) fn lost(number: u8) -> String {
     format!("PRAGMA foreign_keys = OFF; UPDATE model_draft SET id = 'x' WHERE id = '{id}'; {back}")
 }
 
+/// The row of the draft number `number` has the id of the draft number `other`. The index still leads from either id to its own
+/// row.
+pub(crate) fn leads_to(number: u8, other: u8) -> String {
+    let [id, other] = [number, other].map(text_id::<kind::Draft>);
+    damage(&format!(
+        "UPDATE model_draft SET id = '{other}' WHERE id = '{id}'"
+    ))
+}
+
 /// Publishes the next revision as `draft`, in the same change.
 fn publish_as(change: &Transaction<'_>, draft: DraftRef) -> Result<(), DraftRefused> {
     let digests = publish_next(change);
