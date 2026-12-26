@@ -1,9 +1,13 @@
 //! The lines of the log about what the node uses itself.
 //!
 //! There is one for each writer, one for each crate that has changed the store, one for its queue, one for the memory of
-//! each part that tells it, and two for the memory of the whole process: when the node has started, once an hour, and at
-//! the end of a stop, after the last writer that they are about. A budget run takes the difference of two of them. A
-//! process that ends on a [core fault](super::CoreFault) has no last ones.
+//! each part that tells it, two for the memory of the whole process, and one for [the starts within an
+//! hour](super::starts): when the node has started, once an hour, and at the end of a stop, after the last writer that they are
+//! about. A budget run takes the difference of two of them. A process that ends on a [core fault](super::CoreFault) has no
+//! last ones.
+//!
+//! The line of the starts is a warning while they are too many. When they are counted too late for the others, their line comes
+//! as soon as they are there.
 //!
 //! What a part says is read on a thread that can be held up, with a limit, so neither the task that runs the node nor a
 //! stop waits for a part that hangs.
@@ -13,7 +17,9 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, utc_text};
-use kelva_base::meter::{Answer, Meter, PartReading, Reading, Readings, Said, Source};
+use kelva_base::meter::{
+    Answer, Meter, PartReading, Reading, Readings, Reason, Said, Source, Starts,
+};
 use kelva_base::store::{INTO_THE_LOG, Store};
 use kelva_runtime::rule::Footprint;
 use kelva_runtime::state_writer;
@@ -22,6 +28,7 @@ use tracing::{info, warn};
 
 use super::aside::{READ, aside};
 use super::health::{LOOK, Pace, Sources};
+use super::starts::RecentStarts;
 
 /// How long the parts have to say what they use, all together.
 const ANSWER: Duration = Duration::from_secs(1);
@@ -31,12 +38,18 @@ const _: () = assert!(
     "whoever waits for the parts goes before they have had their time"
 );
 
+/// The name of the starts within an hour among the parts.
+const STARTS: &str = "starts";
+
 /// The meter of a node, and which of its hours the log has.
 #[derive(Debug)]
 pub(super) struct Metering {
     pub(super) meter: Meter,
     pace: Pace,
     told: Option<u64>,
+    starts: Option<RecentStarts>,
+    /// Whether the last lines were there before the starts were counted.
+    owes_the_starts: bool,
 }
 
 impl Metering {
@@ -49,6 +62,8 @@ impl Metering {
             meter,
             pace: Pace::by(clock),
             told: None,
+            starts: None,
+            owes_the_starts: false,
         }
     }
 
@@ -70,6 +85,23 @@ impl Metering {
         self
     }
 
+    /// Adds how often the node has started within the hour before the start of `sources`. That keeps the store open until somebody
+    /// has read it for the first time, or until it [lets go](Self::let_go_of_the_store).
+    pub(super) fn with_starts_of(mut self, sources: &Sources, clock: Clock) -> Self {
+        let (store, began) = (sources.store.clone(), self.meter.began());
+        let starts = RecentStarts::before(sources.began, store, began, clock);
+        let look = starts.clone();
+        self.meter
+            .add(STARTS, Source::asked(move || Answer::Starts(look.look())));
+        self.starts = Some(starts);
+        self
+    }
+
+    /// Before the store is to close. When nobody has read the starts by now, nobody will.
+    pub(super) fn let_go_of_the_store(&self) {
+        drop(self.starts.as_ref().and_then(RecentStarts::let_go));
+    }
+
     /// Looks once a second, and has the lines written at the first look and whenever another hour is over. It never comes
     /// back, and may be dropped and called again at any time.
     pub(super) async fn follow(&mut self) -> Infallible {
@@ -77,8 +109,15 @@ impl Metering {
             let mut left = self.pace.left();
             if left.is_zero() {
                 let hour = Some(self.meter.look());
-                if self.told != hour && self.tell().await {
+                if self.told == hour {
+                    self.tell_what_it_owes();
+                } else if let Some(readings) = self.read().await {
+                    tell(&readings);
                     self.told = hour;
+                    let is_owed = |part: &PartReading| {
+                        part.name == STARTS && part.said == Said::Answered(Err(Reason::NoAnswer))
+                    };
+                    self.owes_the_starts = readings.parts.iter().any(is_owed);
                 }
                 left = LOOK;
             }
@@ -86,21 +125,29 @@ impl Metering {
         }
     }
 
-    /// Writes the last lines, or that there are none.
-    pub(super) async fn tell_the_last(&self) {
-        if !self.tell().await {
-            warn!(
-                "the log has no last lines about what the node uses, because nobody could read it in time"
-            );
+    /// Writes the line of the starts when they were counted since the others were written.
+    fn tell_what_it_owes(&mut self) {
+        let starts = self.starts.as_ref().filter(|_| self.owes_the_starts);
+        if let Some(starts) = starts.and_then(RecentStarts::found) {
+            tell_starts(STARTS, starts);
+            self.owes_the_starts = false;
         }
     }
 
-    /// Writes the lines as they are now. `false` when there are none, because no thread came to read the parts in time.
-    async fn tell(&self) -> bool {
+    /// Writes the last lines, or that there are none.
+    pub(super) async fn tell_the_last(&self) {
+        match self.read().await {
+            Some(readings) => tell(&readings),
+            None => warn!(
+                "the log has no last lines about what the node uses, because nobody could read it in time"
+            ),
+        }
+    }
+
+    /// What there is to tell now. `None` when no thread came to read the parts in time.
+    async fn read(&self) -> Option<Readings> {
         let meter = self.meter.clone();
-        let readings = aside(READ, move || meter.readings(ANSWER)).await;
-        readings.iter().for_each(tell);
-        readings.is_some()
+        aside(READ, move || meter.readings(ANSWER)).await
     }
 }
 
@@ -141,18 +188,47 @@ pub(super) fn tell(readings: &Readings) {
                     command_ms, other_ms, found, "the longest waits for the store"
                 );
             }
+            Said::Answered(Ok(Answer::Starts(starts))) => tell_starts(part, *starts),
             Said::Memory(bytes @ Reading::Known(..)) => {
                 info!(part, bytes = bytes.to_string(), "memory used");
             }
             Said::Answered(Err(reason)) | Said::Memory(Reading::Unknown(reason)) => {
-                let reason = reason.code();
-                warn!(part, reason, "a part does not say what it uses");
+                tell_unknown(part, *reason);
             }
         }
     }
     info!(total = memory.total.to_string(), "memory of the process");
     let not_accounted = memory.not_accounted.to_string();
     info!(not_accounted, "memory that no part explains");
+}
+
+fn tell_unknown(part: &str, reason: Reason) {
+    let reason = reason.code();
+    warn!(part, reason, "a part does not say what it uses");
+}
+
+fn tell_starts(part: &str, starts: Result<Starts, Reason>) {
+    match starts {
+        Ok(Starts {
+            within_an_hour,
+            is_at_least: at_least,
+            across_reboots,
+            is_flagged,
+        }) => {
+            if is_flagged {
+                warn!(
+                    part,
+                    within_an_hour, at_least, across_reboots, "too many starts within an hour"
+                );
+            } else {
+                info!(
+                    part,
+                    within_an_hour, at_least, across_reboots, "starts within an hour"
+                );
+            }
+        }
+        Err(reason) => tell_unknown(part, reason),
+    }
 }
 
 /// In milliseconds, with one digit behind the point.

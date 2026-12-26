@@ -73,6 +73,8 @@ pub(super) struct Sources {
     /// One for each rule.
     pub(super) engines: Vec<Footprint>,
     pub(super) api: ApiFootprint,
+    /// The number of the entry in the journal with which this start began.
+    pub(super) began: u64,
     /// It keeps the store open, so whoever stops the node drops this first.
     pub(super) store: Store,
 }
