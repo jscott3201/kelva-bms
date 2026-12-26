@@ -461,7 +461,7 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   claims); `services_frozen` (the node has given up a service runtime); `end`; `cleared` (a person cleared the stop
   that a restricted start tripped).
 - The node writes `start` before it opens the store. One `end` line closes each start. When the node ends the process
-  itself (a core fault, a planned restart, a console stop) it writes `end` with its cause just before it exits. The
+  itself (a core fault, a planned restart, a console stop) or stops for a signal, it writes `end` with its cause just before it exits. The
   unit's `ExecStopPost=` then writes `end` from the exit status systemd passes only when the last line for this start
   is not already an end, checked under the file's lock, so a killed node still gets one and no start gets two.
 - Each line is one `write` of at most 512 bytes to a file opened with `O_APPEND` and synced. Every writer holds an
@@ -472,9 +472,10 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   node alarm once the store opens, and the missing line counts as nothing.
 - `kelva-updater` runs as root and reads a file the `kelva` user writes, so it treats the log as hostile input: it opens
   it without following links, refuses a file over 512 lines of 512 bytes, parses each line against the fixed fields,
-  skips any line that fails, and acts on nothing but the counts below and the two numbers of claims at a restore or a
-  rollback, where a line without them counts as not tried. What a forged log can do is bounded: at most make the
-  updater return to the previous build, or go on with or abandon a restore that a person asked for. The node's own
+  skips any line that fails, and acts on nothing but the counts below, the two numbers of claims at a restore or a
+  rollback, where a line without them counts as not tried, and in a window the cause of an end, which tells a stop by a
+  person from a build that ended by itself. What a forged log can do is bounded: at most make the
+  updater return to the previous build or wait in its window for a start, or go on with or abandon a restore that a person asked for. The node's own
   account could cause the same by crashing or by not releasing.
 
 Reading the log, a start that follows a `start` with no `end`:
