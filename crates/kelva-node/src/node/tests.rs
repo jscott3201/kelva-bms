@@ -14,6 +14,7 @@ mod failing_start;
 mod file_authority;
 pub mod given_up;
 mod held_locks;
+mod looking_ahead;
 pub mod made_up_zones;
 mod metering;
 mod off_loopback;

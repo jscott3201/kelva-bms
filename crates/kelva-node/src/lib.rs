@@ -2,6 +2,7 @@
 //!
 //! - [`configuration`]: the configuration file and its check.
 //! - [`head`]: the site that the store has, and how a start makes it say what the configuration file does.
+//! - [`look_ahead`](mod@look_ahead): what a start would do with a configuration file, said before one.
 //! - [`node`]: starts the parts of a node from a checked configuration, watches them and stops them.
 //!
 //! The design is the configuration and identity note, `docs/design/configuration-identity.md` (AIO-17),
@@ -19,4 +20,5 @@ compile_error!(
 
 pub mod configuration;
 pub mod head;
+pub mod look_ahead;
 pub mod node;

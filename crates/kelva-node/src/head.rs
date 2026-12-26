@@ -16,6 +16,9 @@
 //! None of them says anything in the log. [`Published::tell`], [`tell_head`], [`tell_ignored_zone`],
 //! [`tell_altered_drafts`] and [`tell_who_decided`] do that, after the step.
 //!
+//! The first three only read, so they take a [look](kelva_base::store::Look) at a store as well as one that is open to write.
+//! That is how somebody can [know before a start](crate::look_ahead) what it would do.
+//!
 //! Each step that writes takes what the one before it gives, so none can be left out. Each fits into the time that a start
 //! has for one step at the disk.
 //!
@@ -48,7 +51,7 @@ mod runs_by;
 mod telling;
 
 use kelva_base::journal::{SHAPE, SUBJECT_SHAPE};
-use kelva_base::store::{Shape, Store};
+use kelva_base::store::{ReadTables, Shape};
 use kelva_model::draft;
 #[cfg(doc)]
 use kelva_model::draft::MOST_OPEN_OF_A_SERVICE;
@@ -65,7 +68,8 @@ pub use self::refused::NoHead;
 pub(crate) use self::refused::{of_the_journal, of_the_store};
 pub use self::runs_by::{RunsBy, SaidByTheHead, ToRun};
 pub use self::telling::{
-    Published, tell_altered_drafts, tell_head, tell_ignored_zone, tell_who_decided,
+    Published, ignored_zone_in_words, tell_altered_drafts, tell_head, tell_ignored_zone,
+    tell_who_decided,
 };
 
 /// The tables that the steps use: those of the site revisions and of the drafts, and two of the journal. A start makes the
@@ -84,11 +88,8 @@ pub const TABLES: [Shape; 6] = {
 ///
 /// [`NoHead::NotRead`], also when the damage is in a section of which no part of the node runs: nothing can be published on
 /// such a head.
-pub fn read(store: &Store) -> Result<HeadRows, NoHead> {
-    let mut writer = store
-        .writer(&TABLES)
-        .map_err(|error| NoHead::NotRead(error.into()))?;
-    let head = writer.read(|moment| HeadRows::read(moment, &Section::ALL));
+pub fn read(store: &impl ReadTables) -> Result<HeadRows, NoHead> {
+    let head = store.read_tables(&TABLES, |moment| HeadRows::read(moment, &Section::ALL));
     head.map_err(NoHead::NotRead)
 }
 

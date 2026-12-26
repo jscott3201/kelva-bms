@@ -62,7 +62,7 @@ const SCAN_THREADS: NonZeroUsize = NonZeroUsize::MIN;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(super) const TABLES: [Shape; 19] = {
+pub(crate) const TABLES: [Shape; 19] = {
     let ([documents, revisions], [drafts, changes]) = (revision::SHAPES, draft::SHAPES);
     let [
         programs,
@@ -97,7 +97,7 @@ pub(super) const TABLES: [Shape; 19] = {
 
 /// The tables of an earlier build that no part has any more. A store with one of them is refused, because what is in it would
 /// be missing without a word.
-const NO_LONGER: [&str; 1] = ["faults_event"];
+pub(crate) const NO_LONGER: [&str; 1] = ["faults_event"];
 
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.

@@ -29,7 +29,7 @@ use crate::node::StartFailed;
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 const IN_FORCE: &str = "this site revision is in force";
-const HAS_CHANGED: &str = "the node file has changed the site";
+pub const HAS_CHANGED: &str = "the node file has changed the site";
 
 /// How many starts, entries of the journal, site revisions and drafts the store has.
 pub fn stored(building: &Building) -> [String; 4] {
@@ -432,7 +432,7 @@ impl Question {
 
 /// Does `work` while a thread hangs, which keeps Tokio's clock from going on by itself. It goes on by `step` in each hundredth
 /// of a second.
-async fn beside_a_hanging_thread<T>(step: Duration, work: impl Future<Output = T>) -> T {
+pub async fn beside_a_hanging_thread<T>(step: Duration, work: impl Future<Output = T>) -> T {
     let mut work = pin!(work);
     loop {
         thread::sleep(SECOND / 100);
