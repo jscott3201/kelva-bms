@@ -413,7 +413,7 @@ impl Node {
     /// hangs may hold you up.
     #[must_use]
     pub fn health(&self) -> Health {
-        (self.health.ask)()
+        self.health.sources.health()
     }
 
     /// Stops every part in [order](self), and says how that went. It takes about four minutes at most, and the supervisor

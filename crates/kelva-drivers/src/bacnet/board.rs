@@ -26,6 +26,7 @@
 //! configured device.
 
 mod call;
+mod copy;
 mod line;
 mod read_back;
 mod reads;
@@ -44,6 +45,7 @@ use kelva_base::supervision::{Calls, Heartbeat};
 use tokio::sync::Notify;
 
 pub(super) use self::call::{AllTurns, Call, Turn, Turns};
+use self::copy::Left;
 use self::line::Line;
 pub(super) use self::line::{InLine, Wants};
 pub(super) use self::reads::{Blame, Round, Verdict, Which};
@@ -53,8 +55,8 @@ use super::settings::Checked;
 use super::values::ObjectAddress;
 use crate::contract::{
     Collected, CollectionState, DeviceHealth, DeviceIdentity, DeviceState, Down, DownReason,
-    ExchangeLog, Failure, NetworkHealth, NetworkState, PointSource, Update, Updates, Usage,
-    WatchRefused, WriteBlocked,
+    ExchangeLog, Failure, HealthCopy, NetworkHealth, NetworkState, PointSource, Update, Updates,
+    Usage, WatchRefused, WriteBlocked,
 };
 
 pub(super) struct Board {
@@ -73,34 +75,39 @@ pub(super) struct Board {
     /// The share of the request rate that whoever looks for a fault may use.
     diagnose_share: Arc<TokenBucket>,
     state: Mutex<State>,
+    /// The last [copy](copy) of the health. It is outside of the lock of the state.
+    left: Left,
 }
 
 impl Board {
     pub(super) fn new(settings: Checked, clock: Clock, heartbeat: Heartbeat) -> Self {
         let now = clock.now();
         let limits = settings.limits;
+        let state = State {
+            network: NetworkState::Starting,
+            since: now,
+            changes: 0,
+            restarts: 0,
+            reopened: 0,
+            last_failure: None,
+            usage: Usage::default(),
+            late_polls: 0,
+            late: false,
+            superseded: 0,
+            device: Device::new(now),
+            points: BTreeMap::new(),
+            streams: BTreeMap::new(),
+            last_number: 0,
+        };
+        let health = health_of(&settings, &state);
         Self {
             log: ExchangeLog::new(settings.exchanges_kept, limits.text_octets_kept),
             news: Notify::new(),
             turns: Turns::new(),
             line: Line::default(),
             diagnose_share: Arc::new(TokenBucket::new((limits.requests_per_second / 4).max(1), 1)),
-            state: Mutex::new(State {
-                network: NetworkState::Starting,
-                since: now,
-                changes: 0,
-                restarts: 0,
-                reopened: 0,
-                last_failure: None,
-                usage: Usage::default(),
-                late_polls: 0,
-                late: false,
-                superseded: 0,
-                device: Device::new(now),
-                points: BTreeMap::new(),
-                streams: BTreeMap::new(),
-                last_number: 0,
-            }),
+            state: Mutex::new(state),
+            left: Left::first(HealthCopy { health, at: now }),
             settings,
             clock,
             heartbeat,
@@ -275,6 +282,7 @@ impl Board {
             let is_first = state.last_failure.is_none();
             state.restarts += u64::from(!is_first);
             state.network_is(NetworkState::Starting, at);
+            self.leave(&state);
         }
     }
 
@@ -283,6 +291,7 @@ impl Board {
         let at = self.clock.now();
         if let Some(mut state) = self.running() {
             state.network_is(NetworkState::Up, at);
+            self.leave(&state);
         }
     }
 
@@ -312,6 +321,7 @@ impl Board {
         }
         let reason = state.device.cause(DownReason::DriverFailed);
         state.all_down(reason, at);
+        self.leave(&state);
     }
 
     /// The task ends for good. Every point is down and every stream ends.
@@ -330,44 +340,12 @@ impl Board {
             stream.points = 0;
         }
         state.end_empty_streams();
+        self.leave(&state);
     }
 
+    /// How the network and its device are now. This waits for whoever has the lock.
     pub(super) fn health(&self) -> NetworkHealth {
-        let state = self.state();
-        let open: u64 = state
-            .streams
-            .values()
-            .map(|one| one.sink.superseded())
-            .sum();
-        let device = &state.device;
-        let down = state.points.values().filter(|one| one.down.is_some());
-        let instance = self.settings.identity.instance_number();
-        NetworkHealth {
-            network: self.settings.network,
-            state: state.network,
-            since: state.since,
-            changes: state.changes,
-            restarts: state.restarts,
-            reopened: state.reopened,
-            last_failure: state.last_failure.clone(),
-            usage: state.usage,
-            late_polls: state.late_polls,
-            superseded: state.superseded + open,
-            devices: vec![DeviceHealth {
-                device: self.settings.device,
-                identity: Some(DeviceIdentity::Bacnet(instance)),
-                state: device.state,
-                since: device.since,
-                changes: device.changes,
-                last_answer: device.last_answer,
-                missed: device.missed,
-                last_error: device.last_error.clone(),
-                replacements: device.replacements,
-                last_replacement: device.last_replacement.clone(),
-                points: state.points.len(),
-                points_down: down.count(),
-            }],
-        }
+        health_of(&self.settings, &self.state())
     }
 
     pub(super) fn collection(&self, point: PointId) -> Option<CollectionState> {
@@ -378,5 +356,43 @@ impl Board {
         let points = self.state().points.len() * size_of::<(PointId, Watched)>();
         let bytes = points + self.log.memory();
         bytes.try_into().unwrap_or(u64::MAX)
+    }
+}
+
+/// What `state` says of a network that has these `settings`.
+fn health_of(settings: &Checked, state: &State) -> NetworkHealth {
+    let open: u64 = state
+        .streams
+        .values()
+        .map(|one| one.sink.superseded())
+        .sum();
+    let device = &state.device;
+    let down = state.points.values().filter(|one| one.down.is_some());
+    let instance = settings.identity.instance_number();
+    NetworkHealth {
+        network: settings.network,
+        state: state.network,
+        since: state.since,
+        changes: state.changes,
+        restarts: state.restarts,
+        reopened: state.reopened,
+        last_failure: state.last_failure.clone(),
+        usage: state.usage,
+        late_polls: state.late_polls,
+        superseded: state.superseded + open,
+        devices: vec![DeviceHealth {
+            device: settings.device,
+            identity: Some(DeviceIdentity::Bacnet(instance)),
+            state: device.state,
+            since: device.since,
+            changes: device.changes,
+            last_answer: device.last_answer,
+            missed: device.missed,
+            last_error: device.last_error.clone(),
+            replacements: device.replacements,
+            last_replacement: device.last_replacement.clone(),
+            points: state.points.len(),
+            points_down: down.count(),
+        }],
     }
 }

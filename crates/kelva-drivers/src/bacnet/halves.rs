@@ -23,7 +23,7 @@ use super::values::{is_unknown_object, problem_of, reading_of};
 use super::writing::outcome_of_call;
 use crate::contract::{
     CallError, Cause, CollectionState, DeviceFacts, DeviceIdentity, DeviceText, DeviceUnit,
-    DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, Inventory,
+    DiagnoseHalf, ExchangeId, ExchangePage, FoundDevice, FoundPoint, FrameTap, HealthCopy, Inventory,
     NetworkHealth, NotOffered, Operation, Outcome, Pending, PointAddress, PointSource, Principal,
     PropertyProblem, ReadHalf, ReadProblem, Sample, ScanScope, ToolReport, UnreadObject, Updates,
     WatchRefused,
@@ -81,6 +81,10 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
 
     fn health(&self) -> NetworkHealth {
         self.0.board.health()
+    }
+
+    fn health_copy(&self) -> Arc<HealthCopy> {
+        self.0.board.health_copy()
     }
 
     fn collection(&self, point: PointId) -> Option<CollectionState> {

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use kelva_bench_device::{Instead, Point as Simulated};
+use kelva_drivers::contract::{DeviceState, NetworkHealth};
 use kelva_faults::recorder::{Now, Unknown};
 use serde_json::Value as Json;
 use tokio::sync::watch;
@@ -14,6 +15,7 @@ use tokio::time::{Instant, sleep};
 use super::building::{Building, Log, ON, SECOND, left, on_each_line, until};
 use super::counting::ask;
 use super::recording::changes;
+use super::telling::answered;
 use crate::node::snapshots::tests::{after_a_stop, rows};
 use crate::node::{ClaimsNotKnown, Part, StartFailed, StepEnd};
 
@@ -308,6 +310,32 @@ async fn a_stop_does_not_wait_long_for_a_device_that_is_lost() {
     assert_eq!(stopped.steps.len(), STOP.len());
     assert_eq!(left(&stopped).len(), 1);
     assert!(!stopped.is_in_order());
+}
+
+/// The driver knows that it is back, and the [copy](kelva_drivers::contract::ReadHalf::health_copy) of its health that it has
+/// left last does not. These are more claims than end before the stop asks whether there is any use in waiting.
+#[tokio::test(start_paused = true)]
+async fn a_stop_waits_for_the_releases_of_a_device_that_came_back_after_the_last_copy_of_the_health() {
+    let building = Building::with_modes(12).await;
+    let mut node = building.start("first").await;
+    node.set_modes(12).await;
+    let driver = node.node.parts.driver.as_mut().unwrap();
+    let read = Arc::clone(&driver.read);
+    building.device.stop_answering();
+    let is_lost = |health: &NetworkHealth| health.devices[0].state == DeviceState::Offline;
+    let copy_says_so = || is_lost(&read.health_copy().health);
+    until("the copy says that it is lost", copy_says_so).await;
+    let before = read.health_copy().health.clone();
+    building.device.resume_answering();
+    until("it is back", || !is_lost(&read.health())).await;
+    driver.read = answered(read, |health| health, move |_| before.clone());
+
+    building.device.answer_after(SECOND / 5);
+    let began = Instant::now();
+    let stopped = node.node.stop().await;
+    assert!(began.elapsed() > 2 * SECOND, "nobody asked the driver");
+    assert_eq!(left(&stopped), []);
+    assert!(stopped.is_in_order(), "{stopped:?}");
 }
 
 /// It answers every request, and does not say what its slots hold. So it is not lost, and nothing may be released:
