@@ -141,7 +141,7 @@ A service that owns a condition posts it with a stable key, and clears it itself
 | Runtime host | Active sequence holding, instance parked with its reason (a second panic, a frame that the engine's clock has no place for, an engine that cannot be made or whose making hung), instances shed under overload, fresh start after a long gap. None for an agent run, one that an agent started and nobody has taken over, made live or promoted: its report says it ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”) |
 | Active sequences | Alarm outputs the program declares, with the level it declares |
 | Fault service | A case whose policy says a person must act within a day |
-| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), a memory limit that is set and not in force, resident memory over the `MemoryHigh` figure (both Medium, AIO-263), node store damaged and journal chain broken (both High, AIO-448), ended access not yet carried over into an older store, so remote access is closed and, where the alarm says so, automation is stopped (High, AIO-1092), nobody left who can administer after going back (High, AIO-1065), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
+| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), a memory limit that is set and not in force, resident memory over the `MemoryHigh` figure (both Medium, AIO-263), node store damaged and journal chain broken (both High, AIO-448, AIO-1117), the head site revision damaged (High) or an older one (Medium, AIO-1270), the node store not checked whole for more than 7 days (Medium, AIO-266), ended access not yet carried over into an older store, so remote access is closed and, where the alarm says so, automation is stopped (High, AIO-1092), nobody left who can administer after going back (High, AIO-1065), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
 
 Only active deployments post sequence alarms. A shadow instance’s alarm outputs are recorded in its divergence report.
 
@@ -411,7 +411,7 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 | Webhook target resolves to a private address | Refused unless allowed |
 | Site model publish removes a point with rules | Publish lists the orphaned rules; the rules stop evaluating and show as orphaned |
 | Site model publish would end an active Critical occurrence | Refused with the reason unless the person holds Shelve Critical; checked again at commit against the alarms as they are then |
-| Journal row altered or removed | Chain check reports the first broken sequence number |
+| Journal row altered or removed | The chain check names every break with its first and last number |
 | 1,000 transitions in a minute | Evaluation keeps up; notifications collapse to digests; no transition lost from the journal |
 
 ## Open core line
