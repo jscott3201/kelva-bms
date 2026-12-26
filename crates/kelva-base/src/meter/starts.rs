@@ -12,8 +12,8 @@ pub struct Starts {
     pub within_an_hour: u32,
     /// Whether nobody has looked for more: there were very many already, or the journal could not be read any further.
     pub is_at_least: bool,
-    /// How many times the box was started between the oldest of them and this one. At 0 each of them is known to be of that
-    /// hour, but for one whose entry in the journal is damaged.
+    /// How many times the box was started between the oldest of them and this one, without the boots of which the journal shows
+    /// no start. At 0 each of them is known to be of that hour, but for one whose entry in the journal is damaged or lost.
     pub across_reboots: u32,
     /// Whether they are so many that somebody should look why. It is over when this run is an hour old.
     pub is_flagged: bool,

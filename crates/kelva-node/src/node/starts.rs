@@ -19,15 +19,19 @@
 //!
 //! # What cannot be read
 //!
-//! A start whose own entry is damaged counts, and adds no time. So does one whose entry is gone, when the journal shows it: the
-//! last entry before a start is then of another run than the nearest entry of a start that can be read. It shows no more than
-//! one between two of those, and none that has left no other entry.
+//! A start whose own entry is damaged counts, and adds no time. So does one whose entry is gone, or is not in the index by kinds.
+//! The numbers of the starts on both sides say how many of them there are, because each number is
+//! [given](kelva_base::store::start::raise) in one change with the entry of its start. The first start has 1, so the numbers also say it of what was before the oldest entry.
+//!
+//! The numbers begin again when somebody takes the counted starts out of the store. Between the last start before that and the
+//! first one after it, only what is left of a lost start shows it: the last entry before a start is then of another run than
+//! the nearest entry of a start that can be read. That shows one lost start at most.
 //!
 //! A run whose last entry is damaged ends with the nearest one before it that can be read, 64 numbers back at most. Without one
 //! it counts as no time.
 //!
 //! When the store gives an error, nobody can look any further. Then nobody knows how many starts there were, unless there were
-//! enough for the flag already.
+//! enough for the flag already. The log has the error.
 //!
 //! # When it looks
 //!
@@ -44,6 +48,7 @@ use kelva_base::journal::{
 };
 use kelva_base::meter::{Reason, Starts};
 use kelva_base::store::{ReadTables, Store, StoreError};
+use tracing::warn;
 
 use super::journal::START;
 
@@ -64,7 +69,8 @@ struct Shared {
     clock: Clock,
     /// When this run began.
     began: MonotonicTime,
-    /// The number of the entry with which this start began.
+    /// The number of this start, and that of the entry with which it began.
+    start: u64,
     entry: u64,
     /// Until somebody looks. It keeps the store open.
     store: Mutex<Option<Store>>,
@@ -78,12 +84,19 @@ impl fmt::Debug for RecentStarts {
 }
 
 impl RecentStarts {
-    /// Those before the start whose first entry in the journal of `store` has the number `entry`, in a run that began at `began`
-    /// by `clock`. It keeps the store open until somebody has [looked](Self::look), or until it [lets go](Self::let_go).
-    pub(super) fn before(entry: u64, store: Store, began: MonotonicTime, clock: Clock) -> Self {
+    /// Those before the start with the number `start`, whose first entry in the journal of `store` has the number `entry`, in a
+    /// run that began at `began` by `clock`. It keeps the store open until somebody has [looked](Self::look), or until it [lets
+    /// go](Self::let_go).
+    pub(super) fn before(
+        (start, entry): (u64, u64),
+        store: Store,
+        began: MonotonicTime,
+        clock: Clock,
+    ) -> Self {
         Self(Arc::new(Shared {
             clock,
             began,
+            start,
             entry,
             store: Mutex::new(Some(store)),
             counted: OnceLock::new(),
@@ -96,15 +109,19 @@ impl RecentStarts {
         let counted = self.0.counted.get_or_init(|| {
             // Without it the node stops, and nobody has asked before.
             let store = self.let_go().ok_or(Reason::NoAnswer)?;
-            let entry = self.0.entry;
-            let counted = store.read_tables(&[SHAPE, SUBJECT_SHAPE], |moment| {
-                Ok::<_, StoreError>(Counted::up_to(
-                    entry,
+            let mut counted = Counted::THIS_START;
+            // The store gives nothing of what was read before an error of the disk. So the count is not in there.
+            let read = store.read_tables(&[SHAPE, SUBJECT_SHAPE], |moment| {
+                counted.go_back(
+                    (self.0.start, self.0.entry),
                     |up_to| last_of_kind(moment, START.name(), up_to),
                     |before| last_of_a_run(moment, before),
-                ))
+                )
             });
-            counted.unwrap_or(None).ok_or(Reason::NotRead)
+            if let Err(error) = &read {
+                warn!(%error, "not every start in the journal could be read");
+            }
+            counted.when(read.is_err()).ok_or(Reason::NotRead)
         });
         self.now(counted)
     }
@@ -144,30 +161,33 @@ struct Counted {
 }
 
 impl Counted {
-    /// Goes back from the start whose entry has the number `entry`. `start_up_to` gives the last entry of a start up to a number,
-    /// and `last_of_a_run` the nearest entry of any run below one. `None` when the store gives an error before there are enough
-    /// for the flag.
-    fn up_to(
-        entry: u64,
-        start_up_to: impl Fn(u64) -> Result<Option<StoredEntry>, NoEntry>,
-        last_of_a_run: impl Fn(u64) -> Result<Option<StoredEntry>, StoreError>,
-    ) -> Option<Self> {
-        // This start is one, whatever has become of its entry.
-        let mut counted = Self {
-            starts: 1,
-            is_at_least: false,
-            across_reboots: 0,
-        };
-        let ended = counted.go_back(entry, start_up_to, last_of_a_run);
-        counted.is_at_least = ended.is_err() || counted.starts >= MOST;
-        counted.starts = counted.starts.min(MOST);
-        (ended.is_ok() || counted.starts >= TOO_MANY).then_some(counted)
+    /// It is one, whatever has become of its entry.
+    const THIS_START: Self = Self {
+        starts: 1,
+        is_at_least: false,
+        across_reboots: 0,
+    };
+
+    /// What is known when nobody looks any further, because an error `cut_short` the look or because it is over. `None` when there
+    /// can be more and there are too few for the flag.
+    fn when(mut self, cut_short: bool) -> Option<Self> {
+        self.is_at_least = cut_short || self.starts >= MOST;
+        self.starts = self.starts.min(MOST);
+        (!cut_short || self.starts >= TOO_MANY).then_some(self)
     }
 
-    /// The error says that there can be more, and nobody can look.
+    fn add(&mut self, starts: u64) {
+        let starts = u32::try_from(starts).unwrap_or(MOST);
+        self.starts = self.starts.saturating_add(starts);
+    }
+
+    /// Adds the starts before the one with the number `number`, whose entry has the number `entry`. `start_up_to` gives the last
+    /// entry of a start up to a number, and `last_of_a_run` the nearest entry of any run below one.
+    ///
+    /// The error says that there can be more, and nobody can look. What was counted before it stays.
     fn go_back(
         &mut self,
-        entry: u64,
+        (number, entry): (u64, u64),
         start_up_to: impl Fn(u64) -> Result<Option<StoredEntry>, NoEntry>,
         last_of_a_run: impl Fn(u64) -> Result<Option<StoredEntry>, StoreError>,
     ) -> Result<(), NoEntry> {
@@ -178,22 +198,32 @@ impl Counted {
         // How old the last start is whose entry could be read. It can be older, and never younger.
         let mut age = Duration::ZERO;
         let mut before = entry;
+        // The number of that start, and how many were counted since then.
+        let (mut number, mut damaged) = (Some(number), 0);
         while self.starts < MOST {
-            let start = match start_up_to(before - 1) {
+            let start = match start_up_to(before.saturating_sub(1)) {
                 Err(NoEntry::Damaged(broken)) => {
-                    self.starts += 1;
-                    before = broken.sequence.unsigned_abs();
+                    before = below(before, broken.sequence.try_into().unwrap_or(0))?;
+                    self.add(1);
+                    damaged += 1;
                     continue;
                 }
                 found => found?,
             };
+            // Nothing else may be left of those that are missing.
+            let found = start.as_ref().map_or(Some(0), |start| start.start);
+            let between = number.zip(found).map_or(0, |(later, found)| {
+                later.saturating_sub(found).saturating_sub(1)
+            });
+            self.add(between.saturating_sub(damaged));
             let last = last_of_a_run(before)?;
             let run = start.as_ref().map(|start| (start.start, &start.boot));
             let is_its_own = |last: &StoredEntry| run == Some((last.start, &last.boot));
-            // The entry of the start of that run is not there.
-            self.starts += u32::from(last.as_ref().is_some_and(|last| !is_its_own(last)));
+            // The entry of the start of that run is not there, and the numbers do not say so.
+            let is_of_another = last.as_ref().is_some_and(|last| !is_its_own(last));
+            self.add(u64::from(is_of_another && between <= damaged));
             let last = last.filter(is_its_own);
-            let Some(start) = start else {
+            let Some(start) = start.filter(|_| self.starts < MOST) else {
                 return Ok(());
             };
             let is_after_a_reboot = later.as_ref().is_some_and(|it| it.boot != start.boot);
@@ -204,13 +234,23 @@ impl Counted {
             if age > AN_HOUR {
                 return Ok(());
             }
-            self.starts += 1;
+            self.add(1);
             self.across_reboots += u32::from(is_after_a_reboot);
-            before = start.sequence;
+            before = below(before, start.sequence)?;
+            (number, damaged) = (start.start, 0);
             later = Some(start);
         }
         Ok(())
     }
+}
+
+/// The number of the entry to go on from. So the look always comes to its end, whatever a damaged index says.
+fn below(before: u64, sequence: u64) -> Result<u64, StoreError> {
+    if (1..before).contains(&sequence) {
+        return Ok(sequence);
+    }
+    let error = format!("the journal gives the entry {sequence} for one before {before}");
+    Err(StoreError::Sqlite(error))
 }
 
 #[cfg(test)]

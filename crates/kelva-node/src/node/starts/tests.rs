@@ -6,18 +6,20 @@ mod damaged;
 mod never_too_late;
 mod real_node;
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::trust::SimulatedTrust;
-use kelva_base::clock::{BootId, SimulatedClock};
+use kelva_base::clock::trust::{ClockTrust, SimulatedTrust};
+use kelva_base::clock::{BootId, Clock, SimulatedClock};
+use kelva_base::id::Id;
+use kelva_base::journal::{SHAPE, SUBJECT_SHAPE, Stamps, append};
 use kelva_base::meter::{Reason, Starts};
 use kelva_base::store::Store;
 
 use super::{AN_HOUR, RecentStarts, START};
-use crate::node::journal::{Cause, Journal, Stopped};
-use crate::node::tests::building::Folder;
+use crate::node::journal::{Cause, Journal, Stopped, entry};
+use crate::node::tests::building::{Folder, Log};
 
 const MINUTE: Duration = Duration::from_secs(60);
 const DAY: Duration = Duration::from_secs(86_400);
@@ -37,6 +39,8 @@ struct House {
     running: Option<Journal>,
     /// The entry of each start, and when it was.
     starts: Vec<(u64, Duration)>,
+    /// The number of the last one.
+    number: u64,
 }
 
 /// The time of day of a clock that is right, when the test begins.
@@ -56,17 +60,39 @@ impl House {
             clock: SimulatedClock::starting_at(noon()),
             running: None,
             starts: Vec::new(),
+            number: 0,
         }
     }
 
     /// The node starts, whatever has become of the one before.
     fn start(&mut self) {
+        let (clock, trust, boot) = self.now();
+        let (number, journal) = Journal::start(&self.store, clock, trust, boot, None).unwrap();
+        self.starts.push((journal.began(), self.passed));
+        (self.number, self.running) = (number, Some(journal));
+    }
+
+    fn now(&self) -> (Clock, ClockTrust, BootId) {
         let boot = BootId::new(&format!("boot-{}", self.boots)).unwrap();
         let trust = SimulatedTrust::trusted().trust();
-        let (_, journal) =
-            Journal::start(&self.store, self.clock.clock(), trust, boot, None).unwrap();
-        self.starts.push((journal.began(), self.passed));
-        self.running = Some(journal);
+        (self.clock.clock(), trust, boot)
+    }
+
+    /// A step of the command line writes an entry while no node runs. It has no start.
+    fn step(&self) {
+        let (clock, trust, boot) = self.now();
+        let stamps = Stamps::new(clock, trust, boot, None).unwrap();
+        let by = Id::mint(noon(), [1; 10]).unwrap();
+        let entry = entry(stamps.now(), by, anything()).unwrap();
+        let mut writer = self.store.writer(&[SHAPE, SUBJECT_SHAPE]).unwrap();
+        writer.change(|change| append(change, &entry)).unwrap();
+    }
+
+    /// Somebody takes the counted starts away, so the numbers begin again.
+    fn numbers_begin_again(&self) {
+        self.tamper(
+            "DELETE FROM base_start; DELETE FROM sqlite_sequence WHERE name = 'base_start'",
+        );
     }
 
     /// Time passes, whether a node runs or not.
@@ -104,7 +130,8 @@ impl House {
     fn at_the_last_start(&self) -> RecentStarts {
         let (entry, _) = *self.starts.last().unwrap();
         let clock = self.clock.clock();
-        RecentStarts::before(entry, self.store.clone(), clock.now().monotonic(), clock)
+        let start = (self.number, entry);
+        RecentStarts::before(start, self.store.clone(), clock.now().monotonic(), clock)
     }
 
     /// Does something to the store that no node does.
@@ -120,6 +147,31 @@ impl House {
         self.tamper(&format!("{alter} {entry}"));
     }
 
+    /// Takes the entry out of the journal, also out of its indexes.
+    fn lose(&self, entry: u64) {
+        self.tamper(&format!(
+            "DELETE FROM base_journal WHERE sequence = {entry}"
+        ));
+    }
+
+    /// Makes it an error of the disk to read the page that has the entry. The log of the store has that page alone then, and
+    /// its last byte is not there.
+    fn break_the_disk_under(&self, entry: u64) {
+        into_the_file(&self.folder.store());
+        // SQLite writes no page for a row that it finds as it is to be.
+        let add = |some| {
+            format!(
+                "UPDATE base_journal SET at_utc_us = at_utc_us + {some} WHERE sequence = {entry}"
+            )
+        };
+        self.tamper(&format!("BEGIN; {}; {}; COMMIT", add(1), add(-1)));
+        let log = self.folder.store().with_file_name("node.db-wal");
+        let log = File::options().write(true).open(log).unwrap();
+        // One page with its header, and the header of the log.
+        assert_eq!(log.metadata().unwrap().len(), 32 + 24 + 4096);
+        log.set_len(32 + 24 + 4095).unwrap();
+    }
+
     /// The number of the last entry.
     fn last_entry(&self) -> u64 {
         let other = rusqlite::Connection::open(self.folder.store()).unwrap();
@@ -129,14 +181,18 @@ impl House {
     }
 }
 
+/// Moves everything from the log of the store into its file.
+fn into_the_file(store: &Path) {
+    let other = rusqlite::Connection::open(store).unwrap();
+    let checkpoint = "PRAGMA wal_checkpoint(TRUNCATE)";
+    let left = other.query_row(checkpoint, [], |row| row.get::<_, i64>(0));
+    assert_eq!(left, Ok(0), "somebody reads");
+}
+
 /// Has the index by the kinds of the journal say a wrong number for the entry with which a start begins, as after a fault of the
 /// disk: that of the entry behind it, which is of another kind.
 fn spoil_the_index(store: &Path, start: u64) {
-    let other = rusqlite::Connection::open(store).unwrap();
-    let into_the_file = "PRAGMA wal_checkpoint(TRUNCATE)";
-    let left = other.query_row(into_the_file, [], |row| row.get::<_, i64>(0));
-    assert_eq!(left, Ok(0), "somebody reads");
-    drop(other);
+    into_the_file(store);
     // A record is the kind and then the number twice, which has a byte of its own from 2 to 127. A page of an index begins
     // with 10.
     let number = u8::try_from(start).unwrap();
@@ -366,13 +422,12 @@ fn two_starts_before_a_reboot_are_as_far_apart_as_the_clock_of_their_boot_says()
     }
 }
 
-/// Somebody has put the counter back, so the numbers begin again.
 #[test]
 fn a_start_number_that_comes_twice_counts_twice() {
     let mut house = House::new();
     house.start();
     house.start();
-    house.tamper("DELETE FROM base_start; DELETE FROM sqlite_sequence WHERE name = 'base_start'");
+    house.numbers_begin_again();
     house.start();
     house.start();
     assert_eq!(house.look(), all_of(4, 0));

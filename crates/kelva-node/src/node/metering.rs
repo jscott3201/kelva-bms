@@ -89,7 +89,8 @@ impl Metering {
     /// has read it for the first time, or until it [lets go](Self::let_go_of_the_store).
     pub(super) fn with_starts_of(mut self, sources: &Sources, clock: Clock) -> Self {
         let (store, began) = (sources.store.clone(), self.meter.began());
-        let starts = RecentStarts::before(sources.began, store, began, clock);
+        let start = (sources.start, sources.began);
+        let starts = RecentStarts::before(start, store, began, clock);
         let look = starts.clone();
         self.meter
             .add(STARTS, Source::asked(move || Answer::Starts(look.look())));

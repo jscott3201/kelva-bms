@@ -1,8 +1,23 @@
 //! What is counted when the journal cannot give everything, and in a journal that is long.
 
+use std::cell::Cell;
+use std::sync::{Mutex, mpsc};
+use std::thread;
 use std::time::Instant;
 
+use kelva_base::journal::{Broken, Damage, NoEntry};
+use kelva_base::store::faults::At;
+
+use super::super::Counted;
 use super::*;
+
+/// So many in one boot, and nobody knows whether there are more.
+fn at_least(starts: u32) -> Result<Starts, Reason> {
+    all_of(starts, 0).map(|starts| Starts {
+        is_at_least: true,
+        ..starts
+    })
+}
 
 /// Three starts, twenty minutes apart. Each run has an entry of its start, one after ten minutes, and one of its end.
 fn three_starts() -> House {
@@ -22,19 +37,50 @@ fn three_starts() -> House {
 #[test]
 fn a_start_whose_entry_is_damaged_or_gone_counts() {
     for spoilt in 0..3 {
-        for is_gone in [false, true] {
+        for spoil in [House::damage, House::lose] {
             let house = three_starts();
             let (entry, _) = house.starts[spoilt];
-            if is_gone {
-                house.tamper(&format!(
-                    "DELETE FROM base_journal WHERE sequence = {entry}"
-                ));
-            } else {
-                house.damage(entry);
-            }
-            assert_eq!(house.look(), all_of(3, 0), "{spoilt} {is_gone}");
+            spoil(&house, entry);
+            assert_eq!(house.look(), all_of(3, 0), "{spoilt}");
         }
     }
+}
+
+/// Four starts, of which some are gone. Whether a run has left something else does not matter: the numbers say how many there
+/// were, also before the first one that is left and before this one, which knows its own number.
+#[test]
+fn as_many_starts_are_counted_as_the_numbers_say_however_many_of_them_are_gone() {
+    for gone in [
+        &[1][..],
+        &[1, 2],
+        &[0, 1],
+        &[0, 1, 2],
+        &[3],
+        &[2, 3],
+        &[0, 1, 2, 3],
+    ] {
+        for notes in [false, true] {
+            let mut house = House::new();
+            for _ in 0..4 {
+                house.start();
+                if notes {
+                    house.note();
+                }
+                house.wait(10 * MINUTE);
+            }
+            for start in gone {
+                house.lose(house.starts[*start].0);
+            }
+            assert_eq!(house.look(), all_of(4, 0), "{gone:?} {notes}");
+        }
+    }
+    // A gap that no node has made is no more than there can be.
+    let mut house = House::new();
+    house.start();
+    house.is_off(MINUTE);
+    house.tamper("UPDATE sqlite_sequence SET seq = 5000000000 WHERE name = 'base_start'");
+    house.start();
+    assert_eq!(house.look(), at_least(100));
 }
 
 /// The one before the damaged start is as old as the clock of the boot says, and the damaged one is not older than the one after
@@ -66,7 +112,7 @@ fn a_start_whose_entry_is_damaged_adds_no_time_and_takes_none_away() {
 #[test]
 fn without_the_entry_of_this_start_the_run_before_it_counts_for_as_long_as_it_was() {
     for (run, expected) in [(AN_HOUR, 2), (AN_HOUR + A_MOMENT, 1)] {
-        for is_gone in [false, true] {
+        for spoil in [House::damage, House::lose] {
             let mut house = House::new();
             house.start();
             house.wait(run);
@@ -74,34 +120,32 @@ fn without_the_entry_of_this_start_the_run_before_it_counts_for_as_long_as_it_wa
             house.wait(MINUTE);
             house.start();
             let (entry, _) = house.starts[1];
-            if is_gone {
-                house.tamper(&format!(
-                    "DELETE FROM base_journal WHERE sequence = {entry}"
-                ));
-            } else {
-                house.damage(entry);
-            }
-            assert_eq!(house.look(), all_of(expected, 0), "{run:?} {is_gone}");
+            spoil(&house, entry);
+            assert_eq!(house.look(), all_of(expected, 0), "{run:?}");
         }
     }
 }
 
 /// The box was on for two hours before the second start, of which only the end is left. Its clock says nothing of the first run,
-/// which was of another boot.
+/// which was of another boot. That holds too when both have the same number.
 #[test]
 fn what_is_left_of_a_start_that_is_gone_is_not_compared_with_the_clock_of_another_boot() {
-    let mut house = House::new();
-    house.start();
-    house.wait(MINUTE);
-    house.stop();
-    house.is_off(MINUTE);
-    house.wait(2 * AN_HOUR);
-    house.start();
-    house.stop();
-    house.start();
-    let (gone, _) = house.starts[1];
-    house.tamper(&format!("DELETE FROM base_journal WHERE sequence = {gone}"));
-    assert_eq!(house.look(), all_of(3, 1));
+    for begins_again in [false, true] {
+        let mut house = House::new();
+        house.start();
+        house.wait(MINUTE);
+        house.stop();
+        house.is_off(MINUTE);
+        house.wait(2 * AN_HOUR);
+        if begins_again {
+            house.numbers_begin_again();
+        }
+        house.start();
+        house.stop();
+        house.start();
+        house.lose(house.starts[1].0);
+        assert_eq!(house.look(), all_of(3, 1), "{begins_again}");
+    }
 }
 
 /// The box was switched off after the first run, which has more than one entry.
@@ -144,16 +188,79 @@ fn a_run_of_which_the_last_64_entries_cannot_be_read_has_no_length() {
     }
 }
 
+/// The disk fails under the second start. What was found before that is of one moment, and it stays.
+#[test]
+fn three_starts_that_were_found_before_an_error_of_the_disk_are_three_and_the_log_has_the_error() {
+    for (after_it, expected) in [
+        (2, Err(Reason::NotRead)),
+        (3, at_least(3)),
+        (4, at_least(4)),
+    ] {
+        let mut house = House::new();
+        // So many entries that no other start is on its page, and that the first entry of another kind is not there either.
+        for _ in 0..2 {
+            house.start();
+            (0..60).for_each(|_| house.note());
+        }
+        (0..after_it).for_each(|_| house.start());
+        house.break_the_disk_under(house.starts[1].0);
+        let log = Log::new();
+        assert_eq!(house.look(), expected, "{after_it}");
+        let why = "WARN not every start in the journal could be read error=the node store: disk I/O error";
+        assert_eq!(log.with("WARN"), [why]);
+    }
+}
+
+/// No index of a store says that today. The look has to come to its end all the same, and without a panic.
+#[test]
+fn a_journal_that_does_not_go_back_ends_the_look() {
+    let how = Damage::Unreadable;
+    for sequence in [i64::MIN, -1, 0, 7, 8, i64::MAX] {
+        let mut counted = Counted::THIS_START;
+        let asked = Cell::new(0);
+        let start_up_to = |up_to| {
+            asked.set(asked.get() + 1);
+            assert!(asked.get() < 10, "it goes round");
+            let sequence = if up_to == 6 { sequence } else { 7 };
+            Err(NoEntry::Damaged(Broken { sequence, how }))
+        };
+        // The entry of this start is 8, and that of the one before it is 7.
+        let ended = counted.go_back((2, 8), start_up_to, |_| Ok(None));
+        assert!(matches!(ended, Err(NoEntry::Store(_))), "{sequence}");
+        assert_eq!(counted.when(true), None);
+    }
+}
+
+/// Whoever stops the node lets go of the store on the task that runs the node.
+#[test]
+fn a_look_that_hangs_holds_nobody_up_who_lets_go_of_the_store() {
+    let mut house = House::new();
+    house.start();
+    let starts = house.at_the_last_start();
+    let (is_there, looks) = mpsc::channel();
+    let (goes_on, may_go_on) = mpsc::channel::<()>();
+    let may_go_on = Mutex::new(may_go_on);
+    house.store.put_in(At::TheReading, move || {
+        let _ = is_there.send(());
+        // It ends when the test does.
+        let _ = may_go_on.lock().map(|it| it.recv());
+    });
+    let look = starts.clone();
+    let look = thread::spawn(move || look.look());
+    let limit = Duration::from_secs(20);
+    looks.recv_timeout(limit).unwrap();
+    let (tell, told) = mpsc::channel();
+    let let_go = starts.clone();
+    thread::spawn(move || tell.send(let_go.let_go().is_some()));
+    assert_eq!(told.recv_timeout(limit), Ok(false));
+    assert_eq!(starts.found(), None);
+    drop(goes_on);
+    assert_eq!(look.join().unwrap(), all_of(1, 0));
+}
+
 /// The entry of the second start is right, and the index by the kinds has another number for it.
 #[test]
 fn a_journal_that_cannot_be_read_is_unknown_unless_three_starts_were_found_before_the_damage() {
-    let at_least = |starts| {
-        let starts = all_of(starts, 0);
-        starts.map(|starts| Starts {
-            is_at_least: true,
-            ..starts
-        })
-    };
     for (after_it, expected) in [
         (1, Err(Reason::NotRead)),
         (2, Err(Reason::NotRead)),

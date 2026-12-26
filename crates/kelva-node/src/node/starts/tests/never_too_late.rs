@@ -18,6 +18,9 @@ struct Run {
     /// By how many hours somebody sets the time of day in the middle of the run.
     set_by: Option<i8>,
     damage: Damage,
+    /// Whether the command line writes an entry after it, and whether the numbers of the starts begin again.
+    steps: bool,
+    begins_again: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,16 +39,14 @@ fn time() -> impl Strategy<Value = Duration> {
     prop_oneof![8 => minutes, 1 => any, 1 => exact]
 }
 
-fn run() -> impl Strategy<Value = Run> {
+/// Often enough that two or three starts in a row are lost.
+fn damage() -> impl Strategy<Value = Damage> {
     use Damage::{None as Nothing, OfTheLastEntry, OfTheStart, TheStartIsGone};
-    let damage = select(vec![
-        Nothing,
-        Nothing,
-        Nothing,
-        OfTheStart,
-        OfTheLastEntry,
-        TheStartIsGone,
-    ]);
+    let often = vec![OfTheStart, OfTheLastEntry, TheStartIsGone];
+    prop_oneof![1 => Just(Nothing), 1 => select(often)]
+}
+
+fn run() -> impl Strategy<Value = Run> {
     let set_by = proptest::option::weighted(0.3, -30..30_i8);
     let parts = (
         vec(time(), 1..4),
@@ -53,25 +54,29 @@ fn run() -> impl Strategy<Value = Run> {
         proptest::option::of(time()),
         time(),
         set_by,
-        damage,
+        damage(),
+        any::<bool>(),
+        proptest::bool::weighted(0.1),
     );
     parts.prop_map(
-        |(entries, stops, is_off, until_the_next, set_by, damage)| Run {
+        |(entries, stops, is_off, until_the_next, set_by, damage, steps, begins_again)| Run {
             entries,
             stops,
             is_off,
             until_the_next,
             set_by,
             damage,
+            steps,
+            begins_again,
         },
     )
 }
 
-/// What the journal has of these runs and of a start after them. Gives also the boot of each start.
-fn lived(runs: &[Run]) -> (House, Vec<u32>) {
+/// What the journal has of these runs and of a start after them, whose own entry has the damage `own`. Gives also the boot of
+/// each start.
+fn lived(runs: &[Run], own: Damage) -> (House, Vec<u32>) {
     let mut house = House::new();
     let (mut boots, mut damages) = (Vec::new(), Vec::new());
-    let mut can_be_found = true;
     for run in runs {
         house.start();
         boots.push(house.boots);
@@ -91,37 +96,51 @@ fn lived(runs: &[Run]) -> (House, Vec<u32>) {
             house.stop();
         }
         let (start, _) = *house.starts.last().unwrap();
-        let last = house.last_entry();
-        // The journal shows that the entry of a start is gone only when the start before it can be read, and when the run has
-        // another entry.
-        let damage = match run.damage {
-            Damage::TheStartIsGone if !can_be_found || last == start => Damage::None,
-            Damage::OfTheLastEntry if last == start => Damage::OfTheStart,
-            damage => damage,
-        };
-        can_be_found = !matches!(damage, Damage::OfTheStart | Damage::TheStartIsGone);
-        damages.push((damage, start, last));
+        damages.push((run.damage, start, house.last_entry()));
         house.running = None;
         if let Some(time) = run.is_off {
             house.is_off(time);
         }
         house.wait(run.until_the_next);
+        if run.steps {
+            house.step();
+        }
+        if run.begins_again {
+            house.numbers_begin_again();
+        }
     }
     house.start();
     boots.push(house.boots);
+    let (start, _) = *house.starts.last().unwrap();
+    damages.push((own, start, start));
+    // Where the numbers begin again they do not say how many are gone. So the nearest start on each side is not, unless it is
+    // one whose entry is there and damaged.
+    for (run, _) in runs.iter().enumerate().filter(|(_, run)| run.begins_again) {
+        let (before, after) = damages.split_at_mut(run + 1);
+        is_there(before.iter_mut().rev());
+        is_there(after.iter_mut());
+    }
     for (damage, start, last) in damages {
         match damage {
             Damage::None => {}
             Damage::OfTheStart => house.damage(start),
             Damage::OfTheLastEntry => house.damage(last),
-            Damage::TheStartIsGone => {
-                house.tamper(&format!(
-                    "DELETE FROM base_journal WHERE sequence = {start}"
-                ));
-            }
+            Damage::TheStartIsGone => house.lose(start),
         }
     }
     (house, boots)
+}
+
+/// The first of these starts that has not its own entry damaged is not gone.
+fn is_there<'a>(mut starts: impl Iterator<Item = &'a mut (Damage, u64, u64)>) {
+    let first = starts.find(|(damage, start, last)| match damage {
+        Damage::OfTheStart => false,
+        Damage::OfTheLastEntry => start != last,
+        Damage::None | Damage::TheStartIsGone => true,
+    });
+    if let Some((damage @ Damage::TheStartIsGone, ..)) = first {
+        *damage = Damage::None;
+    }
 }
 
 proptest! {
@@ -130,8 +149,9 @@ proptest! {
     #[test]
     fn three_starts_within_an_hour_of_true_time_are_flagged_and_no_start_of_the_hour_is_missing(
         runs in vec(run(), 0..7),
+        own in damage(),
     ) {
-        let (house, boots) = lived(&runs);
+        let (house, boots) = lived(&runs, own);
         let now = house.passed;
         let within = house.starts.iter().filter(|(_, at)| now - *at <= AN_HOUR).count();
         let within = u32::try_from(within).unwrap();
@@ -141,7 +161,7 @@ proptest! {
         prop_assert!(found.is_flagged || within < 3, "{found:?} {within}");
         prop_assert_eq!(found.is_flagged, found.within_an_hour >= 3);
         // Where nothing is damaged, the boot of the oldest one says how many reboots there were.
-        if runs.iter().all(|run| run.damage == Damage::None) {
+        if own == Damage::None && runs.iter().all(|run| run.damage == Damage::None) {
             let oldest = boots[boots.len() - found.within_an_hour as usize];
             prop_assert_eq!(found.across_reboots, house.boots - oldest);
             if found.across_reboots == 0 {
