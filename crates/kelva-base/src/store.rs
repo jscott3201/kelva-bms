@@ -47,6 +47,7 @@ mod files;
 mod guard;
 mod holding;
 mod locks;
+mod look;
 mod prepared;
 mod queue;
 mod reader;
@@ -77,6 +78,7 @@ pub use self::checkpoint::Checkpoints;
 use self::files::{FileNumber, Files, number_at, number_of};
 pub use self::guard::Trips;
 pub use self::holding::{Holder, LockTimes, LongHold};
+pub use self::look::{InTheWay, Look, ReadTables};
 pub use self::prepared::{Done, MOST_BYTES, MOST_STEPS, Prepared, Statement, Step};
 pub use self::queue::LongestWaits;
 use self::queue::{Lane, Queue};
@@ -283,18 +285,9 @@ impl Store {
     ///
     /// [`StoreError::OtherShape`] with the first of the names that the file has.
     pub fn refuse_tables(&self, names: &[&'static str]) -> Result<(), StoreError> {
-        // A name in another case is the same name to SQLite.
-        const FIND: &str =
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE";
         let connection = &self.0.connection;
         let connection = connection.lock().unwrap_or_else(PoisonError::into_inner);
-        for name in names {
-            let found = connection.query_row(FIND, [name], |_| Ok(())).optional()?;
-            if found.is_some() {
-                return Err(StoreError::OtherShape(name));
-            }
-        }
-        Ok(())
+        refuse_tables(&connection, names)
     }
 
     /// A connection of its own for a crate that writes to the tables of `shapes`. They are made when they
@@ -586,6 +579,20 @@ fn make_tables(transaction: &Transaction<'_>, shapes: &[Shape]) -> Result<(), St
             for (_, index) in shape.indexes {
                 transaction.execute_batch(index)?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a file that has a table with one of these names.
+fn refuse_tables(connection: &Connection, names: &[&'static str]) -> Result<(), StoreError> {
+    // A name in another case is the same name to SQLite.
+    const FIND: &str =
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE";
+    for name in names {
+        let found = connection.query_row(FIND, [name], |_| Ok(())).optional()?;
+        if found.is_some() {
+            return Err(StoreError::OtherShape(name));
         }
     }
     Ok(())

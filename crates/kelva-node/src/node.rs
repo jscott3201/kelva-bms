@@ -191,6 +191,7 @@ pub use self::records::NotRecorded;
 use self::runtimes::CoreRuntime;
 pub use self::runtimes::ServiceRuntime;
 pub use self::specs::{LAST_LINES, LAST_WORK};
+pub(crate) use self::start::{NO_LONGER, TABLES};
 use self::supervisor::Supervisor;
 pub use self::supervisor::{CoreFault, Exit};
 pub use self::timekeeping::Timekeeping;

@@ -43,6 +43,9 @@ No revision has `interface` and `port` of `[network]`, `[level_table]`, `[allow_
 the node goes by the file of this start. When it changes who may command what, that has an
 [entry of its own](#what-the-store-keeps-of-each-start-and-stop) in the store.
 
+To see before a restart what the start would publish,
+[check the file](/configure/write-the-configuration-file/#see-what-a-start-would-change). The node can go on meanwhile.
+
 To take a change back, [stop the node](#stop-the-node), put the old file in its place and start the node again. It publishes
 the old site as a new revision. The revisions before stay in the store.
 
