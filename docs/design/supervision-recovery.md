@@ -160,9 +160,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
   lease rule above. Once a stop is asked for, no runtime is built, and the node does not restart itself for one. A stop waits for the parts on a
   runtime and for its end only inside the limits it has anyway. At a start of the node, opening the API is a step like any other: it has its
   limit, and a start whose API cannot open is refused. The core runtime is never replaced: its silence is a core fault. Until AIO-539
-  there is one runtime, so one with every worker blocked is a core fault too. Between AIO-539 and AIO-1165, both in v0.2, a
-  frozen service runtime is told at ERROR after 30 s and stays as it is: the core goes on, and the API is away until a
-  person restarts the node.
+  there is one runtime, so one with every worker blocked is a core fault too. The replacement comes with v0.4
+  (AIO-1165; owner, 2026-12-26). Until then, from AIO-539 on, a frozen service runtime is told at ERROR after 30 s and stays as it is: the
+  core goes on, and the API is away until a person restarts the node.
 - **The new runtime is built on a thread of its own,** one at a time, and the supervisor only decides on it (design lead,
   2026-12-26, AIO-1165). Tokio ends a build with a panic when the system gives it no thread for a worker, and the build can hang then,
   because dropping what is half built waits without a limit for the workers that already run (read in the source of 1.54.2, not
@@ -442,7 +442,7 @@ not follow the stall limit of a part. Both are counted in looks, one second each
 | Runtime | What is counted | Limit | What follows |
 | --- | --- | --- | --- |
 | Core | The silence of its heartbeat task, which marks at least every 2 s like an idle part | 10 s, as for every core part | A core fault, and the ping stops. The silence counts from when the task is started, also before its first mark and while the node starts. Once a stop is asked for it no longer ends the process, and the ping goes on for the stop |
-| Service | The looks since a wake-up last ran on it (“The wake-up”), and not its heartbeat | 30 s | The line at ERROR of AIO-539, and from AIO-1165 on the replacement |
+| Service | The looks since a wake-up last ran on it (“The wake-up”), and not its heartbeat | 30 s | The line at ERROR of AIO-539, and from v0.4 (AIO-1165) on the replacement |
 
 - **Why the service runtime is not judged by its heartbeat.** A runtime whose workers are busy runs a heartbeat late: the
   timer has to fire first, and then the task waits for a worker. In a trial with Tokio 1.54.2 and tasks that block for 1.5 to
@@ -713,7 +713,7 @@ not. A part parked by the supervisor gets a fresh start when the node restarts, 
 | Surface | What it gives |
 | --- | --- |
 | Health points per part (AIO-266) | State, restarts in 24 h, last cause, age of the last heartbeat, queue depth and drops, abandoned threads |
-| Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows (High); a service runtime given up (High, for as long as its threads hang); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three starts of any kind within an hour, planned ones included); the store lock guard tripped (Medium) |
+| Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows (High); a service runtime that is frozen, or from v0.4 on given up (High, for as long as its threads hang); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three starts of any kind within an hour, planned ones included); the store lock guard tripped (Medium) |
 | API operations | `parts.list` and `parts.get`; `parts.restart`, `parts.park` and `parts.unpark` for a service; `node.restart`, a planned restart that keeps claims; `node.diagnose`, every part's state and counts for the support bundle |
 | The `kelva` tool and the console screen | The same over the console socket, so a node whose HTTP API is wedged can still be read and steered at the box or over SSH |
 | The workspace | A node page with a row per part, its state and the actions the person may take; a banner while a service is parked |
@@ -840,7 +840,7 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | --- | --- | --- |
 | AIO-538 | The supervisor, child specifications, heartbeats, abandoned workers and threads, the part states | v0.2 Core |
 | AIO-539 | Two runtimes, one for the core and one for the services. Built after AIO-540, AIO-756, AIO-1114 and AIO-1115 | v0.2 Core |
-| AIO-1165 | A frozen service runtime given up and built again. Built after AIO-539 | v0.2 Core |
+| AIO-1165 | A frozen service runtime given up and built again. Built after AIO-539 | v0.4 Serve |
 | AIO-1166 | The reserved lane of a release. Built after AIO-1044 | v0.4 Serve |
 | AIO-540 | The store guard: service writes without closures, the 2 s interrupt before the commit, a generation for each service writer, the typed busy error for raising writes | v0.2 Core |
 | AIO-553 | Box settings for every figure here, the Administer node right, the unit drop-in through `kelva-updater` | v0.4 Serve |
