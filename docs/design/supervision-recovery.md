@@ -43,6 +43,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | Decided 2026-12-20 (owner, question 1): a self-restart after a core fault keeps the claims | See "Restarting the process" |
 | Decided 2026-12-20 (owner, question 2): a restart loop ends in a restricted start, and the node is never left down | See "Restarting the process" |
 | Decided 2026-12-22 (owner, AIO-756): a frozen service never stops automation. Freezes of the service runtime, and the restarts they cause, do not count toward the restricted start | See “The supervisor” and “Restarting the process” |
+| Decided 2026-12-26 (owner, AIO-1273): from v0.6 the node starts and runs the building even when its API cannot open, and goes on trying the API | See “The API is never parked” in “The supervisor” |
 | Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
 | Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.4 Serve | See "Untrusted heavy work" |
 | Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.6 Command | See "Failover and the field" |
@@ -158,8 +159,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   v0.6 the node restarts itself once in 24 hours for it (“Restarting the process”), because the browser, the alarms and
   demand response would otherwise stay down until a person comes. While the services are down, their claims end by the
   lease rule above. Once a stop is asked for, no runtime is built, and the node does not restart itself for one. A stop waits for the parts on a
-  runtime and for its end only inside the limits it has anyway. At a start of the node, opening the API is a step like any other: it has its
-  limit, and a start whose API cannot open is refused. The core runtime is never replaced: its silence is a core fault. Until AIO-539
+  runtime and for its end only inside the limits it has anyway. At a start of the node, opening the API is a step like any other until v0.6: it has its
+  limit, and a start whose API cannot open is refused. From v0.6 on such a start goes on without it (“The API is never parked” below). The core runtime is never replaced: its silence is a core fault. Until AIO-539
   there is one runtime, so one with every worker blocked is a core fault too. The replacement comes with v0.4
   (AIO-1165; owner, 2026-12-26). Until then, from AIO-539 on, a frozen service runtime is told at ERROR after 30 s and stays as it is: the
   core goes on, and the API is away until a person restarts the node.
@@ -198,6 +199,11 @@ services; the core keeps that rule. A child is declared once, when the node is w
   binds again before the next start, but only when no API that was given up has a handle to it any more. While one has,
   the port cannot be bound again, and the next API gets a handle to the socket that is there. The node also keeps the
   count of the commands in a minute, so an API that keeps failing lets no more through than the setting says.
+  - **From v0.6 this holds at a start of the node too** (owner, 2026-12-26, AIO-1273). A port that is taken, an address that the box does
+    not have yet, or a first opening that fails or hangs refuses no start. The core starts, keeps the claims from before and
+    runs what commands equipment, and the API is backing off from the beginning until it opens. A line at ERROR gives the
+    cause. An address in the node file that is no address still refuses the start, like every other fault of the file.
+    Until v0.6 the start is refused, because the node commands no real equipment before.
 - **When another service is down,** the API answers its routes with `503` and `part_down`, naming the part. The event
   stream and the Haystack view are such services. A release needs neither.
 - **What waits outlives the thread.** The queue into a service part, and what it has taken from there and not stored,
@@ -639,8 +645,8 @@ write stays on the equipment for the length of the loop:
   devices on loopback only, so no real equipment holds such a value.
 
 **From v0.6 a refused start releases first** (design lead, 2026-12-25, AIO-1264). It holds for every refusal that comes before
-command authority has taken up the claims, but for one of the store itself: the node file, the head, the zone data, or a port of
-the API that is taken. When the ledger has open claims, the start counts itself, brings up the driver write half and command authority
+command authority has taken up the claims, but for one of the store itself: the node file, the head or the zone data. A port of
+the API that is taken refuses no start any more then (AIO-1273). When the ledger has open claims, the start counts itself, brings up the driver write half and command authority
 alone, releases the claims, and then ends with its reason. Its journal entries have its start number, like those of any other
 start. Without open claims it leaves no number and no entry. Nothing is published, and no rule, sequence or service runs. These
 rules hold for it:
@@ -875,6 +881,7 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | AIO-544 | The parser child process | v0.4 Serve |
 | AIO-541 | Crash records, the start log, the start order and restricted start | v0.6 Command |
 | AIO-1264 | The release of the claims from before when a start is refused | v0.6 Command |
+| AIO-1273 | A start of the node that goes on when its API cannot open | v0.6 Command |
 | AIO-547 | The node heartbeat object | v0.6 Command |
 | AIO-545 | The node page in the workspace | v0.8.1 Operate |
 
