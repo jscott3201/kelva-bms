@@ -431,14 +431,15 @@ itself:
 | A core fault, ending the process from inside; the node's own restart for frozen services, with the same exit code; and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
 | A stop for an update (console request) | Kept and checked at the next start (updater note) |
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
-| A stop for a return (console request) | Claims placed since this start, by the store's start counter, are released, paced; the others are kept (updater note) |
+| A stop for a return (console request) | Claims whose value was sent since the switch are released, paced; the others are kept. In the window of a restore or a rollback all are released (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
 
 For a restore or a rollback the updater goes on only when the node tried to release every claim, which the node's `end`
 line says ("The start log"). Command authority can hang, or have more claims than fit into its limit, and the stop still
 finishes inside its four minutes. In every such case the updater abandons the act before the swap, so the store that
 knows these claims stays, and the node checks them at its next start. A claim that was tried and is left on a device
-which does not answer does not hold the act up: the next start lists it as an orphan.
+which does not answer does not hold the act up: the next start takes it in as a claim that is ending and tries again
+([`node-updater.md`](node-updater.md), "The claims of the replaced store").
 
 So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
 person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
@@ -539,9 +540,38 @@ write stays on the equipment for the length of the loop:
 
 - the store refuses the start (an error of the store itself still refuses the start, as the configuration note keeps);
 - a driver panics while it starts, before or during the sweep;
-- the sweep itself fails in a way the per-claim catch does not contain.
+- the sweep itself fails in a way the per-claim catch does not contain;
+- until v0.6, the start is refused for the node file or for the head of the site. That is known before the start is counted
+  and before any part runs ([configuration-identity.md](configuration-identity.md), “How a start takes the file”), and every
+  start after it ends in the same way until a person has put the cause right. Until v0.6 Command closes, the node writes to
+  devices on loopback only, so no real equipment holds such a value.
 
-A step that can refuse a start for a reason of its own therefore comes after command authority has taken up the claims
+**From v0.6 a refused start releases first** (design lead, 2026-12-25, AIO-1264). It holds for every refusal that comes before
+command authority has taken up the claims, but for one of the store itself: the node file, the head, the zone data, or a port of
+the API that is taken. When the ledger has open claims, the start counts itself, brings up the driver write half and command authority
+alone, releases the claims, and then ends with its reason. Its journal entries have its start number, like those of any other
+start. Without open claims it leaves no number and no entry. Nothing is published, and no rule, sequence or service runs. These
+rules hold for it:
+
+- **It releases what a stop signal releases,** so people's overrides too, listed and released. The restricted start keeps those,
+  because that node goes on running and can end them.
+- **It is the sweep of the restricted start:** one network at a time, a hosted BACnet/SC hub brought up for its own network, and
+  the same marks for a claim whose release panicked and for a network that hung. What a device did not take, the next start
+  tries again.
+- **It needs neither the file nor the head.** What the driver needs to reach the device stands in the store with each open claim, as it
+  was at the last write: the network with its settings, the address and the place on the device. When the file cannot even say where
+  the store is, the start takes the place that the service unit names for this one case, `/var/lib/kelva/store/`. It never makes a
+  new store there, and a restore that is under way still keeps that store closed. Without such a unit it says that it could not look for claims.
+- **In the health window of an update it releases nothing,** because the updater goes back to the build before, and that build goes
+  on with the claims. The node knows the window by the updater's file `/run/kelva-updater/window.json`
+  ([node-updater.md](node-updater.md), "The health window"; AIO-271, v0.12, since there is no updater before). What the new build itself has sent in the window is then
+  treated as after a crash of that build: the build that comes back releases it. After the window, and at the start that a return
+  makes, the start does release: nobody else would.
+
+From v0.6 on, the service unit therefore must not check the file or the site before the node starts
+([configuration-identity.md](configuration-identity.md), "The node settings file is kept small").
+
+A step after that which can refuse a start for a reason of its own comes after command authority has taken up the claims
 from before. The node saves the program and the binding that it is about to run there, right before the scan threads. A
 store that refuses them ends the start as any late step does: the parts that run stop in order, and the stop releases the
 claims. A stored program that is damaged does not refuse the start: its rule is parked (AIO-282).
@@ -601,7 +631,7 @@ not. A part parked by the supervisor gets a fresh start when the node restarts, 
 | Surface | What it gives |
 | --- | --- |
 | Health points per part (AIO-266) | State, restarts in 24 h, last cause, age of the last heartbeat, queue depth and drops, abandoned threads |
-| Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows (High); a service runtime given up (High, for as long as its threads hang); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three restarts of any kind in an hour, planned ones included); the store lock guard tripped (Medium) |
+| Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows (High); a service runtime given up (High, for as long as its threads hang); a service restarted more often in a day than its limit allows (Medium); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three starts of any kind within an hour, planned ones included); the store lock guard tripped (Medium) |
 | API operations | `parts.list` and `parts.get`; `parts.restart`, `parts.park` and `parts.unpark` for a service; `node.restart`, a planned restart that keeps claims; `node.diagnose`, every part's state and counts for the support bundle |
 | The `kelva` tool and the console screen | The same over the console socket, so a node whose HTTP API is wedged can still be read and steered at the box or over SSH |
 | The workspace | A node page with a row per part, its state and the actions the person may take; a banner while a service is parked |
@@ -743,6 +773,7 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | AIO-543 | Overload signals and `503` on the API | v0.4 Serve |
 | AIO-544 | The parser child process | v0.4 Serve |
 | AIO-541 | Crash records, the start log, the start order and restricted start | v0.6 Command |
+| AIO-1264 | The release of the claims from before when a start is refused | v0.6 Command |
 | AIO-547 | The node heartbeat object | v0.6 Command |
 | AIO-545 | The node page in the workspace | v0.8.1 Operate |
 
@@ -758,7 +789,7 @@ stated time with claims kept, also when the part holds its lock; that a stop ask
 limits; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
 lock past the guard; an abandoned writer that wakes is refused by its generation;
 a slow commit of a service keeps its answer and trips nothing; a slow change of a core part stops nothing; a stop
-signal releases automation while a planned restart and a console stop keep every claim and a return stop releases only this start's; a restricted start releases before collection starts; a driver
+signal releases automation while a planned restart and a console stop keep every claim and a return stop after an update releases only what was sent since the switch; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
 on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API

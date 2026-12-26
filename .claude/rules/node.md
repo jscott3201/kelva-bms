@@ -72,7 +72,7 @@ lead moves the rules in when the release opens.
   its key is free again (AIO-1111). What waits for a service outlives its thread (AIO-756, AIO-1115). A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
-  update. A return stop releases this start's claims; a restore or rollback stop releases all. A stop signal is always a
+  update. A return stop releases those whose value was sent since the switch; a restore or rollback stop releases all. A stop signal is always a
   planned shutdown: release automation claims, list operator overrides. Never read intent from
   the signal. One `end` line per start: the node writes it when it exits itself, else
   `ExecStopPost=`.
@@ -80,7 +80,9 @@ lead moves the rules in when the release opens.
 - Three unclean ends in 30 minutes start the node restricted, with Stop all automation tripped by
   the node. In a restricted start, record the stop and run the release sweep with only the driver
   write half running, before collection, the scan threads and the services; no start-up grace. The
-  unit never gives up restarting. The start log is hostile input to its root reader.
+  unit never gives up restarting. The start log is hostile input to its root reader. From v0.6 a start that is refused for
+  the node file, the head, the zone data or a taken port releases the claims from before first, but not in an update's health window,
+  which the updater's `/run/kelva-updater/window.json` names (AIO-1264). So the unit has no `ExecStartPre=` check.
 - Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
   while every core child shows progress, or a stop is inside its four minutes.
 - Before each step of a start the node asks systemd for that step's limit and 5 s more, in the one function that
