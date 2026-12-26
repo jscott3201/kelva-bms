@@ -7,11 +7,10 @@ use kelva_faults::recorder::Now;
 use kelva_points::command::{AskedEnd, Outcome, ReleaseRequest, WriteRequest};
 use kelva_points::sample::Value;
 use tokio::runtime::{Builder, Runtime};
-use tokio::select;
-use tokio::sync::oneshot;
+use tokio::task::spawn_blocking;
 use tokio::time::{Instant as TokioInstant, sleep, timeout};
 
-use super::blocked_workers::{Site, Workers};
+use super::blocked_workers::{Site, Workers, while_it_runs};
 use super::hanging::wait_until;
 use super::*;
 use crate::node::start::LONGEST_STEP;
@@ -53,17 +52,7 @@ fn while_every_worker_of_the_services_is_blocked_claims_are_renewed_and_released
     };
     let slot = |point| outside.block_on(building.slot(point));
     let before = sources.health();
-    let (tell, told) = oneshot::channel::<()>();
-    let node = &mut running.node;
-    thread::scope(|scope| {
-        let runs = scope.spawn(|| {
-            site.core.runtime.block_on(async {
-                select! {
-                    why = node.until_it_is_to_stop() => panic!("{why:?}, and only services are blocked"),
-                    _ = told => {}
-                }
-            });
-        });
+    while_it_runs(&site.core, &mut running.node, || {
         let began = Instant::now();
         writes("fan", fan(), Value::Boolean(true));
         let mut claim = writes("0", setpoint(), Value::Number(20.0));
@@ -89,8 +78,6 @@ fn while_every_worker_of_the_services_is_blocked_claims_are_renewed_and_released
         assert!(!release.unwrap().is_open());
         assert_eq!(slot(SETPOINT), None);
         assert!(!building.exits.has_one());
-        drop(tell);
-        runs.join().unwrap();
     });
     let after = sources.health();
     // It has a frame every ten seconds.
@@ -116,11 +103,10 @@ fn a_stop_releases_every_claim_inside_its_limits_while_every_worker_of_the_servi
     let (site, running) = Site::with_two(2, 2);
     site.outside.block_on(running.turn_on_the_fan());
     let blocked = site.services().block_all();
-    let began = Instant::now();
-    let stopped = site.core.runtime.block_on(running.node.stop());
-    let took = began.elapsed();
     let longest = specs::stop_limit(Part::Api) + 5 * SECOND;
-    assert!(took < longest, "{took:?}");
+    let stop = async { timeout(longest, running.node.stop()).await };
+    let stopped = site.core.runtime.block_on(stop);
+    let stopped = stopped.expect("the stop waits for the API no longer than its limit");
     let ends = STOP.map(|part| match part {
         Part::Api => (part, StepEnd::TookTooLong),
         _ => (part, StepEnd::InOrder),
@@ -223,15 +209,22 @@ async fn a_start_whose_first_api_waits_for_the_disk_is_given_up_after_its_limit_
         let (ask, asked) = watch::channel(false);
         let mut lets_go = Some(lets_go);
         let start = building.start_with("first", building.connect(), ask.clone(), asked);
+        let start = timeout(3 * LONGEST_STEP, start);
         let began = TokioInstant::now();
         let asks = async {
             sleep(LONGEST_STEP / 2).await;
             if is_asked {
                 ask.send_replace(true);
+                // The clock of this runtime stands while a thread of its own is at work, and not for one of the services.
+                let (tell, told) = channel::<()>();
+                spawn_blocking(move || told.recv_timeout(30 * SECOND));
                 lets_go.take();
+                // They have one thread for this, so it comes after the open.
+                services.spawn_blocking(move || drop(tell));
             }
         };
         let (started, ()) = tokio::join!(start, asks);
+        let started = started.expect("the start waits for the API no longer than its limit");
         let refused = started.err().unwrap();
         assert!(began.elapsed() >= LONGEST_STEP / 2);
         assert!(

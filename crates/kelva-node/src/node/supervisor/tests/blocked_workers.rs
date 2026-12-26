@@ -6,6 +6,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::ThreadId;
 
+use kelva_points::command::{AskedEnd, Outcome, WriteRequest};
+use kelva_points::sample::Value;
 use tokio::runtime::{Builder, Runtime};
 use tokio::select;
 use tokio::sync::oneshot;
@@ -14,8 +16,10 @@ use tokio::time::{sleep, timeout};
 use super::hanging::wait_until;
 use super::wake::Wake;
 use super::*;
-use crate::node::tests::building::{ON, Running, fan};
+use crate::node::Node;
+use crate::node::tests::building::{ON, Running, fan, setpoint};
 use crate::node::tests::failing::{CORE, assert_the_next_start_goes_on};
+use crate::node::tests::releasing::request;
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 
@@ -150,6 +154,24 @@ impl Workers {
     }
 }
 
+/// Has the task of the node run on `core` until `meanwhile` is through. That ends the test when the node is to stop.
+pub fn while_it_runs(core: &Workers, node: &mut Node, meanwhile: impl FnOnce()) {
+    let (tell, told) = oneshot::channel::<()>();
+    thread::scope(|scope| {
+        let runs = scope.spawn(|| {
+            core.runtime.block_on(async {
+                select! {
+                    why = node.until_it_is_to_stop() => panic!("{why:?}, and the node can go on"),
+                    _ = told => {}
+                }
+            });
+        });
+        meanwhile();
+        drop(tell);
+        runs.join().unwrap();
+    });
+}
+
 /// The worker is blocked for longer than a core part may be silent. Meanwhile one claim is renewed, and the other one
 /// runs out.
 fn lose_a_worker(
@@ -170,22 +192,12 @@ fn lose_a_worker(
     let began = Instant::now();
 
     let blocked = workers.block(worker);
-    let (tell, told) = oneshot::channel::<()>();
     let api = running.api;
-    let node = &mut running.node;
-    thread::scope(|scope| {
-        let runs = scope.spawn(|| {
-            site.core.runtime.block_on(async {
-                select! {
-                    why = node.until_it_is_to_stop() => panic!("{why:?}, and only one worker is blocked"),
-                    _ = told => {}
-                }
-            });
-        });
+    while_it_runs(&site.core, &mut running.node, || {
         for degrees in [21.0, 22.0] {
             let unit = json!({"code": "DEG_C", "scale": "absolute"});
             let value = json!({"kind": "number", "number": degrees, "unit": unit});
-            let renewal = api.command(crate::node::tests::building::setpoint(), value);
+            let renewal = api.command(setpoint(), value);
             // A runtime whose timers stand still may never answer.
             let renewal = async { timeout(30 * SECOND, renewal).await.unwrap() };
             let (status, claim) = outside.block_on(renewal);
@@ -200,8 +212,6 @@ fn lose_a_worker(
         assert!(LEASE <= took + SECOND && took < LEASE + LATE, "{took:?}");
         // The timers went on, and so did every mark.
         assert!(!building.exits.has_one());
-        drop(tell);
-        runs.join().unwrap();
     });
     drop(blocked);
     let stopped = site.core.runtime.block_on(running.node.stop());
@@ -224,6 +234,49 @@ fn a_claim_is_renewed_and_another_one_is_released_in_time_whichever_worker_of_ei
     });
 }
 
+/// As a schedule will renew one. The orders of the API wake the core from another runtime, and here nobody gives any.
+fn renew_on_the_core_itself(which: usize) {
+    const LEASE: Duration = Duration::from_secs(8);
+    let (site, mut running) = Site::with_two(2, 2);
+    let worker = site.core.threads()[which];
+    let commands = &running.node.parts.authority.as_ref().unwrap().commands;
+    let commands = commands.clone();
+    let (tell, told) = channel();
+    site.core.runtime.spawn(async move {
+        for degrees in [20.0, 21.0, 22.0, 23.0, 24.0] {
+            let value = Value::Number(degrees);
+            let renewal = commands.write(WriteRequest {
+                end: AskedEnd::After(LEASE),
+                ..request(&degrees.to_string(), setpoint(), value)
+            });
+            let _ = tell.send(renewal.await.outcome);
+            sleep(3 * SECOND).await;
+        }
+    });
+    let is_renewed = || assert_eq!(told.recv_timeout(LEASE), Ok(Outcome::Applied));
+    is_renewed();
+    let blocked = site.core.block(worker);
+    while_it_runs(&site.core, &mut running.node, || {
+        for _ in 0..4 {
+            is_renewed();
+        }
+        assert!(!site.building.exits.has_one());
+    });
+    drop(blocked);
+    let stopped = site.core.runtime.block_on(running.node.stop());
+    assert!(stopped.is_in_order(), "{:?}", stopped.steps);
+}
+
+/// Only the wake-up from outside keeps the timers of the core going then.
+#[test]
+fn the_core_renews_a_claim_while_one_of_its_workers_is_blocked_and_nobody_asks_anything() {
+    thread::scope(|scope| {
+        for which in [0, 1] {
+            scope.spawn(move || renew_on_the_core_itself(which));
+        }
+    });
+}
+
 /// Nobody is left who could do anything for the core but the thread of the supervisor.
 fn block_the_core((site, running): (Site, Running)) {
     let (building, claim) = (
@@ -232,6 +285,10 @@ fn block_the_core((site, running): (Site, Running)) {
     );
     let looker = running.node.parts.supervisor.looker();
     let blocked = site.core.block_all();
+    // A look that is asked for has the answers of the one before it.
+    wait_until("the core is known to be silent", || {
+        lock(&looker.children).answers.core == Some(false)
+    });
     let mut looks = 0;
     while looker.look_after(SECOND, &building.clock, &building.exits) {
         looks += 1;
