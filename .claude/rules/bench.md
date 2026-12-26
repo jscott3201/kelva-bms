@@ -73,7 +73,8 @@ wins: tell the lead so this file is corrected.
   (`bench/budgets/<class>.json`, AIO-396). A run names the release it is for, and the file says from which release each row
   is due, how many hours a run needs for it (24 for what is read over the run, 30 and a whole sealed UTC day for the two seal
   rows), and whether a stand-in shows it only as such. A due row that was not measured is red, also when the run was too
-  short; a row that is not due is listed as such and never counts as green.
+  short; a row that is not due is listed as such and never counts as green. A run below the design load that the note
+  asks for at its release never passes. GB is 10^9 bytes, and the upper end of a range is the limit.
 - v0.12 is tagged after a simulated year and after 30 days of the packaged node in real time on an arm64
   and an x86-64 virtual machine beside the building simulator, which runs on a machine of its own, with the scenarios of the note's
   table run in that time. The year passes on the first candidate's commit before the stored formats freeze.

@@ -101,7 +101,8 @@ The never-above lateness of a quarter period is the engine’s frame continuity 
 
 ### Terms
 
-- **Resident memory** is the node process’s resident set size (RSS) as the kernel reports it, sampled once a second; peak is the highest sample. It is not the container’s or control group’s memory figure, which also counts the page cache. RSS leaves out the files in `/run/kelva`, which live in a RAM file system, while the memory sum above includes those memory-held snapshots: a run adds them.
+- **Resident memory** is the node process’s resident set size (RSS) as the kernel reports it, sampled once a second. Peak is the highest sample of the whole run. Steady is the mean of the samples after the first hour at the load, because a start settles in that time; the budget file holds that hour as a figure. It is not the container’s or control group’s memory figure, which also counts the page cache. RSS leaves out the files in `/run/kelva`, which live in a RAM file system, while the memory sum above includes those memory-held snapshots: a run adds them.
+- **Point read in the workspace** is timed at the API: from the request that the workspace makes for a point to the end of the answer, on the box itself. What the browser and the network add is not in it, and the report says so.
 - **Logical writes** are the bytes the node’s writers hand to files: SQLite pages written to the write-ahead log and again at checkpoint, Parquet and rollup files, snapshot files and logs. The resource meter counts them per writer (AIO-394), and each of its readings says whether it is counted, estimated or at most: SQLite says only how many pages of the log a checkpoint has dealt with, so what the checkpoint writes is at most that. The node logs the readings at its start, once an hour and at an orderly stop, and a run takes the difference of two lines. A run also reads the kernel’s per-process count of bytes sent to storage, beside the meter’s count; it is not always at least the logical figure, because a page rewritten before writeback counts once.
 - **Device bytes** are what the flash itself writes after its own write amplification. They are a separate figure, read from the drive’s counters on real hardware only. The endurance arithmetic below links the two.
 
@@ -265,10 +266,18 @@ Each tag that the table below gives a budget run (v0.6, v0.8.1, v0.10, v0.11 and
   - 24 hours for a row that is read over the whole run: memory, processor, the writes of a day, disk, frame lateness and heat.
   - 30 hours for the daily seal and for the sealed history of a year, which is what one day sealed, times 365. Both need a day that was at the load from one UTC midnight to the next, and a day closes only 6 hours after its end ([histories.md](histories.md), “Sealed files”). The seal of a part of a day is no measurement.
   - None for every other row. Those are events and timings, and a run of any length shows them if they came up in it.
+- **A run below the design load does not pass,** whatever its rows say. The file gives each line of the class's design load the release from which a run has to carry it. The report names each line that fell short, with what the run had.
+  - From `0.3.0`: enabled points, field devices and change of value subscriptions.
+  - From `0.6.0`: fault rules, the series recorded and the average samples a second.
+  - From `0.10.0`: active sequences with their two shares, shadow instances and program revisions.
+  - From `0.11.0`: workspace and agent sessions.
+  - From `0.12.0`: field networks, the burst and the timed fast capture.
+  - In the two larger classes no line comes before `0.10.0`, and the sessions come with `0.12.0`.
+- **What counts as inside.** A figure that equals its limit is inside. Where the table gives a range, as for the sealed history of a year, its upper end is the limit. GB and MB are decimal here: 10^9 and 10^6 bytes.
 - **A row that is due** is green when it was measured and is inside its limit. In every other case it is red, and one red row fails the run. A row counts as “not measured” when the run was too short for it or its event did not come up. The report still shows a figure that there is.
 - **A row that is not due** is neither. The report lists it by name with the release from which it is due, and with its figure where there is one. A figure over its limit is marked “over, not due” and stands in the summary: it does not fail the run, and it is a finding.
 - **Where it ran.** A run says whether it is on the reference box or on a stand-in, and there is no default for that either. A row with `reference_box` is due only on the reference box, and there for every release. In the files of the edge and industrial PC classes, a row that a virtual machine shows only for another processor or disk has the mark `stand_in` (“The edge stand-in is a cloud virtual machine” lists them). A report from a stand-in shows that mark beside the result, green or red. The server class has no such row, because a virtual machine is its reference.
-- **A run with no row that is due** does not pass. It says that nothing was due for that release, and so that it proves nothing. That is every run for v0.2, so the runner is proven there with a later release named and with files made for the test.
+- **A run with no row that is due** does not pass. It says that nothing was due for that release, and so that it proves nothing. That is every run for v0.2.
 
 A failed row is a finding, like a failed library vector: the budget is not loosened to pass. Either the node changes, or the budget changes by an owner decision with the run attached.
 
