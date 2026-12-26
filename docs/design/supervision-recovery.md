@@ -321,8 +321,11 @@ services; the core keeps that rule. A child is declared once, when the node is w
   build lead's reviewer). An end that comes while a write is under way waits for the calls of that write as well, up to about 4 s. Calls of
   0.1 s or less do not count towards the second, so the last of many ends goes after the changes of all of them (corrected 2026-12-26, AIO-667).
   **From v0.6 many ends wait for a slow disk no longer than one** (design lead, 2026-12-26, AIO-1280). Ends that are due together have one second
-  in all, which begins anew only when no end is due any more. After it their changes are still handed to the store, one call at a time, and
-  no release waits for the answer. So a slow disk costs just under 2 s once, and the records follow as fast as the disk takes them. A lease renewal never touches the store: it is an update in memory, with no
+  in all, which begins anew only when no end is due any more. **Every call counts towards it, the quick ones too.** After it their changes are still
+  handed to the store, one call at a time, and no release waits for the answer. So the disk costs a group just under 2 s once, however large the
+  group is, and the records follow as fast as the disk takes them. On a healthy disk, with calls of a few milliseconds, the ends of a small group are stored before
+  their releases are sent. In a group of a hundred or more the later ones may be sent first, and their records follow within milliseconds. A crash in between leaves no value without a claim on the disk (tried by the build lead's reviewer in a model of two claims), and
+  the next start writes nothing back by itself (command authority, "When a standing claim finds its slot changed"). A lease renewal never touches the store: it is an update in memory, with no
   database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. The residual path, stated plainly: a
   service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
   from core writes, and a raising write is then refused as busy at its limit. So does a change of a service that holds
@@ -392,8 +395,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   copy. Whoever reads takes the pointer to it, and the lock is held for as long as a pointer or a number takes to change
   hands. Nobody copies, allocates, frees, asks the disk or writes a line while holding a lock that a core part takes on the way of a
   release: the old copy is dropped after the lock. A claim leaves the list only once its end is on the disk, so whoever looks in the list first
-  and on the disk after that finds it. **This holds for each lock on that way, the board and the line of the driver too,** and for everybody but the part itself:
-  a service, the API, and the stop. The part may change its own state under its own lock, on the threads of the core, and make the copy there, as the
+  and on the disk after that finds it. **This holds for each lock on that way, the board and the line of the driver too,** and for everybody but the core parts:
+  a service, the API, and the stop. A core part may change under such a lock what it owns or shares with another core part, on the threads of the core, and make the copy there, as the
   driver does. A release waits for those threads in any case. It asks no disk there, writes no line and awaits nothing. A stop still asks the driver
   itself, but only whether a device can answer and whether the driver has ended. The driver answers that without a copy. The time limit of the core for the disk does not cover a wait for a lock, so a reader that is held up for memory or
   for a processor would hold the release up with it. Until AIO-1279 the list of the open claims is still copied under its lock. A
@@ -662,7 +665,7 @@ A restricted start trips Stop all automation before anything that could act:
 4. From v0.6 compare the box and ask for a second node of the site first. While the store waits for a person, there is no sweep (AIO-1275).
    The sweep waits for a network to open for at most 30 seconds from the start: the claims on one that is not open then are listed as not released.
    Otherwise start the driver write half alone and run the release sweep of every automation claim, one network at a time, each
-   release recorded before and after. A release that panics is caught, the claim is marked in the store as failed to
+   release handed to the store before and after, with no longer wait for the disk than any end has. A release that panics is caught, the claim is marked in the store as failed to
    release and skipped by every later sweep until a person resolves it, and the sweep goes on. A network whose driver fails to start is marked down, and its
    claims are listed in the alarm as not released.
 5. Only then start collection, the scan threads and the services. The core reads, alarms and history run, the API and
