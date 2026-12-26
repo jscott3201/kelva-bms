@@ -17,7 +17,7 @@ use super::*;
 use crate::cost::FILES_OF_A_DEVICE;
 use crate::device::{object_id, on_the_wire};
 use crate::link::Quiet;
-use crate::tests::mix_that_changes_every;
+use crate::tests::{mix_of, mix_that_changes_every};
 
 const SEED: u32 = 7;
 const LOCALHOST: Ipv4Addr = Ipv4Addr::LOCALHOST;
@@ -43,8 +43,14 @@ async fn ran(
     stop: impl Future<Output = ()>,
     ready: impl FnOnce(&[Place]) -> Result<(), String>,
 ) -> Result<Report, String> {
-    let ended = timeout(LONG, run(settings, stop, ready)).await;
-    ended.expect("the run does not end")
+    let ended = timeout(
+        LONG,
+        run(settings, stop, |places| ready(places).map(|()| None)),
+    )
+    .await;
+    let (report, mistakes) = ended.expect("the run does not end")?;
+    assert_eq!(mistakes, [""; 0], "nobody asked for a check");
+    Ok(report)
 }
 
 /// A client that has nothing to do with the run.
@@ -453,5 +459,121 @@ async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
         let mut answer = [0; 1500];
         let heard = timeout(within, socket.recv(&mut answer)).await;
         assert_eq!(heard.is_ok(), answers, "asked at {address}: {heard:?}");
+    }
+}
+
+/// A run that a reader checks. It gets `listed` of the devices in the list.
+async fn checked(
+    settings: &Settings,
+    listed: impl FnOnce(&[Place]) -> Vec<Place>,
+) -> Result<(Report, Vec<String>), String> {
+    let ready = |places: &[Place]| Ok(Some(listed(places)));
+    let ended = timeout(LONG, run(settings, pending(), ready)).await;
+    ended.expect("the run does not end")
+}
+
+#[tokio::test]
+async fn a_checked_run_without_a_mistake_says_what_the_reader_saw_and_what_it_took() {
+    let settings = settings(mix_that_changes_every(1), Duration::from_millis(400));
+    let (report, mistakes) = checked(&settings, <[_]>::to_vec).await.unwrap();
+    assert_eq!(mistakes, [""; 0]);
+    assert!(report.reader.unwrap().cpu_seconds > 0.0);
+    for class in report.classes {
+        assert!(
+            class
+                .seen
+                .is_some_and(|seen| (1..=class.made).contains(&seen)),
+            "{class:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_device_that_the_list_leaves_out_is_a_mistake_and_one_that_it_adds_ends_the_run() {
+    let settings = settings(Mix::shipped().unwrap(), Duration::from_millis(10));
+    let ended = checked(&settings, |places| places[1..].to_vec()).await;
+    let mistakes = ended.unwrap().1;
+    assert_eq!(mistakes.len(), 1, "{mistakes:?}");
+    let is_named = |why: &str| why.starts_with("device 10001 at 127.0.0.1:");
+    assert!(is_named(&mistakes[0]) && mistakes[0].ends_with(" is not in the list for readers"));
+
+    let another = Place {
+        port: 9,
+        ..made(0, vec![], Duration::ZERO).0
+    };
+    let why = checked(&settings, |_| vec![another]).await.unwrap_err();
+    assert!(is_named(&why) && why.ends_with(" is in the list for readers and not in the run"));
+}
+
+/// With 500 polled points in a device, and each device four times in the list, the reader has far more to do than the
+/// end of the run, which is all that the test counts beside the two costs.
+#[tokio::test]
+async fn the_time_of_the_reader_is_not_in_that_of_the_generator() {
+    let mix = mix_of(500, "polling");
+    let settings = settings(mix, Duration::from_millis(10));
+    let mut before = Duration::ZERO;
+    let listed = |places: &[Place]| {
+        before = processor_time().unwrap();
+        places.repeat(4)
+    };
+    let (report, _) = checked(&settings, listed).await.unwrap();
+    let all = (processor_time().unwrap() - before).as_secs_f64();
+    let reader = report.reader.as_ref().unwrap().cpu_seconds;
+    let both = report.generator.run_cpu_seconds + reader;
+    assert!(
+        both <= all && all - both < reader / 2.0,
+        "{report:?} of {all}"
+    );
+}
+
+#[tokio::test]
+async fn a_reader_that_cannot_start_says_why_and_one_that_nobody_wants_any_more_is_gone() {
+    let mix = Mix::shipped().unwrap();
+    let before = open_files();
+    let start = |address| crate::reader::Reader::start(&mix, SEED, address, LONG, Vec::new());
+    drop(start(LOCALHOST).await.unwrap());
+    all_closed(before).await;
+    // Kept for documentation (RFC 5737), so no machine has it.
+    let why = start(Ipv4Addr::new(192, 0, 2, 1)).await.unwrap_err();
+    assert!(why.starts_with("the reader failed: its client: "), "{why}");
+}
+
+/// Of the seeds, the first that gives some class far more changes than the mix has. The same run without a check says so
+/// in its report and nowhere else.
+#[tokio::test]
+async fn a_class_off_its_rate_is_a_mistake_only_when_the_run_is_checked() {
+    let mut settings = settings(mix_that_changes_every(60), Duration::from_millis(400));
+    let is_off = |seed: &u32| {
+        let due = |device| Plan::new(&settings.mix, *seed, device).due_by(settings.length)[0];
+        !rate::holds(48.0 * 0.4 / 60.0, (0..3).map(due).sum())
+    };
+    settings.seed = (0..).find(is_off).unwrap();
+    let report = ran(&settings, pending(), |_| Ok(())).await.unwrap();
+    assert!(!report.classes[0].holds);
+    assert!(report.classes.iter().any(|class| class.holds));
+    let (_, mistakes) = checked(&settings, <[_]>::to_vec).await.unwrap();
+    assert!(
+        mistakes[0].starts_with("the class temperatures made "),
+        "{mistakes:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_generator_that_does_not_keep_up_is_a_mistake_and_so_is_a_reader_that_failed() {
+    let settings = settings(Mix::shipped().unwrap(), Duration::from_secs(600));
+    let due = Plan::new(&settings.mix, SEED, 0).due_by(settings.length);
+    for (latest, is_late) in [(1000, false), (1001, true)] {
+        let made = vec![made(0, due.clone(), Duration::from_millis(latest))];
+        let report = report(&settings, settings.length, made, NO_COST).await;
+        let mut report = report.unwrap();
+        let mistakes = judge(&mut report, Err("the reader failed".to_owned()));
+        assert_eq!(mistakes.last().unwrap(), "the reader failed");
+        assert_eq!(report.reader, None);
+        assert_eq!(
+            mistakes[0].starts_with("the generator did not keep up: "),
+            is_late
+        );
+        // Three devices were to change, and one did.
+        assert!(mistakes[1].starts_with("the class "), "{mistakes:?}");
     }
 }

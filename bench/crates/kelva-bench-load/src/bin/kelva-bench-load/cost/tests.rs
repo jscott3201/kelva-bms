@@ -53,3 +53,21 @@ fn work_and_memory_of_this_process_show_in_what_the_system_counts() {
     let more = peak_memory().unwrap() - memory;
     assert!((60 * MIB..200 * MIB).contains(&more), "{more} bytes");
 }
+
+#[test]
+fn the_time_of_a_thread_has_its_own_work_and_not_that_of_another_thread() {
+    let work = Duration::from_millis(200);
+    let works = || {
+        let begin = processor_time_of_thread().unwrap();
+        while processor_time_of_thread().unwrap() < begin + work {}
+    };
+    let (own, all) = (
+        processor_time_of_thread().unwrap(),
+        processor_time().unwrap(),
+    );
+    std::thread::scope(|scope| scope.spawn(works).join().unwrap());
+    let own = processor_time_of_thread().unwrap() - own;
+    let all = processor_time().unwrap() - all;
+    // The system counts the process in ticks of its own.
+    assert!(own < work / 4 && all > work * 9 / 10, "{own:?} of {all:?}");
+}
