@@ -15,7 +15,7 @@ use super::blocked_workers::{Site, Workers};
 use super::hanging::wait_until;
 use super::*;
 use crate::node::start::LONGEST_STEP;
-use crate::node::tests::building::{ON, fan, left, setpoint};
+use crate::node::tests::building::{OFF, ON, fan, left, setpoint};
 use crate::node::tests::order::STOP;
 use crate::node::tests::releasing::request;
 use crate::node::{Health, StartFailed, StepEnd};
@@ -33,14 +33,8 @@ fn while_every_worker_of_the_services_is_blocked_claims_are_renewed_and_released
     let (building, outside, api) = (&site.building, &site.outside, running.api);
     let looker = running.node.parts.supervisor.looker();
     let sources = Arc::clone(&running.node.health.sources);
-    let commands = running
-        .node
-        .parts
-        .authority
-        .as_ref()
-        .unwrap()
-        .commands
-        .clone();
+    let commands = &running.node.parts.authority;
+    let commands = commands.as_ref().unwrap().commands.clone();
 
     let blocked = site.services().block_all();
     let asks = async { timeout(SECOND, api.get("/api/v0/points")).await };
@@ -175,23 +169,28 @@ fn while_every_worker_of_the_core_is_blocked_the_api_answers_and_the_next_one_to
 #[test]
 fn a_service_that_blocks_right_after_it_has_woken_command_authority_does_not_hold_it() {
     let (site, running) = Site::with_two(1, 1);
-    let commands = running
-        .node
-        .parts
-        .authority
-        .as_ref()
-        .unwrap()
-        .commands
-        .clone();
-    let (lets_go, held) = channel::<()>();
-    site.services().runtime.spawn(async move {
-        drop(commands.write(request("fan", fan(), Value::Boolean(true))));
-        let _ = held.recv();
+    let commands = &running.node.parts.authority.as_ref().unwrap().commands;
+    // An order does not wake it while it reads the slots after a start.
+    wait_until("it has read every slot", || {
+        commands.orphans().not_read.is_empty()
     });
     let slot = || site.outside.block_on(site.building.slot(FAN));
-    wait_until("the fan is on", || slot() == Some(ON));
+    for (is_on, expected) in [(true, ON), (false, OFF)] {
+        // Neither does one that comes while it is still at the write before.
+        thread::sleep(SECOND / 5);
+        let commands = commands.clone();
+        let (lets_go, held) = channel::<()>();
+        site.services().runtime.spawn(async move {
+            let key = if is_on { "on" } else { "off" };
+            drop(commands.write(request(key, fan(), Value::Boolean(is_on))));
+            let _ = held.recv();
+        });
+        wait_until("the fan is as it was asked for", || {
+            slot().as_ref() == Some(&expected)
+        });
+        drop(lets_go);
+    }
     assert!(!site.building.exits.has_one());
-    drop(lets_go);
     let stopped = site.core.runtime.block_on(running.node.stop());
     assert!(stopped.is_in_order(), "{:?}", stopped.steps);
 }

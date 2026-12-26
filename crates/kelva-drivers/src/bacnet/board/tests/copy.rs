@@ -73,7 +73,8 @@ async fn a_copy_is_as_old_as_a_turn_while_nothing_hangs_and_grows_older_while_so
         let hangs = thread::spawn(move || {
             let _held = hangs.state();
             tell.send(()).unwrap();
-            let _ = held.recv();
+            // Somebody who waits for the lock would never let go of it.
+            let _ = held.recv_timeout(20 * SECOND);
         });
         told.recv().unwrap();
         pass(&clock, 10 * SECOND).await;
