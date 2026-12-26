@@ -488,9 +488,10 @@ killed, or that gets a second signal while it stops.
 | `memory used` | About how many bytes of memory one `part` takes now, as in the table further down. |
 | `memory of the process` | `total` is how much memory the whole process has in the machine, as Linux says. What Linux has moved to swap is not in it. |
 | `memory that no part explains` | `not_accounted` is what is left of that `total` without the parts whose own number is `estimated`. |
-| `starts within an hour` | `within_an_hour` counts the starts of the node in the hour that ended when this run began, this start included. The number stays the same until the next start. `across_reboots` says how many times the machine itself was started in between. `at_least=true` means that there can be more: the node looks at 100 starts at most, or it could not read what was before them. |
+| `starts within an hour` | `within_an_hour` counts the starts of the node in the hour that ended when this run began, this start included. The number stays the same until the next start. `across_reboots` says how many times the machine itself was started in between, without the times after which no node started. Above `0`, some of the starts can be [from before that hour](#when-the-node-starts-too-often). `at_least=true` means that there can be more: the node looks at 100 starts at most, or it could not read what was before them. |
 | `too many starts within an hour` | The same, when they are three or more, also when you made all of them yourself. [See why the node restarts](#when-the-node-starts-too-often). It is a warning until this run is an hour old. |
-| `a part does not say what it uses` | The part did not answer within a second, or it is still busy with the question before, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. With `part="starts"` the disk is slow, and the number has a line of its own as soon as it is there. A stop right after the start gives that line too, and nothing is wrong then. With `part="starts"` and the reason `not_read`, the journal in the store is damaged, and nobody knows how often the node has started. Look for errors of the disk. |
+| `a part does not say what it uses` | The part did not answer within a second, or it is still busy with the question before, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. With `part="starts"` the disk is slow, and the number has a line of its own as soon as it is there. A stop right after the start gives that line too, and nothing is wrong then. With `part="starts"` and the reason `not_read`, nobody knows how often the node has started. The next line says why. |
+| `not every start in the journal could be read` | `error` says why. It can be an error of the disk that does not come again, or damage to the store. The next start looks again. If the line comes then too, look for errors of the disk in the log of the operating system. |
 | `the log has no last lines about what the node uses` | At the end of a stop nobody could read the numbers within 2 seconds. This run has no last ones. |
 
 | `part` | What the bytes are |
@@ -571,11 +572,13 @@ node that restarts again and again can hide a fault.
 3. If the last lines say nothing of an end, look in the log of the operating system for a loss of power, a restart of the
    machine, or a program that killed the node.
 
-**The warning can come too early. As long as the journal can be read, it never comes too late.** The node measures the hour with a clock that begins again with each
-start of the machine, because the time of day can be wrong. That clock does not say how long the machine was off, so the node
-counts that time as none. These cases have the warning although the starts were more than an hour apart:
+**The warning can come too early. As long as the journal can be read, it never comes too late.** The node measures the hour with
+a clock that begins again with each start of the machine, because the time of day can be wrong. That clock does not say how long
+the machine was off, so the node counts that time as none. These cases have the warning although the starts were more than an
+hour apart:
 
-- The machine is switched on for a few minutes each time. After the third time the warning comes, however many days lie between.
+- The machine is switched on for a few minutes each time. After the third time the warning comes, however many days lie
+  between.
 - The power fails, and the last entry in the [journal](#what-the-store-keeps-of-each-start-and-stop) is from soon after the
   start. The node knows of no later moment of that run. A run that you stop counts whole.
 
