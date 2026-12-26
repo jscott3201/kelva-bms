@@ -381,14 +381,17 @@ fn a_start_number_that_comes_twice_counts_twice() {
 #[test]
 fn no_more_than_a_hundred_starts_are_looked_at_and_then_there_are_at_least_as_many() {
     let mut house = House::new();
-    (0..99).for_each(|_| house.start());
-    assert_eq!(house.look(), all_of(99, 0));
-    let at_least = all_of(100, 0).map(|starts| Starts {
-        is_at_least: true,
-        ..starts
-    });
-    for _ in 0..3 {
+    house.start();
+    house.is_off(MINUTE);
+    (0..98).for_each(|_| house.start());
+    assert_eq!(house.look(), all_of(99, 1));
+    // The start before the reboot is the hundredth, and after that nobody looks at it.
+    for across_reboots in [1, 0, 0] {
         house.start();
+        let at_least = all_of(100, across_reboots).map(|starts| Starts {
+            is_at_least: true,
+            ..starts
+        });
         assert_eq!(house.look(), at_least);
     }
 }
