@@ -42,7 +42,9 @@ with its date, so that the lead can check it on its issue.
    API and the same checks as people, no role passes a refusal that the notes call unconditional, and
    hostile input is bounded.
 5. **Buildable:** no vague bound, missing unit, missing failure case or setting without a default. For a
-   state or a timer, walk through a restart, a lost connection and two people at once.
+   state or a timer, walk through a restart, a lost connection and two people at once. For a recovery in
+   several steps or a rule over time, write a small program in your scratch folder that tries a failure at
+   every step, from every state that the text allows and not only from the start. Say what it leaves out.
 6. **Ids and case numbers.** A record that the note adds, and that something outside its crate names, has a
    prefix or is named by its digest or by its parent's id (`data-and-service-patterns.md`, "Identity"). No
    prefix stands for two kinds, counting the register (`configuration-identity.md`, "The prefix register")

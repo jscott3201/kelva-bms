@@ -7,6 +7,8 @@ command goes through `<the machine's wrapper>`.
 - **Issue:** <n> in the AIO team, "<title>". Its text is below, and it is the contract.
 - **Branch:** `<area>/<what-it-does>`, from `origin/development` at <commit>.
 - **Note:** `docs/design/<note>.md`, "<section>".
+- **Size:** counted at <raw> lines of product, tests and documents, <corrected> with the tests half as large
+  again. Count again at your base before the first line of code, and stop when you come out over <limit>.
 - **Stage 1 ends with a report.** Build, prove, commit, report and stop. Do not push. The pull request
   opens in stage 2, after the review.
 
@@ -24,6 +26,8 @@ direction.>
 
 - <A call about the work itself that neither the issue nor the note makes, and why. Never one about what
   the piece delivers.>
+- <For a table in the code whose rows somebody has to fill, such as the settings register: where the value of
+  each column comes from, the note with its line.>
 
 ## Acceptance
 
