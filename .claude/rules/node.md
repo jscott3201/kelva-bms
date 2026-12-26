@@ -89,8 +89,9 @@ lead moves the rules in when the release opens.
 - Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
   while every core child shows progress, or a stop is inside its four minutes.
 - Before each step of a start the node asks systemd for that step's limit and 5 s more, in the one function that
-  gives a step its limit. `READY=1` goes out once, when the start is through, and no ping before it. `READY=1`, `STOPPING=1` and a start's
+  sets it. `READY=1` goes out once the start is through, no ping before it. `READY=1`, `STOPPING=1` and a start's
   request stay due until sent. A stop's first message has `STOPPING=1`, a ping and a request; nothing goes out after its end or limit.
+  A stop asks for more than `WatchdogSec`.
 - The node heartbeat object advances only when the watchdog ping goes out.
 - The API and the log writer are never parked or stopped by a person (`part_not_stoppable`). The log writer: after three abandoned
   threads that hang at one time it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.

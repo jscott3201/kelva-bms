@@ -63,9 +63,10 @@ The node stays one process and one binary (owner decision). Inside it:
 A panic of the node's own task, the one that starts the parts and runs the stop, is a core fault too: the process ends with
 exit code 3 and keeps its claims (AIO-758).
 A rule that hangs inside a frame hangs a scan thread, so it ends the process at every start until somebody
-names another rule in the node file, which always has one.
+names another rule in the node file, which always has one. In v0.2 no change of the file helps, because the node takes only
+one rule of the library, AHU-0039; a person reports it and takes a build that has the defect fixed.
 Nothing catches that before the restricted start (AIO-541, v0.6). That is accepted, because until v0.5.1 the only rules are
-those of the node file; the guide is to say what to do (design lead, 2026-12-23, AIO-539).
+those of the node file; the guide says what to do (design lead, 2026-12-23, AIO-539).
 
 A part is core when its loss leaves the node unable to tell the truth about the equipment or to let go of it.
 The loader and the state writer fail that test: running instances keep their frames without them, and slow flash
@@ -161,9 +162,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   demand response would otherwise stay down until a person comes. While the services are down, their claims end by the
   lease rule above. Once a stop is asked for, no runtime is built, and the node does not restart itself for one. A stop waits for the parts on a
   runtime and for its end only inside the limits it has anyway. At a start of the node, opening the API is a step like any other until v0.6: it has its
-  limit, and a start whose API cannot open is refused. From v0.6 on such a start goes on without it (“The API is never parked” below). The core runtime is never replaced: its silence is a core fault. Until AIO-539
-  there is one runtime, so one with every worker blocked is a core fault too. The replacement comes with v0.4
-  (AIO-1165; owner, 2026-12-26). Until then, from AIO-539 on, a frozen service runtime is told at ERROR after 30 s and stays as it is: the
+  limit, and a start whose API cannot open is refused. From v0.6 on such a start goes on without it (“The API is never parked” below). The core runtime is never replaced: its silence is a core fault. The replacement comes with v0.4
+  (AIO-1165; owner, 2026-12-26). Until then a frozen service runtime is told at ERROR after 30 s and stays as it is: the
   core goes on, and the API is away until a person restarts the node.
 - **The new runtime is built on a thread of its own,** one at a time, and the supervisor only decides on it (design lead,
   2026-12-26, AIO-1165). Tokio ends a build with a panic when the system gives it no thread for a worker, and the build can hang then,
@@ -399,7 +399,9 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
 | The schedule evaluator's own thread | What the schedules command | A frozen service runtime does not stop a schedule |
 | The writer threads: one for each service part that writes, one or more for the core parts of a crate | Store writes | A service's writer has a heartbeat. A core part's has none: the store's health condition tells when it hangs (“The watchdog chain”) |
-| The service runtime's blocking pool, capped | Store reads for the API, file work | It cannot take every thread |
+| The service runtime's blocking pool, 16 threads at most | Store reads for the API, file work | It cannot take every thread |
+
+At the end of the process the two runtimes share 2 s: the services get up to 1 s first, and the core at least 1 s after them.
 
 The runtimes meet only through bounded channels and the one-way handles that already exist. A service never awaits a
 core future: it sends and waits on its own side with a deadline. Every release, by a person,
@@ -426,8 +428,15 @@ for longer after the third, the console socket (from v0.4) is the only route.
    the log is and that the node goes on by itself; a restart only begins the copying again. Until that condition is built (AIO-266) the log says it.
    A core stall found here ends the process within about 5 s, with a crash record that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four
    minutes: without it the service manager would cut off the releases that still work. Each ping of a stop also asks for
-   three ping intervals more, 10 s at least (`EXTEND_TIMEOUT_USEC`), whether or not releases make progress, so a unit with
+   20 s more (`EXTEND_TIMEOUT_USEC`), whether or not releases make progress, so a unit with
    a short stop limit does not cut them off either (AIO-667).
+   **What a stop asks for is always more than `WatchdogSec`** (design lead, 2026-12-26, AIO-667). systemd passes over `STOPPING=1`
+   while the unit still starts, so in a stop that comes out of a start the start limit goes on, and each request moves it. When
+   the exit hangs there and that limit runs out before the watchdog, systemd asks for a stop of its own. That takes the
+   watchdog off, and the process stays until the stop limit of the unit. The build lead's reviewer tried it on systemd 252 with a stop limit of 30 s: the
+   process ended 40 s after the last ping with requests of 10 s, and after 15 s with requests of 20 s. A longer request does no
+   harm, because the watchdog finds a hang first. As long as the unit has 15 s, the 20 s are a constant. From AIO-553 on, when a person can set `WatchdogSec`, the node asks for 5 s
+   more than the period that systemd gives it in `WATCHDOG_USEC`, and for 20 s at least, also when it gives none.
    **A start asks for time as well** (design lead, 2026-12-25, AIO-667). Right before each step of a start, the node asks for the
    limit of that step and 5 s more. The one function that gives a step its limit does it, so a new step cannot be without. Beyond
    the start limit of the unit, only a request that is still running keeps the start alive. A disk that is slow but works is
@@ -487,8 +496,8 @@ not follow the stall limit of a part. Both are counted in looks, one second each
   overload limit (AIO-543).
 - **A runtime is no part.** It has no state, no step in a stop and no entry in the journal. The line of a core
   fault names the core runtime, as `core_runtime`, when its heartbeat has been silent for 5 s or longer, beside the part that
-  reached its limit first. The marks of a part and of the heartbeat are up to 2 s apart, so in a frozen runtime they rarely
-  reach the 10 s in the same look. The line has how late each heartbeat was. A late heartbeat alone has no line of its own.
+  reached its limit first. The marks of a part and of the heartbeat are up to 2 s apart, so in a frozen runtime they need not
+  reach the 10 s in the same look: in 2 of 16 freezes that were tried they did not. The line has how late each heartbeat was. A late heartbeat alone has no line of its own.
 - **Three runtimes that were given up leave the 10 s alone.** In a trial on four x86-64 cores, a heartbeat on 2 core
   workers was at most 6 ms late while 12 other threads computed without a pause for 8 s. That was not tried on the reference box.
 
@@ -891,7 +900,7 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Store lock guard for a service | 2 s | Fixed until AIO-553. Then 0.5 to 4 s, always under the store's longest wait of 5 s, and only as long as two tries of the recorder and one of the state writer still fit into their stop limits, which today ends at about 2.2 s | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
 | What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |
-| systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it | No | Unit |
+| systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it. What a stop asks for follows it (“The watchdog chain”, item 3) | No | Unit |
 | systemd restart delay | 1 s doubling to 60 s | First 1 to 30 s; ceiling 10 to 600 s; never a limit that leaves the node down | No | Unit |
 | Hardware watchdog (`RuntimeWatchdogSec`) | 30 s on the reference image | Off, or 10 to 300 s | No | Install |
 | Runtime sizes | Core 2 workers; services the rest, at least 2 | Core 1 to 4; services at least 2 | No | At the next start |
