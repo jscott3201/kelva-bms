@@ -30,6 +30,27 @@ left a value on the device the last time, it may [release that value now](#after
 
 The device need not be there when the node starts. The node asks for it again until it answers.
 
+### Under systemd
+
+If systemd starts the node, the node tells it how it does. You set nothing for that in the node: systemd names its socket in
+the variable `NOTIFY_SOCKET`. The unit for systemd, with `Type=notify` and `WatchdogSec`, will come with the Debian package,
+which is not out yet.
+
+- **The start:** systemd counts the node as started when every part of it runs and the API listens. The node asks for more
+  time before each step, so a slow disk does not cut the start off.
+- **While it runs:** the node sends a sign of life every second. The signs end when a part hangs that the node cannot go on
+  without. The node then [ends itself](#when-the-node-ends-itself), and if that hangs as well, systemd ends it. Its values
+  stay on the equipment until the next start. An API or another service that fails does not end the signs.
+- **The stop:** the node asks for more time until it has released its values, for as long as
+  [a stop may take](#how-long-a-stop-takes).
+
+The log has one of these lines when something is different:
+
+| Line | What it means |
+| --- | --- |
+| `no service manager is told how the node does` | At `INFO`, nobody wants to know, for example because you started the node in a terminal. At `WARN`, `NOTIFY_SOCKET` has a name that the node cannot use. The node runs in both cases. |
+| `a message to the service manager does not get through` | The socket is full or gone. The node runs on and tries again every second. A line says when the messages get through again. |
+
 ### What a start does with a changed file
 
 The store keeps the site as numbered versions, the site revisions. Each has the network, the device, the points, the
@@ -825,6 +846,7 @@ The line `the node does not start` gives the cause:
 | `command authority does not start`, `the fault events in the store cannot be opened`, or `the claims in the store cannot be opened for the API` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the store does not take what the fault rule runs with` | The node stores the program and the binding of the rule before the rule runs. The words after the first colon say why it could not. If the disk is full, make room. If another connection keeps the store busy, the node has waited 5 seconds for it: close the program that has the store open. Then start the node again. With any other words the store itself is damaged or was changed, and starting again does not help: [put back a copy of the store](#put-back-a-copy-of-the-store). Without a copy, look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give the node a new `path`. As at any stop, the node has released the values that it held, and `claims_left` counts those that are left. |
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
+| `the clock of the system did not answer in time` | The system took more than 20 seconds to say what time it is and whether that is right. Start the machine again. If that does not help, look for a fault of the machine or its system. |
 
 ### When the store cannot be used
 
