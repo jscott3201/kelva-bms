@@ -175,7 +175,7 @@ Five families of fault cause most first-day and service calls on a BACnet site. 
 | Fault | Signs the node sees | Confirming tool | What the node does itself |
 | --- | --- | --- | --- |
 | Two devices share an instance | Two addresses claim one instance (`Client::duplicates`), on one network or on two | Duplicate instances view; describe device at each address | Marks the device in conflict; keeps collecting only at the address it confirmed; refuses to bind or command a point on an ambiguous instance |
-| Another device takes the node’s own instance | Answer to the node’s start-up Who-Is for its own instance (AIO-191) | Arrivals view | Refuses to start that network until a person changes one of them |
+| Another device takes the node’s own instance | Answer to the node’s start-up Who-Is for its own instance (AIO-191) | Arrivals view | Serves nothing on that network until a person changes one of them, and keeps reading and commanding. When the device names the node's own site, a node that starts commands nothing until an administrator confirms (AIO-1275) |
 | Two MS/TP stations share a MAC behind a router | A device that alternates identity or answers only some reads; repeated `replaced` and back | Timeline of the device; laptop MS/TP monitor | Suspends bindings as for a replaced device (AIO-8) and names this as a likely cause |
 
 ### MS/TP behind routers

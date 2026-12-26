@@ -117,7 +117,7 @@ A later entity takes a prefix from its own note and registers it here. Two thing
 | Two records turn out to be one thing | One id is kept. The other is retired with a “merged into” pointer that history and audit queries follow |
 | One record turns out to be two things | The continuing thing keeps the id. The other gets a new id and a “split from” pointer |
 | A person’s email or name changes | The `us_` id is unchanged. The identity provider’s subject, not the email, links the account |
-| The node hardware is replaced | The site keeps its `st_` id. The new box gets a new `nd_` id |
+| The node hardware is replaced | The site keeps its `st_` id. The new box gets a new `nd_` id, also when only the disk moves (“A store that starts in another box”) |
 
 ### Site, node and program identity
 
@@ -612,6 +612,100 @@ A bundle written by a newer node is refused with a typed error. The first releas
 - **While the record is there, nothing else opens the store.** The node does not start, `kelva-node --check` reports it, and the updater and every other `kelva-node` command that needs the store refuse. All of them name the restore. So the node never begins as a new, empty one.
 - **Only a build of the same layout finishes a record.** Another one refuses and names the version that wrote it. Whoever wants to go back to v0.5.2 in the middle finishes the moves first.
 
+### A store that starts in another box
+
+A restore knows that the box is new. A disk that was moved, a folder that was copied by hand and a cloned virtual machine do not go through a restore: the node starts as after a reboot, takes the claims in the store for its own, and releases each one that has run out or whose end no trusted clock can tell. If the first node still runs, those are its values. The BACnet instance check does not stop this: the first node may not answer at that moment, and the copy may have been given another number (build lead, 2026-12-26).
+
+So from v0.6, where the node first commands real equipment, the store remembers the box it belongs to, and a start compares (design lead, 2026-12-26, AIO-1275).
+
+**What marks a box.** Two things, both read anew at each start:
+
+- **The machine's number:** the product UUID that the firmware of a PC or a hypervisor gives, or the serial number in the device tree of an Arm board. Only root can read the product UUID, and the node does not run as root. So a small step of the service unit reads it as root before each start and leaves it where the node can read it and not change it ([node-lifecycle-security.md](node-lifecycle-security.md), “File layout”). The step checks nothing and refuses nothing. When it fails, the start goes on, the number counts as not read, and a health condition says so.
+- **The addresses of its network adapters:** each adapter that belongs to a device and says that its address is the one it was made with. Bridges, tunnels, adapters in a bond and addresses made up at random do not count.
+
+The id that the operating system gives itself (`/etc/machine-id`) is no mark. It lies on the disk and goes along with every copy, and a system that is installed anew on the same box gets another. The names of the adapters are none either. The store holds the marks as digests with a salt of its own. No bundle, export or log holds them.
+
+**It is another box when either mark says so:**
+
+1. both machine numbers are known and differ; or
+2. there are adapter addresses on both sides and not one of the old ones is still there.
+
+An adapter can be late after a boot. So the start looks again for up to 10 seconds before it says “another box” by rule 2, and also when the store knows addresses and the box shows none. An adapter that comes later still is compared before a link opens over it or an end is decided.
+
+Otherwise it is the same box. The store takes today's marks when the node has run in its own box for 10 minutes. While a node waits, only the confirmation changes the marks, so a waiting copy waits again after every restart. A mark that cannot be read decides nothing, and the store keeps the one it has. When neither can be read, the node goes on as in the same box and has a health condition that says so: a building must not stop after a power cut because a file could not be read.
+
+| What happened | Machine number | Adapter addresses | The marks say |
+| --- | --- | --- | --- |
+| A restart, a power cut, an update of the operating system | Same | Same | Same box |
+| The operating system installed anew, with the node's folder kept or put back | Same | Same | Same box. With an older copy of the folder, an older store |
+| The disk, or a copy of the folder, in another box | Differs | All differ | Another box |
+| The same between two boxes whose maker gave every board one number | Same | All differ | Another box |
+| A new mainboard | Differs | Mostly all differ | Another box |
+| A network adapter added, or one of several replaced | Same | One is left | Same box |
+| The only network adapter replaced | Same | All differ | Another box |
+| A virtual machine moved to another host | Kept | Kept, if the address is a fixed one | Same box |
+| A virtual machine put back to a snapshot in its own place | Same | Same | Same box, with an older store |
+| A virtual machine that was cloned | New with some hypervisors | New with others | Another box |
+| A copy of a virtual machine that keeps both, such as a replica at a second host | Same | Same | Same box: **not noticed** |
+| The disk and an old adapter together, in a box with the same maker's number | Same | One is left | Same box: **not noticed** |
+
+One hypervisor gives a clone a new machine number. For another a user reports that a copy kept the number and got a new address (Sources). That is why either mark is enough. The guide asks for a fixed adapter address on a virtual machine: a hypervisor that makes up the address may give a new one on another host, and the node would then wait after a harmless move.
+
+**What a node does while it waits.** It reads, records and shows the building, and it commands nothing until a person confirms (owner, 2026-12-26, AIO-1275). Whoever moves a disk stands at the new box and can confirm on the same visit. A restart in the same box waits in one case only: another node of the same site already answers (“A second node of the site”, below; owner, 2026-12-26). In detail:
+
+- No claim is written, ended or released, and no end is decided, whatever the clock says. That also holds for a stop signal, a start that is refused, the sweep of a restricted start, a stop switch and the end of a grant: the claims in the store may be those of a node that runs.
+- A claim that runs out meanwhile stays in its slot. The alarm and the console list the claims whose end has passed. After the confirmation all are judged as after a reboot, and a value is released only where the slot still holds it.
+- Automation does not start. A person's command is refused with a reason that names the cause.
+- The workspace, the console and the health report say why the node waits, since when, and what to do. There is a High node alarm.
+- It is silent on BACnet: it serves no Device object and answers no Who-Is, and neither does a restored node before its stop is reset. Otherwise the first node would find the waiting copy at its own next restart and wait as well, and nobody would run the building.
+- The window of an update stands still ([node-updater.md](node-updater.md), “The health window”).
+
+**One act ends the wait.** An administrator confirms, at the console or in the workspace, that no other node runs the site and that the first box stays off. It works at the console when the API cannot open, because a moved disk can meet other adapter names and then has no listener. The act follows the rules for resetting a stop switch, the fresh sign-in and the rule for remote sessions included, and is in the audit trail.
+
+- **It asks the network anew and shows who answers:** address, maker, model and since when. The last two names are the device's own text. While somebody answers, the act takes a second statement with a reason for each of them. If another device has answered since, it is shown once more, and then the statement counts, whoever answers. Anybody on a BACnet network can give such an answer, so it never binds an administrator.
+- **After a move** the node gets a new `nd_` id, the journal a new id, and the store the marks of this box. A store that was copied a month ago is not the current one: access that has ended since is live again in it, and a stop that was tripped since is not known. So the confirmation says when this store last ran, and lists every live person, grant and token, as after a restore on a clean box. There is no second review of the claims.
+- **After a wait in the own box** the ids and the marks stay as they are.
+- **In one change of the store:** a move first empties the list of devices that were set aside. Then the devices of this act go in, and the node goes on. A wait in the own box empties nothing.
+- A confirmation while the first node does run releases slots that still hold the values of the store, and they can be live values of the first node. The act says so.
+
+Whoever meant to make a copy for a bench does not confirm; a copy with a site id of its own comes with the restore of v0.12.
+
+A restore writes the marks of its own box and gives the new `nd_` id itself, so nobody confirms a move after it. The reset of its stop asks the network first and shows who answers, as the confirmation does: the first box may have come back meanwhile. A store without marks, from a build before v0.6, takes those of the box it starts in, since no such build has written to real equipment. For the same reason v0.5.2 records nothing.
+
+**A second node of the site** is found on the network. That covers a copy that keeps both marks, and a first box that comes back after its site moved to another one. From v0.6 the node's Device object names its site and gives a number that is drawn at each start.
+
+- **Who counts.** A device with a node's own maker id that names the site of the node, whatever its number, because the replacement of a first box can have been given another one; and one with that maker id that answers for the node's own number and whose site cannot be read. An answer with the node's own drawn number is its own, come back through a router or a BBMD: it causes no wait, no alarm and no entry. Any other device with the number stops the serving only, never the reading or the commands.
+- **What a start asks.** It asks for its own instance number and for every number that this store has had, so a copy that was given a new number still finds the first node. A device of another kind that has one of the earlier numbers means nothing. It asks and listens for 5 seconds, then announces itself, answers from then on, asks again and listens for 5 seconds more. Each question goes out twice, one second apart. If a device that counts is heard at any time in these 10 seconds, the whole node waits and falls silent.
+- **A question for an earlier number is answered too.** A node that is not silent and hears a question for a number that its own store once had announces itself, with the number it has now, once a second at most. So a first box that comes back and asks for its old number finds the replacement, also when that one was given another.
+- **When the 10 seconds begin:** when the network is up, the node is registered with its BBMD where it needs one, and a device on that network has answered. Before that there is nobody to command. When they have passed and nobody who counts was heard, the network can open. The node writes to a network and ends a claim there only once it is open, and it stays open for as long as the node runs. A network task that starts again then, or a link that comes back, asks too and stops nothing.
+- **The first network opens** when each has passed its 10 seconds, or 30 seconds after the start. The questions run on all networks at the same time, so a network where nothing answers costs 30 seconds once. A network without BACnet has nobody to ask and opens with the first. `READY=1` waits for none of this. The sweep of a restricted start, and of one that is refused, has the same limit: it then lists the claims on networks that are not open as not released, and goes on.
+- **Until a network is open** a stop releases nothing there, and a person's release is kept and sent afterwards. The start-up grace of the claims on a network begins when it opens; otherwise it could end before, and the claim would be released and written again at once.
+- **A network that comes up late.** When the first network is open already, someone who counts and is heard in these 10 seconds holds only the late one: nothing is written, ended or released there, not even by a stop, and the node is silent there, until an administrator confirms. The other networks go on, because a node that runs is never stopped by an answer. There is a High node alarm, and the store keeps the hold. The confirmation is the same act: it asks there anew first, and then opens the network.
+- **A start with a held network** asks there too, but does not announce itself there. If someone who counts answers on any network before the first one opens, the whole node waits. If nobody answers, only the held network stays held, and the others open: after a power cut from which one box comes back, the building does not wait for a person because of an answer of the day before. The alarm for a held network says that at the next start the whole node waits if the other node answers again.
+- **Two that start at once.** The later one hears the first one announce itself, and falls silent. Two that announce at the same moment hear each other: both wait, and a person confirms one.
+- **A wait that an answer caused is kept in the store.** Only the confirmation ends it. Otherwise a waiting copy that boots first after a power cut would command with nobody's word.
+- **A node that runs asks again,** every 30 seconds in the first 10 minutes and every 10 minutes after that. When a device that counts answers, there is a High node alarm, and the node goes on: neither can tell which one is right, and what runs is never stopped by an answer.
+
+**A device can be set aside,** by an administrator only: in the confirmation, or at the alarm while the node runs, so that a foreign device never holds up a restart. The node never does it by itself, because in the cases that matter the one that answers is the old box or the copy.
+
+- The entry holds the network, the address, the maker and the model, and all must match. For a device that gives a drawn number it holds for that number only, so a real second node counts anew after its next start.
+- Every answer is judged alone, so one that was set aside or forged never hides another. The node keeps at most 16. More than 16 make a start wait.
+- An entry goes when a node that runs, with that network up, has asked for 7 days on the boot clock without an answer from the device. Time off and time spent waiting do not count.
+- The High alarm stays while a device that names the site answers, set aside or not. If it was set aside by mistake, nothing else still says that two nodes command.
+- No bundle holds the list.
+
+**What stays open.** In these cases two nodes can command side by side until a person acts on the alarm, and without BACnet there is no alarm:
+
+- a full copy that starts while the first node is off, cut off, or silent because another kind of device has its number;
+- two that start when the network between them comes up only after both have asked, or when it loses four packets at the wrong moments;
+- a first box that comes back while its confirmed replacement is off or cut off, or has another number and its site cannot be read during that start;
+- two nodes on two networks, when one of the networks comes up more than 30 seconds after a start: each can command the network that the other one holds, until both have started again;
+- a virtual machine that is resumed with its memory: it never starts, so it compares nothing;
+- a full copy at a site without BACnet, which has only the marks;
+- a flood of questions that keeps the first node from answering.
+
+A device on the field network can also make a node wait at its start, or hold a network that comes up late. It never stops what runs, and an administrator can always end the wait. The guide says to take the old box out of service for good before the move is confirmed, never to start a replica while the first machine may run, and not to use snapshots as a backup of the node.
+
 ### Where bundles go
 
 To a directory on the box, and by download through the API with the backup right. When the site sets an archive target, scheduled bundles are also copied there, under the same scoped push exception and exposure row as sealed history files ([histories.md](histories.md), AIO-135; decided by the owner on 2026-12-21, AIO-827). There is no other way out: no second push target, and the node copies bundles nowhere else.
@@ -1095,6 +1189,7 @@ Implementation issues are cut only after the owner’s answers. Expected, by mil
 - `v0.2`: site revisions for all sections; the site directory with export, plan, apply and the round-trip test; the audit envelope; drift findings.
 - `v0.4` (Serve, where the listener opens, as the milestones re-cut on 2026-12-20 place it; it was `v0.2` and then `v0.3` before): first boot, local accounts and sessions (AIO-112), invite codes (AIO-1245) and the sign-in pages (AIO-1246; both added by the owner on 2026-12-24); grants, roles, the rights register and the one decision function on Cedar, with fresh sign-in (AIO-113, added by owner decision of 2026-12-19: roles ship with sign-in). The settings that change how people reach the node are shown, and cannot be changed yet (AIO-552). A part that hangs with an earlier change holds up no later publish (AIO-1116).
 - `v0.5.2`: a full bundle with the recovery key, made from the command line with the node running or stopped, and restored from there (AIO-1159), with layout number 1 in its head and the digest check of the number at open (“When store conversions begin”).
+- `v0.6`: the marks of the box in the store, and the start in another box that waits for a person (AIO-1275).
 - `v0.7`: the confirm window, with the reverse change (AIO-1112), the undo at a start (AIO-1113), and who may confirm, the new session through the changed path and the setting (AIO-470). From then on those settings can be changed.
 - `v0.11`: agent principals, sponsors and tokens.
 - `v0.12`: the rest of the bundle and of restore, the shared preflight, and the conversion machinery: the chain, the fixture sites and layout number 2, with the first conversion, that of a v0.5.2 site (AIO-1167).
@@ -1130,10 +1225,13 @@ Read for this note:
 - The ideas carried over from earlier work: plan, apply and confirm with self-revert; the setup window; the node stamping identity; no token forwarding; no hidden administrator; dated project grants.
 - The personas and stories (S04, S18, S30, S31, S32) and the feature map (FS-19, FS-23, FS-24, FS-28).
 - The engine at commit `a6f44d6f`: its agent guide, the facade contract’s identity glossary and compatibility descriptor. The library at `15707e3`: the data package’s exported pins. The node repository at its scaffold commit.
+- For the marks of a box, on 2026-12-26: a user's report that a virtual machine [exported and imported in Hyper-V](https://learn.microsoft.com/en-us/answers/questions/2191650/export-and-import-virtual-machines-have-identical) kept its UUID and serial number and got a new adapter address; when [Hyper-V makes a new dynamic address](https://learn.microsoft.com/en-us/archive/blogs/virtual_pc_guy/hyper-v-and-dynamic-mac-address-regeneration); a user's report that [a clone in Proxmox VE](https://forum.proxmox.com/threads/clone-vm-without-changing-the-uuid.184158/) gets a new UUID; and what the kernel says of [an adapter's address](https://kernel.org/doc/Documentation/ABI/testing/sysfs-class-net).
 - crates.io on 2026-12-19, for versions only: `cedar-policy` 4.16.0, `age` 0.13.0, `openidconnect` 4.1.0, `argon2` 0.6.0, `ulid` 3.0.0, `samael` 0.0.22.
 
 Not checked:
 
+- The rules for two nodes of one site were run through models of the design and of its review: every order of start, stop, copy, cut cable and confirmation, with one network and with two, and the two questions of a start in real seconds, with delays of up to 3 seconds and lost packets. They found no way to two commanding nodes beside those that the note names. Single claims, the limit of 16, the 7 days, forged senders and the window of an update were not in them.
+- The marks of a box were read in one virtual machine only, and there just the adapters: the one real adapter says that its address is permanent, the virtual ones have no device. No clone, moved disk or second box was tried. That a start after a reboot releases claims it cannot time was read in the code.
 - No crate named here was built or tried. The `age` and `openidconnect` choices are candidates. On 2026-12-23 `cargo deny` refused `openidconnect` 4.1.0, because it brings `rsa` 0.9.10 (RUSTSEC-2023-0071). `rsa` 0.10.0 has the fix. It also brings `chrono`, which is unmaintained and has no fixed version (RUSTSEC-2026-0543); `oauth2` 5.0.0 brings it too. The gate reports that only for a crate that ours name directly. AIO-469 checks both again at v0.17, and if no release has dropped `chrono` by then it says so before it takes the crate.
 - The statement that `samael` needs a C XML signature library is from memory of its documentation, not from a build.
 - How large a site directory and a bundle are for a real site, and how long an export, a plan and a store copy take on the target hardware.
