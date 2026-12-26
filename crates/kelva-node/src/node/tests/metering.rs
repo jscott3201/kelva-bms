@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::meter::{
-    Answer, Found, Memory, Meter, PartReading, Reading, Readings, Reason, Said, Source,
+    Answer, Found, Memory, Meter, PartReading, Reading, Readings, Reason, Said, Source, Starts,
 };
 use kelva_base::store::{LockTimes, LongestWaits, Store};
 use kelva_runtime::rule::FaultRule;
@@ -318,6 +318,13 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
         other: a_century,
     };
     let waited = Said::Answered(Ok(Answer::Waited(waits, Found::Estimated)));
+    let starts = Starts {
+        within_an_hour: u32::MAX,
+        is_at_least: false,
+        across_reboots: u32::MAX,
+        is_flagged: true,
+    };
+    let starts = Said::Answered(Ok(Answer::Starts(Ok(starts))));
     readings.parts = parts
         .into_iter()
         .map(|name| PartReading {
@@ -325,6 +332,7 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
             said: match name {
                 "node_store_lock" => held.clone(),
                 "node_store_queue" => waited.clone(),
+                "starts" => starts.clone(),
                 "engines" | "point_table" | "driver" | "api" | "log_queue" => Said::Memory(longest),
                 _ => said.clone(),
             },
@@ -335,7 +343,7 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
         not_accounted: longest,
     };
     let (lines, bytes) = length_of(&readings);
-    assert_eq!(lines, 4 + 6 + 1 + 5 + 2);
+    assert_eq!(lines, 4 + 6 + 1 + 5 + 1 + 2);
     let a_day = bytes * (1 + 24 + 1);
     println!("{lines} lines with {bytes} bytes, {a_day} a day");
     assert!(a_day < 100_000, "{a_day}");

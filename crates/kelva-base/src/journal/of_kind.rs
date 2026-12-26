@@ -178,7 +178,7 @@ pub fn entry_of_kind(
 
 /// What reads the entries, as long as `moment` is one. After an error of the disk SQLite reads on without a transaction and
 /// says nothing, and what it reads then is of another moment.
-fn entries_of<'a>(moment: &'a Transaction<'_>) -> Result<Entries<'a>, StoreError> {
+pub(super) fn entries_of<'a>(moment: &'a Transaction<'_>) -> Result<Entries<'a>, StoreError> {
     if moment.is_autocommit() {
         let has_ended = "an error of the disk has ended the transaction that reads";
         return Err(StoreError::Sqlite(has_ended.to_owned()));

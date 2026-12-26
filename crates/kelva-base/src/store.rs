@@ -14,7 +14,9 @@
 //!
 //! A connection goes on writing when its files were deleted or replaced, and SQLite says that all is well.
 //! So the store watches the database, the write-ahead log and its index, before every change and after it.
-//! It notices another file at a path, and not one that somebody writes over.
+//! It notices another file at a path, and not one that somebody writes over. When the database was emptied, the connections
+//! that are open go on, and the last of them writes back what the log has. No other one is opened: SQLite deletes a log
+//! beside an empty database as soon as it reads that.
 //!
 //! The log is moved into the database from time to time, on a [thread of its own](Checkpoints), and when the last
 //! connection closes. Only the store itself does either, and the latter not when a file is gone: the log that it has
@@ -75,7 +77,7 @@ use rusqlite::{
 use self::bytes::Bytes;
 use self::checkpoint::Checkpointer;
 pub use self::checkpoint::Checkpoints;
-use self::files::{FileNumber, Files, number_at, number_of};
+use self::files::{FileNumber, Files, found_at, is_empty, number_at, number_of};
 pub use self::guard::Trips;
 pub use self::holding::{Holder, LockTimes, LongHold};
 pub use self::look::{InTheWay, Look, ReadTables};
@@ -414,6 +416,10 @@ fn another(files: &Files, shapes: &[Shape], wait: &Wait) -> Result<(Connection, 
     // It has the same database open as the store if that is still there, and has asked for no log yet.
     files.check()?;
     let connection = connection?;
+    // Right before the first read. Whoever empties the file after this can still lose the log.
+    if found_at(files.path())?.as_ref().is_some_and(is_empty) {
+        return Err(StoreError::Gone);
+    }
     settle(&connection, wait)?;
     let has_all = has_tables(&connection, shapes)?;
     files.check()?;
@@ -503,12 +509,17 @@ impl Drop for Shared {
 /// # Errors
 ///
 /// [`StoreError::NoTable`] when one of the tables is not there yet, [`StoreError::Gone`] when there is no
-/// file, and [`StoreError::Setting`] when the file has no write-ahead log, which a store always has once it
-/// was opened to write. Else as for [`Store::open`] and [`Store::writer`].
+/// file or an emptied one beside a log that has something, and [`StoreError::Setting`] when the file has no write-ahead log,
+/// which a store always has once it was opened to write. Else as for [`Store::open`] and [`Store::writer`].
 pub fn open_to_read(path: &Path, shapes: &[Shape]) -> Result<Connection, StoreError> {
     let path = std::path::absolute(path)?;
     number_at(&path)?;
     let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    // Also a connection that only reads takes away the log beside an empty file.
+    let found = Look::at(&path).number_unless_empty(&path, found_at)?;
+    if found.is_none() {
+        return Err(StoreError::NoTable);
+    }
     if is_new(&connection.unchecked_transaction()?)? || !has_tables(&connection, shapes)? {
         return Err(StoreError::NoTable);
     }
@@ -704,7 +715,8 @@ pub enum StoreError {
     /// The database, its write-ahead log or the index of the log may not be written to.
     ReadOnly,
     /// The database, its write-ahead log or the index of the log is not at its path: it was deleted, moved
-    /// or replaced while it was open, or there never was one.
+    /// or replaced while it was open, or there never was one. Or somebody has emptied the database, and its log has what is
+    /// left.
     ///
     /// Not only the next changes are lost. What was stored before is in the log until it is moved into the
     /// database, so everything since that was last done may be missing too. When the very same files come
@@ -774,7 +786,7 @@ impl fmt::Display for StoreError {
             Self::Full => f.write_str("the disk with the node store is full"),
             Self::ReadOnly => f.write_str("the node store may not be written to"),
             Self::Gone => f.write_str(
-                "the node store or its log is not at its path, and what was stored last may be missing",
+                "the node store or its log is not at its path, or the store was emptied, and what was stored last may be missing",
             ),
             Self::OtherProgram => {
                 f.write_str("the file of the node store is a database of another program")
