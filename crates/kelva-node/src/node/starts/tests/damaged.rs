@@ -76,13 +76,17 @@ fn as_many_starts_are_counted_as_the_numbers_say_however_many_of_them_are_gone()
             assert_eq!(house.look(), all_of(5, 0), "{gone:?} {notes}");
         }
     }
-    // A gap that no node has made is no more than there can be.
-    let mut house = House::new();
-    house.start();
-    house.is_off(MINUTE);
-    house.tamper("UPDATE sqlite_sequence SET seq = 5000000000 WHERE name = 'base_start'");
-    house.start();
-    assert_eq!(house.look(), at_least(100));
+    // Gaps that no node has made. There is no more than there can be, and the first start is beyond the hundredth.
+    for number in [100_u64, 5_000_000_000] {
+        let mut house = House::new();
+        house.start();
+        house.is_off(MINUTE);
+        house.tamper(&format!(
+            "UPDATE sqlite_sequence SET seq = {number} WHERE name = 'base_start'"
+        ));
+        house.start();
+        assert_eq!(house.look(), at_least(100), "{number}");
+    }
 }
 
 /// The one before the damaged start is as old as the clock of the boot says, and the damaged one is not older than the one after
