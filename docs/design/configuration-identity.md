@@ -647,7 +647,7 @@ Otherwise it is the same box, and the store takes today's marks. A mark that can
 
 One hypervisor gives a clone a new machine number. For another a user reports that a copy kept the number and got a new address (Sources). That is why either mark is enough. The guide asks for a fixed adapter address on a virtual machine: a hypervisor that makes up the address may give a new one on another host, and the node would then wait after a harmless move.
 
-**What the node does in another box.** It reads, records and shows the building, and it commands nothing:
+**What the node does in another box.** It reads, records and shows the building, and it commands nothing until a person confirms the move (owner, 2026-12-26, AIO-1275). Whoever moves a disk stands at the new box and can confirm on the same visit. A restart in the same box never waits. In detail:
 
 - No claim is written, ended or released, and no end is decided, whatever the clock says. That also holds for a stop signal, a start that is refused, a stop switch and the end of a grant: the claims in the store may be those of a node that runs.
 - Automation does not start. A person's command is refused with a reason that names the cause.
