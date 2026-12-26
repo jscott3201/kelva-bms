@@ -579,6 +579,7 @@ mod tests {
         authority.path = Some(Task {
             running: spawn_blocking(hangs),
             ended: None,
+            on: PhantomData,
         });
         // One that no thread has taken yet is over as soon as it is cut off.
         begun.await.unwrap();

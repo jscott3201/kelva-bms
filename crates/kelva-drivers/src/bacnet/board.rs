@@ -45,7 +45,7 @@ use kelva_base::supervision::{Calls, Heartbeat};
 use tokio::sync::Notify;
 
 pub(super) use self::call::{AllTurns, Call, Turn, Turns};
-use self::copy::Left;
+use self::copy::{Changing, Left};
 use self::line::Line;
 pub(super) use self::line::{InLine, Wants};
 pub(super) use self::reads::{Blame, Round, Verdict, Which};
@@ -121,9 +121,9 @@ impl Board {
     }
 
     /// The state to change, or `None` once the driver was stopped: nothing changes it then.
-    fn running(&self) -> Option<MutexGuard<'_, State>> {
+    fn running(&self) -> Option<Changing<'_>> {
         let state = self.state();
-        (state.network != NetworkState::Stopped).then_some(state)
+        (state.network != NetworkState::Stopped).then(|| self.changing(state))
     }
 
     /// The next place in the order of what the board hears, at the time it is now.
@@ -282,7 +282,6 @@ impl Board {
             let is_first = state.last_failure.is_none();
             state.restarts += u64::from(!is_first);
             state.network_is(NetworkState::Starting, at);
-            self.leave(&state);
         }
     }
 
@@ -291,7 +290,6 @@ impl Board {
         let at = self.clock.now();
         if let Some(mut state) = self.running() {
             state.network_is(NetworkState::Up, at);
-            self.leave(&state);
         }
     }
 
@@ -321,7 +319,6 @@ impl Board {
         }
         let reason = state.device.cause(DownReason::DriverFailed);
         state.all_down(reason, at);
-        self.leave(&state);
     }
 
     /// The task ends for good. Every point is down and every stream ends.
@@ -340,7 +337,6 @@ impl Board {
             stream.points = 0;
         }
         state.end_empty_streams();
-        self.leave(&state);
     }
 
     /// How the network and its device are now. This waits for whoever has the lock.

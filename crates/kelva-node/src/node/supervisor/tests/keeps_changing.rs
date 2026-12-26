@@ -177,13 +177,14 @@ fn the_minute_is_over_when_the_machine_slept_through_it() {
     let _ = kept.has(&expected);
 }
 
-/// The API falls silent with the runtime, and nobody says that it does. The driver is a core part. What was held back of the
+/// The API falls silent with its runtime, and nobody says that it does. The driver is a core part. What was held back of the
 /// API has its entry all the same.
 #[test]
-fn while_the_runtime_does_nothing_the_api_is_not_judged_and_what_was_held_back_is_told() {
+fn while_the_runtime_of_the_services_does_nothing_the_api_is_not_judged_and_what_was_held_back_is_told()
+ {
     let mut kept = Kept::new();
     kept.run(12, |_| true, 2..12);
-    kept.watched.children.runtime_answers = Some(false);
+    kept.watched.children.answers.services = Some(false);
     kept.run(100, |_| false, 13..101);
     let expected = [
         "11 api running stalled silent 0",

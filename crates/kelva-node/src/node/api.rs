@@ -1,8 +1,9 @@
 //! The API as a service: the socket that the node keeps for it, and how another one takes its place.
 //!
 //! The supervisor starts it again after every failure and [never parks it](super::specs::API). Each API is a task on the
-//! [runtime of the services](ServiceRuntime), and so is all that it begins. What it answers from, the count of the commands in a minute and the socket are those of the node, and go on
-//! with the next one. Its connections, its streams and the turns of its commands end with it.
+//! [runtime of the services](ServiceRuntime), and so is all that it begins. What it answers from, the count of the commands
+//! in a minute and the socket are those of the node, and go on with the next one. Its connections, its streams and the
+//! turns of its commands end with it.
 //!
 //! # What an API that is over can order
 //!

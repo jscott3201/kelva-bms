@@ -1,6 +1,5 @@
 //! The copy of the health that the driver leaves outside of its lock, while the device and the driver change.
 
-use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -18,24 +17,15 @@ fn states(health: &NetworkHealth) -> (NetworkState, DeviceState) {
     (health.state, health.devices[0].state)
 }
 
-/// Lets time pass, and looks at every copy meanwhile: it is no older than it may be, and says what the driver says when that
-/// was the same for as long. Gives the last one.
+/// Lets time pass, and looks at every copy meanwhile: it is no older than it may be, and says what the driver says. Gives the
+/// last one.
 async fn follow(bench: &Bench, time: Duration) -> HealthCopy {
-    let mut seen = VecDeque::from([(bench.now(), states(&bench.read.health()))]);
     for _ in 0..time.as_millis() / STEP.as_millis() {
         bench.pass(STEP).await;
         let (now, copy) = (bench.now(), bench.read.health_copy());
-        seen.push_back((now, states(&bench.read.health())));
-        let age = |at: kelva_base::clock::Moment| {
-            let age = now.monotonic().checked_duration_since(at.monotonic());
-            age.unwrap()
-        };
-        assert!(age(copy.at) <= OLDEST, "{:?}", age(copy.at));
-        seen.retain(|(at, _)| age(*at) <= OLDEST + STEP);
-        let is = seen[seen.len() - 1].1;
-        if seen.iter().all(|(_, was)| *was == is) {
-            assert_eq!(states(&copy.health), is);
-        }
+        let age = now.monotonic().checked_duration_since(copy.at.monotonic());
+        assert!(age.unwrap() <= OLDEST, "{age:?}");
+        assert_eq!(states(&copy.health), states(&bench.read.health()));
     }
     HealthCopy::clone(&bench.read.health_copy())
 }

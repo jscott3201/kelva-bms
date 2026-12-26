@@ -3,7 +3,6 @@
 use std::sync::mpsc::channel;
 use std::thread;
 
-use proptest::prelude::*;
 use tokio::select;
 use tokio::time::advance;
 
@@ -59,18 +58,28 @@ fn the_copy_is_read_while_an_order_has_the_lock_of_the_driver_for_good() {
 /// Neither does the task of the driver wait, which stops the driver too. It leaves the next copy as soon as the lock is free
 /// at its turn.
 #[tokio::test(start_paused = true)]
-async fn a_copy_is_as_old_as_a_turn_while_nothing_hangs_and_grows_older_while_somebody_has_the_lock() {
+async fn a_copy_is_as_old_as_a_turn_while_nothing_hangs_and_grows_older_while_somebody_has_the_lock()
+ {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
-    let board = board(&clock);
+    let board = Arc::new(board(&clock));
     let ages = async {
         for _ in 0..100 {
             pass(&clock, SECOND / 20).await;
             assert!(age(&board, &clock) <= A_TURN, "{:?}", age(&board, &clock));
         }
-        let hangs = board.state();
+        let (lets_go, held) = channel::<()>();
+        let (tell, told) = channel();
+        let hangs = Arc::clone(&board);
+        let hangs = thread::spawn(move || {
+            let _held = hangs.state();
+            tell.send(()).unwrap();
+            let _ = held.recv();
+        });
+        told.recv().unwrap();
         pass(&clock, 10 * SECOND).await;
         assert!(age(&board, &clock) >= 9 * SECOND);
-        drop(hangs);
+        drop(lets_go);
+        hangs.join().unwrap();
         pass(&clock, A_TURN).await;
         assert!(age(&board, &clock) <= A_TURN);
     };
@@ -96,42 +105,4 @@ async fn copies_go_on_after_somebody_has_panicked_with_the_lock_in_his_hand() {
         () = pass(&clock, 5 * SECOND) => {}
     }
     assert!(age(&board, &clock) <= A_TURN);
-}
-
-/// What becomes of the network at one time.
-#[derive(Clone, Copy, Debug)]
-enum Turn {
-    Starting,
-    Started,
-    Failed,
-    Stopped,
-}
-
-proptest! {
-    /// Nobody leaves copies in between here.
-    #[test]
-    fn a_change_of_the_network_is_in_the_copy_at_once_and_the_last_one_says_that_the_driver_was_stopped(
-        turns in prop::collection::vec(
-            prop::sample::select(vec![Turn::Starting, Turn::Started, Turn::Failed]),
-            0..12,
-        ),
-    ) {
-        let clock = SimulatedClock::starting_at(UNIX_EPOCH);
-        let board = board(&clock);
-        prop_assert_eq!(&board.health_copy().health, &board.health());
-        let _updates = board.watch(inputs(2)).unwrap();
-        for turn in turns.into_iter().chain([Turn::Stopped, Turn::Starting, Turn::Failed]) {
-            clock.advance(SECOND);
-            let at = clock.clock().now();
-            let (kind, text) = (FailureKind::Link, String::new());
-            match turn {
-                Turn::Starting => board.starting(),
-                Turn::Started => board.started(),
-                Turn::Failed => board.failed(Failure { at, kind, text }, SECOND),
-                Turn::Stopped => board.stopped(),
-            }
-            prop_assert_eq!(&board.health_copy().health, &board.health(), "{:?}", turn);
-        }
-        prop_assert_eq!(board.health_copy().health.state, NetworkState::Stopped);
-    }
 }

@@ -164,6 +164,7 @@ async fn nobody_can_connect_to_the_api_before_everything_behind_it_is_up() {
             tell.send(is_open).unwrap();
             connect(port, settings, clock, heartbeat)
         },
+        services: building.services(),
         exit: building.exits.door(),
     };
     let node = crate::node::Node::start(building.configuration(), outside, asked).await;
@@ -315,7 +316,8 @@ async fn a_stop_does_not_wait_long_for_a_device_that_is_lost() {
 /// The driver knows that it is back, and the [copy](kelva_drivers::contract::ReadHalf::health_copy) of its health that it has
 /// left last does not. These are more claims than end before the stop asks whether there is any use in waiting.
 #[tokio::test(start_paused = true)]
-async fn a_stop_waits_for_the_releases_of_a_device_that_came_back_after_the_last_copy_of_the_health() {
+async fn a_stop_waits_for_the_releases_of_a_device_that_came_back_after_the_last_copy_of_the_health()
+ {
     let building = Building::with_modes(12).await;
     let mut node = building.start("first").await;
     node.set_modes(12).await;

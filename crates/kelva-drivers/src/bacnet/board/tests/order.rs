@@ -1,5 +1,6 @@
 //! What calls bring in another order than it came about.
 
+use std::fmt::Debug;
 use std::task::{Context, Poll, Waker};
 
 use proptest::prelude::*;
@@ -327,6 +328,15 @@ impl Asked<'_> {
     }
 }
 
+/// What the network and its device are, since when, and how often that has changed.
+fn states(health: &NetworkHealth) -> impl PartialEq + Debug + use<> {
+    let device = &health.devices[0];
+    (
+        (health.state, health.since, health.changes),
+        (device.state, device.since, device.changes),
+    )
+}
+
 /// What the board was told so far, as steps of the order in which it came about.
 #[derive(Default)]
 struct Told {
@@ -394,8 +404,12 @@ impl Told {
     /// Checks what holds after every step, whatever happened.
     fn check(&self, board: &Board, streams: &mut [Updates]) {
         let is_replaced = self.found > self.answered;
-        let state = board.health().devices[0].state;
-        assert_eq!(state == DeviceState::Replaced, is_replaced);
+        let health = board.health();
+        assert_eq!(
+            health.devices[0].state == DeviceState::Replaced,
+            is_replaced
+        );
+        assert_eq!(states(&board.health_copy().health), states(&health));
         if is_free_to_write(board) {
             assert!(self.answered > self.found.max(self.failed));
             let is_collected = |began: &usize| self.answered > *began;

@@ -27,6 +27,7 @@ use kelva_kernel_clock::KernelClock;
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::runtime::Handle;
 use tokio::select;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
@@ -36,7 +37,8 @@ use tracing::subscriber::DefaultGuard;
 use super::made_up_zones;
 use crate::configuration::{Configuration, check};
 use crate::node::{
-    ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, Stopped, Timekeeping, bind,
+    ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, ServiceRuntime, Stopped, Timekeeping,
+    bind,
 };
 
 pub const SECOND: Duration = Duration::from_secs(1);
@@ -305,6 +307,8 @@ pub struct Building {
     pub time: AbortHandle,
     /// How many operating modes its file has.
     pub modes: u32,
+    /// Where the services of its nodes run. Without one that is where the node runs.
+    pub services: Option<Handle>,
     /// What somebody has edited in the file of the node: each text that is taken away, and the one in its place.
     pub edits: Vec<(String, String)>,
     /// Held while a claim is renewed. Whoever moves the clock on by more than the time of that claim takes it too, or the
@@ -347,6 +351,7 @@ impl Building {
             folder,
             time: time.abort_handle(),
             modes: 0,
+            services: None,
             edits: Vec::new(),
             commands: tokio::sync::Mutex::default(),
         }
@@ -545,6 +550,11 @@ address = "127.0.0.1:8080"
             .await
     }
 
+    /// The runtime for the services of a node that this task starts.
+    pub fn services(&self) -> ServiceRuntime {
+        ServiceRuntime::of(self.services.clone().unwrap_or_else(Handle::current))
+    }
+
     /// Starts a node from a configuration that was checked before.
     pub async fn start_from<Connect>(
         &self,
@@ -566,6 +576,7 @@ address = "127.0.0.1:8080"
             boot: boot(name),
             port,
             connect,
+            services: self.services(),
             exit: self.exits.door(),
         };
         let node = Node::start(configuration, outside, asked).await?;

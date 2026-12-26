@@ -141,8 +141,8 @@ pub trait ReadHalf: Send + Sync {
     /// The same as the driver has left it last. This waits for nothing that the driver does, so an order that hangs in the
     /// driver holds up nobody who reads it. A service reads this and never [`health`](Self::health).
     ///
-    /// The driver leaves a copy at once when the state of the network changes, and every second besides. While it works,
-    /// a copy is one or two seconds old at most. It gets older only while the driver hangs, and [`HealthCopy::at`] says
+    /// The driver leaves a copy at once when the state of the network or of a device changes, and every second besides. While
+    /// it works, a copy is one or two seconds old at most. It gets older only while the driver hangs, and [`HealthCopy::at`] says
     /// how old. The last one, of a driver that was stopped, says that. What a call has cost that was cut off then is not in it.
     fn health_copy(&self) -> Arc<HealthCopy>;
 
