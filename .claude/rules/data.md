@@ -51,6 +51,8 @@ corrected.
   alone reads the header of the write-ahead log (AIO-394).
 - From AIO-1265 (v0.5.2) a missing or empty database beside a log that is longer than its header is refused before anything
   is opened or made, for reading too, because SQLite deletes such a log. A database and its log only ever move together.
+  The node store has a mark beside it, `node.db.begun`, from its first start on. With the mark there, a store that is missing,
+  empty or without a table is refused too, log or no log.
 - From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. A publish writes new
   parts first, in chunks that are each a turn of their own, then one short transaction writes the revision and
   the new head. A section can be read whole, by part, and one record by id, always part by part
