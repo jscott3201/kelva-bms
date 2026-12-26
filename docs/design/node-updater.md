@@ -249,6 +249,11 @@ The updater itself never opens the store: every step on node data runs as `kelva
   requalification gave it, and the store's published head revision (read before a switch's stop). A file older than
   60 seconds counts as unhealthy.
 
+**While the store waits for a person** (design lead, 2026-12-26, AIO-1275; [configuration-identity.md](configuration-identity.md),
+“A store that starts in another box”), `health.json` says so, and the window stands still. That is neither healthy nor unhealthy: going
+back would only wait again, and a build that has never been allowed to command has shown nothing yet. The updater keeps `window.json` open
+meanwhile, and `previous` and `pre-update/` stay. When the wait has ended, the window goes on with what is left, 5 minutes at least.
+
 **How the node knows of a window** (design lead, 2026-12-25, AIO-546). The updater writes `/run/kelva-updater/window.json` before it
 takes the hold away and starts a build, and the window unit writes it again when it opens the window. It has the kind (`health`, `return`,
 `restore` or `rollback`), the version of the build that is watched, the id of the boot, and the end of the window on the boot clock in

@@ -24,8 +24,8 @@ lead moves the rules in when the release opens.
   its store opens; console only), site configuration (revisioned,
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.
-- A restored node starts with automation stopped and writes off until an administrator resets them. From v0.6 a store
-  that starts in another box commands and releases nothing until an administrator confirms the move (AIO-1275).
+- A restored node starts with automation stopped and writes off until an administrator resets them. From v0.6 a store in
+  another box, or beside another node of its site, commands and releases nothing until one confirms (AIO-1275).
 - Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
