@@ -623,18 +623,19 @@ So from v0.6, where the node first commands real equipment, the store remembers 
 - **The machine's number:** the product UUID that the firmware of a PC or a hypervisor gives, or the serial number in the device tree of an Arm board.
 - **The addresses of its network adapters:** each adapter that belongs to a device and says that its address is the one it was made with. Bridges, tunnels, adapters in a bond and addresses made up at random do not count.
 
-The id that the operating system gives itself (`/etc/machine-id`) is no mark, because it lies on the disk and goes along with every copy. The store holds the marks as digests with a salt of its own. No bundle, export or log holds them.
+The id that the operating system gives itself (`/etc/machine-id`) is no mark. It lies on the disk and goes along with every copy, and a system that is installed anew on the same box gets another. The names of the adapters are none either. The store holds the marks as digests with a salt of its own. No bundle, export or log holds them.
 
 **It is another box when either mark says so:**
 
 1. both machine numbers are known and differ; or
 2. there are adapter addresses on both sides and not one of the old ones is still there. An adapter can be late after a boot, so the start looks again for up to 10 seconds before it says this.
 
-Otherwise it is the same box, and the store takes today's marks. A mark that cannot be read decides nothing. When neither can be read the node goes on as in the same box and has a health condition that says so: a building must not stop after a power cut because a file could not be read.
+Otherwise it is the same box. The store takes today's marks when the node has run for 10 minutes, so an adapter that comes late is not forgotten. A mark that cannot be read decides nothing, and the store keeps the one it has. When neither can be read the node goes on as in the same box and has a health condition that says so: a building must not stop after a power cut because a file could not be read.
 
 | What happened | Machine number | Adapter addresses | The start says |
 | --- | --- | --- | --- |
 | A restart, a power cut, an update of the operating system | Same | Same | Same box |
+| The operating system installed anew, with the node's folder kept or put back | Same | Same | Same box. With an older copy of the folder, an older store |
 | The disk, or a copy of the folder, in another box | Differs | All differ | Another box |
 | The same between two boxes whose maker gave every board one number | Same | All differ | Another box |
 | A new mainboard | Differs | Mostly all differ | Another box |
@@ -644,6 +645,7 @@ Otherwise it is the same box, and the store takes today's marks. A mark that can
 | A virtual machine put back to a snapshot in its own place | Same | Same | Same box, with an older store |
 | A virtual machine that was cloned | New with some hypervisors | New with others | Another box |
 | A copy of a virtual machine that keeps both, such as a replica at a second host | Same | Same | Same box: **not noticed** |
+| The disk and an old adapter together, in a box with the same maker's number | Same | One is left | Same box: **not noticed** |
 
 One hypervisor gives a clone a new machine number. For another a user reports that a copy kept the number and got a new address (Sources). That is why either mark is enough. The guide asks for a fixed adapter address on a virtual machine: a hypervisor that makes up the address may give a new one on another host, and the node would then wait after a harmless move.
 
@@ -657,7 +659,13 @@ One hypervisor gives a clone a new machine number. For another a user reports th
 
 A restore writes the marks of its own box and gives the new `nd_` id itself, so nobody is asked twice. A store without marks, from a build before v0.6, takes those of the box it starts in, since no such build has written to real equipment. For the same reason v0.5.2 records nothing.
 
-**The copy that keeps both marks** is left to the network. From v0.6 the node's Device object names its site. When a node that starts finds its own instance number answered by a node of its own site, it stays in the state above: it commands nothing and releases nothing. The one that was running goes on and raises an alarm. This also covers a first box that comes back after its site was restored on a spare. Another kind of device with the same number stops the serving only, never the reading or the commands. What stays open is a full copy whose first node is silent when the copy starts. The guide says never to start a replica while the first machine may run, and not to use snapshots as a backup of the node.
+**The copy that keeps both marks** is left to the network. From v0.6 the node's Device object names its site. Before a node that starts writes to a network or ends a claim there, it asks who has its instance number. When a node of its own site answers, it stays in the state above: it commands nothing and releases nothing. This also covers a first box that comes back after its site was restored on a spare. Another kind of device with the same number stops the serving only, never the reading or the commands.
+
+- **A node that waits is silent:** it serves no Device object and answers no Who-Is, and neither does a restored node before its stop is reset. Otherwise the first node would find the waiting copy at its own next restart and wait as well, and nobody would run the building.
+- **The confirmation is refused** while a node of the same site still answers.
+- **A node that runs asks again every 10 minutes.** When another node of its site answers, it raises a High node alarm and goes on. Neither gives way by itself, because neither can tell which one is right.
+
+**What stays open.** Two nodes can still command side by side in these cases, until a person acts on the alarm: a full copy that starts while the first node is silent, off or cut off; two full copies that start at the same moment, as after a power cut; and a first box that comes back, cut off from the network, after its replacement was confirmed. The guide says to take the old box out of service for good before the move is confirmed, never to start a replica while the first machine may run, and not to use snapshots as a backup of the node.
 
 ### Where bundles go
 
@@ -1183,6 +1191,7 @@ Read for this note:
 
 Not checked:
 
+- The rules for two nodes of one site were run through a small model: every order of start, stop, cut cable and a confirmation while the other node is off, once with marks that differ and once with the same. It found the waiting node that must be silent, and no way to two commanding nodes beside those that the note names. It takes a start for one moment, so two starts at once come from thinking.
 - The marks of a box were read in one virtual machine only, and there just the adapters: the one real adapter says that its address is permanent, the virtual ones have no device. No clone, moved disk or second box was tried. That a start after a reboot releases claims it cannot time was read in the code.
 - No crate named here was built or tried. The `age` and `openidconnect` choices are candidates. On 2026-12-23 `cargo deny` refused `openidconnect` 4.1.0, because it brings `rsa` 0.9.10 (RUSTSEC-2023-0071). `rsa` 0.10.0 has the fix. It also brings `chrono`, which is unmaintained and has no fixed version (RUSTSEC-2026-0543); `oauth2` 5.0.0 brings it too. The gate reports that only for a crate that ours name directly. AIO-469 checks both again at v0.17, and if no release has dropped `chrono` by then it says so before it takes the crate.
 - The statement that `samael` needs a C XML signature library is from memory of its documentation, not from a build.
