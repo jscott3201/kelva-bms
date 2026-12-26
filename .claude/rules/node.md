@@ -55,7 +55,8 @@ lead moves the rules in when the release opens.
 - A core fault ends the process with a crash record and keeps every claim; the next start checks
   them. The supervisor's own thread takes that exit (code 3) and sends the watchdog ping: no lock of a part, no wait
   for the store without a limit. The tasks that wait for a stop or run it take no lock of a part either: such a read runs where it can
-  be given up at a limit. Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
+  be given up at a limit. A stop reads the driver's health itself; the log and the services take the copy (AIO-539).
+  Once a stop is asked for, a silent part no longer ends the process; the supervisor does so
   only when the whole stop passes its limit (all steps and 10 s, about four minutes). A service fault restarts the service in place; past its limit, or at its second own trip of the
   store guard inside the window, it is parked and the core runs on. Silence at the store counts for the back-off alone.
   A second thread of one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
@@ -63,7 +64,8 @@ lead moves the rules in when the release opens.
   replacement never calls `Store::open`. The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the
   three; a task that keeps a worker stops no start. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
-  A service runtime silent for 30 s is given up and built anew, three hanging at most; the process goes on. A frozen
+  The core runtime is judged by its heartbeat, 10 s from when its task is started, and its silence is a core fault. Services are passed
+  over while the newest wake-up has not run. A service runtime on which no wake-up at all has run for 30 s, whatever its heartbeat says, is given up and built anew, three hanging at most; the process goes on. A frozen
   service never stops automation: such ends do not count toward the restricted start (owner);
   a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log
   writer, schedule evaluator) is not touched. Each start of the API or of a service that commands gets its own handle to command
