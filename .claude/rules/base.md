@@ -62,9 +62,10 @@ lead moves the rules in when the release opens.
 - Settings: every tunable is declared once in the settings register in `kelva-base` (default,
   bounds, safer direction, scopes, group, owning note). No duration, rate, count or size a site
   might tune is a literal in code; a protocol limit or hostile-input bound may stay a constant and
-  is listed as a fixed floor. Until AIO-1272 (v0.4) a reader takes the default from the declaration.
-  A value outside bounds, a site range or a lock is refused with a reason code, never clamped. A looser change, and every change in a safety group, needs the
-  group's right and Administer access, a fresh sign-in and a reason; agents never change a
+  is listed as a fixed floor. Until AIO-1272 (v0.4) a reader takes the default from the declaration,
+  but for the site time zone and, from v0.3, the BACnet limits that the node file gives (AIO-550).
+  A value outside bounds, a site range or a lock is refused with a reason code, never clamped. A
+  looser change, and every change in a safety group, needs the group's right and Administer access, a fresh sign-in and a reason; agents never change a
   setting. Box settings live in the store: Administer node changes the Supervision and resources
   group, the Platform group's own right the Platform group. Units are typed as base kinds in
   `kelva-base` and physical units named by unit-register key.
