@@ -69,7 +69,8 @@ wins: tell the lead so this file is corrected.
   files, as the resource meter counts them (AIO-394). Read the kernel's per-process bytes beside it.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
   sample, and check a soak run against the class's budget file in the repository
-  (`bench/budgets/<class>.json`, AIO-396).
+  (`bench/budgets/<class>.json`, AIO-396). A run names the release it is for, and the file says from which release each row
+  is due. A due row that was not measured is red; a row that is not due is listed as such and never counts as green.
 - v0.12 is tagged after a simulated year and after 30 days of the packaged node in real time on an arm64
   and an x86-64 virtual machine beside the building simulator, which runs on a machine of its own, with the scenarios of the note's
   table run in that time. The year passes on the first candidate's commit before the stored formats freeze.
