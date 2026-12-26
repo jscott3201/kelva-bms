@@ -110,7 +110,9 @@ the links in `/usr/bin`; builds are never the package manager's.
   Before it moves the first file it writes the hold if it is not there, at a boot too, and takes it away when the last one is moved.
   The hold is on the disk, so a power cut leaves it. So when the recover unit dies at any moment, its first one at a boot included, the
   node does not start on stores that are half moved: the next run finishes the step and starts the node, because a start is owed. When it
-  gets through at a boot, the service manager starts the node as always. After a failure it does more (“When the updater itself fails”). It never waits on the node's start, so it cannot hold it up.
+  gets through at a boot, the service manager starts the node as always. Like every unit of the updater that touches the node's folders, it has the node unit's
+  `RequiresMountsFor=/var/lib/kelva/store` (AIO-571, not tried yet): without the disk it would find neither the record nor the
+  hold, and do nothing. After a failure it does more (“When the updater itself fails”). It never waits on the node's start, so it cannot hold it up.
 - `kelva-updater-window.service`, ordered after `kelva-node.service`, watches a health window, a return window or a
   restore window. The updater starts it after it starts the node, and `kelva-updater-recover` starts it at boot when
   the record shows a window open. It holds the lock for the window's length, but not while it waits for a node that a person has stopped (“Crash safety”). It also starts while a carry-over file is

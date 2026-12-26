@@ -566,7 +566,7 @@ Read on `development` at 9e12b39. These move to the register; the issue for each
 | `kelva-runtime` `instance.rs`, `continuity.rs` | Warming limit 5 min; continuity tolerance a quarter period | `runtime.warming_limit`, 1 to 60 min, lower is safer, per deployment. The tolerance stays a constant |
 | `kelva-node` `node/specs.rs`, `node/start.rs` | Stop limit of each part, core and service; longest start step 20 s | They stay constants until AIO-553: a core part that is cut off early leaves claims on equipment, a recorder loses fault events, and the time of the whole stop is their sum. AIO-553 says whether one of them may be longer |
 | `kelva-base` `store.rs` | Store lock guard of a service 2 s | A constant until AIO-553, together with the stop limits, because the stop limits of the recorder and the state writer are worked out from it |
-| `kelva-node`, the daily store check (AIO-448) | 5 minutes a day, at 03:30 | Constants until AIO-553, then box settings |
+| `kelva-node`, the daily store check (AIO-448, AIO-1269), from v0.3 | 5 minutes for a run, at 03:30 | Constants until AIO-553, then box settings |
 | `kelva-points` `command/path.rs` | Retry 1 s doubling to 60 s; 5 min while a device is lost; claim abandoned after 24 h | Command settings with floors |
 | `kelva-api` `limits.rs` | Page 100, at most 500; commands per minute 30 | Settings under ceilings |
 
