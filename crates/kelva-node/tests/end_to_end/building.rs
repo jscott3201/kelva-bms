@@ -25,7 +25,7 @@ use kelva_bench_device::{DeviceOptions, InMemoryLink, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_faults::recorder::{Now, Unknown};
 use kelva_node::configuration::{Configuration, check};
-use kelva_node::node::{Exit, Health, Node, Outside, Stopped, Timekeeping, bind};
+use kelva_node::node::{Exit, Health, Node, Outside, ServiceRuntime, Stopped, Timekeeping, bind};
 use kelva_runtime::frame::Answer;
 use kelva_runtime::offset::Offset;
 use kelva_runtime::rule::FaultRule;
@@ -33,6 +33,7 @@ use rusqlite::Connection;
 use serde_json::Value as Json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
@@ -189,6 +190,7 @@ impl Building {
             boot: BootId::new(boot).unwrap(),
             port,
             connect,
+            services: ServiceRuntime::of(Handle::current()),
             exit: Exit::new(|fault| panic!("the node cannot go on: {fault:?}")),
         };
         let (ask, asked) = watch::channel(false);

@@ -8,6 +8,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 
 use super::parts::{ENDED, Parts, Task};
+use super::runtimes::CoreRuntime;
 use super::{Ended, Part};
 
 /// How often the threads are looked at. Tasks tell at once when they end, and threads do not.
@@ -63,7 +64,7 @@ impl Parts {
     }
 }
 
-async fn end_of(task: Option<&mut Task>) -> Result<(), String> {
+async fn end_of(task: Option<&mut Task<CoreRuntime>>) -> Result<(), String> {
     match task {
         Some(task) => task.end().await,
         None => pending().await,

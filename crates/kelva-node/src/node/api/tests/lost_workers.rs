@@ -28,7 +28,7 @@ impl Site {
         let (runtimes, mut running) = Runtimes::new(workers);
         let parts = &mut running.node.parts;
         parts.supervisor.judge_only(&[]);
-        runtimes.inside.block_on(end_of_the_supervisor(parts));
+        runtimes.core.runtime.block_on(end_of_the_supervisor(parts));
         let looker = parts.supervisor.looker();
         Self {
             log,
@@ -39,8 +39,8 @@ impl Site {
     }
 
     fn look_after(&self, time: Duration) -> ChildState {
-        // The supervisor would wake the runtime like this.
-        self.runtimes.inside.spawn(async {});
+        // The supervisor would wake its runtime like this.
+        self.runtimes.services().runtime.spawn(async {});
         self.looker.look_here(time, &self.runtimes.building.clock);
         self.looker.service(API).0
     }
@@ -103,7 +103,11 @@ impl Site {
     }
 
     fn stops(self) {
-        let stopped = self.runtimes.inside.block_on(self.running.node.stop());
+        let stopped = self
+            .runtimes
+            .core
+            .runtime
+            .block_on(self.running.node.stop());
         assert!(stopped.is_in_order(), "{:?}", stopped.steps);
         assert_eq!(left(&stopped), []);
     }

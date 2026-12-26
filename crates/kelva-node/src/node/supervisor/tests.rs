@@ -11,6 +11,7 @@ use kelva_base::supervision::RestartRule;
 use kelva_base::supervision::faults::{Fault, Injected};
 use kelva_bench_device::Point as Simulated;
 use serde_json::{Value as Json, json};
+use tokio::runtime::Handle;
 
 use super::*;
 use crate::node::Why;
@@ -33,6 +34,7 @@ pub mod recorder;
 pub mod replacing;
 mod restarting;
 mod told_later;
+mod two_runtimes;
 
 const WITH_A_HEARTBEAT: [Part; 8] = [
     Part::Scan,
@@ -125,8 +127,8 @@ impl Looker {
     pub fn look_here(&self, time: Duration, clock: &SimulatedClock) {
         clock.advance(time);
         let mut children = lock(&self.children);
-        // Nobody sends the runtime a wake-up any more.
-        children.runtime_answers = None;
+        // Nobody sends the runtimes a wake-up any more.
+        children.answers = Answers::default();
         let fault = children.round(clock.clock().now().monotonic(), || false);
         assert_eq!(fault, None);
     }
@@ -170,7 +172,9 @@ impl Looker {
 pub fn alone(clock: Clock) -> Supervisor {
     let nobody_asks = watch::channel(false).1;
     let door = Exits::default().door();
-    Supervisor::start(clock, Handle::current(), nobody_asks, door).unwrap()
+    let core = CoreRuntime::of_this_task();
+    let services = ServiceRuntime::of(Handle::current());
+    Supervisor::start(clock, &core, &services, nobody_asks, door).unwrap()
 }
 
 /// Parts that only a test marks for, and the clock that their looks go by.

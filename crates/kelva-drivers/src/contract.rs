@@ -67,8 +67,8 @@ pub use halves::{
     ToolReport, WatchRefused,
 };
 pub use health::{
-    Collected, CollectionState, DeviceHealth, DeviceState, Failure, FailureKind, LastError,
-    NetworkHealth, NetworkState, Reason, Replacement, Spent, Usage,
+    Collected, CollectionState, DeviceHealth, DeviceState, Failure, FailureKind, HealthCopy,
+    LastError, NetworkHealth, NetworkState, Reason, Replacement, Spent, Usage,
 };
 pub use inventory::{
     DeviceFacts, FoundDevice, FoundPoint, Inventory, PropertyProblem, ScanScope, UnreadObject,

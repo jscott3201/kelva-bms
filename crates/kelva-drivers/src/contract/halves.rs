@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 use super::address::PointSource;
 use super::command::WriteHalf;
 use super::exchange::{Cause, ExchangeId, ExchangePage, Principal};
-use super::health::{CollectionState, NetworkHealth};
+use super::health::{CollectionState, HealthCopy, NetworkHealth};
 use super::inventory::{FoundDevice, Inventory, ScanScope};
 use super::sample::{ProtocolError, Sample};
 use super::updates::{DownReason, Updates};
@@ -131,8 +131,20 @@ pub trait ReadHalf: Send + Sync {
         cause: Cause,
     ) -> Pending<'_, Result<Vec<Sample>, CallError>>;
 
-    /// How the network and its devices are. It asks no device.
+    /// How the network and its devices are now. It asks no device.
+    ///
+    /// This waits for the lock of the driver, which an order that hangs can hold for good. So give it a limit, on a thread
+    /// that may wait. It is for the core of the node, where the end of a part or the release of a claim hangs on the answer.
+    /// Everybody else takes the [copy](Self::health_copy).
     fn health(&self) -> NetworkHealth;
+
+    /// The same as the driver has left it last. This waits for nothing that the driver does, so an order that hangs in the
+    /// driver holds up nobody who reads it. A service reads this and never [`health`](Self::health).
+    ///
+    /// The driver leaves a copy at once when the state of the network or of a device changes, and every second besides. While
+    /// it works, a copy is one or two seconds old at most. It gets older only while the driver hangs, and [`HealthCopy::at`] says
+    /// how old. The last one, of a driver that was stopped, says that. What a call has cost that was cut off then is not in it.
+    fn health_copy(&self) -> Arc<HealthCopy>;
 
     /// How a point is collected, or `None` when it is not watched. It asks no device.
     fn collection(&self, point: PointId) -> Option<CollectionState>;

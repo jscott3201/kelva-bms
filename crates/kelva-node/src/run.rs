@@ -12,8 +12,8 @@ use kelva_base::meter::Source;
 use kelva_drivers::bacnet;
 use kelva_node::configuration::{AppliedDefault, Configuration};
 use kelva_node::node::{
-    ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, LastLine, Node, Outside, StartFailed, Stopped,
-    Timekeeping, Why, bind,
+    ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, LastLine, Node, Outside, ServiceRuntime,
+    StartFailed, Stopped, Timekeeping, Why, bind,
 };
 use tokio::runtime::{Builder, Runtime};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -58,7 +58,10 @@ fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
         Ok(runtime) => runtime,
         Err(error) => return refuse(&format!("there are no threads: {error}")),
     };
-    let stopped = run_on(&runtime, run_to_the_end(file, configuration, log), log);
+    // The core parts are on it as well.
+    let services = ServiceRuntime::of(runtime.handle().clone());
+    let node = run_to_the_end(file, configuration, services, log);
+    let stopped = run_on(&runtime, node, log);
     runtime.shutdown_timeout(LAST_WORK);
     // Only now nothing can write to the store any more, and the next node may have it.
     let Some((was_asked, stopped)) = stopped else {
@@ -147,6 +150,7 @@ fn refuse(cause: &str) -> bool {
 async fn run_to_the_end(
     file: &Path,
     configuration: Configuration,
+    services: ServiceRuntime,
     log: &Log,
 ) -> Option<(bool, Stopped)> {
     // From here on no signal ends the process by itself.
@@ -189,6 +193,7 @@ async fn run_to_the_end(
         boot: boot.id,
         port,
         connect: bacnet::start,
+        services,
         exit: {
             let log = log.clone();
             Exit::new(move |_| end_at_once(&log))

@@ -238,26 +238,30 @@ fn each_reason_for_the_end_of_the_process_has_one_line_that_says_what_to_do() {
     let stop = "ERROR the stop does not come to its end, so the node ends now and keeps the claims that are \
                 left; start it again";
     let whole = specs::whole_stop().as_secs();
+    let answers = "core_runtime_answers=true service_runtime_answers=false";
     for (fault, expected) in [
         (
             CoreFault::Silent(Part::Commands),
-            format!("{part} part=command authority cause=\"silent\" runtime_answers=false"),
+            format!("{part} part=command authority cause=\"silent\" {answers}"),
         ),
         (
             CoreFault::Ended(Part::Scan),
-            format!("{part} part=scan thread cause=\"ended_unasked\" runtime_answers=false"),
+            format!("{part} part=scan thread cause=\"ended_unasked\" {answers}"),
         ),
         (
             CoreFault::StopTooLong(Some(Part::Api)),
-            format!("{stop} part=API limit_s={whole} runtime_answers=false"),
+            format!("{stop} part=API limit_s={whole} {answers}"),
         ),
         (
             CoreFault::StopTooLong(None),
-            format!("{stop} limit_s={whole} runtime_answers=false"),
+            format!("{stop} limit_s={whole} {answers}"),
         ),
     ] {
         let log = Log::new();
-        fault.tell(Some(false));
+        fault.tell(Answers {
+            core: Some(true),
+            services: Some(false),
+        });
         assert_eq!(log.with(""), [expected]);
     }
 }

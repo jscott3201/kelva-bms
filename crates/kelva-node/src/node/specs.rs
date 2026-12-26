@@ -38,15 +38,15 @@ const fn service(stop_limit: u64) -> ChildSpec {
 /// the last connection empties the log into the file.
 pub(super) const STORE: ChildSpec = core(5);
 
-pub(super) const DRIVER: ChildSpec = core(5).on_the_runtime();
+pub(super) const DRIVER: ChildSpec = core(5).on_its_runtime();
 
 /// The releases have all of it but the two seconds that the path has to end, and the two of the last look at the ledger.
 /// They are given up before, unless claims go on ending. Each takes its turn, and half a second of it: five requests, at
 /// the ten in a second that the driver allows itself. What is left of it is for a disk that does not take the ends.
-pub(super) const COMMANDS: ChildSpec = core(184).on_the_runtime();
+pub(super) const COMMANDS: ChildSpec = core(184).on_its_runtime();
 
 /// It ends with the driver.
-pub(super) const COLLECTION: ChildSpec = core(2).on_the_runtime();
+pub(super) const COLLECTION: ChildSpec = core(2).on_its_runtime();
 
 /// It stores what waits, and has all of the limit for that but the [two seconds](super::aside::READ) in which the node
 /// counts what is left. That covers the try that runs and one last one. For each of them another connection can keep the
@@ -77,7 +77,7 @@ pub(super) const STATE_WRITER: ChildSpec = ChildSpec::service(state_writer::STOP
 pub(super) const API: ChildSpec = ChildSpec {
     restart_limit: None,
     hanging_limit: 3,
-    ..service(12).on_the_runtime()
+    ..service(12).on_its_runtime()
 };
 
 /// The specification of `part`. The entry of the stop has none, because it is no part.
@@ -151,13 +151,19 @@ mod tests {
         }
     }
 
-    /// The supervisor passes over a service on the runtime while that does nothing, and a thread that hangs is none of those.
+    /// The supervisor passes over a service on the runtime of the services while that does nothing. A thread that hangs is none
+    /// of those, and no core part ever is: its class says that it has the other runtime.
     #[test]
-    fn each_part_that_is_a_task_says_that_it_runs_on_the_runtime() {
-        let runs_there = |part: &Part| of(*part).is_some_and(|it| it.runs_on == RunsOn::TheRuntime);
-        let tasks: Vec<_> = STEPS.into_iter().filter(runs_there).collect();
-        let expected = [Part::Api, Part::Commands, Part::Driver, Part::Collection];
-        assert_eq!(tasks, expected);
+    fn each_part_that_is_a_task_says_so_and_only_the_api_is_on_the_runtime_of_the_services() {
+        let tasks = |class: Class| {
+            let runs_there = move |part: &Part| {
+                of(*part).is_some_and(|it| it.runs_on == RunsOn::ItsRuntime && it.class == class)
+            };
+            STEPS.into_iter().filter(runs_there).collect::<Vec<_>>()
+        };
+        let core = [Part::Commands, Part::Driver, Part::Collection];
+        assert_eq!(tasks(Class::Core), core);
+        assert_eq!(tasks(Class::Service), [Part::Api]);
     }
 
     /// A disk may hold the recorder up for as long as one stop gives it, and that is no stall.

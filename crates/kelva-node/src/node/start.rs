@@ -31,7 +31,7 @@ use kelva_runtime::sink::frame_queue;
 use kelva_runtime::snapshot;
 use kelva_runtime::state_writer::Captures;
 use tokio::sync::watch;
-use tokio::task::spawn_blocking;
+use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 use tracing::{info, warn};
 
@@ -43,6 +43,7 @@ use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Authority, FaultRecorder, Parts, RunningDriver, Task, cause_of};
 use super::records::{Records, Stored};
+use super::runtimes::CoreRuntime;
 use super::timekeeping::{Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
@@ -101,9 +102,12 @@ pub(crate) const NO_LONGER: [&str; 1] = ["faults_event"];
 
 /// Starts every part and puts it into `parts`. Gives what tells how they do. After an error, those that are in
 /// `parts` run.
+///
+/// This runs on `core`. What it does for the API alone it has done on the runtime of the services.
 pub(super) async fn start<Connect>(
     configuration: Configuration,
     outside: Outside<Connect>,
+    core: &CoreRuntime,
     asked: &watch::Receiver<bool>,
     parts: &mut Parts,
 ) -> Result<Sources, StartFailed>
@@ -116,6 +120,7 @@ where
         boot,
         port,
         connect,
+        services,
         ..
     } = outside;
     // Every part shows it here when it is up, and what becomes of it after that.
@@ -266,9 +271,10 @@ where
         taking.run(&mut updates).await;
         Ok(())
     };
-    parts.collection = Some(Task::spawn(collection));
+    parts.collection = Some(Task::spawn(core, collection));
     supervisor.runs(Part::Collection);
-    authority.path = Some(Task::spawn(async move { match path.run().await {} }));
+    let runs = async move { match path.run().await {} };
+    authority.path = Some(Task::spawn(core, runs));
     supervisor.runs(Part::Commands);
 
     go_on(asked)?;
@@ -354,9 +360,10 @@ where
     };
     // The one that the socket has: the file may leave the port to the operating system.
     let address = port.local_addr().map_err(StartFailed::Listen)?;
-    let service = ApiService::new(address, file, commands, state);
+    let service = ApiService::new(services.clone(), address, file, commands, state);
     let first = service.clone();
-    let state = on_disk(Part::Api, move || first.open()).await??;
+    let open = services.spawn_blocking(move || first.open());
+    let state = in_a_step(Part::Api, open).await??;
     go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Api, specs::API);
     let api = service.first(port, state, heartbeat);
@@ -388,7 +395,12 @@ pub(super) async fn on_disk<T: Send + 'static>(
     part: Part,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, StartFailed> {
-    match timeout(LONGEST_STEP, spawn_blocking(work)).await {
+    in_a_step(part, spawn_blocking(work)).await
+}
+
+/// Waits for the `work` of `part` for as long as a step may take.
+async fn in_a_step<T>(part: Part, work: JoinHandle<T>) -> Result<T, StartFailed> {
+    match timeout(LONGEST_STEP, work).await {
         Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(ended(part, cause_of(error))),
         Err(_) => Err(StartFailed::NoAnswer(part)),

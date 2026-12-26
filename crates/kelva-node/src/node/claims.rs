@@ -356,6 +356,9 @@ async fn until_none_ends(ledger: &Ledger) -> Option<()> {
 
 /// Whether there is any use in waiting. A device that the driver counts as lost has had its try, and one that was
 /// replaced gets none. `None` when the driver does not say how it is for [`READ`].
+///
+/// This asks the driver, and does not go by the [copy](ReadHalf::health_copy) that it has left. A release hangs on the
+/// answer: a device that has just come back may get no other try before the node is gone.
 async fn may_answer(driver: &Arc<dyn ReadHalf>) -> Option<bool> {
     let driver = Arc::clone(driver);
     let health = aside(READ, move || driver.health()).await?;

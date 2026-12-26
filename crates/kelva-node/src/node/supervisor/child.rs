@@ -52,10 +52,10 @@ impl Child {
         self.served.is_some() && self.spec.restart_rule != RestartRule::Never
     }
 
-    /// Whether nobody can say anything of it while the runtime does nothing. A core part is judged then as well: the node
-    /// cannot go on without it, whatever holds it up.
-    pub(super) fn waits_for_the_runtime(&self) -> bool {
-        self.spec.runs_on == RunsOn::TheRuntime && self.spec.class != Class::Core
+    /// Whether nobody can say anything of it while the runtime of the services does nothing. A core part has the other one,
+    /// and is judged whatever that does: the node cannot go on without the part.
+    pub(super) fn waits_for_the_service_runtime(&self) -> bool {
+        self.spec.runs_on == RunsOn::ItsRuntime && self.spec.class != Class::Core
     }
 
     /// Whether what the supervisor has of it has ended.

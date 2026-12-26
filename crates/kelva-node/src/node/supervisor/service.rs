@@ -16,7 +16,7 @@
 //! It is given up wherever it is. When it is [at the store](Running::is_at_the_store) then, the restart after it does not
 //! count for the [limit](super::restart).
 //!
-//! A task that hangs keeps a worker of [the runtime](RunsOn::TheRuntime) and no thread of the part. So it is none of the
+//! A task that hangs keeps a worker of [its runtime](RunsOn::ItsRuntime) and no thread of the part. So it is none of the
 //! threads that hang, and the next run goes on beside it. The log says that a worker is lost, and when it is free again.
 //!
 //! # What comes too late
@@ -194,7 +194,7 @@ impl GivenUp {
             return false;
         }
         let keeps_a_worker = matches!(self.what, Left::Run(_))
-            && spec.runs_on == RunsOn::TheRuntime
+            && spec.runs_on == RunsOn::ItsRuntime
             && self.since >= spec.stop_limit.saturating_add(KEEPS_A_WORKER);
         if keeps_a_worker && !self.is_told {
             self.is_told = true;

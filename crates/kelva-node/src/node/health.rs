@@ -62,9 +62,6 @@ pub struct Ledger {
     pub orphans: Orphans,
 }
 
-/// Asks every part how it is doing. That takes the locks of nearly all of them.
-pub(super) type Ask = Arc<dyn Fn() -> Health + Send + Sync>;
-
 /// Where the health of a node comes from, and how much memory its parts take. It also says how a part is doing that has
 /// ended.
 pub(super) struct Sources {
@@ -81,10 +78,20 @@ pub(super) struct Sources {
 }
 
 impl Sources {
+    /// Asks every part how it is doing. That takes the locks of nearly all of them.
     pub(super) fn health(&self) -> Health {
+        self.with(self.read.health())
+    }
+
+    /// The same for the log, which takes the [copy](ReadHalf::health_copy) that the driver has left.
+    fn for_the_log(&self) -> Health {
+        self.with(self.read.health_copy().health.clone())
+    }
+
+    fn with(&self, network: NetworkHealth) -> Health {
         let open = self.commands.open_claims();
         Health {
-            network: self.read.health(),
+            network,
             values: self.collector.counts(),
             rule: self.monitor.status(),
             ledger: Ledger {
@@ -125,7 +132,7 @@ impl Pace {
 
 /// Logs the health of a node when it changes.
 pub(super) struct Told {
-    pub(super) ask: Ask,
+    pub(super) sources: Arc<Sources>,
     pub(super) pace: Pace,
     /// What the log says.
     last: Option<Health>,
@@ -140,7 +147,7 @@ impl fmt::Debug for Told {
 impl Told {
     pub(super) fn new(sources: Sources, clock: Clock) -> Self {
         Self {
-            ask: Arc::new(move || sources.health()),
+            sources: Arc::new(sources),
             pace: Pace::by(clock),
             last: None,
         }
@@ -149,13 +156,14 @@ impl Told {
     /// Looks at the parts once a second. Nothing is lost when this is dropped.
     ///
     /// The look has a thread of its own, one at a time. When a part hangs with its lock, that look waits for it, and there
-    /// is no other one until it has come back. The log says nothing of the health meanwhile, and nobody else waits.
+    /// is no other one until it has come back. The log says nothing of the health meanwhile, and nobody else waits. The
+    /// driver is the exception, and what the log says of it can be a second older for that.
     pub(super) async fn follow(&mut self) -> Infallible {
         loop {
             let mut left = self.pace.left();
             if left.is_zero() {
-                let ask = Arc::clone(&self.ask);
-                if let Ok(health) = spawn_blocking(move || ask()).await {
+                let sources = Arc::clone(&self.sources);
+                if let Ok(health) = spawn_blocking(move || sources.for_the_log()).await {
                     health.tell(self.last.as_ref());
                     self.last = Some(health);
                 }
